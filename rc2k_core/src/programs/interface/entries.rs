@@ -33,7 +33,23 @@ fn check_object(entry: &Entry, place: Place) -> Result<(), Refusal> {
         ))),
         MenuObject::Game(_) | MenuObject::Car(_) => Ok(()),
         MenuObject::Picture(file) => super::page::check_own_picture(file),
+        MenuObject::Model(id) => check_model_id(id),
     }
+}
+
+/// A model's id: `modid/name`, or a bare `name` of the program's own mod. Whether a mod in force
+/// holds the model is for the game to find (`src/programs/menus.rs`).
+fn check_model_id(id: &str) -> Result<(), Refusal> {
+    let named = match id.split_once('/') {
+        Some(_) => crate::mods::added::check_id(id),
+        None => crate::mods::id::check_name(id),
+    };
+    named.map_err(|why| {
+        Refusal::new(format!(
+            "has a model \"{id}\", which is not the id of a model (`modid/name` or the `name` of its own mod's): {}",
+            why.0
+        ))
+    })
 }
 
 fn check_entry(entry: &Entry, place: Place) -> Result<(), Refusal> {
@@ -119,6 +135,8 @@ mod tests {
             MenuObject::Game(MENU_OBJECTS - 1),
             MenuObject::Car(255),
             MenuObject::Picture("programs/cup.png".into()),
+            MenuObject::Model("post".into()),
+            MenuObject::Model("assets/post".into()),
         ] {
             assert!(open(&build(&with(good.clone()))).is_ok(), "{good:?}");
         }
@@ -127,6 +145,10 @@ mod tests {
         for file in ["cup.png", "programs/cup.bmp", "programs/../cup.png", ""] {
             let why = open(&build(&with(MenuObject::Picture(file.into())))).unwrap_err();
             assert!(why.0.contains("programs/ folder"), "{file}: {why}");
+        }
+        for id in ["", "Post", "a/b/c", "/post", "post/", "../post", "a b"] {
+            let why = open(&build(&with(MenuObject::Model(id.into())))).unwrap_err();
+            assert!(why.0.contains("not the id of a model"), "{id}: {why}");
         }
         // The mods' pages are a list: no entry there has an object.
         let why = decode_entries(&build(&with(MenuObject::Car(1))), Place::ModsPages).unwrap_err();

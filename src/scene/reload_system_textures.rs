@@ -33,13 +33,66 @@ const TEXTS: [&std::ffi::CStr; 4] = [
     c"-----------------------------",
 ];
 
+/// Reads the picture `texture` wants (when it is another than it has) at the size `size` (the
+/// scene's sizes) gives it.
+fn read_picture(
+    o: crate::owners::Owners<'static>,
+    texture: u32,
+    size: [u32; 2],
+) -> Result<(), Refused> {
+    let grading = &o.gfx.grading;
+    grading.reading.set(1u32);
+    let wanted = o.scene.texture_places().wanted_pictures[texture as usize];
+    let [scale, saturation] = read_size(wanted, size);
+    grading.scale.set(scale);
+    grading.saturation.set(saturation);
+    load_changed_texture_picture(o.race, o.gfx, texture, o.scene, o.system)
+}
+
+/// The pictures are read at their own sizes no more.
+fn end_reading(o: crate::owners::Owners<'static>) {
+    let grading = &o.gfx.grading;
+    grading.reading.set(0u32);
+    grading.scale.set(0x100);
+    grading.saturation.set(0x100);
+}
+
+/// The textures of the kinds `kinds` get the pictures their kinds name now (`kind_pictures`), when
+/// they have others: for kinds whose pictures are set after the scene was set up.
+pub fn reload_kinds(
+    o: crate::owners::Owners<'static>,
+    kinds: std::ops::Range<u32>,
+) -> Result<(), Refused> {
+    let scene = o.scene;
+    let size = {
+        let prefs = o.race.course.stage_prefs.borrow();
+        [prefs.scene_size_a, prefs.scene_size_b]
+    };
+    for kind in kinds {
+        if kind >= KINDS {
+            return Err(BadInput("a kind past the kinds' table").into());
+        }
+        let texture = scene.textures.first_textures()[kind as usize];
+        if texture == NONE {
+            return Err(BadInput("a kind with no texture to hold a picture").into());
+        }
+        if texture >= TEXTURES {
+            return Err(BadInput("a kind's first texture past the pictures' table").into());
+        }
+        let picture = kind_picture(scene.texture_places().kind_pictures[kind as usize]);
+        scene.texture_places_mut().wanted_pictures[texture as usize] = picture;
+        read_picture(o, texture, size)?;
+    }
+    end_reading(o);
+    Ok(())
+}
+
 // Logic: `rc2k_core::scene::pictures::{kind_picture, read_size}`
 pub fn reload_system_textures(
     o: crate::owners::Owners<'static>,
     progress: &mut dyn crate::race::loading_bar_frame::Progress,
 ) -> Result<(), Refused> {
-    let (race, system, gfx, scene) = (o.race, o.system, o.gfx, o.scene);
-    let gfx_grading = &gfx.grading;
+    let (race, scene) = (o.race, o.scene);
     let course = &race.course;
     let textures: u32 = scene.texture_places().system_textures;
     if textures == 0 || textures > TEXTURES {
@@ -64,21 +117,12 @@ pub fn reload_system_textures(
         [prefs.scene_size_a, prefs.scene_size_b]
     };
     for texture in 0..textures {
-        gfx_grading.reading.set(1u32);
-        let wanted = scene.texture_places().wanted_pictures[texture as usize];
-        let [scale, saturation] = read_size(wanted, size);
-        let grading = &gfx_grading;
-        grading.scale.set(scale);
-        grading.saturation.set(saturation);
-        load_changed_texture_picture(race, gfx, texture, scene, system)?;
+        read_picture(o, texture, size)?;
         progress.textures_done(textures, texture)?;
     }
-    let grading = &gfx_grading;
-    grading.reading.set(0u32);
-    grading.scale.set(0x100);
-    grading.saturation.set(0x100);
+    end_reading(o);
     crate::logfile::load_times::mark("load_hud_car_icons");
-    load_hud_car_icons(scene, race, gfx, system, &o.net.race_slot)?;
+    load_hud_car_icons(scene, race, o.gfx, o.system, &o.net.race_slot)?;
     // The map pictures hold their kinds' pictures again, no drawn map.
     crate::race::map_scroll::forget_map_pictures(race);
     crate::logfile::log_write::log_nul(&TEXTS[2], true, 1);

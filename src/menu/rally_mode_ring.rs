@@ -1,6 +1,6 @@
 //! The objects the entries of the mods' programs have on the rally modes menu's ring
 //! (`rc2k_program::menu::MenuObject`): one of the game's own menu objects, a car standing as on
-//! the car choice, or a flat picture of the mod's. The entries are asked for when the menu opens
+//! the car choice, a 3D model of the mod's (`menu::ring_models`), or a flat picture of the mod's. The entries are asked for when the menu opens
 //! (`programs::menus`); here is what each needs from the scene, and the drawing of what is not an
 //! object of the menu's own.
 
@@ -125,6 +125,18 @@ pub fn shown_as(parts: CarListParts, object: Option<&MenuObject>) -> Result<Show
             look: Some(EntryLook::Picture),
             ..plain
         },
+        Some(MenuObject::Model(id)) => {
+            let (kind, place, reach) = super::ring_models::standing(id)
+                .ok_or(BadInput("a model that does not stand in the scene"))?;
+            Shown {
+                kind: Some(kind),
+                look: Some(EntryLook::Model { place, reach }),
+                ..plain
+            }
+        }
+        // An object of a later version of the API than this game's.
+        #[allow(unreachable_patterns, reason = "the list is closed for the game")]
+        Some(_) => return Err(BadInput("a menu object this game does not know")),
     })
 }
 
@@ -134,7 +146,7 @@ pub fn choose_car_pictures(
     menus: &Menus,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), BadInput> {
-    let cars: Vec<u32> = {
+    let places: Vec<u32> = {
         let carousel = menus.screens.carousel.read();
         if carousel.menu != CarouselMenu::StartRally {
             return Ok(());
@@ -143,18 +155,19 @@ pub fn choose_car_pictures(
             .looks
             .iter()
             .filter_map(|(_, look)| match look {
-                EntryLook::Car { number } => Some(*number),
+                EntryLook::Car { number } => {
+                    Some(crate::race::active_cars::front_place_of(*number))
+                }
+                EntryLook::Model { place, .. } => Some(*place),
                 EntryLook::Picture => None,
             })
             .collect()
     };
-    let Some(&first) = cars.first() else {
+    let Some(&first) = places.first() else {
         return Ok(());
     };
     // Four pictures are held; the menu has at most three entries of the programs.
-    let wanted = std::array::from_fn(|n| {
-        crate::race::active_cars::front_place_of(cars.get(n).copied().unwrap_or(first))
-    });
+    let wanted = std::array::from_fn(|n| places.get(n).copied().unwrap_or(first));
     crate::scene::carousel_pictures::show(menus, scene, wanted)
 }
 

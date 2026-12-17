@@ -17,6 +17,13 @@ pub enum EntryLook {
         /// The car's number, for its pictures.
         number: u32,
     },
+    /// A model a mod adds, turning in the place of an object (`menu::ring_models`).
+    Model {
+        /// The place of the model's pictures among the carousel's pictures.
+        place: u32,
+        /// The distance of the model's farthest point from its origin, in its own units.
+        reach: u32,
+    },
     /// No object is drawn: a flat picture stands at the entry's place (`menu::rally_mode_ring`).
     Picture,
 }

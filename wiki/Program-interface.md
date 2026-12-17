@@ -290,6 +290,10 @@ cup.object = Some(MenuObject::Car(3));
 let mut league = Entry::new("league", "The league");
 league.object = Some(MenuObject::Picture("programs/league.png".into()));
 
+// A 3D model the mod adds (a `[[model]]` of its assets.toml), turning on the ring.
+let mut tower = Entry::new("tower", "The tower");
+tower.object = Some(MenuObject::Model("tower".into()));
+
 // One of the game's own menu objects, by its number.
 let mut levels = Entry::new("levels", "Levels");
 levels.object = Some(MenuObject::Game(2));
@@ -300,6 +304,7 @@ levels.object = Some(MenuObject::Game(2));
 | `MenuObject::Game(n)` | The game's menu object `n` (0 to 39), turning as on the game's own menus. 0 to 5 are the numbers 1 to 6 of the arcade's levels; 18 is the time trial's. | `n` is 40 or more; the objects of the menu's entries together need more pictures than the menu holds (8, of which the game's own objects take 5). |
 | `MenuObject::Car(n)` | Car `n` (the cars the mods in force add count) as its 3D model, at the size and tilt of the car choice. | The car is not one of the cars in force. |
 | `MenuObject::Picture(file)` | The picture, flat and facing the player, fitted into a square the size of an object. It does not turn. | The file is not a `.png` of the mod's `programs/` folder, is not there, does not read as a picture, or is more than 2048 pixels a side or 8 MB. |
+| `MenuObject::Model(id)` | A model the mod adds (see [Object files](Object-files) and `assets.toml`), turning as the game's objects do: `modid/name`, or just `name` for the program's own mod's. Its object file (`.ro3`, by default `models/<name>.ro3`) is read as a stage's added model is. It turns about its origin (0, 0, 0), so centre it there; whatever its size, its farthest point is scaled to 95 pixels (of 800 by 600) from its middle. The menu holds 3 different models at once (two entries naming the same one share it); a model lists up to 8 pictures, and each face is a plain colour or names one of those by its place in the list, as a car's model does. | No mod in force adds the model; its file is not there, is not an object file, has no faces, or has every point at the origin; it lists more than 8 pictures; a face names a picture of the game's or a place past the model's list; the models of the entries need more of the objects' memory (points, faces) than the menu has left. |
 
 The checks are those of a page's carousel items ([Pages](#pages)): the answer is refused and the program stopped with
 the reason (`its entry ring_demo:cup shows car 80, and the cars in force are 0 to 33`), and the menu shows no entry of

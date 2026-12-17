@@ -395,6 +395,19 @@ call's name, for example `hud.frame`):
 | `gave up (<status>): <reason>` | The program returned an error status of its own. |
 | `gave up (<status>) without a reason` | The same, with no text. |
 
+An entry on the rally modes menu that chooses a model ([The object of an entry](Program-interface#the-object-of-an-entry))
+stops the program with `its menu.entries for rally.modes ... its entry <key> <why>`, where `<why>` is one of:
+
+| Reason | Cause and fix |
+| --- | --- |
+| `has a model "<id>", which is not the id of a model (...)` | The id is not `modid/name` or a bare `name`. |
+| `shows the model <id>, which no mod in force adds` | No `[[model]]` of that id in a mod in force (the asset pack must be in the program's `depends`). |
+| `shows the model <id>, and its file <file> is not in the mod` / `is not an object file: ...` / `has no faces to show` / `has no extent: every point is at its origin` | The model's file is missing, not an object file, has no faces, or is a single point. |
+| `shows the model <id>, and a face names the game's picture <n>, which a menu cannot hold beside the model's own` | A face names a picture of the game's. Use the model's own pictures (`pictures` of its `[[model]]`, a face's place in the list). |
+| `shows the model <id>, and a face names its picture <n>, and the model lists <m>` | A face names a place past the model's list. |
+| `shows the model <id>, and the model lists <n> pictures, and a menu holds 8 for each` | A model lists more than 8 pictures. |
+| `shows the model <id>, and the models of the menu's entries need more of <what> than the menu has room for` | The models together need more object memory (points, faces) than the menu has left: make them smaller. |
+
 A HUD frame that runs over, draws wrongly (a drawing the checks refuse, including a `Valid::UntilChange` of an input
 the piece did not ask for: "which its piece did not ask for", or a picture or font file that is not there) or whose
 handler returns `Err` is only skipped (nothing is drawn for it); the third such frame among the last 120 HUD calls stops
