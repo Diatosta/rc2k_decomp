@@ -24,8 +24,9 @@ use crate::mods::HudPiece;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use rc2k_core::mods::manifest::PieceRaces;
+use rc2k_core::mods::var_files::ModFile;
 use rc2k_core::programs::hud::geometry::{Shapes, shapes_of};
-use rc2k_core::programs::hud::options::{PieceOptions, Row, Saved};
+use rc2k_core::programs::hud::options::{ModPieces, PieceOptions, Row, Saved};
 use rc2k_core::programs::hud::replace::{ReplacedSet, VIEWS, option_bit};
 use rc2k_core::programs::hud::timing::{Cached, Governor, due};
 use rc2k_core::programs::hud::view::ViewBox;
@@ -118,37 +119,31 @@ fn options_of(engine: &mut Engine) -> &mut Saved {
     engine.options.get_or_insert_with(read_options)
 }
 
-/// The choices from `var\rc2k_mod_hud.toml`: none when there is no file. A file that is not
-/// choices is put aside as `.bad` and said in the log; every piece then has its default.
+/// The choices from each mod's own file: none for a mod that has no file. A file that is not
+/// choices is put aside as `.bad` and said in the log; every piece of that mod then has its
+/// default.
 fn read_options() -> Saved {
-    let path = crate::files::host_path(rc2k_core::programs::hud::options::FILE.as_bytes());
-    let text = match crate::files::capped_read::read_text_capped(
-        &path,
-        crate::files::capped_read::MOST_SETTINGS_BYTES,
-    ) {
-        Ok(text) => text,
-        Err(e) => {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                log(&format!(
-                    "{} is not read ({e}); every piece has its default",
-                    rc2k_core::programs::hud::options::FILE
-                ));
-            }
-            return Saved::default();
-        }
-    };
-    Saved::parse(&text).unwrap_or_else(|why| {
-        let bad = path.with_extension("toml.bad");
-        let kept = match std::fs::copy(&path, &bad) {
-            Ok(_) => format!("kept as {}", bad.display()),
-            Err(e) => format!("and could not be kept: {e}"),
-        };
-        log(&format!(
-            "{} is not a file of choices ({why}); every piece has its default ({kept})",
-            rc2k_core::programs::hud::options::FILE
-        ));
-        Saved::default()
-    })
+    let mut saved = Saved::default();
+    for (id, pieces) in crate::mods::var_files::read_all(ModFile::Hud, ModPieces::parse) {
+        saved.put(&id, pieces);
+    }
+    saved
+}
+
+/// Writes the player's choices for the pieces of the mod `id`: its file whole, or no file when
+/// every piece has its defaults.
+fn write_options(saved: &Saved, id: &str) {
+    let text = saved.of(id).map(ModPieces::to_text);
+    crate::mods::var_files::keep(id, ModFile::Hud, text.as_deref());
+}
+
+/// The choices this run holds for the pieces of the mod `id` dropped (the mod was removed, and
+/// its file with it): a mod of that id put there later has its defaults.
+pub(crate) fn forget_choices(id: &str) {
+    let mut guard = engine();
+    let engine = guard.get_or_insert_with(Engine::default);
+    options_of(engine).clear_mod(id);
+    CHOICES.fetch_add(1, Ordering::Relaxed);
 }
 
 /// What the player chose for the piece.
@@ -168,12 +163,10 @@ pub(crate) fn reset_choices(pieces: &[HudPiece]) {
     for piece in pieces {
         saved.clear(&piece.mod_id, &piece.def.id);
     }
-    let path = crate::files::host_path(rc2k_core::programs::hud::options::FILE.as_bytes());
-    if let Err(e) = std::fs::write(&path, saved.to_text()) {
-        log(&format!(
-            "{} could not be written: {e}",
-            rc2k_core::programs::hud::options::FILE
-        ));
+    let mods: std::collections::BTreeSet<&str> =
+        pieces.iter().map(|piece| piece.mod_id.as_str()).collect();
+    for id in mods {
+        write_options(saved, id);
     }
     CHOICES.fetch_add(1, Ordering::Relaxed);
 }
@@ -189,13 +182,7 @@ pub(crate) fn step_choice(piece: &HudPiece, row: Row, up: bool) {
         return;
     }
     saved.set(&piece.mod_id, &piece.def.id, next);
-    let path = crate::files::host_path(rc2k_core::programs::hud::options::FILE.as_bytes());
-    if let Err(e) = std::fs::write(&path, saved.to_text()) {
-        log(&format!(
-            "{} could not be written: {e}",
-            rc2k_core::programs::hud::options::FILE
-        ));
-    }
+    write_options(saved, &piece.mod_id);
     CHOICES.fetch_add(1, Ordering::Relaxed);
 }
 

@@ -5,7 +5,7 @@
 use std::io::{Error, ErrorKind, Read};
 use std::path::Path;
 
-/// The most a settings or list file (`rc2k_mods.toml`'s neighbours, texture sets, HUD choices,
+/// The most a settings or list file (a mod's settings' values and HUD choices, texture sets,
 /// the options) may hold.
 pub(crate) const MOST_SETTINGS_BYTES: u64 = 1 << 20;
 /// The most a record file (the mods' best times) may hold.

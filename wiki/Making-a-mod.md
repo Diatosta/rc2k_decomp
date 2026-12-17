@@ -54,7 +54,7 @@ mods/night_hud/
   README.md       your notes on the mod; the game does not look at it
 ```
 
-The game also notes, in its own `var/rc2k_own_mods.toml`, that the mod was made on this machine, so the stage
+The game also notes, in its own `var/mods/own.toml`, that the mod was made on this machine, so the stage
 editor saves into it without asking. Nothing in the mod's folder says so: a copy you give away is not the
 other player's own.
 
@@ -190,7 +190,7 @@ grip_scale = 1.1
 
 "Sunrise" is in every car choice, after the game's cars (in a network game when the session's mods have it), with its own spec page. Both files change how
 the game plays, so the game's own records are left alone while this mod is on: times go to the set of mods in
-`var/rc2k_mods.toml`.
+`var/mods/records.toml`.
 
 ## 3. A rally mod that needs the track mod
 

@@ -61,7 +61,7 @@ enabled = true
 ```
 
 The player's own files in `var` are read with a size cap: 1 MB for the settings and list files (this one, the mod
-settings, the HUD choices, the texture lists) and 16 MB for the records file `rc2k_mods.toml`; a file past its cap
+settings, the HUD choices, the texture lists) and 16 MB for the records file `var/mods/records.toml`; a file past its cap
 is refused with its reason and never read whole ([Mod refusals](Mod-refusals)). In `mods`, only a regular `.zip` file
 or a folder is a mod: a pipe, a device, a socket or a link named `.zip` is refused before it is opened, and a zip
 whose local file headers do not match its directory is refused whole.
@@ -81,8 +81,9 @@ Enter on a mod that offers something opens its page:
 - The button "defaults", on a mod's page and on its HUD page, asks, then sets every setting and HUD choice
   of the mod to its default.
 - The button under the rows, or Escape, goes back to the list.
-- A value takes effect at once. The values are kept in `var/rc2k_mod_settings.toml`
-  ([Settings and variants](Mod-settings)); the HUD choices in `var/rc2k_mod_hud.toml`.
+- A value takes effect at once. The values are kept in the mod's `var/mods/<id>/settings.toml`
+  ([Settings and variants](Mod-settings)); the HUD choices in its `var/mods/<id>/hud.toml`
+  ([what the game keeps for a mod](#what-the-game-keeps-for-a-mod)).
 
 ## Adding and removing a mod from the page
 
@@ -108,9 +109,11 @@ of the list).
   and a mod whose files changed is read again.
 - **remove a mod** makes the next mod chosen with Enter the one to remove (Escape, the row again, or the
   page's button stops it). The page asks, naming the mod and the mods that need it, which are **switched
-  off** with it. On yes the mod is switched off, its folder or archive is deleted from `mods` and it
-  leaves the page (and, for a mod made on this machine, the game's list of those:
-  [The mod folder](Mod-folder)).
+  off** with it, and saying that the mod's settings, HUD places, saved data and editor documents go
+  too. On yes the mod is switched off, its folder or archive is deleted from `mods`, the game's own
+  folder for it (`var/mods/<id>/`, [below](#what-the-game-keeps-for-a-mod)) is deleted with all it
+  holds, and the mod leaves the page (and, for a mod made on this machine, the game's list of those:
+  [The mod folder](Mod-folder)). The records of its rallies and stages are kept.
 
 What "add" does:
 
@@ -129,6 +132,43 @@ the new ones are in place, and the mod keeps its place and its switch.
 While a replay's or a saved game's mods are in force, or an event is being played, mods are neither added
 nor removed; the page says so. The mods a network game received (`mods/.received`) are not on the page and
 are not touched.
+
+## What the game keeps for a mod
+
+What the game knows about mods is in `var/mods` in the game's folder: two files for all the mods, and a
+folder for each mod, named by the mod's id.
+
+```text
+var/mods/
+  records.toml        the records of the mods' rallies and stages, and the game's own under mods that change play
+  own.toml            the mods made on this machine
+  <mod id>/
+    settings.toml     the player's values of the mod's settings
+    hud.toml          the player's choices for the mod's HUD pieces
+    store.rc2m        what the mod's program keeps
+    documents/        what the editor saved for a mod that is a zip
+```
+
+| File | Holds | More |
+| --- | --- | --- |
+| `records.toml` | Best times, scores and holders, by rally and fingerprint. | [Mods in play](Mods-in-play) |
+| `own.toml` | The ids of the mods made on this machine. | [The mod folder](Mod-folder) |
+| `<id>/settings.toml` | A value for each setting the player changed. | [Settings and variants](Mod-settings) |
+| `<id>/hud.toml` | A table for each HUD piece the player changed. | [Interface programs](Program-interface) |
+| `<id>/store.rc2m` | The keys and values of the mod's program. | [Interface programs](Program-interface) |
+| `<id>/documents/` | An editor mode's documents, under the names the mod gives them. | [Editor modes](Program-editor-modes) |
+
+- Each file says its `format` (the records file its `version`), which is 1. A file of another format is
+  not read: it is refused with its reason, and never written over unread.
+- A file is made when there is something to keep, and written whole or not at all. A mod with nothing
+  kept has no folder.
+- A folder belongs to the mod's id: an update of the mod (a newer copy added over it) keeps it, and so
+  does taking the mod's files out of `mods` by hand, so the mod put back has its values and data again.
+- **Remove a mod** on the mods page deletes the mod's folder here whole. `records.toml` is not in it:
+  records stay, and count again if the same mod, with the same behaviour files, comes back.
+- Only a mod's id names a folder (lower-case letters, digits, `_` and `-`); the game looks into no
+  folder of another name.
+- "Delete all saved data" deletes `var/mods` with the rest of the player's files.
 
 ## What is read again when the mods change
 

@@ -133,7 +133,7 @@ fn the_new_mods_project_builds_and_the_game_starts_its_program() {
     };
     let at = crate::mods::new_mod::Places {
         mods_root: mods.clone(),
-        own_list: work.join("var").join("rc2k_own_mods.toml"),
+        own_list: work.join("var").join("mods").join("own.toml"),
     };
     let made = crate::mods::new_mod::make(&request, &at, Some(&project)).unwrap();
     let wasm_in_mod = made.folder.join(

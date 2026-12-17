@@ -1,6 +1,6 @@
 //! The best times and record holders of the rallies the mods in force add, and the game's own
 //! records while mods that change its play are in force (`saves::game_records`), kept in
-//! `var\rc2k_mods.toml` (`rc2k_core::mods::rally_records`) by the rally's content id and the
+//! `var\mods\records.toml` (`rc2k_core::mods::rally_records`) by the rally's content id and the
 //! fingerprint of its mod (with those of the other mods that change play). The game's own files hold the game's 36 stages only, so these are
 //! made when the front end is set up: from the file when it has the rally as set with this
 //! mod, else made up as the game makes up its own (a random driver at the class's time).
@@ -17,7 +17,9 @@ use rc2k_core::saves::entries::{BestTime, ENTRY_LEN, Entry, PER_LIST, TIME_LEN, 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The file, in the game's own path form.
-const PATH: &[u8] = b"var\\rc2k_mods.toml";
+const PATH: &str = rc2k_core::mods::var_files::RECORDS;
+/// The file as messages name it.
+const NAME: &str = rc2k_core::mods::var_files::RECORDS_NAME;
 
 /// Whether the rallies' records are made (once for each set of mods in force).
 static MADE: AtomicBool = AtomicBool::new(false);
@@ -54,7 +56,7 @@ fn sets_of(
 
 /// The file as it is: empty when there is none; refused when it cannot be read.
 pub(super) fn read_file() -> Result<RecordsFile, Refused> {
-    let path = crate::files::host_path(PATH);
+    let path = crate::files::host_path(PATH.as_bytes());
     let text = match crate::files::capped_read::read_text_capped(
         &path,
         crate::files::capped_read::MOST_RECORDS_BYTES,
@@ -62,20 +64,18 @@ pub(super) fn read_file() -> Result<RecordsFile, Refused> {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(RecordsFile::default()),
         Err(e) => {
-            crate::program_log::log(&format!("mods: var/rc2k_mods.toml cannot be read: {e}"));
+            crate::program_log::log(&format!("mods: {NAME} cannot be read: {e}"));
             return Err(BadInput(if e.kind() == std::io::ErrorKind::InvalidData {
-                "var/rc2k_mods.toml is too long or not text, so it is not read"
+                "var/mods/records.toml is too long or not text, so it is not read"
             } else {
-                "var/rc2k_mods.toml cannot be read"
+                "var/mods/records.toml cannot be read"
             })
             .into());
         }
     };
     RecordsFile::parse(&text).map_err(|why| {
-        crate::program_log::log(&format!(
-            "mods: var/rc2k_mods.toml is not a records file: {why}"
-        ));
-        BadInput("var/rc2k_mods.toml is not a records file this program reads").into()
+        crate::program_log::log(&format!("mods: {NAME} is not a records file: {why}"));
+        BadInput("var/mods/records.toml is not a records file this program reads").into()
     })
 }
 
@@ -498,10 +498,10 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
     if let Some(game) = game {
         file.put_game(game);
     }
-    let path = crate::files::host_path(PATH);
-    crate::files::write_file::write_whole_atomic(&path, file.to_text().as_bytes()).map_err(|e| {
-        crate::program_log::log(&format!("mods: var/rc2k_mods.toml was not written: {e}"));
-        BadInput("var/rc2k_mods.toml could not be written").into()
+    let path = crate::files::host_path(PATH.as_bytes());
+    crate::mods::var_files::write_whole(&path, file.to_text().as_bytes()).map_err(|e| {
+        crate::program_log::log(&format!("mods: {NAME} was not written: {e}"));
+        BadInput("var/mods/records.toml could not be written").into()
     })
 }
 
