@@ -89,8 +89,8 @@ impl Default for Rules {
 
 impl Rules {
     /// The least and the most each distance may be, in metres (a mod's own rules are held to them).
-    pub const LEAST: f64 = 0.02;
-    pub const MOST: f64 = 8.0;
+    pub const LEAST: f64 = rc2k_program::limits::MIN_EDITOR_GAP_RULE_MM as f64 / 1000.0;
+    pub const MOST: f64 = rc2k_program::limits::MAX_EDITOR_GAP_RULE_MM as f64 / 1000.0;
 
     /// The rules, refused when a distance is not a number within `LEAST ..= MOST`.
     pub fn checked(self) -> Result<Self, String> {

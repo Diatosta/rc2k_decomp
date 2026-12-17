@@ -23,8 +23,8 @@ use rc2k_program::editor::fade;
 use rc2k_program::editor::ops::{Op, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
 use rc2k_program::editor::query::{
-    EditorQuery, EditorTopic, EntryRecord, FaceRecord, Info, NO_CORNER, PointRecord,
-    SelectionRecord, read_answer,
+    EditorAnswer, EditorItem, EditorQuery, EntryRecord, FaceRecord, Info, NO_CORNER, PointRecord,
+    SelectionRecord,
 };
 use rc2k_program::guest::{Failure, editor_query};
 use rc2k_program::handlers::Handlers;
@@ -95,7 +95,7 @@ fn questions_left() -> usize {
 
 /// Asks the game `query`, counted against the call's questions; refused, in words, once they are
 /// used.
-fn ask(query: &EditorQuery) -> Result<Vec<u8>, String> {
+fn ask<T: EditorItem>(query: &EditorQuery) -> Result<EditorAnswer<T>, String> {
     if questions_left() == 0 {
         return Err("the command needs more questions than the game allows a call".into());
     }
@@ -193,9 +193,9 @@ fn join_editor(input: &[u8]) -> Result<Vec<u8>, Failure> {
 // ---- what the game says about the course -----------------------------------------------------
 
 fn info() -> Result<Info, String> {
-    let bytes = ask(&EditorQuery::Info).map_err(|e| format!("the course: {e}"))?;
-    let (_, mut items) = read_answer(&bytes, EditorTopic::Info, Info::read)
-        .ok_or("the course's counts do not read")?;
+    let answer: EditorAnswer<Info> =
+        ask(&EditorQuery::Info).map_err(|e| format!("the course: {e}"))?;
+    let mut items = answer.items;
     let info = items
         .pop()
         .ok_or_else(|| "the course has no counts".to_owned())?;
@@ -205,9 +205,9 @@ fn info() -> Result<Info, String> {
 }
 
 fn selection() -> Result<SelectionRecord, String> {
-    let bytes = ask(&EditorQuery::Selection).map_err(|e| format!("the selection: {e}"))?;
-    let (_, mut items) = read_answer(&bytes, EditorTopic::Selection, SelectionRecord::read)
-        .ok_or("the selection does not read")?;
+    let answer: EditorAnswer<SelectionRecord> =
+        ask(&EditorQuery::Selection).map_err(|e| format!("the selection: {e}"))?;
+    let mut items = answer.items;
     items.pop().ok_or_else(|| "no selection".to_owned())
 }
 
@@ -220,13 +220,12 @@ fn faces(numbers: &[u32]) -> Result<Vec<FaceRecord>, String> {
     }
     let mut found: HashMap<u32, FaceRecord> = HashMap::new();
     for (first, last) in ranges {
-        let bytes = ask(&EditorQuery::Faces {
+        let answer: EditorAnswer<FaceRecord> = ask(&EditorQuery::Faces {
             start: first,
             count: last - first + 1,
         })
         .map_err(|e| format!("faces {first} to {last}: {e}"))?;
-        let (_, items) = read_answer(&bytes, EditorTopic::Faces, FaceRecord::read)
-            .ok_or("a face does not read")?;
+        let items = answer.items;
         found.extend(items.into_iter().map(|f| (f.number, f)));
     }
     numbers
@@ -257,15 +256,13 @@ fn corners_of(f: &FaceRecord) -> Vec<u32> {
 /// The faces with a corner near `place`.
 fn faces_near(place: [i32; 3]) -> Result<Vec<FaceRecord>, String> {
     let mm = |u: i32| (i64::from(u) * 1000 + 32768).div_euclid(65536);
-    let bytes = ask(&EditorQuery::FacesNear {
+    let answer: EditorAnswer<FaceRecord> = ask(&EditorQuery::FacesNear {
         x_mm: mm(place[0]),
         z_mm: mm(place[2]),
         radius_mm: NEAR_MM,
     })
     .map_err(|e| format!("the faces near a place: {e} (pick a place with fewer faces round it)"))?;
-    let (_, faces) = read_answer(&bytes, EditorTopic::FacesNear, FaceRecord::read)
-        .ok_or("the faces near a place do not read")?;
-    Ok(faces)
+    Ok(answer.items)
 }
 
 /// Of `faces` (near `place`), their corners at it, as the game numbers them (a face whose corners
@@ -335,14 +332,12 @@ impl Points {
             return Err("the faces there are spread over too much of the course to look at".into());
         }
         for (first, last) in ranges {
-            let bytes = ask(&EditorQuery::Points {
+            let answer: EditorAnswer<PointRecord> = ask(&EditorQuery::Points {
                 start: first,
                 count: last - first + 1,
             })
             .map_err(|e| format!("points {first} to {last}: {e}"))?;
-            let (_, items) = read_answer(&bytes, EditorTopic::Points, PointRecord::read)
-                .ok_or("the points do not read")?;
-            for p in items {
+            for p in answer.items {
                 self.places.insert(p.number, p.place);
             }
         }
@@ -1337,15 +1332,13 @@ fn places_of_picked_faces(points: &mut Points) -> Result<Vec<PlaceCorners>, Stri
 fn faces_round(places: &[[i32; 3]]) -> Result<Vec<FaceRecord>, String> {
     let circle = round(places, NEAR_MM, MOST_ROUND_MM)
         .ok_or("the picked faces are too far apart to move together")?;
-    let bytes = ask(&EditorQuery::FacesNear {
+    let answer: EditorAnswer<FaceRecord> = ask(&EditorQuery::FacesNear {
         x_mm: circle.x_mm,
         z_mm: circle.z_mm,
         radius_mm: circle.radius_mm,
     })
     .map_err(|e| format!("the faces round the picked faces: {e} (pick fewer faces)"))?;
-    let (_, faces) = read_answer(&bytes, EditorTopic::FacesNear, FaceRecord::read)
-        .ok_or("the faces round the picked faces do not read")?;
-    Ok(faces)
+    Ok(answer.items)
 }
 
 /// The picked places' corners lit: one entry for each place, of the corners of the faces that have
@@ -1540,16 +1533,13 @@ fn opacity_places(opacity: Opacity) -> Result<Vec<Op>, String> {
 /// keys' (the face and corner edits become entries).
 fn panel() -> Result<Page, String> {
     let total = {
-        let bytes = ask(&EditorQuery::Document {
+        let answer: EditorAnswer<EntryRecord> = ask(&EditorQuery::Document {
             name: doc_entries::DOCUMENT.into(),
             start: 0,
             count: 1,
         })
         .map_err(|e| format!("the document: {e}"))?;
-        read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
-            .ok_or("the document does not read")?
-            .0
-            .total
+        answer.header.total
     };
     let target = TARGET.with(|t| t.borrow().clone());
     Ok(Page::new("Joins", vec![
@@ -1730,9 +1720,9 @@ fn find_centres(wanted: &[(u32, u32)], course: &Info) {
             .position(|s| course_joins::parse_label(s).map(|(t, _)| t) == Some(stage))
             .and_then(|k| u16::try_from(k).ok());
         let face = source.and_then(|source| {
-            let bytes = ask(&EditorQuery::FacesOfOrigin { source, number }).ok()?;
-            let (_, faces) = read_answer(&bytes, EditorTopic::FacesOfOrigin, FaceRecord::read)?;
-            faces.first().copied()
+            let answer: EditorAnswer<FaceRecord> =
+                ask(&EditorQuery::FacesOfOrigin { source, number }).ok()?;
+            answer.items.first().copied()
         });
         asked.push(((stage, number), face));
     }
@@ -1799,24 +1789,21 @@ fn drawing() -> Result<Vec<u8>, String> {
     // With no document to name faces from (the mode is not open) there is nothing to draw: the
     // overlay is empty, not an error that stops the program.
     let document = |start: u32, count: u32| {
-        ask(&EditorQuery::Document {
+        ask::<EntryRecord>(&EditorQuery::Document {
             name: doc_entries::DOCUMENT.into(),
             start,
             count,
         })
     };
-    let Ok(bytes) = document(0, 1) else {
+    let Ok(EditorAnswer { header, .. }) = document(0, 1) else {
         return overlay_reply(&[]).map_err(|e| format!("the drawing does not fit: {e:?}"));
     };
-    let (header, _) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
-        .ok_or("the document does not read")?;
     // Only the newest entries are read and marked (the call may run only so many instructions: a
     // handler that runs past them too often is switched off, the editor's own keys with it).
     let first = header.total.saturating_sub(MOST_ENTRIES_MARKED as u32);
-    let bytes =
-        document(first, MOST_ENTRIES_MARKED as u32).map_err(|e| format!("the document: {e}"))?;
-    let (_, records) = read_answer(&bytes, EditorTopic::Document, EntryRecord::read)
-        .ok_or("the document does not read")?;
+    let records = document(first, MOST_ENTRIES_MARKED as u32)
+        .map_err(|e| format!("the document: {e}"))?
+        .items;
     let first = first as usize;
     let course = info()?;
     // The centres are of the stages the course has now: a face is the same one however the

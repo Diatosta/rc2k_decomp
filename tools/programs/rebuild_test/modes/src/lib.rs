@@ -21,9 +21,9 @@ use rc2k_program::action::Action;
 use rc2k_program::editor::calls::{CommandIn, OpenIn};
 use rc2k_program::editor::entry::{Value, encode_payload};
 use rc2k_program::editor::keys::Key;
-use rc2k_program::editor::mode::{CommandSpec, DocumentSpec, ModeSpec, SelectionRule};
+use rc2k_program::editor::mode::{CommandSpec, DocumentSpec, ModeCourse, ModeSpec, SelectionRule};
 use rc2k_program::editor::ops::Op;
-use rc2k_program::editor::query::{EditorQuery, EditorTopic, SelectionRecord, read_answer};
+use rc2k_program::editor::query::{EditorAnswer, EditorQuery, SelectionRecord};
 use rc2k_program::guest::{self, Failure};
 use rc2k_program::handlers::{EditorMode, Handlers};
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
@@ -34,11 +34,6 @@ use rebuild_kinds::{
 
 /// The mode's id: the mod's id, a colon, a name.
 const MODE: &str = "rebuild_test:course";
-/// The numbers the game tells the mod's course builder when the editor asks it for the course
-/// (`COURSE`: the whole build) and for the quick second phase after an edit (`EDIT`). The mod
-/// chooses them; they are not 0 and not the same.
-const COURSE: u32 = 2;
-const EDIT: u32 = 3;
 
 /// The most bytes of the document's file, and of the answer to the selection query.
 const DOCUMENT_BYTES: u32 = 64 << 10;
@@ -63,9 +58,9 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     spec.help =
         "6 hides the picked faces, 7 gives them a texture, 8 lifts them, 9 adds a quad at the picked corner."
             .into();
-    // The mode's course is made by the mod's course builder, in two phases.
-    spec.course_handler = COURSE;
-    spec.edit_handler = Some(EDIT);
+    // The mode's course is made by the mod's course builder, in two phases: the whole course
+    // when the mode opens, then a quick second phase after each change of an entry it applies.
+    spec.course = ModeCourse::BuiltInTwoPhases;
     // One document, kept in the file `edits/<target>.toml` of the mod's store, with the four
     // kinds of entry it may hold.
     spec.documents = vec![DocumentSpec::new(
@@ -140,11 +135,14 @@ fn mode_opened(_opened: OpenIn) -> Result<Vec<Op>, Failure> {
 /// line in the status bar.
 fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
     // Ask the editor what is picked: the faces, and the places of the picked corners.
-    let answer = guest::editor_query(&EditorQuery::Selection, SELECTION_BYTES)
-        .map_err(|e| Failure(format!("the selection: {e}")))?;
-    let (_, mut selections) = read_answer(&answer, EditorTopic::Selection, SelectionRecord::read)
-        .ok_or("the selection does not read")?;
-    let picked = selections.pop().ok_or("the editor told no selection")?;
+    let answer: EditorAnswer<SelectionRecord> =
+        guest::editor_query(&EditorQuery::Selection, SELECTION_BYTES)
+            .map_err(|e| Failure(format!("the selection: {e}")))?;
+    let picked = answer
+        .items
+        .into_iter()
+        .next()
+        .ok_or("the editor told no selection")?;
 
     // One `Op::Add` for each entry: the kind's number and the entry's values, each under the
     // tag of its field (`rebuild_kinds`).

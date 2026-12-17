@@ -1,28 +1,63 @@
-//! What `editor.overlay` is told and what it returns: a drawing in the course's own space (metres).
-//! The game projects it with the editor's view, draws it under the editor's windows and checks
-//! every number (`rc2k_core::programs::editor::overlay3`).
+//! An overlay's drawing: what [`EditorMode::overlay`](crate::handlers::EditorMode::overlay) is
+//! given and what it answers.
 //!
-//! A drawing is a list of commands in drawing order. `Origin` sets the place every coordinate that
-//! follows is an offset from (an `f64`, so a far corner of a big course keeps its precision while
-//! the offsets stay `f32`). Colours are 8-bit RGBA, drawn with alpha.
+//! A drawing is a list of [`Overlay3Cmd`]s in drawing order, in the course's own space, in
+//! **metres** (x, y up, z; a course unit is 1/65 536 of a metre). The game draws it over the course
+//! in the editor's view, under the editor's windows, each frame until it is no longer good
+//! ([`OverlayValidity`](super::mode::OverlayValidity)).
+//!
+//! [`Overlay3Cmd::Origin`] sets the place every coordinate after it is an offset from, in full
+//! precision, so that the offsets stay small numbers. Colours are red, green, blue and alpha, 0 to
+//! 255 each, drawn with their alpha.
+//!
+//! The game checks the whole drawing before it draws any of it, and refuses (the call fails) a
+//! coordinate that is not a finite number or lies more than [`MAX_OVERLAY_METRES`] from 0, a
+//! width, size or count out of its range, a text that is not plain, and more than
+//! [`MAX_OVERLAY_COMMANDS`] commands or [`MAX_OVERLAY_VERTICES`] vertices (a line counts 2, a
+//! polygon its corners, a marker or a label 1).
+//!
+//! ```
+//! use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd};
+//!
+//! /// A pole 3 m tall at a place given in metres, with a red diamond on top and a name.
+//! fn pole(at: [f64; 3], name: &str) -> Vec<Overlay3Cmd> {
+//!     let red = [255, 40, 40, 255];
+//!     vec![
+//!         // Every place below is from here.
+//!         Overlay3Cmd::Origin(at),
+//!         Overlay3Cmd::Line { a: [0.0, 0.0, 0.0], b: [0.0, 3.0, 0.0], width: 2, rgba: red },
+//!         Overlay3Cmd::Marker { at: [0.0, 3.0, 0.0], shape: MarkerShape::Diamond, size: 10, rgba: red },
+//!         Overlay3Cmd::Label { at: [0.0, 3.5, 0.0], text: name.into(), rgba: [255, 255, 255, 255] },
+//!     ]
+//! }
+//! # assert_eq!(pole([1.0, 2.0, 3.0], "Start").len(), 4);
+//! ```
 
 use crate::block::{BlockError, BlockWriter, Fields};
+#[cfg(doc)]
+use crate::limits::*;
 use crate::tags::interface as tag;
 use crate::wire::Out;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-/// What a marker looks like.
+/// The shape of an [`Overlay3Cmd::Marker`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum MarkerShape {
+    /// An x.
     Cross,
+    /// A square.
     Square,
+    /// A circle.
     Circle,
+    /// A square on its corner.
     Diamond,
 }
 
 impl MarkerShape {
+    /// The shape's code.
+    #[doc(hidden)]
     pub const fn code(self) -> u8 {
         match self {
             MarkerShape::Cross => 0,
@@ -32,6 +67,8 @@ impl MarkerShape {
         }
     }
 
+    /// The shape of a code.
+    #[doc(hidden)]
     pub const fn from_code(code: u8) -> Option<MarkerShape> {
         match code {
             0 => Some(MarkerShape::Cross),
@@ -43,36 +80,52 @@ impl MarkerShape {
     }
 }
 
-/// A command of a drawing.
+/// A command of an overlay's drawing. Places are offsets in metres from the last
+/// [`Overlay3Cmd::Origin`] (from 0 before the first).
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Overlay3Cmd {
-    /// The place, in metres, the coordinates of the commands after it are offsets from.
+    /// The place, in metres on the course, that the places of the commands after it are offsets
+    /// from.
     Origin([f64; 3]),
-    /// A line between two places, `width` pixels wide.
+    /// A line between two places.
     Line {
+        /// One end.
         a: [f32; 3],
+        /// The other end.
         b: [f32; 3],
+        /// How wide, in screen pixels: 1 to [`MAX_OVERLAY_LINE_PX`].
         width: u8,
+        /// Its colour.
         rgba: [u8; 4],
     },
-    /// A polygon (3 to 16 corners): its outline, or filled.
+    /// A polygon: its outline, or filled.
     Poly {
+        /// The corners in order, 3 to [`MAX_OVERLAY_POLY_POINTS`].
         points: Vec<[f32; 3]>,
+        /// Its colour.
         rgba: [u8; 4],
+        /// Whether it is filled; else only its outline is drawn.
         filled: bool,
     },
-    /// A shape of `size` pixels about a place.
+    /// A shape about a place, the same size on the screen however far it is.
     Marker {
+        /// The place.
         at: [f32; 3],
+        /// The shape.
         shape: MarkerShape,
+        /// How big, in screen pixels: 1 to [`MAX_OVERLAY_MARKER_PX`].
         size: u8,
+        /// Its colour.
         rgba: [u8; 4],
     },
-    /// A text at a place.
+    /// A line of text at a place.
     Label {
+        /// The place.
         at: [f32; 3],
+        /// The words: plain text, one line, at most [`MAX_OVERLAY_LABEL_CHARS`] characters.
         text: String,
+        /// Its colour.
         rgba: [u8; 4],
     },
 }
@@ -95,6 +148,7 @@ fn read_colour(f: &mut Fields<'_>) -> Option<[u8; 4]> {
 
 impl Overlay3Cmd {
     /// The record's tag.
+    #[doc(hidden)]
     pub const fn tag(&self) -> u16 {
         match self {
             Overlay3Cmd::Origin(_) => tag::OUT_OVERLAY_ORIGIN,
@@ -194,6 +248,7 @@ impl Overlay3Cmd {
 }
 
 /// A reply of `editor.overlay`: a block with a record per command, in drawing order.
+#[doc(hidden)]
 pub fn overlay_reply(commands: &[Overlay3Cmd]) -> Result<Vec<u8>, BlockError> {
     let mut block = BlockWriter::new();
     for command in commands {
@@ -204,16 +259,24 @@ pub fn overlay_reply(commands: &[Overlay3Cmd]) -> Result<Vec<u8>, BlockError> {
     Ok(block.finish())
 }
 
-/// What `editor.overlay` is told: which overlay, and what its drawing may depend on. The program
-/// asks for the rest (faces, selection, camera) with queries.
+/// What [`EditorMode::overlay`](crate::handlers::EditorMode::overlay) is given: which overlay to
+/// draw, and the state the drawing is made for. The handler asks for the rest (faces, selection,
+/// camera, the document's entries) with [`guest::editor_query`](crate::guest::editor_query).
+///
+/// The call may run [`EDITOR_FUEL_OVERLAY`] instructions and [`EDITOR_MILLIS_OVERLAY`]
+/// milliseconds: a call that runs out of time skips that frame's drawing and is not held against
+/// the handler.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct OverlayIn {
+    /// The overlay's id ([`OverlaySpec::id`](super::mode::OverlaySpec::id)).
     pub id: String,
-    /// How many times the course changed, the document changed and the selection changed since the
-    /// editor opened.
+    /// The course's revision: a number that changes with each change of the course.
     pub course_revision: u32,
+    /// The document's revision: a number that changes with each change of the document.
     pub document_revision: u32,
+    /// The selection's revision: a number that changes with each change of the faces and corner
+    /// places picked.
     pub selection_revision: u32,
 }
 

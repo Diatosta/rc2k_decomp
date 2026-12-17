@@ -76,7 +76,6 @@ fn the_second_phase_keeps_the_first_phases_numbers_and_is_measured() {
             &[],
             Some(&EditorInput {
                 target: "plain",
-                handler: 2,
                 base,
                 pack: false,
                 entries,
@@ -198,7 +197,6 @@ fn a_race_gets_the_first_stage_with_its_timed_lines_either_way() {
         if !backwards {
             let editor = EditorInput {
                 target: "rebuild_test__sample_fwd",
-                handler: 2,
                 base: None,
                 pack: false,
                 entries: &[],

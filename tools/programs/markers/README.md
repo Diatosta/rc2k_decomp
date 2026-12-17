@@ -71,8 +71,9 @@ part:
 | `panels` (`PanelSpec`) | the section of the panel |
 | `overlays` (`OverlaySpec`) | the overlay, and that its drawing stays good until the document changes |
 
-The mode on a built course is a copy of the first with a course builder's two numbers (`course_handler`,
-`edit_handler`) and a file name of its own for the document. Then the mode's handlers, the same for both:
+The mode on a built course is a copy of the first with the course `ModeCourse::BuiltInTwoPhases` (the mod's course
+builder makes it, in two phases) and a file name of its own for the document. Then the mode's handlers, the same for
+both:
 
 ```rust
 let mut mode = EditorMode::new(spec);

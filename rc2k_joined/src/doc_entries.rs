@@ -230,7 +230,7 @@ fn face_fields(count: usize) -> Vec<Field> {
         .collect()
 }
 
-fn kind(id: u16, name: &str, phase: Phase, face_refs: u8, mut fields: Vec<Field>) -> EntryKind {
+fn kind(id: u16, name: &str, phase: Phase, mut fields: Vec<Field>) -> EntryKind {
     fields.splice(
         0..0,
         [
@@ -281,7 +281,6 @@ fn kind(id: u16, name: &str, phase: Phase, face_refs: u8, mut fields: Vec<Field>
     );
     let mut kind = EntryKind::new(id, name, phase, DOCUMENT, MOST_ENTRIES);
     kind.fields = fields;
-    kind.face_refs = face_refs;
     kind
 }
 
@@ -521,15 +520,13 @@ fn build_kinds() -> Vec<EntryKind> {
             KIND_HIDE,
             "Delete a face",
             after,
-            1,
             vec![field(F_FACE, "face", "Face", text(FACE_CHARS), true)],
         ),
-        kind(KIND_CORNER, "Move a corner", after, 1, corner),
+        kind(KIND_CORNER, "Move a corner", after, corner),
         kind(
             KIND_QUAD,
             "Lay a face",
             after,
-            4,
             vec![
                 field(F_LIKE, "like", "Looks like", text(FACE_CHARS), true),
                 field(F_FLIP, "flip", "Turned over", FieldType::Bool, false),
@@ -549,7 +546,6 @@ fn build_kinds() -> Vec<EntryKind> {
             KIND_TEXTURE,
             "Take a picture",
             after,
-            2,
             vec![
                 field(F_FACE, "face", "Face", text(FACE_CHARS), true),
                 field(
@@ -565,7 +561,6 @@ fn build_kinds() -> Vec<EntryKind> {
             KIND_MERGE,
             "Merge corners",
             after,
-            MOST_MERGED as u8,
             vec![field(
                 F_PLACE,
                 "place",
@@ -579,16 +574,15 @@ fn build_kinds() -> Vec<EntryKind> {
             .chain(corner_fields(MOST_MERGED, 2))
             .collect(),
         ),
-        kind(KIND_RUN, "Barrier run", before, 0, run),
-        kind(KIND_GROUND, "Road's land", before, 0, ground),
-        kind(KIND_TREE_WALL, "Wall of trees", before, 0, tree_wall),
-        kind(KIND_LIGHT, "Light of the land", before, 0, light),
-        kind(KIND_OBJECT, "Object put on the course", after, 0, object),
+        kind(KIND_RUN, "Barrier run", before, run),
+        kind(KIND_GROUND, "Road's land", before, ground),
+        kind(KIND_TREE_WALL, "Wall of trees", before, tree_wall),
+        kind(KIND_LIGHT, "Light of the land", before, light),
+        kind(KIND_OBJECT, "Object put on the course", after, object),
         kind(
             KIND_TEXTURE_ADD,
             "Texture added to the course's table",
             after,
-            0,
             vec![
                 field(
                     F_TEXTURE_KIND,
@@ -613,7 +607,6 @@ fn build_kinds() -> Vec<EntryKind> {
             KIND_LAY,
             "Face laid by a tool",
             after,
-            0,
             [
                 field(
                     F_RECORD,
@@ -651,7 +644,6 @@ fn build_kinds() -> Vec<EntryKind> {
             KIND_SCULPT,
             "Ground sculpted",
             after,
-            0,
             F_CORNERS
                 .iter()
                 .take(MOST_SCULPT_FIELDS)
@@ -671,7 +663,6 @@ fn build_kinds() -> Vec<EntryKind> {
             KIND_CORNER_LIGHT,
             "Light of corners",
             after,
-            MOST_MERGED as u8,
             vec![
                 field(
                     F_CORNER_TO,
@@ -699,7 +690,6 @@ fn build_kinds() -> Vec<EntryKind> {
             KIND_FACES_TEXTURE,
             "Texture of faces",
             after,
-            MOST_FACES as u8,
             vec![
                 field(
                     F_TEXTURE_KIND,
@@ -748,7 +738,6 @@ fn build_kinds() -> Vec<EntryKind> {
             KIND_FACES_SWITCHES,
             "Switches of faces",
             after,
-            MOST_FACES as u8,
             vec![
                 field(
                     F_SWITCHES_SET,
@@ -773,7 +762,6 @@ fn build_kinds() -> Vec<EntryKind> {
             KIND_FACES_OVER,
             "Picture over faces",
             after,
-            MOST_FACES as u8,
             vec![field(
                 F_TEXTURE_KIND,
                 "texture",
@@ -792,7 +780,6 @@ fn build_kinds() -> Vec<EntryKind> {
             KIND_CORNER_OPACITY,
             "Opacity of the picture over corners",
             after,
-            MOST_MERGED as u8,
             vec![
                 field(
                     F_CORNER_TO,

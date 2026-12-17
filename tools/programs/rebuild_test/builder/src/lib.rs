@@ -21,7 +21,7 @@
 use rc2k_program::builder::{Bank, BuildIn, Course, Line, LineRole, Section};
 use rc2k_program::built::Origins;
 use rc2k_program::editor::build_in::EntryIn;
-use rc2k_program::editor::entry::{Value, decode_payload};
+use rc2k_program::editor::entry::{Phase, Value, decode_payload};
 use rc2k_program::guest::{self, Failure, Level};
 use rebuild_kinds::{KIND_HIDE, KIND_LIFT, KIND_QUAD, KIND_TEXTURE};
 
@@ -240,8 +240,8 @@ fn second_phase(first_phase_course: &[u8], entries: &[EntryIn<'_>]) -> Result<Co
     let mut added = 0u32;
 
     for entry in entries {
-        // Phase 1 entries are the ones applied after the build; this mod has no others.
-        if entry.phase != 1 {
+        // The entries applied after the build: this mod has no others.
+        if entry.phase != Phase::AfterBuild {
             continue;
         }
         // An entry of a kind this builder does not know (another mode's) is left alone.
