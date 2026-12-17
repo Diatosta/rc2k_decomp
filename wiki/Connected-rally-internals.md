@@ -435,8 +435,8 @@ level strip as the wall eases to the road's own, and no land is left between the
 strip reaches it.
 
 The **level ground beyond the edge strip** (out to the profile's ground width) is a face of its own only where the
-stage has one there: where half its rows or more have a face that begins no more than a metre before the strip's
-far side and ends no more than a metre beyond the level ground's (`Strip::has_verge_face`). Else the stage's face
+stage ends a face there: where half its rows or more have a face on that side that ends half a metre or more beyond
+the edge strip and no more than a metre beyond the level ground's end (`Strip::has_verge_face`). Else the stage's face
 beyond its edge runs on (up a bank, to its wall) and the road's land begins at the edge strip, one face in that
 face's picture: cut in two at the level ground's end, a patch picture of the stage's cycle lay twice across, the
 far side of the one meeting the near side of the other in a straight seam. The two stages' answers ease into each

@@ -13,9 +13,10 @@ use super::profile::{
 };
 use std::collections::BTreeMap;
 
-/// How far, in metres, a face of a stage's row may begin before the road's edge strip's far
-/// side, or end beyond the level ground's, and still be the face of the level ground beyond
-/// the strip (`Strip::has_verge_face`).
+/// How far beyond the road's edge strip, in metres, a face of a stage's row must end, and how
+/// far beyond the level ground's end at the most, for the level ground to be a face of its own
+/// (`Strip::has_verge_face`).
+const VERGE_FACE_IN: f64 = 0.5;
 const VERGE_FACE_OFF: f64 = 1.0;
 /// How far beyond the road's edge, in metres, the face beside the road is looked for in the
 /// end's last row (`Strip::end_edge`).
@@ -694,22 +695,21 @@ impl Strip {
         ((at_end - usual).abs() <= END_EDGE_OFF).then_some(at_end)
     }
 
-    /// Whether the stage's rows have a face of their own over the level ground beyond the
-    /// road's edge strip on a side: in half the rows or more, a face that begins no more than
-    /// `VERGE_FACE_OFF` metres before `edge` metres from the route and ends no more than that
-    /// far beyond `ground`. Where they have none (the face beyond the edge strip runs on up a
-    /// bank, in one picture), a road's land beyond its edge strip is not cut in two at the end
-    /// of its level ground: the stage's picture would lie there twice across. True for a strip
-    /// with no rows.
+    /// Whether the stage's rows end a face within the level ground beyond the road's edge strip
+    /// on a side: in half the rows or more, a face on that side whose far end lies beyond
+    /// `edge` metres from the route (by `VERGE_FACE_IN` or more) and no more than
+    /// `VERGE_FACE_OFF` beyond `ground`. Where they do not (the face beyond the edge strip
+    /// runs on up a bank, in one picture), a road's land beyond its edge strip is not cut in
+    /// two at the end of its level ground: the stage's picture would lie there twice across.
+    /// True for a strip with no rows.
     pub fn has_verge_face(&self, left: bool, edge: f64, ground: f64) -> bool {
         let sign = if left { 1.0 } else { -1.0 };
-        let over_verge = |c: &Cell| {
-            let (near, far) = (sign * c.across.0, sign * c.across.1);
-            let (near, far) = (near.min(far), near.max(far));
-            near >= edge - VERGE_FACE_OFF && far > edge && far <= ground + VERGE_FACE_OFF
+        let ends_there = |c: &Cell| {
+            let far = (sign * c.across.0).max(sign * c.across.1);
+            far >= edge + VERGE_FACE_IN && far <= ground + VERGE_FACE_OFF
         };
         let with = (self.rows.iter())
-            .filter(|row| row.iter().any(over_verge))
+            .filter(|row| row.iter().any(ends_there))
             .count();
         2 * with >= self.rows.len()
     }

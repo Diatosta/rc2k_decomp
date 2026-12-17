@@ -1541,9 +1541,13 @@ impl<'a> Terrain<'a> {
             .map(|reach| reach.min(from_place))
             .filter(|reach| *reach > widths.road + EDGE_GAP);
         let edge_to_wall = stage_edge.is_some_and(|reach| reach > from_place - EDGE_GAP);
+        // (At the join too the level ground is no wider than the edge strip where the end's
+        // stage has no face of its own there: it tapered from the profile's width to the
+        // strip's along the meeting, a wedge in the verge's picture on the stage's bank.)
+        let join_level = lerp(widths.edge, widths.ground, verge_of(end));
         let join_ground = local
             .map_or(level, |b| level.min(b.distance - EDGE_GAP))
-            .min(widths.ground)
+            .min(join_level)
             .max(widths.road + EDGE_GAP);
         let join_ground = stage_edge.map_or(join_ground, |reach| join_ground.max(reach));
         let ground = lerp(join_ground, own_ground, shift) + widen;
