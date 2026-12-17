@@ -8,7 +8,7 @@ run a first one **outside the game's repository**. The other pages of the sectio
 
 | Page | Holds |
 | --- | --- |
-| [The API](Program-API) | the fourteen functions, the exports, the blocks, every limit |
+| [The API](Program-API) | the fifteen functions, the exports, the blocks, every limit |
 | [Course builders](Program-course-builders) | a rally whose course a program builds from stages' files; the kept build; replays |
 | [Interface programs](Program-interface) | HUD pieces, menu entries, the debug window's section |
 | [Editor modes](Program-editor-modes) | a mode of the stage editor with its own document |
@@ -38,7 +38,7 @@ A program is code from a stranger as far as the game is concerned. Nothing it re
 
 | Rule | What it means |
 | --- | --- |
-| No operating system | The game gives a module fourteen functions (`read`, `size`, `log`, `progress`, `fail`, `query`, `store_get`, `store_put`, `store_delete`, `set_handlers`, and for pictures `picture_read`, `text_pixels`, `picture_put` and `picture_drop`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
+| No operating system | The game gives a module fifteen functions (`read`, `size`, `log`, `progress`, `fail`, `query`, `store_get`, `store_put`, `store_delete`, `set_handlers`, and for pictures and texts `picture_read`, `text_pixels`, `picture_put`, `picture_drop` and `text_box`) and nothing else: no WASI, no files of the system, no sockets, no clock, no random numbers, no threads. A module that imports anything else is refused when it is loaded, naming the import. |
 | A fixed feature set | Core WebAssembly with sign extension, saturating float-to-integer, multi-value, bulk memory and reference types. SIMD, threads, memory64, tail calls, a second memory and a start function are refused. |
 | Memory | One memory. A module may declare up to 1 GB and use up to 768 MB as a course builder, 64 MB as an interface program; `memory.grow` past that answers -1. |
 | Time | Every call has a count of instructions (the same on every machine) and a time by the clock; whichever ends first stops the call. |
@@ -291,9 +291,8 @@ game.
 | `tools/programs/connected_builder`, `connected_editor` | the connected rally |
 | `tools/programs/flat_report` | the game's test program, in the raw form: `read_file`, `progress`, `log`, a report, with the blocks written by hand |
 
-Each sample's `README.md` walks through its files and its code, function by function: in `mods/<id>/` for the mods the
-game ships, beside the source for `race_probe`, and for `markers` and `rebuild_test` (whose `mods/<id>/README.md` says
-what the mod does and how to try it).
+Each of these folders has a `README.md` that walks through the program's files and its code, function by function.
+The mod's own `README.md` (`mods/<id>/`) says what the mod does and how to try it.
 
 `tools/programs/` is one cargo workspace. `tools/programs/build_mods.sh` builds every program in it and copies each into
 its mod (`mods/<id>/programs/`, and `tools/programs/race_probe/mod/programs/` for the one kept with its source);

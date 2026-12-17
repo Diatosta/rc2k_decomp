@@ -224,6 +224,7 @@ pub mod interface {
     pub const OUT_DRAW_CLIP: u16 = 0x0298;
     pub const OUT_DRAW_END_CLIP: u16 = 0x0299;
     pub const OUT_DRAW_META: u16 = 0x029A;
+    pub const OUT_DRAW_CLIP_CIRCLE: u16 = 0x02B3;
 
     /// Output of `rc2k_init`, once per editor mode the program registers (`editor::mode`).
     pub const OUT_EDITOR_MODE: u16 = 0x02A0;
@@ -290,6 +291,7 @@ pub mod interface {
         OUT_DRAW_CLIP,
         OUT_DRAW_END_CLIP,
         OUT_DRAW_META,
+        OUT_DRAW_CLIP_CIRCLE,
     ];
 }
 
@@ -423,6 +425,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(interface::OUT_DRAW_CLIP),
     named!(interface::OUT_DRAW_END_CLIP),
     named!(interface::OUT_DRAW_META),
+    named!(interface::OUT_DRAW_CLIP_CIRCLE),
     named!(interface::OUT_EDITOR_MODE),
     named!(interface::OUT_EDITOR_OP),
     named!(interface::OUT_DEBUG_TITLE),

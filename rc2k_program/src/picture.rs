@@ -155,7 +155,10 @@ pub enum GamePicture {
     /// map it holds (ask for [`HudInput::Map`](crate::hud::HudInput::Map)). Only in a piece
     /// that is `per_player` or drawn for one player; nothing is drawn when the view has no map.
     Map,
-    /// The frame the gear sits in.
+    /// The frame the gear sits in. Its window (the opening the gear shows in) is where the
+    /// game puts the gear's own picture ([`GamePicture::Gear`], 30 by 44): 8 pixels in from the
+    /// frame's left edge and 8 down from its top. Drawn at its own size, a pixel of the
+    /// picture is a unit.
     GearFrame,
     /// The digit or letter of a gear: -1 is `R`, 0 is `N`, 1 to 7 the digits. Another number
     /// refuses the drawing.

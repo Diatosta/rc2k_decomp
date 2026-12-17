@@ -145,6 +145,14 @@ pub const PICTURE_READ: &str = "picture_read";
 /// would make a picture wider than a picture may be.
 /// [`guest::text_pixels`](crate::guest::text_pixels) wraps it.
 pub const TEXT_PIXELS: &str = "text_pixels";
+/// `text_box(font_ptr, font_len, text_ptr, text_len, dst_ptr, dst_len) -> i32`: where one
+/// line of text in a font file of the mod's `programs/` folder lies and what its letters cover,
+/// as five little-endian `f32` (20 bytes): the line's width, then the left, top, right and
+/// bottom of the box round the letters' ink, all in line heights from the line's left end and
+/// top edge ([`TextBox`](crate::draw::TextBox)). Answers 20, or a [`HostError`]; when `dst_len`
+/// is less than 20 nothing is written. Refused as [`TEXT_PIXELS`] refuses a font and a text.
+/// [`guest::text_box`](crate::guest::text_box) wraps it.
+pub const TEXT_BOX: &str = "text_box";
 /// `picture_put(id, width, height, ptr, len) -> i32`: hands the game a picture of the
 /// program's making, `width * height * 4` bytes of pixels (red, green, blue, alpha; rows from
 /// the top) at `ptr`. `id` -1 makes a new picture and answers its id (0 or more); the id of a
@@ -178,6 +186,14 @@ const TEXT_PIXELS_PARAMS: &[Value] = &[
     Value::I32,
     Value::I32,
 ];
+const TEXT_BOX_PARAMS: &[Value] = &[
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+    Value::I32,
+];
 const PICTURE_PUT_PARAMS: &[Value] = &[Value::I32, Value::I32, Value::I32, Value::I32, Value::I32];
 const PICTURE_DROP_PARAMS: &[Value] = &[Value::I32];
 const QUERY_PARAMS: &[Value] = &[
@@ -191,9 +207,9 @@ const QUERY_PARAMS: &[Value] = &[
 
 /// Every function the game gives a module of API version 1, with its signature: [`READ`],
 /// [`SIZE`], [`LOG`], [`PROGRESS`], [`FAIL`], [`QUERY`], the store's three ([`STORE_GET`],
-/// [`STORE_PUT`], [`STORE_DELETE`]), [`SET_HANDLERS`] and the pictures' four
-/// ([`PICTURE_READ`], [`TEXT_PIXELS`], [`PICTURE_PUT`], [`PICTURE_DROP`]). Every kind of
-/// program may import all of them; a function a kind or a moment does not allow answers
+/// [`STORE_PUT`], [`STORE_DELETE`]), [`SET_HANDLERS`], the pictures' four ([`PICTURE_READ`],
+/// [`TEXT_PIXELS`], [`PICTURE_PUT`], [`PICTURE_DROP`]) and [`TEXT_BOX`]. Every kind of program
+/// may import all of them; a function a kind or a moment does not allow answers
 /// [`HostError::NotAllowed`] when it is called.
 pub const IMPORTS: &[Import] = &[
     Import {
@@ -264,6 +280,11 @@ pub const IMPORTS: &[Import] = &[
     Import {
         name: PICTURE_DROP,
         params: PICTURE_DROP_PARAMS,
+        result: Value::I32,
+    },
+    Import {
+        name: TEXT_BOX,
+        params: TEXT_BOX_PARAMS,
         result: Value::I32,
     },
 ];
@@ -423,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn the_imports_are_the_fourteen_functions() {
+    fn the_imports_are_the_fifteen_functions() {
         let names: alloc::vec::Vec<_> = IMPORTS.iter().map(|i| i.name).collect();
         assert_eq!(
             names,
@@ -441,7 +462,8 @@ mod tests {
                 "picture_read",
                 "text_pixels",
                 "picture_put",
-                "picture_drop"
+                "picture_drop",
+                "text_box"
             ]
         );
         assert_eq!(import_named("read").unwrap().params.len(), 5);

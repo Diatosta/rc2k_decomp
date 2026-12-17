@@ -3,8 +3,9 @@
 *Category: [Modding](Modding)*
 
 The repository's `mods/` folder holds mods to read and to copy from. Each has a `README.md` at the root of its
-folder. It says what the mod does, walks through its files and, for a mod with a program, through the program's code,
-and says how to make a mod like it.
+folder. It says what the mod does and how to try it; a mod with no program also walks through its files and says how
+to make a mod like it. A mod with a program has a second `README.md` beside the program's source
+([The programs' source](#the-programs-source)), which walks through the code, function by function.
 This wiki may be read apart from the repository, so each README's path in the repository is given here. A built game
 carries the same folders in its own `mods` folder, all switched off. None holds anything of the original game.
 
@@ -47,10 +48,9 @@ The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list
 ## The programs' source
 
 A program mod's source is in `tools/programs/<name>/`: `damage_hud`, `dash_hud`, `widgets_gallery`, `career_test`,
-`markers`, `rebuild_test`, `connected_builder` and `connected_editor`. The mod's README walks through it; for
-`markers` and `rebuild_test` the mod's README says what it does and how to try it, and the walk through the code is
-`tools/programs/<name>/README.md`. One smaller mod is kept whole beside its source, with a README there:
-`tools/programs/race_probe` (a race started by a program).
+`markers`, `rebuild_test`, `connected_builder` and `connected_editor`. The mod's README says what the mod does and how
+to try it; the walk through the code, function by function, is `tools/programs/<name>/README.md`. One smaller mod is
+kept whole beside its source, with a README there: `tools/programs/race_probe` (a race started by a program).
 
 `tools/programs/` is one cargo workspace, and `tools/programs/build_mods.sh` builds every program in it and copies each
 into its mod. The samples name the API crate by its path, because they live in the repository. A mod of your own starts

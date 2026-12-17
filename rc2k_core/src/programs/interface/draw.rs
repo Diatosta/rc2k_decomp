@@ -123,10 +123,10 @@ pub fn decode_draw_list(bytes: &[u8], context: &DrawContext) -> Result<DrawList,
         valid: Valid::Every,
         rate_divisor: 1,
     };
-    let (mut depth, mut meta) = (0usize, false);
+    let (mut open, mut meta) = (Vec::with_capacity(MAX_CLIP_DEPTH), false);
     for record in block.records() {
         let command = read_record(record.tag, record.data, 1, |f| DrawCmd::read(record.tag, f))?;
-        let cost = check_command(&command, context, &mut depth)?;
+        let cost = check_command(&command, context, &mut open)?;
         if let DrawCmd::Meta {
             valid,
             rate_divisor,
@@ -148,7 +148,7 @@ pub fn decode_draw_list(bytes: &[u8], context: &DrawContext) -> Result<DrawList,
         }
         list.commands.push(command);
     }
-    if depth != 0 {
+    if !open.is_empty() {
         return Err(Refusal::new("ends inside a clip"));
     }
     Ok(list)
@@ -211,11 +211,30 @@ fn check_own_file(what: &str, file: &str, endings: &[&str]) -> Result<(), Refusa
     )))
 }
 
-/// Checks one command and returns what it costs in vertices.
+/// The shape of a clip a list has open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OpenClip {
+    Rect,
+    Circle,
+}
+
+/// Opens a clip of `shape`, if the list has room for one more.
+fn open_clip(open: &mut Vec<OpenClip>, shape: OpenClip) -> Result<(), Refusal> {
+    if open.len() == MAX_CLIP_DEPTH {
+        return Err(Refusal::new(format!(
+            "nests clips deeper than {MAX_CLIP_DEPTH}"
+        )));
+    }
+    open.push(shape);
+    Ok(())
+}
+
+/// Checks one command and returns what it costs in vertices. `open` is the clips the list has
+/// open, the outermost first.
 fn check_command(
     command: &DrawCmd,
     context: &DrawContext,
-    depth: &mut usize,
+    open: &mut Vec<OpenClip>,
 ) -> Result<u32, Refusal> {
     Ok(match command {
         DrawCmd::Anchor(_) | DrawCmd::Blend(_) | DrawCmd::Meta { .. } => 0,
@@ -276,6 +295,13 @@ fn check_command(
             check_text("drawn text", text, MAX_DRAW_TEXT_CHARS, false, false)?;
             match font {
                 Font::Game(number) => {
+                    // The game's fonts are drawn by the game's own text code, which cuts to
+                    // rectangles only.
+                    if open.contains(&OpenClip::Circle) {
+                        return Err(Refusal::new(
+                            "draws text in one of the game's fonts inside a round clip (only a font file of the mod is cut to a circle)",
+                        ));
+                    }
                     if *number >= context.fonts {
                         return Err(Refusal::new(format!(
                             "draws in font {number}, of the {} there are",
@@ -326,17 +352,17 @@ fn check_command(
         }
         DrawCmd::Clip(r) => {
             rect(r)?;
-            if *depth == MAX_CLIP_DEPTH {
-                return Err(Refusal::new(format!(
-                    "nests clips deeper than {MAX_CLIP_DEPTH}"
-                )));
-            }
-            *depth += 1;
+            open_clip(open, OpenClip::Rect)?;
+            0
+        }
+        DrawCmd::ClipCircle { centre, radius } => {
+            point(centre)?;
+            size("radius", *radius)?;
+            open_clip(open, OpenClip::Circle)?;
             0
         }
         DrawCmd::EndClip => {
-            *depth = depth
-                .checked_sub(1)
+            open.pop()
                 .ok_or_else(|| Refusal::new("ends a clip it did not begin"))?;
             0
         }
@@ -689,6 +715,65 @@ mod tests {
         too_deep.push(clip);
         too_deep.extend(vec![DrawCmd::EndClip; MAX_CLIP_DEPTH + 1]);
         assert!(refused(&too_deep));
+    }
+
+    #[test]
+    fn a_round_clip_nests_as_a_clip_and_takes_no_text_in_the_games_fonts() {
+        let round = DrawCmd::ClipCircle {
+            centre: p(10.0, 10.0),
+            radius: 5.0,
+        };
+        let square = DrawCmd::Clip(RectF {
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+        });
+        let text = |font: Font| DrawCmd::Text {
+            font,
+            text: "x".into(),
+            at: p(0.0, 0.0),
+            size: 20.0,
+            align: TextAlign::Left,
+            color: [255; 4],
+        };
+        let own = || Font::File("programs/digits.ttf".into());
+        // It opens and closes as a clip does, and counts towards the same depth.
+        assert!(!refused(&[round.clone(), rect_cmd(1.0), DrawCmd::EndClip]));
+        assert!(refused(std::slice::from_ref(&round)));
+        let mut too_deep = vec![round.clone(); MAX_CLIP_DEPTH + 1];
+        too_deep.extend(vec![DrawCmd::EndClip; MAX_CLIP_DEPTH + 1]);
+        assert!(refused(&too_deep));
+        // A radius is a size: not negative, not past the coordinates' range.
+        for radius in [-1.0, f32::NAN, 1e9] {
+            let odd = DrawCmd::ClipCircle {
+                centre: p(0.0, 0.0),
+                radius,
+            };
+            assert!(refused(&[odd, DrawCmd::EndClip]), "{radius}");
+        }
+        // The mod's own font is cut to the circle; the game's fonts are not, so they are refused
+        // anywhere inside one, and taken again once it is closed.
+        assert!(!refused(&[round.clone(), text(own()), DrawCmd::EndClip]));
+        assert!(refused(&[
+            round.clone(),
+            text(Font::Game(0)),
+            DrawCmd::EndClip
+        ]));
+        assert!(refused(&[
+            round.clone(),
+            square.clone(),
+            text(Font::Game(0)),
+            DrawCmd::EndClip,
+            DrawCmd::EndClip,
+        ]));
+        assert!(!refused(&[
+            round,
+            DrawCmd::EndClip,
+            square,
+            text(Font::Game(0)),
+            DrawCmd::EndClip,
+        ]));
     }
 
     #[test]

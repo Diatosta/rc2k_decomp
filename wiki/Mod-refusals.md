@@ -422,6 +422,7 @@ A drawing the game refuses is skipped, as above, and the reason is `returned a r
 | `<why>` | Cause and fix |
 | --- | --- |
 | `draws in font <n>, of the 2 there are` | `Font::Game(n)` is 0 or 1. |
+| `draws text in one of the game's fonts inside a round clip (only a font file of the mod is cut to a circle)` | A `Text` with `Font::Game` between a `ClipCircle` and its `EndClip`. Put the text after the `EndClip`, or use `Font::File`. |
 | `` draws the character U+<code>, which the game's fonts have not (ASCII and Latin-1 letters, digits, punctuation and spaces, each accented letter as one character) `` | A text in a game font has a character those fonts cannot draw. Use a font file of the mod (`Font::File`) for it. |
 | `` draws a font "<file>", which is not a .ttf or .otf file of its programs/ folder (a path of lower-case letters, digits and _ - . with / between folders) `` | `Font::File` names something other than a `.ttf` or `.otf` in the mod's `programs/` folder. |
 | `` draws a picture "<file>", which is not a .png file of its programs/ folder (a path of lower-case letters, digits and _ - . with / between folders) `` | A `PictureRef::File` that is not a `.png` in `programs/`. |
@@ -446,17 +447,20 @@ and the game writes why in `rc2k.log`, as `program of <id> [warn]: the game refu
 
 | Reason | Function and code | Cause and fix |
 | --- | --- | --- |
-| `<file> is not in the mod` | `read_picture`, `text_pixels`: `NotFound` | No such file in the mod's `programs/` folder. |
-| `<file> is more than <n> bytes` | `read_picture`: `TooBig` (4194304); `text_pixels`: `TooBig` (2097152) | The file is too large. |
+| `<file> is not in the mod` | `read_picture`, `text_pixels`, `text_box`: `NotFound` | No such file in the mod's `programs/` folder. |
+| `<file> is more than <n> bytes` | `read_picture`: `TooBig` (4194304); `text_pixels`, `text_box`: `TooBig` (2097152) | The file is too large. |
 | `the picture <file> is <n> bytes (a picture file is at most 4194304)` | `read_picture`: `TooBig` | The same, found after reading. |
 | `the picture <file>: a file that is not a PNG` | `read_picture`: `BadArgument` | The file's first bytes are not a PNG's. Other words after the colon are the PNG reader's own (a PNG without its header first, an interlaced PNG, a damaged one). |
 | `the picture <file> is <w> by <h> pixels (a picture is 1 to 1024 pixels a side)` | `read_picture`: `TooBig`; `BadArgument` when a side is 0 | A picture side past 1024. |
-| `the font <file> <why>` | `text_pixels`: `TooBig` for a font file over 2097152 bytes, else `BadArgument` | The file is not a font the game reads, as `is not a TrueType or OpenType font the game can read (<why>)`. |
-| `the font <file>: the program uses 4 font files already` | `text_pixels`: `QuotaUsed` | At most 4 font files in use. |
+| `the font <file> <why>` | `text_pixels`, `text_box`: `TooBig` for a font file over 2097152 bytes, else `BadArgument` | The file is not a font the game reads, as `is not a TrueType or OpenType font the game can read (<why>)`. |
+| `the font <file>: the program uses 4 font files already` | `text_pixels`, `text_box`: `QuotaUsed` | At most 4 font files in use. |
 | `the font <file> cannot draw "<text>": <why>` | `text_pixels`: `TooBig` when the words would be wider than 1024 pixels (`pixels wide`), else `BadArgument` | The font cannot make this text at this height. |
 | `a text picture <n> pixels high (a line is 4 to 256 pixels)` | `text_pixels`: `BadArgument` | `height` outside 4 to 256. |
 | `a text picture of <n> characters (1 to 64)` | `text_pixels`: `BadArgument` | An empty text, or one over 64 characters. |
 | `a text picture with a control character` | `text_pixels`: `BadArgument` | A line break, a tab or another control character. |
+| `a measured text of <n> characters (1 to 64)` | `text_box`: `BadArgument` | An empty text, or one over 64 characters. |
+| `a measured text with a control character` | `text_box`: `BadArgument` | A line break, a tab or another control character. |
+| `the font <file> cannot measure "<text>": <why>` | `text_box`: `BadArgument` | A glyph of the text is not a letter's outline (`a glyph that reaches more than two lines past its place`, `a glyph of more than 20000 segments`). |
 | `a text picture is <w> by <h> pixels (a picture is 1 to 1024 pixels a side)` | `text_pixels`: `TooBig` | The words are wider than a picture may be. |
 | `a made picture is <w> by <h> pixels (a picture is 1 to 1024 pixels a side)` | `make_picture`, `replace_picture`: `TooBig`; `BadArgument` when a side is 0 | A made picture is 1 to 1024 pixels a side. |
 | `a made picture of <w> by <h> pixels came with <n> bytes, not the <m> it has` | `make_picture`: `BadArgument` | `rgba` is not `width * height * 4` bytes. |

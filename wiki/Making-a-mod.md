@@ -264,9 +264,9 @@ each section, and the log names each section a car finishes.
 
 ## 5. The other samples
 
-- **`damage_hud`**: a HUD piece made by a program (WebAssembly, source `tools/programs/damage_hud`; the mod's
+- **`damage_hud`**: a HUD piece made by a program (WebAssembly, source `tools/programs/damage_hud`, whose
   `README.md` walks through the program; its labels are keys of the mod's `lang/` files, in six languages, see [Mod texts](Mod-texts)). See [Interface programs](Program-interface).
-- **`dash_hud`**: pieces that replace the game's rev counter, gear and map (source `tools/programs/dash_hud`): a PNG and a
+- **`dash_hud`**: pieces that replace the game's rev counter, gear and map (source `tools/programs/dash_hud`, with a `README.md` that walks through it): a PNG and a
   font of the mod, a dial the program paints for the car in use, the game's own pictures. See [Interface programs](Program-interface#pictures).
 - **`markers`** and **`rebuild_test`**: the two small samples of a stage-editor mode and of a course builder (source
   `tools/programs/markers`, `tools/programs/rebuild_test`). Each has a rally of one drive on a course its builder
