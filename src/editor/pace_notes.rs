@@ -325,6 +325,8 @@ pub(super) fn suggest(editor: &mut Editor) -> String {
             .suggested
             .extend(found.notes.into_iter().map(|s| (direction, s)));
     }
+    // Every suggestion starts ticked in the window's list.
+    editor.pace.window.ticked = vec![true; editor.pace.suggested.len()];
     told.dedup();
     let line = if editor.pace.suggested.is_empty() {
         "pace notes: nothing to suggest (the course has no start line, or no bend, crest or finish after it)".to_owned()
