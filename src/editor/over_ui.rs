@@ -6,7 +6,7 @@
 use super::panel::{looks_to_change, said};
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::Ui;
-use rc2k_core::stage_edit::over::corner_opacities;
+use rc2k_core::stage_edit::over::{corner_opacities, opacity_at};
 use rc2k_program::editor::calls::HostEditIn;
 use rc2k_program::editor::fade;
 use rc2k_program::editor::mode::HostEdits;
@@ -79,6 +79,27 @@ pub(super) fn over_controls(ui: &Ui, editor: &mut Editor) {
         "Opacity of the picture over, at each picked corner.",
         "Opacity of the picture over the face's own, at each picked corner (Tab picks corners): 0 clear, 255 full.",
     );
+    // What the picked corners show now, and the field set to it whenever the pick or the opacities
+    // there change (the lowest, when they differ); typing in the field changes neither.
+    let points = editor.moving_points();
+    let range = opacity_at(&editor.image, &editor.users, &points, |f| {
+        !editor.session.is_removed(f)
+    });
+    ui.text_disabled(match range {
+        None if points.is_empty() => "No corners picked.".to_owned(),
+        None => "No picture over at the picked corners.".to_owned(),
+        Some((low, high)) if low == high => format!("Opacity there: {low}"),
+        Some((low, high)) => format!("Opacity there: mixed {low}..{high}"),
+    });
+    match range {
+        Some(range) => {
+            if editor.over_seen.as_ref() != Some(&(points.clone(), range)) {
+                editor.over_opacity = i32::from(range.0);
+                editor.over_seen = Some((points, range));
+            }
+        }
+        None => editor.over_seen = None,
+    }
     ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
     ui.slider("Opacity##over", 0, 255, &mut editor.over_opacity);
     ui.same_line();

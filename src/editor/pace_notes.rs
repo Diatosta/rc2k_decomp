@@ -2,7 +2,9 @@
 //! `pacenotes.toml` read with the stage, kept on its road when the road line is applied, imported
 //! from the course's own calls, and written with the stage's Save, its comments kept. Each change
 //! is a step of the editor's one undo timeline; the notes' following their road at an Apply is
-//! tied to the Apply's step. (The window that shows and edits them comes later; the test driver
+//! tied to the Apply's step. Calls can be suggested from the road (`suggest`, a list with the
+//! reason for each, kept until the road is applied again) and taken in whole or in part
+//! (`take`, one step). (The window that shows and edits them comes later; the test driver
 //! reaches them through `remote`.)
 //!
 //! A save checks the notes against the course being saved, as the game's load will: notes the
@@ -10,7 +12,8 @@
 //! mod the game refuses.
 
 use super::state::{Editor, Target};
-use rc2k_core::race::pace_file::{Anchor, Corner, Direction, FILE, Note, Phrase};
+use rc2k_core::race::pace_file::{Anchor, Corner, Direction, FILE, Note, Phrase, Route};
+use rc2k_core::race::pace_suggest::Suggested;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::pace_doc::{MainRoad, PaceDoc};
 
@@ -21,6 +24,8 @@ pub struct State {
     /// The stage's file could not be read (the reason): it is left as it is, and nothing is saved
     /// over it.
     pub unread: Option<String>,
+    /// The calls last suggested from the road, for review: each direction's, in the order driven.
+    pub suggested: Vec<(Direction, Suggested)>,
 }
 
 impl State {
@@ -46,14 +51,17 @@ pub(super) fn of_stage(target: &Target) -> State {
         .and_then(|bytes| String::from_utf8(bytes).map_err(|_| format!("{FILE} is not text")))
         .and_then(|text| PaceDoc::read(&id, &text));
     match read {
-        Ok(doc) => State { doc, unread: None },
+        Ok(doc) => State {
+            doc,
+            ..State::default()
+        },
         Err(why) => {
             crate::program_log::log(&format!(
                 "editor: the pace notes of {id} cannot be read, so they are left as they are: {why}"
             ));
             State {
-                doc: PaceDoc::new(),
                 unread: Some(why),
+                ..State::default()
             }
         }
     }
@@ -125,6 +133,8 @@ pub(super) fn follow_apply(
     after: Option<&MainRoad>,
     new: &[u8],
 ) -> Option<String> {
+    // The suggestions were for the course before.
+    editor.pace.suggested.clear();
     let after = after?;
     let doc = &editor.pace.doc;
     if Direction::ALL
@@ -275,6 +285,165 @@ pub(super) fn import(editor: &mut Editor) -> String {
     line
 }
 
+/// Calls suggested from the course's road for both directions (`rc2k_core::race::pace_suggest`):
+/// the bends, square corners, hairpins, crests, the finish, and the junctions, fords and bridges
+/// the stage's lines know of. Kept for review (`State::suggested`); nothing is changed. The line
+/// to tell.
+pub(super) fn suggest(editor: &mut Editor) -> String {
+    editor.pace.suggested.clear();
+    let mut told = Vec::new();
+    let mut counts = Vec::new();
+    for direction in Direction::ALL {
+        let features = match rc2k_core::stage_edit::pace_features::features(
+            editor.session.lines(),
+            editor.session.junctions(),
+            &editor.image,
+            direction,
+        ) {
+            Ok(features) => features,
+            Err(why) => {
+                told.push(format!(
+                    "the road's junctions and fords are not known: {why}"
+                ));
+                Vec::new()
+            }
+        };
+        let found = rc2k_core::race::pace_suggest::suggest(&editor.image, direction, &features);
+        for line in &found.left_out {
+            crate::program_log::log(&format!("editor: pace notes suggestion left out: {line}"));
+        }
+        counts.push(format!("{} {}", found.notes.len(), direction.key()));
+        editor
+            .pace
+            .suggested
+            .extend(found.notes.into_iter().map(|s| (direction, s)));
+    }
+    told.dedup();
+    let line = if editor.pace.suggested.is_empty() {
+        "pace notes: nothing to suggest (the course has no start line, or no bend, crest or finish after it)".to_owned()
+    } else {
+        format!(
+            "pace notes: {} calls suggested ({}){}",
+            editor.pace.suggested.len(),
+            counts.join(", "),
+            told.iter().map(|t| format!("; {t}")).collect::<String>()
+        )
+    };
+    editor.message = line.clone();
+    line
+}
+
+/// The suggestions of `direction` (by their number in its list, from 0; all of them when
+/// `picked` is none) taken into its notes, one step: put among the notes there (a suggestion
+/// overlapping one of them is left out) or in place of them all (`replace`). The line to tell.
+pub(super) fn take(
+    editor: &mut Editor,
+    direction: Direction,
+    picked: Option<&[usize]>,
+    replace: bool,
+) -> String {
+    let offered: Vec<&Suggested> = editor
+        .pace
+        .suggested
+        .iter()
+        .filter(|(d, _)| *d == direction)
+        .map(|(_, s)| s)
+        .collect();
+    let chosen: Vec<Note> = match picked {
+        None => offered.iter().map(|s| s.note.clone()).collect(),
+        Some(picked) => match picked
+            .iter()
+            .map(|&k| offered.get(k))
+            .collect::<Option<Vec<_>>>()
+        {
+            Some(chosen) => chosen.into_iter().map(|s| s.note.clone()).collect(),
+            None => {
+                return format!(
+                    "pace notes: not done: {} has {} suggestion(s)",
+                    direction.key(),
+                    offered.len()
+                );
+            }
+        },
+    };
+    if chosen.is_empty() {
+        let line = format!("pace notes: no {} suggestion to take", direction.key());
+        editor.message = line.clone();
+        return line;
+    }
+    let existing: Vec<Note> = if replace {
+        Vec::new()
+    } else {
+        editor
+            .pace
+            .doc
+            .notes(direction)
+            .map(|list| list.iter().map(|n| n.note.clone()).collect())
+            .unwrap_or_default()
+    };
+    let route = Route::of_course(&editor.image, direction);
+    let (added, left_out) = rc2k_core::race::pace_suggest::joinable(&existing, &chosen, &route);
+    for line in &left_out {
+        crate::program_log::log(&format!("editor: pace notes suggestion not taken: {line}"));
+    }
+    if added.is_empty() {
+        let line = format!(
+            "pace notes: none of the {} suggestion(s) can be taken: they overlap the notes there or do not fit (see rc2k.log)",
+            chosen.len()
+        );
+        editor.message = line.clone();
+        return line;
+    }
+    let what = format!(
+        "{} suggested {} call(s) taken{}{}",
+        added.len(),
+        direction.key(),
+        if replace {
+            " in place of its notes"
+        } else {
+            ""
+        },
+        match left_out.len() {
+            0 => String::new(),
+            n => format!(" ({n} left out: they overlap a note or do not fit, see rc2k.log)"),
+        }
+    );
+    let line = change(editor, &what, |doc| doc.take(direction, &added, replace));
+    anchor_on_open(editor);
+    line
+}
+
+/// The suggestions in a line (the test driver's `editorpace suggest`).
+fn describe_suggested(editor: &Editor) -> String {
+    let mut out = String::new();
+    for direction in Direction::ALL {
+        let list: Vec<&Suggested> = editor
+            .pace
+            .suggested
+            .iter()
+            .filter(|(d, _)| *d == direction)
+            .map(|(_, s)| s)
+            .collect();
+        out.push_str(&format!(" | {}: {} suggested", direction.key(), list.len()));
+        for (k, s) in list.iter().enumerate() {
+            let note = &s.note;
+            out.push_str(&format!(
+                " ; {}: at {}{} {}{} ({})",
+                k + 1,
+                note.at,
+                note.to.map_or(String::new(), |to| format!(" to {to}")),
+                call_name(note.call),
+                note.then
+                    .iter()
+                    .map(|p| format!(", {}", p.name()))
+                    .collect::<String>(),
+                s.reason
+            ));
+        }
+    }
+    out
+}
+
 /// The notes in a line (the test driver's `editorpace`).
 pub(super) fn describe(editor: &Editor) -> String {
     let doc = &editor.pace.doc;
@@ -401,7 +570,8 @@ fn set_key(note: &mut Note, key: &str, value: &str) -> Result<(), String> {
 
 /// The test driver's `editorpace` command: the notes listed (no words), or changed as the editor's
 /// window will change them, or undone and done again on the editor's timeline: `set DIR N KEY
-/// VALUE`, `add DIR AT CALL`, `remove DIR N`, `list DIR on|off`, `swap`, `import`, `undo`, `redo`.
+/// VALUE`, `add DIR AT CALL`, `remove DIR N`, `list DIR on|off`, `swap`, `import`, `suggest`
+/// (the suggestions listed), `take DIR all|N,N.. [replace]`, `undo`, `redo`.
 pub(super) fn remote(editor: &mut Editor, words: &[&str]) -> String {
     let result = (|| -> Result<String, String> {
         Ok(match words.first().copied() {
@@ -461,6 +631,24 @@ pub(super) fn remote(editor: &mut Editor, words: &[&str]) -> String {
             }
             Some("swap") => change(editor, "directions swapped", PaceDoc::swap_directions),
             Some("import") => import(editor),
+            Some("suggest") => {
+                let line = suggest(editor);
+                format!("{line}{}", describe_suggested(editor))
+            }
+            Some("take") => {
+                let direction = direction_of(words.get(1).copied())?;
+                let picked: Option<Vec<usize>> = match words.get(2).copied() {
+                    Some("all") => None,
+                    Some(list) => Some(
+                        list.split(',')
+                            .map(|w| number(Some(w.trim())))
+                            .collect::<Result<_, _>>()?,
+                    ),
+                    None => return Err("all, or suggestions' numbers (1,2,..) expected".to_owned()),
+                };
+                let replace = words.get(3) == Some(&"replace");
+                take(editor, direction, picked.as_deref(), replace)
+            }
             Some("undo") => {
                 super::panel::undo(editor);
                 editor.message.clone()
@@ -471,7 +659,7 @@ pub(super) fn remote(editor: &mut Editor, words: &[&str]) -> String {
             }
             Some(other) => {
                 return Err(format!(
-                    "{other}: set, add, remove, list, swap, import, undo or redo expected"
+                    "{other}: set, add, remove, list, swap, import, suggest, take, undo or redo expected"
                 ));
             }
         })
