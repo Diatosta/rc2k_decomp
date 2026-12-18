@@ -106,6 +106,8 @@ mod overview_map;
 #[cfg(debug_ui)]
 mod pace_notes;
 #[cfg(debug_ui)]
+mod pace_notes_ui;
+#[cfg(debug_ui)]
 mod paint;
 #[cfg(debug_ui)]
 mod palette;

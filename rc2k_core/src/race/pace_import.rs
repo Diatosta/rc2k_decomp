@@ -152,7 +152,7 @@ fn read_notes(
 }
 
 /// The corner a code is, if it is one.
-fn corner_of(code: u8) -> Option<Corner> {
+pub(crate) fn corner_of(code: u8) -> Option<Corner> {
     if u32::from(code) == C {
         return Some(Corner::Auto);
     }

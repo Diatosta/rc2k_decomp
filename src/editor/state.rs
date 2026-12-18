@@ -677,6 +677,7 @@ pub struct Panels {
     pub details_at: super::float::Float,
     pub outliner_at: super::float::Float,
     pub rallies_at: super::float::Float,
+    pub pace_at: super::float::Float,
     pub objects_at: super::float::Float,
     pub messages_at: super::float::Float,
 }
@@ -700,6 +701,7 @@ impl Default for Panels {
             details_at: Default::default(),
             outliner_at: Default::default(),
             rallies_at: Default::default(),
+            pace_at: Default::default(),
             objects_at: Default::default(),
             messages_at: Default::default(),
         }
