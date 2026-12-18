@@ -645,13 +645,7 @@ fn find_stage(o: Owners<'static>, launch: &Launch) -> Result<Place, Refused> {
             // The stage's name is its track's (the record's own is the event's title).
             let name = || -> Result<Vec<u8>, Refused> {
                 let record = crate::records::stages_store::row(stages, table, number)?;
-                let id = match stages.course_name_of(record) {
-                    Some(id) => id,
-                    None => {
-                        crate::records::trakpak_entry::track_of(stages, record)?.name(stages)?
-                    }
-                };
-                Ok(name(o, id)?)
+                Ok(name(o, stages.stage_name_of(record)?)?)
             };
             places.push(Place { group, sub, number });
             names.push((format!("{}-{number}", sub + 1), name().ok()));
