@@ -313,7 +313,39 @@ The add-on reads what it writes, and the game's own models (the game's folder is
 - **File > Import > Rally Championship stage** reads a stage of your game (its `files/levels/LEVELnn/LOCALDAT`): each
   object kind the stage's table names as a model drawn with that stage's pictures (in the collection `<stage> models`,
   left out of the view), every object standing on the course as an instance of its model, placed and turned as the
-  course has it, and the course's ground and walls as one mesh, for reference: its shape only, with no pictures.
+  course has it, and (with **Course** ticked in the file picker, the default) the course's ground and walls as one mesh
+  object, `<stage> course`, drawn as the game draws it (below). The stage stands in Blender as it does in the game: the
+  game's x to the right, z ahead and y up become Blender's x, y and z, so a stage is not mirrored, and its models
+  (made for this stage only, in its axes) are not either. The course can also be a mod's stage folder whose course is
+  `cdat00c` (plain or the extended format of mods' stages).
+
+What the course mesh holds:
+
+- Every drawn face as the game cuts it, two triangles (corners 0, 1, 2 and 3, 2, 1; a triangle face has the first),
+  each wound so that Blender's **Backface Culling** (on in every course material) shows the side the game draws. A
+  two-sided face (the walls of trees, fences) has its back as triangles of their own, lit by the face's back lights.
+  Each triangle keeps its face's number in the course file (the face attribute `rc2k_face`, the one the stage
+  editor shows) and `rc2k_back` for a back.
+- The stage's pictures: each texture of the stage's table is its picture (`TXnnnn.PCX` of the game, or of the stage's
+  own folder for a mod's stage) laid by the texture's record in the game's `TEXTINFO` the way the face turns it
+  (the UV map `UVMap`), or laid from above where the record says so, or by a mod stage's own picture corners. The
+  pictures are converted to images and packed into the `.blend` (Blender cannot read a PCX, and a packed `.blend`
+  stays whole when moved; a stage's pictures take a few megabytes). Their magenta is clear, as in the game.
+- The picture over a face (its second texture: shadows, the fades of the grass over the road, light shafts) by its
+  own coordinates (the UV map `UVOver`, with its own corners in a mod's stage), shown at each corner as strongly as
+  the face says (the corner attribute `rc2k_over_strength`, 0 to 1), times its own opacity: blended over the first
+  picture, added to it, or darkening it, as its texture record says.
+- The corners' light as the colour attribute `Light`: the stage's dark-to-lit colour by each corner's light byte,
+  times the texture's tint. The materials are unlit (an emission of the picture times the light), so Material
+  Preview and a render show the course as the game lights it, whatever lights the scene has; Solid mode can show
+  the attribute (Viewport Shading > Color > Attribute).
+
+What is approximate: an animated texture shows its first frame; the game's fog and sky, the lamps' light and the cars'
+headlights are not drawn; a picture's coordinates in a window of its own (a mod stage's "Repeat" and mirrored
+repeats) are wrapped by nodes of the material, which filter a little differently at the window's edge than the game;
+and Blender mixes the picture over in its linear colours where the game mixes the shown ones, so a soft fade is a shade
+different in the middle. The objects' models are lit by the scene (not by the corners' light), as the model import
+draws them. A stage's edit list (`srclvls`, a mod's `*.edit.toml`) is not read: the course is the file as it is.
 
 The game's models are yours to look at and to start from on your own machine. A mod that ships them gives away the
 game's art: a mod you share must carry models of its own.
