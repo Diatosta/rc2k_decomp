@@ -12,9 +12,11 @@
 //! shows and the time of day it starts; a stage without them has its base stage's.
 //!
 //! `base` is one of the game's 36 stages: the new stage is driven with that stage's number, so its
-//! texts, map, pictures, co-driver, settings (`localdat`: textures, objects, light, fog and sky)
-//! and class times are the base stage's, and only the course (and, when the mod has one, the
-//! settings laid over the base's) are the mod's. The files are the mod's data files, so they are
+//! texts, map, pictures, settings (`localdat`: textures, objects, light, fog and sky) and class
+//! times are the base stage's, and only the course (and, when the mod has one, the settings laid
+//! over the base's) are the mod's. The co-driver's calls are the course's own: the pace-note codes
+//! of its route markers (none on a road the editor laid, so its co-driver is silent; a copy of a
+//! game stage keeps the copy's). The files are the mod's data files, so they are
 //! part of its fingerprint: a replay or a saved game made on the stage is played back only with
 //! the same stage.
 

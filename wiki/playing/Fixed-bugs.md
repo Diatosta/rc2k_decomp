@@ -1302,6 +1302,15 @@ has the same fixed addresses, but its network mode could not be run here to see 
 - **Seen or read**: seen in the stage editor (a short road on three looks); read in the walk.
 - **Fix**: a course with no kind-2 face, or with only the start and no note, has no pace notes (`rc2k_core::race::pace_notes::Notes::init`); the stages of the game are as before.
 
+## A long course's co-driver called wrong after its 1024th note
+
+*Original*: `race::init_pace_notes` (its tables). *Fixed*: 2026-12-18.
+
+- **What**: the pace notes' tables hold 1024 notes and 0x4000 bytes of calls, one table after the other, and the load writes on past a table's end with no check. None of the original's stages comes near (397 notes at most), but a connected rally joins six stages into one course: Kielder forwards has 1476 notes, backwards 1611, Scotland backwards 1049. Past the 1024th note each note's start was written over an early note's end, its end over an early note's end code, and so on, so the load went through without a word and the tables were wrong.
+- **In game**: in those connected rallies the groups of the first few hundred notes were called at the wrong checkpoints (the starts of the notes after the 1024th, far down the course, where two groups at one checkpoint are called as one), and the notes after the 1024th were given distances and "into" from the groups' checkpoints written over their gaps.
+- **Seen or read**: read in the walk, then measured over every connected rally's joined course (`race::pace_notes_check`).
+- **Fix**: the tables have room for 4096 notes and 0x10000 bytes of calls (`rc2k_core::race::pace_notes::ROOM`), more than any course can hold at the game's own density of notes (a course of the most checkpoints there is room for would have about 2460); a course with more notes or calls than that is refused with the reason, never written past the room. Every stage of the game loads the same notes, groups and calls as before.
+
 ## Objects put in a stage changed kind when the editor made the stage again
 
 *Fixed*: 2026-12-08.
