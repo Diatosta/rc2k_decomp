@@ -20,10 +20,10 @@ rc2k_test_pack/
   assets.toml               the models and pictures, and what each one does
   models/crate.ro3          a crate
   models/cone.ro3           a traffic cone
-  models/sign.ro3           a sign board on a post
+  models/sign.ro3           a sign board on a post at its left end, its arrow pointing right
   pictures/checker.pcx      a checker, 256 x 256
   pictures/stripes.pcx      stripes (laid over gravel: it drives as gravel)
-  pictures/arrow.pcx        an arrow
+  pictures/arrow.pcx        an arrow pointing right
 ```
 
 ## How it works

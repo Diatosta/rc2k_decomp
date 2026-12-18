@@ -1,0 +1,2922 @@
+# check 2446380793
+# A stage edit list (the stage editor writes it): faces of the stage's own course
+# file taken away, each checked by its type byte, points moved, each checked by the
+# place it has in the file (16.16 fixed point: 65536 is one unit; y is up), faces
+# whose look changes (checked by the look the file has), and faces and points added
+# after the file's own.
+format = 1
+stage = 21
+
+[[line]]
+id = 1
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 300000
+gates = true
+junctions = "patch"
+made_for = 2165108610
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
+
+[[line.points]]
+x = 95140
+z = 387711
+height = 20000
+smooth = true
+
+[line.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.points]]
+x = 64122
+z = 456105
+height = 15000
+smooth = true
+
+[[line.points]]
+x = 31263
+z = 547951
+height = 5000
+smooth = true
+
+[[line.points]]
+x = -160742
+z = 571308
+smooth = true
+
+[[line.points]]
+x = -306032
+z = 518309
+smooth = true
+
+[[line.points]]
+x = -429416
+z = 455463
+smooth = true
+
+[[line.points]]
+x = -608705
+z = 360937
+smooth = true
+
+[[line.points]]
+x = -642340
+z = 341993
+smooth = true
+
+[[line.points]]
+x = -670176
+z = 315317
+smooth = true
+corner = 3000
+
+[line.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.sidewalks]
+sides = "none"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.points]]
+x = -622237
+z = 272404
+smooth = true
+
+[[line.points]]
+x = -568655
+z = 130707
+smooth = true
+
+[[line.points]]
+x = -511667
+z = -20258
+smooth = true
+
+[[line.points]]
+x = -468832
+z = -99403
+smooth = true
+
+[[line.points]]
+x = -452403
+z = -175017
+smooth = true
+corner = 3000
+
+[line.points.section]
+run = [257]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.points.section.road]
+kind = 3
+texture = 256
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.sidewalks]
+sides = "none"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.points]]
+x = -496346
+z = -177986
+smooth = true
+
+[[line.points]]
+x = -554587
+z = -168509
+smooth = true
+
+[[line.points]]
+x = -609257
+z = -191227
+smooth = true
+
+[[line.points]]
+x = -657904
+z = -193254
+smooth = true
+
+[[line.points]]
+x = -673739
+z = -232906
+smooth = true
+
+[[line.points]]
+x = -728373
+z = -285794
+smooth = true
+
+[[line.points]]
+x = -820122
+z = -379076
+smooth = true
+
+[[line.points]]
+x = -830019
+z = -425839
+smooth = true
+
+[[line.points]]
+x = -746906
+z = -650434
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = -645802
+z = -627342
+smooth = true
+
+[[line.points]]
+x = -617223
+z = -620724
+smooth = true
+
+[[line.points]]
+x = -583350
+z = -611298
+smooth = true
+
+[[line.points]]
+x = -567317
+z = -598036
+smooth = true
+
+[[line.points]]
+x = -541584
+z = -589723
+smooth = true
+
+[[line.points]]
+x = -414307
+z = -544591
+smooth = true
+
+[[line.points]]
+x = -339445
+z = -542098
+smooth = true
+
+[[line.points]]
+x = -252257
+z = -579436
+smooth = true
+
+[[line.points]]
+x = -151739
+z = -618329
+smooth = true
+
+[[line.points]]
+x = -112537
+z = -629926
+smooth = true
+
+[[line.points]]
+x = -75113
+z = -660236
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = 41612
+z = -555327
+smooth = true
+
+[[line.points]]
+x = 74210
+z = -509119
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = 60460
+z = -462595
+smooth = true
+
+[[line.points]]
+x = 66027
+z = -395789
+smooth = true
+
+[[line.points]]
+x = 64480
+z = -340118
+smooth = true
+
+[[line.points]]
+x = 45305
+z = -305478
+smooth = true
+
+[[line.points]]
+x = 32005
+z = -273807
+smooth = true
+
+[[line.points]]
+x = 29779
+z = -223579
+smooth = true
+
+[[line.points]]
+x = 55264
+z = -188444
+smooth = true
+
+[[line.points]]
+x = 65408
+z = -155783
+smooth = true
+
+[[line.points]]
+x = 50563
+z = -72647
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = 88667
+z = -47904
+smooth = true
+
+[[line.points]]
+x = 134441
+z = -43203
+smooth = true
+
+[[line.points]]
+x = 184422
+z = -46667
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = 197040
+z = -23904
+smooth = true
+
+[[line.points]]
+x = 305662
+z = 90161
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = 256424
+z = 124554
+smooth = true
+
+[[line.points]]
+x = 220299
+z = 188143
+smooth = true
+
+[[line.points]]
+x = 228217
+z = 291816
+smooth = true
+
+[[line.points]]
+x = 206938
+z = 330415
+smooth = true
+
+[[line.built_from.points]]
+x = 95140
+z = 387711
+height = 20000
+smooth = true
+
+[line.built_from.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.built_from.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.built_from.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.built_from.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.built_from.points]]
+x = 64122
+z = 456105
+height = 15000
+smooth = true
+
+[[line.built_from.points]]
+x = 31263
+z = 547951
+height = 5000
+smooth = true
+
+[[line.built_from.points]]
+x = -160742
+z = 571308
+smooth = true
+
+[[line.built_from.points]]
+x = -306032
+z = 518309
+smooth = true
+
+[[line.built_from.points]]
+x = -429416
+z = 455463
+smooth = true
+
+[[line.built_from.points]]
+x = -608705
+z = 360937
+smooth = true
+
+[[line.built_from.points]]
+x = -642340
+z = 341993
+smooth = true
+
+[[line.built_from.points]]
+x = -670176
+z = 315317
+smooth = true
+corner = 3000
+
+[line.built_from.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.built_from.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.sidewalks]
+sides = "none"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.built_from.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.built_from.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.built_from.points]]
+x = -622237
+z = 272404
+smooth = true
+
+[[line.built_from.points]]
+x = -568655
+z = 130707
+smooth = true
+
+[[line.built_from.points]]
+x = -511667
+z = -20258
+smooth = true
+
+[[line.built_from.points]]
+x = -468832
+z = -99403
+smooth = true
+
+[[line.built_from.points]]
+x = -452403
+z = -175017
+smooth = true
+corner = 3000
+
+[line.built_from.points.section]
+run = [257]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.built_from.points.section.road]
+kind = 3
+texture = 256
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.sidewalks]
+sides = "none"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.built_from.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.built_from.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.built_from.points]]
+x = -496346
+z = -177986
+smooth = true
+
+[[line.built_from.points]]
+x = -554587
+z = -168509
+smooth = true
+
+[[line.built_from.points]]
+x = -609257
+z = -191227
+smooth = true
+
+[[line.built_from.points]]
+x = -657904
+z = -193254
+smooth = true
+
+[[line.built_from.points]]
+x = -673739
+z = -232906
+smooth = true
+
+[[line.built_from.points]]
+x = -728373
+z = -285794
+smooth = true
+
+[[line.built_from.points]]
+x = -820122
+z = -379076
+smooth = true
+
+[[line.built_from.points]]
+x = -830019
+z = -425839
+smooth = true
+
+[[line.built_from.points]]
+x = -746906
+z = -650434
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = -645802
+z = -627342
+smooth = true
+
+[[line.built_from.points]]
+x = -617223
+z = -620724
+smooth = true
+
+[[line.built_from.points]]
+x = -583350
+z = -611298
+smooth = true
+
+[[line.built_from.points]]
+x = -567317
+z = -598036
+smooth = true
+
+[[line.built_from.points]]
+x = -541584
+z = -589723
+smooth = true
+
+[[line.built_from.points]]
+x = -414307
+z = -544591
+smooth = true
+
+[[line.built_from.points]]
+x = -339445
+z = -542098
+smooth = true
+
+[[line.built_from.points]]
+x = -252257
+z = -579436
+smooth = true
+
+[[line.built_from.points]]
+x = -151739
+z = -618329
+smooth = true
+
+[[line.built_from.points]]
+x = -112537
+z = -629926
+smooth = true
+
+[[line.built_from.points]]
+x = -75113
+z = -660236
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = 41612
+z = -555327
+smooth = true
+
+[[line.built_from.points]]
+x = 74210
+z = -509119
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = 60460
+z = -462595
+smooth = true
+
+[[line.built_from.points]]
+x = 66027
+z = -395789
+smooth = true
+
+[[line.built_from.points]]
+x = 64480
+z = -340118
+smooth = true
+
+[[line.built_from.points]]
+x = 45305
+z = -305478
+smooth = true
+
+[[line.built_from.points]]
+x = 32005
+z = -273807
+smooth = true
+
+[[line.built_from.points]]
+x = 29779
+z = -223579
+smooth = true
+
+[[line.built_from.points]]
+x = 55264
+z = -188444
+smooth = true
+
+[[line.built_from.points]]
+x = 65408
+z = -155783
+smooth = true
+
+[[line.built_from.points]]
+x = 50563
+z = -72647
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = 88667
+z = -47904
+smooth = true
+
+[[line.built_from.points]]
+x = 134441
+z = -43203
+smooth = true
+
+[[line.built_from.points]]
+x = 184422
+z = -46667
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = 197040
+z = -23904
+smooth = true
+
+[[line.built_from.points]]
+x = 305662
+z = 90161
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = 256424
+z = 124554
+smooth = true
+
+[[line.built_from.points]]
+x = 220299
+z = 188143
+smooth = true
+
+[[line.built_from.points]]
+x = 228217
+z = 291816
+smooth = true
+
+[[line.built_from.points]]
+x = 206938
+z = 330415
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 300000
+gates = true
+junctions = "patch"
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.blend]
+on = true
+length = 6000
+
+[[line]]
+id = 2
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 499851781
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line.points]]
+x = -670176
+z = 315317
+height = 5470
+smooth = true
+corner = 3000
+
+[line.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[line.points.attach]
+road = 1
+point = 8
+from = 0
+
+[[line.points]]
+x = -720335
+z = 352220
+smooth = true
+
+[[line.points]]
+x = -785694
+z = 406325
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = -691176
+z = 460017
+smooth = true
+
+[[line.points]]
+x = -665939
+z = 450120
+smooth = true
+
+[[line.points]]
+x = -608705
+z = 360937
+height = 5386
+smooth = true
+
+[line.points.attach]
+road = 1
+point = 6
+from = 0
+
+[[line.built_from.points]]
+x = -670176
+z = 315317
+height = 5470
+smooth = true
+corner = 3000
+
+[line.built_from.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.built_from.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.built_from.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.built_from.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[line.built_from.points.attach]
+road = 1
+point = 8
+from = 0
+
+[[line.built_from.points]]
+x = -720335
+z = 352220
+smooth = true
+
+[[line.built_from.points]]
+x = -785694
+z = 406325
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = -691176
+z = 460017
+smooth = true
+
+[[line.built_from.points]]
+x = -665939
+z = 450120
+smooth = true
+
+[[line.built_from.points]]
+x = -608705
+z = 360937
+height = 5386
+smooth = true
+
+[line.built_from.points.attach]
+road = 1
+point = 6
+from = 0
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line]]
+id = 3
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 2560395349
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line.points]]
+x = -720335
+z = 352220
+height = 5464
+smooth = true
+corner = 3000
+
+[line.points.attach]
+road = 2
+point = 1
+from = 0
+
+[[line.points]]
+x = -746364
+z = 331242
+smooth = true
+
+[[line.points]]
+x = -837654
+z = 284095
+smooth = true
+
+[[line.built_from.points]]
+x = -720335
+z = 352220
+height = 5464
+smooth = true
+corner = 3000
+
+[line.built_from.points.attach]
+road = 2
+point = 1
+from = 0
+
+[[line.built_from.points]]
+x = -746364
+z = 331242
+smooth = true
+
+[[line.built_from.points]]
+x = -837654
+z = 284095
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line]]
+id = 4
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 160983386
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line.points]]
+x = -785694
+z = 406325
+height = 5443
+smooth = true
+corner = 3000
+
+[line.points.attach]
+road = 2
+point = 2
+from = 0
+
+[[line.points]]
+x = -841743
+z = 387542
+smooth = true
+
+[[line.points]]
+x = -878975
+z = 365004
+smooth = true
+
+[[line.built_from.points]]
+x = -785694
+z = 406325
+height = 5443
+smooth = true
+corner = 3000
+
+[line.built_from.points.attach]
+road = 2
+point = 2
+from = 0
+
+[[line.built_from.points]]
+x = -841743
+z = 387542
+smooth = true
+
+[[line.built_from.points]]
+x = -878975
+z = 365004
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line]]
+id = 5
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 2223960197
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line.points]]
+x = -306032
+z = 518309
+height = 5106
+smooth = true
+corner = 3000
+
+[line.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[line.points.attach]
+road = 1
+point = 4
+from = 0
+
+[[line.points]]
+x = -255995
+z = 510612
+smooth = true
+corner = 3000
+
+[line.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.points]]
+x = -255550
+z = 493897
+smooth = true
+
+[[line.points]]
+x = -218027
+z = 445941
+smooth = true
+
+[[line.points]]
+x = -203933
+z = 432797
+smooth = true
+
+[[line.points]]
+x = -184456
+z = 387033
+smooth = true
+
+[[line.built_from.points]]
+x = -306032
+z = 518309
+height = 5106
+smooth = true
+corner = 3000
+
+[line.built_from.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.built_from.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.built_from.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.built_from.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[line.built_from.points.attach]
+road = 1
+point = 4
+from = 0
+
+[[line.built_from.points]]
+x = -255995
+z = 510612
+smooth = true
+corner = 3000
+
+[line.built_from.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.built_from.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.built_from.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.built_from.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.built_from.points]]
+x = -255550
+z = 493897
+smooth = true
+
+[[line.built_from.points]]
+x = -218027
+z = 445941
+smooth = true
+
+[[line.built_from.points]]
+x = -203933
+z = 432797
+smooth = true
+
+[[line.built_from.points]]
+x = -184456
+z = 387033
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line]]
+id = 6
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 3026983900
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line.points]]
+x = -452403
+z = -175017
+height = 6231
+smooth = true
+corner = 3000
+
+[line.points.attach]
+road = 1
+point = 13
+from = 0
+
+[[line.points]]
+x = -401154
+z = -186789
+smooth = true
+
+[[line.points]]
+x = -379758
+z = -213814
+smooth = true
+
+[[line.points]]
+x = -339179
+z = -238557
+smooth = true
+
+[[line.points]]
+x = -310280
+z = -265081
+smooth = true
+
+[[line.built_from.points]]
+x = -452403
+z = -175017
+height = 6231
+smooth = true
+corner = 3000
+
+[line.built_from.points.attach]
+road = 1
+point = 13
+from = 0
+
+[[line.built_from.points]]
+x = -401154
+z = -186789
+smooth = true
+
+[[line.built_from.points]]
+x = -379758
+z = -213814
+smooth = true
+
+[[line.built_from.points]]
+x = -339179
+z = -238557
+smooth = true
+
+[[line.built_from.points]]
+x = -310280
+z = -265081
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line]]
+id = 7
+kind = "stream"
+width = 1000
+depth = 250
+bank = 200
+sink = 300
+
+[line.water]
+kind = 4
+texture = 240
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.bed]
+kind = 0
+texture = 67
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.bridge]
+headroom = 1500
+
+[line.bridge.arch]
+kind = 0
+texture = 258
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.bridge.stone]
+kind = 0
+texture = 259
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line.points]]
+x = -453948
+z = 147966
+smooth = true
+
+[[line.points]]
+x = -508964
+z = 126713
+smooth = true
+
+[[line.points]]
+x = -534295
+z = 124938
+smooth = true
+
+[[line.points]]
+x = -564923
+z = 120601
+smooth = true
+
+[[line.points]]
+x = -601130
+z = 108469
+smooth = true
+
+[[line]]
+id = 8
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 922230540
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line.points]]
+x = -568655
+z = 130707
+height = 5740
+smooth = true
+corner = 3000
+
+[line.points.attach]
+road = 1
+point = 10
+from = 0
+
+[[line.points]]
+x = -540234
+z = 136909
+smooth = true
+
+[[line.points]]
+x = -512236
+z = 135429
+smooth = true
+
+[[line.points]]
+x = -445347
+z = 159996
+smooth = true
+
+[[line.points]]
+x = -402862
+z = 66027
+smooth = true
+
+[[line.built_from.points]]
+x = -568655
+z = 130707
+height = 5740
+smooth = true
+corner = 3000
+
+[line.built_from.points.attach]
+road = 1
+point = 10
+from = 0
+
+[[line.built_from.points]]
+x = -540234
+z = 136909
+smooth = true
+
+[[line.built_from.points]]
+x = -512236
+z = 135429
+smooth = true
+
+[[line.built_from.points]]
+x = -445347
+z = 159996
+smooth = true
+
+[[line.built_from.points]]
+x = -402862
+z = 66027
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[[line]]
+id = 9
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 84897683
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
+
+[[line.points]]
+x = -746906
+z = -650434
+height = 7562
+smooth = true
+corner = 3000
+
+[line.points.attach]
+road = 1
+point = 22
+from = 0
+
+[[line.points]]
+x = -933132
+z = -690732
+smooth = true
+
+[[line.points]]
+x = -1019913
+z = -742275
+smooth = true
+
+[[line.built_from.points]]
+x = -746906
+z = -650434
+height = 7562
+smooth = true
+corner = 3000
+
+[line.built_from.points.attach]
+road = 1
+point = 22
+from = 0
+
+[[line.built_from.points]]
+x = -933132
+z = -690732
+smooth = true
+
+[[line.built_from.points]]
+x = -1019913
+z = -742275
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.blend]
+on = true
+length = 6000
+
+[[line]]
+id = 10
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 3451180841
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
+
+[[line.points]]
+x = -746906
+z = -650434
+height = 7562
+smooth = true
+
+[line.points.attach]
+road = 1
+point = 22
+from = 0
+
+[[line.points]]
+x = -740009
+z = -701758
+smooth = true
+
+[[line.points]]
+x = -910734
+z = -745675
+smooth = true
+
+[[line.built_from.points]]
+x = -746906
+z = -650434
+height = 7562
+smooth = true
+
+[line.built_from.points.attach]
+road = 1
+point = 22
+from = 0
+
+[[line.built_from.points]]
+x = -740009
+z = -701758
+smooth = true
+
+[[line.built_from.points]]
+x = -910734
+z = -745675
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.blend]
+on = true
+length = 6000
+
+[[line]]
+id = 11
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 1176722348
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
+
+[[line.points]]
+x = -541584
+z = -589723
+smooth = true
+
+[[line.points]]
+x = -607301
+z = -469373
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = -579787
+z = -444630
+smooth = true
+
+[[line.built_from.points]]
+x = -541584
+z = -589723
+smooth = true
+
+[[line.built_from.points]]
+x = -607301
+z = -469373
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = -579787
+z = -444630
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.blend]
+on = true
+length = 6000
+
+[[line]]
+id = 12
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 2925909012
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
+
+[[line.points]]
+x = -607301
+z = -469373
+height = 10000
+smooth = true
+corner = 3000
+
+[line.points.attach]
+road = 11
+point = 1
+from = 0
+
+[[line.points]]
+x = -627104
+z = -478329
+smooth = true
+
+[[line.points]]
+x = -670830
+z = -550897
+smooth = true
+
+[[line.points]]
+x = -645802
+z = -627342
+height = 7752
+smooth = true
+
+[line.points.attach]
+road = 1
+point = 23
+from = 0
+
+[[line.built_from.points]]
+x = -607301
+z = -469373
+height = 10000
+smooth = true
+corner = 3000
+
+[line.built_from.points.attach]
+road = 11
+point = 1
+from = 0
+
+[[line.built_from.points]]
+x = -627104
+z = -478329
+smooth = true
+
+[[line.built_from.points]]
+x = -670830
+z = -550897
+smooth = true
+
+[[line.built_from.points]]
+x = -645802
+z = -627342
+height = 7752
+smooth = true
+
+[line.built_from.points.attach]
+road = 1
+point = 23
+from = 0
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.blend]
+on = true
+length = 6000
+
+[[line]]
+id = 13
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 3392198777
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
+
+[[line.points]]
+x = -541584
+z = -589723
+smooth = true
+
+[[line.points]]
+x = -514268
+z = -647324
+smooth = true
+
+[[line.points]]
+x = -454093
+z = -724324
+smooth = true
+
+[[line.built_from.points]]
+x = -541584
+z = -589723
+smooth = true
+
+[[line.built_from.points]]
+x = -514268
+z = -647324
+smooth = true
+
+[[line.built_from.points]]
+x = -454093
+z = -724324
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.blend]
+on = true
+length = 6000
+
+[[line]]
+id = 14
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 843218851
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
+
+[[line.points]]
+x = -75113
+z = -660236
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = -31348
+z = -744176
+smooth = true
+
+[[line.points]]
+x = -43257
+z = -798178
+smooth = true
+
+[[line.built_from.points]]
+x = -75113
+z = -660236
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = -31348
+z = -744176
+smooth = true
+
+[[line.built_from.points]]
+x = -43257
+z = -798178
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.blend]
+on = true
+length = 6000
+
+[[line]]
+id = 15
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 2251106126
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
+
+[[line.points]]
+x = 45305
+z = -305478
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = -88940
+z = -338808
+smooth = true
+
+[[line.points]]
+x = -108287
+z = -337396
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = -102101
+z = -270590
+smooth = true
+
+[[line.built_from.points]]
+x = 45305
+z = -305478
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = -88940
+z = -338808
+smooth = true
+
+[[line.built_from.points]]
+x = -108287
+z = -337396
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = -102101
+z = -270590
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.blend]
+on = true
+length = 6000
+
+[[line]]
+id = 16
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 2892017521
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
+
+[[line.points]]
+x = -108287
+z = -337396
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = -124922
+z = -354278
+smooth = true
+
+[[line.points]]
+x = -131793
+z = -367335
+smooth = true
+
+[[line.built_from.points]]
+x = -108287
+z = -337396
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = -124922
+z = -354278
+smooth = true
+
+[[line.built_from.points]]
+x = -131793
+z = -367335
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.blend]
+on = true
+length = 6000
+
+[[line]]
+id = 17
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 1526548747
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.blend]
+on = true
+length = 6000
+
+[[line.points]]
+x = 50563
+z = -72647
+smooth = true
+corner = 3000
+
+[[line.points]]
+x = -41584
+z = -119375
+smooth = true
+
+[[line.points]]
+x = -87503
+z = -158752
+smooth = true
+
+[[line.built_from.points]]
+x = 50563
+z = -72647
+smooth = true
+corner = 3000
+
+[[line.built_from.points]]
+x = -41584
+z = -119375
+smooth = true
+
+[[line.built_from.points]]
+x = -87503
+z = -158752
+smooth = true
+
+[line.built_from.road]
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.built_from.road.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.built_from.road.blend]
+on = true
+length = 6000
