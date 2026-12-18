@@ -1,10 +1,11 @@
 # race_probe: the program
 
 The source of the sample mod [race_probe](../../../mods/race_probe/README.md), **the sample of a program that
-starts races**: five entries on the mods page each start a race, and the program shows what the game tells it when
+starts races**: six entries on the mods page each start a race, and the program shows what the game tells it when
 the race begins and ends. To see it in the game: options, mods, switch "Race probe" on, Enter on it, "menu
-entries", then "Probe race", "Probe stage", "Probe fragile car", "Probe rally" or "Probe dusk rain". That page says
-what the player sees; this one walks through the mod's files and the program's code.
+entries", then "Probe race", "Probe stage", "Probe fragile car", "Probe rally", "Probe dusk rain" or "Probe built
+course" (with the sample mod "Rebuild test" on). That page says what the player sees; this one walks through the
+mod's files and the program's code.
 
 ## The files
 
@@ -36,8 +37,9 @@ kind = "interface"
 
 `src/lib.rs`. A **token** is a number the program chooses for a race it starts; the game gives it back in every
 event of that race. `TOKEN` is 4242 ("Probe race"), `STAGE_TOKEN` 4243 ("Probe stage"), `FRAGILE_TOKEN` 4244
-("Probe fragile car"), `RALLY_TOKEN` 4245 ("Probe rally") and `DUSK_TOKEN` 4246 ("Probe dusk rain"). A
-`thread_local!` cell, `STARTED_TOKEN`, keeps the token the last `race_started` brought, until a race's end takes it.
+("Probe fragile car"), `RALLY_TOKEN` 4245 ("Probe rally"), `DUSK_TOKEN` 4246 ("Probe dusk rain") and `BUILT_TOKEN`
+4247 ("Probe built course"). A `thread_local!` cell, `STARTED_TOKEN`, keeps the token the last `race_started`
+brought, until a race's end takes it.
 
 **1. `init`** names the function for each event. The first two are the way in; the four after are the race's
 news, for the races this program started (`Races::Own`; `Races::All` would be every race of the game):
@@ -51,9 +53,10 @@ handlers.race_finished(Races::Own, race_finished);
 handlers.rally_finished(Races::Own, rally_finished);
 ```
 
-**2. `mods_page_entries`** is called when the mods page lists the mod. It adds five entries to the mod's own page:
+**2. `mods_page_entries`** is called when the mods page lists the mod. It adds six entries to the mod's own page:
 "Probe race" with the key `probe_race`, "Probe stage" with the key `probe_stage`, "Probe fragile car" with the key
-`probe_fragile`, "Probe rally" with the key `probe_rally`, and "Probe dusk rain" with the key `probe_dusk`.
+`probe_fragile`, "Probe rally" with the key `probe_rally`, "Probe dusk rain" with the key `probe_dusk`, and "Probe
+built course" with the key `probe_built`.
 
 **3. `entry_picked`** is called when the player picks an entry, and is told which by its key. It answers with
 `Action::StartRace` and that entry's race.
@@ -118,9 +121,26 @@ The program has no handler for the service (`Handlers::rally_service`), so the g
 A race in its own conditions is not one the menus start: its times are told to the program alone, and its replay
 keeps the look and the rain and plays back in them.
 
+`built_course_race` (the entry "Probe built course") races on a course that another mod's program builds:
+
+- `CourseRef::Source { program: BUILDER.into(), stages: vec![StageRef::new(34, false)], args: Vec::new() }`: the
+  course builder named by its mod's id, a colon and the program's kind (`BUILDER` is
+  `"rebuild_test:course_builder"`, the builder of the sample mod `rebuild_test`; a builder of this mod's own would be
+  `"course_builder"` alone), the stages it is given (one to 64, each by its number and its way) and named whole
+  numbers. This builder makes its course of the first stage it is given and reads no numbers, so none is given.
+- The game builds the course when it takes the answer, before the race starts, and tells the player it is building
+  (or reads the build it kept of the same course). `rebuild_test` must be switched on: a builder that is not, or that
+  fails, refuses the race, and since the program has no `race_refused` handler the game shows the reason to the
+  player.
+- `Mode::SingleRally` and no opponents: the course is raced alone, as one stage of a rally the game makes for it.
+- `race.records_key` is left empty: a built course of a program's race has no records.
+- `race.token`: `BUILT_TOKEN`.
+
+
 **4. `race_started`** is called when the race is on the start line, with the token. It writes a line to the
 game's log (`guest::log`, level `Info`: `race.started token=4242`, `4243` for "Probe stage", `4244` for "Probe
-fragile car", `4245` for "Probe rally", `4246` for "Probe dusk rain") and keeps the token in `STARTED_TOKEN`.
+fragile car", `4245` for "Probe rally", `4246` for "Probe dusk rain", `4247` for "Probe built course") and keeps the
+token in `STARTED_TOKEN`.
 
 **5. `stage_finished`** is called at the end of a stage, and **`race_finished`** at the end of the race, each
 with `ResultsIn`. Each answers `show_results` with its event's name.
