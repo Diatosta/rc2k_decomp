@@ -537,9 +537,9 @@ and this are one code: Ctrl+T is the eyedropper's gift with only the picture tic
 *lay* are both given. In a mod's mode the lay is given with the picture only, the light is given as taken, each corner of a face getting the light of the taken face's matching corner (a bright top and a dark foot stay so), and the repeat and mirror of a mod's own texture entries are not carried. The lights go in the mode's document as corner-light entries (for each light, the corners that get it), named by the faces' own centres, so a face is found again even when its texture was changed by an entry before. A Lighten or Darken stroke in a mode is asked of all its faces at once, one step of the document; the faces end up selected. A mode's course is rebuilt after each gift by the mod's program, which takes the time any entry of the document takes (about a second on a quiet machine).
 
 **Paint mode (hold X).** (Not while a G grab is going: X, Y and Z then only lock the grab to an axis, and I does nothing.) Hold X and press the left button over the course, then sweep: a ring shows the brush (a sphere of the chosen radius
-on the face under the mouse, 0.5 to 100 m; the wheel sets it while X is held, Shift and the wheel in finer steps) and the faces it will
+on the face under the mouse, 0.5 to 100 m; the wheel sets it while X is held and the camera stays, Shift and the wheel in finer steps) and the faces it will
 touch are lit. What a stroke gives is set in the window: the *picture* chosen in the Textures window (Face's picture, not "Picture over
-it"), the *taken look* (the eyedropper's ticked parts), *lighten* / *darken* by the light step (1 to 64 of 255, in every face that uses
+it"), the *taken look* (the eyedropper's ticked parts; taking a look with I switches paint to it), *lighten* / *darken* by the light step (1 to 64 of 255, in every face that uses
 the corners of the faces swept, as the Light section does), or *set light*: every corner of the faces swept is set to the value of the window's
 Light slider (0 to 255; the same value as the Light section's Set uses, shared between them). A stroke keeps to faces of the kind it began on (ground, or walls), so a sweep
 along the foot of a wall paints no wall; each face is given the gift once however often the brush passes over it. Nothing is changed until
