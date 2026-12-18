@@ -102,7 +102,7 @@ pub struct RoutePace {
 
 /// What the route of the course the editor holds tells of the times, worked out again only when
 /// the course or the base stage changed.
-fn route_pace(editor: &mut Editor) -> Option<RoutePace> {
+pub(super) fn route_pace(editor: &mut Editor) -> Option<RoutePace> {
     let key = (editor.course_revision, editor.stage);
     if let Some((revision, stage, pace)) = &editor.details.pace
         && (*revision, *stage) == key
@@ -119,6 +119,21 @@ fn route_pace(editor: &mut Editor) -> Option<RoutePace> {
         });
     editor.details.pace = Some((key.0, key.1, pace.clone()));
     pace
+}
+
+/// The class times the route's pace gives (the base's fitted to the length in the window and to
+/// the route's pace against the base's: what the stage has while it sets none), when the base
+/// stage is read.
+pub(super) fn route_estimate(editor: &mut Editor) -> Option<[u32; 4]> {
+    let pace = route_pace(editor).and_then(|p| p.against_base);
+    let (_, base) = editor.details.base.as_ref()?;
+    Some(stage_times::class_times(
+        &StageTimes::default(),
+        base.class,
+        base.hundredths,
+        editor.details.length.trim().parse().ok(),
+        pace,
+    ))
 }
 
 /// The surfaces a stage has while it sets none: its route's shares when there are any, else the
@@ -225,7 +240,7 @@ impl State {
         let Some((_, base)) = &self.base else {
             return Err("the Stage details window has not read the base stage yet".into());
         };
-        let Some(base_driver) = stage_measure::base_driver(course) else {
+        let Some(base_driver) = stage_measure::base_drivers(course) else {
             return Err("the base stage has no driver times to fill from".into());
         };
         let filled = stage_measure::fill(measured, base.class, base_driver)?;
@@ -792,8 +807,7 @@ fn surfaces_section(ui: &Ui, editor: &mut Editor) {
 /// The class times the stage has as the window has them: the four typed, else the base's fitted
 /// to the length typed and the route's pace.
 fn class_now(editor: &mut Editor) -> Option<[u32; 4]> {
-    let pace = route_pace(editor).and_then(|p| p.against_base);
-    let (_, base) = editor.details.base.as_ref()?;
+    editor.details.base.as_ref()?;
     let typed: Vec<u32> = editor
         .details
         .class
@@ -803,13 +817,7 @@ fn class_now(editor: &mut Editor) -> Option<[u32; 4]> {
     if let Ok(own) = <[u32; 4]>::try_from(typed) {
         return Some(own);
     }
-    Some(stage_times::class_times(
-        &StageTimes::default(),
-        base.class,
-        base.hundredths,
-        editor.details.length.trim().parse().ok(),
-        pace,
-    ))
+    route_estimate(editor)
 }
 
 /// The total time box: blank is made from the class times, as the game's stages' totals follow
@@ -1181,6 +1189,7 @@ mod tests {
                 vec![1700, 3500, 6000],
                 vec![1800, 3700, 6300],
             ],
+            cars: vec![0; 4],
             arcade: vec![1480, 3050, 5300],
         };
         let mut state = State::of(&StageDetails::default());
@@ -1200,7 +1209,7 @@ mod tests {
         let made = state.details().unwrap();
         // The driver took 5400 where it took longer on the base: the classes keep the proportion.
         let class = made.times.class.unwrap();
-        let base_driver = u64::from(stage_measure::base_driver(21).unwrap()[0]);
+        let base_driver = u64::from(stage_measure::base_driver(21, 0, 0).unwrap());
         let margin = 100 + u64::from(stage_measure::CLASS_MARGIN_PERCENT);
         assert_eq!(
             class[0],

@@ -661,6 +661,7 @@ mod tests {
             arcade: None,
             measured: Some(crate::mods::stage_measure::Measured {
                 class: vec![vec![1500, 3100]; 4],
+                cars: vec![0; 4],
                 arcade: vec![1400, 3000],
             }),
         };

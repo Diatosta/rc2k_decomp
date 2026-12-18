@@ -178,12 +178,13 @@ at = [1700, 3500, 5200]
 
 ### What the stage editor timed (`[measured]`)
 
-The stage editor's "Time the stage" (Stage details) drives the stage with the game's own computer driver, once in a car of each of the four classes (the class's first car in the game's list: Seat Cordoba WRC, Renault Mégane, Peugeot 106 Maxi, Nissan Micra Maxi) as a single rally drives it and once as the arcade drives it (in the A8 car), and keeps what each run took, so the runs are not made again. The table is written by the editor; the game reads it only to check it, and a stage works the same without it.
+The stage editor's "Time the stage" (Stage details) drives the stage with the game's own computer driver, once in a car of each of the four classes as a single rally drives it and once as the arcade drives it (in an A8 car), and keeps what each run took, so the runs are not made again. A run in which the driver did not drive every stretch (it got stuck for good, or took one stretch far longer than its pace elsewhere) is made again in the class's next car: A8 Seat Cordoba WRC, Subaru Impreza WRC, Mitsubishi Lancer Evo V; A7 Renault Mégane, Skoda Octavia, Vauxhall Astra; A6 Peugeot 106 Maxi, Skoda Felicia, Citroën Saxo; A5 Nissan Micra Maxi, Ford Puma. The table is written by the editor; the game reads it only to check it, and a stage works the same without it.
 
 | Key | Value | Meaning |
 | --- | --- | --- |
 | `class` | four rows of 1 to 15 times (hundredths of a second), each rising | Each class's run (A8 first): the driver's stage time at each split and the finish, as a single rally drives the stage. |
-| `arcade` | as many times as a `class` row | The same as the arcade drives the stage (in the A8 car). |
+| `cars` | four numbers, one for each `class` row | The car each class's run was made in: its place in the class's list above, from 0. |
+| `arcade` | as many times as a `class` row | The same as the arcade drives the stage (in an A8 car). |
 
 A `[measured]` an older editor wrote (`forward` and `arcade`: one run, in one car) is still read; it fills nothing, and the Stage details window asks for the stage to be timed again.
 
@@ -195,11 +196,13 @@ base = 21
 
 [measured]
 class = [[1500, 3100, 5400], [1600, 3300, 5700], [1700, 3500, 6000], [1800, 3700, 6300]]
+cars = [0, 1, 0, 0]
 arcade = [1480, 3050, 5300]
 ```
 
 - `arcade` of another length than the runs: `` `[measured]`: `class`, run 1 has 3 times and `arcade` 2: both are for the same splits and finish ``
 - Runs for some classes only: `` `[measured]`: `class` has 2 runs: one for each of the 4 classes ``
+- A car past the class's list: `` `[measured]`: `cars`, the A5 class's car 2 is not one of its 2 (0 to 1) ``
 
 ### The arcade clock (`[arcade]`)
 

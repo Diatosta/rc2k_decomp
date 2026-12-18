@@ -9,8 +9,16 @@
 //! ```text
 //! [measured]
 //! class = [[1500, 3100, 5400], ...]   each class's run (A8 first): the time at each place
-//! arcade = [1480, 3050, 5300]         the arcade's run (in the A8 car)
+//! cars = [0, 1, 0, 0]                 the car of each class's run (its place in `CLASS_CARS`)
+//! arcade = [1480, 3050, 5300]         the arcade's run (in an A8 car)
 //! ```
+//!
+//! A run is only taken when the driver drove every stretch of the stage (`run_check`): a run in
+//! which it got stuck for good somewhere (and was put on further along), or took one stretch far
+//! longer for its length and bends than the rest of the stage (it left the road, stalled), says
+//! nothing of the stage there. Such a run is made again in the class's next car (`CLASS_CARS`:
+//! the same cars every time, so the same stage always gives the same result); a class none of
+//! whose cars drives the whole stage is refused with the stretch, and nothing is filled.
 //!
 //! An older editor's measure (one run, `forward`, in one car) is read and kept, and fills nothing:
 //! the window asks for the stage to be timed again.
@@ -44,75 +52,317 @@ pub const CLASS_MARGIN_PERCENT: u32 = 5;
 /// The classes a stage is timed in (A8, A7, A6, A5).
 pub const CLASSES: usize = 4;
 
-/// The most places the driver may have got stuck at for good (and been put on further along) in
-/// a run for its times to be taken: more than that is a road it cannot drive, and times with so
-/// much of it skipped say nothing of the stage.
-pub const MOST_STUCK: usize = 3;
+/// The cars a class's runs are made in, in turn (A8, A7, A6, A5): the class's first car in the
+/// game's list, then others, as the launch switch `--car` names them. A run that did not drive the
+/// whole stage is made again in the next.
+pub const CLASS_CARS: [&[&str]; CLASSES] = [
+    &[
+        "Seat Cordoba WRC",
+        "Subaru Impreza WRC",
+        "Mitsubishi Lancer Evo V",
+    ],
+    &["Renault Megane", "Skoda Octavia", "Vauxhall Astra"],
+    &["Peugeot 106 Maxi", "Skoda Felicia", "Citroen Saxo"],
+    &["Nissan Micra Maxi", "Ford Puma"],
+];
 
-/// Why the times of runs that got stuck at the checkpoints listed (each run's name and its list)
-/// are not to be taken, if they are not.
-pub fn stuck_problem(runs: &[(String, Vec<u32>)]) -> Option<String> {
-    let at = |list: &[u32]| {
-        list.iter()
-            .map(u32::to_string)
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    for (run, list) in runs {
-        if list.len() > MOST_STUCK {
-            return Some(format!(
-                "the computer driver got stuck {} times in {run} (at checkpoints {}): it cannot drive this road, so its times say nothing of the stage. Look at those places (a wall across the road, a gap, a road the car cannot follow) and time it again",
-                list.len(),
-                at(list)
-            ));
+/// The classes' names, A8 first.
+pub const CLASS_NAMES: [&str; CLASSES] = ["A8", "A7", "A6", "A5"];
+
+/// How many times longer than the driver's own pace on the rest of the stage one stretch may take
+/// it (each stretch's time over the route's pace time there, against the middle one of those), at
+/// most: a stretch slower than that is one where it left the road or stalled.
+pub const SLOWEST_STRETCH: f64 = 2.5;
+
+/// The name of stretch `stretch` (0: the start to the first split) of a stage of `places` timed
+/// places (the splits and the finish).
+pub fn stretch_name(stretch: usize, places: usize) -> String {
+    let place = |k: usize| {
+        if k == 0 {
+            "the start".to_owned()
+        } else if k >= places {
+            "the finish".to_owned()
+        } else {
+            format!("split {k}")
         }
-    }
-    None
+    };
+    format!("between {} and {}", place(stretch), place(stretch + 1))
 }
 
+/// What is wrong with a run whose times at the places are `times`, which got stuck for good in the
+/// stretches `stuck` (`measure`'s stretches: how many places it had crossed), on a route whose
+/// pace times at the places are `pace` (`stage_pace::shares`, any unit; none: not known): the
+/// first stretch it did not drive, and why. None: a run whose times can be taken.
+pub fn run_check(times: &[u32], stuck: &[u32], pace: Option<&[f64]>) -> Option<(usize, String)> {
+    if let Some(&stretch) = stuck.iter().min() {
+        return Some((
+            stretch as usize,
+            format!(
+                "the computer driver got stuck {} and was put on further along",
+                stretch_name(stretch as usize, times.len())
+            ),
+        ));
+    }
+    let pace = pace.filter(|p| p.len() == times.len())?;
+    // Each stretch's time against its pace time; the middle of them is the driver's own pace.
+    let mut ratios = Vec::new();
+    let (mut before, mut pace_before) = (0u32, 0.0f64);
+    for (&t, &p) in times.iter().zip(pace) {
+        let (leg, pace_leg) = (f64::from(t.saturating_sub(before)), p - pace_before);
+        ratios.push(if pace_leg > 0.0 { leg / pace_leg } else { 0.0 });
+        (before, pace_before) = (t, p);
+    }
+    let mut sorted = ratios.clone();
+    sorted.sort_by(f64::total_cmp);
+    let middle = sorted[sorted.len() / 2];
+    let slow = ratios.iter().position(|&r| r > middle * SLOWEST_STRETCH)?;
+    Some((
+        slow,
+        format!(
+            "the computer driver took {:.1} times its pace on the rest of the stage {} (it left the road or stalled there)",
+            ratios[slow] / middle,
+            stretch_name(slow, times.len())
+        ),
+    ))
+}
+
+/// Why class `class` is refused when none of its cars drove the whole stage, the last run's
+/// problem being `why`.
+pub fn class_refusal(class: usize, why: &str) -> String {
+    format!(
+        "{}: none of its cars ({}) drove the whole stage; in the last, {why}; move or ease that stretch, or set [times] by hand",
+        CLASS_NAMES[class],
+        CLASS_CARS[class].join(", ")
+    )
+}
+
+/// The most cars a class's runs are made in (`CLASS_CARS`).
+pub const MOST_CARS: usize = 3;
+
 /// The computer driver's time on each of the game's 36 stages (in the order of `rally::COURSES`) in
-/// the car of each class (A8, A7, A6, A5), in hundredths of a second, as `--measure-stage`
-/// measures it: the single rally's run of the stage, the first gearbox, the program as it was when
-/// this was made (a driver that changes changes these; they are made again then, with
-/// `tools/measure_bases.sh`). Where the driver got stuck for good it was put on further along, as
-/// it is on a stage of a mod.
-pub const BASE_DRIVER: [[u32; CLASSES]; 36] = [
-    [92_284, 104_739, 109_773, 114_578],
-    [76_390, 83_422, 86_393, 91_883],
-    [106_415, 115_862, 118_681, 123_323],
-    [112_280, 125_009, 129_764, 133_750],
-    [112_486, 128_453, 132_551, 136_492],
-    [95_878, 110_133, 115_709, 116_719],
-    [173_597, 189_620, 195_572, 201_945],
-    [142_525, 156_832, 160_675, 167_224],
-    [127_333, 143_808, 148_044, 153_838],
-    [156_644, 171_888, 177_733, 183_386],
-    [67_759, 76_267, 77_481, 80_160],
-    [127_880, 139_985, 145_461, 150_038],
-    [72_891, 80_826, 84_036, 87_549],
-    [41_390, 46_063, 49_248, 51_598],
-    [47_814, 53_130, 56_283, 58_371],
-    [59_781, 64_981, 68_283, 70_245],
-    [133_774, 146_098, 151_983, 155_959],
-    [142_161, 152_313, 157_814, 160_959],
-    [35_205, 39_614, 42_329, 44_273],
-    [49_415, 54_674, 58_026, 60_222],
-    [48_378, 52_426, 57_556, 59_240],
-    [48_320, 54_662, 58_036, 60_034],
-    [14_639, 16_692, 17_689, 18_526],
-    [53_346, 58_154, 61_877, 64_407],
-    [76_538, 84_646, 90_426, 92_207],
-    [84_217, 98_071, 98_473, 104_632],
-    [83_416, 89_754, 98_360, 100_034],
-    [82_218, 94_009, 98_575, 102_701],
-    [67_812, 74_002, 78_009, 80_482],
-    [73_491, 82_883, 88_394, 91_143],
-    [43_814, 47_262, 52_430, 54_715],
-    [69_373, 74_806, 78_727, 81_015],
-    [82_844, 88_966, 94_065, 96_478],
-    [40_662, 44_015, 48_102, 51_954],
-    [83_813, 88_677, 97_289, 96_556],
-    [97_758, 106_383, 108_571, 113_722],
+/// each car of each class (`CLASS_CARS`; 0 past a class's cars), in hundredths of a second, as
+/// `--measure-stage` measures it: the single rally's run of the stage, the first gearbox, the
+/// program as it was when this was made (a driver that changes changes these; they are made again
+/// then, with `tools/measure_bases.sh`). Where the driver got stuck for good on a stage of the
+/// game it was put on further along, and the time is kept so: what a car is set against is its
+/// proportion over the whole of the base stage.
+pub const BASE_DRIVER: [[[u32; MOST_CARS]; CLASSES]; 36] = [
+    [
+        [92_284, 90_728, 90_328],
+        [104_739, 107_259, 105_588],
+        [109_773, 115_072, 109_344],
+        [114_578, 108_371, 0],
+    ],
+    [
+        [76_390, 73_715, 73_728],
+        [83_422, 89_439, 87_838],
+        [86_393, 90_615, 86_042],
+        [91_883, 87_113, 0],
+    ],
+    [
+        [106_415, 103_443, 101_791],
+        [115_862, 119_757, 114_336],
+        [118_681, 123_022, 118_311],
+        [123_323, 116_021, 0],
+    ],
+    [
+        [112_280, 108_662, 107_310],
+        [125_009, 128_265, 125_852],
+        [129_764, 133_502, 128_547],
+        [133_750, 125_656, 0],
+    ],
+    [
+        [112_486, 111_336, 108_608],
+        [128_453, 131_960, 128_889],
+        [132_551, 137_214, 132_826],
+        [136_492, 131_070, 0],
+    ],
+    [
+        [95_878, 96_641, 92_739],
+        [110_133, 111_120, 109_830],
+        [115_709, 116_728, 111_448],
+        [116_719, 109_480, 0],
+    ],
+    [
+        [173_597, 168_067, 167_723],
+        [189_620, 193_743, 188_959],
+        [195_572, 201_059, 193_776],
+        [201_945, 192_297, 0],
+    ],
+    [
+        [142_525, 139_444, 137_034],
+        [156_832, 159_244, 156_961],
+        [160_675, 166_550, 160_878],
+        [167_224, 157_583, 0],
+    ],
+    [
+        [127_333, 123_814, 125_419],
+        [143_808, 147_089, 145_159],
+        [148_044, 152_798, 147_892],
+        [153_838, 148_082, 0],
+    ],
+    [
+        [156_644, 152_183, 151_623],
+        [171_888, 172_651, 170_634],
+        [177_733, 182_841, 175_368],
+        [183_386, 173_780, 0],
+    ],
+    [
+        [67_759, 66_275, 64_035],
+        [76_267, 75_611, 75_932],
+        [77_481, 80_221, 77_303],
+        [80_160, 72_354, 0],
+    ],
+    [
+        [127_880, 123_478, 122_550],
+        [139_985, 144_753, 142_018],
+        [145_461, 149_683, 143_923],
+        [150_038, 141_983, 0],
+    ],
+    [
+        [72_891, 70_422, 69_664],
+        [80_826, 83_079, 82_607],
+        [84_036, 86_851, 83_495],
+        [87_549, 82_813, 0],
+    ],
+    [
+        [41_390, 40_260, 40_700],
+        [46_063, 48_381, 47_276],
+        [49_248, 51_448, 48_969],
+        [51_598, 46_559, 0],
+    ],
+    [
+        [47_814, 46_736, 46_265],
+        [53_130, 55_498, 54_248],
+        [56_283, 58_232, 55_967],
+        [58_371, 53_726, 0],
+    ],
+    [
+        [59_781, 58_495, 57_965],
+        [64_981, 67_398, 66_090],
+        [68_283, 70_148, 67_968],
+        [70_245, 65_593, 0],
+    ],
+    [
+        [133_774, 131_014, 129_626],
+        [146_098, 149_778, 146_632],
+        [151_983, 155_557, 150_290],
+        [155_959, 148_997, 0],
+    ],
+    [
+        [142_161, 139_638, 141_125],
+        [152_313, 160_751, 153_196],
+        [157_814, 160_314, 156_635],
+        [160_959, 154_247, 0],
+    ],
+    [
+        [35_205, 34_290, 33_824],
+        [39_614, 41_500, 40_581],
+        [42_329, 44_169, 42_086],
+        [44_273, 39_968, 0],
+    ],
+    [
+        [49_415, 47_042, 47_137],
+        [54_674, 57_032, 55_900],
+        [58_026, 60_204, 57_697],
+        [60_222, 55_230, 0],
+    ],
+    [
+        [48_378, 47_485, 46_789],
+        [52_426, 56_884, 54_168],
+        [57_556, 59_227, 56_945],
+        [59_240, 55_352, 0],
+    ],
+    [
+        [48_320, 46_977, 46_365],
+        [54_662, 56_572, 56_146],
+        [58_036, 59_881, 57_730],
+        [60_034, 55_277, 0],
+    ],
+    [
+        [14_639, 14_334, 14_054],
+        [16_692, 17_435, 16_998],
+        [17_689, 18_443, 17_588],
+        [18_526, 16_765, 0],
+    ],
+    [
+        [53_346, 52_034, 51_213],
+        [58_154, 61_875, 58_690],
+        [61_877, 64_178, 61_161],
+        [64_407, 61_784, 0],
+    ],
+    [
+        [76_538, 74_884, 73_950],
+        [84_646, 86_735, 85_216],
+        [90_426, 91_175, 88_757],
+        [92_207, 87_692, 0],
+    ],
+    [
+        [84_217, 81_950, 83_271],
+        [98_071, 99_909, 96_735],
+        [98_473, 101_598, 97_769],
+        [104_632, 98_964, 0],
+    ],
+    [
+        [83_416, 79_760, 81_330],
+        [89_754, 93_209, 90_516],
+        [98_360, 97_057, 93_410],
+        [100_034, 91_772, 0],
+    ],
+    [
+        [82_218, 80_911, 80_065],
+        [94_009, 97_172, 94_210],
+        [98_575, 100_554, 95_418],
+        [102_701, 93_633, 0],
+    ],
+    [
+        [67_812, 66_233, 65_146],
+        [74_002, 76_375, 75_346],
+        [78_009, 80_245, 77_453],
+        [80_482, 75_280, 0],
+    ],
+    [
+        [73_491, 71_337, 69_857],
+        [82_883, 86_453, 84_377],
+        [88_394, 91_540, 88_717],
+        [91_143, 85_215, 0],
+    ],
+    [
+        [43_814, 43_049, 42_459],
+        [47_262, 51_575, 48_712],
+        [52_430, 54_460, 51_708],
+        [54_715, 49_822, 0],
+    ],
+    [
+        [69_373, 68_142, 67_407],
+        [74_806, 79_467, 75_443],
+        [78_727, 81_831, 77_501],
+        [81_015, 76_858, 0],
+    ],
+    [
+        [82_844, 81_284, 80_492],
+        [88_966, 92_117, 89_761],
+        [94_065, 96_311, 92_887],
+        [96_478, 91_196, 0],
+    ],
+    [
+        [40_662, 39_904, 39_366],
+        [44_015, 46_105, 45_369],
+        [48_102, 50_597, 47_900],
+        [51_954, 45_625, 0],
+    ],
+    [
+        [83_813, 82_345, 81_234],
+        [88_677, 91_711, 90_826],
+        [97_289, 95_915, 92_860],
+        [96_556, 91_892, 0],
+    ],
+    [
+        [97_758, 93_325, 93_944],
+        [106_383, 112_114, 105_736],
+        [108_571, 116_178, 109_042],
+        [113_722, 109_334, 0],
+    ],
 ];
 
 /// What a stage's manifest keeps of its timing.
@@ -121,6 +371,8 @@ pub struct Measured {
     /// Each class's run (A8 first), the stage time at each split and the finish; none in an older
     /// editor's measure.
     pub class: Vec<Vec<u32>>,
+    /// The car of each class's run: its place in the class's `CLASS_CARS`.
+    pub cars: Vec<u32>,
     /// The arcade's run, the stage time at each split and the finish.
     pub arcade: Vec<u32>,
 }
@@ -130,6 +382,8 @@ pub struct Measured {
 pub struct Raw {
     #[serde(default)]
     class: Vec<Vec<u32>>,
+    #[serde(default)]
+    cars: Vec<u32>,
     arcade: Vec<u32>,
     /// An older editor's one run, in one car: read, and nothing filled from it.
     #[serde(default)]
@@ -181,6 +435,7 @@ impl Measured {
         }
         Measured {
             class: raw.class,
+            cars: raw.cars,
             arcade: raw.arcade,
         }
         .checked()
@@ -195,6 +450,24 @@ impl Measured {
             return Err(format!(
                 "`class` has {} runs: one for each of the {CLASSES} classes",
                 self.class.len()
+            ));
+        }
+        if self.cars.len() != self.class.len() {
+            return Err(format!(
+                "`cars` has {} cars and `class` {} runs: one for each run",
+                self.cars.len(),
+                self.class.len()
+            ));
+        }
+        if let Some(k) =
+            (0..self.cars.len()).find(|&k| self.cars[k] as usize >= CLASS_CARS[k].len())
+        {
+            return Err(format!(
+                "`cars`, the {} class's car {} is not one of its {} (0 to {})",
+                CLASS_NAMES[k],
+                self.cars[k],
+                CLASS_CARS[k].len(),
+                CLASS_CARS[k].len() - 1
             ));
         }
         for (k, times) in self.class.iter().enumerate() {
@@ -230,6 +503,7 @@ impl Measured {
         let mut text = String::from("\n[measured]\n");
         if self.by_class() {
             text.push_str(&format!("class = [{}]\n", rows(&self.class)));
+            text.push_str(&format!("cars = [{}]\n", list(&self.cars)));
         }
         text.push_str(&format!("arcade = [{}]\n", list(&self.arcade)));
         text
@@ -261,13 +535,35 @@ pub struct Filled {
     pub arcade: Vec<u32>,
 }
 
-/// The driver's times on the game's stage `course` in each class's car, when they are measured.
-pub fn base_driver(course: u32) -> Option<[u32; CLASSES]> {
+/// The driver's time on the game's stage `course` in car `car` (its place in `CLASS_CARS`) of class
+/// `class`, when it is measured.
+pub fn base_driver(course: u32, class: usize, car: usize) -> Option<u32> {
     let track = super::rally::track_of_course(course)? as usize;
     BASE_DRIVER
-        .get(track)
+        .get(track)?
+        .get(class)?
+        .get(car)
         .copied()
-        .filter(|runs| !runs.contains(&0))
+        .filter(|&t| t > 0)
+}
+
+/// The driver's times on the game's stage `course` in each car of each class, when every one is
+/// measured.
+pub fn base_drivers(course: u32) -> Option<[[u32; MOST_CARS]; CLASSES]> {
+    let track = super::rally::track_of_course(course)? as usize;
+    let all = *BASE_DRIVER.get(track)?;
+    (0..CLASSES)
+        .all(|k| (0..CLASS_CARS[k].len()).all(|c| all[k][c] > 0))
+        .then_some(all)
+}
+
+/// Class `class`'s time from the driver's `driver` hundredths in a car whose time on the base stage
+/// is `base_driver`, the class's time there being `base_class`: the same proportion,
+/// `CLASS_MARGIN_PERCENT` slower, kept to a stage's times.
+pub fn class_time(driver: u32, base_class: u32, base_driver: u32) -> u32 {
+    let proportional = scaled(base_class, driver, base_driver.max(1));
+    let with_margin = proportional * u64::from(100 + CLASS_MARGIN_PERCENT) / 100;
+    with_margin.clamp(u64::from(*TIME.start()), u64::from(*TIME.end())) as u32
 }
 
 /// `time` scaled by `to` over `from`, rounded to the nearest hundredth (in whole numbers).
@@ -286,9 +582,7 @@ pub fn class_times(
 ) -> [u32; 4] {
     let mut out = [0u32; 4];
     for (k, &class) in base_class.iter().enumerate() {
-        let proportional = scaled(class, driver[k], base_driver[k].max(1));
-        let with_margin = proportional * u64::from(100 + CLASS_MARGIN_PERCENT) / 100;
-        let mut t = with_margin.clamp(u64::from(*TIME.start()), u64::from(*TIME.end())) as u32;
+        let mut t = class_time(driver[k], class, base_driver[k]);
         if k > 0 && t <= out[k - 1] {
             t = out[k - 1] + 1;
         }
@@ -316,18 +610,20 @@ pub fn arcade_numbers(run: &[u32]) -> Vec<u32> {
 }
 
 /// Every time a timing fills, for a stage whose base stage has the class times `base_class` and
-/// the driver's times `base_driver` (in each class's car). Refused: a timing with no run in each
-/// class's car.
+/// the driver's times `base_drivers` (in each car of each class). Refused: a timing with no run in
+/// each class's car.
 pub fn fill(
     measured: &Measured,
     base_class: [u32; 4],
-    base_driver: [u32; CLASSES],
+    base_drivers: [[u32; MOST_CARS]; CLASSES],
 ) -> Result<Filled, String> {
     if !measured.by_class() {
         return Err("the stage was measured by an older editor, in one car: time it again".into());
     }
     let finishes: [u32; CLASSES] =
         std::array::from_fn(|k| measured.class[k].last().copied().unwrap_or(0));
+    let base_driver: [u32; CLASSES] =
+        std::array::from_fn(|k| base_drivers[k][measured.cars[k] as usize]);
     if finishes.contains(&0) || base_driver.contains(&0) {
         return Err("there is no driver time to fill the times from".into());
     }
@@ -368,6 +664,7 @@ mod tests {
                 vec![1700, 3500, 6000],
                 vec![1800, 3700, 6300],
             ],
+            cars: vec![0, 1, 0, 0],
             arcade: vec![1480, 3050, 5300],
         }
     }
@@ -383,7 +680,8 @@ mod tests {
         assert!(bad("arcade = [500, 400]").contains("not after"));
         assert!(bad("arcade = [50]").contains("a time is 100"));
         assert!(bad("class = [[500]]\narcade = [500]").contains("1 runs"));
-        let other = "class = [[500], [500], [500], [500]]\narcade = [500, 600]";
+        let other =
+            "class = [[500], [500], [500], [500]]\ncars = [0, 0, 0, 0]\narcade = [500, 600]";
         assert!(bad(other).contains("same splits"));
         // An older editor's measure is read and fills nothing.
         let old =
@@ -391,7 +689,15 @@ mod tests {
                 .unwrap();
         assert!(!old.by_class());
         assert_eq!(old.finish(), 0);
-        assert!(fill(&old, [5000, 5200, 5400, 5600], [6000; CLASSES]).is_err());
+        assert!(fill(&old, [5000, 5200, 5400, 5600], [[6000; MOST_CARS]; CLASSES]).is_err());
+        assert!(
+            bad("class = [[500], [500], [500], [500]]\ncars = [0, 0, 0]\narcade = [500]")
+                .contains("`cars` has 3")
+        );
+        assert!(
+            bad("class = [[500], [500], [500], [500]]\ncars = [0, 0, 0, 2]\narcade = [500]")
+                .contains("the A5 class's car 2")
+        );
         assert!(bad("forward = [1500]\nclass = [[1]]\narcade = [1500]").contains("older"));
     }
 
@@ -422,7 +728,8 @@ mod tests {
     #[test]
     fn the_filled_times_follow_the_timing_and_are_the_same_every_time() {
         let base = [5000, 5200, 5400, 5600];
-        let drivers = [6000, 6300, 6600, 6900];
+        // The A7 run was made in its second car, whose base time is 6300.
+        let drivers = [[6000, 1, 1], [1, 6300, 1], [6600, 1, 1], [6900, 1, 1]];
         let a = fill(&measured(), base, drivers).unwrap();
         assert_eq!(a, fill(&measured(), base, drivers).unwrap());
         // The A8 car's driver took 5400; on the base 6000: the class is 0.9 of the base's.
@@ -432,29 +739,55 @@ mod tests {
         assert!(a.fastest.windows(2).all(|w| w[0] < w[1]));
         assert_eq!(a.gap, default_gap(a.class[0]));
         assert_eq!(a.arcade, vec![20, 21, 30]);
-        assert!(fill(&measured(), base, [0; CLASSES]).is_err());
+        assert_eq!(a.class[1], class_time(5700, 5200, 6300));
+        assert!(fill(&measured(), base, [[0; MOST_CARS]; CLASSES]).is_err());
     }
 
     #[test]
-    fn a_road_the_driver_cannot_drive_is_not_timed() {
-        let run = |n: &str, l: &[u32]| (n.to_owned(), l.to_vec());
-        assert_eq!(stuck_problem(&[]), None);
-        assert_eq!(
-            stuck_problem(&[run("a", &[7, 27, 47]), run("b", &[9])]),
-            None
+    fn a_run_that_did_not_drive_every_stretch_is_not_taken() {
+        let times = [1000, 2000, 3000, 4000];
+        let pace = [10.0, 20.0, 30.0, 40.0];
+        assert_eq!(run_check(&times, &[], Some(&pace)), None);
+        assert_eq!(run_check(&times, &[], None), None);
+        // Stuck between split 2 and split 3 (it had crossed two places).
+        let (stretch, why) = run_check(&times, &[2], Some(&pace)).unwrap();
+        assert_eq!(stretch, 2);
+        assert!(why.contains("stuck between split 2 and split 3"), "{why}");
+        // A stretch four times its pace elsewhere: left the road there.
+        let slow = [1000, 2000, 6000, 7000];
+        let (stretch, why) = run_check(&slow, &[], Some(&pace)).unwrap();
+        assert_eq!(stretch, 2);
+        assert!(why.contains("4.0 times"), "{why}");
+        // Twice its pace on one stretch is a slow corner, not a stall.
+        assert_eq!(run_check(&[1000, 2000, 4000, 5000], &[], Some(&pace)), None);
+        assert_eq!(stretch_name(0, 4), "between the start and split 1");
+        assert_eq!(stretch_name(3, 4), "between split 3 and the finish");
+        let refused = class_refusal(1, "it got stuck");
+        assert!(
+            refused.starts_with("A7: none of its cars (Renault Megane, "),
+            "{refused}"
         );
-        let why =
-            stuck_problem(&[run("a", &[7]), run("the arcade's run", &[7, 27, 47, 67])]).unwrap();
-        assert!(why.contains("4 times in the arcade's run"), "{why}");
-        assert!(why.contains("7, 27, 47, 67"), "{why}");
+        assert!(refused.contains("set [times] by hand"), "{refused}");
     }
 
     #[test]
     fn the_games_stages_have_their_drivers_times() {
         assert_eq!(BASE_DRIVER.len(), super::super::rally::COURSES.len());
-        assert!(BASE_DRIVER.iter().flatten().all(|&t| TIME.contains(&t)));
-        assert_eq!(base_driver(21), Some(BASE_DRIVER[30]));
-        assert_eq!(base_driver(5), None);
+        for stage in BASE_DRIVER {
+            for (k, cars) in stage.iter().enumerate() {
+                for (c, &t) in cars.iter().enumerate() {
+                    assert_eq!(
+                        c < CLASS_CARS[k].len(),
+                        TIME.contains(&t),
+                        "class {k} car {c}"
+                    );
+                }
+            }
+        }
+        assert_eq!(base_driver(21, 1, 0), Some(BASE_DRIVER[30][1][0]));
+        assert_eq!(base_drivers(21), Some(BASE_DRIVER[30]));
+        assert_eq!(base_driver(5, 0, 0), None);
+        assert_eq!(base_driver(21, 3, 2), None);
     }
 
     #[test]
