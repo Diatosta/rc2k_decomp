@@ -676,9 +676,9 @@ did not start is not shown, and a new race forgets one still waiting. Events are
 input to a race or a replay: what a program says here cannot change a race, and a replay never calls one. A program
 that returns something the checks refuse is stopped as for any event.
 
-`tools/programs/race_probe` is a small program with two entries on the mods page: one starts a race with a start
-state, modifiers and two rivals, the other a stage by its number with a set-up and a gearbox; each shows the results
-message. [Sample: career test](Sample-career-test) uses all of it, with the
+`tools/programs/race_probe` is a small program with three entries on the mods page: one starts a race with a start
+state, modifiers and two rivals, another a stage by its number with a set-up and a gearbox, the third a stage in a
+car a quarter as durable as it is; each shows the results message. [Sample: career test](Sample-career-test) uses all of it, with the
 store, with pages of its own opened from an entry in the rally modes menu.
 
 ## The program's own store
