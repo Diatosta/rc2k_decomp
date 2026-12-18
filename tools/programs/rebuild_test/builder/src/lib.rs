@@ -1,21 +1,26 @@
 //! The course builder of the sample mod `rebuild_test`: the course of the mod's rally
-//! (`rallies/sample.toml`), for a race and for the stage editor.
+//! (`rallies/sample.toml`), with the edits of the mode's document, in the stage editor and in a
+//! race alike.
 //!
-//! - **A race** asks for the course once: the course of the rally's first stage, as the stage's
-//!   files hold it, with its road turned round when the rally is driven the other way.
-//! - **The stage editor** asks in two phases. The **first phase** is the same course as a
-//!   race's; the editor asks for it when the mod's mode opens. The **second phase** is the first
-//!   phase's course with the entries of the mode's document applied (a face hidden, a face's
-//!   texture changed, a face lifted, a quad added). The editor asks for it after each edit, and
-//!   hands the first phase's course back, so that the stage's files are not read again.
+//! The game asks for the course in two phases:
 //!
-//! The game calls [`build_course`] for all three; the `editor` part of what it is given says
-//! which. The entries' kinds and fields are in `../kinds`, shared with the mode's program
-//! (`../modes`).
+//! - **The first phase** is the course of the rally's first stage, as the stage's files hold it,
+//!   with its road turned round when the rally is driven the other way. The editor asks for it
+//!   when the mod's mode opens.
+//! - **The second phase** is the first phase's course with the entries of the mode's document
+//!   applied (a face hidden, a face's texture changed, a face lifted, a quad added). The editor
+//!   asks for it after each edit, and hands the first phase's course back, so that the stage's
+//!   files are not read again.
+//!
+//! A race on the rally is built the same way when the drive's document has entries, so the course
+//! raced is the course edited; with no entries a race asks once, for the first phase alone. The
+//! game calls [`build_course`] for all of them; the `editor` part of what it is given says which.
+//! The entries' kinds and fields are in `../kinds`, shared with the mode's program (`../modes`).
 //!
 //! A course file is a header, then cell records, then faces, then points (the wiki's page
 //! "Course files" has the format). The second phase changes bytes of faces and points in place
-//! and adds a face and four points at the ends of their tables, so every face keeps its number.
+//! and adds a face and four points at the ends of their tables, so every face keeps its number
+//! (for a race the game then files the new ones into the cells of the places they lie at).
 #![deny(unsafe_code)]
 
 use rc2k_program::builder::{Bank, BuildIn, Course, Line, LineRole, Section};
@@ -70,24 +75,23 @@ const MOST_LIFT: i64 = 10_000;
 /// The name of where the faces the entries add come from, in the editor's face information.
 const ADDED_SOURCE: &str = "added by an entry";
 
-/// Called by the game when it needs the course: for a race, and for the stage editor (the first
-/// phase when `job.editor.base` is empty, the second phase when it holds the first phase's
-/// course).
+/// Called by the game when it needs the course: the first phase when `job.editor` is `None` (a
+/// race on a drive whose document has no entries) or its `base` is empty, the second phase when
+/// `base` holds the first phase's course.
 fn build_course(job: BuildIn) -> Result<Course, Failure> {
     match &job.editor {
-        // A race: the editor has no part in the job.
+        // A race on a drive whose document has no entries.
         None => stage_course(&job),
         Some(editor) => match editor.base {
-            // The editor's first phase: the same course as a race's.
+            // The first phase, of the editor or of a race.
             None => stage_course(&job),
-            // The editor's second phase: the first phase's course, with the entries applied.
+            // The second phase: the first phase's course, with the entries applied.
             Some(first_phase_course) => second_phase(first_phase_course, &editor.entries),
         },
     }
 }
 
-/// A race's course and the editor's first phase: the course of the job's first stage, as its
-/// files hold it. The rally lists a second stage because a rally with a `[course]` has at least
+/// The first phase: the course of the job's first stage, as its files hold it. The rally lists a second stage because a rally with a `[course]` has at least
 /// two; this builder leaves it alone.
 fn stage_course(job: &BuildIn) -> Result<Course, Failure> {
     let stage = job.stages.first().ok_or("the job names no stage")?;

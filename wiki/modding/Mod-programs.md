@@ -317,7 +317,7 @@ call, in a menu or in a race. After a change, run the build script again and loo
 | `tools/programs/dash_hud` | pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod |
 | `tools/programs/race_probe` | a program that starts a race and shows how it ended |
 | `tools/programs/career_test` | a store, pages, races with upgrades and damage, the service between stages |
-| `tools/programs/markers` | an editor mode with a document: a tool, commands, a panel section, an overlay |
+| `tools/programs/markers` | an editor mode with a document: a tool, commands, a panel section, an overlay; a course builder that stands a pole at each marker |
 | `tools/programs/rebuild_test` | a course builder in two phases and the editor mode whose entries it applies: two programs that share a crate |
 | `tools/programs/connected_builder`, `connected_editor` | the connected rally |
 | `tools/programs/flat_report` | the game's test program, in the raw form: `read_file`, `progress`, `log`, a report, with the blocks written by hand |

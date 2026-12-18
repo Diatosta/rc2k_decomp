@@ -1,8 +1,11 @@
 # rebuild_test: the programs
 
-The source of the sample mod [rebuild_test](../../../mods/rebuild_test/README.md): a course builder in two phases and
-the mode of the stage editor whose entries it applies. That page says what the player sees and how to try it; this
-one walks through the mod's files and the programs' code.
+The source of the sample mod [rebuild_test](../../../mods/rebuild_test/README.md), **the sample of a course builder in
+two phases**, with the mode of the stage editor whose entries it applies: faces hidden, retextured and lifted and
+quads added in the editor, on the course a race on the mod's rally drives. To see it in the game: options, mods,
+switch "Rebuild test" on, Enter on it, "menu entries", "Edit: Rebuild test, forwards"; click the road, press 8,
+Ctrl+S; then race the rally "Rebuild test". That page says what the player sees; this one walks through the mod's
+files and the programs' code.
 
 ## The files
 
@@ -128,25 +131,28 @@ them one step of undo. The program never holds the document; the game applies th
 ### `builder/src/lib.rs`: the course
 
 **1. `build_course`** is the function the game calls (`rc2k_program::course_builder!(build_course);` at the end
-of the file connects it), for a race and for the editor. `job.editor` is the editor's part of the job, which a
-race has not; its `base` says which phase the editor asks for:
+of the file connects it), for the editor and for a race. `job.editor` holds the document's entries and, in its
+`base`, says which phase is asked for. The editor asks for the first phase when the mode opens and for the second
+after each edit; a race on the rally asks the same way when the drive's document has entries (the game reads the
+document the editor saved), so the race drives the edited course. A race on a drive with no entries asks once, and
+`job.editor` is `None`:
 
 ```rust
 fn build_course(job: BuildIn) -> Result<Course, Failure> {
     match &job.editor {
-        // A race: the editor has no part in the job.
+        // A race on a drive whose document has no entries.
         None => stage_course(&job),
         Some(editor) => match editor.base {
-            // The editor's first phase: the same course as a race's.
+            // The first phase, of the editor or of a race.
             None => stage_course(&job),
-            // The editor's second phase: the first phase's course, with the entries applied.
+            // The second phase: the first phase's course, with the entries applied.
             Some(first_phase_course) => second_phase(first_phase_course, &editor.entries),
         },
     }
 }
 ```
 
-**2. `stage_course`** is a race's course and the editor's first phase. It reads the first stage's course file
+**2. `stage_course`** is the first phase. It reads the first stage's course file
 and preferences from the game (`guest::read_file`) and answers them as a `Course`: one `Bank` (the stage's
 look), one `Section` from the road's first checkpoint to its last, the timed `Line`s (the start, the splits,
 the finish) and the `Origins` of its faces (where each came from, which the editor shows and finds picked
@@ -161,8 +167,8 @@ before `route_of` walks the road.
 **3. `second_phase`** is given the first phase's course back (`Course::parse`) and the document's entries. For
 each entry it reads the values (`decode_payload`) and changes the course file's bytes: a face's type, its
 texture, its corner points' heights, or one more face and four more points at the ends of their tables. Every
-face keeps its number, so the editor's picks stay good. An entry it cannot apply ends the build with a reason,
-which the editor shows.
+face keeps its number, so the editor's picks stay good; for a race the game files the new faces into the cells of
+their places. An entry it cannot apply ends the build with a reason, which the editor shows.
 
 ## Building this sample
 

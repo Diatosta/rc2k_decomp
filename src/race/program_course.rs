@@ -11,6 +11,7 @@
 use crate::errors::{Recover, Refused};
 use crate::programs::cache::{self, Recording};
 use crate::programs::course_build::{self, Built};
+use crate::programs::mode_documents::{PhaseEntries, phase_entries};
 use crate::programs::runtime::Limits;
 use rc2k_core::input::scan_codes;
 use rc2k_core::programs::host::{FileError, Files};
@@ -24,6 +25,7 @@ use rc2k_core::programs::record::ProgramRecord;
 use rc2k_core::programs::sheets::Image;
 use rc2k_program::built::{ExtraPicture, Sheet};
 use rc2k_program::editor::build_in::RacePlan;
+use rc2k_program::editor::mode::{ModeCourse, ModeSpec};
 use rc2k_program::kind::Kind;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -261,13 +263,27 @@ fn numbered_document(bytes: Vec<u8>) -> Vec<u8> {
     numbered.map_or(bytes, String::into_bytes)
 }
 
-/// The files a course builder reads: the game's, and the mod's own under `programs/`.
+/// Where the reads of a race's build name a document of the mod's stage editor modes, which the game
+/// reads for the race's plan (`mode_document_entries`): the kept build is checked against it as
+/// against the files the program read. No program may read a key of this form.
+const MODE_DOCUMENT: &str = "mode-document:";
+
+/// The files a course builder reads: the game's, and the mod's own under `programs/` (and, for the
+/// game alone, the documents of the mod's modes, by `MODE_DOCUMENT`).
 pub(crate) struct BuilderFiles {
     pub(crate) own: crate::mods::OwnReader,
 }
 
 impl Files for BuilderFiles {
     fn load(&mut self, key: &str, most: u64) -> Result<Vec<u8>, FileError> {
+        if let Some(document) = key.strip_prefix(MODE_DOCUMENT) {
+            let bytes = (self.own)(document).map_err(crate::programs::game_files::own_error)?;
+            return if bytes.len() as u64 > most {
+                Err(FileError::TooBig)
+            } else {
+                Ok(bytes)
+            };
+        }
         if key.starts_with("programs/") {
             let bytes = (self.own)(key).map_err(crate::programs::game_files::own_error)?;
             let bytes = if key.ends_with(".toml") {
@@ -453,8 +469,8 @@ pub fn build(
             progress.mark(100)?;
             (result, output, "read from the kept build".to_owned())
         }
-        None => match split_of(&chosen).map_err(&refuse)? {
-            Some(split) => {
+        None => match plan_of(&chosen, &modes_started(o)).map_err(&refuse)? {
+            Plan::Phases(split) => {
                 let (Built { result, output, .. }, reads) = build_in_phases(
                     o,
                     &chosen,
@@ -468,7 +484,7 @@ pub fn build(
                 cache::store(&inputs_key, &reads, &output);
                 (result, output, "built in two phases".to_owned())
             }
-            None => {
+            Plan::OneCall { reads: plan_reads } => {
                 let (recording, reads) = Recording::new(Box::new(files));
                 let building = course_build::start(
                     &chosen.mod_id,
@@ -486,7 +502,11 @@ pub fn build(
                 } = wait_for(o, &chosen.rally, building, &refuse, &mut |share| {
                     progress.mark(share)
                 })?;
-                cache::store(&inputs_key, &reads.reads(), &output);
+                cache::store(
+                    &inputs_key,
+                    &with_plan_reads(reads.reads(), plan_reads),
+                    &output,
+                );
                 BUILDS.fetch_add(1, Ordering::Relaxed);
                 (result, output, format!("built in {} ms", stats.millis))
             }
@@ -557,6 +577,26 @@ pub fn build(
         ));
     }
     let mut prepared = Prepared::new(result).map_err(|e| refuse(format!("the result {e}")))?;
+    // A second phase adds its faces and points after the last ones, where no cell holds them (the
+    // editor keeps the numbers so): a race's course has them filed into their cells, or the race
+    // would neither draw them nor let a car stand on them.
+    if chosen.editor.is_none() {
+        let outside = rc2k_core::stage_edit::image::outside_cells(&prepared.file)
+            .map_err(|e| refuse(format!("the course's cells cannot be read: {}", e.0)))?;
+        if outside != (0, 0) {
+            prepared.file = rc2k_core::stage_edit::image::filed_into_cells(&prepared.file)
+                .map_err(|e| {
+                    refuse(format!(
+                        "the course cannot be filed into its cells: {}",
+                        e.0
+                    ))
+                })?;
+            crate::program_log::log(&format!(
+                "race::program_course: {}: {} faces and {} points outside the cells filed into them",
+                chosen.rally, outside.0, outside.1
+            ));
+        }
+    }
     // The editor's scene of the first phase's course is given room for the points the second phase
     // adds, so that they are shown without a new load.
     let spare_points = if chosen.editor.is_some() && first_phase.is_none() {
@@ -644,7 +684,9 @@ pub fn kept_map(chosen: &Chosen) -> Option<rc2k_program::built::Map> {
         // The first phase of a course built in two phases has the same map.
         None => {
             // A refused plan is told by the build that follows.
-            let split = split_of(chosen).ok()??;
+            let Plan::Phases(split) = plan_of(chosen, &modes_running).ok()? else {
+                return None;
+            };
             let program = crate::mods::course_builder(&chosen.mod_id).ok()?;
             cache::lookup(&split.first_key, &mut BuilderFiles { own: program.own })?
         }
@@ -684,10 +726,13 @@ pub fn build_for_page(
         }
     };
     // A course built in two phases keeps its first phase, which is the map's.
-    if let Some(split) = split_of(chosen).map_err(&refuse)? {
-        build_first_phase(o, chosen, &split, &refuse, &mut |_| Ok(()), &mut announce)?;
-        return Ok(());
-    }
+    let plan_reads = match plan_of(chosen, &modes_started(o)).map_err(&refuse)? {
+        Plan::Phases(split) => {
+            build_first_phase(o, chosen, &split, &refuse, &mut |_| Ok(()), &mut announce)?;
+            return Ok(());
+        }
+        Plan::OneCall { reads } => reads,
+    };
     announce();
     let (recording, reads) = Recording::new(Box::new(files));
     let building = course_build::start(
@@ -700,7 +745,11 @@ pub fn build_for_page(
     )
     .map_err(|e| refuse(e.to_string()))?;
     let built = wait_for(o, &chosen.rally, building, &refuse, &mut |_| Ok(()))?;
-    cache::store(&ask.inputs_key, &reads.reads(), &built.output);
+    cache::store(
+        &ask.inputs_key,
+        &with_plan_reads(reads.reads(), plan_reads),
+        &built.output,
+    );
     BUILDS.fetch_add(1, Ordering::Relaxed);
     crate::program_log::log(&format!(
         "race::program_course: {} stage {} built in {} ms for the stage page",
@@ -761,13 +810,39 @@ struct Split {
     reads: Vec<ReadFile>,
 }
 
-/// The two phases of the build of `chosen`, when the program tells which document its build reads
-/// (it is asked for its plan) and the course is not the editor's. `Ok(None)`: the course is built in
-/// one go (the program has no document for it, or chooses not to plan). Err: the program failed
-/// to give its plan or gave one the game refuses, in words: the course is not built.
-fn split_of(chosen: &Chosen) -> Result<Option<Split>, String> {
+/// How the course of a race is built, as the program's plan says.
+enum Plan {
+    /// In one call. `reads`: the documents the game read for the plan, which the kept build is
+    /// checked against beside the files the program reads.
+    OneCall { reads: Vec<ReadFile> },
+    /// In the editor's two phases.
+    Phases(Split),
+}
+
+/// Where the modes of a mod are found for a plan that leaves the entries to its modes' documents:
+/// the modes of the mod `mod_id`, or why they are not known.
+type ModesOf<'a> = &'a dyn Fn(&str) -> Result<Vec<ModeSpec>, String>;
+
+/// The modes of the mod, its interface program started first if it was waiting.
+fn modes_started(
+    o: crate::owners::Owners<'static>,
+) -> impl Fn(&str) -> Result<Vec<ModeSpec>, String> {
+    move |mod_id| Ok(crate::programs::session::mod_editor_modes(o, mod_id))
+}
+
+/// The modes of the mod when its interface program runs (nothing is started).
+fn modes_running(mod_id: &str) -> Result<Vec<ModeSpec>, String> {
+    crate::programs::session::running_mod_editor_modes(mod_id)
+        .ok_or_else(|| format!("the program of {mod_id} has not started"))
+}
+
+/// How the race's course `chosen` is built: the program is asked which document its build reads
+/// (its plan), and the course is built in the editor's two phases when the document has entries,
+/// else in one call. Err: the program failed to give its plan, gave one the game refuses, or its
+/// documents cannot be read, in words: the course is not built.
+fn plan_of(chosen: &Chosen, modes: ModesOf<'_>) -> Result<Plan, String> {
     if chosen.editor.is_some() {
-        return Ok(None);
+        return Ok(Plan::OneCall { reads: Vec::new() });
     }
     let started = std::time::Instant::now();
     let program = crate::mods::course_builder(&chosen.mod_id)?;
@@ -797,9 +872,20 @@ fn split_of(chosen: &Chosen) -> Result<Option<Split>, String> {
     .and_then(course_build::Building::finish_raw);
     let (bytes, _) = answer.map_err(|why| format!("the program gave no plan: {why}"))?;
     let Some(plan) = read_plan(&bytes)? else {
-        return Ok(None);
+        return Ok(Plan::OneCall { reads: Vec::new() });
     };
     let (mut before, mut after) = (Vec::new(), Vec::new());
+    let mut reads = plan_reads.reads();
+    if plan.mode_documents {
+        let (entries, document_reads) =
+            mode_document_entries(&chosen.mod_id, plan.target, &modes(&chosen.mod_id)?)?;
+        reads.extend(document_reads);
+        if entries.is_empty() {
+            return Ok(Plan::OneCall { reads });
+        }
+        before = entries.before;
+        after = entries.after;
+    }
     for e in &plan.entries {
         let entry = EntryInput {
             phase: e.phase.code(),
@@ -824,13 +910,65 @@ fn split_of(chosen: &Chosen) -> Result<Option<Split>, String> {
         after.len(),
         started.elapsed().as_millis()
     ));
-    Ok(Some(Split {
+    Ok(Plan::Phases(Split {
         target: plan.target.to_owned(),
         first_input,
         first_key,
         after,
-        reads: plan_reads.reads(),
+        reads,
     }))
+}
+
+/// The entries of the documents of `target` of the mod's modes on a built course (as the editor
+/// opened on the target reads them, numbered on across the modes), with the reads that tell when
+/// they change. Refused: a document the mode does not read.
+fn mode_document_entries(
+    mod_id: &str,
+    target: &str,
+    modes: &[ModeSpec],
+) -> Result<(PhaseEntries, Vec<ReadFile>), String> {
+    let program = crate::mods::course_builder(mod_id)?;
+    let (mut recording, reads) = Recording::new(Box::new(BuilderFiles { own: program.own }));
+    let mut entries = PhaseEntries::default();
+    let mut numbered = 0u32;
+    for spec in modes
+        .iter()
+        .filter(|spec| spec.course != ModeCourse::OwnStage)
+    {
+        let mut read = |path: &str| match recording.load(
+            &format!("{MODE_DOCUMENT}{path}"),
+            rc2k_core::programs::limits::MAX_FILE_BYTES,
+        ) {
+            Ok(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|_| format!("{path} is not UTF-8 text")),
+            Err(FileError::NotFound) => Ok(None),
+            Err(FileError::TooBig) => Err(format!("{path} is larger than a document may be")),
+            Err(FileError::Failed(why)) => Err(format!("{path}: {why}")),
+        };
+        let found = phase_entries(target, spec, &mut read)
+            .map_err(|why| format!("the document of mode {}: {why}", spec.id))?;
+        let mut last = numbered;
+        for mut entry in found.before.into_iter().chain(found.after) {
+            entry.id += numbered;
+            last = last.max(entry.id);
+            if entry.phase == rc2k_program::editor::entry::Phase::BeforeBuild.code() {
+                entries.before.push(entry);
+            } else {
+                entries.after.push(entry);
+            }
+        }
+        numbered = last;
+    }
+    Ok((entries, reads.reads()))
+}
+
+/// The files a build read with those its plan read, each path once.
+fn with_plan_reads(mut reads: Vec<ReadFile>, plan_reads: Vec<ReadFile>) -> Vec<ReadFile> {
+    reads.extend(plan_reads);
+    reads.sort_by(|a, b| a.path.cmp(&b.path));
+    reads.dedup_by(|a, b| a.path == b.path);
+    reads
 }
 
 /// The plan in the program's answer. `Ok(None)`: the program chose not to plan (no plan, or one
@@ -1058,23 +1196,18 @@ mod plan_tests {
 
     #[test]
     fn a_plan_with_a_target_is_taken() {
-        let bytes = RacePlan {
-            target: "wales",
-            entries: Vec::new(),
-        }
-        .write()
-        .unwrap();
+        let bytes = RacePlan::new("wales", Vec::new()).write().unwrap();
         assert_eq!(read_plan(&bytes).unwrap().unwrap().target, "wales");
+        // A typed builder's plan: the game reads the entries from the modes' documents.
+        let bytes = RacePlan::of_mode_documents("sample_fwd").write().unwrap();
+        let plan = read_plan(&bytes).unwrap().unwrap();
+        assert_eq!(plan.target, "sample_fwd");
+        assert!(plan.mode_documents);
     }
 
     #[test]
     fn a_program_that_does_not_plan_is_not_refused() {
-        let empty = RacePlan {
-            target: "",
-            entries: Vec::new(),
-        }
-        .write()
-        .unwrap();
+        let empty = RacePlan::new("", Vec::new()).write().unwrap();
         assert!(read_plan(&empty).unwrap().is_none());
     }
 

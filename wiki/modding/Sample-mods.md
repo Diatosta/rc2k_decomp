@@ -25,8 +25,8 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | `widgets_gallery` | One page with every widget a program's page can draw. | `mods/widgets_gallery/README.md` |
 | `career_test` | A small career on the programs' API: a store, pages, races with upgrades, prizes. | `mods/career_test/README.md` |
 | `race_probe` | Two entries that start races set up by the program, and the race's events told back. | `mods/race_probe/README.md` |
-| `markers` | A small mode of the stage editor (a tool, commands, a panel section, an overlay), and a rally whose course it opens on. | `mods/markers/README.md` |
-| `rebuild_test` | A small course builder in two phases, its rally, and the editor mode whose entries it applies. | `mods/rebuild_test/README.md` |
+| `markers` | A small mode of the stage editor (a tool, commands, a panel section, an overlay), a rally whose course it opens on, and a course builder that stands a pole at each marker, raced too. | `mods/markers/README.md` |
+| `rebuild_test` | A small course builder in two phases, its rally, and the editor mode whose entries it applies; a race drives the edited course. | `mods/rebuild_test/README.md` |
 | `connected` | A course builder that joins stages into one course, a join editor mode, a HUD piece. | `mods/connected/README.md` |
 | `rc2k_test_car` | A test fixture: a made-up car with a model, pictures and sounds of its own. | `mods/rc2k_test_car/README.md` |
 | `rc2k_test_pack` | A test fixture: an asset pack of three models and three pictures. | `mods/rc2k_test_pack/README.md` |

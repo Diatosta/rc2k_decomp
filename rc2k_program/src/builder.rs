@@ -170,6 +170,12 @@
 //!    what is refused) and keeps the answer on disk with the list of the files the builder read.
 //! 3. **The race starts.** The game reads the kept build and loads it as it loads a stage: no
 //!    program runs. If a file the builder read has changed since, the course is built again.
+//!
+//! A mod with a stage editor mode on its built course ([`editor`](crate::editor)) keeps the
+//! player's edits of each drive in a document. When that document has entries, a race on the
+//! drive is built as the editor builds it: `build_course` is called for a first phase and a
+//! second, with [`BuildIn::editor`] holding the entries (the page of
+//! [`EditorBuildIn`] says what each phase is), so the course raced is the one edited.
 //! 4. **A replay of the race** holds the rally's stages and arguments and a hash of the course,
 //!    never the course: playing it reads the kept build or builds the course again, and refuses
 //!    to play when the course is not the one that was raced.
@@ -259,17 +265,16 @@ pub struct BuildIn<'a> {
     /// The rally's arguments (`[course.args]`), at most 16. None in the first phase of a stage
     /// editor mode's course ([`EditorBuildIn`]).
     pub args: Vec<ArgIn<'a>>,
-    /// In a race: the key of the document the rally keeps this drive's hand work in, when it
-    /// has one (see the stage editor's modes, [`editor`](crate::editor)).
+    /// In a race built in one call: the key of the document the rally keeps this drive's hand
+    /// work in, when it has one (see the stage editor's modes, [`editor`](crate::editor)). The
+    /// game gives the document's entries in [`editor`](Self::editor), so a builder need not
+    /// read it.
     pub document: Option<&'a str>,
-    /// In a race: the game asks which document the build reads and what it holds, in place of
-    /// the course. A builder made with [`course_builder!`](crate::course_builder) answers its
-    /// course, which the game takes as the course built in one call.
-    #[doc(hidden)]
-    pub plan_asked: bool,
-    /// When the course is a stage editor mode's: the target the mode was opened on, the
-    /// document's entries, and in the second phase the first phase's course
-    /// ([`EditorBuildIn`], whose page says what each phase is). `None` for a race's course.
+    /// When the course is built with the entries of a stage editor mode's document: in the
+    /// editor (the target the mode was opened on), and in a race on a drive whose document has
+    /// entries (the drive's document). It holds the target, the document's entries, and in the
+    /// second phase the first phase's course ([`EditorBuildIn`], whose page says what each phase
+    /// is). `None` for a race on a drive with no entries.
     pub editor: Option<EditorBuildIn<'a>>,
 }
 
@@ -305,16 +310,11 @@ impl<'a> BuildIn<'a> {
             .map_err(|e| format!("the input's document: {e}"))?
             .map(|name| core::str::from_utf8(name).map_err(|_| "the input's document is not text"))
             .transpose()?;
-        let plan_asked = block
-            .optional(tag::IN_RACE_PLAN)
-            .map_err(|e| format!("the input's plan flag: {e}"))?
-            .is_some();
         Ok(BuildIn {
             revision,
             stages,
             args,
             document,
-            plan_asked,
             editor: EditorBuildIn::parse(input)?,
         })
     }
@@ -645,7 +645,6 @@ mod tests {
         assert_eq!(job.arg("stage"), Some(2));
         assert_eq!(job.arg("other"), None);
         assert_eq!(job.document, Some("either_fwd"));
-        assert!(!job.plan_asked);
         assert_eq!(job.editor, None);
         assert_eq!(job.stages[0].course_file(), "srclvls/level41/cdat00c");
         assert_eq!(

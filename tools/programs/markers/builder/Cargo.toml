@@ -1,0 +1,15 @@
+[package]
+name = "markers_builder"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# The course builder of the sample mod `mods/markers`: the course of one stage of the game (first
+# phase), then a pole at each marker of the document (second phase), in the editor and in a race.
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rc2k_program.workspace = true
+markers_kinds = { path = "../kinds" }

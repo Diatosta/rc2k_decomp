@@ -1,6 +1,7 @@
-//! The program of the sample mod `markers`: a mode of the stage editor that puts named markers
-//! on a stage. A marker is an entry of the mode's document: a name, a place, a height and a
-//! colour. The course is not changed.
+//! The interface program of the sample mod `markers`: a mode of the stage editor that puts named
+//! markers on a course. A marker is an entry of the mode's document: a name, a place, a height and
+//! a colour (`../kinds`). The mod's course builder (`../builder`) stands a pole at each marker, so
+//! the markers are on the course in a race too.
 //!
 //! What the player has in the mode, and the function the editor calls for each:
 //!
@@ -17,13 +18,15 @@
 //! answers with ops, which the game checks and applies.
 #![deny(unsafe_code)]
 
+use markers_kinds::{
+    COLOURS, DEFAULT_COLOUR, DEFAULT_HEIGHT, DOCUMENT, F_AT, F_COLOUR, F_HEIGHT, F_NAME,
+    KIND_MARKER, marker_kind,
+};
 use rc2k_program::action::Action;
 use rc2k_program::editor::calls::{
     CommandIn, MenuPickIn, OpenIn, PanelEventIn, PanelIn, ToolEvent, ToolIn,
 };
-use rc2k_program::editor::entry::{
-    EntryKind, Field, FieldType, Phase, Value, decode_payload, encode_payload,
-};
+use rc2k_program::editor::entry::{Value, decode_payload, encode_payload};
 use rc2k_program::editor::keys::{CTRL, Key, KeyCode};
 use rc2k_program::editor::mode::{
     CHANGE_DOCUMENT, CommandSpec, DocumentSpec, ModeCourse, ModeSpec, OverlaySpec, OverlayValidity,
@@ -46,28 +49,13 @@ use std::cell::Cell;
 const PLACE_MODE: &str = "markers:place";
 const COURSE_MODE: &str = "markers:course";
 
-/// The document the markers are kept in, and the most bytes of its file.
-const DOCUMENT: &str = "markers";
+/// The most bytes of the document's file.
 const DOCUMENT_BYTES: u32 = 64 << 10;
-/// The number of the entry kind "marker", and the tags of its fields. A saved document names
-/// them, so a number is never given another meaning.
-const KIND_MARKER: u16 = 1;
-const F_NAME: u16 = 1;
-const F_AT: u16 = 2;
-const F_HEIGHT: u16 = 3;
-const F_COLOUR: u16 = 4;
-/// The most markers the document may hold, and the most the panel lists.
-const MOST_MARKERS: u32 = 200;
+/// The most markers the panel lists.
 const MOST_LISTED: usize = 12;
 /// The most bytes of an answer to a query.
 const ANSWER_BYTES: usize = 128 << 10;
 
-/// The colours a marker may have: the name and the colour drawn (red, green, blue, how solid).
-const COLOURS: [(&str, [u8; 4]); 3] = [
-    ("red", [255, 70, 60, 255]),
-    ("yellow", [255, 220, 40, 255]),
-    ("blue", [80, 150, 255, 255]),
-];
 /// The names the rename popup offers.
 const NAMES: [&str; 4] = ["Start", "Finish", "Water", "Danger"];
 
@@ -141,9 +129,9 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     place_mode.overlays = vec![pins];
 
     // The same mode on the course of the mod's rally, which the mod's course builder makes
-    // (`rebuild_builder.wasm`, the second program of `mod.toml`: the course of a stage of the
-    // game). The builder's second phase changes nothing for a marker; the markers are only
-    // drawn over the course.
+    // (`markers_builder.wasm`, the second program of `mod.toml`: the course of a stage of the
+    // game). It is built in two phases: after each change of the markers the builder's second
+    // phase stands the poles again, and a race on the rally is built the same way.
     let mut course_mode = place_mode.clone();
     course_mode.id = COURSE_MODE.into();
     course_mode.label = "Markers (built course)".into();
@@ -172,57 +160,6 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
         handlers.editor_mode(mode);
     }
     Ok(handlers)
-}
-
-/// The kind of entry "marker": a name, a place, and perhaps a height and a colour. Each field
-/// has its tag, its key in the saved file, its words in the editor, what it holds, and whether
-/// an entry must have it.
-fn marker_kind() -> EntryKind {
-    let mut kind = EntryKind::new(
-        KIND_MARKER,
-        "Marker",
-        Phase::AfterBuild,
-        DOCUMENT,
-        MOST_MARKERS,
-    );
-    kind.fields = vec![
-        Field::new(
-            F_NAME,
-            "name",
-            "Name",
-            FieldType::Text { max_chars: 24 },
-            true,
-        ),
-        Field::new(F_AT, "at", "Place", FieldType::Place, true),
-        // A length is a whole number of thousandths of a metre: 0.5 m to 20 m, shown with 2
-        // decimals.
-        Field::new(
-            F_HEIGHT,
-            "height",
-            "Height",
-            FieldType::Metres {
-                min: 500,
-                max: 20_000,
-                decimals: 2,
-            },
-            false,
-        ),
-        // One of the colours' names; an entry holds the option's number.
-        Field::new(
-            F_COLOUR,
-            "colour",
-            "Colour",
-            FieldType::Enum {
-                options: vec![
-                    COLOURS[0].0.into(),
-                    COLOURS[1].0.into(),
-                    COLOURS[2].0.into(),
-                ],
-            },
-            false,
-        ),
-    ];
-    kind
 }
 
 /// The handler of `Event::MenuEntries` for the mods page: one entry for each course the mod's
@@ -537,13 +474,13 @@ fn read_markers() -> Result<(Vec<Marker>, u32), Failure> {
             guest::log(Level::Warn, "an entry of the document is not a marker");
             continue;
         };
-        // A marker saved without a height or a colour is 3 m tall and of the first colour.
+        // A marker saved without a height or a colour has the defaults.
         let mut marker = Marker {
             id: entry.id,
             name: String::new(),
             at: [0; 3],
-            height: 3000,
-            colour: 0,
+            height: DEFAULT_HEIGHT,
+            colour: DEFAULT_COLOUR,
         };
         for (tag, value) in values {
             match (tag, value) {
