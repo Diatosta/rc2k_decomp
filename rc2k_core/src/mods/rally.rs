@@ -24,7 +24,8 @@
 //! `rc2k_program::action::Environment` (`Stage::conditions`, the same `Conditions` a program's race
 //! carries): the look's light, fog, sun and lamps in place of the stage's own, the rain or snow the
 //! same all along the stage. They change how the stage looks and sounds, not how the car drives;
-//! a race given them is kept out of the best times and its replay keeps them.
+//! they are the rally's own, so a race given them counts in the rally's records
+//! (`programs::race_setup::kept_out_of_records`), and its replay keeps them.
 //!
 //! A rally of drives has six `[[drive]]`s in place of the stages: each is a stage of the rally whose
 //! course a program builds from six of the game's stages, which go the way the stage set says
