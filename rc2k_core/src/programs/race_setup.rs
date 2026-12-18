@@ -11,10 +11,11 @@
 //! reason.
 
 use crate::menu::player::{Player, SetupField};
-use crate::mods::id::ContentId;
+use crate::mods::id::{ContentId, ModId};
 use crate::mods::rally::Rally;
 use crate::race::snapshot::{GAUGES, TYRE_GAUGES};
 use rc2k_program::action::{FallKind, Look, Modifiers, Opponents, StageRef, StartState};
+use rc2k_program::kind::Kind;
 use rc2k_program::limits::{
     DAMAGE_GAUGES, DURABILITY_MIN, FIRST_MOD_STAGE_PLACE, MAX_HUD_CARS, MAX_ID_BYTES,
     MAX_OPPONENTS, MAX_PATH_BYTES, MAX_SKILL, MODIFIER_MAX, MODIFIER_MIN, MODIFIER_NEUTRAL, WHEELS,
@@ -342,11 +343,48 @@ impl FallRecord {
 /// from the pick to the end of the run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MadeRally {
-    /// The stages in the order they are driven, each with its way: one to `MOST_MOD_STAGES`.
+    /// The stages in the order they are driven, each with its way: one to `MOST_MOD_STAGES` for a
+    /// rally of them, one to `MOST_COURSE_STAGES` for the stages a course is built from.
     pub stages: Vec<StageRef>,
     /// The table's place among the mods' rallies' tables, from 0: the one after the rallies of
     /// the mods in force.
     pub table: u32,
+    /// Set when the rally is one drive whose course a mod's course builder makes of the stages
+    /// (`CourseRef::Source`).
+    pub course: Option<MadeCourse>,
+}
+
+/// The course builder a program's race names, and the numbers it gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeCourse {
+    /// The builder as the program names it: `<mod>:course_builder`, or the kind alone for the
+    /// program's own mod.
+    pub program: String,
+    /// The named numbers, in the program's order.
+    pub args: Vec<(String, i64)>,
+}
+
+/// The mod whose course builder `program` names, for a race the program of mod `own` asks for:
+/// `<mod>:<kind>`, or the kind alone for `own`. Refused, in words: a mod's id that is not one, a
+/// kind that is not a program's, a kind that builds no course.
+pub fn course_builder_of(program: &str, own: &ModId) -> Result<ModId, String> {
+    let (mod_id, kind_text) = match program.split_once(':') {
+        Some((mod_text, kind_text)) => (
+            ModId::new(mod_text)
+                .map_err(|e| format!("the course program {program:?}: the mod's id: {}", e.0))?,
+            kind_text,
+        ),
+        None => (own.clone(), program),
+    };
+    match Kind::from_name(kind_text) {
+        Some(Kind::CourseBuilder) => Ok(mod_id),
+        Some(_) => Err(format!(
+            "the course program {program:?}: only a course builder builds a course"
+        )),
+        None => Err(format!(
+            "the course program {program:?}: {kind_text:?} is no kind of program"
+        )),
+    }
 }
 
 /// A whole rally a program asked for: which of the championship's sections is its rally.
@@ -386,17 +424,49 @@ pub fn rally_plan(place: usize, stages: usize) -> Option<RallyPlan> {
 /// list of stages (no file has it: the rally is in memory alone).
 pub const MADE_RALLY_ID: &str = "made_rally";
 
-/// The rally that `made` describes, named `name`: its stages in the list's order, each one of
-/// the game's (by its course number) or the stage of a mod at that place past
-/// `FIRST_MOD_STAGE_PLACE` in `mod_stages` (the stages of the mods in force, in the registry's
-/// order), each driven the way the list says. It has no course program, no drives and the
-/// standard arcade rivals. Refused, in words: a list of no stage or of more than a rally holds,
-/// and a number no stage has.
-pub fn made_rally(name: &str, made: &MadeRally, mod_stages: &[ContentId]) -> Result<Rally, String> {
-    use crate::mods::rally::{Direction, Place, Stage, track_of_course};
-    if !(1..=MOD_RALLY_STAGES).contains(&made.stages.len()) {
+/// The rally that `made` describes, named `name`, for a race the program of mod `own` asks for:
+/// its stages in the list's order, each one of the game's (by its course number) or the stage of
+/// a mod at that place past `FIRST_MOD_STAGE_PLACE` in `mod_stages` (the stages of the mods in
+/// force, in the registry's order), each driven the way the list says. It has no drives and the
+/// standard arcade rivals. With a course (`MadeRally::course`) it is the one drive of a rally with
+/// a course program: the course builder makes it of the stages with the numbers given, under the
+/// standard rules of play and with no hand work. Refused, in words: a list of no stage or of
+/// more than the rally holds, a number no stage has, and a course program that is not a course
+/// builder (`course_builder_of`).
+pub fn made_rally(
+    name: &str,
+    own: &ModId,
+    made: &MadeRally,
+    mod_stages: &[ContentId],
+) -> Result<Rally, String> {
+    use crate::mods::rally::{
+        Arg, CourseProgram, CourseRules, Direction, MOST_COURSE_STAGES, Place, Stage,
+        track_of_course,
+    };
+    let course = made
+        .course
+        .as_ref()
+        .map(|course| {
+            Ok::<_, String>(CourseProgram {
+                mod_id: course_builder_of(&course.program, own)?,
+                kind: Kind::CourseBuilder,
+                args: course
+                    .args
+                    .iter()
+                    .map(|(name, value)| (name.clone(), Arg::Fixed(*value)))
+                    .collect(),
+                rules: CourseRules::default(),
+                document: None,
+            })
+        })
+        .transpose()?;
+    let (most, what) = match course {
+        Some(_) => (MOST_COURSE_STAGES, "a course is built from"),
+        None => (MOD_RALLY_STAGES, "a rally made of a list has"),
+    };
+    if !(1..=most).contains(&made.stages.len()) {
         return Err(format!(
-            "a list of {} stages: a rally made of a list has one to {MOD_RALLY_STAGES}",
+            "a list of {} stages: {what} one to {most}",
             made.stages.len()
         ));
     }
@@ -425,7 +495,7 @@ pub fn made_rally(name: &str, made: &MadeRally, mod_stages: &[ContentId]) -> Res
             .iter()
             .map(stage)
             .collect::<Result<_, String>>()?,
-        course: None,
+        course,
         description: None,
         drives: Vec::new(),
         arcade: Default::default(),
@@ -957,9 +1027,11 @@ mod tests {
         let made = |stages: &[(u32, bool)]| MadeRally {
             stages: stages.iter().map(|&(p, b)| StageRef::new(p, b)).collect(),
             table: 2,
+            course: None,
         };
         let rally = made_rally(
             "Probe",
+            &own(),
             &made(&[(41, false), (FIRST_MOD_STAGE_PLACE, true), (26, true)]),
             std::slice::from_ref(&mod_stage),
         )
@@ -1004,11 +1076,93 @@ mod tests {
         );
         assert!(made_rally_plan(2, 0).is_none() && made_rally_plan(2, 7).is_none());
         // What is not there is refused by its number, and so is a list too long or empty.
-        let refused = |stages: &[(u32, bool)]| made_rally("P", &made(stages), &[]).unwrap_err();
+        let refused =
+            |stages: &[(u32, bool)]| made_rally("P", &own(), &made(stages), &[]).unwrap_err();
         assert!(refused(&[(41, false), (47, false)]).contains("the stage 47 is not there"));
         assert!(refused(&[(FIRST_MOD_STAGE_PLACE, false)]).contains("is not there"));
         assert!(refused(&[]).contains("one to 6"));
         assert!(refused(&[(41, false); 7]).contains("one to 6"));
+    }
+
+    /// The mod of the program that asks for the races of these tests.
+    fn own() -> ModId {
+        ModId::new("probe").unwrap()
+    }
+
+    #[test]
+    fn a_course_program_is_a_course_builder_of_a_mod_or_of_the_programs_own() {
+        let builder = |program: &str| course_builder_of(program, &own());
+        assert_eq!(
+            builder("roads:course_builder"),
+            Ok(ModId::new("roads").unwrap())
+        );
+        assert_eq!(builder("course_builder"), Ok(own()));
+        let why = builder("roads:interface").unwrap_err();
+        assert!(
+            why.contains("only a course builder builds a course"),
+            "{why}"
+        );
+        let why = builder("roads:paver").unwrap_err();
+        assert!(why.contains("\"paver\" is no kind of program"), "{why}");
+        let why = builder("Roads!:course_builder").unwrap_err();
+        assert!(why.contains("the mod's id"), "{why}");
+        assert!(builder("").is_err());
+    }
+
+    #[test]
+    fn a_course_made_for_the_race_is_the_one_drive_its_builder_makes_of_the_stages() {
+        use crate::mods::rally::{Arg, CourseRules, Direction, MOST_COURSE_STAGES};
+        let made = |stages: usize, program: &str| MadeRally {
+            stages: (0..stages).map(|n| StageRef::new(41, n % 2 == 1)).collect(),
+            table: 0,
+            course: Some(MadeCourse {
+                program: program.into(),
+                args: vec![("steps".into(), 4), ("seed".into(), -7)],
+            }),
+        };
+        let rally = made_rally("Probe", &own(), &made(8, "roads:course_builder"), &[]).unwrap();
+        // One drive: the menus show one stage, which is the course of all eight.
+        assert_eq!(rally.menu_stages(), 1);
+        let drive = rally.drive(0).unwrap();
+        assert_eq!(drive.stages.len(), 8);
+        assert_eq!(drive.stages[1].direction, Direction::Reverse);
+        assert!(!drive.follows_set && !rally.follows_set() && rally.drive(1).is_none());
+        let course = drive.course;
+        assert_eq!(course.mod_id, ModId::new("roads").unwrap());
+        assert_eq!(course.kind, Kind::CourseBuilder);
+        assert_eq!(
+            course.args,
+            [
+                ("steps".to_owned(), Arg::Fixed(4)),
+                ("seed".to_owned(), Arg::Fixed(-7))
+            ]
+        );
+        // The rules of a rally file that sets none, and no hand work.
+        assert_eq!(course.rules, CourseRules::default());
+        assert_eq!(course.document, None);
+        // The kind alone is the program's own mod's builder; one stage is a course, and so are
+        // as many as a course is built from, but no more.
+        let one = made_rally("Probe", &own(), &made(1, "course_builder"), &[]).unwrap();
+        assert_eq!(one.course.unwrap().mod_id, own());
+        assert!(
+            made_rally(
+                "P",
+                &own(),
+                &made(MOST_COURSE_STAGES, "course_builder"),
+                &[]
+            )
+            .is_ok()
+        );
+        let why = made_rally(
+            "P",
+            &own(),
+            &made(MOST_COURSE_STAGES + 1, "course_builder"),
+            &[],
+        )
+        .unwrap_err();
+        assert!(why.contains("a course is built from one to 64"), "{why}");
+        let why = made_rally("P", &own(), &made(2, "roads:interface"), &[]).unwrap_err();
+        assert!(why.contains("only a course builder"), "{why}");
     }
 
     #[test]
@@ -1026,7 +1180,8 @@ mod tests {
         assert!(
             !race(Some(MadeRally {
                 stages: vec![StageRef::new(41, false)],
-                table: 0
+                table: 0,
+                course: None
             }))
             .is_plain()
         );

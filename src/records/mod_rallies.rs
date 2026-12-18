@@ -490,7 +490,9 @@ impl StageTables {
 
     /// The course the race of `record` asks a program for, when it is a stage of a rally of a mod
     /// whose course a program builds (`group` is the stage group it is driven in, which decides
-    /// the way of a rally of drives).
+    /// the way of a rally of drives). The course of a rally made for a program's race is known by
+    /// that rally's name (its program's mod's) and has no hand work: no file names a document
+    /// for it.
     ///
     /// Refused: the rules of the course read settings the mod no longer has.
     pub fn mod_course_of(
@@ -508,8 +510,10 @@ impl StageTables {
         // The stage set turns every stage of the course from the way its file lists it.
         let backwards_all = group & 1 == 1;
         let stages = mod_rally.rally.stage_inputs(n, backwards_all);
-        let document = rally
-            .document_base(&mod_rally.rally.id.mod_id, n)
+        let made = record.table.mod_rally() == self.made_rally();
+        let document = (!made)
+            .then(|| rally.document_base(&mod_rally.rally.id.mod_id, n))
+            .flatten()
             .map(|base| {
                 rc2k_core::mods::drive_documents::target(
                     &base,
@@ -546,7 +550,11 @@ impl StageTables {
                 )
             })?;
         Ok(Some(crate::race::program_course::Chosen {
-            rally: mod_rally.rally.id.to_string(),
+            rally: if made {
+                rally.name.clone()
+            } else {
+                mod_rally.rally.id.to_string()
+            },
             drive: n,
             mod_id: drive.course.mod_id.as_str().to_owned(),
             args,
@@ -741,8 +749,9 @@ mod tests {
                 StageRef::new(COURSES[7], false),
             ],
             table: 1,
+            course: None,
         };
-        let rally = made_rally("Probe", &list, &[]).unwrap();
+        let rally = made_rally("Probe", &ModId::new("probe").unwrap(), &list, &[]).unwrap();
         let driven = [
             (0, Direction::Forward),
             (0, Direction::Reverse),
