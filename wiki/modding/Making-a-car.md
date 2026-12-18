@@ -175,7 +175,7 @@ The add-ons read what they write, so a car can be opened again in Blender (insta
   shows, each with its number in brackets; the collection is named after the car). The game folder is kept in the extension's preferences (Edit > Preferences > Get Extensions > the extension > Game folder): the dialog starts with it, and the model and stage imports open their file picker in it; a folder you choose in a dialog is saved back (when Blender's "Auto-Save Preferences" is on): the body, the dented body and the hull of that car, its eight
   pictures, and the eyes, laid out as above with `rc2k_base` set to that car, so it exports as a mod car at once. The
   game's groups become the roles (its wipers become body; the parts drawn only from inside, the interior), the faces of
-  the car's other looks (its numbers and marks) are left out, and the hull's points on the ground (the wheels'
+  the car's other looks (its numbers, letters and decals) are left out (but each wheel's outer face, the rim picture, which the game draws as a face of its own while the wheel turns slowly, is kept as an ordinary face), and the hull's points on the ground (the wheels'
   contacts, which the game adds itself to a mod car) are left out. A face drawn with a picture of the game other
   than the car's eight (the glass, whose magenta is the game's see-through colour) shows it through a material whose
   custom property `rc2k_game_picture` names it, and is exported naming that picture of the game. The collection is

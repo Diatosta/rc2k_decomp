@@ -374,11 +374,20 @@ def game_car_roles(row):
     return roles
 
 
+def is_ordinary_look(face):
+    """Whether a game car's face is drawn in the car's ordinary look: a face with no variant, and the faces of
+    variants 1 to 4 with extra 0, which are the four wheels' outer faces (the rim picture) as they are drawn
+    while the wheel turns slowly (the same face with extra 1 is the picture of a fast-turning wheel). The
+    other variants are the car's numbers, letters and decals, left out."""
+    variant = face["word"] >> 16 & 0xFF
+    return variant == 0 or (1 <= variant <= 4 and face["extra"] == 0)
+
+
 def game_car_model(model, roles, first_picture):
     """A game car's body (or dented twin) as a mod car's: only the faces of its ordinary look (no variant), each
     face's group made its role's, and the points no face uses left out (the same for the body and its twin, so
     `used` is the body's points: None to work them out)."""
-    faces = [f for f in model["faces"] if f["word"] >> 16 & 0xFF == 0 and len(f["corners"]) >= 3]
+    faces = [f for f in model["faces"] if is_ordinary_look(f) and len(f["corners"]) >= 3]
     used = sorted({c[0] for f in faces for c in f["corners"]})
     number = {old: new for new, old in enumerate(used)}
     out = []

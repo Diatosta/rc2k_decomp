@@ -103,7 +103,7 @@ def build_ro3(points, faces):
 
 def read_ro3(data):
     """A model file's contents: `points` (x, y, z in metres, the file's axes), `faces` (dicts of `corners`, a list of
-    (point number, u, v) with u and v in pixels, `word`, the texture word, and `normal`, the face's normal) and
+    (point number, u, v) with u and v in pixels, `word`, the texture word, `extra`, the high byte of the face's third word, and `normal`, the face's normal) and
     `normals`. The faces' normal numbers pick from the file's normals. A file that does not hold together is refused
     with the reason (ValueError)."""
     if len(data) < HEADER_BYTES:
@@ -120,7 +120,7 @@ def read_ro3(data):
     for _ in range(n_faces):
         if at + 16 > len(data):
             raise ValueError("the file ends inside its faces")
-        count, word, _third, normal = struct.unpack_from("<4I", data, at)
+        count, word, third, normal = struct.unpack_from("<4I", data, at)
         at += 16
         if count > MOST_CORNERS or at + 16 * count > len(data):
             raise ValueError("a face of %d corners runs past the file" % count)
@@ -131,7 +131,7 @@ def read_ro3(data):
                 raise ValueError("a face names point %d of %d" % (point, n_points))
             corners.append((point, u / UNIT, v / UNIT))
         at += 16 * count
-        faces.append({"corners": corners, "word": word, "normal_number": normal})
+        faces.append({"corners": corners, "word": word, "extra": third >> 24 & 0xFF, "normal_number": normal})
     if at + n_normals * 12 > len(data):
         raise ValueError("the file ends inside its normals")
     normals = [struct.unpack_from("<3f", data, at + 12 * i) for i in range(n_normals)]
