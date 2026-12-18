@@ -2124,6 +2124,9 @@ pub fn text(id: u32) -> Vec<u8> {
         let place = (id - MOD_CAR_FIRST) as usize;
         return menu_new_car(place).map_or_else(Vec::new, |c| c.car.name.into_bytes());
     }
+    if id == rc2k_core::strings::own::MOD_MADE_RALLY_NAME {
+        return crate::programs::made_rally::name_text();
+    }
     if let Some((k, n)) = rc2k_core::strings::own::mod_stage_name_place(id) {
         return rallies()
             .get(k)

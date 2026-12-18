@@ -465,11 +465,19 @@ pub(super) fn run(
                     rc2k_core::programs::interface::start::launch_of(&spec, &registry)
                 })
                 .and_then(|(launch, setup)| {
+                    // A rally made of the program's list has its table from now to the run's end:
+                    // the checks and the launch find its stages in it.
+                    if let Some(made) = &setup.made {
+                        super::made_rally::install(o, mod_id, mod_name, made)?;
+                    }
                     match crate::menu::launch::stage_record_problem(o, &launch)
                         .or_else(|| crate::menu::launch::arcade_problem(o, &launch))
                         .or_else(|| rally_problem(o, &setup))
                     {
-                        Some(why) => Err(why),
+                        Some(why) => {
+                            super::made_rally::remove(o);
+                            Err(why)
+                        }
                         None => Ok((launch, setup)),
                     }
                 });
@@ -480,6 +488,12 @@ pub(super) fn run(
                 Err(why) => return race_refused(o, mod_id, mod_name, spec.token, &why),
             };
             log(&format!("{mod_id}: starts a race ({})", spec.token));
+            // The stage choice is answered with the made rally's stage, which is gone after the
+            // run: the choice the menus had is theirs again then.
+            let chosen_before = setup.made.as_ref().map(|_| {
+                let event = o.menus.screens.event.read();
+                (event.stage.group, event.stage.sub, event.stage.number)
+            });
             {
                 // The race that the menus' flow makes first is this one; one the player makes
                 // after it, or none if the flow ends before, is the game's own.
@@ -493,6 +507,13 @@ pub(super) fn run(
                 super::race_setup::stop_waiting();
                 // The championship's drivers are theirs again, whatever the flow ended with.
                 let restored = super::rally::restore(o);
+                if let Some((group, sub, number)) = chosen_before {
+                    super::made_rally::remove(o);
+                    let mut event = o.menus.screens.event.write();
+                    event.stage.group = group;
+                    event.stage.sub = sub;
+                    event.stage.number = number;
+                }
                 ran?;
                 restored?;
             }

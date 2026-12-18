@@ -1,13 +1,13 @@
 # race_probe
 
-**The sample of a program that starts races.** Three entries of the mod each start a race of the game's own stages,
+**The sample of a program that starts races.** Four entries of the mod each start a race of the game's own stages,
 set up by the program (the car, its tyres, its set-up, rivals), and when the race ends the program shows what the
 game told it. To see it: options, mods, switch "Race probe" on, Enter on "Race probe", "menu entries", then
-"Probe race", "Probe stage" or "Probe fragile car". The game's tests run it too (`src/programs/interface_tests.rs`).
+"Probe race", "Probe stage", "Probe fragile car" or "Probe rally". The game's tests run it too (`src/programs/interface_tests.rs`).
 
 ## What the player sees
 
-On the mods page, under "Race probe", three entries:
+On the mods page, under "Race probe", four entries:
 
 - "Probe race" starts the first stage of the game's first rally in car 4, with worn tyres and more power, grip and
   brakes than the car has, against two rivals.
@@ -15,8 +15,13 @@ On the mods page, under "Race probe", three entries:
   gravel tyres, with its brakes balanced to the front and an automatic gearbox.
 - "Probe fragile car" starts the first stage of the game's first rally in car 4, which wears and breaks four times
   as fast as it does: the tyres wear in a quarter of the distance, and a knock does four times the damage.
+- "Probe rally" starts a rally of three stages that is in no file: the game's stage 41, the same stage back again,
+  then its stage 62, in car 4 against two rivals. The game runs it as a whole rally: the service area before the
+  first stage and after the second, and the results and the standings after each stage. The rally is named "Race
+  probe", after the mod. Its times enter no records.
 
-When the stage is over a message shows the outcome, the time, the place and the tyres.
+When a stage is over a message shows the outcome, the time, the place and the tyres; when the rally is over, one
+more shows the same of the whole rally.
 
 ## How to try it
 
@@ -25,8 +30,9 @@ When the stage is over a message shows the outcome, the time, the place and the 
 2. Start the game, go to options, mods, and switch "Race probe" on.
 3. Options, mods, Enter on "Race probe" (the mod's own page), "menu entries", then the entry "Probe race" (the
    race starts on the first stage of the game's first rally), "Probe stage" (it starts at the other end of that
-   stage, as a time trial) or "Probe fragile car" (the same stage as "Probe race"; the message at the end shows
-   the tyres' wear, four times what the car's own would be).
+   stage, as a time trial), "Probe fragile car" (the same stage as "Probe race"; the message at the end shows the
+   tyres' wear, four times what the car's own would be) or "Probe rally" (the service area opens; leave it to start
+   the first stage).
 4. Drive the stage to its end, or leave it. A message shows how it ended, and the same line is in `rc2k.log`.
 
 ## The files
