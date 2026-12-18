@@ -143,9 +143,11 @@ their lights on, the turn of its sky, and its rain or snow), and a stage of a ra
 
 None of it changes how a car drives: the road grips the same in any look, rain and snow included; they are drawn and
 heard. The stage page says what the stage will look like in place of its own weather line ("Night. Heavy rain.",
-"Dusk. Thick fog. Light snow."), read from the look's own figures. A race of such a stage is not the stage as the game
-runs it, so its time is kept out of the best times (as a program's race given a look is); its replay keeps the look and
-the rain or snow and plays in them. Only a rally of its own stages (the first form) gives them; on a stage of a
+"Dusk. Thick fog. Light snow."), read from the look's own figures. The look and the rain or snow are the rally's own, the
+same for every driver of it, so a race of such a stage counts in the rally's records (the mod's best times, apart from
+the game's own stages' records, [Mods in play](Mods-in-play#records)); changing them in the file changes the rally's
+race fingerprint and so starts its records afresh. A look or a rain or snow a *program* gives its race keeps that race
+out of every best times, as before. The replay keeps the look and the rain or snow and plays in them. Only a rally of its own stages (the first form) gives them; on a stage of a
 `[course]` or of a `[[drive]]` they are refused. A rally's look and fall are for the menus' races of it: a network race
 of the rally's stage is run in the stage's own look.
 

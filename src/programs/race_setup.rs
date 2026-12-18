@@ -17,7 +17,8 @@ use crate::physics::tables_store::PhysicsTables;
 use crate::race::given_look::{GivenLook, GivenStage};
 use rc2k_core::programs::race_events::InRally;
 use rc2k_core::programs::race_setup::{
-    Boosts, FallRecord, Field, PlayRecord, RaceSetup, SETUP_FIELDS, rival_times,
+    Boosts, FallRecord, Field, PlayRecord, RaceSetup, SETUP_FIELDS, kept_out_of_records,
+    rival_times,
 };
 use rc2k_core::race::replay_v2::Rival;
 use rc2k_program::limits::DAMAGE_GAUGES;
@@ -158,7 +159,8 @@ impl State {
                 (setup, rally.look.clone(), rally.owner.clone(), in_rally)
             }
             // The game's own race, in what its stage's rally gives it: no program has a part in
-            // it, but it is not the stage as the game runs it.
+            // it. The look and the rain or snow are the rally's own, so its times count in the
+            // rally's records (`kept_out_of_records`).
             (None, None) => {
                 self.active = stage.map(|given| Active {
                     token: 0,
@@ -170,7 +172,7 @@ impl State {
                     rivals: None,
                     field_size: 0,
                 });
-                self.apart = self.active.is_some();
+                self.apart = kept_out_of_records(None);
                 return Ok(None);
             }
         };
@@ -193,7 +195,8 @@ impl State {
                 rows.first().map_or(0, |r| r.time)
             ));
         }
-        self.apart = !setup.is_plain() || look.is_some() || fall.is_some();
+        // What the program asked decides; the stage's rally's look and fall do not.
+        self.apart = kept_out_of_records(Some(&setup));
         self.active = Some(Active {
             token: setup.token,
             in_rally,
@@ -460,7 +463,7 @@ pub(crate) fn race_over() {
     BOOSTED.store(false, Ordering::Relaxed);
 }
 
-/// Whether the last race's times are not for the game's best times.
+/// Whether the last race's times are kept out of the best times (`kept_out_of_records`).
 pub(crate) fn records_apart() -> bool {
     state().apart
 }
@@ -748,8 +751,8 @@ mod tests {
             look: Some(night()),
             fall: Some(rain),
         };
-        // The game's own race of the stage: no program, but the rally's look and rain, kept out
-        // of the records and in the replay's record.
+        // The game's own race of the stage: no program, but the rally's look and rain, counted in
+        // the rally's records (they are the rally's own) and kept in the replay's record.
         let mut state = State::default();
         assert!(
             state
@@ -757,7 +760,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        assert!(state.apart && !state.any_boost());
+        assert!(!state.apart && !state.any_boost());
         assert_eq!(state.conditions().unwrap().fall, Some(rain.engine_fall()));
         let record = state.play_record().expect("a record");
         assert_eq!(
@@ -767,7 +770,18 @@ mod tests {
         let read = PlayRecord::from_bytes(&record.to_bytes()).unwrap();
         state.replay_opened(Some(&read), Some(night()));
         assert_eq!(state.play_record(), Some(record));
-        // A program's race on such a stage: what it gives wins, the rest is the stage's.
+        // A program's race the menus could have started, on such a stage: counted as well.
+        state.pending = Some(Pending {
+            setup: setup(Boosts::NEUTRAL, 7),
+            look: None,
+            owner: "prog_a".into(),
+        });
+        state
+            .race_starting(|_| Ok(Vec::new()), Some(given()))
+            .unwrap();
+        assert!(!state.apart && state.conditions().is_some());
+        // A program's race on such a stage giving its own fall: what it gives wins, the rest is
+        // the stage's, and the race is kept out of the records.
         let snow = FallRecord {
             kind: FallKind::Snow,
             amount: 40,
