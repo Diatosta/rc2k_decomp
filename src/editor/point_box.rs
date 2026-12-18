@@ -1,8 +1,9 @@
 //! The Lines tool's two things at the road point: the fields of the chosen point in a small box
 //! beside it in the view (its height, bend radius or kerb radius, and road width), and the
-//! junction palette (a T, a crossroads, a square corner, a bend) that sets a junction on it. Both are
-//! windows, drawn with the editor's other windows (the point's place in the view is found with the
-//! lines' own drawing, `track`). The rules are `rc2k_core::stage_edit::junction_place` and
+//! junction palette (a T, a fork, a crossroads, a square corner) that sets a junction on it, with
+//! arrows on the road at the point showing which way the line runs and which side is chosen. Both
+//! are windows, drawn with the editor's other windows (the point's place in the view is found with
+//! the lines' own drawing, `track`). The rules are `rc2k_core::stage_edit::junction_place` and
 //! `line_tool`; the Item panel keeps the same fields.
 
 use super::panel::Screen;
@@ -12,6 +13,7 @@ use crate::platform::ffi::imgui::ui::{
     Condition, ItemHoveredFlags, TreeNodeFlags, Ui, WindowFlags,
 };
 use rc2k_core::stage_edit::box_place;
+use rc2k_core::stage_edit::image::UNIT;
 use rc2k_core::stage_edit::junction_place::{self, Junction, KERB_RADIUS, Side};
 use rc2k_core::stage_edit::line_tool::{self, ReachSide};
 use rc2k_core::stage_edit::lines::{Line, Spec};
@@ -35,9 +37,12 @@ pub struct PointBox {
     heading: [f32; 2],
     /// F2 asked for the first field.
     pub focus: bool,
-    /// The side a T's side road leaves on, and the kerb radius a junction is given, in metres.
+    /// The side a T's or a fork's side road leaves on, and the kerb radius a junction is given,
+    /// in metres.
     side: Side,
     kerb: f64,
+    /// A junction button or a side was hovered last frame (the arrows at the point are bolder).
+    hovered: bool,
 }
 
 impl Default for PointBox {
@@ -48,6 +53,7 @@ impl Default for PointBox {
             focus: false,
             side: Side::Right,
             kerb: f64::from(KERB_RADIUS) / 1000.0,
+            hovered: false,
         }
     }
 }
@@ -367,8 +373,10 @@ pub(super) fn junction_row(ui: &Ui, editor: &mut Editor) {
         return;
     }
     let target = chosen_road_point(editor).map(|(l, _, k)| (l.id, k));
+    let count = line.points.len();
     let size = ui.current_font_size();
     let mut chosen: Option<Junction> = None;
+    let mut hovered = false;
     let state = &mut editor.lines.point_box;
     let (mut side, mut kerb) = (state.side, state.kerb);
     let was = super::interface::window_open("junctions");
@@ -394,6 +402,7 @@ pub(super) fn junction_row(ui: &Ui, editor: &mut Editor) {
             let off = ui.begin_disabled_with_cond(reason.is_some());
             let pressed = ui.button(format!("{}##junction_{}", junction.name(), junction.name()));
             drop(off);
+            hovered |= ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED);
             if let Some(why) = &reason
                 && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED)
             {
@@ -405,7 +414,12 @@ pub(super) fn junction_row(ui: &Ui, editor: &mut Editor) {
                 chosen = Some(junction);
             }
         }
-        ui.text("A T or a fork on a straight road leaves on");
+        {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            ui.text(format!(
+                "Side of a T or a fork, as you drive along the line from point 1 towards point {count} (the arrows on the road at the point):"
+            ));
+        }
         for (n, (s, name)) in [(Side::Left, "Left"), (Side::Right, "Right")]
             .into_iter()
             .enumerate()
@@ -416,6 +430,7 @@ pub(super) fn junction_row(ui: &Ui, editor: &mut Editor) {
             if ui.radio_button_bool(format!("{name}##junction_side"), side == s) {
                 side = s;
             }
+            hovered |= ui.is_item_hovered();
         }
         ui.set_next_item_width(size * 7.0);
         if let Ok(input) = ui
@@ -430,14 +445,15 @@ pub(super) fn junction_row(ui: &Ui, editor: &mut Editor) {
     let state = &mut editor.lines.point_box;
     state.side = side;
     state.kerb = kerb;
+    state.hovered = open && hovered;
     if let (Some(junction), Some((id, k))) = (chosen, target) {
         place(editor, id, k, junction);
     }
 }
 
 /// The remote's `junction KIND [left|right]`: the palette's button for KIND (`t`, `fork`,
-/// `crossroads`, `square-corner`, `bend`) pressed on the chosen road point, a T or a fork leaving on
-/// the side named (the side chosen under the buttons otherwise). None for another word.
+/// `crossroads`, `square-corner`) pressed on the chosen road point, a T or a fork leaving on the
+/// side named (the side chosen under the buttons otherwise). None for another word.
 #[cfg(feature = "remote")]
 pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
     let mut words = what.split_whitespace();
@@ -449,8 +465,7 @@ pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
         Some("fork") => Junction::Fork,
         Some("crossroads") => Junction::Crossroads,
         Some("square-corner") => Junction::SquareCorner,
-        Some("bend") => Junction::Bend,
-        _ => return Some("junction t|fork|crossroads|square-corner|bend [left|right]".to_owned()),
+        _ => return Some("junction t|fork|crossroads|square-corner [left|right]".to_owned()),
     };
     match words.next() {
         Some("left") => editor.lines.point_box.side = Side::Left,
@@ -465,24 +480,96 @@ pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
     Some(editor.message.clone())
 }
 
+/// How high over the road the arrows at the chosen point are drawn, in metres, their colours (the
+/// line's direction, the chosen side) and their thickness, plain and while a junction button is
+/// hovered, in pixels at the base font size.
+const MARK_LIFT: f64 = 0.3;
+const MARK_AHEAD: [f32; 4] = [0.35, 1.0, 0.45, 1.0];
+const MARK_SIDE: [f32; 4] = [1.0, 0.55, 0.15, 1.0];
+const MARK_OUTLINE: [f32; 4] = [0.0, 0.0, 0.0, 0.85];
+const MARK_THICK: [f32; 2] = [2.0, 4.0];
+
+/// While the Junctions row is open, arrows on the road at the chosen point: one along the road the
+/// way the line runs (from its first point towards its last) and one to the chosen side, with
+/// their words, so that Left and Right are plain in any view; bolder while a junction button or a
+/// side is hovered.
+pub(super) fn marks(ui: &Ui, screen: &Screen, editor: &Editor) {
+    if !super::interface::window_open("junctions") {
+        return;
+    }
+    let Some((line, road, k)) = chosen_road_point(editor) else {
+        return;
+    };
+    let shown = Line {
+        points: super::lines::shown_points(editor, line),
+        ..line.clone()
+    };
+    let shown = editor.lines.worked.lifted(&shown);
+    let state = &editor.lines.point_box;
+    let Some(marks) = junction_place::direction_marks(&shown, &road, k, state.side) else {
+        return;
+    };
+    let ground = super::lines::ground_of_ref(editor);
+    let height = super::lines::world(&ground, &shown.points[k], MARK_LIFT)[1];
+    let unit = f64::from(UNIT);
+    let on = |m: [f64; 2]| {
+        screen.on_window([
+            (m[0] * unit).round() as i32,
+            height,
+            (m[1] * unit).round() as i32,
+        ])
+    };
+    let scale = ui.current_font_size() / 13.0;
+    let thick = MARK_THICK[usize::from(state.hovered)] * scale;
+    let list = ui.get_background_draw_list();
+    for (strokes, colour) in [(&marks.along, MARK_AHEAD), (&marks.aside, MARK_SIDE)] {
+        for &[a, b] in strokes {
+            if let (Some(a), Some(b)) = (on(a), on(b)) {
+                list.add_line(a, b, MARK_OUTLINE)
+                    .thickness(thick + 2.0 * scale)
+                    .build();
+                list.add_line(a, b, colour).thickness(thick).build();
+            }
+        }
+    }
+    let side = match state.side {
+        Side::Left => "Left",
+        Side::Right => "Right",
+    };
+    for (tip, colour, words) in [
+        (
+            marks.ahead_tip,
+            MARK_AHEAD,
+            format!("towards point {}", line.points.len()),
+        ),
+        (marks.side_tip, MARK_SIDE, side.to_owned()),
+    ] {
+        if let Some(at) = on(tip) {
+            let at = [at[0] + 4.0 * scale, at[1] - 6.0 * scale];
+            list.add_text([at[0] + 1.0, at[1] + 1.0], MARK_OUTLINE, &words);
+            list.add_text(at, colour, words);
+        }
+    }
+}
+
 /// What a thing does, for its tooltip.
 fn describe(junction: Junction) -> String {
     match junction {
         Junction::T => {
             "A side road leaves the chosen point. On a road that goes straight through it, it leaves square to the road on the side chosen below; on a road that turns at the point the point is a square corner and the side road goes straight on. Drag its end point to lead it where you want.".to_owned()
         }
-        Junction::Fork => {
-            "A side road peels off a straight road at a shallow angle and runs beside it: the two share a widening carriageway and part round the rounded nose of a gore. Drag its end point to lead it where you want.".to_owned()
-        }
+        Junction::Fork => format!(
+            "A side road peels off the road at {:.0} degrees from its direction at the point, on the side chosen below, and runs beside it: the two share a widening carriageway and part round the rounded nose of a gore. On a road that turns it leaves the outside of the turn up to {:.0} degrees, the inside up to {:.0}. Drag its end point to lead it where you want.",
+            junction_place::FORK_ANGLE,
+            junction_place::FORK_MOST_TURN_OUTSIDE,
+            junction_place::FORK_MOST_TURN_INSIDE
+        ),
         Junction::Crossroads => format!(
             "Side roads leave both sides of the chosen point, square to the road's direction there (the road may turn up to {:.0} degrees over the junction). Drag their end points.",
             junction_place::CROSSROADS_MOST_TURN
         ),
         Junction::SquareCorner => {
             "The road turns here with a square outer corner; the kerb radius rounds its inside.".to_owned()
-        }
-        Junction::Bend => {
-            "The road turns here round an arc (a bend radius at the least the road allows).".to_owned()
         }
     }
 }

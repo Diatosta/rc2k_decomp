@@ -253,6 +253,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::road_preview::draw(ui, &screen, editor);
         super::lines::frame(ui, &screen, editor);
         super::point_box::track(&screen, editor);
+        super::point_box::marks(ui, &screen, editor);
         super::ghost::draw(ui, &screen, editor);
         super::sculpt::draw(ui, &screen, editor);
         super::paint::draw(ui, &screen, editor);
