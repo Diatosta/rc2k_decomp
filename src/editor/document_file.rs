@@ -26,9 +26,14 @@ fn path_of(
     target: &str,
 ) -> Result<PathBuf, String> {
     let relative = document_path(template, target).map_err(|e| e.to_string())?;
+    Ok(folder_path(root, mod_id, &relative))
+}
+
+/// The path of the mod's file `relative` (a checked document path) under the mods folder `root`.
+fn folder_path(root: &std::path::Path, mod_id: &str, relative: &str) -> PathBuf {
     let mut path = root.join(mod_id);
     path.extend(relative.split('/'));
-    Ok(path)
+    path
 }
 
 /// Whether the mod `mod_id` is a folder of the mods folder (not an archive).
@@ -36,48 +41,47 @@ fn mod_is_folder(mod_id: &str) -> bool {
     super::save::mods_root().is_ok_and(|root| root.join(mod_id).join("mod.toml").is_file())
 }
 
-/// The text of a document's file as the mod has it, in its folder or in its archive: what a revert
-/// goes back to.
-fn read_mods_own(mod_id: &str, template: &str, target: &str) -> Result<Option<String>, String> {
-    let file = template.replace("{target}", target);
-    let folder = super::save::mods_root().and_then(|root| path_of(&root, mod_id, template, target));
+/// The text of a document's file (its checked path in the mod) as the mod has it, in its folder or
+/// in its archive: what a revert goes back to.
+fn read_mods_own(mod_id: &str, relative: &str) -> Result<Option<String>, String> {
     // A mod that is a folder is read from its folder (a file missing is a document with no entries).
-    if let Ok(path) = &folder
-        && path.parent().is_some_and(|_| mod_is_folder(mod_id))
+    if let Ok(root) = super::save::mods_root()
+        && mod_is_folder(mod_id)
     {
-        return match super::save::read_limited(path, rc2k_core::mods::MOST_EDIT_TEXT_BYTES as u64) {
+        let path = folder_path(&root, mod_id, relative);
+        return match super::save::read_limited(&path, rc2k_core::mods::MOST_EDIT_TEXT_BYTES as u64)
+        {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
-                .map_err(|_| format!("{file} is not UTF-8 text")),
+                .map_err(|_| format!("{relative} is not UTF-8 text")),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(format!("{file}: {e}")),
+            Err(e) => Err(format!("{relative}: {e}")),
         };
     }
     // A mod in an archive is read, never written.
     match crate::mods::course_builder(mod_id) {
-        Ok(program) => match (program.own)(&file) {
+        Ok(program) => match (program.own)(relative) {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(Some)
-                .map_err(|_| format!("{file} is not UTF-8 text")),
+                .map_err(|_| format!("{relative} is not UTF-8 text")),
             Err(crate::mods::OwnError::NotThere) => Ok(None),
-            Err(crate::mods::OwnError::Failed(why)) => Err(format!("{file}: {why}")),
+            Err(crate::mods::OwnError::Failed(why)) => Err(format!("{relative}: {why}")),
         },
         Err(_) => Ok(None),
     }
 }
 
-/// The text of a document's file, if the mod has one: what the player saved in the store when the
-/// mod is an archive, else the file in the mod's folder or archive.
-fn read(mod_id: &str, template: &str, target: &str) -> Result<Option<String>, String> {
-    let relative = document_path(template, target).map_err(|e| e.to_string())?;
+/// The text of a document's file (its path in the mod), if the mod has one: what the player saved
+/// in the store when the mod is an archive, else the file in the mod's folder or archive.
+pub(super) fn read(mod_id: &str, relative: &str) -> Result<Option<String>, String> {
     if !mod_is_folder(mod_id)
-        && let Some(bytes) = crate::mods::store::read(mod_id, &relative)?
+        && let Some(bytes) = crate::mods::store::read(mod_id, relative)?
     {
         return String::from_utf8(bytes)
             .map(Some)
             .map_err(|_| format!("{relative} in the store is not UTF-8 text"));
     }
-    read_mods_own(mod_id, template, target)
+    read_mods_own(mod_id, relative)
 }
 
 /// Where the lines of the Lines tool are kept beside the document in a mod: the tool's lines
@@ -116,7 +120,8 @@ pub fn load_lines(editor: &mut Editor) -> Result<usize, String> {
         return Ok(0);
     };
     let (mod_id, target) = (open.mod_id.clone(), open.target.clone());
-    let Some(text) = read(&mod_id, LINES_TEMPLATE, &target)? else {
+    let relative = document_path(LINES_TEMPLATE, &target).map_err(|e| e.to_string())?;
+    let Some(text) = read(&mod_id, &relative)? else {
         return Ok(0);
     };
     let stored = lines_file::read(&text, &crate::mods::assets())
@@ -180,30 +185,9 @@ pub fn read_documents(
     spec: &ModeSpec,
     schema: &Schema,
 ) -> Result<Vec<(String, Vec<ParsedEntry>)>, String> {
-    let mut found = Vec::new();
-    for document in &spec.documents {
-        let entries = match read(mod_id, &document.template, target)? {
-            Some(text) if text.len() <= document.max_bytes as usize => parse_text(
-                schema,
-                &spec.id,
-                &document.name,
-                &text,
-                &crate::mods::assets(),
-            )
-            .map_err(|e| format!("{}: {}", document.template.replace("{target}", target), e.0))?,
-            Some(text) => {
-                return Err(format!(
-                    "{} is {} bytes, more than the {} the mode allows",
-                    document.template.replace("{target}", target),
-                    text.len(),
-                    document.max_bytes
-                ));
-            }
-            None => Vec::new(),
-        };
-        found.push((document.name.clone(), entries));
-    }
-    Ok(found)
+    crate::programs::mode_documents::read_documents(target, spec, schema, &mut |path| {
+        read(mod_id, path)
+    })
 }
 
 /// The open mode's documents loaded into its document as a clean start. The line to tell, or the

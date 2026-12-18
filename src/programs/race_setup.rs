@@ -319,6 +319,15 @@ pub(crate) fn rally_of_mod() -> Option<usize> {
     Some(state().rally.as_ref()?.setup.rally?.mod_rally? as usize)
 }
 
+/// Whether the rally that runs whole is one made of its program's list of stages, which is no
+/// mod's rally: its times are for nobody's records.
+pub(crate) fn rally_is_made() -> bool {
+    state()
+        .rally
+        .as_ref()
+        .is_some_and(|rally| rally.setup.made.is_some())
+}
+
 /// The field of the rally that runs.
 pub(crate) fn rally_field() -> Option<Field> {
     state().rally.as_ref()?.setup.field.clone()
@@ -536,6 +545,7 @@ mod tests {
             rally: None,
             time_trial: false,
             conditions: Default::default(),
+            made: None,
         }
     }
 

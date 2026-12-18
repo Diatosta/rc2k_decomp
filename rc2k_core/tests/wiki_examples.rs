@@ -25,6 +25,7 @@ use rc2k_core::mods::sections::SectionsDef;
 use rc2k_core::mods::setting_values::ModValues;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::race::car_def::CarFile;
+use rc2k_core::race::pace_file::PaceFile;
 use rc2k_core::stage_edit::edits::EditList;
 use rc2k_core::stage_edit::mod_presets::ModPresets;
 use rc2k_core::stage_edit::road_preset::RoadPresetFile;
@@ -39,6 +40,7 @@ const KINDS: &[(&str, &str)] = &[
     ("rally", "a mod's `rallies/<id>.toml` (`mod=`, `id=`)"),
     ("stage", "a mod's `stages/<id>/stage.toml` (`mod=`, `id=`)"),
     ("sections", "a stage's `sections.toml` (`id=`)"),
+    ("pace_notes", "a stage's `pacenotes.toml` (`id=`)"),
     (
         "edits",
         "an edit list, `cdat00c.edit.toml` (`assets=` the mod of an `assets` example of the page)",
@@ -216,6 +218,7 @@ fn check(example: &Example, assets_of_page: &BTreeMap<String, Assets>) -> Result
         "rally" => Rally::parse(&example.mod_id()?, example.arg("id")?, text).map(drop),
         "stage" => StageDef::parse(&example.mod_id()?, example.arg("id")?, text).map(drop),
         "sections" => SectionsDef::parse(example.arg("id")?, text).map(drop),
+        "pace_notes" => PaceFile::parse(example.arg("id")?, text).map(drop),
         "edits" => {
             let assets = match example.args.get("assets") {
                 None => Assets::default(),
@@ -316,7 +319,14 @@ fn every_example_of_the_wiki_is_read_by_its_reader() {
     // were not found at all.
     assert!(read >= 20, "only {read} examples were found: {by_kind:?}");
     for kind in [
-        "manifest", "rally", "stage", "sections", "edits", "assets", "car",
+        "manifest",
+        "rally",
+        "stage",
+        "sections",
+        "pace_notes",
+        "edits",
+        "assets",
+        "car",
     ] {
         assert!(
             by_kind.contains_key(kind),

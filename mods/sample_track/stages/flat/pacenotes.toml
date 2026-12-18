@@ -1,0 +1,37 @@
+# The co-driver's calls of Flat Sample, driven forwards. The sample's road is straight and flat: the
+# calls show the file's form (wiki: Stages of a mod, "Pace notes"), not this road. The reversed race
+# is not listed, so it keeps the course's own calls (none: the co-driver is silent that way).
+
+[[forward]]
+at = 100                    # metres along the route from the start line
+to = 160                    # the corner's end: the game grades it from the road's turn in between
+call = "auto"               # straight here, so the game says "right 1"
+
+[[forward]]
+at = 300
+call = "left 3"
+then = ["tightens"]
+
+[[forward]]
+at = 320                    # 16 m after the last: one call, "left 3 tightens into long right 2"
+call = "right 2"
+long = true
+
+[[forward]]
+at = 500
+call = "caution"
+then = ["over crest"]
+apart = true                # the next note is close, but called on its own
+
+[[forward]]
+at = 520
+call = "left 2"
+
+[[forward]]
+at = 700
+call = "square left"
+then = ["past junction"]
+
+[[forward]]
+at = 960                    # the finish line
+call = "finish"             # "over, finish, to stop"

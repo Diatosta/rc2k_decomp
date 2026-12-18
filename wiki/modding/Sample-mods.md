@@ -16,7 +16,7 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 
 | Mod | What it is | README in the repository |
 | --- | --- | --- |
-| `sample_track` | A stage with a texture of its own, and a switch for a second picture. | `mods/sample_track/README.md` |
+| `sample_track` | A stage with a texture and co-driver calls of its own, and a switch for a second picture. | `mods/sample_track/README.md` |
 | `sample_rally` | A rally of that stage and five of the game's; `depends` on another mod. | `mods/sample_rally/README.md` |
 | `sample_car` | A new car that borrows a game car's model, and more power for one of the game's. | `mods/sample_car/README.md` |
 | `hires_sample` | One 2048 x 2048 picture in place of a texture. | `mods/hires_sample/README.md` |
@@ -24,8 +24,9 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | `dash_hud` | Pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod. | `mods/dash_hud/README.md` |
 | `widgets_gallery` | One page with every widget a program's page can draw. | `mods/widgets_gallery/README.md` |
 | `career_test` | A small career on the programs' API: a store, pages, races with upgrades, prizes. | `mods/career_test/README.md` |
-| `markers` | A small mode of the stage editor (a tool, commands, a panel section, an overlay), and a rally whose course it opens on. | `mods/markers/README.md` |
-| `rebuild_test` | A small course builder in two phases, its rally, and the editor mode whose entries it applies. | `mods/rebuild_test/README.md` |
+| `race_probe` | Five entries that start races set up by the program (rivals, a set-up, a fragile car, a rally of a list of stages, dusk and rain), and the race's events told back. | `mods/race_probe/README.md` |
+| `markers` | A small mode of the stage editor (a tool, commands, a panel section, an overlay), a rally whose course it opens on, and a course builder that stands a pole at each marker, raced too. | `mods/markers/README.md` |
+| `rebuild_test` | A small course builder in two phases, its rally, and the editor mode whose entries it applies; a race drives the edited course. | `mods/rebuild_test/README.md` |
 | `connected` | A course builder that joins stages into one course, a join editor mode, a HUD piece. | `mods/connected/README.md` |
 | `rc2k_test_car` | A test fixture: a made-up car with a model, pictures and sounds of its own. | `mods/rc2k_test_car/README.md` |
 | `rc2k_test_pack` | A test fixture: an asset pack of three models and three pictures. | `mods/rc2k_test_pack/README.md` |
@@ -43,14 +44,14 @@ The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list
 | Draw on the HUD | `damage_hud` |
 | Replace a piece of the game's HUD, draw pictures | `dash_hud` |
 | Make a page of your own | `widgets_gallery`, then `career_test` |
+| Start a race from a program | `race_probe`, then `career_test` |
 | Build a course by program, or add an editor mode | `rebuild_test` and `markers`, then `connected` |
 
 ## The programs' source
 
 A program mod's source is in `tools/programs/<name>/`: `damage_hud`, `dash_hud`, `widgets_gallery`, `career_test`,
-`markers`, `rebuild_test`, `connected_builder` and `connected_editor`. The mod's README says what the mod does and how
-to try it; the walk through the code, function by function, is `tools/programs/<name>/README.md`. One smaller mod is
-kept whole beside its source, with a README there: `tools/programs/race_probe` (a race started by a program).
+`markers`, `rebuild_test`, `race_probe`, `connected_builder` and `connected_editor`. The mod's README says what the mod does and how
+to try it; the walk through the code, function by function, is `tools/programs/<name>/README.md`.
 
 `tools/programs/` is one cargo workspace, and `tools/programs/build_mods.sh` builds every program in it and copies each
 into its mod. The samples name the API crate by its path, because they live in the repository. A mod of your own starts

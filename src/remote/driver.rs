@@ -1316,6 +1316,38 @@ pub fn sound_loaded(voices: u32, limit: impl std::fmt::Display, list: &impl std:
     }
 }
 
+/// With `RC2K_SOUND_LOG`: the pace note groups a stage's load made, each as "pace group: <n> at
+/// checkpoint <k>: <codes>" (the codes in hex, up to the group's end), and their count.
+pub fn pace_groups(pace: &crate::physics::pace_store::PaceNotes) {
+    if std::env::var_os("RC2K_SOUND_LOG").is_none() {
+        return;
+    }
+    /// The most codes of a group logged.
+    const MOST_LOGGED: usize = 64;
+    let groups = (pace.group_count as usize).min(pace.group_checkpoints.len());
+    crate::program_log::log(&format!(
+        "pace groups: {groups} of {} notes",
+        pace.note_count.saturating_sub(1)
+    ));
+    for g in 0..groups {
+        let from = pace.group_texts[g] as usize;
+        let codes: Vec<String> = pace
+            .text
+            .get(from..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|&&b| b != 0)
+            .take(MOST_LOGGED)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        crate::program_log::log(&format!(
+            "pace group: {g} at checkpoint {}: {}",
+            pace.group_checkpoints[g],
+            codes.join(" ")
+        ));
+    }
+}
+
 /// With `RC2K_SOUND_LOG`: a pace note's call for `car` at `checkpoint`, the note group `group`.
 pub fn pace_call(car: u32, checkpoint: u32, group: u32) {
     if std::env::var_os("RC2K_SOUND_LOG").is_some() {

@@ -33,6 +33,7 @@ mods/my_stages/
       map.sq            optional: the stage's own route map
       menu.png          optional: the stage's own picture for the stage page
       sections.toml     optional: the stage cut into sections
+      pacenotes.toml    optional: the co-driver's calls
       night.look        optional: a section's look (any number, any names)
       tx0902.pcx        optional: the stage's own pictures (even numbers 0902 .. 0988)
 ```
@@ -42,9 +43,16 @@ The folder's name is the stage's **id**. It is 1 to 48 characters of lower-case 
 the id); a rally of the mod names it as `stage = "flat"`, a rally of another mod as `stage = "my_stages:flat"`
 ([Rallies and cars of a mod](Mod-rallies-and-cars)). The editor lists it as `flat (my_stages)`: the stage's name, then the mod's id.
 
-The stage is **driven as its base stage**: its texts, route map (unless it has its own `map.sq`), pictures, co-driver,
+The stage is **driven as its base stage**: its texts, route map (unless it has its own `map.sq`), pictures,
 settings (`localdat`: textures, objects, light, fog and sky) and class times are the base stage's. Only the course
 is the stage's own, and what the files below lay over the base.
+
+The **co-driver's calls** are not the base stage's: they are the stage's `pacenotes.toml` ([Pace notes](#pace-notes)),
+and for a direction that file does not list (or with no file) the calls the course's own route markers hold (each
+checkpoint's eight pace-note slots, [Course files](Course-files#checkpoints-the-route)), whichever stage it is driven as.
+So a stage made from a road line (New stage, the Lines tool's road) with no `pacenotes.toml` has none and the co-driver is
+silent but for the count-down; a copy of a game stage ("New stage of a mod from this one", or a game's `cdat00c` copied
+by hand) keeps the calls its markers hold, which are right as long as the road under them is not moved.
 
 ### What a stage folder may hold
 
@@ -56,13 +64,14 @@ is the stage's own, and what the files below lay over the base.
 | `map.sq` | no | The stage's own route map. |
 | `menu.png` | no | The stage's own picture for the stage page. |
 | `sections.toml` | no | The sections. |
+| `pacenotes.toml` | no | The co-driver's calls ([Pace notes](#pace-notes)). |
 | `<name>.look` | no | A look a section names. |
 | `tx0902.pcx` .. `tx0988.pcx` | no | The stage's own pictures. |
 
 Any other file inside `stages/<id>/` refuses the whole mod. The words:
 
 - A file that is none of the above:
-  ``stages/x/y.txt is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, menu.png, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)``
+  ``stages/x/y.txt is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, menu.png, sections.toml, pacenotes.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx)``
 - A file directly in `stages/`:
   `stages/y.txt is not inside a stage's folder (stages/<name>/...)`
 - The folder has no manifest:
@@ -78,7 +87,7 @@ refuses the stage (TOML's own words, for example `unknown field ...`), as does a
 
 | Key | Type | Range | Meaning |
 | --- | --- | --- | --- |
-| `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called: the stage page's heading ("es 1/1: Flat Test") and the stage's results lines show it, not the base stage's name. |
+| `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called: the stage choice and the stage page's heading ("es 1/1: Flat Test"), the itinerary, the results, the best times and records pages and a launch's `--stage "Flat Test"` ([Running and options](Running-and-options)) all use it, not the base stage's name. Two stages (a game's and a mod's, or two mods') with one name make `--stage` refuse by name, listing their numbers, and `--stage 7-1` (rally and stage) picks one. |
 | `base` | number | one of the 36 course numbers above | The game stage it is driven as. |
 | `description` | text | 0 to 400 characters; `\n` is a line break | The stage page's text. Left out, the base stage's text; `""` (empty) shows no text, which is how the editor starts a new stage. |
 | `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). Left out, it is the stage's own route, measured from the start line to the finish (the figure the editor's "Use the route's length" gives), never the base stage's; a stage whose course has no timed route, or that a program builds, has the base's. Everything that follows the length follows it: the page's extension, the fitted class times, the total, the rivals' times and the arcade's clock. |
@@ -231,7 +240,7 @@ The words of the refusals:
 ## `cdat00c`: the course
 
 `stages/<id>/cdat00c` is the stage's course. It is the game's own course format
-([Course files](Course-files)), or, when the stage needs more than 256 textures (up to 1024), the
+([Course files](Course-files#checkpoints-the-route)), or, when the stage needs more than 256 textures (up to 1024), the
 [extended course format](Course-files#the-extended-course-format); the two are told apart by the file's first four
 bytes. The stage editor writes the plain format whenever every texture is below 256.
 
@@ -318,6 +327,101 @@ blend = [40, 70]
 The file and each look it names are checked when the mod is read: a file that is not right, a look that is missing or
 not 8300 bytes, refuses the whole mod, naming the file. A mod that edits a stage of the game keeps its sections beside
 the edit list: `srclvls/level<NN>/sections.toml` and `srclvls/level<NN>/<name>.look`, with the same rules.
+
+## Pace notes
+
+`stages/<id>/pacenotes.toml` gives the stage its co-driver's calls ("100, left 3 into right 2 over crest"). Each call is
+written by name, at its place along the route; the game puts them on the route's markers when the stage loads and then
+calls them exactly as it calls its own stages': it groups the notes that follow closely, joins them with "into", says
+the distance to each group ("30" .. "400"), grades the `auto` corners from the road and shows the corner signs on the
+HUD. The words are the game's own recordings, so they are spoken in the language the game is installed in, by the
+player's choice of co-driver.
+
+<!-- example: pace_notes id=flat -->
+
+```toml
+[[forward]]
+at = 60                     # metres along the route from the start line
+call = "auto"               # a corner the game grades itself (left or right, 1 to 5, "long")
+
+[[forward]]
+at = 180
+to = 230                    # the note runs to 230 m: its corner is that long
+call = "right 3"
+long = true                 # "long right 3"
+then = ["tightens", "don't cut"]
+
+[[forward]]
+at = 300
+call = "caution"
+then = ["over crest"]
+apart = true                # never joined to the next note with "into"
+
+[[forward]]
+at = 1580
+call = "finish"             # "over, finish, to stop"
+
+[[backward]]                # the reversed race has calls of its own
+at = 40
+call = "square left"
+then = ["past junction"]
+```
+
+### The notes
+
+Each `[[forward]]` table is a note of the route driven forwards, each `[[backward]]` one of the reversed race, in the
+order driven.
+
+| Key | Needed | What it is |
+| --- | --- | --- |
+| `at` | yes | Where the note starts: metres along the route from the start line (the game's own measure, the route's checkpoints' distances). The game takes the first checkpoint at or after it. |
+| `to` | no | Where the note ends, in metres; at most 2000 m after `at`. Left out, the note ends just after its words. An `auto` corner is graded from the turn between `at` and `to`, so give a corner its length. |
+| `call` | yes | The note's first phrase: a corner, a word, or a preposition with its thing (the lists below). |
+| `long` | no | `true`: "long" before a graded corner (`left 1` .. `right 5`). An `auto` corner is called long by the game when it is 120 m or more. |
+| `then` | no | The phrases said after `call`, in order: any phrase but a corner (a note has one corner). |
+| `apart` | no | `true`: the note is never joined to the next with "into"; the next one is a call of its own. |
+| `anchor` | no | `{ point = 7, from = 12500 }`: the stage editor's (the main road's point and millimetres along the road from it, so a note stays on its piece of road when the road changes). The game only checks that both are whole numbers of 0 or more. |
+
+The phrases:
+
+- **Corners** (the HUD shows a sign for each): `auto` (the game works out its grade and side from the road, as for
+  nearly all of its own corners), `left 1` .. `left 5`, `right 1` .. `right 5`, `square left`, `square right`,
+  `hairpin left`, `hairpin right`, `tight hairpin left`, `tight hairpin right`. In this game **5 is the sharpest**: an
+  `auto` corner is 1 below about 0.3 degrees a metre (a radius over about 190 m), 2 to 0.6, 3 to 0.9, 4 to 1.2, 5 above.
+- **Words**: `long`, `straight`, `finish` (said "over, finish, to stop"), `opens`, `narrows`, `tightens`, `don't cut`,
+  `caution`, and the things on the road: `ice`, `logs`, `loose gravel`, `road dips`, `rocks`, `rough surface`,
+  `slippery surface`, `chicane`, `crest`, `jump`, `gate`, `junction`, `water`, `bank`, `bridge`, `ditch`, `hay bales`.
+- **A preposition and a thing**: `over`, `under`, `through` or `past`, a space, and one of the things on the road:
+  `over crest`, `past junction`, `through water`.
+
+"into" and the distances are never written: the game makes them from the gaps between the notes. A note closer than
+30 m to the one before is joined to it with "into" (not before `over`, `under`, `through`, `past`, `caution`,
+`road dips` or `finish`); a farther one begins a call of its own, said with the distance to it. A call is made about a
+second of driving before the end of the note before it, so a note's call comes before the car reaches it.
+
+### Directions and the course's own calls
+
+- A file that lists a direction replaces **all** that route's calls with its notes. `forward = []` (before any table)
+  silences the forward route.
+- A direction the file does not list keeps the calls the course's markers hold (none on a road the stage editor
+  laid, the copied stage's on a copy of a game stage).
+- A stage with no `pacenotes.toml` keeps its course's calls both ways.
+
+### Places and room
+
+A route checkpoint is about 8 m long and holds eight slots: a note takes one slot for each word it says (a
+preposition and its thing are two), and one for its end (two for a note `apart`). A note starts in the first slot of
+its checkpoint, or in the next free one when the note before ends in the same checkpoint; its words run on into the
+next checkpoints' slots when they are many.
+
+- The first note starts at the second checkpoint after the start line or later (about 16 m): the game's calls begin
+  there.
+- Notes go in the order driven and do not overlap: a note's `at` is not before the `at` of the note before, nor before
+  its `to`.
+- A note says at most 12 words; a direction has at most 4094 notes (the game's tables).
+
+The file is checked against the course when the mod is read: a file that is not right, or a note the route cannot take,
+refuses the whole mod with the note's direction and number ([Why a mod is refused](Mod-refusals#stages)).
 
 ## The edit list
 

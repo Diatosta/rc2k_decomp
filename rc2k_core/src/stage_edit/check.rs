@@ -168,8 +168,9 @@ pub fn timing(image: &CourseImage) -> Option<Vec<f64>> {
     (started && !at.is_empty()).then_some(at)
 }
 
-/// Whether the game's pace notes can be made for the course (its route's checkpoints and the faces
-/// they stand on): the walk the game makes when a stage loads, over the course as the editor made it.
+/// Whether the game's pace notes can be made for the course (its route's checkpoints, whose marker
+/// faces hold the codes): the walk the game makes when a stage loads, over the course as the editor
+/// made it.
 #[cfg(test)]
 pub(crate) fn pace_notes_work(image: &CourseImage) -> Result<(), String> {
     use crate::race::pace_notes::{Course, IMAGE_LEN, Notes, Stage};
@@ -197,10 +198,7 @@ pub(crate) fn pace_notes_work(image: &CourseImage) -> Result<(), String> {
             self.image.faces[(at / 0x40) as usize][(at % 0x40) as usize]
         }
     }
-    let faces: Vec<u32> = route(image, CHAIN)
-        .iter()
-        .map(|&m| dword(&image.faces[m as usize], 0x3C))
-        .collect();
+    let faces = route(image, CHAIN);
     let course = Course {
         faces: 0,
         window: (0, image.faces.len() as u32 * 0x40),

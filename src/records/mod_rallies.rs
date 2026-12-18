@@ -23,13 +23,36 @@ pub const FIRST_SLOT: u32 = 36;
 /// few small tables each time, and nothing that was lent out can dangle.
 pub struct Generations {
     current: std::sync::Mutex<Option<&'static [ModRallyTable]>>,
+    /// The table of the rally made for a program's race from its list of stages, while that
+    /// race lasts (`StageTables::install_made_rally`): its place is the one after the tables of
+    /// `current`. Lent out by reference as they are, so a table that is replaced or taken away is
+    /// kept to the end of the program too.
+    made: std::sync::Mutex<Option<&'static ModRallyTable>>,
 }
 
 impl Generations {
     pub const fn new() -> Self {
         Self {
             current: std::sync::Mutex::new(None),
+            made: std::sync::Mutex::new(None),
         }
+    }
+
+    /// The table of the made rally, while there is one.
+    fn made(&self) -> Option<&'static ModRallyTable> {
+        *self
+            .made
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The made rally's table is `table` from now on (none: there is no made rally).
+    fn set_made(&self, table: Option<ModRallyTable>) {
+        *self
+            .made
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            table.map(|table| &*Box::leak(Box::new(table)));
     }
 
     /// The tables of the generation in force: made by `make` when there is none.
@@ -42,13 +65,25 @@ impl Generations {
     }
 
     /// The generation in force with rally `k`'s table changed by `change`: a new generation (the
-    /// old one stays, lent out as it was). Nothing is made when there is no generation.
+    /// old one stays, lent out as it was), or a new table of the made rally when `k` is its
+    /// place. Nothing is made when there is no generation.
     fn changed(&self, k: usize, change: impl FnOnce(&mut ModRallyTable)) {
         let mut current = self
             .current
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(tables) = *current {
+            if k == tables.len() {
+                drop(current);
+                if let Some(made) = self.made() {
+                    let mut next = made.clone();
+                    change(&mut next);
+                    next.reversed = next.reversed_rows();
+                    next.drive_levels = next.drive_level_rows();
+                    self.set_made(Some(next));
+                }
+                return;
+            }
             let mut next = tables.to_vec();
             if let Some(table) = next.get_mut(k) {
                 change(table);
@@ -86,6 +121,9 @@ pub struct ModRallyTable {
     pub name_id: u32,
     /// The text id of each stage's name, for the stages of a rally of drives that have one.
     pub drive_name_ids: [Option<u32>; STAGES],
+    /// The text id of each stage's name, for the stages a mod adds: the name its `stage.toml`
+    /// gives, in place of its base stage's.
+    pub stage_name_ids: [Option<u32>; STAGES],
     /// How many stages the menus show of it (`Rally::menu_stages`): its six, or the one drive of
     /// a rally whose course a program builds. The stage choice, the arcade level and the records
     /// are of this many.
@@ -326,7 +364,7 @@ impl StageTables {
             .group_event_table(group, sub)
             .map(RecordTable::mod_rally)
         {
-            Ok(Some(k)) => self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32,
+            Ok(Some(k)) => self.mod_table(k).map_or(STAGES, |t| t.stage_count) as u32,
             _ => STAGES as u32,
         }
     }
@@ -337,7 +375,7 @@ impl StageTables {
             return 1;
         }
         match record.table.mod_rally() {
-            Some(k) => self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32,
+            Some(k) => self.mod_table(k).map_or(STAGES, |t| t.stage_count) as u32,
             None => STAGES as u32,
         }
     }
@@ -354,20 +392,33 @@ impl StageTables {
     /// rally of drives.
     pub fn drive_of(&self, record: RecordRef) -> Option<(&ModRallyTable, usize)> {
         let k = record.table.mod_rally()?;
-        let table = self.mod_rallies().get(k)?;
+        let table = self.mod_table(k)?;
         let n = table.drive_at(record.table, record.index.checked_sub(1)?);
         (n < table.stage_count && table.rally.rally.drive(n).is_some()).then_some((table, n))
     }
 
-    /// The text id of the name `record`'s heading shows in place of its first stage's, when it is
-    /// a stage whose course a program builds: the rally's name for the one drive of a rally, the
-    /// drive's own name for a stage of a rally of drives (none when it has none).
+    /// The text id of the name `record` shows in place of its track's, when it has one: for a
+    /// stage whose course a program builds, the rally's name for the one drive of a rally and the
+    /// drive's own name for a stage of a rally of drives (none when it has none); for a stage a
+    /// mod adds, the name its `stage.toml` gives.
     pub fn course_name_of(&self, record: RecordRef) -> Option<u32> {
-        let (table, n) = self.drive_of(record)?;
-        if table.rally.rally.follows_set() {
-            table.drive_name_ids[n]
-        } else {
-            Some(table.name_id)
+        if let Some((table, n)) = self.drive_of(record) {
+            return if table.rally.rally.follows_set() {
+                table.drive_name_ids[n]
+            } else {
+                Some(table.name_id)
+            };
+        }
+        let table = self.mod_rallies().get(record.table.mod_rally()?)?;
+        let n = table.drive_at(record.table, record.index.checked_sub(1)?);
+        *table.stage_name_ids.get(n)?
+    }
+
+    /// The text id of the name of the stage of `record`: `course_name_of`, else its track's.
+    pub fn stage_name_of(&self, record: RecordRef) -> Result<u32, crate::errors::Refused> {
+        match self.course_name_of(record) {
+            Some(id) => Ok(id),
+            None => Ok(crate::records::trakpak_entry::track_of(self, record)?.name(self)?),
         }
     }
 
@@ -377,7 +428,7 @@ impl StageTables {
         match self.level_table(level) {
             Ok(RecordTable::ModDrive(..)) => 1,
             Ok(table) => match table.mod_rally() {
-                Some(k) => self.mod_rallies().get(k).map_or(STAGES, |t| t.stage_count) as u32,
+                Some(k) => self.mod_table(k).map_or(STAGES, |t| t.stage_count) as u32,
                 None => STAGES as u32,
             },
             Err(_) => STAGES as u32,
@@ -390,8 +441,7 @@ impl StageTables {
         match self.level_table(level) {
             Ok(RecordTable::ModDrive(..)) => true,
             Ok(table) => table.mod_rally().is_some_and(|k| {
-                self.mod_rallies()
-                    .get(k)
+                self.mod_table(k)
                     .is_some_and(|t| t.rally.rally.course.is_some())
             }),
             Err(_) => false,
@@ -403,8 +453,7 @@ impl StageTables {
     /// its own.
     pub fn map_slot(&self, slot: u32) -> u32 {
         let past = slot.wrapping_sub(FIRST_SLOT) as usize;
-        self.mod_rallies()
-            .get(past / STAGES)
+        self.mod_table(past / STAGES)
             .map_or(slot, |t| t.original_slots[past % STAGES])
     }
 
@@ -417,7 +466,7 @@ impl StageTables {
             .table
             .mod_rally()
             .and_then(|k| {
-                let table = self.mod_rallies().get(k)?;
+                let table = self.mod_table(k)?;
                 (!table.rally.rally.follows_set())
                     .then(|| {
                         table
@@ -434,7 +483,7 @@ impl StageTables {
     /// The stage of a mod that the race of `record` is driven on, when it is a stage of a rally of
     /// a mod and that stage is one a mod adds.
     pub fn mod_stage_of(&self, record: RecordRef) -> Option<ModStage> {
-        let table = self.mod_rallies().get(record.table.mod_rally()?)?;
+        let table = self.mod_table(record.table.mod_rally()?)?;
         let n = table.drive_at(record.table, record.index.checked_sub(1)?);
         table.mod_stages.get(n)?.clone()
     }
@@ -509,11 +558,50 @@ impl StageTables {
         }))
     }
 
-    /// Rally `k` of the mods; the tables only ask for those they have.
+    /// Table `k` of the mods' rallies; the tables only ask for those they have.
     pub fn mod_rally(&self, k: usize) -> &ModRallyTable {
-        &self.mod_rallies()[k]
+        self.mod_table(k)
+            .expect("a mod rally's table is asked for by a place the tables gave")
+    }
+
+    /// Table `k` of the mods' rallies, if there is one: a rally of the mods in force, or, at the
+    /// place after theirs, the rally made for a program's race while that race lasts. The menus
+    /// list the first kind only (`mod_rallies`, `mod_rally_count`); a record of either is found
+    /// here.
+    pub fn mod_table(&self, k: usize) -> Option<&ModRallyTable> {
+        let listed = self.mod_rallies();
+        match listed.get(k) {
+            Some(table) => Some(table),
+            None if k == listed.len() => self.mod_rallies.made(),
+            None => None,
+        }
+    }
+
+    /// The place of the made rally's table among the mods' rallies' tables, while there is one.
+    pub fn made_rally(&self) -> Option<usize> {
+        self.mod_rallies.made().map(|_| self.mod_rallies().len())
+    }
+
+    /// A rally made for a program's race gets its table, at the place after the tables of the
+    /// mods in force (which is answered): the stage choice can be answered with it and the
+    /// championship's flow can run it whole, but no menu lists it. Its name is the text
+    /// `MADE_RALLY_NAME`, its best-times slots the ones after the mods' rallies' (the caller
+    /// makes their room, `saves::mod_records::set_up_made`). It replaces the one before it.
+    pub fn install_made_rally(&self, rally: ModRally) -> usize {
+        let place = self.mod_rallies().len();
+        let table = build_named(self, place, MADE_RALLY_NAME, rally);
+        self.mod_rallies.set_made(Some(table));
+        place
+    }
+
+    /// The made rally's table is taken away: its race is over.
+    pub fn remove_made_rally(&self) {
+        self.mod_rallies.set_made(None);
     }
 }
+
+/// The text id of the name of the rally made for a program's race (`crate::mods::text`).
+pub const MADE_RALLY_NAME: u32 = rc2k_core::strings::own::MOD_MADE_RALLY_NAME;
 
 /// The rally of a mod the event being played is, when it is one: the stage choice's group and
 /// rally of the event.
@@ -526,18 +614,27 @@ pub fn rally_of_event(
         (event.stage.group, event.stage.sub)
     };
     let k = stages.group_event_table(group, sub).ok()?.mod_rally()?;
-    Some(stages.mod_rally(k).rally.id.clone())
+    // A rally made for a program's race is in no mod's files: it has no id to keep.
+    Some(stages.mod_rallies().get(k)?.rally.id.clone())
 }
 
 fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
+    build_named(stages, place, crate::mods::rally_name_id(place), rally)
+}
+
+/// The table of `rally` at `place` among the mods' rallies' tables, its name the text `name_id`.
+fn build_named(stages: &StageTables, place: usize, name_id: u32, rally: ModRally) -> ModRallyTable {
     let first_slot = FIRST_SLOT + (place * STAGES) as u32;
-    let name_id = crate::mods::rally_name_id(place);
     let mut rows = [[0; Record::WORDS]; 7];
     // The header is the forward set's of the first stage's rally, with this rally's name.
     let header = &stages.events[6 + rally.stages[0].track as usize / STAGES].records[0];
     rows[0] = header.to_words();
     rows[0][NAME_WORD] = name_id;
     let mut original_slots = [0; STAGES];
+    let stage_name_ids: [Option<u32>; STAGES] = std::array::from_fn(|n| {
+        rally.stages[n].mod_stage.as_ref()?;
+        rc2k_core::strings::own::mod_stage_name_id(place, n)
+    });
     let stage_count = rally.rally.menu_stages();
     // The same rows with each stage the other way round: what the second stage set and the arcade
     // show of a rally whose stages go the way the rally's file says in the first.
@@ -549,6 +646,11 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
             let way = rally.stages[n].direction;
             rows[1 + n] = made_words(stages, &rally, n, first_slot + n as u32, way);
             turned[1 + n] = made_words(stages, &rally, n, first_slot + n as u32, way.opposite());
+            // A stage a mod adds is named by its own `stage.toml`, not by its base stage.
+            if let Some(id) = stage_name_ids[n] {
+                rows[1 + n][NAME_WORD] = id;
+                turned[1 + n][NAME_WORD] = id;
+            }
             // A stage is numbered by its place in the mod's rally (the heading's "2/3"), not by
             // its original stage's place in the game's rally.
             rows[1 + n][NUMBER_WORD] = n as u32 + 1;
@@ -566,6 +668,7 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
         }),
         directions: std::array::from_fn(|n| rally.stages[n].direction),
         mod_stages: std::array::from_fn(|n| rally.stages[n].mod_stage.clone()),
+        stage_name_ids,
         rally,
         name_id,
         first_slot,
@@ -623,6 +726,97 @@ mod tests {
                 rally,
             },
         )
+    }
+
+    /// A rally made of a list: the game's first stage there and back, then its eighth.
+    fn made_rally() -> ModRally {
+        use rc2k_core::mods::fingerprint::Fingerprint;
+        use rc2k_core::mods::id::ModId;
+        use rc2k_core::programs::race_setup::{MadeRally, made_rally};
+        use rc2k_program::action::StageRef;
+        let list = MadeRally {
+            stages: vec![
+                StageRef::new(COURSES[0], false),
+                StageRef::new(COURSES[0], true),
+                StageRef::new(COURSES[7], false),
+            ],
+            table: 1,
+        };
+        let rally = made_rally("Probe", &list, &[]).unwrap();
+        let driven = [
+            (0, Direction::Forward),
+            (0, Direction::Reverse),
+            (7, Direction::Forward),
+        ];
+        ModRally {
+            id: rally.content_id(&ModId::new("m").unwrap()),
+            fingerprint: Fingerprint(0),
+            stages: std::array::from_fn(|n| {
+                let (track, direction) = driven[n.min(2)];
+                crate::mods::RallyStage {
+                    track,
+                    direction,
+                    mod_stage: None,
+                }
+            }),
+            course_stages: Vec::new(),
+            rally,
+        }
+    }
+
+    #[test]
+    fn a_made_rally_has_the_table_after_the_mods_own_which_no_list_counts() {
+        let stages = StageTables::new();
+        stages
+            .mod_rallies
+            .install_for_test(vec![table([Direction::Forward; STAGES])]);
+        assert_eq!(stages.made_rally(), None);
+        assert!(stages.mod_table(1).is_none());
+        assert_eq!(stages.install_made_rally(made_rally()), 1);
+        // The menus' lists are of the mods' rallies; the made one is found by its place alone.
+        assert_eq!(
+            (stages.mod_rally_count(), stages.mod_rallies().len()),
+            (1, 1)
+        );
+        assert_eq!(stages.made_rally(), Some(1));
+        let made = stages.mod_table(1).unwrap();
+        assert_eq!(made.stage_count, 3);
+        assert_eq!(made.name_id, MADE_RALLY_NAME);
+        // The stage choice is answered with it past the mods' rally, in both sets.
+        assert_eq!(stages.group_event_table(0, 7), Ok(RecordTable::Mod(1)));
+        assert_eq!(stages.stages_in(0, 7), 3);
+        assert_eq!(RecordTable::Mod(1).rows(&stages).len(), 4);
+        // Run whole: the welcome, a service, two stages, a service, the third stage, the end;
+        // each stage the way the list says, numbered by its place.
+        let rows = RecordTable::ModRun(1).rows(&stages);
+        let tags: Vec<u32> = rows.iter().map(Record::tag).collect();
+        assert_eq!(tags, [5, 1, 0, 0, 1, 0, 3]);
+        let run = |index| RecordRef {
+            table: RecordTable::ModRun(1),
+            index,
+        };
+        assert_eq!(
+            [2, 3, 5].map(|at| stages.direction_of(run(at), 0)),
+            [0, 1, 0]
+        );
+        assert_eq!([2, 3, 5].map(|at| rows[at].number()), [1, 2, 3]);
+        // Its best-times slots are the ones after the mods' rally's, and its maps the stages' own.
+        let slots = [2, 3, 5].map(|at| rows[at].event_slot());
+        assert_eq!(slots, [0, 1, 2].map(|n| FIRST_SLOT + 6 + n));
+        assert_eq!(slots.map(|slot| stages.map_slot(slot)), [0, 0, 7]);
+        // A change of its records is its own (the mods' rally keeps its table).
+        let before = stages.mod_rally(0).events.records[1].to_words();
+        stages.change_mod_rally(1, |rally| rally.events.records[1].set_word(0, 77));
+        assert_eq!(stages.mod_rally(1).events.records[1].to_words()[0], 77);
+        assert_eq!(stages.mod_rally(0).events.records[1].to_words(), before);
+        // Taken away, the place is nobody's again.
+        stages.remove_made_rally();
+        assert_eq!(stages.made_rally(), None);
+        assert!(stages.mod_table(1).is_none());
+        assert_ne!(
+            stages.group_event_table(0, 7).ok(),
+            Some(RecordTable::Mod(1))
+        );
     }
 
     #[test]
@@ -916,6 +1110,7 @@ mod tests {
             has_map: false,
             has_menu_picture: false,
             has_sections: false,
+            has_pace_notes: false,
             pictures: Vec::new(),
         });
         let stages = StageTables::new();
@@ -923,6 +1118,51 @@ mod tests {
         assert_eq!(t.events.records[1].hhmm(), 905);
         let original = &stages.events[6].records[2];
         assert_eq!(t.events.records[2].hhmm(), original.hhmm());
+    }
+
+    /// A stage of a mod is named by its own manifest in every row that names it, the game's
+    /// stages by their tracks'.
+    #[test]
+    fn a_stage_of_a_mod_has_its_own_name_and_the_others_their_tracks() {
+        use rc2k_core::mods::fingerprint::Fingerprint;
+        use rc2k_core::mods::id::ModId;
+        use rc2k_core::strings::own::mod_stage_name_id;
+        let mod_id = ModId::new("m").unwrap();
+        let def = rc2k_core::mods::stage::StageDef::parse(
+            &mod_id,
+            "s",
+            "name = \"Mod Track\"\nbase = 21\n",
+        )
+        .unwrap();
+        let mut rally = table([Direction::Forward; STAGES]).rally;
+        rally.stages[1].mod_stage = Some(ModStage {
+            length_from_route: false,
+            content_id: def.content_id(&mod_id),
+            def,
+            fingerprint: Fingerprint(1),
+            archive: false,
+            under: String::new(),
+            has_prefs: false,
+            has_map: false,
+            has_menu_picture: false,
+            has_sections: false,
+            has_pace_notes: false,
+            pictures: Vec::new(),
+        });
+        let stages = StageTables::new();
+        let t = build(&stages, 3, rally);
+        let own = mod_stage_name_id(3, 1);
+        assert!(own.is_some());
+        assert_eq!(t.stage_name_ids[1], own);
+        assert_eq!(
+            t.stage_name_ids.map(|id| id.is_some()),
+            [false, true, false, false, false, false]
+        );
+        for rows in [&t.events, &t.reversed] {
+            assert_eq!(Some(rows.records[2].name()), own);
+        }
+        let original = &stages.events[6].records[1];
+        assert_eq!(t.events.records[1].name(), original.name());
     }
 
     /// The core's course list is the game's stage table: every course is a track's stage number,

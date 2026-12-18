@@ -693,6 +693,16 @@ impl InterfaceHost {
         }
     }
 
+    /// The editor modes of the mod's program when it runs; `None` while it waits or is off (it is
+    /// not started here).
+    pub(crate) fn running_editor_modes(&self, mod_id: &str) -> Option<Vec<ModeSpec>> {
+        let program = self.programs.iter().find(|p| p.spec.mod_id == mod_id)?;
+        match &program.state {
+            State::Running(live) => Some(live.modes.clone()),
+            _ => None,
+        }
+    }
+
     /// The mods whose programs registered editor modes (those that run), by mod id.
     pub(crate) fn mods_with_modes(&mut self, sources: SourcesMaker<'_>) -> Vec<String> {
         let ids: Vec<String> = self

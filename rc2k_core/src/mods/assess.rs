@@ -599,9 +599,35 @@ fn stages_of(
                 return Err(format!("{course_key}: {why}"));
             }
             sections_problem(id, behaviour)?;
+            pace_notes_problem(id, behaviour, course)?;
             Ok(def)
         })
         .collect()
+}
+
+/// The first reason the stage's pace notes (`stages/<id>/pacenotes.toml`) are not right: the file
+/// itself, or a direction's notes that its route cannot take.
+fn pace_notes_problem(
+    id: &str,
+    behaviour: &[(String, Vec<u8>)],
+    course: &[u8],
+) -> Result<(), String> {
+    use crate::race::pace_file::{Direction, FILE, PaceFile, Route, place};
+    let key = stage::key(id, FILE);
+    let Some((_, bytes)) = behaviour.iter().find(|(k, _)| *k == key) else {
+        return Ok(());
+    };
+    let text = std::str::from_utf8(bytes).map_err(|_| format!("{key} is not UTF-8 text"))?;
+    let file = PaceFile::parse(id, text)?;
+    // The course passed its own check: it parses.
+    let (image, _) = CourseImage::parse_file(course).map_err(|e| format!("{key}: {e}"))?;
+    for direction in Direction::ALL {
+        if let Some(notes) = file.notes(direction) {
+            place(notes, &Route::of_course(&image, direction))
+                .map_err(|why| format!("{key}: {} {why}", direction.key()))?;
+        }
+    }
+    Ok(())
 }
 
 /// The first reason the stage's sections (`stages/<id>/sections.toml`) are not right: the file

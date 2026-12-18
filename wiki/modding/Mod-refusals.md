@@ -195,12 +195,12 @@ Only `.pcx`, `.png`, `.wav` and `.ro3` files are looked at. Other kinds are not 
 ## Stages
 
 A stage is `stages/<id>/` in the mod ([Mod stages](Mod-stages), [Course files](Course-files),
-[Course sections](Course-sections)).
+[Course sections](Course-sections), [Pace notes](Mod-stages#pace-notes)).
 
 | Message | Cause and fix |
 | --- | --- |
 | `<key> is not inside a stage's folder (stages/<name>/...)` | A file directly in `stages/`. |
-| `` <key> is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, menu.png, sections.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx) `` | A stray file in a stage's folder. The picture numbers are even, 902 to 988. |
+| `` <key> is not a file of a stage (a stage has stage.toml, cdat00c, localdat, map.sq, menu.png, sections.toml, pacenotes.toml, looks `name.look` and pictures tx0902.pcx, tx0904.pcx ... tx0988.pcx) `` | A stray file in a stage's folder. The picture numbers are even, 902 to 988. |
 | `<key> is a list of reference pictures, which are kept on the player's machine and not in a mod (they may hold personal things): take the file out of the mod (the editor keeps its reference pictures in var/editor/reference)` | A `views.toml` or `*.views.toml` in a mod. |
 | `the stage <id> has no stage.toml` | A stage folder without its manifest. |
 | `the stage <id> has no cdat00c` | A stage folder without its course. |
@@ -221,6 +221,29 @@ A stage is `stages/<id>/` in the mod ([Mod stages](Mod-stages), [Course files](C
 | `<sections key>: the folder has no <file>` | The sections name a look file that is not in the stage's folder. |
 | `<look key>: <n> bytes; a look is a stage's settings file of 8300` | A look file of another size. |
 | `<sections key> is not UTF-8 text` | Save the file as UTF-8. |
+| `stages/<id>/pacenotes.toml: <TOML message>` | The pace notes file is not valid TOML, a note lacks `at` or `call`, or a key is unknown (a note has `at`, `to`, `call`, `long`, `then`, `apart`, `anchor`; the file `forward` and `backward`; an `anchor` `point` and `from`, whole numbers of 0 or more). |
+| `stages/<id>/pacenotes.toml: forward\|backward has <n> notes: the game's tables hold 4094 a direction` | Too many notes in one direction. |
+| `` stages/<id>/pacenotes.toml: forward note <n>: `call`: "<text>" is not a phrase the co-driver has (...) `` | A word the game has no recording of: see the lists of [Pace notes](Mod-stages#pace-notes). "into" and the distances are made by the game and never written. Also in `` `then`: ``. |
+| `` ... note <n>: `call`: "<text>" is not a thing "<over\|under\|through\|past>" can come before (...) `` | A preposition before a word that is not a thing on the road. |
+| `` ... note <n>: `then`: "<corner>" is a corner: a note has one corner, its `call`; give the next corner a note of its own `` | Two corners in one note. |
+| `` ... note <n>: `long` is set, but "<call>" is not a graded corner (...) `` | `long = true` with a `call` other than `left 1` .. `right 5`. |
+| `` ... note <n>: its phrases make <n> words: a note says at most 12 `` | Too many words in one note. |
+| `` ... note <n>: `at` is <x>: metres along the route from the start line, 0 or more `` | A negative or not-a-number `at`. |
+| `` ... note <n>: `to` is <x>: the note's end, at or after its `at` (<y> m) `` | `to` before `at`. |
+| `` ... note <n>: `to` is <x> m after `at`: a note runs at most 2000 m `` | A note too long. |
+| `` ... note <n>: `at` <x> m is before note <m>'s <y> m: list the notes in the order driven `` | Notes out of order. |
+| `` ... note <n>: `at` <x> m is inside note <m>, which runs to <y> m: notes may not overlap `` | A note starts before the `to` of the note before. |
+| `` stages/<id>/pacenotes.toml: forward\|backward note <n>: `at` <x> m is before the first place a note can start, the second checkpoint after the start line (<y> m) `` | Checked against the course: the game's calls begin two checkpoints after the start line. |
+| `` ... note <n>: `at`\|`to` <x> m is past the route's end, <y> m from the start line `` | A place past the route's last checkpoint. |
+| `` ... note <n>: `at` <x> m is at checkpoint <k>, whose slots note <m>'s words and end already fill (a checkpoint, about 8 m, has 8 slots): move it on `` | Two notes too close for their words: move the later one on to the next checkpoint (about 8 m), or say less. |
+| `` ... note <n>: its words and end run past the route's last checkpoint (<y> m from the start line) `` | A note at the very end with more words than the last checkpoint's slots hold. |
+| `` stages/<id>/pacenotes.toml: forward\|backward has notes, but its route has no start line (no timed checkpoint): the game calls none `` | Notes for a route with no timed place. The course's own check refuses such a route first, so this is met only where a course is checked again as it loads (see below). |
+| `<pace notes key> is not UTF-8 text` | Save the file as UTF-8. |
+
+The pace notes are placed again when the stage loads, on the course as loaded. A course changed after the mod was read
+(the stage editor's test drive of an unsaved road) whose route no longer takes the notes stops the load with "The
+stage's pace notes cannot be used (see rc2k.log for the reason)"; the log line `race::pace_file:` gives the reason in the
+words above.
 
 The same checks apply to a `srclvls/level<NN>/sections.toml`, which gives sections to a stage of the game; its
 messages begin `stages/stage <NN>/sections.toml:`.

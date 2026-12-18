@@ -169,7 +169,11 @@ the route is "checkpoint × 8 + slot". A slot holds 0 for nothing or a code: a v
 to `0x63` other than `0x62` begins a note of that kind (`0x63` is a corner, whose sharpness
 and direction the game measures from the route itself); `0x62` or `0x64` ends the note. When
 a stage loads, the game walks the route, groups notes that follow closely, and builds the
-spoken calls from them.
+spoken calls from them. Its tables hold 4094 notes and 64 KB of calls (the game's stages have
+397 notes at most, a connected rally's joined course up to 1611); a course with more is refused
+when it loads, with the reason. A mod's stage may give its calls by name in a `pacenotes.toml`
+instead, which the game writes into these slots just before that walk ([Mod stages](Mod-stages#pace-notes);
+`rc2k_core::race::pace_file`).
 
 ## The stage's settings: LOCALDAT
 

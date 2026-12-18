@@ -218,10 +218,12 @@ fn key(code: u8) -> Option<u8> {
 impl Game<'_> {
     /// Whether the rally being run is a program's and not a mod's own: its times are for nobody's
     /// records in the game. A mod's rally enters its times in the mod's own table, whatever
-    /// field and cars the program gave it.
+    /// field and cars the program gave it; a rally made of the program's list of stages is no
+    /// mod's, and has no table that is kept.
     fn times_stay_with_the_program(&self) -> bool {
         use crate::programs::race_setup as setup;
-        setup::rally_section().is_some() && setup::rally_of_mod().is_none()
+        setup::rally_section().is_some()
+            && (setup::rally_of_mod().is_none() || setup::rally_is_made())
     }
 }
 
