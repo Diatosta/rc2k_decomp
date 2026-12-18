@@ -2,6 +2,7 @@
 //! history that takes an Apply back and does it again.
 
 use super::*;
+use rc2k_core::stage_edit::pace_doc::MainRoad;
 
 /// What a line made of poles needs from the game's objects: the record of its marker and the
 /// tables (a slot, pictures) the stage needs to draw the kind.
@@ -318,6 +319,18 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
         road_apply::message(&label, &laid, &finished),
         dropped.note(editor.apply_history.budget())
     );
+    // The pace notes stay on their road: the main road as the course on the editor was made from
+    // it, and as it is made now.
+    let lines = editor.session.lines();
+    let (road_before, road_after) = (MainRoad::built_of(lines), MainRoad::now_of(lines));
+    if let Some(line) = crate::editor::pace_notes::follow_apply(
+        editor,
+        road_before.as_ref(),
+        road_after.as_ref(),
+        &finished.file,
+    ) {
+        editor.message.push_str(&line);
+    }
     if let Some(why) = before_failed {
         editor.message.push_str(&format!(
             " (the roads as they were could not be built, so hand work was told without them and may include what the roads laid: {why})"

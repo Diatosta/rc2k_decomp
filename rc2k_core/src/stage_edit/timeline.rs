@@ -1,7 +1,8 @@
 //! One undo and redo order for the editor's histories: the stage's own edits (the `Session`), the
-//! mod's document, the sections, the object properties and the road line's Apply. Each step is
-//! noted as it is made, undo takes back the newest of them whatever kind it is and redo does it
-//! again, so the player sees one timeline, not several.
+//! mod's document, the sections, the object properties, the road line's Apply and the pace notes.
+//! Each step is noted as it is made, undo takes back the newest of them whatever kind it is and redo
+//! does it again, so the player sees one timeline, not several. A step may be *tied* to the one made
+//! before it (the pace notes following their road at an Apply): undo and redo take both at once.
 
 /// Whose step it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,10 +17,12 @@ pub enum Owner {
     Props,
     /// The road line's Apply (the stage is made again from the lines).
     Apply,
+    /// The stage's pace notes (`pace_doc::PaceDoc`).
+    PaceNotes,
 }
 
 /// How many kinds of step there are.
-const OWNERS: usize = 5;
+const OWNERS: usize = 6;
 
 impl Owner {
     fn index(self) -> usize {
@@ -29,15 +32,23 @@ impl Owner {
             Owner::Sections => 2,
             Owner::Props => 3,
             Owner::Apply => 4,
+            Owner::PaceNotes => 5,
         }
     }
+}
+
+/// A step: whose it is, and whether it is tied to the step made before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Step {
+    owner: Owner,
+    tied: bool,
 }
 
 /// The newest steps first to be undone; redo has the ones undone.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Timeline {
-    done: Vec<Owner>,
-    undone: Vec<Owner>,
+    done: Vec<Step>,
+    undone: Vec<Step>,
     /// How many steps each history had when last looked at (see `see`).
     seen: [usize; OWNERS],
 }
@@ -49,10 +60,56 @@ impl Timeline {
     /// A step of `owner` was made: redo is gone.
     pub fn made(&mut self, owner: Owner) {
         self.undone.clear();
-        self.done.push(owner);
+        self.done.push(Step { owner, tied: false });
         if self.done.len() > MOST {
             self.done.remove(0);
+            if let Some(first) = self.done.first_mut() {
+                first.tied = false;
+            }
         }
+    }
+
+    /// The newest step was made together with the one before it: undo and redo take both.
+    pub fn tie_newest(&mut self) {
+        if self.done.len() >= 2
+            && let Some(newest) = self.done.last_mut()
+        {
+            newest.tied = true;
+        }
+    }
+
+    /// Whether the step undo took back last is tied to the one before it (to be taken back too).
+    pub fn undone_tied(&self) -> bool {
+        self.undone.last().is_some_and(|s| s.tied)
+    }
+
+    /// Whether the step redo would do next is tied to the one it did last (to be done too).
+    pub fn next_redo_tied(&self) -> bool {
+        self.undone.last().is_some_and(|s| s.tied)
+    }
+
+    /// The owners of the steps undo would take back at once: the newest, and those it is tied to.
+    pub fn undo_chain(&self) -> Vec<Owner> {
+        let mut chain = Vec::new();
+        for step in self.done.iter().rev() {
+            chain.push(step.owner);
+            if !step.tied {
+                break;
+            }
+        }
+        chain
+    }
+
+    /// The owners of the steps redo would do at once.
+    pub fn redo_chain(&self) -> Vec<Owner> {
+        let mut chain = Vec::new();
+        for (k, step) in self.undone.iter().rev().enumerate() {
+            if k > 0 && !step.tied {
+                break;
+            }
+            chain.push(step.owner);
+        }
+        chain
     }
 
     /// `count` steps of `owner` were made.
@@ -69,15 +126,33 @@ impl Timeline {
             return;
         }
         let from = self.done.len() - count;
-        if self.done[from..].iter().all(|&o| o == owner) {
+        if self.done[from..].iter().all(|s| s.owner == owner) {
             self.done.truncate(from + 1);
         }
     }
 
     /// Every step of `owner` is forgotten (its history was started again).
     pub fn forget(&mut self, owner: Owner) {
-        self.done.retain(|&o| o != owner);
-        self.undone.retain(|&o| o != owner);
+        // A step tied to one forgotten stands alone. The undone steps are in the reverse order.
+        let keep = |steps: &mut Vec<Step>, reversed: bool| {
+            if reversed {
+                steps.reverse();
+            }
+            let mut gone_before = false;
+            steps.retain_mut(|s| {
+                let gone = s.owner == owner;
+                if !gone && gone_before {
+                    s.tied = false;
+                }
+                gone_before = gone;
+                !gone
+            });
+            if reversed {
+                steps.reverse();
+            }
+        };
+        keep(&mut self.done, false);
+        keep(&mut self.undone, true);
         self.seen[owner.index()] = 0;
     }
 
@@ -102,26 +177,26 @@ impl Timeline {
 
     /// Whose step is undone next; it moves to redo.
     pub fn undo(&mut self) -> Option<Owner> {
-        let owner = self.done.pop()?;
-        self.undone.push(owner);
-        Some(owner)
+        let step = self.done.pop()?;
+        self.undone.push(step);
+        Some(step.owner)
     }
 
     /// Whose step is done again next; it moves back to undo.
     pub fn redo(&mut self) -> Option<Owner> {
-        let owner = self.undone.pop()?;
-        self.done.push(owner);
-        Some(owner)
+        let step = self.undone.pop()?;
+        self.done.push(step);
+        Some(step.owner)
     }
 
     /// Whose step undo would take back.
     pub fn next_undo(&self) -> Option<Owner> {
-        self.done.last().copied()
+        self.done.last().map(|s| s.owner)
     }
 
     /// Whose step redo would do again.
     pub fn next_redo(&self) -> Option<Owner> {
-        self.undone.last().copied()
+        self.undone.last().map(|s| s.owner)
     }
 
     /// Both histories are gone (the document was loaded, or the stage began again).
@@ -225,7 +300,7 @@ mod tests {
                 Owner::Sections => sections += 1,
                 Owner::Props => props += 1,
                 Owner::Document => t.made(Owner::Document),
-                Owner::Apply => t.made(Owner::Apply),
+                Owner::Apply | Owner::PaceNotes => t.made(owner),
             }
             t.see(Owner::Stage, stage);
             t.see(Owner::Sections, sections);
@@ -266,5 +341,54 @@ mod tests {
         // A step made after the undo ends redo.
         t.see(Owner::Props, 2);
         assert_eq!(t.next_redo(), None);
+    }
+
+    #[test]
+    fn a_tied_step_is_undone_and_done_again_with_the_one_before_it() {
+        let mut t = Timeline::default();
+        t.made(Owner::Stage);
+        t.made(Owner::Apply);
+        t.made(Owner::PaceNotes);
+        t.tie_newest();
+        assert_eq!(t.undo_chain(), [Owner::PaceNotes, Owner::Apply]);
+        assert_eq!(t.undo(), Some(Owner::PaceNotes));
+        assert!(t.undone_tied());
+        assert_eq!(t.undo(), Some(Owner::Apply));
+        assert!(!t.undone_tied());
+        assert_eq!(t.redo_chain(), [Owner::Apply, Owner::PaceNotes]);
+        assert_eq!(t.redo(), Some(Owner::Apply));
+        assert!(t.next_redo_tied());
+        assert_eq!(t.redo(), Some(Owner::PaceNotes));
+        assert!(!t.next_redo_tied());
+        assert_eq!(t.undo_chain(), [Owner::PaceNotes, Owner::Apply]);
+        // The first step is tied to nothing.
+        let mut t = Timeline::default();
+        t.made(Owner::PaceNotes);
+        t.tie_newest();
+        assert_eq!(t.undo_chain(), [Owner::PaceNotes]);
+    }
+
+    #[test]
+    fn a_step_tied_to_one_forgotten_stands_alone() {
+        let mut t = Timeline::default();
+        t.made(Owner::PaceNotes);
+        t.made(Owner::Stage);
+        t.made(Owner::PaceNotes);
+        t.tie_newest();
+        t.forget(Owner::Stage);
+        assert_eq!(t.undo_chain(), [Owner::PaceNotes]);
+        // The same among the steps undone.
+        let mut t = Timeline::default();
+        t.made(Owner::Sections);
+        t.made(Owner::Stage);
+        t.made(Owner::PaceNotes);
+        t.tie_newest();
+        t.undo();
+        t.undo();
+        t.undo();
+        t.forget(Owner::Stage);
+        assert_eq!(t.redo(), Some(Owner::Sections));
+        assert_eq!(t.redo_chain(), [Owner::PaceNotes]);
+        assert!(!t.next_redo_tied());
     }
 }

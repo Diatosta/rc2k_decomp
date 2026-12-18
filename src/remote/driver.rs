@@ -824,8 +824,8 @@ fn run(o: &Owners<'static>, line: &str) {
             "editorcam" | "editorat" | "editorray" | "editorpick" | "editorbelow" | "editornear"
             | "editorgaps" | "editoroverlaps" | "editorpoint" | "editorface" | "editorfades"
             | "editorcar" | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections"
-            | "editorobject" | "editorline" | "editorobjects" | "editorslot" | "editorscene"
-            | "editornewscene" | "editorput" | "editortarget" | "editorpicture"
+            | "editorpace" | "editorobject" | "editorline" | "editorobjects" | "editorslot"
+            | "editorscene" | "editornewscene" | "editorput" | "editortarget" | "editorpicture"
             | "editoraddpicture" | "editoraddasset" | "editorchoose" | "editormap"
             | "editormakepicture" | "editormeasure",
             words,

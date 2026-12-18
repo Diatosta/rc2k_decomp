@@ -131,6 +131,7 @@ impl Editor {
             || self.modes.document_dirty()
             || self.refs.dirty
             || self.sections.unsaved()
+            || self.pace.unsaved()
             || self.kind_props.unsaved()
     }
 

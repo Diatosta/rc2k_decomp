@@ -189,7 +189,7 @@ pub(crate) fn pace_notes_work(image: &CourseImage) -> Result<(), String> {
             0
         }
         fn slot_offset(&self, slot: u32) -> u32 {
-            [40, 41, 42, 43, 25, 26, 27, 32][slot as usize]
+            crate::race::pace::SLOT_PLACES[slot as usize] as u32
         }
         fn word(&self, _: u32) -> u8 {
             0

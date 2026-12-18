@@ -67,6 +67,8 @@
     remote.py editorcar                  the first car's place (metres), heading, pitch and roll (degrees)
     remote.py editorcheckpoint N         the camera put behind checkpoint N of the route, looking along it (the sections' preview follows); the checkpoint's place
     remote.py editorsections             the sections the editor holds, the checkpoint the camera is at, and whether the look shown is the preview's
+    remote.py editorpace [set DIR N KEY VALUE | add DIR AT CALL | remove DIR N | list DIR on|off | swap | import | undo | redo]
+                                         the pace notes the editor holds, or a change of them (DIR forward|backward, N from 1)
     remote.py editorobject KIND          the New object tool up with the object of that kind chosen (as a click on its picture)
     remote.py editorline N               the Lines tool up with line N the one being edited (Return then applies it)
     remote.py editorline point N [M] | button section | button sidewalks-both | button reverse | pick TARGET | give N | attach start|end [ROAD] | detach start|end | height M|clear|M slope   a point of the line (or points N to M) chosen / the chosen point's section started / a Pick... button pressed (line-road, section-verge, ...)
@@ -637,7 +639,7 @@ def main():
         sys.exit(0 if running() else 1)
     elif command == 'log':
         log(int(rest[0]) if rest else 30)
-    elif command in ('steer', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'damage', 'setup', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editortarget', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'invite', 'clipset', 'clipget', 'camframe'):
+    elif command in ('steer', 'counting', 'key', 'text', 'uitext', 'down', 'up', 'pad', 'padaxis', 'mouse', 'wheel', 'joy', 'gamepad', 'state', 'damage', 'setup', 'lit', 'cars', 'time', 'clock', 'chat', 'renderer', 'debugui', 'nettab', 'netdrop', 'netbad', 'nethealth', 'ending', 'editor', 'editorlist', 'editorcam', 'editorat', 'editorray', 'editorpick', 'editorbelow', 'editornear', 'editorgaps', 'editoroverlaps', 'editorpoint', 'editorface', 'editorfades', 'editorcar', 'editorsound', 'editorinfo', 'editorcheckpoint', 'editorsections', 'editorpace', 'editorobject', 'editorline', 'editorobjects', 'editorslot', 'editorscene', 'editornewscene', 'editorput', 'editortarget', 'editorpicture', 'editoraddpicture', 'editoraddasset', 'editorchoose', 'editormap', 'editormakepicture', 'editormeasure', 'invite', 'clipset', 'clipget', 'camframe'):
         print(ask(' '.join([command] + rest)))
     else:
         sys.exit(__doc__)

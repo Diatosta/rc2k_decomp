@@ -76,6 +76,14 @@ impl Direction {
         }
     }
 
+    /// The way the other route is driven.
+    pub fn other(self) -> Direction {
+        match self {
+            Direction::Forward => Direction::Backward,
+            Direction::Backward => Direction::Forward,
+        }
+    }
+
     /// The route markers' kind (the face's second byte) of this direction's route.
     pub fn marker_kind(self) -> u8 {
         match self {
@@ -413,20 +421,22 @@ impl PaceFile {
         }
     }
 
-    fn notes_mut(&mut self, direction: Direction) -> &mut Option<Vec<Note>> {
+    /// The notes of a direction to change (`None`: the file does not list it).
+    pub fn notes_mut(&mut self, direction: Direction) -> &mut Option<Vec<Note>> {
         match direction {
             Direction::Forward => &mut self.forward,
             Direction::Backward => &mut self.backward,
         }
     }
 
-    /// The file's text: what `parse` reads back as this.
+    /// The file's text: what `parse` reads back as this (written afresh, without comments:
+    /// `race::pace_text` keeps an earlier file's).
     pub fn to_text(&self) -> String {
         let mut out = String::new();
         // A direction listed with no note: a key, which must come before the tables.
         for direction in Direction::ALL {
             if self.notes(direction).is_some_and(<[Note]>::is_empty) {
-                out.push_str(&format!("{} = []\n", direction.key()));
+                out.push_str(&empty_list_line(direction));
             }
         }
         for direction in Direction::ALL {
@@ -434,28 +444,9 @@ impl PaceFile {
                 if !out.is_empty() {
                     out.push('\n');
                 }
-                out.push_str(&format!("[[{}]]\n", direction.key()));
-                out.push_str(&format!("at = {:?}\n", note.at));
-                if let Some(to) = note.to {
-                    out.push_str(&format!("to = {to:?}\n"));
-                }
-                out.push_str(&format!("call = \"{}\"\n", note.call.name()));
-                if let Phrase::Corner(Corner::Graded { long: true, .. }) = note.call {
-                    out.push_str("long = true\n");
-                }
-                if !note.then.is_empty() {
-                    let then: Vec<String> = note
-                        .then
-                        .iter()
-                        .map(|p| format!("\"{}\"", p.name()))
-                        .collect();
-                    out.push_str(&format!("then = [{}]\n", then.join(", ")));
-                }
-                if note.apart {
-                    out.push_str("apart = true\n");
-                }
-                if let Some(Anchor { point, from }) = note.anchor {
-                    out.push_str(&format!("anchor = {{ point = {point}, from = {from} }}\n"));
+                out.push_str(&table_line(direction));
+                for (key, value) in note_fields(note) {
+                    out.push_str(&format!("{key} = {value}\n"));
                 }
             }
         }
@@ -463,61 +454,128 @@ impl PaceFile {
     }
 }
 
+/// The notes a text holds, each read alone (its places and phrases) but not checked against the
+/// others or the room (`parse` checks those): what a file that is being rewritten says.
+pub(crate) fn read_unchecked(text: &str) -> Result<PaceFile, String> {
+    let raw: Raw = toml::from_str(text).map_err(|e| e.to_string())?;
+    let read = |notes: Option<Vec<RawNote>>| {
+        notes
+            .map(|n| n.into_iter().map(note_of).collect::<Result<Vec<_>, _>>())
+            .transpose()
+    };
+    Ok(PaceFile {
+        forward: read(raw.forward)?,
+        backward: read(raw.backward)?,
+    })
+}
+
+/// The line that lists a direction with no note.
+pub(crate) fn empty_list_line(direction: Direction) -> String {
+    format!("{} = []\n", direction.key())
+}
+
+/// The line that begins a note of a direction.
+pub(crate) fn table_line(direction: Direction) -> String {
+    format!("[[{}]]\n", direction.key())
+}
+
+/// The keys of a note in the file, in their order.
+pub(crate) const NOTE_KEYS: [&str; 7] = ["at", "to", "call", "long", "then", "apart", "anchor"];
+
+/// A note's keys as the file writes them, each with its value's text, in `NOTE_KEYS`' order; a
+/// key the note leaves at its default is not written.
+pub(crate) fn note_fields(note: &Note) -> Vec<(&'static str, String)> {
+    NOTE_KEYS
+        .iter()
+        .filter_map(|&key| note_field(note, key).map(|value| (key, value)))
+        .collect()
+}
+
+/// The text of one key's value of a note, `None` when the key is left out.
+pub(crate) fn note_field(note: &Note, key: &str) -> Option<String> {
+    match key {
+        "at" => Some(format!("{:?}", note.at)),
+        "to" => note.to.map(|to| format!("{to:?}")),
+        "call" => Some(format!("\"{}\"", note.call.name())),
+        "long" => matches!(note.call, Phrase::Corner(Corner::Graded { long: true, .. }))
+            .then(|| "true".to_owned()),
+        "then" => (!note.then.is_empty()).then(|| {
+            let then: Vec<String> = note
+                .then
+                .iter()
+                .map(|p| format!("\"{}\"", p.name()))
+                .collect();
+            format!("[{}]", then.join(", "))
+        }),
+        "apart" => note.apart.then(|| "true".to_owned()),
+        "anchor" => note
+            .anchor
+            .map(|Anchor { point, from }| format!("{{ point = {point}, from = {from} }}")),
+        _ => None,
+    }
+}
+
 /// The notes of a direction checked: each alone, then each against the one before.
 fn checked_notes(raw: Vec<RawNote>) -> Result<Vec<Note>, String> {
     if raw.len() > MOST_NOTES {
-        return Err(format!(
-            "has {} notes: the game's tables hold {MOST_NOTES} a direction",
-            raw.len()
-        ));
+        return Err(too_many(raw.len()));
     }
-    let mut notes: Vec<Note> = Vec::with_capacity(raw.len());
-    for (n, r) in raw.into_iter().enumerate() {
-        let which = |why: String| format!("note {}: {why}", n + 1);
-        let note = checked_note(r).map_err(which)?;
-        if let Some(before) = notes.last() {
-            if note.at < before.at {
-                return Err(which(format!(
-                    "`at` {} m is before note {}'s {} m: list the notes in the order driven",
-                    note.at, n, before.at
-                )));
-            }
-            if let Some(to) = before.to
-                && note.at < to
-            {
-                return Err(which(format!(
-                    "`at` {} m is inside note {n}, which runs to {to} m: notes may not overlap",
-                    note.at
-                )));
-            }
-        }
-        notes.push(note);
+    let notes = raw
+        .into_iter()
+        .enumerate()
+        .map(|(n, r)| note_of(r).map_err(|why| format!("note {}: {why}", n + 1)))
+        .collect::<Result<Vec<_>, _>>()?;
+    match notes_problem(&notes) {
+        Some(problem) => Err(problem.to_string()),
+        None => Ok(notes),
     }
-    Ok(notes)
 }
 
-/// A note checked alone.
-fn checked_note(r: RawNote) -> Result<Note, String> {
-    if !r.at.is_finite() || r.at < 0.0 {
-        return Err(format!(
-            "`at` is {}: metres along the route from the start line, 0 or more",
-            r.at
-        ));
+fn too_many(count: usize) -> String {
+    format!("has {count} notes: the game's tables hold {MOST_NOTES} a direction")
+}
+
+/// The first thing wrong with a direction's notes as a file holds them (each alone, then each
+/// against the one before), naming the note; what `parse` refuses of notes it could read.
+pub fn notes_problem(notes: &[Note]) -> Option<PlaceError> {
+    if notes.len() > MOST_NOTES {
+        return Some(PlaceError::all(too_many(notes.len())));
     }
-    if let Some(to) = r.to {
-        if !to.is_finite() || to < r.at {
-            return Err(format!(
-                "`to` is {to}: the note's end, at or after its `at` ({} m)",
-                r.at
+    for (n, note) in notes.iter().enumerate() {
+        if let Some(why) = note_problem(note) {
+            return Some(PlaceError::of(n, why));
+        }
+        let Some(before) = n.checked_sub(1).map(|b| &notes[b]) else {
+            continue;
+        };
+        if note.at < before.at {
+            return Some(PlaceError::of(
+                n,
+                format!(
+                    "`at` {} m is before note {}'s {} m: list the notes in the order driven",
+                    note.at, n, before.at
+                ),
             ));
         }
-        if to - r.at > MOST_SPAN_M {
-            return Err(format!(
-                "`to` is {} m after `at`: a note runs at most {MOST_SPAN_M} m",
-                to - r.at
+        if let Some(to) = before.to
+            && note.at < to
+        {
+            return Some(PlaceError::of(
+                n,
+                format!(
+                    "`at` {} m is inside note {n}, which runs to {to} m: notes may not overlap",
+                    note.at
+                ),
             ));
         }
     }
+    None
+}
+
+/// A note as the file says it, its phrases read.
+fn note_of(r: RawNote) -> Result<Note, String> {
+    // The places first: a note's measure is what is wrong before its words.
+    places_problem(r.at, r.to).map_or(Ok(()), Err)?;
     let mut call = Phrase::parse(&r.call).map_err(|why| format!("`call`: {why}"))?;
     if r.long == Some(true) {
         match &mut call {
@@ -534,30 +592,86 @@ fn checked_note(r: RawNote) -> Result<Note, String> {
         .then
         .unwrap_or_default()
         .iter()
-        .map(|name| match Phrase::parse(name) {
-            Ok(Phrase::Corner(corner)) => Err(format!(
-                "`then`: \"{}\" is a corner: a note has one corner, its `call`; give the next corner a note of its own",
-                corner.name()
-            )),
-            Ok(phrase) => Ok(phrase),
-            Err(why) => Err(format!("`then`: {why}")),
-        })
+        .map(|name| Phrase::parse(name).map_err(|why| format!("`then`: {why}")))
         .collect::<Result<Vec<_>, _>>()?;
-    let note = Note {
+    Ok(Note {
         at: r.at,
         to: r.to,
         call,
         then,
         apart: r.apart.unwrap_or(false),
         anchor: r.anchor,
-    };
-    let codes = note.codes().len();
-    if codes > MOST_CODES {
-        return Err(format!(
-            "its phrases make {codes} words: a note says at most {MOST_CODES}"
+    })
+}
+
+/// What is wrong with a note's `at` and `to`, if anything.
+fn places_problem(at: f64, to: Option<f64>) -> Option<String> {
+    if !at.is_finite() || at < 0.0 {
+        return Some(format!(
+            "`at` is {at}: metres along the route from the start line, 0 or more"
         ));
     }
-    Ok(note)
+    let to = to?;
+    if !to.is_finite() || to < at {
+        return Some(format!(
+            "`to` is {to}: the note's end, at or after its `at` ({at} m)"
+        ));
+    }
+    (to - at > MOST_SPAN_M).then(|| {
+        format!(
+            "`to` is {} m after `at`: a note runs at most {MOST_SPAN_M} m",
+            to - at
+        )
+    })
+}
+
+/// What is wrong with a note alone, if anything: its places, a corner after its first phrase, more
+/// words than a note says.
+pub fn note_problem(note: &Note) -> Option<String> {
+    if let Some(why) = places_problem(note.at, note.to) {
+        return Some(why);
+    }
+    if let Some(Phrase::Corner(corner)) = note.then.iter().find(|p| matches!(p, Phrase::Corner(_)))
+    {
+        return Some(format!(
+            "`then`: \"{}\" is a corner: a note has one corner, its `call`; give the next corner a note of its own",
+            corner.name()
+        ));
+    }
+    let codes = note.codes().len();
+    (codes > MOST_CODES)
+        .then(|| format!("its phrases make {codes} words: a note says at most {MOST_CODES}"))
+}
+
+/// Why a direction's notes cannot be written or placed: the note at fault (its index in the
+/// direction's list, from 0), when one is, and the reason in words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaceError {
+    pub note: Option<usize>,
+    pub why: String,
+}
+
+impl PlaceError {
+    fn of(note: usize, why: String) -> Self {
+        PlaceError {
+            note: Some(note),
+            why,
+        }
+    }
+
+    fn all(why: String) -> Self {
+        PlaceError { note: None, why }
+    }
+}
+
+impl std::fmt::Display for PlaceError {
+    /// The reason, after the note's number (from 1) when there is one: `note 3: ...`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.note {
+            Some(n) => write!(f, "note {}: {}", n + 1, self.why),
+            None => f.write_str(&self.why),
+        }
+    }
 }
 
 /// A route as the placing needs it: the checkpoints' distances and where the start line is.
@@ -615,6 +729,14 @@ impl Route {
         Route { distances, start }
     }
 
+    /// Metres from the start line to checkpoint `k` (less than 0 before it), when the route has a
+    /// start line and the checkpoint.
+    pub fn metres_at(&self, k: usize) -> Option<f64> {
+        let start = self.start?;
+        let k = self.distances.get(k)?;
+        Some((f64::from(*k) - f64::from(self.distances[start])) / METRE)
+    }
+
     /// Metres from the start line to checkpoint `k` (16.16).
     fn along(&self, start: usize, k: usize) -> u64 {
         u64::from(self.distances[k].wrapping_sub(self.distances[start]))
@@ -639,8 +761,8 @@ const FIRST_AFTER_START: usize = 2;
 
 /// The codes of a direction's notes on its route: each checkpoint's eight slots, in the order of
 /// `race::pace::SLOTS` (every slot of every checkpoint: the course's own codes are replaced). The
-/// reason in words, naming the note, when a note does not fit.
-pub fn place(notes: &[Note], route: &Route) -> Result<Vec<[u8; SLOTS as usize]>, String> {
+/// note that does not fit and why, when one does not.
+pub fn place(notes: &[Note], route: &Route) -> Result<Vec<[u8; SLOTS as usize]>, PlaceError> {
     let slots = SLOTS as usize;
     let count = route.distances.len();
     let mut codes = vec![[0u8; SLOTS as usize]; count];
@@ -648,10 +770,10 @@ pub fn place(notes: &[Note], route: &Route) -> Result<Vec<[u8; SLOTS as usize]>,
         return Ok(codes);
     }
     let Some(start) = route.start else {
-        return Err(
+        return Err(PlaceError::all(
             "has notes, but its route has no start line (no timed checkpoint): the game calls none"
                 .to_owned(),
-        );
+        ));
     };
     let first = start + FIRST_AFTER_START;
     let first_m = if first < count {
@@ -664,7 +786,7 @@ pub fn place(notes: &[Note], route: &Route) -> Result<Vec<[u8; SLOTS as usize]>,
     // note began at (the notes are in the order driven: the search for the next goes on from it).
     let (mut free, mut from) = (0usize, start);
     for (n, note) in notes.iter().enumerate() {
-        let which = |why: String| format!("note {}: {why}", n + 1);
+        let which = |why: String| PlaceError::of(n, why);
         let past_end = |what: &str, metres: f64| {
             which(format!(
                 "`{what}` {metres} m is past the route's end, {length:.1} m from the start line"
@@ -976,7 +1098,9 @@ call = "finish"
             Phrase::parse("caution").unwrap(),
             Phrase::parse("rocks").unwrap(),
         ];
-        let why = place(&[fuller.clone(), note(20.0, "right 2")], &route).unwrap_err();
+        let why = place(&[fuller.clone(), note(20.0, "right 2")], &route)
+            .unwrap_err()
+            .to_string();
         assert!(
             why.starts_with("note 2: `at` 20 m is at checkpoint 3, whose slots note 1's"),
             "{why}"
@@ -997,7 +1121,7 @@ call = "finish"
     #[test]
     fn what_the_route_refuses() {
         let route = straight(20, 8, Some(2));
-        let one = |n: Note| place(&[n], &route).unwrap_err();
+        let one = |n: Note| place(&[n], &route).unwrap_err().to_string();
         // The first place is two checkpoints after the start line, 16 m: a note at 8 m is at the
         // first checkpoint after the line; one past 8 m at the second.
         let why = one(note(8.0, "auto"));
@@ -1025,6 +1149,7 @@ call = "finish"
         assert!(
             place(&[note(20.0, "auto")], &no_start)
                 .unwrap_err()
+                .to_string()
                 .starts_with("has notes, but its route has no start line")
         );
         assert!(place(&[], &no_start).is_ok());

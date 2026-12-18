@@ -238,10 +238,11 @@ pub(super) fn sync_timeline(editor: &mut Editor) {
     timeline.see(Owner::Stage, editor.session.steps());
     timeline.see(Owner::Sections, editor.sections.doc.steps());
     timeline.see(Owner::Props, editor.kind_props.depth());
+    timeline.see(Owner::PaceNotes, editor.pace.doc.steps());
 }
 
 /// Undo: the step made last of any kind (the stage's edits, the sections, the object properties,
-/// an open mode's document, the road line's Apply), whatever window has the focus.
+/// an open mode's document, the road line's Apply, the pace notes), whatever window has the focus.
 pub(super) fn undo(editor: &mut Editor) {
     step_back_or_forward(editor, false);
 }
@@ -254,6 +255,18 @@ pub(super) fn redo(editor: &mut Editor) {
 fn step_back_or_forward(editor: &mut Editor, redo: bool) {
     editor.sculpt.give_up();
     sync_timeline(editor);
+    // Steps tied together go at once: none of them while the stage is still being made again.
+    let chain = if redo {
+        editor.modes.timeline.redo_chain()
+    } else {
+        editor.modes.timeline.undo_chain()
+    };
+    if chain.len() > 1 && chain.contains(&Owner::Apply) && editor.rebase.is_some() {
+        return;
+    }
+    // The line of the chain's first-made step, which the player is told (the last one undone, the
+    // first one done again).
+    let mut first_line: Option<String> = None;
     loop {
         let next = if redo {
             editor.modes.timeline.next_redo()
@@ -261,11 +274,11 @@ fn step_back_or_forward(editor: &mut Editor, redo: bool) {
             editor.modes.timeline.next_undo()
         };
         let Some(owner) = next else {
-            editor.message = if redo {
-                "nothing to redo".to_owned()
-            } else {
-                "nothing to undo".to_owned()
-            };
+            match first_line {
+                Some(line) => editor.message = line,
+                None if redo => editor.message = "nothing to redo".to_owned(),
+                None => editor.message = "nothing to undo".to_owned(),
+            }
             return;
         };
         let moved = if redo {
@@ -279,6 +292,7 @@ fn step_back_or_forward(editor: &mut Editor, redo: bool) {
             Owner::Document => super::mod_ui::step_document(editor, redo),
             Owner::Sections => super::sections_ui::undo_sections(editor, redo),
             Owner::Props => super::kind_props::undo_props(editor, redo),
+            Owner::PaceNotes => super::pace_notes::undo_step(editor, redo),
             Owner::Apply => {
                 let did = if redo {
                     super::lines::redo_apply(editor)
@@ -299,10 +313,23 @@ fn step_back_or_forward(editor: &mut Editor, redo: bool) {
         };
         settle_timeline(editor);
         if did {
-            return;
+            let tied = if redo {
+                editor.modes.timeline.next_redo_tied()
+            } else {
+                editor.modes.timeline.undone_tied()
+            };
+            if !tied {
+                if let Some(line) = first_line {
+                    editor.message = line;
+                }
+                return;
+            }
+            if redo {
+                first_line.get_or_insert_with(|| editor.message.clone());
+            }
         }
         // The history had no such step (it was started again): the entry is dropped, the next one
-        // is tried.
+        // is tried; a step tied to the next one goes on to it.
     }
 }
 
@@ -312,6 +339,7 @@ fn settle_timeline(editor: &mut Editor) {
     timeline.settle(Owner::Stage, editor.session.steps());
     timeline.settle(Owner::Sections, editor.sections.doc.steps());
     timeline.settle(Owner::Props, editor.kind_props.depth());
+    timeline.settle(Owner::PaceNotes, editor.pace.doc.steps());
 }
 
 /// The stage's newest edit taken back (or done again), said in a line. False: there was none.
@@ -533,8 +561,9 @@ pub(super) fn put_stage(
         (Some(side), false) => save::LinesSave::Write(side),
         (None, false) => save::LinesSave::Remove,
     };
-    // The sections are checked before anything is written.
+    // The sections and the pace notes are checked before anything is written.
     let sections = super::sections_ui::plan(editor)?;
+    let pace = super::pace_notes::plan(editor, name, &file)?;
     let details = super::details_ui::details_of(editor)?;
     let done = save::save_stage(
         &editor.mod_id,
@@ -559,10 +588,17 @@ pub(super) fn put_stage(
     editor.rebase = Some(file);
     editor.rebase_lines = lines;
     editor.keep_message = true;
-    match super::sections_ui::commit(editor, Some(name), sections)? {
-        Some(line) => Ok(format!("{done}; {line}")),
-        None => Ok(done),
+    let mut done = done;
+    for line in [
+        super::sections_ui::commit(editor, Some(name), sections)?,
+        super::pace_notes::commit(editor, name, pace)?,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        done = format!("{done}; {line}");
     }
+    Ok(done)
 }
 
 /// The next face the last click met, farther along its line of sight.
@@ -2389,6 +2425,9 @@ fn unsaved_words(editor: &Editor) -> String {
     }
     if editor.sections.unsaved() {
         parts.push("the sections".to_owned());
+    }
+    if editor.pace.unsaved() {
+        parts.push("the pace notes".to_owned());
     }
     if editor.kind_props.unsaved() {
         parts.push("object properties".to_owned());

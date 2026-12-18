@@ -1,8 +1,8 @@
-# Stage editor: saving, maps, new stages and sections
+# Stage editor: saving, maps, new stages, sections and pace notes
 
 *Category: [Modding](Modding)*
 
-Saving into a mod, the stage's map, new stages and the Stage details, the Sections window and the edit list. Part of the manual of the [stage editor](Stage-editor).
+Saving into a mod, the stage's map, new stages and the Stage details, the Sections window, the pace notes and the edit list. Part of the manual of the [stage editor](Stage-editor).
 
 ## Saving
 
@@ -136,6 +136,35 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
   edits (also while the mod they are saved in is off, as a mod the editor has just made is: the editor shows what the mod keeps). A stage has one set of sections: when another mod in force already gives the stage some, the save is refused
   and says which mod to save into, and a mod that gives a stage sections an earlier mod gave is left out, as one whose edit list overlaps. A refused section (one that starts at
   or before the section before, a blend that begins before the section before's, a section at or past the finish) says why.
+
+## Pace notes
+
+A stage of a mod keeps its co-driver's calls in `stages/<id>/pacenotes.toml` ([Pace notes](Mod-stages#pace-notes)). The
+editor reads the file with the stage and saves it with the stage (Ctrl+S); the window that lists and edits the notes comes
+next. What the editor does with them already:
+
+- **Saving keeps the file's comments.** The file is written back over itself: comments, blank lines and the way a value
+  was written stay, only the values that changed are written anew, and a note taken away takes its own comments (those just
+  above its `[[forward]]` line) with it. A layout the editor does not follow (dotted keys such as `anchor.point = 3`, values
+  in triple quotes) is written afresh, and the save's line says the comments are gone. A file the game refuses is left as it
+  is, and nothing is saved over it.
+- **Undo.** Each change of the notes is a step of the editor's one timeline (Ctrl+Z / Ctrl+Y), as the sections' are.
+- **Anchors.** Each note is kept on its piece of the main road by `anchor = { point, from }`: a point of the main road as
+  it was last applied (from 0) and millimetres along the road from it. A note without one (a file written by hand) is
+  anchored to the nearest point when the stage is opened, and the file has the anchor from its next save.
+- **Apply.** When the road line is applied the notes follow their points: a point put in or taken away before a note
+  renumbers its anchor, a point moved takes the note with it, and each `at` becomes the metres of the same place along the
+  new route (`to` keeps its length). The notes' moving is one step with the Apply: Ctrl+Z takes both back. A note whose
+  point was taken away is kept at its metres and marked lost (red in the window), never moved or dropped on its own.
+- **Reverse the race direction**: at the Apply after it, the forward notes become the backward ones and the backward
+  notes the forward ones, at the same places of the road.
+- **A test drive or a save checks the notes against the course being saved**, as the game's load will: a note the course
+  cannot take (past the route's end after the road was shortened, two notes in one checkpoint's slots, ...) refuses the
+  save, naming the direction and the note, so a stage is never saved in a state the game refuses.
+- **Import the course's calls**: a stage copied from one of the game's keeps the game's calls in its course; importing
+  turns them into notes of the file (the codes mapped back to their words), as a start. A call the file has no words for
+  (a few of the game's notes say "into" or a distance by hand, or have a corner after their first word) is left out and
+  listed in `rc2k.log`.
 
 ## The edit list
 
