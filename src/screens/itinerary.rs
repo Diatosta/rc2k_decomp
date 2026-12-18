@@ -53,9 +53,19 @@ pub fn draw_itinerary(
                 RecordKind::RallyEnd => Ok(Row::End),
                 RecordKind::Stage => {
                     let entry = crate::records::trakpak_entry::track_of(stages, r)?;
+                    // A stage a mod adds is as long as its own measure, not its base stage.
+                    let own = stages
+                        .mod_stage_of(r)
+                        .and_then(|stage| stage.def.details.length_m);
+                    let length = match own {
+                        Some(metres) => {
+                            crate::screens::stage_panel::hundredths_of_a_mile(f64::from(metres))
+                        }
+                        None => entry.length(stages)?,
+                    };
                     Ok(Row::Stage {
                         name: stages.stage_name_of(r)?,
-                        length: entry.length(stages)?,
+                        length,
                         hhmm: r.record(stages)?.hhmm(),
                     })
                 }

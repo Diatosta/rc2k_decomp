@@ -144,6 +144,10 @@ pub(crate) fn service(
     player: crate::menu::standings::PlayerCell,
 ) -> Result<Service, Refused> {
     use rc2k_program::event::Event;
+    // A series' service is the game's own, as its championship's is.
+    if super::series::runs() {
+        return Ok(Service::Game);
+    }
     let (Some(owner), Some(progress)) = (
         super::race_setup::rally_owner(),
         super::race_setup::rally_progress(),

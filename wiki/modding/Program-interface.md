@@ -219,10 +219,11 @@ in an output is refused.
 | `race.started` | 18 | presentation | `race_started(races, f)` | before each race loads (any mode) |
 | `stage.finished` | 19 | presentation | `stage_finished(races, f)` | after every race, each stage of a championship or of a program's whole rally included |
 | `race.finished` | 20 | presentation | `race_finished(races, f)` | after a race that is the whole event (single stage, time trial, arcade level) |
-| `rally.finished` | 21 | presentation | `rally_finished(races, f)` | when a whole rally a program started is over (finished, left or retired from), and, for a program told of all races, when the game's own championship's finish is run |
+| `rally.finished` | 21 | presentation | `rally_finished(races, f)` | when a whole rally a program started is over (finished, left or retired from), each rally of a series and the series itself, and, for a program told of all races, when the game's own championship's finish is run |
 | `rally.service` | 23 | presentation | `rally_service(races, f)` | at the service between two stages of a whole rally, after the game has worked out the repair times; the program of that rally is asked, and so are programs given the event with `Races::All` (their answer is a notice at most) ([A whole rally](#a-whole-rally)) |
 | `car.picked` | 24 | presentation | `car_picked(f)` | when the car choice screen a program opened with `PickCar` is left ([The car choice](#the-car-choice)) |
 | `race.refused` | 25 | presentation | `race_refused(f)` | when a `StartRace` the program gave cannot be started: it is told why and answers with one verb ([A refused start](#a-refused-start)) |
+| `series.progress` | 26 | presentation | `series_progress(races, f)` | where the game's championship would save a series the program started: before a service, at the end of each rally, and at the review's "save rally" ([A series of rallies](#a-series-of-rallies)) |
 | `screen.closed` | 27 | presentation | `screen_closed(f)` | when a game screen a program showed with `ShowScreen` is closed ([Showing the game's screens](#showing-the-games-screens)) |
 | `course.build` | 64 | play | `course_builder!` (the other kind of program) | when a race or the editor builds a course |
 
@@ -237,11 +238,12 @@ What each is given and what it answers:
 | `hud.frame` | `HudFrameIn` | a draw list |
 | `debug.section` | `CourseIn` (the timed places, no cars) | a `DebugSection` |
 | `stage.finished`, `race.finished` | `ResultsIn`: the race's `RaceResults` (below) | an optional verb (notices) |
-| `rally.finished` | `RallyFinishedIn`: `Rally(RallyResults)` or `Championship(ChampionshipResults)` (below) | an optional verb (notices) |
+| `rally.finished` | `RallyFinishedIn`: `Rally(RallyResults)` or `Championship(ChampionshipResults { token, outcome, players })` (below) | an optional verb (notices) |
 | `race.started` | `StartedIn { token, stage, stages }` | nothing |
 | `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (a program given the event with `Races::All` answers a notice at most) |
 | `car.picked` | `CarPickedIn { token, car }`: the picker's token and the id of the car chosen, `None` when the player left with Escape | one verb, required (`Nothing` is a verb) |
 | `race.refused` | `RaceRefusedIn { token, reason }`: the refused start's token and why, as text | one verb, required (not `StartRace`) |
+| `series.progress` | `SeriesProgressIn { token, rally, rallies, stages_done, player, car, overall_place, class_place, overall_points, class_points, state }` | an optional verb (notices) |
 | `screen.closed` | `ScreenClosedIn { token, answer }`: the screen's token and the player's `ScreenAnswer` (`Yes`, `No`, `Continue`, or `Back` for Escape) | one verb, required (`Nothing` is a verb) |
 | `course.build` | the build's input | a course |
 
@@ -361,7 +363,8 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
 - `OpenEditor`: see below.
 
 Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.finished`,
-`race.finished`, `rally.finished` and `rally.service` (notices) may return `Nothing`, `ShowMessage` or `OpenPage`;
+`race.finished`, `rally.finished`, `rally.service` and `series.progress` (notices) may return `Nothing`, `ShowMessage` or
+`OpenPage`;
 `menu.pick`, `page.event`, `car.picked`, `race.refused` and `screen.closed` may return any verb (the five verbs of the
 player's own options, keys and saves only from `page.event`). A verb outside the rights is refused.
 
@@ -382,7 +385,7 @@ is the race the program described; anything else is refused with its reason, nev
 | Part | What starts | What is refused, and the reason |
 | --- | --- | --- |
 | Mode | `SingleRally`, `TimeTrial`, `Arcade` (with `CourseRef::ArcadeLevel`, below) | |
-| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`) or of a mod, run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own; `CourseRef::Stage(StageRef)`: one stage by its number and its way, a race of its own ([below](#a-stage-by-its-number)); `CourseRef::Stages(list)`: a rally the game makes for the race from 1 to 6 stages, run whole ([below](#a-rally-made-of-a-list-of-stages)); `CourseRef::Source { program, stages, args }`: the course a mod's course builder makes of 1 to 64 stages, raced alone ([below](#a-course-a-program-builds)) | an id that is not there; "the stage N is not there"; "the stage N (the list's stage K) is not there"; a rally the mode does not list; a whole rally in another mode than the rally mode, with two players or more, or with no opponents; a stage past what the stage choice shows of the rally; for `Source`, a builder that is not there or fails ([below](#a-course-a-program-builds)) |
+| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`) or of a mod, run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own; `CourseRef::Stage(StageRef)`: one stage by its number and its way, a race of its own ([below](#a-stage-by-its-number)); `CourseRef::Stages(list)`: a rally the game makes for the race from 1 to 6 stages, run whole ([below](#a-rally-made-of-a-list-of-stages)); `CourseRef::Source { program, stages, args }`: the course a mod's course builder makes of 1 to 64 stages, raced alone ([below](#a-course-a-program-builds)); `CourseRef::Series(series)`: 1 to 6 rallies of the program's stages and services, run one after another as the game's championship ([below](#a-series-of-rallies)) | an id that is not there; "the stage N is not there"; "the stage N (the list's stage K) is not there"; a rally the mode does not list; a whole rally in another mode than the rally mode, with two players or more, or with no opponents; a stage past what the stage choice shows of the rally; for `Source`, a builder that is not there or fails ([below](#a-course-a-program-builds)) |
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
 | A player's car | a car id, or none (empty): the player's own car, the one chosen in the game (the car screen's `PickCar` lets the player choose) | "the car ... is not there" |
 | Set-up | `setup`: any of the car's six set-up values, set after the event's own ([below](#set-up-and-gearbox)); not in the arcade | "the arcade sets every car up itself: it takes no set-up"; a place past 5, a place twice or a value past its most stops the program when the answer is taken ("sets a car up with a tyre of 6: it runs 0 to 5") |
@@ -456,6 +459,90 @@ opponents; with them, its `position` (in `stage.finished` and `race.finished`) i
 field on that stage, and the splits rank against them. It has no service, results of the championship or standings.
 The stage is at most the number of stages the stage choice shows of the rally: a rally whose course a program builds
 shows one drive, whatever number of stages it lists.
+
+### A series of rallies
+
+`CourseRef::Series(Box<Series>)` runs the game's own championship on rallies the program describes: the same flow
+and the same screens as the championship of the rally modes menu, with the program's rallies, stages, services,
+points and pictures. Use it for a championship of your own; [Sample mods](Sample-mods) has one to copy,
+`championship_sample`.
+
+```rust
+use rc2k_program::action::{CourseRef, Leg, Mode, PlayerSpec, Series, SeriesRally, StageRef, StartSpec};
+
+// A rally: a 40 minute service, two of the game's stages, a 15 minute service, one more stage.
+let mut forest = SeriesRally::new("text:forest_rally");
+forest.picture = Some("programs/forest_welcome.png".into());
+forest.logo = Some("programs/forest_logo.png".into());
+forest.legs = vec![
+    Leg::Service { minutes: 40 },
+    Leg::Stage(StageRef::new(41, false)),
+    Leg::Stage(StageRef::new(42, false)),
+    Leg::Service { minutes: 15 },
+    Leg::Stage(StageRef::new(43, true)),
+];
+let mut series = Series::new(vec![forest]);
+series.welcome = Some("programs/welcome.png".into());
+// The game's own points (20 for the winner down to 1) and every class of drivers are the defaults.
+let mut race = StartSpec::new(Mode::SingleRally, CourseRef::Series(Box::new(series)), PlayerSpec::new("game:11"));
+race.token = 7;
+```
+
+| Field | What it is |
+| --- | --- |
+| `rallies` | 1 to 6 `SeriesRally`, in the order they are run (the championship tables have six columns). |
+| `SeriesRally::name` | the rally's name on the game's screens (stage details, stage pages, results): a `text:` key or the words, at most 64 bytes. |
+| `SeriesRally::picture` | its welcome picture, shown before its first stage as the game shows a rally's sponsor picture: a PNG of the mod's `programs/` folder, 800 by 600 (another size is stretched). None: no welcome for that rally. |
+| `SeriesRally::logo` | its head over its column of the championship tables, drawn 48 by 96 pixels where the game's rally logos stand. None: no head. |
+| `SeriesRally::finish_scene` | which of the game's finish scenes (the car driven up a rally's finish ramp) ends the rally when the player wins it, and the series after its last rally when the player leads: `Some(n)` the game's rally `game:n`'s, n 0 to 5; none: the one of the game's rally at the same place (the series' first rally ends at `game:0`'s). The scenes are the game's, with its rallies' banners. |
+| `SeriesRally::legs` | `Leg::Stage(StageRef)` and `Leg::Service { minutes }` in order: 1 to 6 stages, a service only before a stage (not two in a row, not after the last stage), 1 to 99 minutes each. |
+| `points` | the points by place, the winner's first, at most 32 places of at most 99 points; a place past the list scores 0. The same table scores each class and the overall table. `Series::new` sets the game's (20 down to 1, `GAME_POINTS`). |
+| `classes` | the classes of the game's drivers that race, 0 to 3 as `CarRecord::class` names them (`class0` A8, `class1` A7, `class2` A6, `class3` A5), each once. `Series::new` sets all four. The player's car must be of one of them. |
+| `welcome` | the series' welcome picture, shown before its first rally as the game shows its championship's. None: no welcome. |
+| `resume` | a state `series.progress` gave for this series, to go on from there; none: from the start. |
+
+What the player sees, in order, all of it the game's own screens:
+
+1. The series' welcome picture (with no speech: the game's recorded voices name its own championship).
+2. For each rally: its welcome picture; its stage details (its stages and service areas with the times of day);
+   before each stage the next stage's page and, where the rally has one, the service area with the time the leg
+   gives it; the stage; the class and overall results of the stage and, from the second stage, of the rally so
+   far; the best times; the review menu (replays, options, the leaderboards).
+3. After each rally: the class and overall championship tables (the series' points, the rallies' logos), the finish
+   ramp when the player won the rally, and the review menu, whose "continue championship" goes on with the next.
+4. After the last rally: the finish ramp when the player leads the series, and the end review.
+
+The field is the game's championship drivers of `classes` (names, nationalities, cars, and the times the game gives
+them), so `StartSpec::opponents` must be `None`. The player races in the class of the car; its car is repaired at the
+start of each rally and its damage stays from stage to stage within one; the service is always the game's own
+(`rally.service` is not raised in a series). A series keeps no records: `records_key` must be empty, the stages' record
+holders are made up for each rally, and the game's best scores are not shown at the end.
+
+**Saving and going on.** Where the game's championship saves (the review before a service, the end of each rally, and
+when the player picks "save rally" in a review), the program that started the series gets `series.progress` with
+`SeriesProgressIn`: where the series stands (`rally` from 1, `rallies`, `stages_done`), the player's name (`player`) and `car`,
+the player's `overall_place`, `class_place`, `overall_points` and `class_points` so far, and `state`, the game's own
+record of the series (at most 16 KiB, one store value). Keep `state` as it is, and give it back in `Series::resume`
+with the same series to go on from that point: the game puts it back as its load screen puts back a saved game.
+
+```rust
+fn series_progress(progress: SeriesProgressIn) -> Result<Action, Failure> {
+    // One kept state for this player; the series' rallies come from the mod's own file again.
+    guest::store_put("state.0", &progress.state)?;
+    Ok(Action::Nothing)
+}
+```
+
+**The end.** `rally.finished` comes with `RallyFinishedIn::Rally` at the end of each rally (`position`: the player's
+place among every driver of the series' classes over the rally), and with `RallyFinishedIn::Championship` when the
+series is over: `token`, `outcome` (`Finished` when every rally was run, `Quit` when the player left from a review)
+and the player's `StandingRow` of the final standings (class place, each rally's class and overall points and their
+totals).
+
+Refused (`race.refused`, the reason in words): a mode other than the single rally, opponents, more than one player, a
+records key, a stage that is not there, a car of a class the series does not race, a picture the mod has not or that
+is not a PNG of a size the menus take, and a `resume` that is not a state the game made. A series outside the limits
+above stops the program when the answer is taken.
 
 ### A stage by its number
 
@@ -1049,8 +1136,8 @@ What the game does not do:
 
 - **Not now**: while a network game is set up, or a race is being driven, no screen is shown. The player reads why
   ("a game screen is not shown while a network game is set up"), the program is not called back, and it goes on.
-- **Not after a race**: the race events (`stage.finished`, `race.finished`, `rally.finished`, `rally.service`) answer
-  notices only; `ShowScreen` from them is refused and stops the program.
+- **Not after a race**: the race events (`stage.finished`, `race.finished`, `rally.finished`, `rally.service`,
+  `series.progress`) answer notices only; `ShowScreen` from them is refused and stops the program.
 - **Nothing kept**: a screen changes nothing of the game's. It is not in a replay, and the game's records and saved
   games are never written from it (a mod keeps its own state in its [store](#the-programs-own-store)).
 

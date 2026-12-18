@@ -1,0 +1,14 @@
+id = "championship_sample"
+name = "text:name"
+version = "1.0.0"
+author = "Sample"
+description = "text:description"
+default_language = "en"
+game = ">= 0.1"
+# Its rallies race the sample track's stage as well as the game's.
+depends = { sample_track = ">= 1.0" }
+
+[[programs]]
+file = "programs/championship_sample.wasm"
+api = 1
+kind = "interface"

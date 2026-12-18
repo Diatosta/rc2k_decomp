@@ -14,7 +14,7 @@
 //! | Rights of the event | Events | Verbs |
 //! | --- | --- | --- |
 //! | [`ActionRights::None`] | [`MenuEntries`], [`PageBuild`], [`HudFrame`], [`RaceStarted`] and the others that answer no verb | none |
-//! | [`ActionRights::Notices`] | [`StageFinished`], [`RaceFinished`], [`RallyFinished`], [`RallyService`] | [`Action::Nothing`], [`Action::ShowMessage`], [`Action::OpenPage`] |
+//! | [`ActionRights::Notices`] | [`StageFinished`], [`RaceFinished`], [`RallyFinished`], [`RallyService`], [`SeriesProgress`] | [`Action::Nothing`], [`Action::ShowMessage`], [`Action::OpenPage`] |
 //! | [`ActionRights::Pick`] | [`MenuPick`], [`CarPicked`], [`RaceRefused`], [`ScreenClosed`] | every verb but the five of the next row |
 //! | [`ActionRights::Page`] | [`PageEvent`] | every verb, with [`Action::SetGameOption`], [`Action::CaptureKey`], [`Action::LoadSlot`], [`Action::SaveSlot`] and [`Action::PlayReplay`] |
 //!
@@ -81,6 +81,7 @@
 //! | [`CourseRef::Rally`], [`CourseRef::RallyStage`], [`CourseRef::Stage`], [`CourseRef::ArcadeLevel`] | started |
 //! | [`CourseRef::Stages`] | started: a rally made for the race from the list, run whole, with no records |
 //! | [`CourseRef::Source`] | started: the course a mod's course builder makes of the stages, raced alone, with no records |
+//! | [`CourseRef::Series`] | started: rallies made of the program's stages and services, run one after another as the game's championship, with the game's drivers, the series' points, no records |
 //! | [`PlayerSpec::car`], [`PlayerSpec::gearbox`], [`PlayerSpec::start_state`] | applied |
 //! | [`PlayerSpec::setup`] | applied; refused in [`Mode::Arcade`], which sets its cars up itself |
 //! | [`Modifiers::power`], [`Modifiers::grip`], [`Modifiers::brakes`] | applied |
@@ -104,6 +105,7 @@
 //! [`RallyService`]: crate::event::Event::RallyService
 //! [`CarPicked`]: crate::event::Event::CarPicked
 //! [`RaceRefused`]: crate::event::Event::RaceRefused
+//! [`SeriesProgress`]: crate::event::Event::SeriesProgress
 //! [`ScreenClosed`]: crate::event::Event::ScreenClosed
 
 use crate::block::Fields;
@@ -211,6 +213,281 @@ impl StageRef {
             backwards: f.bool()?,
         })
     }
+}
+
+/// One leg of a rally of a series ([`SeriesRally::legs`]): a stage, or a service area before the
+/// next stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum Leg {
+    /// A stage, by its number and the way it is driven ([`StageRef`]).
+    Stage(StageRef),
+    /// A service area: the game's own service screen, where the player repairs the car and
+    /// changes its set-up before the next stage, as in the game's championship. `minutes` is the
+    /// time the service allows, 1 to [`MAX_SERVICE_MINUTES`](crate::limits::MAX_SERVICE_MINUTES)
+    /// (the screen's "time available"). Work past it is allowed, and the next stage starts with
+    /// a penalty for it, by the service area's own rule
+    /// ([`service::penalty_seconds`](crate::service::penalty_seconds)).
+    Service {
+        /// The time the service allows, in minutes.
+        minutes: u32,
+    },
+}
+
+/// One rally of a series ([`Series::rallies`]): its name, its pictures and its legs in order.
+///
+/// Make it with [`SeriesRally::new`] and push the legs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct SeriesRally {
+    /// The rally's name on the game's screens (the stage details, the stage pages, the results):
+    /// a `text:` key of the mod's language files or the words themselves, 1 to
+    /// [`MAX_SERIES_NAME_BYTES`](crate::limits::MAX_SERIES_NAME_BYTES) bytes.
+    pub name: String,
+    /// The picture of the rally's welcome screen, shown before its first stage as the game shows
+    /// a rally's sponsor picture: a PNG of the mod's `programs/` folder, by its path in the mod
+    /// (`programs/forest_welcome.png`), 800 by 600 pixels (another size is stretched to the
+    /// screen). `None`: no welcome screen for this rally.
+    pub picture: Option<String>,
+    /// The rally's head in the championship tables (the column of its points): a PNG of the
+    /// mod's `programs/` folder, drawn in a box of 40 by 72 pixels of the 800 by 600 screen.
+    /// `None`: the column has no head.
+    pub logo: Option<String>,
+    /// The game's finish scene shown at the end of this rally when the player won it (and at the
+    /// series' end, after its last rally, when the player leads the series): the car driven up
+    /// the finish ramp of the game's rally `game:N` for `Some(N)`, N from 0 to
+    /// [`MAX_FINISH_SCENE`](crate::limits::MAX_FINISH_SCENE). `None`, which [`SeriesRally::new`]
+    /// sets: the scene of the game's rally at the same place in its championship (the first
+    /// rally of the series ends at the game's first rally's ramp).
+    pub finish_scene: Option<u8>,
+    /// The stages and the services, in the order they come: 1 to
+    /// [`MAX_STAGE_LIST`](crate::limits::MAX_STAGE_LIST) stages, and at most one service before
+    /// each stage (a service after the last stage is refused: the rally ends there). At most
+    /// [`MAX_SERIES_LEGS`](crate::limits::MAX_SERIES_LEGS) legs.
+    pub legs: Vec<Leg>,
+}
+
+impl SeriesRally {
+    /// A rally called `name` (a `text:` key or words), with no pictures and no legs yet.
+    pub fn new(name: impl Into<String>) -> SeriesRally {
+        SeriesRally {
+            name: name.into(),
+            picture: None,
+            logo: None,
+            finish_scene: None,
+            legs: Vec::new(),
+        }
+    }
+
+    /// How many stages the rally has: its [`Leg::Stage`] legs.
+    pub fn stages(&self) -> usize {
+        self.legs
+            .iter()
+            .filter(|leg| matches!(leg, Leg::Stage(_)))
+            .count()
+    }
+}
+
+/// A series of whole rallies, run one after another as the game runs its championship
+/// ([`CourseRef::Series`]): each rally with its welcome, its stage details, its services and
+/// stages, the results after each stage and the standings over the rally; after each rally the
+/// points of the series' table go to every driver by place, in their class and overall, and the
+/// game shows its class and overall championship tables, the finish of a player who won the
+/// rally and the review menu; after the last rally the finish of a player who leads the series
+/// and the end review.
+///
+/// The field is the game's own championship drivers (their names, nationalities, cars and the
+/// times the game gives them on each stage) of the classes in [`Series::classes`]. The player
+/// races in the class of the car.
+///
+/// Make it with [`Series::new`] and set the fields.
+///
+/// ```
+/// use rc2k_program::action::{
+///     CourseRef, Leg, Mode, PlayerSpec, Series, SeriesRally, StageRef, StartSpec,
+/// };
+///
+/// // One rally: a 40 minute service, two stages of the game, a 15 minute service, a third.
+/// let mut forest = SeriesRally::new("text:forest_rally");
+/// forest.picture = Some("programs/forest_welcome.png".into());
+/// forest.legs = vec![
+///     Leg::Service { minutes: 40 },
+///     Leg::Stage(StageRef::new(41, false)),
+///     Leg::Stage(StageRef::new(42, false)),
+///     Leg::Service { minutes: 15 },
+///     Leg::Stage(StageRef::new(43, false)),
+/// ];
+/// let mut series = Series::new(vec![forest]);
+/// // The points by place: 10 for the winner, then 8, 6, 5, 4, 3, 2 and 1.
+/// series.points = vec![10, 8, 6, 5, 4, 3, 2, 1];
+/// let race = StartSpec::new(
+///     Mode::SingleRally,
+///     CourseRef::Series(Box::new(series)),
+///     PlayerSpec::new("game:11"),
+/// );
+/// # let _ = race;
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct Series {
+    /// The rallies, in the order they are run: 1 to
+    /// [`MAX_SERIES_RALLIES`](crate::limits::MAX_SERIES_RALLIES).
+    pub rallies: Vec<SeriesRally>,
+    /// The points by place, the winner's first: the place `n` (from 1) scores `points[n - 1]`, a
+    /// place past the list scores 0. The same table scores the class standings (each driver by
+    /// its place in its class) and the overall standings (by its place among every driver), as
+    /// the game's own championship does with its own table (20 for the winner, 19 for the second,
+    /// down to 1 for the twentieth). 1 to [`MAX_SERIES_POINTS`](crate::limits::MAX_SERIES_POINTS)
+    /// places, each at most [`MAX_PLACE_POINTS`](crate::limits::MAX_PLACE_POINTS).
+    /// [`Series::new`] sets the game's table.
+    pub points: Vec<u32>,
+    /// The classes of the game's drivers that race (the class numbers of
+    /// [`CarRecord::class`](crate::query::CarRecord::class), `class0` to `class3`, as 0 to 3),
+    /// each once. The player's car must be of one of them. [`Series::new`] sets all four.
+    pub classes: Vec<u8>,
+    /// The picture of the series' welcome, shown before its first rally as the game shows its
+    /// championship's welcome: a PNG of the mod's `programs/` folder, 800 by 600 pixels. `None`:
+    /// no welcome.
+    pub welcome: Option<String>,
+    /// Where to go on from: the state a [`SeriesProgressIn`](crate::results::SeriesProgressIn)
+    /// gave for this same series (the same rallies and legs), as it was given. `None`: the series
+    /// starts at its first rally. A state that is not one the game made, or not of this series, is
+    /// refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)). At most
+    /// [`MAX_SERIES_STATE_BYTES`](crate::limits::MAX_SERIES_STATE_BYTES).
+    pub resume: Option<Vec<u8>>,
+}
+
+/// The game's own championship's points by place: 20 for the winner, then one fewer for each
+/// place down to 1 for the twentieth.
+pub const GAME_POINTS: [u32; 20] = [
+    20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
+];
+
+impl Series {
+    /// A series of `rallies`, scored with the game's own points ([`GAME_POINTS`]), with every
+    /// class of drivers, no welcome and from its start.
+    pub fn new(rallies: Vec<SeriesRally>) -> Series {
+        Series {
+            rallies,
+            points: GAME_POINTS.to_vec(),
+            classes: alloc::vec![0, 1, 2, 3],
+            welcome: None,
+            resume: None,
+        }
+    }
+}
+
+const LEG_STAGE: u8 = 0;
+const LEG_SERVICE: u8 = 1;
+
+impl Series {
+    fn write(&self, out: &mut Out) {
+        out.count(self.rallies.len());
+        for rally in &self.rallies {
+            out.text(&rally.name);
+            write_option_text(out, rally.picture.as_deref());
+            write_option_text(out, rally.logo.as_deref());
+            out.option_u8(rally.finish_scene);
+            out.count(rally.legs.len());
+            for leg in &rally.legs {
+                match leg {
+                    Leg::Stage(stage) => {
+                        out.u8(LEG_STAGE);
+                        stage.write(out);
+                    }
+                    Leg::Service { minutes } => {
+                        out.u8(LEG_SERVICE).u32(*minutes);
+                    }
+                }
+            }
+        }
+        out.count(self.points.len());
+        for points in &self.points {
+            out.u32(*points);
+        }
+        out.count(self.classes.len());
+        for class in &self.classes {
+            out.u8(*class);
+        }
+        write_option_text(out, self.welcome.as_deref());
+        match &self.resume {
+            None => {
+                out.bool(false);
+            }
+            Some(state) => {
+                out.bool(true).blob(state);
+            }
+        }
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<Series> {
+        let n = usize::from(f.u16()?);
+        let mut rallies = Vec::new();
+        for _ in 0..n {
+            let name = String::from(f.text()?);
+            let picture = read_option_text(f)?;
+            let logo = read_option_text(f)?;
+            let finish_scene = f.option_u8()?;
+            let legs_n = usize::from(f.u16()?);
+            let mut legs = Vec::new();
+            for _ in 0..legs_n {
+                legs.push(match f.u8()? {
+                    LEG_STAGE => Leg::Stage(StageRef::read(f)?),
+                    LEG_SERVICE => Leg::Service { minutes: f.u32()? },
+                    _ => return None,
+                });
+            }
+            rallies.push(SeriesRally {
+                name,
+                picture,
+                logo,
+                finish_scene,
+                legs,
+            });
+        }
+        let n = usize::from(f.u16()?);
+        let mut points = Vec::new();
+        for _ in 0..n {
+            points.push(f.u32()?);
+        }
+        let n = usize::from(f.u16()?);
+        let mut classes = Vec::new();
+        for _ in 0..n {
+            classes.push(f.u8()?);
+        }
+        let welcome = read_option_text(f)?;
+        let resume = if f.bool()? {
+            Some(f.blob()?.to_vec())
+        } else {
+            None
+        };
+        Some(Series {
+            rallies,
+            points,
+            classes,
+            welcome,
+            resume,
+        })
+    }
+}
+
+fn write_option_text(out: &mut Out, text: Option<&str>) {
+    match text {
+        None => {
+            out.bool(false);
+        }
+        Some(text) => {
+            out.bool(true).text(text);
+        }
+    }
+}
+
+fn read_option_text(f: &mut Fields<'_>) -> Option<Option<String>> {
+    Some(if f.bool()? {
+        Some(String::from(f.text()?))
+    } else {
+        None
+    })
 }
 
 /// What a race is driven on ([`StartSpec::course`]).
@@ -412,6 +689,41 @@ pub enum CourseRef {
     /// takes no other course; a level the player has not opened yet is refused
     /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
     ArcadeLevel(u32),
+    /// A series of whole rallies scored by points ([`Series`]), run as the game runs its
+    /// championship: the series' welcome, then each rally with its welcome, its stage details,
+    /// its services and stages, the results after each stage, the rally's standings, the class
+    /// and overall tables of the series' points, the finish of a player who won and the review
+    /// menu; after the last rally the finish of a player who leads the series and the end review.
+    /// The game's screens show the series' names, pictures and points.
+    ///
+    /// Only in [`Mode::SingleRally`], for one player, with no [`StartSpec::opponents`] (the
+    /// field is the game's own drivers of [`Series::classes`]) and an empty
+    /// [`StartSpec::records_key`] (a series keeps no records: its stages' best times and record
+    /// holders are made up anew, as for [a rally made for the race](CourseRef#a-rally-made-for-the-race)).
+    /// The player's car is the one of [`PlayerSpec::car`], whose class must be one of
+    /// [`Series::classes`]; between two rallies it is repaired, as the game's championship
+    /// repairs it.
+    ///
+    /// **What the program is told.** [`Event::RaceStarted`](crate::event::Event::RaceStarted) and
+    /// [`Event::StageFinished`](crate::event::Event::StageFinished) for each stage;
+    /// [`Event::RallyFinished`](crate::event::Event::RallyFinished) with
+    /// [`RallyFinishedIn::Rally`](crate::results::RallyFinishedIn::Rally) at the end of each rally
+    /// (`position` is the player's place among every driver over the rally), and with
+    /// [`RallyFinishedIn::Championship`](crate::results::RallyFinishedIn::Championship) when the
+    /// series is over (finished or left); and
+    /// [`Event::SeriesProgress`](crate::event::Event::SeriesProgress) wherever the game's
+    /// championship saves (before a service, at the end of each rally, and when the player picks
+    /// the review's save item), with the state to give back in [`Series::resume`] to go on from
+    /// there another day. The service is always the game's own:
+    /// [`Event::RallyService`](crate::event::Event::RallyService) is not raised in a series.
+    ///
+    /// Refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)): a stage that is not
+    /// there, a mode other than [`Mode::SingleRally`], opponents, more than one player, a records
+    /// key, a car of a class the series does not have, a picture file the mod does not have, and a
+    /// [`Series::resume`] that is not a state of this series. A series outside the limits of its
+    /// fields' docs is refused when the game takes the answer, and the program is stopped
+    /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+    Series(Box<Series>),
 }
 
 /// Multipliers on a car's figures for one race ([`PlayerSpec::modifiers`]), in thousandths:
@@ -837,6 +1149,7 @@ const COURSE_STAGES: u8 = 2;
 const COURSE_SOURCE: u8 = 3;
 const COURSE_RALLY_STAGE: u8 = 4;
 const COURSE_ARCADE_LEVEL: u8 = 5;
+const COURSE_SERIES: u8 = 6;
 
 impl CourseRef {
     fn write(&self, out: &mut Out) {
@@ -874,6 +1187,10 @@ impl CourseRef {
             CourseRef::ArcadeLevel(level) => {
                 out.u8(COURSE_ARCADE_LEVEL).u32(*level);
             }
+            CourseRef::Series(series) => {
+                out.u8(COURSE_SERIES);
+                series.write(out);
+            }
         }
     }
 
@@ -901,6 +1218,7 @@ impl CourseRef {
                 }
             }
             COURSE_ARCADE_LEVEL => CourseRef::ArcadeLevel(f.u32()?),
+            COURSE_SERIES => CourseRef::Series(Box::new(Series::read(f)?)),
             _ => return None,
         })
     }
@@ -1552,6 +1870,25 @@ pub(crate) mod tests {
                     backwards: true
                 }
             ]),
+            CourseRef::Series(Box::new({
+                let mut rally = SeriesRally::new("text:forest");
+                rally.picture = Some("programs/forest.png".into());
+                rally.legs = alloc::vec![
+                    Leg::Service { minutes: 40 },
+                    Leg::Stage(StageRef::new(41, false)),
+                    Leg::Stage(StageRef::new(1000, true)),
+                ];
+                let mut other = SeriesRally::new("Coast");
+                other.logo = Some("programs/coast_logo.png".into());
+                other.finish_scene = Some(5);
+                other.legs = alloc::vec![Leg::Stage(StageRef::new(50, false))];
+                let mut series = Series::new(alloc::vec![rally, other]);
+                series.classes = alloc::vec![3, 2];
+                series.welcome = Some("programs/welcome.png".into());
+                series.resume = Some(alloc::vec![9, 8, 7]);
+                series
+            })),
+            CourseRef::Series(Box::new(Series::new(alloc::vec![SeriesRally::new("x")]))),
         ];
         let mut actions = alloc::vec![
             Action::Nothing,

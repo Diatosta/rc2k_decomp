@@ -24,6 +24,7 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | `dash_hud` | Pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod; the map's cars in the game's colours, and a setting that hides the computer's cars. | `mods/dash_hud/README.md` |
 | `widgets_gallery` | One page with every widget a program's page can draw, and a page whose buttons show the game's own question and welcome picture screens with the mod's words and picture. | `mods/widgets_gallery/README.md` |
 | `career_test` | A small career on the programs' API: a store, pages, races with upgrades, prizes. | `mods/career_test/README.md` |
+| `championship_sample` | A championship of three rallies of the mod's own (the game's stages and the sample track's, services with the mod's times), run on the game's championship screens with the game's drivers and points; resumed from the store. | `mods/championship_sample/README.md` |
 | `race_probe` | Five entries that start races set up by the program (rivals, a set-up, a fragile car, a rally of a list of stages, dusk and rain), and the race's events told back. | `mods/race_probe/README.md` |
 | `markers` | A small mode of the stage editor (a tool, commands, a panel section, an overlay), a rally whose course it opens on, and a course builder that stands a pole at each marker, raced too. | `mods/markers/README.md` |
 | `rebuild_test` | A small course builder in two phases, its rally, and the editor mode whose entries it applies; a race drives the edited course. | `mods/rebuild_test/README.md` |
@@ -54,12 +55,13 @@ To use them, install the Blender extension that holds both add-ons: `python3 too
 | Make a page of your own | `widgets_gallery`, then `career_test` |
 | Show the game's own screens (a question, a picture) | `widgets_gallery` |
 | Start a race from a program | `race_probe`, then `career_test` |
+| Run a championship of your own rallies | `championship_sample` |
 | Build a course by program, or add an editor mode | `rebuild_test` and `markers`, then `connected` |
 
 ## The programs' source
 
 A program mod's source is in `tools/programs/<name>/`: `damage_hud`, `dash_hud`, `widgets_gallery`, `career_test`,
-`markers`, `rebuild_test`, `race_probe`, `connected_builder` and `connected_editor`. The mod's README says what the mod does and how
+`championship_sample`, `markers`, `rebuild_test`, `race_probe`, `connected_builder` and `connected_editor`. The mod's README says what the mod does and how
 to try it; the walk through the code, function by function, is `tools/programs/<name>/README.md`.
 
 `tools/programs/` is one cargo workspace, and `tools/programs/build_mods.sh` builds every program in it and copies each

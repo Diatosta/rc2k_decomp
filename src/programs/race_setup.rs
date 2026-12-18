@@ -338,6 +338,25 @@ pub(crate) fn begin_rally(setup: RaceSetup, look: Option<GivenLook>, owner: &str
     });
 }
 
+/// The next rally of the series that runs takes the place of the one before: its made rally, its
+/// number of stages, and the counts of its stages started and finished from nothing.
+pub(crate) fn series_rally(made: rc2k_core::programs::race_setup::MadeRally) {
+    if let Some(rally) = state().rally.as_mut() {
+        if let Some(plan) = rally.setup.rally.as_mut() {
+            plan.stages = made.stages.len() as u32;
+        }
+        rally.setup.made = Some(made);
+        rally.stage = 0;
+        rally.finished = 0;
+        rally.last = None;
+    }
+}
+
+/// How many stages of the rally that runs have started.
+pub(crate) fn rally_stages_started() -> u32 {
+    state().rally.as_ref().map_or(0, |r| r.stage)
+}
+
 /// The rally is over (or was refused): what it kept is given back.
 pub(crate) fn end_rally() -> Option<(Vec<u8>, u32)> {
     state().rally.take().and_then(|r| r.kept)
@@ -588,6 +607,7 @@ mod tests {
             time_trial: false,
             conditions: Default::default(),
             made: None,
+            series: None,
         }
     }
 

@@ -233,6 +233,8 @@ pub enum Numbering {
     Group(u32),
     /// All, or with `grouped` only those with a group (not 0).
     All { grouped: bool },
+    /// Those of the classes of a set (bit `n` for the group `n`): a series' classes.
+    Classes(u8),
 }
 
 impl Numbering {
@@ -240,6 +242,7 @@ impl Numbering {
         match self {
             Numbering::Group(g) => group == g,
             Numbering::All { grouped } => !grouped || group != 0,
+            Numbering::Classes(mask) => group < 8 && mask & (1 << group) != 0,
         }
     }
 }

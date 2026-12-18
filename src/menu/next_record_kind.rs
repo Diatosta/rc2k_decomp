@@ -15,6 +15,17 @@ pub fn next_record_kind(menus: &Menus, system: &System) -> Result<u32, Refused> 
     // The scan may run on past the 66 records (to `championship_end` and the event tables):
     // the tables from the championship on, in the image's order, to their end.
     let tables = &system.records().stage_tables();
+    // A program's rally run whole has a section of its own made of its stages (and a series one
+    // for each of its rallies): the kind is that section's record's, as the flow finds the records.
+    let made = tables.championship();
+    if made != crate::records::stages_store::RecordTable::Championship {
+        let bytes = made.bytes(tables);
+        return Ok(rc2k_core::menu::record_kinds::next_record_kind(
+            &bytes[..],
+            section,
+            index,
+        )?);
+    }
     let table = tables.bytes_on(crate::records::stages_store::Piece::Championship);
     let kind = rc2k_core::menu::record_kinds::next_record_kind(&table, section, index)?;
     Ok(kind)

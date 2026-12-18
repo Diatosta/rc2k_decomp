@@ -1771,6 +1771,99 @@ pub enum Event {
     /// [`INTERFACE_MILLIS_PER_CALL`]: crate::limits::INTERFACE_MILLIS_PER_CALL
     /// [`MAX_INTERFACE_OUTPUT_BYTES`]: crate::limits::MAX_INTERFACE_OUTPUT_BYTES
     RaceRefused = 25,
+    /// A series the program started ([`CourseRef::Series`]) reached a point where the game's
+    /// championship saves, and the game gives the program the state to go on from there.
+    ///
+    /// # When
+    ///
+    /// Where the game's own championship saves the player's game: at the review menu after a
+    /// stage that a service follows, at the end of each rally (after its championship tables),
+    /// and when the player picks the review menu's save item. The player is not asked for a
+    /// name or a slot: the state goes to the program.
+    ///
+    /// # Who gets it
+    ///
+    /// The program that started the series, when it gave [`Handlers::series_progress`] a
+    /// function. Only the program that started it: a registration with [`Races::All`] hears of
+    /// its own series alone, as the state is of no use to another program.
+    ///
+    /// # What the handler receives
+    ///
+    /// A [`SeriesProgressIn`]:
+    ///
+    /// - `token`: the token the program gave the series in its [`StartSpec`].
+    /// - `rally`, `rallies`, `stages_done`: where the series goes on from: the rally (from 1) and
+    ///   how many of its stages are behind the player.
+    /// - `asked`: whether the player picked the review menu's save item (else the game saved on
+    ///   its own).
+    /// - `player`, `car`: the player's name (to keep a state for each player) and car.
+    /// - `overall_place`, `class_place`, `overall_points`, `class_points`: how the player stands
+    ///   in the series' tables so far, to show beside a saved state.
+    /// - `state`: the game's own record of the series so far. Keep it as it is, and give it back
+    ///   in [`Series::resume`] with the same series to go on from this point.
+    ///
+    /// # What it must return
+    ///
+    /// One [`Action`]: [`Action::Nothing`], or a notice for the player. With no function for the
+    /// event the series runs all the same, and cannot be resumed.
+    ///
+    /// # What it may do
+    ///
+    /// Tell the player something ([`ActionRights::Notices`]): [`Action::ShowMessage`] is shown at
+    /// once, the page of [`Action::OpenPage`] when the player is back on the program's pages.
+    /// Keep the state in the program's store ([`guest::store_put`]), which the game writes to the
+    /// player's saved data.
+    ///
+    /// # Limits and failures
+    ///
+    /// As for [`Event::RallyFinished`]: [`INTERFACE_FUEL_PER_CALL`] instructions,
+    /// [`INTERFACE_MILLIS_PER_CALL`] milliseconds, an answer of at most
+    /// [`MAX_INTERFACE_OUTPUT_BYTES`] bytes; a handler that fails is stopped
+    /// ([When a handler fails](Event#when-a-handler-fails)), and the series goes on without it.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # #[cfg(feature = "guest")] {
+    /// use rc2k_program::action::Action;
+    /// use rc2k_program::guest::{self, Failure};
+    /// use rc2k_program::handlers::{Handlers, Races};
+    /// use rc2k_program::registration::InitIn;
+    /// use rc2k_program::results::SeriesProgressIn;
+    ///
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Give me the state of my series wherever the game would save it."
+    ///     handlers.series_progress(Races::Own, series_progress);
+    ///     Ok(handlers)
+    /// }
+    ///
+    /// /// The handler of `Event::SeriesProgress`: one saved state for each player.
+    /// fn series_progress(progress: SeriesProgressIn) -> Result<Action, Failure> {
+    ///     let key = format!("series/{}", progress.player);
+    ///     guest::store_put(&key, &progress.state)?;
+    ///     Ok(Action::Nothing)
+    /// }
+    ///
+    /// rc2k_program::interface_program!(init);
+    /// # }
+    /// ```
+    ///
+    /// [`CourseRef::Series`]: crate::action::CourseRef::Series
+    /// [`Series::resume`]: crate::action::Series::resume
+    /// [`Handlers::series_progress`]: crate::handlers::Handlers::series_progress
+    /// [`Races::All`]: crate::handlers::Races::All
+    /// [`SeriesProgressIn`]: crate::results::SeriesProgressIn
+    /// [`StartSpec`]: crate::action::StartSpec
+    /// [`Action`]: crate::action::Action
+    /// [`Action::Nothing`]: crate::action::Action::Nothing
+    /// [`Action::ShowMessage`]: crate::action::Action::ShowMessage
+    /// [`Action::OpenPage`]: crate::action::Action::OpenPage
+    /// [`guest::store_put`]: crate::guest
+    /// [`INTERFACE_FUEL_PER_CALL`]: crate::limits::INTERFACE_FUEL_PER_CALL
+    /// [`INTERFACE_MILLIS_PER_CALL`]: crate::limits::INTERFACE_MILLIS_PER_CALL
+    /// [`MAX_INTERFACE_OUTPUT_BYTES`]: crate::limits::MAX_INTERFACE_OUTPUT_BYTES
+    SeriesProgress = 26,
     /// A game screen the program showed was closed, and the game tells the program how.
     ///
     /// # When
@@ -1984,7 +2077,7 @@ pub enum Event {
 
 impl Event {
     /// Every event of this version of the crate, in the order of their codes.
-    pub const ALL: [Event; 15] = [
+    pub const ALL: [Event; 16] = [
         Event::MenuEntries,
         Event::MenuPick,
         Event::PageBuild,
@@ -1998,6 +2091,7 @@ impl Event {
         Event::RallyService,
         Event::CarPicked,
         Event::RaceRefused,
+        Event::SeriesProgress,
         Event::ScreenClosed,
         Event::CourseBuild,
     ];
@@ -2030,6 +2124,7 @@ impl Event {
             Event::RallyService => "rally.service",
             Event::CarPicked => "car.picked",
             Event::RaceRefused => "race.refused",
+            Event::SeriesProgress => "series.progress",
             Event::ScreenClosed => "screen.closed",
             Event::CourseBuild => "course.build",
         }
@@ -2064,7 +2159,8 @@ impl Event {
             Event::StageFinished
             | Event::RaceFinished
             | Event::RallyFinished
-            | Event::RallyService => ActionRights::Notices,
+            | Event::RallyService
+            | Event::SeriesProgress => ActionRights::Notices,
             _ => ActionRights::None,
         }
     }
@@ -2113,13 +2209,15 @@ impl Event {
         }
     }
 
-    /// Whether the event is one of the five that tell a program of a race:
+    /// Whether the event is one of the six that tell a program of a race:
     /// [`Event::RaceStarted`], [`Event::StageFinished`], [`Event::RaceFinished`],
-    /// [`Event::RallyFinished`] and [`Event::RallyService`]. Registered with
-    /// [`Param::None`](crate::registration::Param::None) they are raised only for the races the
-    /// program itself started; registered with
+    /// [`Event::RallyFinished`], [`Event::RallyService`] and [`Event::SeriesProgress`].
+    /// Registered with [`Param::None`](crate::registration::Param::None) they are raised only for
+    /// the races the program itself started; registered with
     /// [`Param::AllRaces`](crate::registration::Param::AllRaces), for every race (but
-    /// [`Event::RallyService`], which is always only for the program that started the rally).
+    /// [`Event::SeriesProgress`], which is always only for the program that started the series,
+    /// and [`Event::RallyService`], whose page is always the starting program's: the others
+    /// may only answer it with a notice).
     pub const fn is_race_event(self) -> bool {
         matches!(
             self,
@@ -2128,6 +2226,7 @@ impl Event {
                 | Event::RaceFinished
                 | Event::RallyFinished
                 | Event::RallyService
+                | Event::SeriesProgress
         )
     }
 

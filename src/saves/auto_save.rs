@@ -260,6 +260,10 @@ fn save_name(o: Owners<'static>, stamp: u32) -> Result<[u8; SLOT_NAME_LEN], Refu
 /// the game offers saving. A file that cannot be written is logged and the game
 /// goes on. Refuses what the manual save refuses.
 pub fn save_progress(o: Owners<'static>) -> Result<(), Refused> {
+    // A program's series is not saved into the game's files: its state goes to the program.
+    if crate::programs::series::runs() {
+        return crate::programs::series::save_progress(o, false);
+    }
     if !progress_on() {
         return Ok(());
     }

@@ -469,7 +469,13 @@ pub(super) fn run(
                     // A rally made of the program's list has its table from now to the run's end:
                     // the checks and the launch find its stages in it.
                     if let Some(made) = &setup.made {
-                        super::made_rally::install(o, mod_id, mod_name, made)?;
+                        // A series' rally is named by the series; any other by the mod.
+                        let name = setup
+                            .series
+                            .as_ref()
+                            .and_then(|series| series.rallies.first())
+                            .map_or(mod_name, |rally| rally.name.as_str());
+                        super::made_rally::install(o, mod_id, name, made)?;
                     }
                     match crate::menu::launch::stage_record_problem(o, &launch)
                         .or_else(|| crate::menu::launch::arcade_problem(o, &launch))
@@ -491,6 +497,16 @@ pub(super) fn run(
                     .as_ref()
                     .map(|look| crate::race::given_look::read_asked(look, mod_id))
                     .transpose()?;
+                Ok((launch, setup, look))
+            });
+            // A series reads its pictures and checks its state to go on from now.
+            let started = started.and_then(|(launch, setup, look)| {
+                if let Some(plan) = &setup.series
+                    && let Err(why) = super::series::begin(mod_id, mod_name, spec.token, plan)
+                {
+                    super::made_rally::remove(o);
+                    return Err(why);
+                }
                 Ok((launch, setup, look))
             });
             let (launch, setup, look) = match started {
@@ -536,6 +552,8 @@ pub(super) fn run(
                 }
                 let ran = crate::menu::launch::run_asked(o, &launch);
                 super::race_setup::stop_waiting();
+                // A series that did not reach its end (refused on the way) leaves nothing.
+                super::series::end();
                 // The championship's drivers are theirs again, whatever the flow ended with.
                 let restored = super::rally::restore(o);
                 if let Some((group, sub, number)) = chosen_before {

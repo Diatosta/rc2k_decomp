@@ -43,6 +43,7 @@ pub(crate) mod rally;
 mod rebuild_test;
 pub(crate) mod runtime;
 pub(crate) mod screens;
+pub(crate) mod series;
 pub(crate) mod session;
 pub(crate) mod slots;
 pub(crate) mod store_file;

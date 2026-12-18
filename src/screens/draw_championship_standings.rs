@@ -47,7 +47,12 @@ pub fn draw_championship_standings(
     championship_standings(
         &mut crate::screens::game_screen::GameScreen::<_, _, HeldText>::new(canvas, o),
         first_row,
-        play.champ_view.read().event_mode == EventMode::A8,
+        // A program's series heads the columns with its rallies' logos, laid in the background.
+        &crate::programs::series::round_heads().unwrap_or_else(|| {
+            rc2k_core::screens::championship_table::game_heads(
+                play.champ_view.read().event_mode == EventMode::A8,
+            )
+        }),
         &rows,
     )?;
     Ok(())

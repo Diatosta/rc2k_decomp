@@ -22,6 +22,17 @@ pub(super) fn run_event(o: crate::owners::Owners<'static>, a8: bool) -> Result<(
 }
 
 pub fn run_championship_in(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    // A program's series is the whole championship's flow, a section for each of its rallies.
+    if crate::programs::series::runs() {
+        // A series that goes on from a kept state has it put back first, as a saved game is.
+        if let Err(why) = crate::programs::series::resume(o)? {
+            crate::program_log::log(&format!("mods: series: cannot go on: {why}"));
+            crate::notices::notice(&format!("The series cannot go on: {why}."));
+            crate::programs::series::over(o);
+            return Ok(());
+        }
+        return Game::new(o).run(rc2k_core::menu::championship::run_series);
+    }
     // A program's rally is one section of the championship, run with the program's field.
     match crate::programs::race_setup::rally_section() {
         Some(section) => Game::new(o).run(|g| rc2k_core::menu::championship::run_rally(g, section)),

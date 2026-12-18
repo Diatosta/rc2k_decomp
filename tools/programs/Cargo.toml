@@ -9,6 +9,7 @@
 resolver = "3"
 members = [
     "career_test",
+    "championship_sample",
     "connected_builder",
     "connected_editor",
     "damage_hud",
