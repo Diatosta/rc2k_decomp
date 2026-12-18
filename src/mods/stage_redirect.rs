@@ -8,6 +8,11 @@
 //! The selection is made where the stage choice shows a stage (`select`), taken away where a race
 //! of another kind begins or ends (`clear`), and put by a replay that was made on a stage of a mod
 //! (`select` again, by its content id). Nothing else about a stage's number is changed.
+//!
+//! A stage of a mod's rally (one of the game's or a mod's) may be given a look and a rain or snow
+//! in place of its own (`rallies/<id>.toml`): the stage choice selects them with the stage
+//! (`select_in_rally`) and the race takes them as it starts (`race::single_rally`). Any other
+//! selection takes them away.
 
 use super::ModStage;
 use rc2k_core::mods::overlay::{key, mod_path};
@@ -45,6 +50,22 @@ pub struct Selected {
 static ANY: AtomicBool = AtomicBool::new(false);
 
 static SELECTED: Mutex<Option<Selected>> = Mutex::new(None);
+
+/// The look and the rain or snow a stage of a mod's rally is given in place of its own, and the
+/// mod whose rally it is (a look file is one of that mod's).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RallyConditions {
+    pub conditions: rc2k_core::programs::race_setup::Conditions,
+    pub mod_id: String,
+}
+
+static GIVEN: Mutex<Option<RallyConditions>> = Mutex::new(None);
+
+fn given() -> std::sync::MutexGuard<'static, Option<RallyConditions>> {
+    GIVEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 fn lock() -> std::sync::MutexGuard<'static, Option<Selected>> {
     SELECTED
@@ -162,11 +183,24 @@ impl Selected {
     }
 }
 
-/// Selects the stage `stage` of a mod (none: the game's own), whatever was selected before.
+/// Selects the stage `stage` of a mod (none: the game's own), whatever was selected before, in its
+/// own look.
 pub fn select(stage: Option<&ModStage>) {
+    select_in_rally(stage, None);
+}
+
+/// Selects the stage `stage` of a mod (none: the game's own) with the look and the rain or snow
+/// its mod's rally gives it (none: its own), whatever was selected before.
+pub fn select_in_rally(stage: Option<&ModStage>, conditions: Option<RallyConditions>) {
     let selected = stage.map(Selected::of);
     ANY.store(selected.is_some(), Ordering::Release);
     *lock() = selected;
+    *given() = conditions;
+}
+
+/// The look and the rain or snow the selected stage's rally gives it, if it gives any.
+pub fn rally_conditions() -> Option<RallyConditions> {
+    given().clone()
 }
 
 /// Nothing selected.

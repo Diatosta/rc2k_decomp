@@ -75,9 +75,19 @@ fn time_of_day(hhmm: u32) -> Vec<u8> {
     clock(hhmm_to_minutes(hhmm))
 }
 
+/// What the page shows in place of the entry's strings, when it has its own (no NUL).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OwnTexts<'a> {
+    /// The text in place of the entry's three description strings.
+    pub description: Option<&'a [u8]>,
+    /// The line in place of the entry's weather string, when the stage is run in a look or a
+    /// rain or snow given in place of its own (`race::look_words`).
+    pub weather: Option<&'a [u8]>,
+}
+
 /// The body for a stage starting at `start` (hours * 100 + minutes): `entry` reads the stage's
-/// entry when the page needs it. `units` is the game's setting (0 imperial). `description` is the
-/// text in place of the entry's three description strings, when the page has its own (no NUL).
+/// entry when the page needs it. `units` is the game's setting (0 imperial). `own` are the texts
+/// the page has in place of the entry's.
 pub fn body<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     start: u32,
@@ -85,8 +95,12 @@ pub fn body<S: Screen<Font = Font, Work = Work>>(
     units: u32,
     heading: Font,
     keep_entry_34: bool,
-    description: Option<&[u8]>,
+    own: OwnTexts<'_>,
 ) -> Result<(), S::Error> {
+    let OwnTexts {
+        description,
+        weather,
+    } = own;
     let setting = || Units::from_setting(units).ok_or(Invalid("a unit setting with no label"));
 
     s.string(Font::Label, 0x34D, LEFT_LABEL_X, 0xD1)?;
@@ -159,7 +173,10 @@ pub fn body<S: Screen<Font = Font, Work = Work>>(
     }
     s.line(Font::Value, &line, RIGHT_VALUE_X, 0x16F)?;
     s.string(Font::Label, 0x352, RIGHT_LABEL_X, 0x16F)?;
-    s.string(Font::Value, e.weather, 0x198, 0x186)?;
+    match weather {
+        Some(line) => s.line(Font::Value, line, 0x198, 0x186)?,
+        None => s.string(Font::Value, e.weather, 0x198, 0x186)?,
+    };
 
     // The description: three strings in the text buffer, or the page's own text.
     let description = match description {
@@ -387,17 +404,91 @@ mod tests {
             ..Entry::default()
         };
         let mut s = Record::default();
-        body(&mut s, 1330, &|| Ok(entry), 0, Font::Heading, true, None).unwrap();
+        body(
+            &mut s,
+            1330,
+            &|| Ok(entry),
+            0,
+            Font::Heading,
+            true,
+            OwnTexts::default(),
+        )
+        .unwrap();
         assert_eq!(s.0[1], "Value \"13:30\\0\" 0x215 0xd1");
         assert!(s.0.contains(&"Value \"12.34<56f>\\0\" 0x2bc 0xe8".to_string()));
         assert!(s.0.contains(&"Value \"3%\\0\" 0x2bc 0x120".to_string()));
         assert_eq!(s.0.last().unwrap(), "Number \"<359> 7\\0\" 0xc0 0x206");
         let mut s = Record::default();
         let none = Entry { length: 0, ..entry };
-        body(&mut s, 0, &|| Ok(none), 0, Font::Heading, false, None).unwrap();
+        body(
+            &mut s,
+            0,
+            &|| Ok(none),
+            0,
+            Font::Heading,
+            false,
+            OwnTexts::default(),
+        )
+        .unwrap();
         assert!(s.0.contains(&"Value \"\\0\\0\" 0x2bc 0xe8".to_string()));
         let mut s = Record::default();
-        assert!(body(&mut s, 0, &|| Ok(entry), 2, Font::Heading, false, None).is_err());
+        assert!(
+            body(
+                &mut s,
+                0,
+                &|| Ok(entry),
+                2,
+                Font::Heading,
+                false,
+                OwnTexts::default(),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_given_looks_words_replace_the_weather_string() {
+        let entry = Entry {
+            weather: 0x123,
+            ..Entry::default()
+        };
+        let mut s = Record::default();
+        body(
+            &mut s,
+            0,
+            &|| Ok(entry),
+            0,
+            Font::Heading,
+            false,
+            OwnTexts::default(),
+        )
+        .unwrap();
+        assert!(
+            s.0.contains(&"Value s123 0x198 0x186".to_string()),
+            "{:?}",
+            s.0
+        );
+        let mut s = Record::default();
+        let words = b"Night. Rain.";
+        body(
+            &mut s,
+            0,
+            &|| Ok(entry),
+            0,
+            Font::Heading,
+            false,
+            OwnTexts {
+                description: None,
+                weather: Some(words),
+            },
+        )
+        .unwrap();
+        assert!(
+            s.0.contains(&"Value \"Night. Rain.\\0\" 0x198 0x186".to_string()),
+            "{:?}",
+            s.0
+        );
+        assert!(!s.0.iter().any(|l| l.contains("s123")));
     }
 
     #[test]
@@ -426,7 +517,10 @@ mod tests {
             0,
             Font::Heading,
             false,
-            Some(b"one\ntwo"),
+            OwnTexts {
+                description: Some(b"one\ntwo"),
+                weather: None,
+            },
         )
         .unwrap();
         assert!(

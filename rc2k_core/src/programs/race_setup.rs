@@ -478,14 +478,14 @@ pub fn made_rally(
                 track,
             }),
         };
-        Ok(Stage {
-            place: place.ok_or_else(|| format!("the stage {} is not there", listed.place))?,
-            direction: if listed.backwards {
+        Ok(Stage::new(
+            place.ok_or_else(|| format!("the stage {} is not there", listed.place))?,
+            if listed.backwards {
                 Direction::Reverse
             } else {
                 Direction::Forward
             },
-        })
+        ))
     };
     Ok(Rally {
         id: MADE_RALLY_ID.to_owned(),

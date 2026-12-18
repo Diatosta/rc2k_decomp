@@ -747,9 +747,30 @@ fn rallies_of(
                     .map_err(|e| format!("rallies/{id}.toml: {e}"))?;
             }
             // A stage of this mod must be one it has; another mod's is looked for when the mods
-            // are put together.
+            // are put together. A look file a stage is given must be one of the mod's, of a
+            // stage's settings' size.
             for (scope, list) in rally.stage_lists() {
                 for (n, s) in list.iter().enumerate() {
+                    if let Some(rc2k_program::action::Look::File(path)) = &s.conditions.look {
+                        let size = behaviour
+                            .iter()
+                            .find(|(key, _)| key == path)
+                            .map(|(_, bytes)| bytes.len());
+                        let problem = match size {
+                            None => Some("the mod has no such file".to_owned()),
+                            Some(crate::race::stage_files::PREFS_SIZE) => None,
+                            Some(len) => Some(format!(
+                                "it is {len} bytes, not the {} of a stage's settings",
+                                crate::race::stage_files::PREFS_SIZE
+                            )),
+                        };
+                        if let Some(problem) = problem {
+                            return Err(format!(
+                                "rallies/{id}.toml: {scope}stage {}: the look {path}: {problem}",
+                                n + 1
+                            ));
+                        }
+                    }
                     if let Place::Mod(named) = &s.place
                         && named.mod_id == *mod_id
                         && !stages.iter().any(|d| d.id == named.name())
@@ -1489,6 +1510,33 @@ mod tests {
             "{e}"
         );
     }
+
+    #[test]
+    fn a_rally_stages_look_file_is_one_of_the_mods_of_a_stage_s_settings_size() {
+        let given = RALLY.replacen(
+            "course = 42",
+            "course = 42\nlook = \"programs/night.look\"",
+            1,
+        );
+        let settings = "x".repeat(crate::race::stage_files::PREFS_SIZE);
+        let m = with_rallies(&[
+            ("rallies/r.toml", &given),
+            ("programs/night.look", &settings),
+        ])
+        .unwrap();
+        assert!(m.rallies[0].stages[1].conditions.is_given());
+        let e = with_rallies(&[("rallies/r.toml", &given)]).unwrap_err();
+        assert!(
+            e.contains(
+                "rallies/r.toml: stage 2: the look programs/night.look: the mod has no such file"
+            ),
+            "{e}"
+        );
+        let e = with_rallies(&[("rallies/r.toml", &given), ("programs/night.look", "short")])
+            .unwrap_err();
+        assert!(e.contains("it is 5 bytes, not the 8300"), "{e}");
+    }
+
     /// A mod with a stage `flat` (a made course) and the files `given` (path, bytes), which add
     /// to its files or replace the one of the same path.
     fn with_stage(given: &[(&str, Vec<u8>)]) -> Result<Accepted, String> {

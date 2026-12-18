@@ -172,7 +172,7 @@ pub(super) fn choose_course(o: Owners<'static>) -> Result<(), Refused> {
     }
     let stages = &*o.system.records().stage_tables();
     let record = crate::records::stages_store::row(stages, stages.level_table(level)?, stage)?;
-    crate::mods::stage_redirect::select(stages.mod_stage_of(record).as_ref());
+    stages.select_race_stage(record);
     crate::race::program_course::choose(stages.mod_course_of(record, arcade_group(o))?);
     Ok(())
 }

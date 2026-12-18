@@ -23,6 +23,7 @@ pub mod layouts;
 pub mod lights;
 pub mod loading;
 pub mod look;
+pub mod look_words;
 pub mod map;
 pub mod mud;
 pub mod music;

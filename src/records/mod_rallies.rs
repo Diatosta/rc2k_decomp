@@ -488,6 +488,68 @@ impl StageTables {
         table.mod_stages.get(n)?.clone()
     }
 
+    /// The look and the rain or snow the stage of `record` is given, when it is a stage of a mod's
+    /// rally whose file gives it any.
+    pub fn mod_conditions_of(
+        &self,
+        record: RecordRef,
+    ) -> Option<crate::mods::stage_redirect::RallyConditions> {
+        let table = self.mod_table(record.table.mod_rally()?)?;
+        let n = table.drive_at(record.table, record.index.checked_sub(1)?);
+        let stage = table
+            .rally
+            .rally
+            .stages
+            .get(n)
+            .filter(|_| n < table.stage_count)?;
+        stage
+            .conditions
+            .is_given()
+            .then(|| crate::mods::stage_redirect::RallyConditions {
+                conditions: stage.conditions.clone(),
+                mod_id: table.rally.id.mod_id.to_string(),
+            })
+    }
+
+    /// What the stage page says of the look and the rain or snow the stage of `record` is run in,
+    /// when a program's race or the stage's mod's rally gives it any (`given_look::page_words`).
+    pub fn conditions_words(
+        &self,
+        record: RecordRef,
+    ) -> Result<Option<rc2k_core::race::look_words::LookWords>, crate::errors::Refused> {
+        use crate::race::given_look::{PageStage, page_words};
+        let program = crate::programs::race_setup::asked_conditions();
+        let rally = record.table.mod_rally().and_then(|k| {
+            let table = self.mod_table(k)?;
+            let n = table.drive_at(record.table, record.index.checked_sub(1)?);
+            Some((table, n))
+        });
+        let stage = match rally {
+            Some((table, n)) => PageStage::Rally {
+                rally: &table.rally,
+                n,
+                given: self.mod_conditions_of(record),
+            },
+            None => {
+                let track = record.record(self)?.track();
+                match rc2k_core::mods::rally::COURSES.get(track as usize) {
+                    Some(&course) => PageStage::Game { course },
+                    None => return Ok(None),
+                }
+            }
+        };
+        Ok(page_words(&stage, program))
+    }
+
+    /// The stage the race of `record` is driven on is selected (`mods::stage_redirect`): the stage
+    /// of a mod it is, if it is one, and the look and the rain or snow its rally gives it.
+    pub fn select_race_stage(&self, record: RecordRef) {
+        crate::mods::stage_redirect::select_in_rally(
+            self.mod_stage_of(record).as_ref(),
+            self.mod_conditions_of(record),
+        );
+    }
+
     /// The course the race of `record` asks a program for, when it is a stage of a rally of a mod
     /// whose course a program builds (`group` is the stage group it is driven in, which decides
     /// the way of a rally of drives). The course of a rally made for a program's race is known by
@@ -705,12 +767,14 @@ mod tests {
             id: "t".into(),
             name: "T".into(),
             stages: (0..STAGES)
-                .map(|n| Stage {
-                    place: rc2k_core::mods::rally::Place::Game {
-                        course: COURSES[n],
-                        track: n as u32,
-                    },
-                    direction: directions[n],
+                .map(|n| {
+                    Stage::new(
+                        rc2k_core::mods::rally::Place::Game {
+                            course: COURSES[n],
+                            track: n as u32,
+                        },
+                        directions[n],
+                    )
                 })
                 .collect(),
             course: None,
