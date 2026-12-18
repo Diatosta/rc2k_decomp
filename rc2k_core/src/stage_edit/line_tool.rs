@@ -721,8 +721,12 @@ pub fn new_road(image: &CourseImage, lines: &[Line]) -> Road {
     road
 }
 
-/// A new secondary road line `id` with the settings `road`, its first point where `point` is.
-pub fn side_road(id: u32, road: Road, point: &LinePoint) -> Line {
+/// A new secondary road line `id` leaving the road line `from` at its point `k`: the road's
+/// settings, and from its first point (there) the section the road has at that point, so that the
+/// side road looks as the road it leaves does where it leaves it (its own sections change it
+/// further on).
+pub fn side_road(id: u32, from: &Line, road: Road, k: usize) -> Option<Line> {
+    let point = from.points.get(k)?;
     let mut side = Line::new(
         id,
         Spec::Road(Road {
@@ -730,8 +734,10 @@ pub fn side_road(id: u32, road: Road, point: &LinePoint) -> Line {
             ..road
         }),
     );
-    side.points.push(LinePoint::new(point.x, point.z));
-    side
+    let mut first = LinePoint::new(point.x, point.z);
+    first.section = from.section_at(k);
+    side.points.push(first);
+    Some(side)
 }
 
 /// The texture number typed as `number`, when the stage's table (`table`, the kinds by number) has
@@ -1460,7 +1466,9 @@ mod tests {
         ];
         let second = new_road(&image, &lines);
         assert!(!second.main);
-        let side = side_road(3, first, &LinePoint::new(5, 6));
+        let mut host = Line::new(1, Spec::Road(first));
+        host.points.push(LinePoint::new(5, 6));
+        let side = side_road(3, &host, first, 0).unwrap();
         assert!(matches!(side.spec, Spec::Road(r) if !r.main && r.road == first.road));
         assert_eq!(side.points, vec![LinePoint::new(5, 6)]);
         lines.push(side);

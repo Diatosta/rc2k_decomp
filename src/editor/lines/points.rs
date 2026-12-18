@@ -547,11 +547,10 @@ pub(super) fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road:
         }
         return;
     }
-    let Some(point) = line.points.get(k) else {
+    let id = line_tool::next_id(editor.session.lines());
+    let Some(side) = line_tool::side_road(id, line, road, k) else {
         return;
     };
-    let id = line_tool::next_id(editor.session.lines());
-    let side = line_tool::side_road(id, road, point);
     let mut lines = editor.session.lines().to_vec();
     lines.push(side);
     editor.lines.current = Some(id);
