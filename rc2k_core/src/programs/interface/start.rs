@@ -157,7 +157,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         // its own: the launch's tune is the command line's.
         tune: Tune::default(),
         // The stage choice's sets by number, the first unless the stage is driven in the other.
-        stage_set: (set != 0).then(|| Choice::Number(set + 1)),
+        stage_set: (set != 0).then_some(Choice::Number(set + 1)),
         cars,
         gearboxes,
         players,
@@ -627,7 +627,7 @@ mod tests {
         refused(
             &|s| {
                 s.course =
-                    CourseRef::Stages(vec![StageRef::new(41, false), StageRef::new(1001, false)])
+                    CourseRef::Stages(vec![StageRef::new(41, false), StageRef::new(1001, false)]);
             },
             "the stage 1001 (the list's stage 2) is not there",
         );
