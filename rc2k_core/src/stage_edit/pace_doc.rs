@@ -239,6 +239,31 @@ impl PaceDoc {
         })
     }
 
+    /// Note `n` of `direction` made `note` and put among the others by its `at` (one step): a note
+    /// moved past another keeps the list in order. Its number in the list now.
+    pub fn put_note(
+        &mut self,
+        direction: Direction,
+        n: usize,
+        note: Note,
+    ) -> Result<usize, String> {
+        if let Some(why) = note_problem(&note) {
+            return Err(format!("{} note {}: {why}", direction.key(), n + 1));
+        }
+        let mut at = n;
+        self.change(|doc| {
+            let mut held = doc.note_at(direction, n)?.clone();
+            held.lost &= note.anchor.is_none();
+            held.note = note;
+            let list = doc.lists.get_mut(direction).get_or_insert_with(Vec::new);
+            list.remove(n);
+            at = list.partition_point(|other| other.note.at <= held.note.at);
+            list.insert(at, held);
+            Ok(())
+        })?;
+        Ok(at)
+    }
+
     /// A new note in `direction` (listed now if it was not), put among the others by its `at`
     /// (one step); its number in the list.
     pub fn add(&mut self, direction: Direction, note: Note) -> Result<usize, String> {
@@ -630,6 +655,21 @@ impl MainRoad {
     ) -> Result<Vec<Option<road_line::PointPlace>>, String> {
         road_line::places_from_points(&self.line, self.road, anchors).map_err(|e| e.0)
     }
+}
+
+/// The anchor on the main road `road` of the place `at` metres along `direction`'s route of the
+/// course `image` (made from that road): where a note put there is kept. `None` when the route has
+/// no start line to measure from.
+pub fn anchor_at(
+    road: &MainRoad,
+    image: &CourseImage,
+    direction: Direction,
+    at: f64,
+) -> Result<Option<Anchor>, String> {
+    let Some(place) = Path::of(image, direction).place_at(at) else {
+        return Ok(None);
+    };
+    Ok(road.anchors(&[place])?.into_iter().next())
 }
 
 /// How the points of a road line were changed: for each point it had, the point it is now (`None`:

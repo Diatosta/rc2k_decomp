@@ -287,3 +287,39 @@ fn a_road_turned_round_swaps_the_directions_at_the_same_places() {
         "{text}"
     );
 }
+
+#[test]
+fn a_place_on_the_route_is_anchored_where_the_file_would_anchor_it() {
+    let (road, image) = main_road(&[0, 100, 200, 300, 400]);
+    let doc = anchored(&road, &image);
+    let first = doc.notes(Direction::Forward).unwrap()[0].note.anchor;
+    assert_eq!(
+        anchor_at(&road, &image, Direction::Forward, 150.0),
+        Ok(first)
+    );
+    let later = anchor_at(&road, &image, Direction::Forward, 160.0)
+        .unwrap()
+        .unwrap();
+    let first = first.unwrap();
+    assert_eq!(later.point, first.point);
+    assert!(later.from > first.from);
+}
+
+#[test]
+fn a_note_moved_past_another_keeps_the_list_in_order() {
+    let mut doc = read();
+    let mut moved = doc.notes(Direction::Forward).unwrap()[0].note.clone();
+    let id = doc.notes(Direction::Forward).unwrap()[0].id;
+    moved.at = 350.0;
+    assert_eq!(doc.put_note(Direction::Forward, 0, moved), Ok(1));
+    assert_eq!(ats(&doc, Direction::Forward), [300.0, 350.0]);
+    assert_eq!(doc.notes(Direction::Forward).unwrap()[1].id, id);
+    assert_eq!(doc.problem(Direction::Forward), None);
+    assert_eq!(doc.steps(), 1);
+    assert!(doc.undo());
+    assert_eq!(ats(&doc, Direction::Forward), [120.0, 300.0]);
+    assert!(
+        doc.put_note(Direction::Forward, 5, note(1.0, "auto"))
+            .is_err()
+    );
+}

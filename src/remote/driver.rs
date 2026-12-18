@@ -1357,6 +1357,15 @@ pub fn pace_call(car: u32, checkpoint: u32, group: u32) {
     }
 }
 
+/// With `RC2K_SOUND_LOG`: what the stage editor's pace notes window plays of the co-driver's
+/// recordings ("editor speech: <what>").
+#[cfg(debug_ui)]
+pub fn editor_speech(what: &str) {
+    if std::env::var_os("RC2K_SOUND_LOG").is_some() {
+        crate::program_log::log(&format!("editor speech: {what}"));
+    }
+}
+
 /// With `RC2K_SOUND_LOG`: the sounds the race starts (command 1) counted, and every 100 turns
 /// logged as "sound log: sound x times" in sound order.
 pub fn count_sound(racing: bool, command: u32, first_word: u32, is_turn_end: bool) {

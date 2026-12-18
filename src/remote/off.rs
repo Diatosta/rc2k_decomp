@@ -126,6 +126,11 @@ pub fn pace_groups(_pace: &crate::physics::pace_store::PaceNotes) {}
 #[inline(always)]
 pub fn pace_call(_car: u32, _checkpoint: u32, _group: u32) {}
 
+// Only the stage editor (built with the debug UI) plays them.
+#[cfg(debug_ui)]
+#[inline(always)]
+pub fn editor_speech(_what: &str) {}
+
 #[inline(always)]
 pub fn count_sound(_racing: bool, _command: u32, _first_word: u32, _is_turn_end: bool) {}
 

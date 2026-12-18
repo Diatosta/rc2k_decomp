@@ -1649,6 +1649,10 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         }
         return;
     }
+    if super::pace_notes_ui::dragging(editor) {
+        super::pace_notes_ui::follow(ui, screen, editor);
+        return;
+    }
     if let Some(begun) = editor.boxing {
         if ui.is_mouse_clicked(MouseButton::Right) {
             editor.boxing = None;
@@ -1716,6 +1720,9 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         return;
     }
     if super::sections_ui::pick_click(ui, screen, editor) {
+        return;
+    }
+    if super::pace_notes_ui::click(ui, screen, editor) {
         return;
     }
     let sculpting = editor.tool == Tool::Sculpt;

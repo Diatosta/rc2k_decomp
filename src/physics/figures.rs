@@ -326,3 +326,20 @@ pub const SURFACE_TABLES: [u32; 104] = [
     45, 60, 65, 50, 75, 35, 40, 45, 60, 65, 75, 35, 40, 45, 60, 65, 75, 65, 25, 30, 35, 50, 55, 65,
     25, 30, 35, 50, 55, 65,
 ];
+
+#[cfg(test)]
+mod pace_sign_tests {
+    /// The editor's prediction of the HUD sign and the distance words (`rc2k_core::race::pace_said`)
+    /// is the game's own table.
+    #[test]
+    fn the_editors_signs_and_distance_words_are_the_games() {
+        use rc2k_core::race::pace_said::{DISTANCE_WORDS, sign_of};
+        for code in 0..32u8 {
+            let game = super::LISTED_EVENTS[code as usize];
+            let expected = (game != u32::MAX).then_some(game as u8);
+            assert_eq!(sign_of(code), expected, "code {code:#x}");
+        }
+        let words = crate::physics::pace_store::PaceNotes::new().distance_words;
+        assert_eq!(&words[..DISTANCE_WORDS.len()], &DISTANCE_WORDS[..]);
+    }
+}

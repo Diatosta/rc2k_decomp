@@ -347,6 +347,7 @@ whole-stage view.
 | Reverse the race direction |  | turns the main road line round: its last point becomes its first, so the start and the finish swap (the route, splits, checkpoints and cameras follow on the next Apply; the main road only) |
 | Paint mode | X | hold it and sweep the left button over faces to give them the chosen picture, look or light |
 | Eyedropper | I | hold it and click a face to take its look; the clicks after give it (Esc puts it down) |
+| Add a pace note here |  | adds an auto corner call at the route's checkpoint nearest the camera, in the Pace notes window's direction |
 
 **Picture**
 
@@ -413,6 +414,8 @@ whole-stage view.
 | Reset the windows |  | puts every window back at its first place and size (none covers another), as on a first run |
 | Objects window |  | shows or hides the window of objects to put down (a filter and groups: this stage's, all, trees, buildings, vehicles, signs, people, animals, others, the groups mods name) |
 | Next-step strip |  | shows or hides the strip along the top of the view: road, details, map, rally, mod on, test drive |
+| Pace notes window |  | shows or hides the window of the co-driver's calls of a mod's stage (place, words, sign, grade) |
+| Play the pace note |  | says the selected pace note's call with the co-driver's recordings, as the race says it |
 
 **Interface**
 

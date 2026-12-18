@@ -261,10 +261,13 @@ pub enum Cmd {
     NextSteps,
     ResetWindows,
     ObjectsWindow,
+    PaceNotesWindow,
+    AddPaceNote,
+    PlayPaceNote,
 }
 
 /// How many commands there are.
-pub const COUNT: usize = Cmd::ObjectsWindow as usize + 1;
+pub const COUNT: usize = Cmd::PlayPaceNote as usize + 1;
 
 use Group::{Camera, Edit, File, Interface, Light, Picture, Tools, View, Windows};
 
@@ -801,6 +804,27 @@ pub const TABLE: [Info; COUNT] = [
         Windows,
         None,
         "shows or hides the window of objects to put down (a filter and groups: this stage's, trees, buildings, signs, people)",
+    ),
+    info(
+        Cmd::PaceNotesWindow,
+        "Pace notes window",
+        Windows,
+        None,
+        "shows or hides the window of the co-driver's calls of a mod's stage (place, words, sign, grade)",
+    ),
+    edit(
+        Cmd::AddPaceNote,
+        "Add a pace note here",
+        Edit,
+        None,
+        "adds an auto corner call at the route's checkpoint nearest the camera, in the Pace notes window's direction",
+    ),
+    info(
+        Cmd::PlayPaceNote,
+        "Play the pace note",
+        Windows,
+        None,
+        "says the selected pace note's call with the co-driver's recordings, as the race says it",
     ),
 ];
 
