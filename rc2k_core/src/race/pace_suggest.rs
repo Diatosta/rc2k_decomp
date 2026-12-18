@@ -21,6 +21,8 @@ pub struct Suggested {
     pub note: Note,
     pub kind: Kind,
     pub reason: String,
+    /// What the co-driver says, an `auto` corner as the game will grade it ("long right 3").
+    pub says: String,
 }
 
 /// The suggestions for a route, and a line for each one left out.
@@ -100,6 +102,20 @@ fn fitted(found: Vec<finder::Suggestion>, route: &Route, direction: Direction) -
                 continue;
             }
         };
+        let head = match s.phrases.first() {
+            Some(finder::Phrase::Bend { side, grade, long }) => {
+                format!(
+                    "{}{} {grade}",
+                    if *long { "long " } else { "" },
+                    side.name()
+                )
+            }
+            _ => call.name(),
+        };
+        let says = std::iter::once(head)
+            .chain(then.iter().map(|p| p.name()))
+            .collect::<Vec<_>>()
+            .join(" ");
         out.notes.push(Suggested {
             note: Note {
                 at: s.at,
@@ -111,6 +127,7 @@ fn fitted(found: Vec<finder::Suggestion>, route: &Route, direction: Direction) -
             },
             kind: s.kind,
             reason: s.reason,
+            says,
         });
     }
     // Each note the file cannot hold or the route cannot take (the slots of a crowded checkpoint)
@@ -277,6 +294,7 @@ mod tests {
             "{s:?}"
         );
         assert_eq!(s.notes[0].kind, Kind::Bend);
+        assert_eq!(s.notes[0].says, "left 4");
         // A quarter turn round 40 m: 63 m of arc and a checkpoint of road each side, about 80
         // m: 1.1 degrees a metre, the game's grade 4.
         assert!(

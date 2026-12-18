@@ -12,7 +12,7 @@
 use super::panel::Screen;
 use super::state::{Editor, Target};
 use crate::platform::ffi::imgui::ui::{
-    MouseButton, TabItemFlags, TableColumnFlags, TableFlags, Ui,
+    MouseButton, TabItemFlags, TableColumnFlags, TableFlags, TreeNodeFlags, Ui,
 };
 use rc2k_core::race::pace_file::{Corner, Direction, Note, PaceFile, Phrase, PlaceError, phrases};
 use rc2k_core::race::pace_said::{self, Said};
@@ -34,6 +34,8 @@ const NOTE: [f32; 4] = [1.0, 0.82, 0.3, 1.0];
 const CHOSEN: [f32; 4] = [0.45, 1.0, 1.0, 1.0];
 const WRONG: [f32; 4] = [1.0, 0.35, 0.3, 1.0];
 const HEARD: [f32; 4] = [0.7, 1.0, 0.5, 1.0];
+/// A suggested call's mark (a ticked one is filled).
+const SUGGESTED: [f32; 4] = [0.85, 0.55, 1.0, 1.0];
 /// The words of a row that are wrong.
 const RED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 /// Notes farther from the camera than this have only their number, and farther than `MARK_REACH`
@@ -49,6 +51,8 @@ const ABOVE: f64 = 4.0;
 const SPEECH_GAP: Duration = Duration::from_millis(25);
 /// The rows the list shows before it scrolls.
 const LIST_ROWS: f32 = 8.0;
+/// What a cell too narrow for its text ends with (the whole text in its tooltip).
+const CUT: &str = "...";
 
 /// What a click on the route is to set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -248,6 +252,12 @@ pub struct Window {
     speech: Speech,
     /// The window is to be folded (true) or unfolded at the next frame (the test driver's).
     pub(super) fold: Option<bool>,
+    /// The list of suggested calls is open: their marks are drawn.
+    review: bool,
+    /// The list is to be opened (true) or closed at the next frame (the test driver's).
+    review_wanted: Option<bool>,
+    /// Each suggestion's tick, in the order of `State::suggested` (all ticked when suggested).
+    pub(super) ticked: Vec<bool>,
 }
 
 impl Default for Window {
@@ -266,6 +276,9 @@ impl Default for Window {
             view: None,
             speech: Speech::default(),
             fold: None,
+            review: false,
+            review_wanted: None,
+            ticked: Vec::new(),
         }
     }
 }
@@ -622,12 +635,12 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
                 doc.set_listed(direction, true)
             });
         }
+        suggestions(ui, editor);
         return;
     }
     problems(ui, editor);
     list(ui, editor);
-    // The review list of calls suggested from the road goes here, under the notes and above the
-    // selected note's editor.
+    suggestions(ui, editor);
     selected_note(ui, editor);
     add_form(ui, editor);
     ui.separator();
@@ -782,7 +795,7 @@ fn list(ui: &Ui, editor: &mut Editor) {
     ui.table_setup_column_stretch_weight("Long", TableColumnFlags::NONE, 0.5);
     ui.table_setup_column_stretch_weight("Says", TableColumnFlags::NONE, 2.6);
     ui.table_setup_column_stretch_weight("Sign", TableColumnFlags::NONE, 0.4);
-    ui.table_setup_column_stretch_weight("Auto grade", TableColumnFlags::NONE, 1.3);
+    ui.table_setup_column_stretch_weight("Auto grade", TableColumnFlags::NONE, 1.7);
     ui.table_setup_column_stretch_weight("Heard at", TableColumnFlags::NONE, 0.7);
     ui.table_headers_row();
     let mut clicked = None;
@@ -817,9 +830,10 @@ fn list(ui: &Ui, editor: &mut Editor) {
         }
         ui.table_next_column();
         let words = row.map_or_else(|| file_words(note), Said::words);
-        ui.text_colored(
+        cell_text(
+            ui,
             colour,
-            if note.apart {
+            &if note.apart {
                 format!("{words} (apart)")
             } else {
                 words
@@ -837,9 +851,10 @@ fn list(ui: &Ui, editor: &mut Editor) {
         }
         ui.table_next_column();
         if let Some(auto) = row.and_then(|r| r.auto) {
-            ui.text_colored(
+            cell_text(
+                ui,
                 colour,
-                format!(
+                &format!(
                     "{}, {:.0} deg",
                     pace_said::code_words(auto.code),
                     auto.degrees.abs()
@@ -850,7 +865,7 @@ fn list(ui: &Ui, editor: &mut Editor) {
         match row {
             Some(r) if r.opens_call => {
                 let at = metres.get(r.heard_at).copied().unwrap_or_default();
-                ui.text_colored(colour, format!("{at:.0} m"));
+                cell_text(ui, colour, &format!("{at:.0} m"));
             }
             Some(_) => ui.text_disabled("joined"),
             None => {}
@@ -860,6 +875,164 @@ fn list(ui: &Ui, editor: &mut Editor) {
         let w = &mut editor.pace.window;
         w.selected = (w.selected != Some(id)).then_some(id);
         w.picking = None;
+    }
+}
+
+/// `text` in a table's cell, cut to the cell's width with "..." when it is wider (the whole text in
+/// the cell's tooltip), so that no text runs into the next column.
+fn cell_text(ui: &Ui, colour: [f32; 4], text: &str) {
+    let room = ui.content_region_avail()[0];
+    if ui.calc_text_size(text)[0] <= room {
+        ui.text_colored(colour, text);
+        return;
+    }
+    // The longest start of the text that fits with the cut's mark, found by halving.
+    let ends: Vec<usize> = text.char_indices().map(|(k, _)| k).collect();
+    let cut = |n: usize| format!("{}{CUT}", text[..ends[n]].trim_end());
+    let (mut fits, mut over) = (0, ends.len());
+    while over - fits > 1 {
+        let mid = (fits + over) / 2;
+        if ui.calc_text_size(cut(mid))[0] <= room {
+            fits = mid;
+        } else {
+            over = mid;
+        }
+    }
+    ui.text_colored(colour, cut(fits));
+    if ui.is_item_hovered() {
+        ui.tooltip_text(text);
+    }
+}
+
+/// The suggestions of `direction`: their places in `State::suggested`.
+fn offered(editor: &Editor, direction: Direction) -> Vec<usize> {
+    editor
+        .pace
+        .suggested
+        .iter()
+        .enumerate()
+        .filter(|(_, (d, _))| *d == direction)
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// The calls suggested from the road (`pace_notes::suggest`), for review: each with a tick and its
+/// reason; the ticked ones, or all, taken among the notes or in their place (one step).
+fn suggestions(ui: &Ui, editor: &mut Editor) {
+    if let Some(open) = editor.pace.window.review_wanted.take() {
+        ui.set_next_item_open(open);
+    }
+    let open = ui.collapsing_header("Suggested from the road", TreeNodeFlags::empty());
+    editor.pace.window.review = open;
+    if !open {
+        return;
+    }
+    if ui.button("Suggest") {
+        super::pace_notes::suggest(editor);
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Reads the course's route both ways: bends (auto corners the game grades), square corners, hairpins, crests, the junctions, fords and bridges of the stage's lines, the finish. Nothing changes until you take them.",
+        );
+    }
+    let w = &mut editor.pace.window;
+    w.ticked.resize(editor.pace.suggested.len(), true);
+    let direction = w.direction;
+    let shown = offered(editor, direction);
+    if editor.pace.suggested.is_empty() {
+        ui.same_line();
+        ui.text_disabled("No suggestions yet.");
+        return;
+    }
+    ui.same_line();
+    if ui.button("Tick all") {
+        for &k in &shown {
+            editor.pace.window.ticked[k] = true;
+        }
+    }
+    ui.same_line();
+    if ui.button("Tick none") {
+        for &k in &shown {
+            editor.pace.window.ticked[k] = false;
+        }
+    }
+    if shown.is_empty() {
+        ui.text_wrapped(format!(
+            "Nothing is suggested for the {} direction.",
+            direction.key()
+        ));
+        return;
+    }
+    let flags =
+        TableFlags::BORDERS | TableFlags::ROW_BG | TableFlags::SCROLL_Y | TableFlags::RESIZABLE;
+    let rows = (shown.len() as f32 + 1.0).min(LIST_ROWS + 1.0);
+    let height = rows * ui.text_line_height_with_spacing() * 1.25;
+    if let Some(_table) =
+        ui.begin_table_with_sizing("##pace_suggested", 6, flags, [0.0, height], 0.0)
+    {
+        ui.table_setup_scroll_freeze(0, 1);
+        ui.table_setup_column_stretch_weight("Take", TableColumnFlags::NONE, 0.45);
+        ui.table_setup_column_stretch_weight("At (m)", TableColumnFlags::NONE, 0.7);
+        ui.table_setup_column_stretch_weight("Long", TableColumnFlags::NONE, 0.5);
+        ui.table_setup_column_stretch_weight("Says", TableColumnFlags::NONE, 1.8);
+        ui.table_setup_column_stretch_weight("What", TableColumnFlags::NONE, 0.9);
+        ui.table_setup_column_stretch_weight("Why", TableColumnFlags::NONE, 3.0);
+        ui.table_headers_row();
+        let text = ui.style_color(crate::platform::ffi::imgui::ui::StyleColor::Text);
+        for (n, &k) in shown.iter().enumerate() {
+            let (_, s) = &editor.pace.suggested[k];
+            let (note, kind, reason, says) =
+                (s.note.clone(), s.kind, s.reason.clone(), s.says.clone());
+            ui.table_next_row();
+            ui.table_next_column();
+            let mut tick = editor.pace.window.ticked[k];
+            if ui.checkbox(format!("{}##pace_tick{k}", n + 1), &mut tick) {
+                editor.pace.window.ticked[k] = tick;
+            }
+            ui.table_next_column();
+            cell_text(ui, text, &format!("{:.1}", note.at));
+            ui.table_next_column();
+            if let Some(to) = note.to {
+                cell_text(ui, text, &format!("{:.0}", to - note.at));
+            }
+            ui.table_next_column();
+            cell_text(ui, SUGGESTED, &says);
+            ui.table_next_column();
+            cell_text(ui, text, kind.name());
+            ui.table_next_column();
+            cell_text(ui, text, &reason);
+        }
+    }
+    let ticked: Vec<usize> = shown
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| editor.pace.window.ticked[**k])
+        .map(|(n, _)| n)
+        .collect();
+    {
+        let _off = ui.begin_disabled_with_cond(ticked.is_empty());
+        if ui.button(format!("Take ticked ({})", ticked.len())) {
+            super::pace_notes::take(editor, direction, Some(&ticked), false);
+        }
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Puts the ticked suggestions among the notes (one step of undo); one that overlaps a note there is left out",
+        );
+    }
+    ui.same_line();
+    if ui.button("Take all") {
+        super::pace_notes::take(editor, direction, None, false);
+    }
+    ui.same_line();
+    if ui.button("In place of the notes") {
+        super::pace_notes::take(editor, direction, None, true);
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(format!(
+            "Every suggestion of the {} direction in place of its notes (one step of undo: Ctrl+Z puts the notes back)",
+            direction.key()
+        ));
     }
 }
 
@@ -1425,6 +1598,9 @@ pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
         return;
     };
     let route = view.route(w.direction);
+    if w.review {
+        suggestion_marks(ui, screen, editor, route);
+    }
     let Some(notes) = editor.pace.doc.notes(w.direction) else {
         return;
     };
@@ -1524,6 +1700,70 @@ pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
             list.add_circle(at, END_RADIUS, colour)
                 .thickness(2.0)
                 .build();
+        }
+    }
+}
+
+/// The marks of the direction's suggestions (while their list is open): a post with a ring at each
+/// one's start (filled when it is ticked), its stretch thin, its number and words near.
+fn suggestion_marks(ui: &Ui, screen: &Screen, editor: &Editor, route: &RouteView) {
+    let w = &editor.pace.window;
+    let list = ui.get_background_draw_list();
+    let eye = editor.camera.place;
+    for (n, k) in offered(editor, w.direction).into_iter().enumerate() {
+        let suggested = &editor.pace.suggested[k].1;
+        let note = &suggested.note;
+        let ticked = w.ticked.get(k).copied().unwrap_or(true);
+        let Some(start) = route.place_at(note.at) else {
+            continue;
+        };
+        let far = (0..3)
+            .map(|c| (start[c] - eye[c]).powi(2))
+            .sum::<f64>()
+            .sqrt();
+        if far > MARK_REACH {
+            continue;
+        }
+        if let Some(to) = note.to {
+            let faint = [SUGGESTED[0], SUGGESTED[1], SUGGESTED[2], 0.5];
+            let inside: Vec<[f64; 3]> = std::iter::once(note.at)
+                .chain(
+                    route
+                        .metres
+                        .iter()
+                        .copied()
+                        .filter(|&m| m > note.at && m < to),
+                )
+                .chain(std::iter::once(to))
+                .filter_map(|m| route.place_at(m))
+                .collect();
+            for pair in inside.windows(2) {
+                if let Some((a, b)) =
+                    screen.segment(lift(units(pair[0]), 0.5), lift(units(pair[1]), 0.5))
+                {
+                    list.add_line(a, b, faint).thickness(2.0).build();
+                }
+            }
+        }
+        if let Some((foot, top)) = screen
+            .on_window(units(start))
+            .zip(screen.on_window(lift(units(start), MARK_HEIGHT * 1.6)))
+        {
+            list.add_line(foot, top, SUGGESTED).thickness(2.0).build();
+            list.add_circle(top, END_RADIUS + 1.0, SUGGESTED)
+                .filled(ticked)
+                .thickness(2.0)
+                .build();
+            let label = if far < LABEL_REACH {
+                format!("S{} {}", n + 1, suggested.says)
+            } else {
+                format!("S{}", n + 1)
+            };
+            list.add_text(
+                [top[0] + END_RADIUS + 4.0, top[1] - END_RADIUS - 2.0],
+                SUGGESTED,
+                label,
+            );
         }
     }
 }
@@ -1637,7 +1877,7 @@ pub(super) fn remote(
             .map(|held| (held.id, held.note.at))
             .ok_or_else(|| format!("{} has no note {}", d.key(), n + 1))
     };
-    const COMMANDS: [&str; 6] = ["window", "select", "show", "play", "said", "here"];
+    const COMMANDS: [&str; 7] = ["window", "select", "show", "play", "said", "here", "review"];
     if !words.first().is_some_and(|w| COMMANDS.contains(w)) {
         return None;
     }
@@ -1686,6 +1926,32 @@ pub(super) fn remote(
             Some("here") => {
                 add_here(editor);
                 editor.message.clone()
+            }
+            Some("review") => {
+                // `review on|off`, or `review tick N,N..` (the direction shown's suggestions,
+                // from 1; the others unticked).
+                match words.get(1).copied() {
+                    Some("tick") => {
+                        let picked: Vec<usize> = words
+                            .get(2)
+                            .unwrap_or(&"")
+                            .split(',')
+                            .filter_map(|w| w.trim().parse::<usize>().ok()?.checked_sub(1))
+                            .collect();
+                        let shown = offered(editor, editor.pace.window.direction);
+                        let w = &mut editor.pace.window;
+                        w.ticked.resize(editor.pace.suggested.len(), true);
+                        for (n, &k) in shown.iter().enumerate() {
+                            w.ticked[k] = picked.contains(&n);
+                        }
+                        format!("{} of {} ticked", picked.len(), shown.len())
+                    }
+                    other => {
+                        let on = other != Some("off");
+                        editor.pace.window.review_wanted = Some(on);
+                        format!("review list {}", if on { "open" } else { "closed" })
+                    }
+                }
             }
             Some(other) => return Err(format!("{other}: not a command of the window")),
             None => return Err("a command expected".to_owned()),

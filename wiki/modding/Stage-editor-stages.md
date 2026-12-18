@@ -212,9 +212,14 @@ What the editor does with the notes besides:
   (a few of the game's notes say "into" or a distance by hand, or have a corner after their first word) is left out and
   listed in `rc2k.log`.
 - **Suggest calls from the road**: the editor reads the course's route (both directions) and suggests a note for each
-  bend, with the reason for each in words, for you to take all of them or only some. Nothing changes until you take
-  them; taking them is one step of the timeline, put among the notes already there (a suggestion that overlaps one of
-  them is left out) or in place of them all. What is suggested:
+  bend, with the reason for each in words, for you to take all of them or only some. In the Pace notes window, open
+  **Suggested from the road** and press **Suggest**: the direction's suggestions are listed under its notes (where,
+  how long, what the co-driver will say, with an `auto` corner's grade as the game will give it, what made it and why;
+  a reason too long for its column is whole in its tooltip), each ticked, and marked in the view in violet (a ring
+  filled when it is ticked) while the list is open. **Take ticked**, **Take all** or **In place of the notes**.
+  Nothing changes until you take them; taking them is one step of the timeline, put among the notes already there (a
+  suggestion that overlaps one of them is left out, and `rc2k.log` names it) or in place of them all. The list stays
+  until the road is applied again. What is suggested:
   - **Bends**: a stretch of road turning one way (at least 12 degrees in all) becomes an `auto` corner from a
     checkpoint before its turn to one after it, as the game's own stages place theirs. The game grades an `auto` corner
     itself as the stage loads (its turn over its length, `1` the gentlest to `5`, and `long` from 120 m), so the
