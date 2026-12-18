@@ -141,7 +141,8 @@ impl RouteView {
         Some(std::array::from_fn(|i| pa[i] + (pb[i] - pa[i]) * t))
     }
 
-    /// The route's length from the start line, in metres.
+    /// The route's length from the start line, in metres (for the test driver's description).
+    #[cfg(feature = "remote")]
     fn length(&self) -> f64 {
         self.metres.last().copied().unwrap_or(0.0)
     }
