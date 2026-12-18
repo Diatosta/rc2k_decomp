@@ -2,11 +2,11 @@
 
 *Category: [Modding](Modding)*
 
-`career_test` is a small career built on the [interface programs'](Program-interface) API. It is a test, not a
-game mode: it shows that the pieces a career needs work together, so that a modder can start from it. Its mod folder is `mods/career_test` and its
+`career_test` is a small career built on the [interface programs'](Program-interface) API, to copy from. It is not
+balanced as a game mode. The game has no money and no career: the mod keeps them in its own store. Its mod folder is `mods/career_test` and its
 source is in the repository's `tools/programs/career_test/`; the `README.md` there walks through it.
 
-## What it shows
+## The pieces it uses
 
 | A career needs | The API piece it uses |
 | --- | --- |
@@ -26,7 +26,7 @@ closes a page, and the **< Back** buttons do the same. A line that is only told 
 a fact: the moves pass it by, and a button or a list row that cannot be used is grey with its reason beside it.
 
 1. **New career** (the first page, for a player who has none) gives 20000 to spend and no car.
-2. **Garage**: buy one of the three cheapest cars of the game (a base price and more for the engine's bhp; a new car
+2. **Garage**: buy one of eight of the game's cars, spread from the weakest to the strongest (a base price and more for the engine's bhp; a new car
    comes new, with no upgrades), and upgrade **power**, **grip** and **brakes** (3 levels each, 1000, 2000 and 3000;
    each level is 6 per cent of the car's figure, so at most 1180: the game takes any figure from 0 to 65535, [Interface programs](Program-interface#what-the-modifiers-do-from-low-to-high)).
 3. **Events**: five whole rallies (the first five of the game's, every stage of each), each with an

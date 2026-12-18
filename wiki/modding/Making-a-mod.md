@@ -7,8 +7,7 @@ Three small mods show the three kinds of content a mod can add, and how they fit
 brings them in its own `mods` folder (`./build.sh <target>`: `dist/<target>/mods/`). The repository's
 `mods/README.md` lists them and the other samples.
 
-This page says how each is made: the track with the stage editor, the other two by writing the files shown
-below. A first mod, with one changed picture, is on [Your first mod](Your-first-mod); every key of every file
+The track is made with the stage editor, the other two by writing the files shown below. A first mod, with one changed picture, is on [Your first mod](Your-first-mod); every key of every file
 is on the reference pages listed on [Modding](Modding#every-page).
 
 A mod is used by having its folder in the game's `mods` folder, starting the game and switching it on at
@@ -76,7 +75,7 @@ mods/night_hud/
   README.md
 mod_sources/night_hud/      the project (--project-dir <folder> puts it elsewhere)
   src/lib.rs                the program: a line with the car's speed at the top of the screen
-  Cargo.toml                one dependency, the game's API crate (`rc2k_program = "0.1"`, nothing to switch on)
+  Cargo.toml                one dependency, the game's API crate (`rc2k_program = "0.1.0"`, nothing to switch on)
   rust-toolchain.toml       the Rust version and the WebAssembly target; rustup installs them
   .cargo/config.toml        builds for WebAssembly by default
   build.cmd, build.sh       the build script
@@ -277,7 +276,7 @@ each section, and the log names each section a car finishes.
   [Editor modes](Program-editor-modes).
 - **`rc2k_test_pack`**: an asset pack of three models and three pictures ([Asset packs](Adding-models-and-pictures)).
 - **`hires_sample`**: one picture of 2048 x 2048, a test card ("2048", a fine grid and rings), in place of the texture
-  of the start banner. It shows that a replacement may be any size ([Replacement textures](Replacement-textures)); the
+  of the start banner. A replacement may be any size ([Replacement textures](Replacement-textures)); the
   picture is made by `tools/hires_sample/make_picture.py` and kept in the mod.
 
 The samples' programs are built by `./build.sh <target>` (or `build.cmd`) with the game's pinned toolchain and its

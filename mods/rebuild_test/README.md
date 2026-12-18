@@ -52,6 +52,6 @@ it.
 
 ## Wiki
 
-- [Editor modes](../../wiki/Program-editor-modes.md)
-- [Course builders](../../wiki/Program-course-builders.md)
-- [Course files](../../wiki/Course-files.md)
+- [Editor modes](../../wiki/modding/Program-editor-modes.md)
+- [Course builders](../../wiki/modding/Program-course-builders.md)
+- [Course files](../../wiki/contributing/Course-files.md)

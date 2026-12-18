@@ -5,7 +5,7 @@ edition = "2024"
 
 # The foundation of the game's program: typed cells and stores, the x87-exact arithmetic, text
 # building, the refusal types and the program's log. It sits below the platform, the drawing and
-# the game, and depends on nothing of them: the compiler keeps it so (`wiki/Code-layers`).
+# the game, and depends on nothing of them: the compiler keeps it so (`wiki/contributing/Code-layers`).
 [features]
 # The program's remote control builds: the simulation hash walks the records (`memory::plain_record`).
 remote = []

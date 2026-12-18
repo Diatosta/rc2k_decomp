@@ -71,15 +71,15 @@ names the car choice's pages, the service background and the results picture.
 
 1. In the game's folder run `rc2k --new-mod my_car --mod-name "My car"`. It makes `mods/my_car/` with its `mod.toml`
    and a `README.md` that lists what a mod can hold.
-2. Install Blender and the car exporter add-on (see [Making a car](../../wiki/Making-a-car.md)). Model the car,
+2. Install Blender and the car exporter add-on (see [Making a car](../../wiki/modding/Making-a-car.md)). Model the car,
    with the parts named by role, and export it with the add-on into `mods/my_car/`.
 3. To see the whole route in one script, run `blender -b --python tools/test_assets/make_car.py -- <folder>/rc2k_test_car`.
    It also runs `make_car_icon.py` and `make_car_media.py` for the icon, sounds and pictures.
-4. Check `cars/<id>.toml` against [Car files](../../wiki/Car-files.md), switch the mod on and find the car in the car choice.
+4. Check `cars/<id>.toml` against [Car files](../../wiki/modding/Car-files.md), switch the mod on and find the car in the car choice.
 
 ## Wiki
 
-- [Making a car](../../wiki/Making-a-car.md)
-- [Car files](../../wiki/Car-files.md)
-- [Asset packs](../../wiki/Adding-models-and-pictures.md)
-- [Rallies and cars](../../wiki/Mod-rallies-and-cars.md)
+- [Making a car](../../wiki/modding/Making-a-car.md)
+- [Car files](../../wiki/modding/Car-files.md)
+- [Asset packs](../../wiki/modding/Adding-models-and-pictures.md)
+- [Rallies and cars](../../wiki/modding/Mod-rallies-and-cars.md)

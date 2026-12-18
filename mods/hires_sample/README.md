@@ -33,17 +33,17 @@ it does not change how the game plays, and the game's records and replays stay i
 
 ## Make your own
 
-1. Find the name of the game's file you want to replace (see [Textures and pictures (PCX)](../../wiki/Textures-PCX.md)).
+1. Find the name of the game's file you want to replace (see [Textures and pictures (PCX)](../../wiki/contributing/Textures-PCX.md)).
 2. In the game's folder run `rc2k --new-mod my_look --mod-name "My look"`. It makes `mods/my_look/` with its `mod.toml`
    and a `README.md` that lists what a mod can hold.
-   [Your first mod](../../wiki/Your-first-mod.md) walks through the same mod by hand.
+   [Your first mod](../../wiki/modding/Your-first-mod.md) walks through the same mod by hand.
 3. Put your picture at `mods/my_look/files/<folder>/<NAME>.png`, the same folder and name as the game's file.
 4. To make the test card: `python3 tools/hires_sample/make_picture.py OUT.png [LABEL]` (needs Pillow).
 5. Switch the mod on and look at the place the picture is used. See
-   [Testing a mod](../../wiki/Testing-a-mod.md) if it does not show.
+   [Testing a mod](../../wiki/modding/Testing-a-mod.md) if it does not show.
 
 ## Wiki
 
-- [Your first mod](../../wiki/Your-first-mod.md)
-- [Replacement textures](../../wiki/Replacement-textures.md)
-- [Replacing the game's files](../../wiki/Replacing-the-games-files.md)
+- [Your first mod](../../wiki/modding/Your-first-mod.md)
+- [Replacement textures](../../wiki/modding/Replacement-textures.md)
+- [Replacing the game's files](../../wiki/modding/Replacing-the-games-files.md)

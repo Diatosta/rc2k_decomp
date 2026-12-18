@@ -63,7 +63,7 @@ pub(super) fn decode_png(
         // The area as it is now, worked on as a copy and put back.
         let mut buffer = crate::gfx::picture::read_bytes(buffers, pixels, 0, area)?;
         png::inflate(&file[start..start + length], &mut buffer)?;
-        // Fixed ("A PNG picture's first row read against stray memory", `wiki/Fixed-bugs.md`):
+        // Fixed ("A PNG picture's first row read against stray memory", `wiki/playing/Fixed-bugs.md`):
         // the row above the first is zeros, as PNG has it (the game read the memory before the
         // picture buffer there, which a first row filtered Up, Average or Paeth adds in).
         png::unfilter(&mut buffer, row_bytes, header.height, step, &|_| 0)?;

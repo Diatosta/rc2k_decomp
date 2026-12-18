@@ -285,6 +285,8 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
 /// What the Entries section's widgets asked for.
 enum Act {
     Delete(u32),
+    /// The entries the last build left out, deleted in one step.
+    DeleteLeftOut,
     GoTo([i32; 3]),
     Set {
         id: u32,
@@ -335,6 +337,15 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
             open.skipped.len()
         ));
         drop(red);
+        if ui.button("Remove the entries that did not apply") {
+            acts.push(Act::DeleteLeftOut);
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Deletes from the document the entries the build left out (the red ones): they change nothing in the course. One step of undo; nothing is removed unless you press this.",
+            );
+        }
     }
     match open.chosen.as_slice() {
         [] => ui.text_disabled("No entry chosen."),
@@ -609,6 +620,29 @@ fn entry_act(editor: &mut Editor, act: Act) {
                 open.chosen.retain(|c| *c != id);
             }
         }
+        Act::DeleteLeftOut => {
+            let Some(open) = editor.modes.open.as_ref() else {
+                return;
+            };
+            let ids = left_out_ids(open.skipped.keys().copied(), |id| {
+                open.document.entry(id).is_some()
+            });
+            if ids.is_empty() {
+                return;
+            }
+            carry_out(
+                editor,
+                vec![Op::Group {
+                    label: "remove the entries that did not apply".to_owned(),
+                    ops: ids.iter().map(|&id| Op::Remove { id }).collect(),
+                }],
+            );
+            // A refused step leaves them in the document, and chosen.
+            if let Some(open) = editor.modes.open.as_mut() {
+                let document = &open.document;
+                open.chosen.retain(|&c| document.entry(c).is_some());
+            }
+        }
         Act::Set { id, tag, value } => {
             let Some(open) = editor.modes.open.as_ref() else {
                 return;
@@ -625,6 +659,14 @@ fn entry_act(editor: &mut Editor, act: Act) {
             }
         }
     }
+}
+
+/// The entries to remove of those the build left out: the ones the document still has, by their
+/// numbers.
+fn left_out_ids(skipped: impl Iterator<Item = u32>, in_document: impl Fn(u32) -> bool) -> Vec<u32> {
+    let mut ids: Vec<u32> = skipped.filter(|&id| in_document(id)).collect();
+    ids.sort_unstable();
+    ids
 }
 
 /// Ops of the editor's own (the Entries section's edits), applied like a program's.

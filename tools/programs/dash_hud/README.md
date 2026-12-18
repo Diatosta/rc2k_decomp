@@ -240,8 +240,8 @@ The program's own tests run on your machine: `cargo test -p dash_hud --target <y
 
 ## Wiki
 
-- [Interface programs, HUD pieces](../../../wiki/Program-interface.md): the inputs, the drawing commands, round
+- [Interface programs, HUD pieces](../../../wiki/modding/Program-interface.md): the inputs, the drawing commands, round
   clips, measuring a text, the pictures, the pieces of the game's HUD
-- [The manifest](../../../wiki/Mod-manifest.md): `[[hud_pieces]]`
-- [Mod programs](../../../wiki/Mod-programs.md), [Testing a mod](../../../wiki/Testing-a-mod.md)
+- [The manifest](../../../wiki/modding/Mod-manifest.md): `[[hud_pieces]]`
+- [Mod programs](../../../wiki/modding/Mod-programs.md), [Testing a mod](../../../wiki/modding/Testing-a-mod.md)
 - [`damage_hud`](../damage_hud/README.md): a piece that adds to the HUD instead of replacing

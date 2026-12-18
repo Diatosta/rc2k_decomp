@@ -267,7 +267,7 @@ pub fn single_rally_split<G: Game>(e: &mut G) -> Result<(), G::Error> {
         e.set(Var::Current, 0);
         e.set_participation(0, Participation::TakesPart);
         // Both cars repaired (fixed bug: "The second player's car is not repaired between
-        // split-screen stages" in wiki/Fixed-bugs.md); the current player is 0 again for the race.
+        // split-screen stages" in wiki/playing/Fixed-bugs.md); the current player is 0 again for the race.
         for player in 0..2 {
             e.set(Var::Current, player);
             e.run(Call::RepairCar)?;

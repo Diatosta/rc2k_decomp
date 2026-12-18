@@ -118,4 +118,7 @@ follow:
 
 A change that alters something the wiki describes (a switch, a build step, a file format, a
 module's job) updates the wiki page in the same commit. The wiki's source is the `wiki/`
-folder of the repository.
+folder of the repository: `Home.md` and `_Sidebar.md` at its top, the pages in
+`playing/`, `modding/` and `contributing/` by reader. The published wiki is one set of pages, so a
+link names a page without its folder (`[Car files](Car-files)`), a page's name is in one folder
+only, and a page moves between folders with no change to its links.

@@ -95,7 +95,7 @@ pub struct SectionRow<T> {
 
 /// A section's best times: ten rows 0x19 apart from y 0xF0, each with a flag and a car sprite.
 /// The second, wrong sprite over each car is gone: "The section best times drew a second, wrong
-/// sprite" in `wiki/Fixed-bugs.md`.
+/// sprite" in `wiki/playing/Fixed-bugs.md`.
 pub fn section_best_times<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     rows: &[SectionRow<S::Text>; 10],
