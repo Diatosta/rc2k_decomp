@@ -224,14 +224,15 @@ impl CourseImage {
         Ok(())
     }
 
-    /// `extras` with the faces' own picture corners added, each face numbered as `number` says
+    /// `extras` with the faces' own picture corners put in, each face numbered as `number` says
     /// (a face it gives none, a face gone, has its corners left out): what a file is written with.
+    /// The image's are the only ones written: picture corners `extras` held (of the course they were
+    /// read with, whose faces are not these) are dropped.
     pub(super) fn carrying_pictures<'a>(
         &self,
         extras: &'a Extras,
         number: impl Fn(u32) -> Option<u32>,
     ) -> Cow<'a, Extras> {
-        // The image's own are the course's: extras read from a file may hold the ones it had.
         if self.pictures.is_empty() && extras.face_pictures.is_empty() {
             return Cow::Borrowed(extras);
         }

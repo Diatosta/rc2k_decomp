@@ -202,6 +202,18 @@ pub(in crate::editor) fn reapply(editor: &mut Editor) {
 /// has no step to undo to). The other lines stood on the ground it replaces: they are applied again
 /// on the new ground once the editor holds the new course (`reapply`).
 pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
+    let bare = editor.lines.bare == Bare::Laying(line.id);
+    let waiting = apply_road_as(editor, line, bare);
+    // Laying the stage from its lines alone is this one Apply: once it is done or refused, an
+    // Apply is an Apply again.
+    if bare && !waiting {
+        editor.lines.bare = Bare::Off;
+    }
+}
+
+/// `apply_road`, laying the stage from its lines alone when `bare` (`road_apply::lay_bare`).
+/// Whether it waits for its build (started here: the apply is asked again when it is done).
+fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
     let label = line.label();
     // The kinds of the textures numbered after the stage's own (a game stage's edit list has some).
     let listed: Vec<u32> = if matches!(editor.target, crate::editor::state::Target::Edits) {
@@ -221,7 +233,7 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
             Ok(kit) => Some(kit),
             Err(why) => {
                 editor.refuse(format!("not applied: the gates' posts: {why}"));
-                return;
+                return false;
             }
         }
     } else {
@@ -233,18 +245,24 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
         extras: &mut editor.extras.textures,
         listed: &listed,
     };
-    let plan = match road_apply::plan(
-        &editor.image,
-        &editor.session,
-        &mut textures,
-        line.id,
-        editor.laid_reference.is_some(),
-        gates.as_ref().map(|(kit, _)| kit.clone()),
-    ) {
+    let kit = gates.as_ref().map(|(kit, _)| kit.clone());
+    let planned = if bare {
+        road_apply::plan_bare(&editor.image, &editor.session, &mut textures, line.id, kit)
+    } else {
+        road_apply::plan(
+            &editor.image,
+            &editor.session,
+            &mut textures,
+            line.id,
+            editor.laid_reference.is_some(),
+            kit,
+        )
+    };
+    let plan = match planned {
         Ok(plan) => plan,
         Err(why) => {
             editor.refuse(format!("not applied: {why}"));
-            return;
+            return false;
         }
     };
     // The roads are built on a thread of their own (a very long road takes a while, and may be
@@ -255,20 +273,21 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
         Some(Ok(output)) => output,
         Some(Err(why)) => {
             editor.refuse_at(format!("not applied: {}", why.0), why.1);
-            return;
+            return false;
         }
         None => {
             editor
                 .lines
                 .jobs
                 .start(inputs, crate::editor::road_job::Purpose::Apply(line.id));
-            return;
+            return true;
         }
     };
-    // What the last Apply laid, which hand work is told from.
+    // What the last Apply laid, which hand work is told from (not wanted when nothing is carried).
     let stored = match editor
         .laid_reference
         .as_deref()
+        .filter(|_| !bare)
         .map(CourseImage::parse_file)
     {
         Some(Ok((image, _))) => Some(image),
@@ -277,25 +296,29 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
                 "not applied: the record of what the roads laid last time (lines.laid beside the stage's lines) cannot be read: {}",
                 why.0
             ));
-            return;
+            return false;
         }
         None => None,
     };
     let before_failed = output.before_failed;
-    let laid = road_apply::lay_from(
-        &editor.image,
-        &editor.session,
-        plan,
-        output.built,
-        output.before,
-        stored,
-    );
+    let laid = if bare {
+        road_apply::lay_bare(plan, output.built)
+    } else {
+        road_apply::lay_from(
+            &editor.image,
+            &editor.session,
+            plan,
+            output.built,
+            output.before,
+            stored,
+        )
+    };
     // The stage as it is now, to give back when the Apply is undone.
     let snapshot = match snapshot_of(editor) {
         Ok(snapshot) => snapshot,
         Err(why) => {
             editor.refuse(format!("not applied: {why}"));
-            return;
+            return false;
         }
     };
     let finished = editor.extras_to_save().and_then(|mut extras| {
@@ -308,7 +331,7 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
         Ok(finished) => finished,
         Err(why) => {
             editor.refuse(format!("not applied: {why}"));
-            return;
+            return false;
         }
     };
     editor.lines.preview.set_place(None);
@@ -319,7 +342,12 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
         .timeline
         .made(rc2k_core::stage_edit::timeline::Owner::Apply);
     editor.message = format!(
-        "{}{}",
+        "{}{}{}",
+        if bare {
+            "the stage laid again from its lines alone: "
+        } else {
+            ""
+        },
         road_apply::message(&label, &laid, &finished),
         dropped.note(editor.apply_history.budget())
     );
@@ -370,6 +398,7 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
     }
     editor.reapply_lines = finished.others;
     editor.refusal = None;
+    false
 }
 
 /// The posts of the gates (`road_gates`) as the stage can stand them: their records, with the slots
@@ -558,4 +587,86 @@ pub(in crate::editor) fn redo_apply(editor: &mut Editor) -> bool {
     );
     go_to(editor, after, &message);
     true
+}
+
+/// Laying the stage again from its road lines alone, for road line `id` (the main road's panel):
+/// started at once when no hand work would be left out, else the question lists what would be
+/// (`bare_question`).
+pub(in crate::editor) fn ask_bare(editor: &mut Editor, id: u32) {
+    let laid = match editor
+        .laid_reference
+        .as_deref()
+        .map(CourseImage::parse_file)
+    {
+        Some(Ok((image, _))) => Some(image),
+        _ => None,
+    };
+    let lost = road_apply::hand_work_of(&editor.image, &editor.session, laid.as_ref()).map(
+        |(carried, sculpted)| {
+            let mut list = carried.kept;
+            if sculpted > 0 {
+                list.insert(0, format!("{sculpted} point(s) of the sculpted ground"));
+            }
+            list
+        },
+    );
+    match lost {
+        Some(list) if list.is_empty() => lay_bare(editor, id),
+        lost => editor.lines.bare = Bare::Asked { line: id, lost },
+    }
+}
+
+/// The stage laid again from road line `id`'s lines alone: an Apply that carries nothing.
+pub(in crate::editor) fn lay_bare(editor: &mut Editor, id: u32) {
+    editor.lines.bare = Bare::Laying(id);
+    apply(editor, id);
+}
+
+/// The question asked before the stage is laid again from its lines alone, with the hand work it
+/// leaves out: Lay again, or Cancel (Escape).
+pub(in crate::editor) fn bare_question(ui: &Ui, editor: &mut Editor) {
+    const TITLE: &str = "Lay the stage again from the lines";
+    let Bare::Asked { line, lost } = editor.lines.bare.clone() else {
+        return;
+    };
+    if !ui.is_popup_open(TITLE) {
+        ui.open_popup(TITLE);
+    }
+    let mut answer = None;
+    ui.modal_popup(TITLE, || {
+        ui.text("The stage is laid again from its road lines alone, as a first Apply lays it;");
+        ui.text("its other lines are built again on it. Ctrl+Z takes it back.");
+        match &lost {
+            None => {
+                ui.text("The stage has no record of what its lines laid last, so what was done");
+                ui.text("by hand cannot be told from it: anything done by hand is left out.");
+            }
+            Some(list) => {
+                ui.text("This hand work is left out:");
+                for item in list {
+                    ui.text(format!("  - {item}"));
+                }
+            }
+        }
+        if ui.button("Lay again") {
+            answer = Some(true);
+        }
+        ui.same_line();
+        if ui.button("Cancel") || ui.is_key_pressed(crate::platform::ffi::imgui::ui::Key::Escape) {
+            answer = Some(false);
+        }
+        if answer.is_some() {
+            ui.close_current_popup();
+        }
+    });
+    if answer.is_none() && !ui.is_popup_open(TITLE) {
+        // Closed by the popup's own Escape.
+        answer = Some(false);
+    }
+    let Some(yes) = answer else { return };
+    editor.lines.bare = Bare::Off;
+    editor.escape_eaten = !yes;
+    if yes {
+        lay_bare(editor, line);
+    }
 }

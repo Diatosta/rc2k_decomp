@@ -205,6 +205,8 @@ pub(super) fn poll(editor: &mut Editor) {
     {
         if matches!(run.purpose, Purpose::Apply(_)) {
             editor.message = "the road build was cancelled; nothing was applied".to_owned();
+            // A cancelled laying from the lines alone is over: the next Apply is a plain one.
+            editor.lines.bare = super::lines::Bare::Off;
         }
         return;
     }

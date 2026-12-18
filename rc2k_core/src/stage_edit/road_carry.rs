@@ -72,6 +72,9 @@ pub struct Carried {
     pub stuck: Vec<Stuck>,
     /// The old stage is not one the reference is the road line's making of: nothing was carried.
     pub unfit: bool,
+    /// What was carried, each with its place (the first `MOST_LISTED`, then a note of more): what
+    /// laying the stage again from its lines alone would leave out.
+    pub kept: Vec<String>,
 }
 
 impl Carried {
@@ -124,6 +127,18 @@ impl Carried {
                     && Stuck::of(image, record).is_some_and(|s| wanted.contains(&s))
             })
             .collect()
+    }
+
+    /// One piece of hand work carried, for `kept`.
+    fn kept(&mut self, line: String) {
+        if self.kept.last() == Some(&line) {
+            return;
+        }
+        match self.kept.len().cmp(&MOST_LISTED) {
+            std::cmp::Ordering::Less => self.kept.push(line),
+            std::cmp::Ordering::Equal => self.kept.push("and more, not listed".to_owned()),
+            std::cmp::Ordering::Greater => {}
+        }
     }
 
     fn note(&mut self, line: String) {
@@ -487,6 +502,8 @@ pub fn carry_work(
                 "a face you changed at {} has no face like it in the new stage",
                 name(s.centre)
             ));
+        } else {
+            carried.kept(format!("a face's look changed at {}", name(s.centre)));
         }
         for t in targets {
             dressed.insert(t, now);
@@ -503,6 +520,8 @@ pub fn carry_work(
                 "a face you took away at {} has no face like it in the new stage",
                 name(rs.centre)
             ));
+        } else {
+            carried.kept(format!("a face taken away at {}", name(rs.centre)));
         }
         dropped.extend(targets);
     }
@@ -531,6 +550,10 @@ pub fn carry_work(
         {
             Some((n, _)) => {
                 gone.insert(*n);
+                carried.kept(format!(
+                    "an object taken away at {}",
+                    name([metres(key.0[0][0]), metres(key.0[0][1])])
+                ));
             }
             None => carried.note(format!(
                 "an object you took away or moved at {} is not in the new stage",
@@ -593,6 +616,7 @@ pub fn carry_work(
                 name(s.centre)
             ));
         }
+        carried.kept(format!("a face made by hand at {}", name(s.centre)));
         put_faces.push(record);
     }
     carried.faces = put_faces.len();
@@ -618,6 +642,10 @@ pub fn carry_work(
         if stuck {
             stuck_records.push(record);
         }
+        carried.kept(format!(
+            "an object put at {}",
+            name([metres(at[0]), metres(at[2])])
+        ));
         put_faces.push(record);
         carried.objects += 1;
     }
