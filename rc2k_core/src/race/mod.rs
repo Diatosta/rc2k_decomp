@@ -32,6 +32,7 @@ pub mod pace;
 pub mod pace_file;
 pub mod pace_import;
 pub mod pace_notes;
+pub mod pace_suggest;
 pub mod pace_text;
 pub mod panel;
 pub mod plates;
