@@ -3006,6 +3006,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             super::sections_ui::sync(race, o.scene, editor)?;
             super::kind_props::sync(race, o.scene, editor);
             super::place_car::follow_camera(race, o.scene, editor)?;
+            super::place_car::feel_weather(race)?;
         }
         silence_controls(o);
         crate::drive::race_parts::race_frame(race, o)?;

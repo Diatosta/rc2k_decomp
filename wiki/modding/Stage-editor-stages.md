@@ -113,8 +113,16 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
   and whether the cars' lights are on. Delete takes the section away (the blend of the one after it with it, when it no longer fits).
 - **On the route**: while the window is open each section is drawn along the route in its colour, a gradual change
   thick and passing from one colour to the next, the sections' starts with a name, the camera's checkpoint in white.
-- **The preview**: "Show the look at the camera" makes the scene wear the look in force at the checkpoint nearest the
-  camera (the same look the race puts on at a car's place), and the sky of the section; off, the stage's own look.
+- **The look shows live**: every change of a section's look (a colour, a slider while it is dragged, a tick, a look
+  taken) is on the scene at once, through the same path the race lays a section's look with: colours, fog, light,
+  sky and sun, the cars' and the lamps' lights, and the rain or snow, drawn around the camera as the race draws it
+  around the car (its amount is the one the race finds under the car where it stands). "The view shows" chooses the
+  look while the window is open: **the selected section's look** (the default: the selected section's look and sky
+  wherever the camera is, so what is edited is what is seen), **the look at the camera** (as in the race: the look in force at the checkpoint
+  nearest the camera, changing over the blends, and the sky of the section; always so with the window closed) or **the
+  stage's own look**. The light's
+  level and strength light the objects and the cars (as in the race; the ground keeps its own shading), the sun's turn
+  and height turn the cars' shadows and the sun's glare.
 - **Undo and Redo** buttons of the window are the editor's own Ctrl+Z / Ctrl+Y: a change of the sections is a step on the editor's one timeline, taken back in the order it was made among the stage's edits, the object properties and a mode's document, whichever window has the focus; dragging a slider is one step.
 - **Several mods with sections for a game stage**: when more than one mod, in force or only installed, keeps sections for the stage,
   the window lists them ("Mods with sections for this stage": the mod's name, its number of sections, and which one the race uses;
@@ -147,7 +155,9 @@ course a mod's program builds its button is greyed (their calls are the course's
 **The window.** A tab for each direction of the route (Forward, Backward) with its count of notes; a direction the file
 does not list says so ("the course's"): the race keeps the course's own calls for it, and **Give the ... direction calls of
 its own** lists it (with no notes the co-driver is silent there). **Silence the ... direction's file** takes the direction
-out of the file again. Each note is a row:
+out of the file again. The notes' list and the list of suggestions grow and shrink with the window (each to as many rows
+as it has, the two sharing the height when both are long, never under four rows: a smaller window scrolls), the
+buttons kept under them. Each note is a row:
 
 | Column | What it shows |
 | --- | --- |
