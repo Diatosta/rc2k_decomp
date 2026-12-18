@@ -402,11 +402,13 @@ pub fn made_rally(name: &str, made: &MadeRally, mod_stages: &[ContentId]) -> Res
 /// among the mods' rallies' tables: a section made of its stages, as a mod's rally has. None for
 /// a list of no stage or of more than a section holds.
 pub fn made_rally_plan(table: u32, stages: usize) -> Option<RallyPlan> {
-    (1..=MOD_RALLY_STAGES).contains(&stages).then(|| RallyPlan {
-        section: MOD_SECTION,
-        stages: stages as u32,
-        mod_rally: Some(table),
-    })
+    (1..=MOD_RALLY_STAGES)
+        .contains(&stages)
+        .then_some(RallyPlan {
+            section: MOD_SECTION,
+            stages: stages as u32,
+            mod_rally: Some(table),
+        })
 }
 
 /// The rally the championship's table has for the game's rally number `place` (counted from 0),
