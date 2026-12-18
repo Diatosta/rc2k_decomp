@@ -224,6 +224,14 @@ farther along it. Objects are picked within a small sphere about where they stan
 the face under the cursor to the selection (or takes it out again): the move tool moves all of the
 selected faces.
 
+What is picked stays picked through an edit, also one that numbers the faces anew: faces added or
+deleted, undo and redo, the stage made again (Save, Apply), and in a mod's mode (the connected
+rally's join editor) every rebuild an edit asks for. A face is found again by its number where the
+edit keeps it, else by where its corners stand; a picked corner is its face's same corner (so
+corners moved on one axis and then on another stay picked), else the corner standing at its place.
+A face the knife cut is followed by its pieces, and a cut undone picks the face again. Only what the
+edit takes away is let go.
+
 ## Taking faces away
 
 Delete, or the panel's "Take away" button, takes the picked face away: it disappears from the
@@ -266,6 +274,65 @@ and redo moves with the rest. A point moved back to where the stage has it leave
 A face moved a whole cell (32 units) or more is drawn from its new cell once the scene has been
 made again (see below): the editor does that by itself a moment after the last edit, so the face is
 shown right in the editor too, and saved and raced the stage rebuilds its cells from the moved points.
+
+## Cutting faces: the knife
+
+**Shift+K** (or the Edit section's **Knife** button, or the palette) takes up the knife: click the two ends of a
+line over the view, or drag it. The line and the eye make a plane, and the faces it cuts are cut in two along it,
+edge to edge:
+
+- with faces selected, the selected faces whose outline on the screen the line crosses (a long strip of ground can
+  be cut across in one stroke, however many faces it holds);
+- with nothing selected, the faces under the line (the nearest one under each point of it).
+
+The game draws a four-cornered face as two triangles (corners 0, 1, 2 and 3, 2, 1) and mixes the light, the
+opacity and the picture across each: the knife cuts each triangle on its own, so every piece lies within one of them
+(or is two of them, drawn as they were) and the cut face looks exactly as it did. A face cut across from edge to
+edge becomes two triangles and two four-cornered pieces (a new corner on its diagonal too); a corner cut off is a
+triangle, the rest a four-cornered piece and a triangle; a triangle becomes a triangle and a four-cornered piece. A
+line within 2 cm of a corner goes through the corner, so no sliver is left beside it. The new corners lie on the
+face's edges and take the light and the opacity of the picture over the face mixed along the edge, and each piece
+shows its part of the face's picture (a picture laid by the face's corners is given to the pieces as picture corners
+of their own, saved in the extended course's `FPIC`; one laid from the world needs none; the picture over a face's
+own, such as a join's fade, gets corners of its own where it is laid otherwise), so the stage looks the same
+until the pieces' light is changed. A face beside one cut that shares the edge the cut crosses gets the new corner on
+that edge too and is laid again as a triangle and a four-cornered piece (or three triangles), so no gap opens between
+them (the Gaps view stays clean). The pieces are
+picked afterwards, ready for the Light section; the cut is one step of undo (undo picks the face again, redo its
+pieces). Escape or a right click puts the knife down. Refused, with the reason: a line that crosses none of the faces,
+a face crossed twice (bent in), a texture whose record cannot be read.
+
+In a mod's mode that takes cuts (the connected rally's join editor) the cut is an entry of the mode's document,
+*Cut faces* (`[[join.knife]]`, see [Connected rally internals](Connected-rally-internals#the-connected-rallys-join-editor)),
+which names the faces by their centres and the cut's plane; the course built again shows the pieces, which are
+picked.
+
+## Splitting, extruding and duplicating faces
+
+**Y** (or the Edit section's **Split faces off**) splits the picked faces off the faces they share corners with:
+each corner a picked face shares with a face that is not picked gets a point of its own for the picked faces, at
+the same place. Moving them afterwards (G, the arrows, the coordinates) leaves the others where they are: a tree
+wall whose foot is welded to the top of a fence can be moved back from it. The faces stay picked; one undo step. (Y
+locks the Y axis while a grab is going on, as X and Z do.) In a stage the faces are laid again as added faces on the
+new points (the face taken away and its copy added, as the knife does).
+
+**Ctrl+E** (**Extrude an edge**) carries a face on across one of its edges: with one face picked, the edge nearest
+the mouse; picking corners (Tab), the edge between the two corners picked. The new face shares the edge (its two
+corners are the edge's own points, so no gap opens) and is the face moved across it: the next fence panel beside a
+fence, the next strip of ground. It has the face's record: the picture laid the same way (so it repeats as the next
+tile of the face's own), the light of each corner, the type byte and the switches (a fence stays a fence the car
+does not drive on, a wall stays solid), and the face's own picture corners if it has them. Its far edge then
+follows the mouse, on a plane facing the camera through it: a click or Enter lays it there, Escape or a right click
+lays it straight on, as long as the face. **Ctrl+D** (**Duplicate faces**) copies the picked faces, which follow the
+mouse whole: a click or Enter lays them, Escape or a right click lays them where the faces are. Each is one undo
+step, and what was laid is picked.
+
+In a mod's mode that takes them (the connected rally's join editor): Split is a *Split faces off* entry
+(`[[join.split]]`, faces named by their centres; there corners that only stand at the same place count as shared
+too, since the join editor moves every corner at a picked place, and the split corners are set apart by the least
+step the course holds, a 65536th of a metre), and the faces extruded or duplicated are *Face laid by a tool*
+entries (`[[join.lay]]`: their corners' places, record and pictures by kind), as New face makes; the course built
+again shows them and they are picked.
 
 ## The command palette and the right-click menu
 
@@ -342,11 +409,16 @@ whole-stage view.
 | Merge in pairs | Ctrl+Shift+J | merges two rows of picked corners in pairs (a menu) |
 | Collapse the faces |  | collapses the shorter edges of a strip of picked faces |
 | Copy picture | Ctrl+T | the face clicked last gives its picture to the other selected faces |
+| Knife | Shift+K | cuts faces in two along a line drawn over the view (two clicks or a drag): the selected faces it crosses, or the faces under it |
+| Split faces off | Y | the picked faces get points of their own where they meet faces not picked (outside a grab, where Y locks the axis) |
+| Extrude an edge | Ctrl+E | a new face beyond the picked face's edge nearest the mouse (or the two picked corners' edge), the face carried on; the mouse places its far edge |
+| Duplicate faces | Ctrl+D | copies of the picked faces that follow the mouse |
 | Wall line from these faces |  | starts a wall line through the picked faces' corners at the foot |
 | Join these lines |  | joins the line being edited with the line of its kind whose end meets one of its ends (within 1 m) into one line |
 | Reverse the race direction |  | turns the main road line round: its last point becomes its first, so the start and the finish swap (the route, splits, checkpoints and cameras follow on the next Apply; the main road only) |
 | Paint mode | X | hold it and sweep the left button over faces to give them the chosen picture, look or light |
 | Eyedropper | I | hold it and click a face to take its look; the clicks after give it (Esc puts it down) |
+| Add a pace note here |  | adds an auto corner call at the route's checkpoint nearest the camera, in the Pace notes window's direction |
 
 **Picture**
 
@@ -413,6 +485,8 @@ whole-stage view.
 | Reset the windows |  | puts every window back at its first place and size (none covers another), as on a first run |
 | Objects window |  | shows or hides the window of objects to put down (a filter and groups: this stage's, all, trees, buildings, vehicles, signs, people, animals, others, the groups mods name) |
 | Next-step strip |  | shows or hides the strip along the top of the view: road, details, map, rally, mod on, test drive |
+| Pace notes window |  | shows or hides the window of the co-driver's calls of a mod's stage (place, words, sign, grade) |
+| Play the pace note |  | says the selected pace note's call with the co-driver's recordings, as the race says it |
 
 **Interface**
 

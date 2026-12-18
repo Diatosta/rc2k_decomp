@@ -355,8 +355,8 @@ pub struct Report {
     /// show the whole picture.
     pub windowed: usize,
     pub whole_picture: usize,
-    /// The parts of a tile with a picture over it (a sidewalk's fade sheet, say): a face's own
-    /// picture corners hold one picture, so they show both pictures whole.
+    /// The parts of a tile with a picture over it (a sidewalk's fade sheet, say): the builder cuts
+    /// the picture of a look only, so they show both pictures whole.
     pub over_whole: usize,
     /// The places of the fords that lie in a patch: the road, the way along it.
     pub fords: Vec<(usize, f64)>,
@@ -1661,7 +1661,7 @@ fn lay_patch(
         let ring = tile.ring();
         let outline: Vec<Pt> = ring.iter().map(|&p| grid(p)).collect();
         // The picture of the tile's look (a part of it is shown on each piece), none for the
-        // ground's and for a look with a picture over it (a face's own corners hold one picture).
+        // ground's and for a look with a picture over it (shown whole: only a look's is cut).
         let whole = if tile.band != Band::Ground && tile.look.second_texture == 0 {
             input.pictures.corners(&tile.look)
         } else {

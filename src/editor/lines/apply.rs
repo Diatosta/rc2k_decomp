@@ -57,25 +57,28 @@ pub(super) fn pole_record(
 pub(in crate::editor) fn build_made(
     editor: &Editor,
     id: u32,
-) -> Result<(Made, Extras, Vec<String>), String> {
+) -> Result<(Made, Extras, Vec<String>), EditError> {
     let line = editor
         .session
         .line(id)
         .cloned()
-        .ok_or_else(|| format!("line {id} is not there"))?;
+        .ok_or_else(|| EditError::new(format!("line {id} is not there")))?;
     let (made, tables, mut notes) = match line.spec {
         Spec::Wall(f) => (
-            line_tool::wall_made(&editor.image, &editor.session, &line, &f)?,
+            line_tool::wall_made(&editor.image, &editor.session, &line, &f)
+                .map_err(EditError::new)?,
             Extras::default(),
             Vec::new(),
         ),
         Spec::Poles(p) => {
-            let (record, tables, notes) = pole_record(editor, &p)?;
-            let made = line_tool::poles_made(&editor.image, &editor.session, &line, &p, &record)?;
+            let (record, tables, notes) = pole_record(editor, &p).map_err(EditError::new)?;
+            let made = line_tool::poles_made(&editor.image, &editor.session, &line, &p, &record)
+                .map_err(EditError::new)?;
             (made, tables, notes)
         }
         Spec::Stream(t) => {
-            let worked = crate::editor::lines_tie_ui::roads_for_stream(editor)?;
+            let worked =
+                crate::editor::lines_tie_ui::roads_for_stream(editor).map_err(EditError::new)?;
             let roads: Vec<RoadRef<'_>> = worked
                 .iter()
                 .map(|(label, road)| RoadRef {
@@ -86,7 +89,7 @@ pub(in crate::editor) fn build_made(
             let made = line_tool::stream_made(&editor.image, &editor.session, &line, &t, &roads)?;
             (made, Extras::default(), Vec::new())
         }
-        Spec::Road(_) => return Err(line_tool::ROAD_BUILDS_A_STAGE.to_owned()),
+        Spec::Road(_) => return Err(EditError::new(line_tool::ROAD_BUILDS_A_STAGE)),
     };
     notes.extend(made.notes.iter().cloned());
     Ok((made, tables, notes))
@@ -130,8 +133,9 @@ pub(super) fn apply_built(editor: &mut Editor, id: u32) {
     }
     let (made, tables, notes) = match build_made(editor, id) {
         Ok(built) => built,
+        // A refusal about a place (a bridge's crossing) marks it in the view.
         Err(why) => {
-            editor.refuse(format!("not applied: {why}"));
+            editor.refuse_at(format!("not applied: {}", why.0), why.1);
             return;
         }
     };

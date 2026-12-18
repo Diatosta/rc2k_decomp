@@ -3,6 +3,7 @@
 //! builds on the stage as the editor holds it, and what the tool says. The program
 //! (`rc2k_decomp::editor::lines`) reads the mouse, draws, and calls these.
 
+use super::EditError;
 use super::build::PickedBands;
 use super::default_lists::{DefaultList, Facts};
 use super::image::{CourseImage, FaceBytes, MARKER, Point, UNIT, dword, is_drawn};
@@ -946,7 +947,7 @@ pub fn stream_made(
     line: &Line,
     stream: &Stream,
     roads: &[RoadRef<'_>],
-) -> Result<Made, String> {
+) -> Result<Made, EditError> {
     let ground = ground_for(image, session, line);
     let cuttable = cuttable(image, session, line);
     let named: HashSet<u32> = image
@@ -955,7 +956,7 @@ pub fn stream_made(
         .filter(|b| b[0] == MARKER)
         .map(|b| dword(b, 0x3C))
         .collect();
-    build_stream(line, stream, &ground, image, &cuttable, &named, roads).map_err(|e| e.0)
+    build_stream(line, stream, &ground, image, &cuttable, &named, roads)
 }
 
 /// What line `line` of poles (its settings `poles`, its object's marker `record`) makes on the
@@ -1081,7 +1082,13 @@ mod tests {
             made.replaces.len(),
             made.notes.len(),
             // (The warnings are told beside what the line makes, not part of it.)
-            check_number(format!("{made:?}").replace(", warnings: []", "").as_bytes()),
+            // (Nor the picture corners of their own, which these faces do not have.)
+            check_number(
+                format!("{made:?}")
+                    .replace(", warnings: []", "")
+                    .replace(", picture: None, over_picture: None", "")
+                    .as_bytes(),
+            ),
         )
     }
 

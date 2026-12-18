@@ -7,9 +7,13 @@ modelled in Blender and added to the game as a mod's new car. This page is the w
 game. A car that only changes figures, or that borrows one of the game's models, needs no Blender: see
 [Car files](Car-files).
 
-The sample mod `rc2k_test_car` (in the repository's `mods/`) is a made-up boxy car made by a script,
-`tools/test_assets/make_car.py` (`blender -b --python tools/test_assets/make_car.py -- <folder>/rc2k_test_car`), which
-is the shortest example of everything below.
+**Start from the sample.** The sample mod `rc2k_test_car` (in the repository's `mods/`) is a made-up boxy car, and its
+source is a Blender file, `tools/blender/samples/rc2k_test_car.blend`: open it to see everything below laid out as the
+exporter wants it (each part a mesh named by its role, the wheels on their axles, the hull drawn as wire, the `dent`
+shape key, the pictures packed, the collection's custom properties), with a Text block, `README`, that says what each
+part is. Exported unchanged into `mods/rc2k_test_car/`, it writes that mod's files exactly as they are. Save it under
+your own name and change it, or import a car to start from (section 6). The file was made by
+`tools/test_assets/make_car.py` (`blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k_test_car`).
 
 ## 1. Model the car in Blender
 
@@ -65,8 +69,8 @@ Racer's). The add-on writes a `title` in `assets.toml` only for a model that has
 
 ## 2. Export
 
-Install `tools/blender/rc2k_car.py` and `tools/blender/rc2k_assets.py` (Edit > Preferences > Add-ons > Install from disk, once for each; the first needs the second; tested with Blender 5.3). Select the car's meshes and
-choose **File > Export > Rally Championship car**; name the file `cars/<id>.toml` inside the mod's folder, `<id>` being
+Install `tools/blender/rc2k_car.py` and `tools/blender/rc2k_assets.py` (Edit > Preferences > Add-ons > Install from disk, once for each; the first needs the second; tested with Blender 5.3). Select the car's meshes (with none
+selected the active collection's meshes are taken) and choose **File > Export > Rally Championship car**; name the file `cars/<id>.toml` inside the mod's folder, `<id>` being
 lower-case letters, digits, `_` and `-`. The add-on checks the limits first and refuses with the reason (a missing
 wheel, a wheel on the wrong side, more than 8 images, too many points). It writes:
 
@@ -80,6 +84,10 @@ mods/<mod>/
   models/<id>_hull.ro3        the hull
   pictures/<id>_<image>.pcx   the images
 ```
+
+Exporting into a folder that has an `assets.toml` replaces the car's blocks in their place and keeps the others as
+they are. The rest of `cars/<id>.toml` is written anew: tables the exporter does not write (`[spec]`, `[flags]`) are
+not kept, so add them again after an export.
 
 ## 3. The car's file
 
@@ -137,3 +145,33 @@ The car is in the car choice with its own model and pictures, drives with its wh
 in a crash, and a replay made with it plays with the same model, as any mod's car does
 ([Mods in play](Mods-in-play)): the model files and pictures are part of the mod's fingerprint, so a replay or a saved
 game is played only with the same files.
+
+## 6. Importing a car
+
+The add-ons read what they write, so a car can be opened again in Blender (install both, as for exporting):
+
+- **File > Import > Rally Championship car** reads a mod's `cars/<id>.toml` with its models and pictures (found
+  through the mod's `assets.toml`): a collection named by the id, every part a mesh named by its role, the wheels'
+  meshes standing at their axles (their origins at the wheels' centres), the dented body as the `dent` shape key of
+  the parts it moves, the hull (drawn as wire), the faces' pictures as materials with the images packed into the
+  `.blend`, and the collection's custom properties as the exporter wants them (`rc2k_name`, `rc2k_base`, the eyes, the
+  icon, the sounds and menu pictures). A car the exporter wrote, imported and exported again, gives the same files,
+  byte for byte. An
+  imported face keeps the normal its file had while it still faces the same way (the face attribute `rc2k_normal`, and
+  `rc2k_dent_normal` for the dented body), and a face with no picture of the mod keeps the game picture it names
+  (`rc2k_texture`). What is not kept: the tables of the car's file the exporter does not write, a picture of another
+  pack, pictures that are not 256 x 256 24-bit (they are written as such), and a picture used at two places of the
+  list (one place is written).
+- **File > Import > Rally Championship game car** reads one of the game's cars, 0 to 33, from your own game's files
+  (name the game's folder, the one that holds `files`): the body, the dented body and the hull of that car, its eight
+  pictures, and the eyes, laid out as above with `rc2k_base` set to that car, so it exports as a mod car at once. The
+  game's groups become the roles (its wipers become body; the parts drawn only from inside, the interior), the faces of
+  the car's other looks (its numbers and marks) are left out, and the hull's points on the ground (the wheels'
+  contacts, which the game adds itself to a mod car) are left out. A face drawn with a picture of the game other
+  than the car's eight (the glass, whose magenta is the game's see-through colour) shows it through a material whose
+  custom property `rc2k_game_picture` names it, and is exported naming that picture of the game. The collection is
+  named `car_<n>` and the car `Car <n>`: rename them.
+
+The game's models are yours to look at and to start from on your own machine. A mod that ships them gives away the
+game's art: a mod you share must carry models of its own.
+

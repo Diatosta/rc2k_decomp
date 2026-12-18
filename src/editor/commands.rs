@@ -148,6 +148,10 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
         {
             Some("this course is built by a mod's program: its page and looks are those of the stages it joins".to_owned())
         }
+        Cmd::PaceNotesWindow | Cmd::AddPaceNote => {
+            super::pace_notes_ui::why_not(editor).map(str::to_owned)
+        }
+        Cmd::PlayPaceNote => super::pace_notes_ui::play_why(editor),
         Cmd::NewStageWindow => (!super::stage_ui::form_applies(editor))
             .then(|| "a new stage is made from a stage of the game that is open".to_owned()),
         Cmd::ApplyLine => (editor.tool != Tool::Line || editor.lines.current.is_none())
@@ -224,6 +228,10 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         }
         Cmd::SwitchPicking => super::panel::switch_mode(editor),
         Cmd::Grab => editor.asks.grab = true,
+        Cmd::Knife => super::knife_ui::begin(editor),
+        Cmd::Split => super::face_copy_ui::split(editor),
+        Cmd::Extrude => editor.asks.extrude = true,
+        Cmd::Duplicate => editor.asks.duplicate = true,
         Cmd::MergeCorners => editor.asks.merge = Some(MergeKind::Corners),
         Cmd::MergePairs => editor.asks.merge = Some(MergeKind::Pairs),
         Cmd::Collapse => editor.asks.merge = Some(MergeKind::Collapse),
@@ -316,6 +324,9 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         Cmd::SmallerInterface => super::interface::step_size(-1),
         Cmd::ResetInterface => super::interface::reset_size(),
         Cmd::ObjectsWindow => editor.objects_window.open = !editor.objects_window.open,
+        Cmd::PaceNotesWindow => super::pace_notes_ui::toggle(editor),
+        Cmd::AddPaceNote => super::pace_notes_ui::add_here(editor),
+        Cmd::PlayPaceNote => super::pace_notes_ui::play_selected(editor),
         Cmd::ResetWindows => {
             super::interface::forget_places(editor);
             editor.panels.refit = true;

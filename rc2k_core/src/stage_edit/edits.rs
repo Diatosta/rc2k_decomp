@@ -1134,9 +1134,21 @@ impl EditList {
             }
         }
         image.points.extend_from_slice(&self.added_points);
+        let first = image.faces.len() as u32;
         image
             .faces
             .extend(self.added_faces.iter().map(AddedFace::to_bytes));
+        for (n, face) in self.added_faces.iter().enumerate() {
+            let key = first + n as u32;
+            if let Some(corners) = face.picture {
+                image.pictures.insert(key, corners);
+            }
+            if let Some(corners) = face.over_picture {
+                image
+                    .pictures
+                    .insert(key | crate::race::extended_course::OVER_PICTURE, corners);
+            }
+        }
         for (&face, change) in &self.changed {
             change.to.put(&mut image.faces[face as usize]);
         }

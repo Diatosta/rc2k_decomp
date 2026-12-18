@@ -330,16 +330,28 @@ fn finished(editor: &mut Editor, run: Running) {
     };
     let program_ms = u128::from(built.stats.millis);
     let skipped = built.result.parts.skipped.clone();
-    let was_away: std::collections::BTreeSet<u32> =
-        editor.session.list().removed.keys().copied().collect();
+    // What is picked, named as it is shown (the edit's move in): the faces the entries added are
+    // numbered anew by every build.
+    let names = editor
+        .follow_picks
+        .take()
+        .unwrap_or_else(|| editor.pick_names())
+        .made_from(editor.image.faces.len());
+    let first_phase = editor
+        .program
+        .as_ref()
+        .map_or(0, |program| program.base.faces.len() as u32);
     match show(editor, built) {
         Ok(tier) => {
-            // The faces and points below the first phase's keep their numbers through a rebuild
-            // (the shown course is the first phase's with a list of changes), so what is picked
-            // stays picked while the course still has it; a course shown by a new scene (the
-            // numbers are the second phase's) lets go of the picks when the scene is made.
-            editor.drop_lost_picks(&was_away);
-            editor.keep_corner_picks();
+            // The faces below the first phase's keep their numbers through a rebuild (the shown
+            // course is the first phase's with a list of changes); the rest are found where they
+            // stand. A course shown by a new scene is numbered by the second phase: the picks are
+            // found by their places when the scene is made.
+            if editor.rebase.is_some() {
+                editor.rebase_picks = Some(names);
+            } else {
+                editor.refind_picks(&names, &|n| (n < first_phase).then_some(n));
+            }
             let skipped = note_skipped(editor, skipped);
             let timing = Timing {
                 total_ms: started.elapsed().as_millis(),

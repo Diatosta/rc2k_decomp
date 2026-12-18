@@ -67,11 +67,11 @@
     remote.py editorcar                  the first car's place (metres), heading, pitch and roll (degrees)
     remote.py editorcheckpoint N         the camera put behind checkpoint N of the route, looking along it (the sections' preview follows); the checkpoint's place
     remote.py editorsections             the sections the editor holds, the checkpoint the camera is at, and whether the look shown is the preview's
-    remote.py editorpace [set DIR N KEY VALUE | add DIR AT CALL | remove DIR N | list DIR on|off | swap | import | undo | redo]
+    remote.py editorpace [set DIR N KEY VALUE | add DIR AT CALL | remove DIR N | list DIR on|off | swap | import | suggest | take DIR all|N,N.. [replace] | undo | redo]
                                          the pace notes the editor holds, or a change of them (DIR forward|backward, N from 1)
     remote.py editorobject KIND          the New object tool up with the object of that kind chosen (as a click on its picture)
     remote.py editorline N               the Lines tool up with line N the one being edited (Return then applies it)
-    remote.py editorline point N [M] | button section | button sidewalks-both | button reverse | button patch-on|patch-off | button relay|relay-yes | pick TARGET | give N | attach start|end [ROAD] | detach start|end | height M|clear|M slope   a point of the line (or points N to M) chosen / the chosen point's section started / a Pick... button pressed (line-road, section-verge, ...)
+    remote.py editorline point N [M] | button section | button sidewalks-both | button reverse | button patch-on|patch-off | button relay|relay-yes | button junction t|fork|crossroads|square-corner|bend [left|right] | pick TARGET | give N | attach start|end [ROAD] | detach start|end | height M|clear|M slope   a point of the line (or points N to M) chosen / the chosen point's section started / a junction of the palette placed on the chosen point / a Pick... button pressed (line-road, section-verge, ...)
     remote.py editorobjects [KIND|all [COUNT]]     the objects on the course (face, kind, turn, place, window pixels), the nearest the camera first
     remote.py editorslot N               the scene's object slot N: the kind loaded into it and how many faces its model has
     remote.py editornewscene on|off      the next second phases of a mod's program shown by a new scene whatever they did (the fallback path), or not

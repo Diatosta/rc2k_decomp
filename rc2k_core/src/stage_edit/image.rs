@@ -101,7 +101,8 @@ pub struct CourseImage {
     pub points: Vec<Point>,
     pub faces: Vec<FaceBytes>,
     /// The faces (by their place in `faces`) that carry picture corners of their own (see
-    /// `extended_course::FacePicture`). They go with their faces through `retain_faces` and every
+    /// `extended_course::FacePicture`; a key with `extended_course::OVER_PICTURE` holds the corners
+    /// of the face's picture over its own). They go with their faces through `retain_faces` and every
     /// packing, and a course with any is saved in the extended format.
     pub pictures: BTreeMap<u32, PictureCorners>,
 }
@@ -239,9 +240,10 @@ impl CourseImage {
         with.face_pictures = self
             .pictures
             .iter()
-            .filter_map(|(&face, &corners)| {
+            .filter_map(|(&key, &corners)| {
                 Some(FacePicture {
-                    face: number(face)?,
+                    face: number(extended_course::picture_face(key))?
+                        | (key & extended_course::OVER_PICTURE),
                     corners,
                 })
             })
@@ -407,7 +409,10 @@ impl CourseImage {
         self.faces = kept;
         self.pictures = std::mem::take(&mut self.pictures)
             .into_iter()
-            .filter_map(|(face, corners)| Some((map[face as usize]?, corners)))
+            .filter_map(|(key, corners)| {
+                let face = map[extended_course::picture_face(key) as usize]?;
+                Some((face | (key & extended_course::OVER_PICTURE), corners))
+            })
             .collect();
         map
     }

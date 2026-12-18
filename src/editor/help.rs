@@ -23,7 +23,7 @@ struct Topic {
 }
 
 /// The topics, in the order of a first session ("How to"), then the keys and the gamepad.
-const TOPICS: [Topic; 21] = [
+const TOPICS: [Topic; 22] = [
     Topic {
         name: "Fly",
         blocks: &[
@@ -501,6 +501,36 @@ const TOPICS: [Topic; 21] = [
             Block::Heading("Saving"),
             Block::Text(
                 "The sections are saved with the stage of the mod (Ctrl+S): sections.toml and the .look files in the stage's folder. A stage of the game keeps none: make a stage of the mod from it (the Item panel's New stage of a mod from this one) and the sections go into it. Undo and Redo of the window (or Ctrl+Z / Ctrl+Y while it is the window in use) take its steps back.",
+            ),
+        ],
+    },
+    Topic {
+        name: "Pace notes",
+        blocks: &[
+            Block::Text(
+                "A stage of a mod has the co-driver's calls in its pacenotes.toml, saved with the stage (Ctrl+S). The Pace notes button of the shelf's Stage and mod group (or Ctrl+Space, \"Pace notes window\") opens the window; each change is a step of undo.",
+            ),
+            Block::Heading("The list"),
+            Block::Bullets(&[
+                "A tab for each direction of the route. A direction the file does not list keeps the course's own calls; \"Give it calls of its own\" lists it (empty: the co-driver is silent).",
+                "Each row: the note's place in metres from the start line (and its end), what the co-driver says (the distance word, or \"into\" when it is joined to the note before), the HUD sign, the grade the game gives an auto corner (the turn and the length it is measured over) and where the call is heard.",
+                "Grades are the game's: 1 is the gentlest, 5 the sharpest.",
+                "A red row is a note the game would refuse (the reason on hover; saving waits) or one whose road point was taken away (it stays at its metres until moved).",
+            ]),
+            Block::Heading("A note"),
+            Block::Bullets(&[
+                "Click a row (or its mark in the view) to select it. Its start and end are typed, or picked on the route; moving the start moves the end with it.",
+                "Call and the words after it are chosen from the game's recordings only; Long is for a graded corner; Said apart keeps the next note from being joined with \"into\".",
+                "Play says the call as the race does; Show puts the camera behind the note; Delete takes it away.",
+                "Add a note: type its place, press Here (the checkpoint nearest the camera) or Pick on the route, choose the call and press Add the note. Ctrl+Space \"Add a pace note here\" adds an auto corner at the camera.",
+            ]),
+            Block::Heading("In the view"),
+            Block::Text(
+                "Each note of the window's direction has a pole at its start, with its number (and its words when near), and a ring at its end. The selected note's stretch is drawn along the route, with the place its call is heard. Drag a pole to move the note along the route, a ring to move its end; the right button gives the move back.",
+            ),
+            Block::Heading("Import"),
+            Block::Text(
+                "A copy of one of the game's stages keeps the game's calls in its course: Import the course's calls turns them into notes, as a start. A stage built from a road line has none.",
             ),
         ],
     },

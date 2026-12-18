@@ -35,6 +35,11 @@ a fact: the moves pass it by, and a button or a list row that cannot be used is 
    starts. The game runs the rally: the stages in order, the **service** between them (a page of the program's own, below:
    not the game's service area), the stage results of the player and the
    rivals and the standings after each stage, and the end at the rally's own final standings (no season championship pages).
+   The second event is run in the **rain**, the third at **night** (the look of the game's stage 31) and the fourth in
+   **snow** (the look of stage 44, with snow falling), every stage of the rally: the event's row says it before the rally's
+   name ("Rain: Pirelli International Rally"), and so does the game's stage page before each stage, in place of the stage's own weather. The
+   race's `environment` ([Program race examples](Program-race-examples)); it changes what the stages look and sound
+   like, not how the car drives, and keeps the rally's times out of the game's best times.
 4. After the rally: the **prize** by the final place the game ranked the player at (five fees for a win, then three, two, one, none), the damage the car ended
    with kept for the next rally (it is the next rally's start state), and the page's lines (**Money**,
    **Condition**: what the repairs would cost, **Last race**). **Repair the car** opens the repair page (below).

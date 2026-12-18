@@ -1,12 +1,14 @@
-"""Makes the test car mod `rc2k_test_car`: a clearly made-up boxy car (body, cabin, windows, four wheels, bumpers,
-bonnet, spoiler, lamps, mirrors, a hull and a dented shape) with Blender and the car exporter, from nothing but
-this script:
+"""Makes the test car mod `rc2k_test_car` and its Blender file: a clearly made-up boxy car (body, cabin, windows, four
+wheels, bumpers, bonnet, spoiler, lamps, mirrors, a hull and a dented shape), from nothing but this script:
 
-    blender -b --python tools/test_assets/make_car.py -- <folder to write the mod into> [<folder>/rc2k_test_car]
+    blender -b --factory-startup --python tools/test_assets/make_car.py -- <folder>/rc2k_test_car [<file>.blend]
 
-The script also runs make_car_icon.py (the HUD icon) and make_car_media.py (the car's sounds and menu pictures) on the
-folder and gives the exporter their names as the collection's properties, so the folder it writes is the repository's
-`mods/rc2k_test_car`. The folder's name is the mod's id. The made `.ro3`, `.pcx`, `.png` and `.wav` files are built output.
+It saves the car as the sample Blender file (by default `tools/blender/samples/rc2k_test_car.blend`), which is what a
+modder opens: the car laid out as the exporter wants it, with a Text block that says what each part is. Then it
+exports that car with the add-on into the folder. It also runs make_car_icon.py (the HUD icon) and make_car_media.py
+(the car's sounds and menu pictures) on the folder and gives the exporter their names as the collection's properties,
+so the folder it writes is the repository's `mods/rc2k_test_car`. The folder's name is the mod's id. The made
+`.ro3`, `.pcx`, `.png` and `.wav` files are built output.
 """
 
 import bmesh
@@ -19,6 +21,9 @@ import sys
 from mathutils import Matrix
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import sample_blend  # noqa: E402
+
 SIDE = 256
 CAR_ID = "rc2k_test_car"
 
@@ -28,6 +33,50 @@ version = "1.0.0"
 author = "rc2k"
 description = "A made-up boxy car with a model of its own (Blender script tools/test_assets/make_car.py): try it in the car choice."
 game = ">= 0.1"
+"""
+
+
+README = """Box Racer: the sample car of the mod rc2k_test_car
+=================================================
+
+This file is the source of the sample mod's car. Open it, change it, and export it with
+File > Export > Rally Championship car, naming the file cars/rc2k_test_car.toml inside the
+mod's folder (mods/rc2k_test_car). Exported unchanged it writes the mod's files exactly as they
+are: models/, the car's pictures, cars/rc2k_test_car.toml and assets.toml.
+To make your own car, save this file under another name, keep the names and properties below,
+and export into your own mod's folder as cars/<your id>.toml.
+
+AXES: metres. The ground is z = 0, the car's front looks towards -Y, its right side is +X, up is Z.
+
+THE MESHES (the collection rc2k_test_car). A mesh's name begins with its role; anything after it
+is fine (wheel_fl.001), and a mesh named none of these is part of the body.
+  body            the shell. Its shape key "dent" is the car crumpled (the same points and faces,
+                  moved); the game blends towards it by the damage.
+  interior        seats, dashboard: drawn only near the car and from inside
+  windows         the glass, drawn see-through; keep the driver's eye outside it
+  wheel_fl, wheel_fr, wheel_rl, wheel_rr
+                  front/rear, left/right (left is -X); each centred on its axle. The exporter
+                  measures the track, the axles and the wheels' height from them. All four needed.
+  front_bumper, bonnet, rear_bumper, spoiler, lamps, mirror_a, mirror_b
+                  the parts that come off in a crash (each optional)
+  hull            what the car hits walls with: 2 to 55 points, none lower than 0.14 m (drawn
+                  here as wire; the game does not draw it)
+
+PICTURES: each face's material has an Image Texture node feeding Base Color (the images
+"paint" and "tyre", 256 x 256, packed in this file). At most 8 images; UVs give the place.
+
+THE COLLECTION'S CUSTOM PROPERTIES (Properties editor > Collection > Custom Properties):
+  rc2k_name               "Box Racer"  the name in the menus (up to 21 characters)
+  rc2k_base               3            the game's car whose sounds, lights and pages it takes
+  rc2k_driver_eye         the driver's eye (x sideways, y up, z forward, metres)
+  rc2k_interior_eye       the interior view's eye
+  rc2k_icon, rc2k_icon_mask              the HUD icon's pictures (in assets.toml)
+  rc2k_sound_revs, rc2k_sound_throttle, rc2k_sound_announcer   WAV files of the mod
+  rc2k_picture_service, rc2k_pictures_pages, rc2k_picture_results  menu pictures of the mod
+The sounds and menu pictures are files of the mod's folder (media/), not of this file: the
+exporter checks they are there, so export into the mod's folder or a copy of it.
+
+Wiki: Making a car, Car files. This file was made by tools/test_assets/make_car.py.
 """
 
 
@@ -96,7 +145,7 @@ def wheel(bm, centre):
     bmesh.ops.translate(bm, vec=centre, verts=verts)
 
 
-def build(name, fill, mat):
+def build(name, fill, mat, collection):
     mesh = bpy.data.meshes.new(name)
     bm = bmesh.new()
     fill(bm)
@@ -104,7 +153,7 @@ def build(name, fill, mat):
     bm.free()
     mesh.materials.append(mat)
     obj = bpy.data.objects.new(name, mesh)
-    bpy.context.scene.collection.objects.link(obj)
+    collection.objects.link(obj)
     return obj
 
 
@@ -123,12 +172,19 @@ def main():
     if not args:
         sys.exit("usage: blender -b --python make_car.py -- <mod folder>")
     folder = os.path.abspath(args[0])
+    blend = os.path.abspath(args[1]) if len(args) > 1 else os.path.join(HERE, "..", "blender", "samples", CAR_ID + ".blend")
     os.makedirs(os.path.join(folder, "cars"), exist_ok=True)
     with open(os.path.join(folder, "mod.toml"), "w") as f:
         f.write(MOD_TOML)
     load_exporter()
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
+    for old in list(bpy.data.collections):
+        bpy.data.collections.remove(old)
+    # The car's collection: its meshes, and its custom properties for the exporter.
+    collection = bpy.data.collections.new(CAR_ID)
+    bpy.context.scene.collection.children.link(collection)
+    bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection.children[CAR_ID]
     skin = material("paint", picture("paint", paint))
     rubber = material("tyre", picture("tyre", tyre))
     # Blender's axes: the car's front is -Y, its right +X, the ground z = 0. Length 4 m, width 1.7 m.
@@ -151,7 +207,7 @@ def main():
     ]
     objects = {}
     for name, mat, fill in parts:
-        obj = build(name, fill, mat)
+        obj = build(name, fill, mat, collection)
         unwrap(obj)
         objects[name] = obj
     # The crumpled shape: both ends pushed in and down.
@@ -163,12 +219,13 @@ def main():
             point.co = (v.co.x * 0.5, v.co.y + 0.8, v.co.z - 0.3)
         elif v.co.y > 1.0:
             point.co = (v.co.x * 0.5, v.co.y - 0.8, v.co.z - 0.3)
-    bpy.context.scene.collection["rc2k_name"] = "Box Racer"
-    bpy.context.scene.collection["rc2k_base"] = 3
+    # The hull is only points the car hits with: drawn as wire, so the car shows through it.
+    objects["hull"].display_type = "WIRE"
+    collection["rc2k_name"] = "Box Racer"
+    collection["rc2k_base"] = 3
     # The HUD icon and the car's own sounds and menu pictures: files made by make_car_icon.py and make_car_media.py,
     # named by the collection's properties for the exporter.
     run_script("make_car_media.py", folder)
-    collection = bpy.context.scene.collection
     # The driver's eye behind the windscreen, not inside the glass: glass drawn around the eye covers the whole view.
     collection["rc2k_driver_eye"] = (0.0, 1.1, 0.0)
     collection["rc2k_interior_eye"] = (0.0, 1.1, 0.0)
@@ -180,9 +237,11 @@ def main():
     collection["rc2k_picture_service"] = "media/box_service.png"
     collection["rc2k_pictures_pages"] = ",".join("media/box_page%d.png" % n for n in range(1, 5))
     collection["rc2k_picture_results"] = "media/box_small.pcx"
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in objects.values():
-        obj.select_set(True)
+    text = sample_blend.readme("README", README)
+    sample_blend.show(text, (0.0, 0.0, 0.6), 7.5, objects["body"], "COLLECTION")
+    os.makedirs(os.path.dirname(blend), exist_ok=True)
+    sample_blend.save(blend)
+    # The export as a modder does it: nothing selected, so the active collection's meshes.
     bpy.ops.export_scene.rc2k_car(filepath=os.path.join(folder, "cars", CAR_ID + ".toml"))
     # The icon's pictures (the exporter listed them in assets.toml).
     run_script("make_car_icon.py", folder)

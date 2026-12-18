@@ -795,7 +795,7 @@ impl GameAnswers<'_> {
         let track = crate::records::trakpak_entry::track_of(stages, selection.record)?;
         self.o.race.shared.state.data_mut().settings.stage =
             track.get(stages, TrackField::Stage)?;
-        crate::mods::stage_redirect::select(stages.mod_stage_of(selection.record).as_ref());
+        stages.select_race_stage(selection.record);
         crate::race::program_course::choose(stages.mod_course_of(selection.record, place.group)?);
         // The direction: the arcade's set runs each stage the other way (the screen writes it as
         // it draws the chosen stage, as it does the stage).

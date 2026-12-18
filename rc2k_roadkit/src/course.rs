@@ -7,7 +7,7 @@
 //! markers (the next link of a chain marker, the ground face each marker names) follow.
 
 use super::BuildError;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The header's size.
 pub const HEADER: usize = 0x100;
@@ -228,6 +228,23 @@ pub struct CourseImage {
     /// Where each face came from, by face number: shorter than `faces` where the faces after it
     /// were made by the builder (`None` is a made face too).
     pub origin: Vec<Option<Origin>>,
+    /// The faces (by number) that carry picture corners of their own: where each of their corners
+    /// lies on the picture, (u, v) in 2^-24 of a page, corner by corner in the face's order (a
+    /// piece of a face cut by the join editor's knife shows its part of the face's picture).
+    pub pictures: BTreeMap<u32, PictureCorners>,
+}
+
+/// A face's own picture corners: (u, v) of each of its four corners, in 2^-24 of a page.
+pub type PictureCorners = [[u32; 2]; 4];
+
+/// The bit of a key of `CourseImage::pictures` that makes it the corners of the face's picture over
+/// its own (the course file's and the program interface's own bit).
+pub const OVER_PICTURE: u32 = 1 << 31;
+
+/// The number with `OVER_PICTURE` taken off and the same bit of `key` put on `face`: a key moved to
+/// face `face`.
+fn moved_key(key: u32, face: u32) -> u32 {
+    face | (key & OVER_PICTURE)
 }
 
 /// The stage number the faces the builder made are tagged with (`CourseImage::tag_made`): no
@@ -259,6 +276,8 @@ pub struct Packed {
     pub points: Vec<u8>,
     /// Where each of the faces came from (`CourseImage::origin`), in the packed order.
     pub origins: Vec<Option<Origin>>,
+    /// The faces' own picture corners (`CourseImage::pictures`), by their packed numbers, rising.
+    pub pictures: Vec<(u32, PictureCorners)>,
 }
 
 impl Packed {
@@ -323,6 +342,7 @@ impl CourseImage {
             points: points_list,
             faces: faces_list,
             origin: Vec::new(),
+            pictures: Default::default(),
         })
     }
 
@@ -531,6 +551,13 @@ impl CourseImage {
         remap_links(&mut kept, &map);
         self.faces = kept;
         self.origin = origin;
+        self.pictures = std::mem::take(&mut self.pictures)
+            .into_iter()
+            .filter_map(|(key, corners)| {
+                let face = map.get((key & !OVER_PICTURE) as usize).copied().flatten()?;
+                Some((moved_key(key, face), corners))
+            })
+            .collect();
     }
 
     /// The lists as a course file that keeps the cell records `records` as they are (the faces and
@@ -638,6 +665,21 @@ impl CourseImage {
                 .iter()
                 .map(|&old| self.origin.get(old).copied().flatten())
                 .collect(),
+            pictures: {
+                let mut pictures: Vec<(u32, PictureCorners)> = self
+                    .pictures
+                    .iter()
+                    .filter_map(|(&key, &corners)| {
+                        let at = face_map
+                            .get((key & !OVER_PICTURE) as usize)
+                            .copied()
+                            .flatten()?;
+                        Some((moved_key(key, at), corners))
+                    })
+                    .collect();
+                pictures.sort_unstable_by_key(|p| p.0);
+                pictures
+            },
         }
     }
 }
@@ -777,6 +819,7 @@ pub mod tests {
             points: Vec::new(),
             faces: Vec::new(),
             origin: Vec::new(),
+            pictures: Default::default(),
         };
         for i in 0..n {
             let x = (x0 + 8 * i as i32) * UNIT;

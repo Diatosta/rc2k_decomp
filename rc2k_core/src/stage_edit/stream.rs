@@ -1839,11 +1839,86 @@ mod tests {
             .collect();
         assert_eq!(begins.len(), 1, "{:?}", made.warnings);
         assert_eq!(begins[0].place.at, [60_000, 40_000]);
-        // Too near the line's end.
-        let why = lay_over_the_road(&[(45.0, 40.0), (115.0, 40.0)])
+        // Too near the line's end: 7 m from the road's built edge (its verge's edge, 8 m from its
+        // middle), told with what the edge is made of and how far to move the first point, and
+        // marked where the stream meets the edge.
+        let why = lay_over_the_road(&[(45.0, 40.0), (115.0, 40.0)]).unwrap_err();
+        let text = &why.0;
+        assert!(
+            text.contains("passes under Road line 2 40 m along it")
+                && text.contains("only 7.0 m of stream")
+                && text.contains("each side of the road")
+                && text.contains("8.0 m from the road's middle (asphalt 4.0 m, verge 4.0 m)")
+                && text.contains("move the stream's first point 3.0 m further from the road"),
+            "{text}"
+        );
+        assert_eq!(why.place().map(|p| p.at), Some([52_000, 40_000]));
+        // The same at the line's other end.
+        let why = lay_over_the_road(&[(5.0, 40.0), (75.0, 40.0)])
             .unwrap_err()
             .0;
-        assert!(why.contains("each side of the road"), "{why}");
+        assert!(
+            why.contains("only 7.0 m") && why.contains("the stream's last point"),
+            "{why}"
+        );
+    }
+
+    /// The road line 2 of `north_road` with a side road (line 3) that comes from the north-east and
+    /// ends on its middle point, at (60, 60).
+    fn north_road_with_a_side_road_ending_on_it() -> Vec<TieRoad> {
+        let (main_line, main) = north_road(false);
+        let side_road = Road {
+            main: false,
+            ..main
+        };
+        let mut side = Line::new(3, Spec::Road(side_road));
+        side.points = vec![
+            LinePoint::new(110_000, 110_000),
+            LinePoint::new(60_000, 60_000),
+        ];
+        tie_roads(&[(&main_line, main), (&side, side_road)], &[]).unwrap()
+    }
+
+    #[test]
+    fn a_road_is_built_only_between_the_ends_it_is_laid_to() {
+        let worked = north_road_with_a_side_road_ending_on_it();
+        // The side road ends on the main road's middle: past it, on the line the side road would go
+        // on in, is the main road, then nothing of the side road.
+        let past = worked[1].nearest_built([22.5, 22.5]).2;
+        assert!(past > 40.0, "{past}");
+        let beside = worked[1].nearest_built([85.0, 85.0]).2;
+        assert!(beside < -7.0, "{beside}");
+        // The main road is laid on past its last point (its run-out), not for ever.
+        assert!(worked[0].nearest_built([60.0, 122.0]).2 < 0.0);
+        assert!(worked[0].nearest_built([60.0, 620.0]).2 > 300.0);
+    }
+
+    #[test]
+    fn a_stream_past_the_end_of_a_side_road_passes_no_bridge_under_it() {
+        // The stream crosses the line the side road would go on in, 40 m past its end, square to
+        // it, and stops 10 m short of the main road's verge; it has 9 m and 6 m each side of where
+        // the side road's built width would be, so a bridge there would be refused for want of
+        // room (the stage editor did that, naming the side road).
+        let image = grid(12);
+        let line = bridged_line(&[(20.0, 44.0), (42.0, 22.0)]);
+        let worked = north_road_with_a_side_road_ending_on_it();
+        let refs = [
+            RoadRef {
+                label: "Road line 2".to_owned(),
+                road: &worked[0],
+            },
+            RoadRef {
+                label: "Secondary road line 3".to_owned(),
+                road: &worked[1],
+            },
+        ];
+        let made = lay(&image, &line, &refs).unwrap_or_else(|e| panic!("{e}"));
+        assert!(
+            made.faces.iter().all(|f| f.look.texture != 11),
+            "no bridge's arch"
+        );
+        assert!(made.warnings.is_empty(), "{:?}", made.warnings);
+        assert!(!made.faces.is_empty());
     }
 
     #[test]

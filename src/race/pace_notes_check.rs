@@ -11,18 +11,18 @@ use rc2k_core::stage_edit::check::route;
 use rc2k_core::stage_edit::image::{CHAIN, CHAIN_BACK, CourseImage, dword};
 
 /// A course's route as the pace notes' walk asks it.
-struct OnFile<'a> {
+pub(super) struct OnFile<'a> {
     image: &'a CourseImage,
     /// The route's marker faces in order.
-    faces: Vec<u32>,
-    distances: Vec<u32>,
+    pub(super) faces: Vec<u32>,
+    pub(super) distances: Vec<u32>,
     /// As the game's angle table is read: entry n is link n + 1's angle, the last one repeated.
-    angles: Vec<u32>,
+    pub(super) angles: Vec<u32>,
     words: [u8; 0x1034],
 }
 
 impl<'a> OnFile<'a> {
-    fn new(image: &'a CourseImage, kind: u8) -> Self {
+    pub(super) fn new(image: &'a CourseImage, kind: u8) -> Self {
         let faces = route(image, kind);
         let xz = |n: usize| {
             let p = image.points[dword(&image.faces[faces[n] as usize], 4) as usize];
@@ -121,7 +121,7 @@ fn notes_in(stage: &OnFile) -> u32 {
     notes
 }
 
-fn unpacked(file: &[u8]) -> Vec<u8> {
+pub(super) fn unpacked(file: &[u8]) -> Vec<u8> {
     let dwords = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
     let mut buffer = vec![0u8; dwords * 4 + file.len() + 0x10];
     buffer[..file.len()].copy_from_slice(file);
@@ -130,7 +130,7 @@ fn unpacked(file: &[u8]) -> Vec<u8> {
     buffer
 }
 
-fn install() -> std::path::PathBuf {
+pub(super) fn install() -> std::path::PathBuf {
     std::env::var_os("RC2K_GOLDEN_INSTALL")
         .expect("RC2K_GOLDEN_INSTALL is not set")
         .into()

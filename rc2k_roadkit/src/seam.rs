@@ -487,6 +487,7 @@ mod tests {
             points: Vec::new(),
             faces: Vec::new(),
             origin: Vec::new(),
+            pictures: Default::default(),
         };
         quad(
             &mut image,
@@ -611,6 +612,7 @@ mod tests {
             points: Vec::new(),
             faces: Vec::new(),
             origin: Vec::new(),
+            pictures: Default::default(),
         };
         quad(
             &mut marked,

@@ -239,6 +239,31 @@ impl PaceDoc {
         })
     }
 
+    /// Note `n` of `direction` made `note` and put among the others by its `at` (one step): a note
+    /// moved past another keeps the list in order. Its number in the list now.
+    pub fn put_note(
+        &mut self,
+        direction: Direction,
+        n: usize,
+        note: Note,
+    ) -> Result<usize, String> {
+        if let Some(why) = note_problem(&note) {
+            return Err(format!("{} note {}: {why}", direction.key(), n + 1));
+        }
+        let mut at = n;
+        self.change(|doc| {
+            let mut held = doc.note_at(direction, n)?.clone();
+            held.lost &= note.anchor.is_none();
+            held.note = note;
+            let list = doc.lists.get_mut(direction).get_or_insert_with(Vec::new);
+            list.remove(n);
+            at = list.partition_point(|other| other.note.at <= held.note.at);
+            list.insert(at, held);
+            Ok(())
+        })?;
+        Ok(at)
+    }
+
     /// A new note in `direction` (listed now if it was not), put among the others by its `at`
     /// (one step); its number in the list.
     pub fn add(&mut self, direction: Direction, note: Note) -> Result<usize, String> {
@@ -305,6 +330,40 @@ impl PaceDoc {
                 *doc.lists.get_mut(direction) = list;
             }
             Ok(())
+        })
+    }
+
+    /// `notes` taken into `direction` (one step; listed now if it was not): put among its notes by
+    /// their `at`, or in place of them all when `replace`. Refused (nothing changed) when the list
+    /// they make is not one the file can hold (`pace_file::notes_problem`).
+    pub fn take(
+        &mut self,
+        direction: Direction,
+        notes: &[Note],
+        replace: bool,
+    ) -> Result<(), String> {
+        if let Some((n, why)) = notes
+            .iter()
+            .enumerate()
+            .find_map(|(n, note)| Some((n, note_problem(note)?)))
+        {
+            return Err(format!("{} new note {}: {why}", direction.key(), n + 1));
+        }
+        self.change(|doc| {
+            let made: Vec<DocNote> = notes.iter().map(|n| doc.made(n.clone())).collect();
+            let list = doc.lists.get_mut(direction).get_or_insert_with(Vec::new);
+            if replace {
+                list.clear();
+            }
+            for note in made {
+                let at = list.partition_point(|n| n.note.at <= note.note.at);
+                list.insert(at, note);
+            }
+            let file: Vec<Note> = list.iter().map(|n| n.note.clone()).collect();
+            match notes_problem(&file) {
+                Some(problem) => Err(format!("{} {problem}", direction.key())),
+                None => Ok(()),
+            }
         })
     }
 
@@ -566,6 +625,17 @@ impl PaceDoc {
     }
 }
 
+/// Metres from the start line along the route `direction` of `image` of the places `at` (metres on
+/// the ground), each where the route passes nearest to it (none: the route has no start line).
+pub fn route_metres(
+    image: &CourseImage,
+    direction: Direction,
+    at: &[[f64; 2]],
+) -> Vec<Option<f64>> {
+    let path = Path::of(image, direction);
+    at.iter().map(|&p| path.metres_of(p)).collect()
+}
+
 /// Where a note is after its road was made again: its direction, its anchor and place on the
 /// ground (none: left as it is), and whether it is lost.
 type Outcome = (Direction, Option<(Anchor, [f64; 2])>, bool);
@@ -630,6 +700,21 @@ impl MainRoad {
     ) -> Result<Vec<Option<road_line::PointPlace>>, String> {
         road_line::places_from_points(&self.line, self.road, anchors).map_err(|e| e.0)
     }
+}
+
+/// The anchor on the main road `road` of the place `at` metres along `direction`'s route of the
+/// course `image` (made from that road): where a note put there is kept. `None` when the route has
+/// no start line to measure from.
+pub fn anchor_at(
+    road: &MainRoad,
+    image: &CourseImage,
+    direction: Direction,
+    at: f64,
+) -> Result<Option<Anchor>, String> {
+    let Some(place) = Path::of(image, direction).place_at(at) else {
+        return Ok(None);
+    };
+    Ok(road.anchors(&[place])?.into_iter().next())
 }
 
 /// How the points of a road line were changed: for each point it had, the point it is now (`None`:

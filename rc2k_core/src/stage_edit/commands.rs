@@ -201,6 +201,10 @@ pub enum Cmd {
     SelectNone,
     SwitchPicking,
     Grab,
+    Knife,
+    Extrude,
+    Duplicate,
+    Split,
     MergeCorners,
     MergePairs,
     Collapse,
@@ -261,10 +265,13 @@ pub enum Cmd {
     NextSteps,
     ResetWindows,
     ObjectsWindow,
+    PaceNotesWindow,
+    AddPaceNote,
+    PlayPaceNote,
 }
 
 /// How many commands there are.
-pub const COUNT: usize = Cmd::ObjectsWindow as usize + 1;
+pub const COUNT: usize = Cmd::PlayPaceNote as usize + 1;
 
 use Group::{Camera, Edit, File, Interface, Light, Picture, Tools, View, Windows};
 
@@ -381,6 +388,34 @@ pub const TABLE: [Info; COUNT] = [
         Edit,
         Some(Chord::plain("G")),
         "moves the selection with the mouse (X, Y, Z lock an axis, again its plane; type a distance; a click keeps it); in the Lines tool, the chosen points (Y raises or lowers a road there)",
+    ),
+    edit(
+        Cmd::Knife,
+        "Knife",
+        Edit,
+        Some(Chord::shift("K")),
+        "cuts faces in two along a line drawn over the view (two clicks or a drag): the selected faces it crosses, or the faces under it; Escape or a right click puts it down",
+    ),
+    edit(
+        Cmd::Extrude,
+        "Extrude an edge",
+        Edit,
+        Some(Chord::ctrl("E")),
+        "a new face beyond the picked face's edge nearest the mouse (or the edge of the two picked corners), the face carried on: the mouse places its far edge, a click lays it, Escape lays it straight on",
+    ),
+    edit(
+        Cmd::Duplicate,
+        "Duplicate faces",
+        Edit,
+        Some(Chord::ctrl("D")),
+        "copies of the picked faces that follow the mouse: a click lays them, Escape lays them where the faces are",
+    ),
+    edit(
+        Cmd::Split,
+        "Split faces off",
+        Edit,
+        Some(Chord::plain("Y")),
+        "the picked faces get points of their own where they meet faces not picked, so that moving them leaves those where they are (Y locks the axis during a grab)",
     ),
     edit(
         Cmd::MergeCorners,
@@ -801,6 +836,27 @@ pub const TABLE: [Info; COUNT] = [
         Windows,
         None,
         "shows or hides the window of objects to put down (a filter and groups: this stage's, trees, buildings, signs, people)",
+    ),
+    info(
+        Cmd::PaceNotesWindow,
+        "Pace notes window",
+        Windows,
+        None,
+        "shows or hides the window of the co-driver's calls of a mod's stage (place, words, sign, grade)",
+    ),
+    edit(
+        Cmd::AddPaceNote,
+        "Add a pace note here",
+        Edit,
+        None,
+        "adds an auto corner call at the route's checkpoint nearest the camera, in the Pace notes window's direction",
+    ),
+    info(
+        Cmd::PlayPaceNote,
+        "Play the pace note",
+        Windows,
+        None,
+        "says the selected pace note's call with the co-driver's recordings, as the race says it",
     ),
 ];
 

@@ -35,10 +35,11 @@ mod rules;
 mod service;
 
 use crate::career::Career;
-use crate::rules::Dealing;
+use crate::rules::{Dealing, Weather};
 use crate::tokens::*;
 use rc2k_program::action::{
-    Action, CourseRef, MessageKind, Mode, Opponents, PlayerSpec, StartSpec, StartState,
+    Action, CourseRef, Fall, FallKind, Look, MessageKind, Mode, Opponents, PlayerSpec, StartSpec,
+    StartState,
 };
 use rc2k_program::guest::{self, Failure, Level};
 use rc2k_program::handlers::{Handlers, Races};
@@ -58,6 +59,15 @@ const EVENTS_PAGE: u32 = 3;
 const ASK_PAGE: u32 = 4;
 const RESULTS_PAGE: u32 = 5;
 const SERVICE_PAGE: u32 = 6;
+
+/// The weather the career gives an event (`rules::weather`). The game has no list of weathers:
+/// night is another stage's look (stage 31's, a dark Scottish stage with the cars' lights on),
+/// rain and snow fall the same all along every stage (0 none to 255 the heaviest), and the
+/// snowy event takes a white-fogged stage's look too (stage 44's, in Wales).
+const NIGHT_LOOK: u32 = 31;
+const SNOW_LOOK: u32 = 44;
+const RAIN_AMOUNT: u8 = 150;
+const SNOW_AMOUNT: u8 = 160;
 
 /// The tokens of the pages' buttons and rows: the program chooses them, and `page_changed` is
 /// told the token of the one the player picked.
@@ -308,8 +318,24 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
             let course = CourseRef::Rally(event.rally.clone());
             let mut race = StartSpec::new(Mode::SingleRally, course, player);
             race.opponents = Some(Opponents::new(rivals, event.terms.skill));
-            // The times go to the rally's own records.
+            // The times go to the rally's own records (a race in another look or in rain or snow
+            // stays out of them: the game says it is not the rally as its menus run it).
             race.records_key = event.records_key.clone();
+            // The weather, the same for every stage of the rally. It changes how the stages look
+            // and sound, not how the car drives. The events page says which it is.
+            match rules::weather(number) {
+                Weather::Own => {}
+                Weather::Rain => {
+                    race.environment.fall = Some(Fall::new(FallKind::Rain, RAIN_AMOUNT));
+                }
+                Weather::Night => {
+                    race.environment.look = Some(Look::OfStage(NIGHT_LOOK));
+                }
+                Weather::Snow => {
+                    race.environment.look = Some(Look::OfStage(SNOW_LOOK));
+                    race.environment.fall = Some(Fall::new(FallKind::Snow, SNOW_AMOUNT));
+                }
+            }
             // The token says which event this is when the race's events come back.
             race.token = RACE_TOKEN_BASE + number as u64 + 1;
             Ok(Action::StartRace(Box::new(race)))

@@ -6,9 +6,19 @@
 use super::window_fit::fitted;
 
 /// The windows whose place is remembered, by the name the settings file gives them.
-pub const NAMES: [&str; 11] = [
-    "shelf", "item", "browser", "objects", "help", "sections", "details", "outliner", "rallies",
-    "map", "messages",
+pub const NAMES: [&str; 12] = [
+    "shelf",
+    "item",
+    "browser",
+    "objects",
+    "help",
+    "sections",
+    "details",
+    "outliner",
+    "rallies",
+    "map",
+    "messages",
+    "pacenotes",
 ];
 
 /// The least a remembered window's side is, and the most any figure of a place may be (a file

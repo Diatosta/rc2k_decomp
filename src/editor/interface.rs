@@ -125,7 +125,7 @@ pub(super) fn change(settings: UiSettings) {
 }
 
 /// The windows' open state as the editor has it now, by the names of `WINDOWS`.
-fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 11] {
+fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 12] {
     [
         ("item", editor.panels.item),
         ("browser", editor.panels.browser),
@@ -138,6 +138,7 @@ fn open_windows(editor: &super::state::Editor) -> [(&'static str, bool); 11] {
         ("paint", editor.paint.open),
         ("rallies", editor.rallies.open),
         ("objects", editor.objects_window.open),
+        ("pacenotes", editor.pace.window.open),
     ]
 }
 
@@ -156,6 +157,7 @@ pub(super) fn restore(editor: &mut super::state::Editor) {
     editor.paint.open = on("paint");
     editor.rallies.open = on("rallies");
     editor.objects_window.open = on("objects");
+    editor.pace.window.open = on("pacenotes");
 }
 
 /// Keeps the windows' open state in the file when it changed (each frame; a workspace put on
@@ -176,7 +178,7 @@ pub(super) fn remember(editor: &super::state::Editor) {
 }
 
 /// The movable windows' floats by the names of `window_places::NAMES`.
-fn floats(editor: &mut super::state::Editor) -> [(&'static str, &mut super::float::Float); 11] {
+fn floats(editor: &mut super::state::Editor) -> [(&'static str, &mut super::float::Float); 12] {
     let p = &mut editor.panels;
     [
         ("shelf", &mut p.shelf_at),
@@ -190,6 +192,7 @@ fn floats(editor: &mut super::state::Editor) -> [(&'static str, &mut super::floa
         ("rallies", &mut p.rallies_at),
         ("map", &mut editor.overview_map.at),
         ("messages", &mut p.messages_at),
+        ("pacenotes", &mut p.pace_at),
     ]
 }
 

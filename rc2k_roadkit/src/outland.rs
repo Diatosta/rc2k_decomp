@@ -370,6 +370,7 @@ mod tests {
             points: Vec::new(),
             faces: Vec::new(),
             origin: Vec::new(),
+            pictures: Default::default(),
         };
         for z in [(0.0, 8.0), (8.0, 16.0)] {
             quad(&mut image, (-4.0, 4.0), z, 10.0, 1);
@@ -454,6 +455,7 @@ mod tests {
             points: Vec::new(),
             faces: Vec::new(),
             origin: Vec::new(),
+            pictures: Default::default(),
         };
         for z in [(0.0, 8.0), (8.0, 16.0)] {
             quad(&mut image, (-4.0, 20.0), z, 10.0, 2);

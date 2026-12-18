@@ -152,7 +152,7 @@ impl races::EventRaces for Game<'_> {
                 let stages = self.owners.system.records().stage_tables();
                 let record =
                     crate::menu::calc_cpu_times::record(screens, self.owners.system, tables)?;
-                crate::mods::stage_redirect::select(stages.mod_stage_of(record).as_ref());
+                stages.select_race_stage(record);
                 // And each stage the way the rally lists it (the game's own go the one way the
                 // championship has).
                 if record.table.mod_rally().is_some() {
