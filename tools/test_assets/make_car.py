@@ -135,7 +135,7 @@ def main():
     parts = [
         ("body", skin, lambda bm: box(bm, (0, 0, 0.55), (1.6, 3.6, 0.5))),
         ("interior", rubber, lambda bm: box(bm, (0, 0.2, 0.85), (1.3, 1.6, 0.3))),
-        ("windows", skin, lambda bm: box(bm, (0, 0.2, 1.0), (1.4, 1.5, 0.35))),
+        ("windows", skin, lambda bm: box(bm, (0, -0.5, 1.0), (1.4, 0.05, 0.35))),
         ("wheel_fl", rubber, lambda bm: wheel(bm, (-0.8, -1.3, 0.3))),
         ("wheel_fr", rubber, lambda bm: wheel(bm, (0.8, -1.3, 0.3))),
         ("wheel_rl", rubber, lambda bm: wheel(bm, (-0.8, 1.3, 0.3))),
@@ -169,6 +169,9 @@ def main():
     # named by the collection's properties for the exporter.
     run_script("make_car_media.py", folder)
     collection = bpy.context.scene.collection
+    # The driver's eye behind the windscreen, not inside the glass: glass drawn around the eye covers the whole view.
+    collection["rc2k_driver_eye"] = (0.0, 1.1, 0.0)
+    collection["rc2k_interior_eye"] = (0.0, 1.1, 0.0)
     collection["rc2k_icon"] = "box_icon"
     collection["rc2k_icon_mask"] = "box_icon_mask"
     collection["rc2k_sound_revs"] = "media/box_revs.wav"
