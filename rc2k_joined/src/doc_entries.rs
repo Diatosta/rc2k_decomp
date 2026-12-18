@@ -1984,7 +1984,8 @@ fn value_of(field: &Field, v: &toml::Value) -> Result<Value, String> {
 // ---- joins files and targets ---------------------------------------------------------------------
 
 /// The joins' entries as a joins file's tables: the entries of the joins (by first stage `a`, the
-/// second stage `a + 1`) that `keep` says yes to, one `[[join]]` for each join.
+/// second stage `a + 1`) that `keep` says yes to, in the entries' order: a `[[join]]` for each run
+/// of entries of one join.
 pub fn joins_text(
     entries: &[DocEntry],
     places: &[u32],
@@ -2036,7 +2037,7 @@ pub fn joins_text_numbered(
     keep: impl Fn(u16) -> bool,
 ) -> NumberedText {
     let mut joins: Vec<JoinEntries> = Vec::new();
-    let mut of_join: Vec<Vec<u32>> = Vec::new();
+    let mut written: Vec<u32> = Vec::new();
     for (e, &number) in entries
         .iter()
         .zip(numbers)
@@ -2048,30 +2049,24 @@ pub fn joins_text_numbered(
             Some(to) => ([e.join, to.stage], Some(to.ends)),
             None => ([e.join, join_end(places, e.join)], None),
         };
+        // The tables keep the entries' order, which is the order they are applied in: a join's
+        // table is begun again each time the entries come back to it.
         match joins
-            .iter()
-            .position(|j| j.stages == stages && j.ends == ends)
+            .last_mut()
+            .filter(|j| j.stages == stages && j.ends == ends)
         {
-            Some(at) => {
-                joins[at].entries.push(e.entry.clone());
-                of_join[at].push(number);
-            }
-            None => {
-                joins.push(JoinEntries {
-                    stages,
-                    backward,
-                    ends,
-                    entries: vec![e.entry.clone()],
-                });
-                of_join.push(vec![number]);
-            }
+            Some(last) => last.entries.push(e.entry.clone()),
+            None => joins.push(JoinEntries {
+                stages,
+                backward,
+                ends,
+                entries: vec![e.entry.clone()],
+            }),
         }
+        written.push(number);
     }
     let (text, starts) = crate::join_doc::tables_numbered(joins.iter());
-    let lines = starts
-        .into_iter()
-        .zip(of_join.into_iter().flatten())
-        .collect();
+    let lines = starts.into_iter().zip(written).collect();
     NumberedText { text, lines }
 }
 
@@ -2803,6 +2798,34 @@ mod tests {
             numbered.text,
             joins_text(&entries, &PLACES, false, is_after_build)
         );
+    }
+
+    #[test]
+    fn the_tables_keep_the_entries_order_across_joins() {
+        let of = |join: u32, face: u32| DocEntry {
+            join,
+            to: None,
+            entry: Entry::Hide(FaceRef {
+                stage: Some(join),
+                face: Some(face),
+                kind: 3,
+                ..FaceRef::default()
+            }),
+        };
+        // An entry of join 41 made after one of join 42 stays after it: the builder applies the
+        // tables in the order of their lines.
+        let entries = [of(41, 1), of(41, 2), of(42, 3), of(41, 4)];
+        let numbered = joins_text_numbered(&entries, &[10, 11, 12, 13], &PLACES, false, |_| true);
+        assert_eq!(numbered.text.matches("[[join]]").count(), 3);
+        let order: Vec<u32> = numbered.lines.iter().map(|&(_, n)| n).collect();
+        assert_eq!(order, [10, 11, 12, 13]);
+        assert!(numbered.lines.windows(2).all(|w| w[0].0 < w[1].0));
+        let faces: Vec<&str> = numbered
+            .text
+            .lines()
+            .filter(|l| l.starts_with("face = "))
+            .collect();
+        assert_eq!(faces, ["face = 1", "face = 2", "face = 3", "face = 4"]);
     }
 
     #[test]
