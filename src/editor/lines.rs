@@ -1647,6 +1647,11 @@ pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
     warnings_list(ui, editor);
 }
 
+/// How many warnings are listed in the panel's top as they are; more scroll in a box.
+const WARNINGS_UNBOXED: usize = 2;
+/// The share of the panel's height below it that the warnings' box takes.
+const WARNINGS_BOX_SHARE: f32 = 0.35;
+
 /// The warnings of the last build, each with a button that puts the camera at its place (they are
 /// ringed in the view in amber).
 fn warnings_list(ui: &Ui, editor: &mut Editor) {
@@ -1660,20 +1665,33 @@ fn warnings_list(ui: &Ui, editor: &mut Editor) {
     let mut show = None;
     let mut mend = None;
     if ui.collapsing_header(&header, TreeNodeFlags::DEFAULT_OPEN) {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        for (n, warning) in editor.build_warnings.iter().enumerate() {
-            let _id = ui.push_id(n as i32);
-            ui.text_colored(WARNING, format!("- {}", warning.message));
-            if ui.small_button("Show it") {
-                show = Some(warning.place);
-            }
-            // A road whose heights bend too sharply at a junction: what mends it is offered.
-            if warning.place.height.is_some() {
-                ui.same_line();
-                if ui.small_button("Mend the heights") {
-                    mend = Some(warning.place);
+        let mut list = |ui: &Ui| {
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            for (n, warning) in editor.build_warnings.iter().enumerate() {
+                let _id = ui.push_id(n as i32);
+                ui.text_colored(WARNING, format!("- {}", warning.message));
+                if ui.small_button("Show it") {
+                    show = Some(warning.place);
+                }
+                // A road whose heights bend too sharply at a junction: what mends it is offered.
+                if warning.place.height.is_some() {
+                    ui.same_line();
+                    if ui.small_button("Mend the heights") {
+                        mend = Some(warning.place);
+                    }
                 }
             }
+        };
+        // The list is in the panel's pinned top, which does not scroll: past a few warnings it
+        // scrolls in a box of its own, so the sections under it stay in reach.
+        if editor.build_warnings.len() > WARNINGS_UNBOXED {
+            let height = ui.content_region_avail()[1] * WARNINGS_BOX_SHARE;
+            ui.child_window("build warnings")
+                .size([0.0, height])
+                .border(true)
+                .build(ui, || list(ui));
+        } else {
+            list(ui);
         }
     }
     if let Some(place) = show {
