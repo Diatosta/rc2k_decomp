@@ -8,7 +8,7 @@ static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 /// Entry `id` of the string table, given to `emit`
 /// (`rc2k_core::strings::table::StringTable::expand`). A bad entry, or no table yet, is logged once
 /// and gives nothing (fixed: "Text lookup with a bad string id reads anywhere",
-/// `wiki/Fixed-bugs.md`).
+/// `wiki/playing/Fixed-bugs.md`).
 pub(super) fn expand_entry(
     strings: &crate::strings::owner::Strings,
     id: u32,

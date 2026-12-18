@@ -184,8 +184,8 @@ load, and the log names the id.
 A sky is an object like any other: a dome of faces the game draws around the camera, from the object slot a stage (or
 a [section](Course-sections)) names as its sky. So a mod can add one: a model with a picture of its own, put in a free
 slot of a stage's table, and a section whose `sky` names that slot. Three files besides the model and the picture
-make a complete mod (a mod of this shape was raced for this page: the sky changes over the second half of a stage of
-the game, between checkpoints 200 and 400, and the bar along the top stays as it is).
+make a complete mod. In the example the sky changes over the second half of a stage of the game, between checkpoints
+200 and 400, and the bar along the top stays as it is.
 
 1. **The model** is a dome seen from inside: its faces wind the way the game's own sky's do (a corner order that
    looks clockwise from inside), a fan of triangles round the apex and rings of quads below it, the last ring

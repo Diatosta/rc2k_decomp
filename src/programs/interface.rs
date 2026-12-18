@@ -805,6 +805,24 @@ impl InterfaceHost {
                 {
                     live.last_editor_fuel = output.stats.fuel;
                 }
+                // What the player did is told in the log with what it took (a command over a
+                // whole selection is the program's heaviest call); a tool's events, the panels
+                // and the drawings, which come with the mouse or every frame, are not.
+                if matches!(
+                    event,
+                    EditorEvent::Open
+                        | EditorEvent::Command
+                        | EditorEvent::MenuPick
+                        | EditorEvent::Translate
+                        | EditorEvent::PanelEvent
+                ) {
+                    crate::program_log::log(&format!(
+                        "program of {mod_id} ran {}: {} instructions, {} ms",
+                        event.name(),
+                        output.stats.fuel,
+                        output.stats.millis
+                    ));
+                }
                 (decode(&output.bytes), output.log)
             }
             Err(e) => {

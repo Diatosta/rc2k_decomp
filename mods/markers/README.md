@@ -60,5 +60,5 @@ the rally, the manifest and the code, function by function, and says how to buil
 
 ## Wiki
 
-- [Editor modes](../../wiki/Program-editor-modes.md)
-- [Interface programs](../../wiki/Program-interface.md): pages and widgets
+- [Editor modes](../../wiki/modding/Program-editor-modes.md)
+- [Interface programs](../../wiki/modding/Program-interface.md): pages and widgets

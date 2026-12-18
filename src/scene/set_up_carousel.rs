@@ -223,7 +223,7 @@ pub(crate) fn menu_pictures(menu: CarouselMenu) -> Vec<u32> {
 pub(crate) fn car_kind(parts: CarListParts, number: u32) -> Result<u32, BadInput> {
     let first = crate::race::active_cars::model_of(number);
     // `car_kinds` has 35 entries; a number past them is refused (fixed: "Four tables read past
-    // their end" in `wiki/Fixed-bugs.md`).
+    // their end" in `wiki/playing/Fixed-bugs.md`).
     Ok(match crate::race::active_cars::own_record_of(number) {
         Some(_) => crate::race::active_cars::kinds().known_object_kinds[number as usize],
         None => *parts

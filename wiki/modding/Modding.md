@@ -7,9 +7,6 @@ game's, adds stages, rallies, cars, models and pictures, and may bring programs 
 or add a mode to the stage editor. Nothing of the game's folder is changed: with every mod off the game runs
 as it did.
 
-This page is the start. It says what a mod can do, which page to read for each kind of mod, and where every
-file format is written down.
-
 ## What a mod can do
 
 | A mod can | With | Needs | Page |
@@ -63,7 +60,7 @@ The repository's `mods/` folder holds mods to read and to copy from. A build of 
 own `mods` folder (`./build.sh <target>`: `dist/<target>/mods/`), all switched off. None holds anything of
 the original game.
 
-| Folder | What it shows | Made with |
+| Folder | What it is | Made with |
 | --- | --- | --- |
 | `sample_track` | a stage with a texture of its own, and a switch for a second picture | the stage editor |
 | `sample_rally` | a rally of that stage and five of the game's; `depends` | a text editor |
@@ -125,7 +122,7 @@ The files, each with a whole example:
 
 The programs:
 
-- [Mod programs](Mod-programs): what a program is, the sandbox, a first program built outside the repository.
+- [Mod programs](Mod-programs): what a program is, the sandbox, a first program made with `--new-mod`.
 - [The API](Program-API): the fifteen functions, the exports, the blocks, every limit.
 - [Course builders](Program-course-builders): a rally whose course a program builds from stages' files.
 - [Interface programs](Program-interface): HUD pieces, menu entries, the debug window's section.

@@ -83,7 +83,7 @@ join editor keeps the drive's hand work in; the drive's way is added to it (`wal
 The builder has no files, no clock and no network of its own. It is written in the raw form: `program!` connects
 a function that is given the game's input as a block of bytes and answers a block of bytes. A builder written
 from scratch uses `course_builder!`, whose function is given a `BuildIn` and returns a `Course`
-([Course builders](../../../wiki/Program-course-builders.md)). This one cannot: `rc2k_joined` reads the input
+([Course builders](../../../wiki/modding/Program-course-builders.md)). This one cannot: `rc2k_joined` reads the input
 block and writes the output block itself, so that its own tests outside the game give the same bytes, and before
 a race it answers the game's question "which document will you read" with a plan, which is not a `Course`.
 
@@ -115,8 +115,8 @@ repository's root.
 ## Make your own
 
 1. Read the smaller samples first: the course builder on
-   [Course builders](../../../wiki/Program-course-builders.md) and the editor mode of
-   [markers](../markers/README.md) ([Editor modes](../../../wiki/Program-editor-modes.md)). They make the same
+   [Course builders](../../../wiki/modding/Program-course-builders.md) and the editor mode of
+   [markers](../markers/README.md) ([Editor modes](../../../wiki/modding/Program-editor-modes.md)). They make the same
    calls in a few lines.
 2. In the game's folder run `rc2k --new-mod my_rally --mod-name "My rally" --program`. It makes the mod
    (`mods/my_rally/`) and a Rust project for its program (`mod_sources/my_rally/`).
@@ -128,11 +128,11 @@ repository's root.
 5. Add `rallies/<id>.toml` to the mod, with a `[[drive]]` whose `[drive.course]` has
    `program = "my_rally:course_builder"`, and its `[[drive.stage]]`s.
 6. Keep rules that need no game in a module or a crate of their own, with tests, as `rc2k_joined` is here.
-7. Start the rally and read `rc2k.log`. [Testing a mod](../../../wiki/Testing-a-mod.md), part 6, is for programs.
+7. Start the rally and read `rc2k.log`. [Testing a mod](../../../wiki/modding/Testing-a-mod.md), part 6, is for programs.
 
 ## Wiki
 
-- [Connected rally, internals](../../../wiki/Connected-rally-internals.md): the builder, the join editor, the documents
-- [Course builders](../../../wiki/Program-course-builders.md)
-- [Rallies and cars](../../../wiki/Mod-rallies-and-cars.md): the drives
-- [Mod programs](../../../wiki/Mod-programs.md), [The API](../../../wiki/Program-API.md), [Settings and variants](../../../wiki/Mod-settings.md)
+- [Connected rally, internals](../../../wiki/contributing/Connected-rally-internals.md): the builder, the join editor, the documents
+- [Course builders](../../../wiki/modding/Program-course-builders.md)
+- [Rallies and cars](../../../wiki/modding/Mod-rallies-and-cars.md): the drives
+- [Mod programs](../../../wiki/modding/Mod-programs.md), [The API](../../../wiki/modding/Program-API.md), [Settings and variants](../../../wiki/modding/Mod-settings.md)

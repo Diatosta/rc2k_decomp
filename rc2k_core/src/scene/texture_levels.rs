@@ -95,7 +95,7 @@ pub fn held_cars(cars: u32) -> u32 {
 /// 1 for the own car, 2 for the others. Car 0's slots are 0x100 and 0x104, a further car's
 /// 0x108 + 8 a car; the tag 0x29 for car 0, else 0x29 + the car. `own` tells the cars this
 /// machine's cockpit may draw from: its own and any of the same model (a fixed bug: "A network
-/// client's dashboard is blurred" in `wiki/Fixed-bugs.md`).
+/// client's dashboard is blurred" in `wiki/playing/Fixed-bugs.md`).
 pub fn car_runs(cars: u32, second_first: bool, own: impl Fn(u32) -> bool) -> Vec<Run> {
     (0..MOST_CARS)
         .take_while(|&car| car == 0 || cars != car)

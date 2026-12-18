@@ -93,7 +93,7 @@ impl Game {
                 )?;
                 answer.film_missing = !there;
             }
-            // Fixed (`wiki/Fixed-bugs.md`): the players' absences are cleared first, as the
+            // Fixed (`wiki/playing/Fixed-bugs.md`): the players' absences are cleared first, as the
             // other caller of the demonstration does; the films kept the quit answer of the last
             // race left by the quit question, and the demonstration ended at its first frame.
             Step::Demonstration => {

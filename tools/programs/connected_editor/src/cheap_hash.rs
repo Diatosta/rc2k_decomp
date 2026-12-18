@@ -1,5 +1,6 @@
-//! A cheap hash for the overlay's tables: they are asked for every entry of every drawing, and the
-//! standard hash costs the program many instructions per key. The keys are the program's own, so
+//! A cheap hash for the program's tables: the overlay's are asked for every entry of every drawing,
+//! a command's for every face and corner of a selection, and the standard hash costs the program
+//! many instructions per key. The keys are the program's own, so
 //! nothing needs the standard hash's guard against keys chosen to collide.
 
 use std::hash::{BuildHasherDefault, Hasher};
@@ -29,6 +30,9 @@ impl Hasher for Cheap {
 
 /// A table with the cheap hash.
 pub type CheapMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<Cheap>>;
+
+/// A set with the cheap hash.
+pub type CheapSet<K> = std::collections::HashSet<K, BuildHasherDefault<Cheap>>;
 
 #[cfg(test)]
 mod tests {

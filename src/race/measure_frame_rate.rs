@@ -6,7 +6,7 @@
 //! timed for a quarter of a second at every start.)
 //!
 //! The rate is worked out in plain floats. Fixed ("The frame rate never measured below some 28
-//! frames a second" in `wiki/Fixed-bugs.md`): the time from the whole count, not its signed low
+//! frames a second" in `wiki/playing/Fixed-bugs.md`): the time from the whole count, not its signed low
 //! halves.
 
 use crate::race::owner::Race;

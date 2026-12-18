@@ -16,7 +16,7 @@ pub fn count_frame(count: u32) -> (u32, bool) {
 
 /// The nanoseconds since the last measure, when above 0 (signed): the rate is worked out only
 /// then. The whole 64-bit count is used: "The frame rate never measured below some 28 frames
-/// a second" in `wiki/Fixed-bugs.md`.
+/// a second" in `wiki/playing/Fixed-bugs.md`.
 pub fn nanos_since(now: u64, last: u64) -> Option<u64> {
     let c = now.wrapping_sub(last);
     ((c as i64) > 0).then_some(c)

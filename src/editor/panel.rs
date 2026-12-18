@@ -163,6 +163,10 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         // back); the objects among them go the way of objects.
         let mut drawn = faces.clone();
         if super::host_edits::takes_objects(editor) {
+            // Too many objects refuse the whole step, the faces with them.
+            if super::host_edits::objects_refused(editor, &faces, "taken away") {
+                return;
+            }
             super::host_edits::take_away_objects(editor, &faces);
             drawn.retain(|&f| !super::host_edits::is_object_face(editor, f));
         }

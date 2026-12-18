@@ -127,7 +127,7 @@ pub fn draw_object_face(
         ctx.view.face.borrow_mut().face_any_shine = false;
         // The shine is scaled by the face's own fog: its first vertex's, as `scene::fog_polygon`
         // gives it once the face is projected (fixed: "A reflective face's shine scaled by the
-        // previous polygon's fog" in `wiki/Fixed-bugs.md`).
+        // previous polygon's fog" in `wiki/playing/Fixed-bugs.md`).
         let first = crate::scene::project_point::project_point(
             ctx.part,
             fw(0x10).wrapping_neg(),

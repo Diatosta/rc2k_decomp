@@ -127,5 +127,5 @@ has the game check it. [career_test](../career_test/README.md) is the larger sam
 
 ## Wiki
 
-- [Starting races, pages after them](../../../wiki/Program-race-examples.md)
-- [Interface programs](../../../wiki/Program-interface.md)
+- [Starting races, pages after them](../../../wiki/modding/Program-race-examples.md)
+- [Interface programs](../../../wiki/modding/Program-interface.md)

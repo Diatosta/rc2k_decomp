@@ -422,9 +422,10 @@ pub const MAX_DOCUMENT_HISTORY: usize = 200;
 /// steps are forgotten.
 pub const MAX_DOCUMENT_HISTORY_BYTES: usize = 8 << 20;
 
-/// The most ops one editor call returns (a group counts the ops in it). An editor call over it
-/// fails ([`EDITOR_FAILURES_TO_STOP`]).
-pub const MAX_EDITOR_OPS: usize = 256;
+/// The most ops one editor call returns (a group counts the ops in it). A command over a whole
+/// selection may make an entry for each place it works at (a merge of corners is one place's), so
+/// a call may add thousands. An editor call over it fails ([`EDITOR_FAILURES_TO_STOP`]).
+pub const MAX_EDITOR_OPS: usize = 2048;
 /// The most bytes of one group of ops (1 MiB). An editor call over it fails
 /// ([`EDITOR_FAILURES_TO_STOP`]).
 pub const MAX_EDITOR_GROUP_BYTES: usize = 1 << 20;
@@ -439,9 +440,9 @@ pub const MAX_EDITOR_SELECTION: usize = 8192;
 /// editor call over it fails ([`EDITOR_FAILURES_TO_STOP`]).
 pub const MAX_EDITOR_COORDINATE: i32 = 1 << 30;
 
-/// The most bytes of the answer of one editor call. An editor call over it fails
-/// ([`EDITOR_FAILURES_TO_STOP`]).
-pub const MAX_EDITOR_OUTPUT_BYTES: usize = 256 << 10;
+/// The most bytes of the answer of one editor call (1 MiB: the entries of a command over a whole
+/// selection). An editor call over it fails ([`EDITOR_FAILURES_TO_STOP`]).
+pub const MAX_EDITOR_OUTPUT_BYTES: usize = 1 << 20;
 /// The most instructions an editor call that answers the player runs (a tool, a command, a menu,
 /// the panel). Past it the call is stopped and fails ([`EDITOR_FAILURES_TO_STOP`]).
 pub const EDITOR_FUEL_UI: u64 = 100_000_000;
@@ -453,18 +454,38 @@ pub const EDITOR_FUEL_OVERLAY: u64 = 40_000_000;
 /// The most milliseconds an editor overlay's drawing takes. Past it the call is stopped and fails.
 pub const EDITOR_MILLIS_OVERLAY: u32 = 20;
 /// The most instructions an editor call that reads or writes a document's file runs, or translates
-/// the editor's own edits. Past it the call is stopped and fails.
-pub const EDITOR_FUEL_CODEC: u64 = 400_000_000;
-/// The most milliseconds an editor call that reads or writes a document's file takes. Past it the
-/// call is stopped and fails.
-pub const EDITOR_MILLIS_CODEC: u32 = 2000;
+/// the editor's own edits: an edit of the largest selection ([`MAX_EDITOR_SELECTION`] faces) is
+/// translated into entries of all its faces and corners at once. Past it the call is stopped and
+/// fails.
+pub const EDITOR_FUEL_CODEC: u64 = 2_000_000_000;
+/// The most milliseconds an editor call that reads or writes a document's file, or translates the
+/// editor's own edits, takes. Past it the call is stopped and fails.
+pub const EDITOR_MILLIS_CODEC: u32 = 5000;
 /// The most queries one editor call makes ([`guest::editor_query`](crate::guest::editor_query));
 /// the count starts again with every call. The next is answered
-/// [`Error::QuotaUsed`](crate::error::Error::QuotaUsed).
+/// [`Error::QuotaUsed`](crate::error::Error::QuotaUsed). A command over many faces asks about all
+/// of them in a few questions, with the queries that take a list.
 pub const MAX_EDITOR_QUERIES_PER_CALL: u32 = 64;
-/// The most bytes the answers of one editor call's queries are together. The query whose answer
-/// would pass it is answered [`Error::QuotaUsed`](crate::error::Error::QuotaUsed).
-pub const MAX_EDITOR_QUERY_BYTES_PER_CALL: usize = 1 << 20;
+/// The most bytes the answers of one editor call's queries are together (8 MiB). The query whose
+/// answer would pass it is answered [`Error::QuotaUsed`](crate::error::Error::QuotaUsed). It is
+/// what bounds a command over many faces: a face's record is 46 bytes of an answer and a point's
+/// 24, so the largest selection ([`MAX_EDITOR_SELECTION`] faces, about 0.4 MiB), their points
+/// (four a face, about 0.8 MiB) and several times as many faces round them with their points fit
+/// in one call.
+pub const MAX_EDITOR_QUERY_BYTES_PER_CALL: usize = 8 << 20;
+/// The most numbers one query of faces or points by their numbers names: the corners of the
+/// largest selection's faces. A longer list is answered
+/// [`Error::BadArgument`](crate::error::Error::BadArgument): ask it in parts.
+pub const MAX_EDITOR_QUERY_NUMBERS: usize = 4 * MAX_EDITOR_SELECTION;
+/// The most places one query of the faces near places names. A longer list is answered
+/// [`Error::BadArgument`](crate::error::Error::BadArgument): ask it in parts.
+pub const MAX_EDITOR_QUERY_PLACES: usize = MAX_EDITOR_QUERY_NUMBERS / 2;
+/// The most numbers the arguments of one editor query hold (the places' two each and the radius).
+/// More are answered [`Error::BadArgument`](crate::error::Error::BadArgument).
+pub const MAX_EDITOR_QUERY_ARGS: usize = MAX_EDITOR_QUERY_NUMBERS + 1;
+/// The most bytes of one editor query's arguments, as they are written. More are answered
+/// [`Error::BadArgument`](crate::error::Error::BadArgument).
+pub const MAX_EDITOR_QUERY_ARG_BYTES: usize = 8 * MAX_EDITOR_QUERY_ARGS + 1024;
 /// A handler of an editor mode that fails this many of its last [`EDITOR_FAILURE_WINDOW`] calls is
 /// switched off for the session. A call fails when it returns `Err`, runs past its allowance, asks
 /// a query that is refused or gives an answer the game refuses.
@@ -473,11 +494,13 @@ pub const EDITOR_FAILURES_TO_STOP: u32 = 3;
 /// last this many.
 pub const EDITOR_FAILURE_WINDOW: u32 = 20;
 
-/// The most faces one query of the editor's course answers. A query that would answer more is
+/// The most faces one query of a run of numbers, of a circle or of an origin answers (the queries
+/// that take a list are held to the call's bytes instead). A query that would answer more is
 /// answered [`Error::TooBig`](crate::error::Error::TooBig): ask for fewer, or a smaller circle.
 pub const MAX_EDITOR_QUERY_FACES: usize = 2048;
-/// The most points one query of the editor's course answers. A query that would answer more is
-/// answered [`Error::TooBig`](crate::error::Error::TooBig).
+/// The most points one query of a run of numbers answers (the queries that take a list are held to
+/// the call's bytes instead). A query that would answer more is answered
+/// [`Error::TooBig`](crate::error::Error::TooBig).
 pub const MAX_EDITOR_QUERY_POINTS: usize = 4096;
 /// The most hits the editor's pick query answers.
 pub const MAX_EDITOR_PICK_HITS: usize = 16;

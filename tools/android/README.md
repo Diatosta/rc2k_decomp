@@ -1,6 +1,6 @@
 # Android build
 
-See the wiki page `wiki/Android.md` for what the port does. Here: the tools.
+See the wiki page `wiki/playing/Android.md` for what the port does. Here: the tools.
 
 - `env.sh` the places of everything (`RC2K_ANDROID_HOME`, default `~/.local/share/rc2k_android`) and
   `android_cargo_env <x86_64|arm64>` (cargo's linker and compilers from the NDK).

@@ -1050,7 +1050,7 @@ impl Callee {
     }
 }
 
-/// Clears the Escape flags if they are set, whatever screen is up. Fixed bug (`wiki/Fixed-bugs.md`, Escape on the "leave?" question leaves the screen
+/// Clears the Escape flags if they are set, whatever screen is up. Fixed bug (`wiki/playing/Fixed-bugs.md`, Escape on the "leave?" question leaves the screen
 /// anyway): before, a "no" given with Escape left the screen below at its next frame.
 /// Returns whether it was set (and so `leave_screen` was cleared with it).
 fn clear_escape(screens: &Screens) -> bool {
@@ -1428,7 +1428,7 @@ pub fn confirm_leaving(o: Owners<'static>) -> Result<bool, Refused> {
     let answer = {
         crate::menu::confirm_leaving::confirm_leaving(o.menus, &mut || {
             if o.system.session.flags.quitting.is_set() {
-                // The window was closed: leaving is the answer. Fixed bug (`wiki/Fixed-bugs.md`,
+                // The window was closed: leaving is the answer. Fixed bug (`wiki/playing/Fixed-bugs.md`,
                 // the "leave?" question loops once the game is quitting).
                 o.menus.tables.pages.write().said_yes = true;
                 return;

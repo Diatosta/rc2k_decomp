@@ -7,7 +7,7 @@
 //! 0 .. 5) whose file exists. When a tune stops, the next tune is played, and it is never cleared
 //! there: the second tune repeats (kept). Fixed: a turn past 5 starts from 0, and after `RETRIES`
 //! plays in a row that stop at their first feed the music stops ("The music can hang the sound",
-//! `wiki/Fixed-bugs.md`).
+//! `wiki/playing/Fixed-bugs.md`).
 
 use crate::audio::own::{AudioOwn, AudioThread};
 use crate::audio::store::StreamSlot;

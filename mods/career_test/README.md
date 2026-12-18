@@ -17,7 +17,7 @@ garage, events, a question before the career is deleted, the repair page and the
 - After the rally the results page shows the place, the prize and what the repairs would cost. The money, the
   car, its upgrades and its damage are kept for the next time the game runs.
 
-[Sample: career test](../../wiki/Sample-career-test.md) walks through a whole career.
+[Sample: career test](../../wiki/modding/Sample-career-test.md) walks through a whole career.
 
 ## How to try it
 
@@ -45,8 +45,8 @@ like it.
 
 ## Wiki
 
-- [Sample: career test](../../wiki/Sample-career-test.md)
-- [Interface programs](../../wiki/Program-interface.md): the store, pages, races, the service
-- [Starting races, pages after them](../../wiki/Program-race-examples.md)
-- [Mod programs](../../wiki/Mod-programs.md), [The API](../../wiki/Program-API.md)
-- [Mod texts](../../wiki/Mod-texts.md)
+- [Sample: career test](../../wiki/modding/Sample-career-test.md)
+- [Interface programs](../../wiki/modding/Program-interface.md): the store, pages, races, the service
+- [Starting races, pages after them](../../wiki/modding/Program-race-examples.md)
+- [Mod programs](../../wiki/modding/Mod-programs.md), [The API](../../wiki/modding/Program-API.md)
+- [Mod texts](../../wiki/modding/Mod-texts.md)

@@ -160,5 +160,5 @@ with `open` and one command, and take the `[[hud_pieces]]` table out of the mod'
 
 ## Wiki
 
-- [Editor modes](../../../wiki/Program-editor-modes.md)
-- [Interface programs](../../../wiki/Program-interface.md): pages and widgets
+- [Editor modes](../../../wiki/modding/Program-editor-modes.md)
+- [Interface programs](../../../wiki/modding/Program-interface.md): pages and widgets

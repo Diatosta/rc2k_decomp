@@ -5,8 +5,7 @@
 A course builder is a program that builds the course a race is driven on, from stages' files. The game hands it a
 rally's stages, and it answers the faces, textures, objects, sections and timed places of one drive. What a builder makes
 of its stages is its own business: one of them chosen by an argument, several in a row, parts of each, a route decided by
-a seed. This page says how a rally names a builder, what the builder is given and must answer, how the build is kept, and
-what a replay holds, and it ends with a whole builder, from its files to a race. Writing and building a program is on
+a seed. [A whole builder](#a-whole-course-builder-from-start-to-finish), at the end, goes from its files to a race. Writing and building a program is on
 [Mod programs](Mod-programs); the raw API on [The API](Program-API). The largest builder, which joins six stages by road
 it makes, is [the connected rally's](Connected-rally-internals).
 
