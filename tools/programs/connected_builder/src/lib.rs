@@ -5,6 +5,12 @@
 //! outside the game, in its own tests. This crate gives it the game's files and loading bar
 //! ([`Game`]) and makes the program of it.
 //!
+//! The mod's files the builder works with, in mods/connected/: the rally `rallies/connected.toml`
+//! names it (`program = "connected:course_builder"`) for each drive, with the drive's stages and
+//! its document's name, which the game gives the builder; the builder reads the hand fixes of
+//! the joins, `programs/joins.toml`, and a drive's join editor document,
+//! `programs/joins/<target>.toml` (`wales_fwd.toml`, ...). The stages' own files are the game's.
+//!
 //! The program is in the raw form, `program!`: `call` is given the game's input block as bytes
 //! and answers the output block as bytes. A builder written from scratch uses
 //! `rc2k_program::course_builder!`, whose function is given a `BuildIn` and returns a `Course`.
@@ -22,7 +28,8 @@ use rc2k_program::kind::Kind;
 struct Game;
 
 impl Source for Game {
-    /// A file of the game or of a mod, whole: `guest::read_file` asks the game for it.
+    /// A file of the game or of a mod, whole: `guest::read_file` asks the game for it. A key such
+    /// as `programs/joins.toml` is a file of the mod's folder, mods/connected/.
     fn read(&mut self, key: &str) -> Result<Vec<u8>, ReadError> {
         guest::read_file(key).map_err(|e| match e {
             Error::NotFound => ReadError::NotFound,

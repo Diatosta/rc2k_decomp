@@ -1,9 +1,12 @@
 //! The career's pages: what `build_page` answers for each page's number.
 //!
 //! A page is a title and a list of widgets, from the top of the screen down. A text that
-//! begins with `text:` is a key of the mod's `lang/` files; figures after `|`s go into the
-//! text's `{0}`, `{1}` (`text:terms|500|2500` is "fee 500, win 2500"). A button and a row of a
-//! list carry a token of `crate::tokens`: `page_changed` is told the token of the one picked.
+//! begins with `text:` is a key of the mod's language files, `mods/career_test/lang/en.toml`
+//! (English) and `mods/career_test/lang/pt.toml` (Portuguese): the game shows the words of the
+//! player's language. Figures after `|`s go into the text's `{0}`, `{1}`: `text:terms|500|2500`
+//! is the line `terms = "fee {0}, win {1}"` of en.toml, shown as "fee 500, win 2500". A button
+//! and a row of a list carry a token of `crate::tokens`: `page_changed` is told the token of the
+//! one picked.
 
 use crate::career::Career;
 use crate::catalog::Catalog;
@@ -16,6 +19,9 @@ use rc2k_program::page::{ListItem, Page, Widget};
 use rc2k_program::service::{SETUP_MOST, part_damages};
 
 /// The page of a player who has no career yet: one button that begins one.
+///
+/// Its keys, in mods/career_test/lang/en.toml: `career = "Career"` (the title),
+/// `no_career = "You have no career yet."` and `new_career = "New career ({0} to spend)"`.
 pub fn no_career() -> Page {
     Page::new(
         "text:career",
@@ -30,6 +36,12 @@ pub fn no_career() -> Page {
 }
 
 /// The home page: the money, the car, its condition, the last race, and the ways on.
+///
+/// Its keys, in mods/career_test/lang/en.toml: the title `career`, the labels `money`, `car`,
+/// `condition`, `last_race`, `events`, `garage`, `repair` and `start_again`, and the values
+/// `as_new`, `condition_worn = "{0} parts, repairs {1}"`, `buy_first`, `nothing_to_do` and
+/// `repair_page`. The last race's value is the `last_...` key `rally_finished` stored in the
+/// career.
 pub fn home(career: &Career, catalog: &Catalog) -> Page {
     // How many of the car's 14 parts are worn, and what repairing them all would cost.
     let damages = part_damages(&career.damage);
@@ -102,6 +114,11 @@ pub fn home(career: &Career, catalog: &Catalog) -> Page {
 }
 
 /// The garage: the dealer's button and a row for each of the three upgrades.
+///
+/// Its keys, in mods/career_test/lang/en.toml: the title `garage`, the labels `money`, `car`,
+/// `dealer` and `back`; each upgrade's row is `upgrade_0` .. `upgrade_2` (power, grip, brakes),
+/// with `_at` ("Upgrade power (level {0})") or `_to` ("Upgrade power to level {0}") after it,
+/// and its value `buy_first`, `the_top` or `not_enough = "{0} - not enough money"`.
 pub fn garage(career: &Career, catalog: &Catalog) -> Page {
     let mut upgrade_rows = Vec::new();
     for (upgrade, level) in career.ups.into_iter().enumerate() {
@@ -157,6 +174,10 @@ pub fn garage(career: &Career, catalog: &Catalog) -> Page {
 }
 
 /// The events page: a row for each event of the calendar, with its fee and what a win pays.
+///
+/// Its keys, in mods/career_test/lang/en.toml: the title `events`, the labels `money` and
+/// `back`, and each row's value `terms = "fee {0}, win {1}"`, `buy_first` or
+/// `short_of_money = "{0} - not enough money"`. The events' names are the game's rallies'.
 pub fn events(career: &Career, catalog: &Catalog) -> Page {
     let mut event_rows = Vec::new();
     for (number, event) in catalog.events.iter().enumerate() {
@@ -196,6 +217,9 @@ pub fn events(career: &Career, catalog: &Catalog) -> Page {
 }
 
 /// The question before the career is deleted.
+///
+/// Its keys, in mods/career_test/lang/en.toml: `ask_title = "Start again?"`, `ask_text`,
+/// `ask_yes = "Yes, start a new career"` and `ask_no = "No, go back"`.
 pub fn ask_start_again() -> Page {
     Page::new(
         "text:ask_title",
@@ -214,6 +238,10 @@ pub fn ask_start_again() -> Page {
 }
 
 /// The page after a rally: what it came to, as `rally_finished` kept it.
+///
+/// Its keys, in mods/career_test/lang/en.toml: the title `results`, the labels `event`,
+/// `result`, `prize`, `repairs` and `money`, `no_race` when there is nothing to show, and the
+/// button `back_career = "Back to the career"`.
 pub fn results(career: &Career) -> Page {
     let back = Widget::Button {
         token: GO_HOME,
@@ -256,6 +284,14 @@ pub fn results(career: &Career) -> Page {
 /// The repair page of the service that is open (`crate::service`): the money, the time left and
 /// the penalty; a row for "repair all" and one for each worn part; in a rally the six setups;
 /// the way back.
+///
+/// Its keys, in mods/career_test/lang/en.toml: the title `service`, the labels `money`,
+/// `time_left`, `penalty` (its value `penalty_value = "{0} s (over {1})"`) and `stage`; a part's
+/// row `part_0` .. `part_13` ("Engine" .. "Tyres") with its value `figures_no_money`,
+/// `figures_no_time` or `figures_nothing_to_do`; `car_sound`, `repair_all`, `nothing_fits` and
+/// `repair_all_value`; a setup's label `setup_0` .. `setup_5` ("Gear ratio {0} {1}" ..
+/// "Steering sensitivity") and the tyres' options `tyre_0` .. `tyre_5` ("Slicks" .. "Snow");
+/// `no_service` and `back_rally = "< Back to the rally"`.
 pub fn service(career: &Career, service: Option<Service>) -> Page {
     // The page asked for with no service open (the game was closed on it).
     let Some(service) = service else {

@@ -11,8 +11,9 @@
 //! 5. When the player changes a widget or presses a button, the game calls [`page_changed`]
 //!    with the widget's token, then [`build_page`] again, so the page shows the new state.
 //!
-//! A text that begins with `text:` is a key of the mod's `lang/en.toml`; the game shows the
-//! words the key has in the player's language.
+//! A text that begins with `text:` is a key of the mod's language file,
+//! `mods/widgets_gallery/lang/en.toml`: the game shows the words the key has there, in the
+//! player's language. The mod has English only, so every player sees the English words.
 #![deny(unsafe_code)]
 
 use rc2k_program::action::Action;
@@ -90,6 +91,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
 /// own, with the key `gallery` and the words of `text:entry`.
 fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
+    // The label is a text key: the game shows `entry` of the mod's language file,
+    // mods/widgets_gallery/lang/en.toml (`entry = "Widgets"`), in the player's language.
     entries.add.push(Entry::new("gallery", "text:entry"));
     Ok(entries)
 }
@@ -141,6 +144,12 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
 }
 
 /// Page 1: the widgets, one of each.
+///
+/// Every `text:` here is a key of mods/widgets_gallery/lang/en.toml: the title `text:title` is
+/// `title = "Widgets"`, the switch's label `text:toggle` is `toggle = "A switch (Enter toggles)"`,
+/// the table's heads `text:c_name`, `text:c_car` and `text:c_time` are "Driver", "Car" and
+/// "Time", and so on for each label, value and line of help. The choice's options and the
+/// table's cells are plain words, shown as they are.
 fn widgets_page() -> Page {
     // The table's columns: what the cells hold, the head, and the share of the width.
     let mut flag_column = Column::new(ColumnKind::Flag, "");
@@ -305,6 +314,10 @@ fn widgets_page() -> Page {
 }
 
 /// Page 2: a table laid out as the game's results pages lay theirs.
+///
+/// The title and the heads are keys of mods/widgets_gallery/lang/en.toml: `text:results` is
+/// `results = "Results page"`, `text:c_pos` "Pos", `text:c_name` "Driver", `text:c_time` "Time"
+/// and `text:c_speed` "Speed". The drivers' names and figures are plain words, shown as they are.
 fn results_page() -> Page {
     let mut place_column = Column::new(ColumnKind::Text, "text:c_pos");
     place_column.weight = 2;
@@ -373,6 +386,11 @@ fn results_page() -> Page {
 
 /// Page 3: the rows in two columns, as the game's two-column pages have them. The first half of
 /// the rows goes down the left column, the rest down the right.
+///
+/// The title and the labels are keys of mods/widgets_gallery/lang/en.toml: `text:columns` is
+/// `columns = "Two columns"`, and the `text:k_...` labels are the short words "Stage",
+/// "Choice", "Surface" and so on. The options "Dry", "Wet", "Snow" and the facts' values are
+/// plain words, shown as they are.
 fn columns_page() -> Page {
     Page::new(
         "text:columns",
@@ -440,13 +458,18 @@ fn columns_page() -> Page {
 
 /// Page 4: a carousel with one picture of each kind a page can show. Left and right go from one
 /// to the next; the caption of the one in front is on the button at the foot of the screen.
+///
+/// The title and the captions are keys of mods/widgets_gallery/lang/en.toml: `text:pictures` is
+/// `pictures = "Pictures"`, and the `text:p_...` captions are the lines `p_own`, `p_slide`,
+/// `p_car`, `p_stage_country` and `p_stage`.
 fn pictures_page() -> Page {
     Page::new(
         "text:pictures",
         vec![Widget::Carousel {
             token: CAROUSEL,
             items: vec![
-                // A PNG file of the mod's own `programs/` folder.
+                // A PNG file of the mod's own `programs/` folder: the path is inside the mod's
+                // folder, so this is the file mods/widgets_gallery/programs/gallery.png.
                 CarouselItem::new(
                     "text:p_own",
                     PictureSource::Own("programs/gallery.png".into()),

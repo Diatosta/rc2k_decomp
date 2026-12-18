@@ -7,19 +7,22 @@ one walks through the mod's files and the builder's code. The mod's other progra
 
 ## The files
 
-```
-mods/connected/                     the mod: what the game loads
-  mod.toml                          the manifest: a setting, two programs, a HUD piece
-  rallies/connected.toml            the rally: six drives, each a course a program builds
-  programs/joins.toml               the builder's file of hand-fixed joins (only the format, in comments)
-  programs/joins/<drive>_fwd.toml   the join editor's document of a drive, driven forwards
-  programs/joins/<drive>_back.toml  and driven backwards
-tools/programs/connected_builder/   the course builder's source
-  Cargo.toml                        the crate: its name and its two dependencies, the API crate rc2k_program and
-                                    the road builder rc2k_joined
-  src/lib.rs                        the whole program
-rc2k_joined/                        the road builder itself: a library both programs use, also run in its own tests
-```
+The mod has two halves: what the game loads, in `mods/connected/`, and the programs' source, here in
+`tools/programs/connected_builder/` and in `tools/programs/connected_editor/`.
+
+| File | What it is for |
+| --- | --- |
+| `mods/connected/mod.toml` | the manifest: the setting `damage`, the two programs (this one with `kind = "course_builder"`), the HUD piece |
+| `mods/connected/rallies/connected.toml` | the rally: six drives, each a course this builder makes (`program = "connected:course_builder"`), with its stages, its document's name and its rules |
+| `mods/connected/programs/joins.toml` | the hand-fixed joins the builder reads (`rc2k_joined::program::JOINS_FILE`; only the format, in comments) |
+| `mods/connected/programs/joins/<drive>_fwd.toml` | the join editor's document of a drive, driven forwards: the builder applies its entries |
+| `mods/connected/programs/joins/<drive>_back.toml` | the same, driven backwards |
+| `mods/connected/programs/connected_builder.wasm` | this program, built (made by the build, not kept in git) |
+| `mods/connected/programs/connected_editor.wasm` | the join editor and the route bar, built from [connected_editor](../connected_editor/README.md) |
+| `mods/connected/README.md` | what the player sees and how to race the rally |
+| `tools/programs/connected_builder/Cargo.toml` | the crate: its name and its two dependencies, the API crate `rc2k_program` and the road builder `rc2k_joined` |
+| `tools/programs/connected_builder/src/lib.rs` | the whole program: the game's files and loading bar handed to `rc2k_joined` |
+| `rc2k_joined/` | the road builder itself: a library both programs use, also run in its own tests |
 
 ## How it works
 

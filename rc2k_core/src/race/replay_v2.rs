@@ -819,7 +819,7 @@ impl Extension {
                 TAG_LEAG => league = parse_league(body),
                 // Changed figures this game cannot read are not skipped: the race would play
                 // with the car's own.
-                TAG_PLAY => play = Some(PlayRecord::from_bytes(body)?),
+                TAG_PLAY => play = Some(PlayRecord::from_bytes(body).ok()?),
                 _ => {}
             }
         }
@@ -838,6 +838,23 @@ impl Extension {
             play,
         };
         layout_ok.then_some(ext)
+    }
+
+    /// Why an extension that does not parse is refused, when the reason is its record of what a
+    /// program changed of the race (`PLAY`): a version this game does not read, or a record that
+    /// is damaged. None when that record reads or is not there (the extension fails elsewhere).
+    pub fn play_problem(bytes: &[u8]) -> Option<String> {
+        let mut at = 0;
+        while at + 8 <= bytes.len() {
+            let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
+            let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
+            let body = bytes.get(at + 8..at + 8 + len)?;
+            at += 8 + len.next_multiple_of(4);
+            if tag == TAG_PLAY {
+                return PlayRecord::from_bytes(body).err();
+            }
+        }
+        None
     }
 
     /// The cars recorded by states, bit n for car n.
@@ -2086,35 +2103,109 @@ mod tests {
             league: None,
             play: None,
         };
+        let record = |boosts: Boosts| PlayRecord {
+            boosts: vec![boosts],
+            look: None,
+            fall: None,
+        };
         assert_eq!(plain.version(), VERSION);
         assert!(!plain.to_bytes().windows(4).any(|w| w == b"PLAY"));
         // A record that changes nothing is not written, so an old reader reads the file.
         let neutral = Extension {
-            play: Some(PlayRecord {
-                boosts: vec![Boosts::NEUTRAL],
-            }),
+            play: Some(record(Boosts::NEUTRAL)),
             ..plain.clone()
         };
         assert_eq!(neutral.version(), VERSION);
         assert_eq!(neutral.to_bytes(), plain.to_bytes());
         let boosted = Extension {
-            play: Some(PlayRecord {
-                boosts: vec![Boosts {
-                    power: 1200,
-                    grip: 1000,
-                    brakes: 900,
-                }],
-            }),
+            play: Some(record(Boosts {
+                power: 1200,
+                brakes: 900,
+                ..Boosts::NEUTRAL
+            })),
             ..plain.clone()
         };
         // A program that does not know the section must not play the race as the game's own.
         assert_eq!(boosted.version(), VERSION_MODDED);
         let bytes = boosted.to_bytes();
         assert_eq!(Extension::parse(&bytes), Some(boosted));
+        assert_eq!(Extension::play_problem(&bytes), None);
         let at = bytes.windows(4).position(|w| w == b"PLAY").expect("PLAY") + 8;
         let mut damaged = bytes.clone();
-        // A record of a version this game does not read.
+        // A record of a version this game does not read: the file is refused, and why is told.
         damaged[at] = 0xFF;
         assert_eq!(Extension::parse(&damaged), None);
+        let why = Extension::play_problem(&damaged).expect("the reason");
+        assert!(
+            why.contains("version 255") && why.contains("newer"),
+            "{why}"
+        );
+        assert_eq!(Extension::play_problem(&plain.to_bytes()), None);
+    }
+
+    #[test]
+    fn a_durable_car_alone_makes_the_replay_a_changed_one_and_comes_back() {
+        use crate::programs::race_setup::Boosts;
+        let durable = Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
+            mods: vec![],
+            stage: None,
+            rally: None,
+            program: None,
+            rivals: None,
+            league: None,
+            play: Some(PlayRecord {
+                boosts: vec![Boosts {
+                    durability: 250,
+                    ..Boosts::NEUTRAL
+                }],
+                look: None,
+                fall: None,
+            }),
+        };
+        assert_eq!(durable.version(), VERSION_MODDED);
+        let read = Extension::parse(&durable.to_bytes()).expect("reads");
+        assert_eq!(read.play.expect("PLAY").boosts[0].durability, 250);
+    }
+
+    #[test]
+    fn a_replay_with_the_first_version_of_the_changed_cars_plays_them_as_durable_as_they_are() {
+        use crate::programs::race_setup::Boosts;
+        let boosts = Boosts {
+            power: 1200,
+            grip: 1000,
+            brakes: 900,
+            durability: 1000,
+        };
+        let now = Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
+            mods: vec![],
+            stage: None,
+            rally: None,
+            program: None,
+            rivals: None,
+            league: None,
+            play: Some(PlayRecord {
+                boosts: vec![boosts],
+                look: None,
+                fall: None,
+            }),
+        };
+        // The same extension as a game before the durability wrote it: the section's body is the
+        // version 1, one car, three boosts.
+        let mut old = Extension {
+            play: None,
+            ..now.clone()
+        }
+        .to_bytes();
+        let mut body = Vec::new();
+        for word in [1u32, 1] {
+            body.extend(word.to_le_bytes());
+        }
+        for boost in [1200u16, 1000, 900] {
+            body.extend(boost.to_le_bytes());
+        }
+        put_section(&mut old, TAG_PLAY, &body);
+        assert_eq!(Extension::parse(&old), Some(now));
     }
 }

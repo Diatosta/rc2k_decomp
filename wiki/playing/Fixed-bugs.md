@@ -15,6 +15,16 @@ Each entry says:
 
 ---
 
+## A time trial on a mod's stage ended the whole game at its finish
+
+**What it is:** this is a bug of this program, not of the original. After a time trial the game keeps the player's top speed in the stage's record row (the time trial's holder). A mod's rally has no such row: its times and records are made from the mods in force and kept in `var/mods/records.toml`. The step that writes the stage's row did not know that and asked to write the mod's table, which is refused.
+
+**In game:** a time trial on any stage of a mod's rally (the stage choice's rallies after the game's six) ran to the finish and then the program ended with the log's last line `StartEvent(TimeTrial, One) refused: a mod's rally table is made, not written`. The single rally was not affected.
+
+**Seen:** in play (a time trial on a mod's track); reproduced headless on stages of four mods' rallies, and found since the mod rallies came in (the step had no guard from the start).
+
+**Fix:** the step leaves a mod's rally alone, as the championship's record step already did. The time trial's times still go to the mod's records. Code: `menu::keep_stage_best`.
+
 ## A replay watched later showed the wrong rev counter dial
 
 **What it is:** which dial picture the HUD's rev counter wears (the one reading to 8 or the one reading to 9) goes by the car's kind, and the race sets it when it starts, from the race's first two cars. The replay viewer read the replay's cars from its header but never set the dial from them, so it kept whatever the last race (or nothing, after a restart) had left.

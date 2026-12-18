@@ -86,6 +86,9 @@ pub struct ModRallyTable {
     pub name_id: u32,
     /// The text id of each stage's name, for the stages of a rally of drives that have one.
     pub drive_name_ids: [Option<u32>; STAGES],
+    /// The text id of each stage's name, for the stages a mod adds: the name its `stage.toml`
+    /// gives, in place of its base stage's.
+    pub stage_name_ids: [Option<u32>; STAGES],
     /// How many stages the menus show of it (`Rally::menu_stages`): its six, or the one drive of
     /// a rally whose course a program builds. The stage choice, the arcade level and the records
     /// are of this many.
@@ -359,15 +362,28 @@ impl StageTables {
         (n < table.stage_count && table.rally.rally.drive(n).is_some()).then_some((table, n))
     }
 
-    /// The text id of the name `record`'s heading shows in place of its first stage's, when it is
-    /// a stage whose course a program builds: the rally's name for the one drive of a rally, the
-    /// drive's own name for a stage of a rally of drives (none when it has none).
+    /// The text id of the name `record` shows in place of its track's, when it has one: for a
+    /// stage whose course a program builds, the rally's name for the one drive of a rally and the
+    /// drive's own name for a stage of a rally of drives (none when it has none); for a stage a
+    /// mod adds, the name its `stage.toml` gives.
     pub fn course_name_of(&self, record: RecordRef) -> Option<u32> {
-        let (table, n) = self.drive_of(record)?;
-        if table.rally.rally.follows_set() {
-            table.drive_name_ids[n]
-        } else {
-            Some(table.name_id)
+        if let Some((table, n)) = self.drive_of(record) {
+            return if table.rally.rally.follows_set() {
+                table.drive_name_ids[n]
+            } else {
+                Some(table.name_id)
+            };
+        }
+        let table = self.mod_rallies().get(record.table.mod_rally()?)?;
+        let n = table.drive_at(record.table, record.index.checked_sub(1)?);
+        *table.stage_name_ids.get(n)?
+    }
+
+    /// The text id of the name of the stage of `record`: `course_name_of`, else its track's.
+    pub fn stage_name_of(&self, record: RecordRef) -> Result<u32, crate::errors::Refused> {
+        match self.course_name_of(record) {
+            Some(id) => Ok(id),
+            None => Ok(crate::records::trakpak_entry::track_of(self, record)?.name(self)?),
         }
     }
 
@@ -538,6 +554,10 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
     rows[0] = header.to_words();
     rows[0][NAME_WORD] = name_id;
     let mut original_slots = [0; STAGES];
+    let stage_name_ids: [Option<u32>; STAGES] = std::array::from_fn(|n| {
+        rally.stages[n].mod_stage.as_ref()?;
+        rc2k_core::strings::own::mod_stage_name_id(place, n)
+    });
     let stage_count = rally.rally.menu_stages();
     // The same rows with each stage the other way round: what the second stage set and the arcade
     // show of a rally whose stages go the way the rally's file says in the first.
@@ -549,6 +569,11 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
             let way = rally.stages[n].direction;
             rows[1 + n] = made_words(stages, &rally, n, first_slot + n as u32, way);
             turned[1 + n] = made_words(stages, &rally, n, first_slot + n as u32, way.opposite());
+            // A stage a mod adds is named by its own `stage.toml`, not by its base stage.
+            if let Some(id) = stage_name_ids[n] {
+                rows[1 + n][NAME_WORD] = id;
+                turned[1 + n][NAME_WORD] = id;
+            }
             // A stage is numbered by its place in the mod's rally (the heading's "2/3"), not by
             // its original stage's place in the game's rally.
             rows[1 + n][NUMBER_WORD] = n as u32 + 1;
@@ -566,6 +591,7 @@ fn build(stages: &StageTables, place: usize, rally: ModRally) -> ModRallyTable {
         }),
         directions: std::array::from_fn(|n| rally.stages[n].direction),
         mod_stages: std::array::from_fn(|n| rally.stages[n].mod_stage.clone()),
+        stage_name_ids,
         rally,
         name_id,
         first_slot,
@@ -924,6 +950,50 @@ mod tests {
         assert_eq!(t.events.records[1].hhmm(), 905);
         let original = &stages.events[6].records[2];
         assert_eq!(t.events.records[2].hhmm(), original.hhmm());
+    }
+
+    /// A stage of a mod is named by its own manifest in every row that names it, the game's
+    /// stages by their tracks'.
+    #[test]
+    fn a_stage_of_a_mod_has_its_own_name_and_the_others_their_tracks() {
+        use rc2k_core::mods::fingerprint::Fingerprint;
+        use rc2k_core::mods::id::ModId;
+        use rc2k_core::strings::own::mod_stage_name_id;
+        let mod_id = ModId::new("m").unwrap();
+        let def = rc2k_core::mods::stage::StageDef::parse(
+            &mod_id,
+            "s",
+            "name = \"Mod Track\"\nbase = 21\n",
+        )
+        .unwrap();
+        let mut rally = table([Direction::Forward; STAGES]).rally;
+        rally.stages[1].mod_stage = Some(ModStage {
+            length_from_route: false,
+            content_id: def.content_id(&mod_id),
+            def,
+            fingerprint: Fingerprint(1),
+            archive: false,
+            under: String::new(),
+            has_prefs: false,
+            has_map: false,
+            has_menu_picture: false,
+            has_sections: false,
+            pictures: Vec::new(),
+        });
+        let stages = StageTables::new();
+        let t = build(&stages, 3, rally);
+        let own = mod_stage_name_id(3, 1);
+        assert!(own.is_some());
+        assert_eq!(t.stage_name_ids[1], own);
+        assert_eq!(
+            t.stage_name_ids.map(|id| id.is_some()),
+            [false, true, false, false, false, false]
+        );
+        for rows in [&t.events, &t.reversed] {
+            assert_eq!(Some(rows.records[2].name()), own);
+        }
+        let original = &stages.events[6].records[1];
+        assert_eq!(t.events.records[1].name(), original.name());
     }
 
     /// The core's course list is the game's stage table: every course is a track's stage number,

@@ -2528,6 +2528,47 @@ mod race_probe {
     }
 
     #[test]
+    fn the_third_pick_starts_a_race_in_a_fragile_car_kept_out_of_the_records_and_in_its_replay() {
+        let mut host = probe();
+        let input = rc2k_program::menu::PickIn {
+            pick: Pick {
+                place: Place::ModsPages,
+                key: "probe_fragile".into(),
+                page: 0,
+            },
+        }
+        .block()
+        .unwrap();
+        let result = host.call("probe", &call(Event::MenuPick, &input), &mut sources);
+        let CallResult::Reply(Decoded::Action(Action::StartRace(spec))) = result else {
+            panic!("no race: {result:?} {:?}", host.status("probe"));
+        };
+        assert_eq!(spec.token, 4244);
+        let (_, setup) =
+            rc2k_core::programs::interface::start::launch_of(&spec, &registry()).unwrap();
+        // The durability is the one thing changed, and it alone makes the race another one
+        // than the menus start: out of the game's records, and written in its replay.
+        let boosts = setup.cars[0].boosts;
+        assert_eq!(
+            (boosts.power, boosts.grip, boosts.brakes, boosts.durability),
+            (1000, 1000, 1000, 250)
+        );
+        assert!(setup.field.is_none() && setup.cars[0].start.is_empty());
+        assert!(!setup.is_plain());
+        let record = setup.play_record();
+        assert!(record.changes_play());
+        // The car's gauges rise four times as fast: the step's divisor is a quarter.
+        assert_eq!(
+            rc2k_core::race::course_rules::car_divisor(None, boosts.durability),
+            Some(0.25)
+        );
+        assert_eq!(
+            rc2k_core::programs::race_setup::PlayRecord::from_bytes(&record.to_bytes()),
+            Ok(record)
+        );
+    }
+
+    #[test]
     fn a_pick_of_an_entry_that_is_not_the_probes_stops_the_program() {
         let mut host = probe();
         let input = rc2k_program::menu::PickIn {

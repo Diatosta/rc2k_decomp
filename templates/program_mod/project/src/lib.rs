@@ -4,7 +4,8 @@
 //!
 //! How the game and this program work together:
 //!
-//! 1. `mod.toml`, in the mod's folder, lists this program and one piece of HUD, `speed_line`.
+//! 1. `mod.toml`, in the mod's folder (`mods/{{id}}/` in the game's folder), lists this program
+//!    and one piece of HUD, `speed_line`.
 //! 2. When the mod is switched on, the game calls [`init`] once. `init` answers with the
 //!    program's handlers: which function the game is to call for what.
 //! 3. After that the game calls [`draw_speed_line`] each time it draws the race screen.
@@ -20,7 +21,9 @@ use rc2k_program::handlers::Handlers;
 use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs};
 use rc2k_program::registration::InitIn;
 
-/// The piece of HUD this program draws: the `id` under `[[hud_pieces]]` in `mod.toml`.
+/// The piece of HUD this program draws: the `id` under `[[hud_pieces]]` in the mod's manifest,
+/// `mods/{{id}}/mod.toml` in the game's folder (`id = "speed_line"`, shown to the player as
+/// "Speed line").
 const SPEED_LINE_PIECE: &str = "speed_line";
 
 /// Called once by the game when the mod is switched on. The answer is the list of what the
@@ -59,7 +62,9 @@ fn draw_speed_line(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
 
     // The car the view follows (in a replay or a split screen it is not always car 0).
     if let Some(car) = frame.viewed_car() {
-        // The game's HUD fonts have capital letters, digits and punctuation.
+        // The game's HUD fonts have capital letters, digits and punctuation. "SPEED" is plain
+        // words; a text that begins with `text:` would be a key of the mod's language files
+        // (`mods/{{id}}/lang/<language>.toml`), shown in the player's language.
         let speed = car.speed.max(0.0) as u32;
         drawing.push(DrawCmd::Text {
             font: Font::Game(1),
