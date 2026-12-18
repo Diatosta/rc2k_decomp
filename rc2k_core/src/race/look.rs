@@ -159,6 +159,20 @@ impl Fall {
         Self::read(prefs)
     }
 
+    /// The same `amount` of rain (or of snow) all along the course: 0 none, up to `MOST_FALL`
+    /// (the heaviest the engine tells apart).
+    pub fn even(amount: u8, snow: bool) -> Self {
+        Self {
+            range: [u32::from(amount); 2],
+            snow,
+        }
+    }
+
+    /// Writes the fall into a look's preferences, in place of the one they hold.
+    pub fn put(self, prefs: &mut [u8]) {
+        self.write(prefs);
+    }
+
     fn read(prefs: &[u8]) -> Self {
         Self {
             range: [
