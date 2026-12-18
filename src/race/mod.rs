@@ -57,6 +57,7 @@ pub(crate) mod frame_views;
 pub(crate) mod free_play_start;
 mod game_map;
 mod game_map_store;
+pub(crate) mod given_look;
 pub(crate) mod groups_store;
 pub(crate) mod heard_cars;
 pub(crate) mod heard_turn;

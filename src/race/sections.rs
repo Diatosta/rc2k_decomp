@@ -5,8 +5,10 @@
 //! The table comes from the mod stage being driven (`stages/<id>/sections.toml` and the looks it
 //! names), from the sections a mod in force gives a stage of the game
 //! (`srclvls/level<NN>/sections.toml`, kept beside its edit list) or from a course program's result
-//! (`offer`); a race on any other course has none, and
-//! nothing here runs for it. The table is read where the course's checkpoints are set up
+//! (`offer`). A race a program gave a look or a rain or snow of its own
+//! (`programs::race_setup::conditions`) has them laid over every section's look, on a table of one
+//! section when the course has none. A race on any other course has none, and nothing here runs
+//! for it. The table is read where the course's checkpoints are set up
 //! (`set_up`), emptied at the next race's set-up and kept after a race for its results.
 //!
 //! The look is a pure function of the car's checkpoint, set before each tick of the race (so the
@@ -17,7 +19,7 @@ use crate::race::owner::Race;
 use rc2k_core::mods::sections::SectionsDef;
 use rc2k_core::race::look::Skies;
 pub use rc2k_core::race::sections::OWN_SKY_SLOT;
-use rc2k_core::race::sections::{Ledger, Look, Mix, Section, Sections};
+use rc2k_core::race::sections::{Ledger, Look, Mix, Section, Sections, whole_course};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -152,6 +154,20 @@ pub fn set_up(race: &Race) -> Result<(), Refused> {
                 }),
             },
         },
+    };
+    // A look or a rain or snow a program gave the race is laid over every section's look; a
+    // course with no table of its own is one section for it.
+    let given = crate::programs::race_setup::conditions();
+    let made = match (made, given) {
+        (made, None) => made,
+        (made, Some(given)) => Some(
+            made.unwrap_or_else(|| {
+                let own = race.course.stage_prefs.borrow().to_le_bytes();
+                Sections::new(vec![whole_course(own)], finish)
+            })
+            .and_then(|table| table.given(given.look.as_deref().map(Vec::as_slice), given.fall))
+            .map_err(|why| format!("the race's own look: {why}")),
+        ),
     };
     let Some(made) = made else {
         return Ok(());

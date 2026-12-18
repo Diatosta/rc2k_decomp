@@ -384,7 +384,7 @@ is the race the program described; anything else is refused with its reason, nev
 | Modifiers | `power`, `grip`, `brakes`: any figure from 0 to 65535 (thousandths of the car's own figure, 1000 is as it is; [behaviour at each end](#what-the-modifiers-do-from-low-to-high)); `durability`: 1 to 65535 (how well the car stands wear and hits, [below](#start-state-modifiers-and-opponents)) | "player 1: a durability modifier of 0: it may be 1 to 65535 thousandths of the car's own (a thousand is the car as it is); a car cannot stand nothing at all" |
 | Start state | the gauges and the tyres' wear the car starts with (below) | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
 | Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "N opponents, not 1 to 7", "an opponents' skill of N", "the opponent's car ... is a mod's: ..." |
-| Conditions | `environment` left as `StartSpec::new` sets it (no look, no rain or snow: the stage's own) | a `look` or a `fall`: "a look and a rain or snow of the race's own are not applied yet: a stage is run in its own" |
+| Conditions | `environment`: a `look` (another stage's, or a look file of the mod's) and a `fall` (rain or snow, 0 to 255), each or none (the stage's own), in every mode ([below](#conditions-a-look-and-a-rain-or-snow)) | "the stage N, whose look the race asks for, is not there"; "the mod M has no look file programs/x.look"; "the look programs/x.look of the mod M is N bytes, not the 8300 of a stage's settings"; a path that is not a `.look` file of the `programs/` folder stops the program when the answer is taken |
 | Records key | empty (the course's own records), or the rally's own key written out (`RallyRecord::records_key`) | "the records key ... is not the rally's own (...)" |
 
 ### A refused start
@@ -474,6 +474,44 @@ records in that set; `records_key` is empty or that rally's key.
 Refused: a number no stage has ("the stage 7 is not there"), and a stage that is a stage of no rally of the stage
 choice: a mod's stage that no rally lists, or one that is only a part of a course a program builds ("the stage 1001
 (pack:lone) is a stage of no rally of the stage choice: a stage that is in none is not started alone yet").
+
+### Conditions: a look and a rain or snow
+
+`StartSpec::environment` runs the race in another **look** than its stage's own, and in rain or snow of its own. A look
+is what a stage's settings hold of how it looks: the light and its colours, the fog, the sun and its glare, the lamps
+and whether the cars drive with their lights on, the sky's turn and height, and the rain or snow (the fields of
+[What a look file changes](Course-sections#what-a-look-file-changes)). The game has no list of weathers or hours:
+night, dusk, rain and snow are the look of some stage, or a look file.
+
+- `Look::OfStage(place)`: the look of the stage numbered `place` (`StageRecord::place`: the game's 21 to 76, a
+  mod's 1000 and up), its settings as a race of that stage reads them.
+- `Look::File(path)`: a look file of the mod's own `programs/` folder (`programs/dusk.look`), in the form of a look
+  file of [Course sections](Course-sections): a copy of a stage's `localdat` (8300 bytes) with the look's fields
+  changed. Only the look's fields are read from it.
+- `Fall::new(FallKind::Rain | FallKind::Snow, amount)`: rain or snow, `amount` 0 (none: a dry race whatever the look
+  holds) to 255 (the heaviest the game tells apart), the same all along the stage, in place of the look's own. A
+  stage's own rain varies along the road between its least and most; the game's wet stages run from about 5 to the
+  heaviest.
+
+The game reads the look when it takes the answer (a stage that is not there, or a file the mod does not have or that
+is not 8300 bytes, refuses the race with `race.refused`), and lays it over the course's look from the start line to
+the finish: on a course with [sections](Course-sections) every section takes it, with the fall after it, and the
+sections still time the course. The road, the scenery and the sky's picture stay the stage's own. Nothing of a look
+changes how a car drives: the rain or snow is drawn (the drops or flakes, the windscreen) and heard, and the road
+grips the same in any of them, as in the game's own wet stages.
+
+A race in conditions of its own is never a race the menus start: its times go to the program alone, never to the
+game's records. Its replay keeps them (the [`PLAY` section](Replay-files#the-play-section)) and plays in them; a replay
+whose look file has changed since is refused. In a whole rally (`CourseRef::Rally`) every stage is run in them.
+
+```rust
+// The game's stage 41 in the look of its stage 65 (dusk, the cars' lights on), in heavy rain.
+let mut race = StartSpec::new(Mode::SingleRally, CourseRef::Stage(StageRef::new(41, false)), PlayerSpec::new("game:4"));
+race.environment.look = Some(Look::OfStage(65));
+race.environment.fall = Some(Fall::new(FallKind::Rain, 220));
+```
+
+The sample `tools/programs/race_probe` starts this race from its entry "Probe dusk rain".
 
 ### Set-up and gearbox
 
@@ -676,9 +714,9 @@ did not start is not shown, and a new race forgets one still waiting. Events are
 input to a race or a replay: what a program says here cannot change a race, and a replay never calls one. A program
 that returns something the checks refuse is stopped as for any event.
 
-`tools/programs/race_probe` is a small program with three entries on the mods page: one starts a race with a start
+`tools/programs/race_probe` is a small program with four entries on the mods page: one starts a race with a start
 state, modifiers and two rivals, another a stage by its number with a set-up and a gearbox, the third a stage in a
-car a quarter as durable as it is; each shows the results message. [Sample: career test](Sample-career-test) uses all of it, with the
+car a quarter as durable as it is, the fourth a stage in another stage's look and in rain; each shows the results message. [Sample: career test](Sample-career-test) uses all of it, with the
 store, with pages of its own opened from an entry in the rally modes menu.
 
 ## The program's own store

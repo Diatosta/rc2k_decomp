@@ -12,7 +12,7 @@
 
 use crate::menu::player::{Player, SetupField};
 use crate::race::snapshot::{GAUGES, TYRE_GAUGES};
-use rc2k_program::action::{FallKind, Modifiers, Opponents, StartState};
+use rc2k_program::action::{FallKind, Look, Modifiers, Opponents, StartState};
 use rc2k_program::limits::{
     DAMAGE_GAUGES, DURABILITY_MIN, MAX_HUD_CARS, MAX_ID_BYTES, MAX_OPPONENTS, MAX_PATH_BYTES,
     MAX_SKILL, MODIFIER_MAX, MODIFIER_MIN, MODIFIER_NEUTRAL, WHEELS,
@@ -303,6 +303,34 @@ pub struct RaceSetup {
     /// Whether the race is a time trial, whose cars' set-up is the player's to choose in its
     /// service area (every other event's menus give each car the standard set-up).
     pub time_trial: bool,
+    /// The look and the rain or snow the race is run in, in place of the stage's own.
+    pub conditions: Conditions,
+}
+
+/// The conditions a program gives its race in place of the stage's own: a look (a stage's
+/// preferences, of which the light, fog, sun, lamps, rain or snow and the sky's turn are taken) and
+/// a rain or snow over the look's. Checked: the stage named is there, the file's path is one of the
+/// mod's own; the files themselves are the game's to read when the race is asked for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Conditions {
+    /// Where the look comes from; none: the stage's own.
+    pub look: Option<Look>,
+    /// The rain or snow; none: the look's own.
+    pub fall: Option<FallRecord>,
+}
+
+impl Conditions {
+    /// Whether any condition is given (a race with none is run in the stage's own look).
+    pub fn is_given(&self) -> bool {
+        self.look.is_some() || self.fall.is_some()
+    }
+}
+
+impl FallRecord {
+    /// The rain or snow the engine runs: the amount the same all along the course.
+    pub fn engine_fall(self) -> crate::race::look::Fall {
+        crate::race::look::Fall::even(self.amount, self.kind == FallKind::Snow)
+    }
 }
 
 /// A whole rally a program asked for: which of the championship's sections is its rally.
@@ -416,10 +444,12 @@ impl RaceSetup {
     /// Whether the race is one the game's own menus could have started: nothing about the cars
     /// or the field is changed that the menus do not let the player change, so its times are the
     /// game's records' times. Any other race's are not kept there (the program has them in the
-    /// results). A set-up is the menus' in a time trial alone.
+    /// results). A set-up is the menus' in a time trial alone; a look or a rain or snow of the
+    /// race's own is never the menus'.
     pub fn is_plain(&self) -> bool {
         self.field.is_none()
             && self.rally.is_none()
+            && !self.conditions.is_given()
             && self.cars.iter().all(|c| {
                 c.boosts.is_neutral()
                     && c.start.is_empty()
@@ -427,12 +457,13 @@ impl RaceSetup {
             })
     }
 
-    /// What a replay of the race keeps.
-    pub fn play_record(&self) -> PlayRecord {
+    /// What a replay of the race keeps, the race's look being `look` (as the game read it: a
+    /// file's fingerprint is known once the file is read).
+    pub fn play_record(&self, look: Option<LookRecord>) -> PlayRecord {
         PlayRecord {
             boosts: self.cars.iter().map(|c| c.boosts).collect(),
-            look: None,
-            fall: None,
+            look,
+            fall: self.conditions.fall,
         }
     }
 }
@@ -744,13 +775,55 @@ mod tests {
             field: None,
             rally: None,
             time_trial: false,
+            conditions: Conditions::default(),
         };
         assert!(race(MODIFIER_NEUTRAL).is_plain());
-        assert!(!race(MODIFIER_NEUTRAL).play_record().changes_play());
+        assert!(!race(MODIFIER_NEUTRAL).play_record(None).changes_play());
         for durability in [1, 999, 1001, u16::MAX] {
             assert!(!race(durability).is_plain());
-            assert!(race(durability).play_record().changes_play());
+            assert!(race(durability).play_record(None).changes_play());
         }
+    }
+
+    #[test]
+    fn a_look_or_a_fall_puts_a_race_out_of_the_records_and_into_its_replays_record() {
+        let plain = RaceSetup {
+            token: 0,
+            cars: vec![CarSetup {
+                setup: SetupValues::default(),
+                boosts: Boosts::NEUTRAL,
+                start: Vec::new(),
+            }],
+            field: None,
+            rally: None,
+            time_trial: true,
+            conditions: Conditions::default(),
+        };
+        assert!(plain.is_plain() && !plain.conditions.is_given());
+        let rain = FallRecord {
+            kind: FallKind::Rain,
+            amount: 0,
+        };
+        let mut wet = plain.clone();
+        wet.conditions.fall = Some(rain);
+        assert!(!wet.is_plain());
+        let record = wet.play_record(None);
+        assert_eq!((&record.look, record.fall), (&None, Some(rain)));
+        assert!(record.changes_play());
+        let mut dusk = plain.clone();
+        dusk.conditions.look = Some(Look::OfStage(45));
+        assert!(!dusk.is_plain());
+        let record = dusk.play_record(Some(LookRecord::OfStage(45)));
+        assert_eq!(record.look, Some(LookRecord::OfStage(45)));
+        assert!(record.changes_play());
+        // The engine's fall is the amount all along the course, of its kind.
+        let snow = FallRecord {
+            kind: FallKind::Snow,
+            amount: 200,
+        };
+        let fall = snow.engine_fall();
+        assert_eq!((fall.range, fall.snow), ([200, 200], true));
+        assert!(!rain.engine_fall().snow);
     }
 
     #[test]
@@ -805,6 +878,7 @@ mod tests {
             field: None,
             rally: None,
             time_trial,
+            conditions: Conditions::default(),
         };
         assert!(race(false, &[]).is_plain());
         assert!(race(true, &[]).is_plain());

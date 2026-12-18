@@ -1,6 +1,6 @@
 # race_probe: the program
 
-The source of the test mod [race_probe](mod/README.md): three entries on the mods page each start a race, and the
+The source of the test mod [race_probe](mod/README.md): four entries on the mods page each start a race, and the
 program shows what the game tells it when the race begins and ends. That page says what the player sees and how to
 try it; this one walks through the mod's files and the program's code.
 
@@ -30,7 +30,7 @@ kind = "interface"
 ### The program, top to bottom
 
 `src/lib.rs`. A **token** is a number the program chooses for a race it starts; the game gives it back in every
-event of that race. `TOKEN` is 4242 ("Probe race"), `STAGE_TOKEN` 4243 ("Probe stage") and `FRAGILE_TOKEN` 4244 ("Probe fragile car"). A `thread_local!` cell, `STARTED_TOKEN`, keeps the token the last
+event of that race. `TOKEN` is 4242 ("Probe race"), `STAGE_TOKEN` 4243 ("Probe stage"), `FRAGILE_TOKEN` 4244 ("Probe fragile car") and `DUSK_TOKEN` 4245 ("Probe dusk rain"). A `thread_local!` cell, `STARTED_TOKEN`, keeps the token the last
 `race_started` brought, until a race's end takes it.
 
 **1. `init`** names the function for each event. The first two are the way in; the four after are the race's
@@ -45,9 +45,9 @@ handlers.race_finished(Races::Own, race_finished);
 handlers.rally_finished(Races::Own, rally_finished);
 ```
 
-**2. `mods_page_entries`** is called when the mods page lists the mod. It adds three entries to the mod's own page:
-"Probe race" with the key `probe_race`, "Probe stage" with the key `probe_stage`, and "Probe fragile car" with
-the key `probe_fragile`.
+**2. `mods_page_entries`** is called when the mods page lists the mod. It adds four entries to the mod's own page:
+"Probe race" with the key `probe_race`, "Probe stage" with the key `probe_stage`, "Probe fragile car" with
+the key `probe_fragile`, and "Probe dusk rain" with the key `probe_dusk`.
 
 **3. `entry_picked`** is called when the player picks an entry, and is told which by its key. It answers with
 `Action::StartRace` and that entry's race.
@@ -86,8 +86,19 @@ has modifiers and rivals, so its times are told to the program alone.
 That one figure makes the race another one than the menus start: its times are told to the program alone, and its
 replay keeps the durability and plays back with it.
 
+`dusk_rain_race` (the entry "Probe dusk rain") changes the conditions of the game's stage 41, a sunny, dry one:
+
+- `race.environment.look = Some(Look::OfStage(65))`: the race is drawn in the look of the game's stage 65 (`DUSK_LOOK_OF`):
+  its light, fog, sun, lamps, the cars' lights (on) and the sky's turn. The road, the scenery and the sky's picture stay
+  stage 41's. `Look::File("programs/dusk.look")` would take a look file of the mod's own instead.
+- `race.environment.fall = Some(Fall::new(FallKind::Rain, 220))`: rain, 220 of 255 (`DUSK_RAIN`), the same all along
+  the stage, in place of the look's own: drawn and heard. Nothing of a look changes how the car drives.
+
+A race in its own conditions is not one the menus start: its times are told to the program alone, and its replay
+keeps the look and the rain and plays back in them.
+
 **4. `race_started`** is called when the race is on the start line, with the token. It writes a line to the
-game's log (`guest::log`, level `Info`: `race.started token=4242`, `4243` for "Probe stage", `4244` for "Probe fragile car") and keeps the
+game's log (`guest::log`, level `Info`: `race.started token=4242`, `4243` for "Probe stage", `4244` for "Probe fragile car", `4245` for "Probe dusk rain") and keeps the
 token in `STARTED_TOKEN`.
 
 **5. `stage_finished`** is called at the end of a stage, and **`race_finished`** at the end of the race, each

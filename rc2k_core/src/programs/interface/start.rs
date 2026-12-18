@@ -8,9 +8,10 @@ use crate::menu::launch::{
     Choice, LAUNCH_LEVELS, Launch, MOST_PLAYERS, Mode as LaunchMode, Stage, Then, Tune,
 };
 use crate::programs::race_setup::{
-    CarSetup, RaceSetup, boosts_of, field_of, rally_plan, setup_values, start_gauges,
+    CarSetup, Conditions, FallRecord, RaceSetup, boosts_of, field_of, rally_plan, setup_values,
+    start_gauges,
 };
-use rc2k_program::action::{CourseRef, Environment, Mode, StageRef, StartSpec};
+use rc2k_program::action::{CourseRef, Environment, Look, Mode, StageRef, StartSpec};
 
 /// One choice for each player of a race.
 type PerPlayer = [Option<Choice>; MOST_PLAYERS as usize];
@@ -27,8 +28,9 @@ struct Course {
 /// The launch that starts `spec`, and what the race asks of its cars and its field. Refused, in
 /// words: an id the game has not, a stage no rally of the stage choice lists, a mode the course
 /// may not be raced in, more players than the mode has, a set-up, a modifier, a start state or a
-/// field outside the game's limits (`race_setup`), and every part of the description the engine
-/// does not apply yet (the course as a list of stages or as a program's, the conditions).
+/// field outside the game's limits (`race_setup`), a look of a stage that is not there, and every
+/// part of the description the engine does not apply yet (the course as a list of stages or as a
+/// program's).
 pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceSetup), String> {
     let mode = match spec.mode {
         Mode::SingleRally => LaunchMode::Single,
@@ -88,7 +90,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         ));
     }
     let (cars, gearboxes, setups) = players_of(spec, registry)?;
-    conditions_of(spec)?;
+    let conditions = conditions_of(spec, registry)?;
     let field = spec
         .opponents
         .as_ref()
@@ -128,6 +130,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             field,
             rally: plan,
             time_trial: spec.mode == Mode::TimeTrial,
+            conditions,
         },
     ))
 }
@@ -182,15 +185,25 @@ fn stage_not_found(stage: StageRef, registry: &Registry) -> String {
     }
 }
 
-/// The conditions `spec` asks for. Refused: any, as the game runs a stage in its own look only
-/// so far.
-fn conditions_of(spec: &StartSpec) -> Result<(), String> {
-    if spec.environment != Environment::default() {
-        return Err(
-            "a look and a rain or snow of the race's own are not applied yet: a stage is run in its own".into(),
-        );
+/// The conditions `spec` asks for, checked against the content now. Refused: a look of a stage
+/// that is not there. A look file's path was checked with the answer; the file is read when the
+/// race is asked for.
+fn conditions_of(spec: &StartSpec, registry: &Registry) -> Result<Conditions, String> {
+    let Environment { look, fall } = &spec.environment;
+    if let Some(Look::OfStage(place)) = look
+        && !registry.stages().iter().any(|s| s.record.place == *place)
+    {
+        return Err(format!(
+            "the stage {place}, whose look the race asks for, is not there"
+        ));
     }
-    Ok(())
+    Ok(Conditions {
+        look: look.clone(),
+        fall: fall.map(|fall| FallRecord {
+            kind: fall.kind,
+            amount: fall.amount,
+        }),
+    })
 }
 
 /// What the players of `spec` choose and ask of their cars: the car each names (by its name, as a
@@ -250,7 +263,7 @@ pub fn arcade_records_key(level: u32) -> String {
 /// The launch of a level of the arcade, as its item of the level choice starts it. Whether the
 /// level is open is the game's to say when it runs (`menu::launch::arcade_problem`): it depends on
 /// what the player has won. Refused: a description that sets what the arcade fixes (a field, a
-/// set-up, more than one player), and the conditions.
+/// set-up, more than one player), and a look of a stage that is not there.
 fn arcade_launch(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceSetup), String> {
     let CourseRef::ArcadeLevel(level) = spec.course else {
         return Err(
@@ -276,7 +289,7 @@ fn arcade_launch(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
     if spec.opponents.is_some() {
         return Err("the arcade's levels have their own field: no opponents".into());
     }
-    conditions_of(spec)?;
+    let conditions = conditions_of(spec, registry)?;
     let (cars, gearboxes, setups) = players_of(spec, registry)?;
     if setups.iter().any(|car| car.setup.is_given()) {
         return Err("the arcade sets every car up itself: it takes no set-up".into());
@@ -301,6 +314,7 @@ fn arcade_launch(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             field: None,
             rally: None,
             time_trial: false,
+            conditions,
         },
     ))
 }
@@ -648,22 +662,12 @@ mod tests {
             (
                 StartSpec {
                     environment: Environment {
-                        look: Some(Look::OfStage(41)),
+                        look: Some(Look::OfStage(40)),
                         fall: None,
                     },
                     ..ok(spec())
                 },
-                "look",
-            ),
-            (
-                StartSpec {
-                    environment: Environment {
-                        look: None,
-                        fall: Some(Fall::new(FallKind::Rain, 100)),
-                    },
-                    ..ok(spec())
-                },
-                "not applied yet",
+                "the stage 40, whose look",
             ),
             (
                 StartSpec {
@@ -825,6 +829,47 @@ mod tests {
     }
 
     #[test]
+    fn a_look_and_a_fall_are_the_races_own_and_put_it_out_of_the_records() {
+        let registry = registry();
+        let mut asked = spec();
+        asked.environment = Environment {
+            look: Some(Look::OfStage(45)),
+            fall: Some(Fall::new(FallKind::Snow, 180)),
+        };
+        let (_, setup) = launch_of(&asked, &registry).unwrap();
+        assert_eq!(setup.conditions.look, Some(Look::OfStage(45)));
+        assert_eq!(
+            setup.conditions.fall,
+            Some(FallRecord {
+                kind: FallKind::Snow,
+                amount: 180
+            })
+        );
+        assert!(!setup.is_plain());
+        // A file's look is taken as named; the game reads it when the race is asked for.
+        asked.environment.look = Some(Look::File("programs/dusk.look".into()));
+        let (_, setup) = launch_of(&asked, &registry).unwrap();
+        assert_eq!(
+            setup.conditions.look,
+            Some(Look::File("programs/dusk.look".into()))
+        );
+        // A look of a mod's stage is the stage's number among the mods'; one past them is not there.
+        asked.environment.look = Some(Look::OfStage(crate::content::registry::MOD_STAGE_FIRST));
+        let why = launch_of(&asked, &registry).unwrap_err();
+        assert!(why.contains("whose look the race asks for"), "{why}");
+        // The arcade takes them too.
+        let mut arcade = spec();
+        arcade.mode = Mode::Arcade;
+        arcade.course = CourseRef::ArcadeLevel(1);
+        arcade.environment.fall = Some(Fall::new(FallKind::Rain, 0));
+        let (_, setup) = launch_of(&arcade, &registry).unwrap();
+        assert!(setup.conditions.is_given() && !setup.is_plain());
+        // None: the stage's own, a plain race.
+        let (_, setup) = launch_of(&spec(), &registry).unwrap();
+        assert!(!setup.conditions.is_given() && setup.is_plain());
+    }
+
+    #[test]
     fn a_start_state_modifiers_and_opponents_make_the_setup_and_a_bad_one_is_refused() {
         let registry = registry();
         let mut full = spec();
@@ -843,7 +888,7 @@ mod tests {
         assert_eq!(setup.cars[0].boosts.power, 1100);
         assert_eq!(setup.cars[0].start.len(), 5);
         assert_eq!(setup.field.as_ref().unwrap().cars, [2, 9]);
-        assert_eq!(setup.play_record().boosts.len(), 1);
+        assert_eq!(setup.play_record(None).boosts.len(), 1);
         // Each part alone makes the race another one.
         for change in [
             |s: &mut StartSpec| s.players[0].modifiers.grip = 900,
@@ -881,7 +926,7 @@ mod tests {
         durable.players[0].modifiers.durability = 900;
         let (_, setup) = launch_of(&durable, &registry).unwrap();
         assert_eq!(setup.cars[0].boosts.durability, 900);
-        assert!(!setup.is_plain() && setup.play_record().changes_play());
+        assert!(!setup.is_plain() && setup.play_record(None).changes_play());
         // A car that stands nothing is refused, named by player and by what.
         let mut bad = full.clone();
         bad.players[0].modifiers.durability = 0;
@@ -958,8 +1003,8 @@ mod tests {
             "own field",
         );
         refuses(
-            &|s| s.environment.look = Some(Look::OfStage(41)),
-            "not applied",
+            &|s| s.environment.look = Some(Look::OfStage(7)),
+            "not there",
         );
         refuses(&|s| s.players[0].setup = vec![(1, 5)], "no set-up");
         refuses(&|s| s.players[0].car = "nobody:nothing".into(), "not there");

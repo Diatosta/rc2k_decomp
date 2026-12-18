@@ -3,7 +3,9 @@
 //! is the race's own: the boosts the physics reads for each car, the field the race ranks against,
 //! the token the events carry. A replay brings its boosts with it (`replay_opened`), so a replay
 //! plays as the race did whether or not any program is there. A car's durability is one of its
-//! boosts, read by the damage step (`durability`).
+//! boosts, read by the damage step (`durability`). The look and the rain or snow a program gives
+//! its race (read by `race::given_look`) are the race's too, and a replay's: the race's sections
+//! take them (`conditions`).
 //!
 //! The set-ups are written on the players' records once the event has set its own
 //! (`install_race_setups` just before a single race, `event_begun` each time a rally's event is
@@ -12,19 +14,22 @@
 
 use crate::game_data::players_store::PlayerSlots;
 use crate::physics::tables_store::PhysicsTables;
+use crate::race::given_look::GivenLook;
 use rc2k_core::programs::race_events::InRally;
 use rc2k_core::programs::race_setup::{
-    Boosts, Field, PlayRecord, RaceSetup, SETUP_FIELDS, rival_times,
+    Boosts, FallRecord, Field, PlayRecord, RaceSetup, SETUP_FIELDS, rival_times,
 };
 use rc2k_core::race::replay_v2::Rival;
 use rc2k_program::limits::DAMAGE_GAUGES;
 use rc2k_program::results::Outcome;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// A race asked for by a program, waiting for the menus to start it.
 struct Pending {
     setup: RaceSetup,
+    /// The look the description asks for, read.
+    look: Option<GivenLook>,
     /// The mod whose program asked for the race.
     owner: String,
 }
@@ -33,6 +38,8 @@ struct Pending {
 /// the pick to the rally's end, each of its stages being a race made of it.
 struct Rally {
     setup: RaceSetup,
+    /// The look every stage is run in, read.
+    look: Option<GivenLook>,
     owner: String,
     /// The stages started so far.
     stage: u32,
@@ -70,6 +77,10 @@ struct Active {
     /// The mod whose program started the race; none for the game's own races and replays.
     owner: Option<String>,
     boosts: Vec<Boosts>,
+    /// The look the race runs in, in place of the stage's own.
+    look: Option<GivenLook>,
+    /// The rain or snow it runs in, in place of the look's.
+    fall: Option<FallRecord>,
     /// The rivals the race ranks against, when a program gave the field.
     rivals: Option<Vec<Rival>>,
     /// How many of the rows are the field's own.
@@ -110,13 +121,22 @@ pub(crate) struct Started {
     pub setup: RaceSetup,
 }
 
+/// The look and the rain or snow a race runs in, in place of the stage's own: what its sections
+/// take.
+pub(crate) struct Conditions {
+    /// The look's preferences (a stage's, `PREFS_SIZE` bytes); none: the course's own.
+    pub look: Option<Arc<Vec<u8>>>,
+    /// The fall; none: the look's own.
+    pub fall: Option<rc2k_core::race::look::Fall>,
+}
+
 impl State {
     fn race_starting(
         &mut self,
         rivals: impl FnOnce(&Field) -> Result<Vec<Rival>, String>,
     ) -> Result<Option<Started>, String> {
-        let (setup, owner, in_rally) = match (self.pending.take(), self.rally.as_mut()) {
-            (Some(Pending { setup, owner }), _) => (setup, owner, InRally::default()),
+        let (setup, look, owner, in_rally) = match (self.pending.take(), self.rally.as_mut()) {
+            (Some(Pending { setup, look, owner }), _) => (setup, look, owner, InRally::default()),
             // A stage of the rally that runs: the description again, the start state of the
             // first stage only (the car goes on from the damage it has).
             (None, Some(rally)) => {
@@ -132,7 +152,7 @@ impl State {
                     stage: u8::try_from(rally.stage).unwrap_or(u8::MAX),
                     stages: u8::try_from(stages).unwrap_or(u8::MAX),
                 };
-                (setup, rally.owner.clone(), in_rally)
+                (setup, rally.look.clone(), rally.owner.clone(), in_rally)
             }
             (None, None) => {
                 self.active = None;
@@ -161,13 +181,16 @@ impl State {
             in_rally,
             owner: Some(owner),
             boosts: setup.cars.iter().map(|c| c.boosts).collect(),
+            look,
+            fall: setup.conditions.fall,
             field_size: setup.field.as_ref().map_or(0, |f| f.cars.len()),
             rivals,
         });
         Ok(Some(Started { setup }))
     }
 
-    fn replay_opened(&mut self, record: Option<&PlayRecord>) {
+    /// `look` is the record's look, read (`given_look::read_recorded`).
+    fn replay_opened(&mut self, record: Option<&PlayRecord>, look: Option<GivenLook>) {
         self.active = match record {
             Some(record) if record.changes_play() => Some(Active {
                 token: 0,
@@ -175,6 +198,8 @@ impl State {
                 field_size: 0,
                 owner: None,
                 boosts: record.boosts.clone(),
+                look,
+                fall: record.fall,
                 rivals: None,
             }),
             _ => None,
@@ -182,12 +207,21 @@ impl State {
     }
 
     fn play_record(&self) -> Option<PlayRecord> {
+        let active = self.active.as_ref()?;
         let record = PlayRecord {
-            boosts: self.active.as_ref()?.boosts.clone(),
-            look: None,
-            fall: None,
+            boosts: active.boosts.clone(),
+            look: active.look.as_ref().map(|look| look.record.clone()),
+            fall: active.fall,
         };
         record.changes_play().then_some(record)
+    }
+
+    fn conditions(&self) -> Option<Conditions> {
+        let active = self.active.as_ref()?;
+        (active.look.is_some() || active.fall.is_some()).then(|| Conditions {
+            look: active.look.as_ref().map(|look| look.prefs.clone()),
+            fall: active.fall.map(FallRecord::engine_fall),
+        })
     }
 
     fn event_begun(&self, slots: &PlayerSlots) {
@@ -210,10 +244,11 @@ impl State {
     }
 }
 
-/// A program's race waits for the menus' own flow to start it.
-pub(crate) fn wait_for_start(setup: RaceSetup, owner: &str) {
+/// A program's race waits for the menus' own flow to start it, with its look read.
+pub(crate) fn wait_for_start(setup: RaceSetup, look: Option<GivenLook>, owner: &str) {
     state().pending = Some(Pending {
         setup,
+        look,
         owner: owner.to_string(),
     });
 }
@@ -257,9 +292,10 @@ pub(crate) fn event_begun(slots: &PlayerSlots) {
 
 /// A whole rally waits for the championship's flow to run it: its stages are the races that
 /// start from now until `end_rally`.
-pub(crate) fn begin_rally(setup: RaceSetup, owner: &str) {
+pub(crate) fn begin_rally(setup: RaceSetup, look: Option<GivenLook>, owner: &str) {
     state().rally = Some(Rally {
         setup,
+        look,
         owner: owner.to_string(),
         stage: 0,
         finished: 0,
@@ -388,11 +424,27 @@ pub(crate) fn records_apart() -> bool {
     state().apart
 }
 
-/// A replay opens: its boosts, if it has any, are the race's.
-pub(crate) fn replay_opened(record: Option<&PlayRecord>) {
+/// A replay opens, with its own mods in force: its boosts, its look and its rain or snow, if it
+/// has any, are the race's. Refused, in words: the look it names cannot be read as the race read
+/// it (`given_look::read_recorded`); nothing is then the race's.
+pub(crate) fn replay_opened(record: Option<&PlayRecord>) -> Result<(), String> {
+    let look = record
+        .and_then(|r| r.look.as_ref())
+        .map(crate::race::given_look::read_recorded)
+        .transpose();
     let mut state = state();
-    state.replay_opened(record);
+    let opened = look.map(|look| state.replay_opened(record, look));
+    if opened.is_err() {
+        state.replay_opened(None, None);
+    }
     BOOSTED.store(state.any_boost(), Ordering::Relaxed);
+    opened
+}
+
+/// The look and the rain or snow the race that runs (or the replay that plays) is given, if it is
+/// given either.
+pub(crate) fn conditions() -> Option<Conditions> {
+    state().conditions()
 }
 
 /// What the race that runs keeps of what changes its play, for its replay's file.
@@ -483,12 +535,14 @@ mod tests {
             field: None,
             rally: None,
             time_trial: false,
+            conditions: Default::default(),
         }
     }
 
     fn waiting(state: &mut State, boost: Boosts, token: u64) {
         state.pending = Some(Pending {
             setup: setup(boost, token),
+            look: None,
             owner: "prog_a".into(),
         });
     }
@@ -532,13 +586,16 @@ mod tests {
         assert!(!state.apart && !state.any_boost());
         assert!(state.play_record().is_none());
         // A replay's boosts are the race's, and a replay without any clears them.
-        state.replay_opened(Some(&PlayRecord {
-            boosts: vec![boosted],
-            look: None,
-            fall: None,
-        }));
+        state.replay_opened(
+            Some(&PlayRecord {
+                boosts: vec![boosted],
+                look: None,
+                fall: None,
+            }),
+            None,
+        );
         assert_eq!(state.play_record().unwrap().boosts, [boosted]);
-        state.replay_opened(None);
+        state.replay_opened(None, None);
         assert!(state.play_record().is_none());
     }
 
@@ -562,11 +619,55 @@ mod tests {
         state.race_starting(|_| Ok(Vec::new())).unwrap();
         assert_eq!(state.durability(0), 1000);
         let read = PlayRecord::from_bytes(&record.to_bytes()).unwrap();
-        state.replay_opened(Some(&read));
+        state.replay_opened(Some(&read), None);
         assert!(state.any_boost());
         assert_eq!((state.durability(0), state.durability(1)), (250, 1000));
-        state.replay_opened(None);
+        state.replay_opened(None, None);
         assert_eq!(state.durability(0), 1000);
+    }
+
+    #[test]
+    fn a_look_and_a_fall_are_the_races_then_its_replays_and_the_next_races_are_not() {
+        use rc2k_core::programs::race_setup::LookRecord;
+        use rc2k_program::action::FallKind;
+        let look = GivenLook {
+            record: LookRecord::OfStage(45),
+            prefs: Arc::new(vec![7; 4]),
+        };
+        let snow = FallRecord {
+            kind: FallKind::Snow,
+            amount: 90,
+        };
+        let mut state = State::default();
+        let mut asked = setup(Boosts::NEUTRAL, 5);
+        asked.conditions.fall = Some(snow);
+        state.pending = Some(Pending {
+            setup: asked,
+            look: Some(look.clone()),
+            owner: "prog_a".into(),
+        });
+        state.race_starting(|_| Ok(Vec::new())).unwrap();
+        // Out of the records, though no car is boosted.
+        assert!(state.apart && !state.any_boost());
+        let given = state.conditions().expect("conditions");
+        assert_eq!(given.look.as_deref(), Some(&vec![7; 4]));
+        assert_eq!(given.fall, Some(snow.engine_fall()));
+        let record = state.play_record().expect("a record");
+        assert_eq!(
+            (&record.look, record.fall),
+            (&Some(LookRecord::OfStage(45)), Some(snow))
+        );
+        assert!(record.boosts.iter().all(Boosts::is_neutral));
+        // The next race is the game's, in the stage's own look.
+        state.race_starting(|_| Ok(Vec::new())).unwrap();
+        assert!(state.conditions().is_none() && state.play_record().is_none());
+        // The replay of the race runs in them again.
+        let read = PlayRecord::from_bytes(&record.to_bytes()).unwrap();
+        state.replay_opened(Some(&read), Some(look));
+        assert_eq!(state.play_record(), Some(record));
+        assert!(state.conditions().is_some());
+        state.replay_opened(None, None);
+        assert!(state.conditions().is_none());
     }
 
     #[test]
@@ -579,6 +680,7 @@ mod tests {
         });
         state.pending = Some(Pending {
             setup: one,
+            look: None,
             owner: "prog_a".into(),
         });
         let why = state
@@ -746,6 +848,7 @@ mod tests {
                     }),
                     ..tuned(2)
                 },
+                look: None,
                 owner: "prog_a".into(),
                 stage: 0,
                 finished: 0,
@@ -802,6 +905,7 @@ mod tests {
         let mut rally = State {
             rally: Some(Rally {
                 setup: fielded(Some(plan)),
+                look: None,
                 owner: "mod".to_owned(),
                 stage: 0,
                 finished: 0,
@@ -815,6 +919,7 @@ mod tests {
         let mut single = State {
             pending: Some(Pending {
                 setup: fielded(None),
+                look: None,
                 owner: "mod".to_owned(),
             }),
             ..State::default()

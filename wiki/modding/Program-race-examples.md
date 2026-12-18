@@ -101,6 +101,23 @@ Action::StartRace(Box::new(race))
 
 The sample `tools/programs/race_probe` starts this race from its entry "Probe stage".
 
+**A stage in another look, in the rain**: the race's conditions
+([Program interface](Program-interface#conditions-a-look-and-a-rain-or-snow)). The look is another stage's (or a look
+file of the mod's); the rain falls the same all along the stage (drawn and heard; the road grips as ever):
+
+```rust
+let player = PlayerSpec::new("game:4");
+let course = CourseRef::Stage(StageRef::new(41, false));
+let mut race = StartSpec::new(Mode::SingleRally, course, player);
+// Stage 41 drawn in the look of stage 65: dusk, fog, the cars' lights on.
+race.environment.look = Some(Look::OfStage(65));
+// Heavy rain: 220 of 255.
+race.environment.fall = Some(Fall::new(FallKind::Rain, 220));
+Action::StartRace(Box::new(race))
+```
+
+The sample's entry "Probe dusk rain" is this race.
+
 **A whole rally** (the championship's flow on one rally): all its stages in order, with the field you give, the
 service area between the stages where the championship has one, and after each stage the stage's results of the
 player and the field and the standings over the rally so far. It needs the opponents, and one player:
@@ -197,7 +214,7 @@ game does not hold is refused as not kept: ask again on the next stage).
 
 The times of a race are kept under its `records_key`. A stage raced alone (the single rally's or the time trial's) keeps
 its time in the game's own best times, as a race of the menus does, unless the program changed the race (its cars'
-modifiers, the durability among them, or a start state): a changed race is not a time for the game's records. A whole rally of the game's own stages
+modifiers, the durability among them, a start state, or a look or a rain or snow of its own): a changed race is not a time for the game's records. A whole rally of the game's own stages
 enters nothing in them; a whole rally of a mod's own stages enters its stage times in the mod's own best times, which
 the game's best-times page shows after a stage. The program reads the game's tables with the `Records` query (a table
 of the best scores, ten rows for a group) and shows them in a `Table` widget; the game's flow comes back to the program's
