@@ -1,7 +1,7 @@
 # sample_track
 
-A stage mod. It adds one short, flat stage, "Flat Sample", with a texture of its own. It also has a switch
-on the mods page that swaps that texture for a blue one.
+A stage mod. It adds one short, flat stage, "Flat Sample", with a texture of its own and co-driver calls of its
+own. It also has a switch on the mods page that swaps that texture for a blue one.
 
 ## What the player sees
 
@@ -19,6 +19,7 @@ sample_track/
     stage.toml                      the stage's name and which game stage it is driven as
     cdat00c                         the course, in the game's own format (made by the stage editor)
     tx0902.pcx                      the stage's own texture, 64 x 64
+    pacenotes.toml                  the co-driver's calls, by name and place along the route
   variants/blue/stages/flat/
     tx0902.pcx                      the blue picture, used instead while the switch is on
 ```
@@ -38,6 +39,12 @@ are stage 21's. Only the course (`cdat00c`) and the pictures are the mod's own.
 
 **The texture.** `tx0902.pcx` is a picture of the stage. Pictures of a stage are numbered from 902, even
 numbers only, the numbers the game has no picture for. A face of the course picks it by that number.
+
+**The co-driver.** `pacenotes.toml` lists the calls of the route driven forwards: each note's place in metres from
+the start line, its corner (`auto` for one the game grades from the road, or `left 3` and the like) and the words
+after it (`over crest`, `tightens`), and `finish` at the finish line. The game says them as it says its own stages'
+calls, with "into" and the distances worked out from the gaps, and shows the corner signs on the HUD. The road of this
+sample is straight, so the calls are there to show the file, not to fit the road.
 
 **The switch.** `mod.toml` declares a setting and a folder that goes with one of its values:
 

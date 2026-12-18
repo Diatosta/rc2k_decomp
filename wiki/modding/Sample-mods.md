@@ -16,7 +16,7 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 
 | Mod | What it is | README in the repository |
 | --- | --- | --- |
-| `sample_track` | A stage with a texture of its own, and a switch for a second picture. | `mods/sample_track/README.md` |
+| `sample_track` | A stage with a texture and co-driver calls of its own, and a switch for a second picture. | `mods/sample_track/README.md` |
 | `sample_rally` | A rally of that stage and five of the game's; `depends` on another mod. | `mods/sample_rally/README.md` |
 | `sample_car` | A new car that borrows a game car's model, and more power for one of the game's. | `mods/sample_car/README.md` |
 | `hires_sample` | One 2048 x 2048 picture in place of a texture. | `mods/hires_sample/README.md` |

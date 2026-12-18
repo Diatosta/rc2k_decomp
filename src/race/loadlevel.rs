@@ -411,7 +411,13 @@ fn finish_level(
         )?;
         s.step(
             Word::InitPaceNotes,
-            &mut || crate::race::init_pace_notes::init_pace_notes(race),
+            &mut || {
+                // A mod stage's own notes go into the route's slots the tables are made from.
+                crate::race::pace_file::apply(race)?;
+                crate::race::init_pace_notes::init_pace_notes(race)?;
+                crate::remote::pace_groups(&race.physics.pace());
+                Ok(())
+            },
             None,
         )?;
         // The course's sections, if it has them: the overlay's parts follow them.

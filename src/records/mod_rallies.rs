@@ -1110,6 +1110,7 @@ mod tests {
             has_map: false,
             has_menu_picture: false,
             has_sections: false,
+            has_pace_notes: false,
             pictures: Vec::new(),
         });
         let stages = StageTables::new();
@@ -1145,6 +1146,7 @@ mod tests {
             has_map: false,
             has_menu_picture: false,
             has_sections: false,
+            has_pace_notes: false,
             pictures: Vec::new(),
         });
         let stages = StageTables::new();

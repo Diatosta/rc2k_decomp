@@ -316,3 +316,61 @@ fn the_game_stages_load_the_same_notes_as_in_the_original_room() {
     }
     assert_eq!(routes, 72);
 }
+
+/// The pace files' measure of a link (`rc2k_core::race::pace_file::link_length`, whole numbers)
+/// is the game's float one, over lengths from nothing to the widest a course holds.
+#[test]
+fn a_pace_files_link_length_is_the_games() {
+    use rc2k_core::race::pace_file::link_length;
+    let mut seed = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for round in 0..200_000u32 {
+        // Short links like the route's (about 8 m), then any coordinates at all.
+        let span = if round % 2 == 0 { 1 << 24 } else { u32::MAX };
+        let mut coordinate = || (next() as u32 % span) as i32;
+        let (a, b) = ([coordinate(), coordinate()], [coordinate(), coordinate()]);
+        let game = x87::int_hypot(b[0].wrapping_sub(a[0]), b[1].wrapping_sub(a[1])) as u32;
+        assert_eq!(link_length(a, b), game, "{a:?} {b:?}");
+    }
+}
+
+/// Every stage of the game, both ways: the pace files' route (`rc2k_core::race::pace_file::Route`)
+/// has the game's distances and its start line where the game's walk finds it.
+#[test]
+#[ignore = "needs a game install (RC2K_GOLDEN_INSTALL)"]
+fn the_pace_files_routes_are_the_games() {
+    use rc2k_core::race::pace_file::{Direction, Route};
+    let mut routes = 0;
+    for level in std::fs::read_dir(install().join("files/levels"))
+        .unwrap()
+        .flatten()
+    {
+        let stage = level
+            .file_name()
+            .to_str()
+            .and_then(|n| n.strip_prefix("LEVEL")?.parse::<u32>().ok());
+        if stage.is_none_or(|n| n < 21) {
+            continue;
+        }
+        let file = std::fs::read(level.path().join("CDAT00C.SQ")).unwrap();
+        let image = CourseImage::parse(&unpacked(&file)).unwrap();
+        for direction in Direction::ALL {
+            let game = OnFile::new(&image, direction.marker_kind());
+            let route = Route::of_course(&image, direction);
+            let at = level.path().display().to_string();
+            assert_eq!(route.distances, game.distances, "{at} {direction:?}");
+            let start = game
+                .faces
+                .iter()
+                .position(|&f| image.faces[f as usize][0x26] == 2);
+            assert_eq!(route.start, start, "{at} {direction:?}");
+            routes += 1;
+        }
+    }
+    assert_eq!(routes, 72);
+}
