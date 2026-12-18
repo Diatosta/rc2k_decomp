@@ -435,23 +435,54 @@ pub(super) fn junction_row(ui: &Ui, editor: &mut Editor) {
     }
 }
 
+/// The remote's `junction KIND [left|right]`: the palette's button for KIND (`t`, `fork`,
+/// `crossroads`, `square-corner`, `bend`) pressed on the chosen road point, a T or a fork leaving on
+/// the side named (the side chosen under the buttons otherwise). None for another word.
+#[cfg(feature = "remote")]
+pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
+    let mut words = what.split_whitespace();
+    if words.next() != Some("junction") {
+        return None;
+    }
+    let junction = match words.next() {
+        Some("t") => Junction::T,
+        Some("fork") => Junction::Fork,
+        Some("crossroads") => Junction::Crossroads,
+        Some("square-corner") => Junction::SquareCorner,
+        Some("bend") => Junction::Bend,
+        _ => return Some("junction t|fork|crossroads|square-corner|bend [left|right]".to_owned()),
+    };
+    match words.next() {
+        Some("left") => editor.lines.point_box.side = Side::Left,
+        Some("right") => editor.lines.point_box.side = Side::Right,
+        None => {}
+        Some(_) => return Some("the side is left or right".to_owned()),
+    }
+    let Some((id, k)) = chosen_road_point(editor).map(|(l, _, k)| (l.id, k)) else {
+        return Some("choose one point of a road line first".to_owned());
+    };
+    place(editor, id, k, junction);
+    Some(editor.message.clone())
+}
+
 /// What a thing does, for its tooltip.
-fn describe(junction: Junction) -> &'static str {
+fn describe(junction: Junction) -> String {
     match junction {
         Junction::T => {
-            "A side road leaves the chosen point. On a straight road it leaves to the side chosen below; on a road that turns here the point is a square corner and the side road goes straight on. Drag its end point to lead it where you want."
+            "A side road leaves the chosen point. On a road that goes straight through it, it leaves square to the road on the side chosen below; on a road that turns at the point the point is a square corner and the side road goes straight on. Drag its end point to lead it where you want.".to_owned()
         }
         Junction::Fork => {
-            "A side road peels off a straight road at a shallow angle and runs beside it: the two share a widening carriageway and part round the rounded nose of a gore. Drag its end point to lead it where you want."
+            "A side road peels off a straight road at a shallow angle and runs beside it: the two share a widening carriageway and part round the rounded nose of a gore. Drag its end point to lead it where you want.".to_owned()
         }
-        Junction::Crossroads => {
-            "Side roads leave both sides of the chosen point of a road that is straight there. Drag their end points."
-        }
+        Junction::Crossroads => format!(
+            "Side roads leave both sides of the chosen point, square to the road's direction there (the road may turn up to {:.0} degrees over the junction). Drag their end points.",
+            junction_place::CROSSROADS_MOST_TURN
+        ),
         Junction::SquareCorner => {
-            "The road turns here with a square outer corner; the kerb radius rounds its inside."
+            "The road turns here with a square outer corner; the kerb radius rounds its inside.".to_owned()
         }
         Junction::Bend => {
-            "The road turns here round an arc (a bend radius at the least the road allows)."
+            "The road turns here round an arc (a bend radius at the least the road allows).".to_owned()
         }
     }
 }

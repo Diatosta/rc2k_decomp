@@ -319,6 +319,7 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         .or_else(|| super::stream_looks::probe(editor, what))
         .or_else(|| super::wall_presets::probe(editor, what))
         .or_else(|| super::lines_attach_ui::probe(editor, what))
+        .or_else(|| super::point_box::probe(editor, what))
     {
         return done;
     }
