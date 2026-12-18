@@ -154,6 +154,8 @@ game is played only with the same files.
 
 ## 6. Importing a car
 
+The game draws a face from one side only (the side its corners go counter-clockwise from; the back is not drawn), and a car has inner and outer faces at the same place (the inside of the wheels, the interior under the roof). The imported materials, and the sample's, have **Backface Culling** on (Material properties > Settings) so that Blender shows what the game shows; turn it on in your own materials too, or the inside faces show through.
+
 The add-ons read what they write, so a car can be opened again in Blender (install the extension, as for exporting):
 
 - **File > Import > Rally Championship car** reads a mod's `cars/<id>.toml` with its models and pictures (found

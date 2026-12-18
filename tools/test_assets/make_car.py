@@ -129,6 +129,8 @@ def material(name, image):
     mat = bpy.data.materials.new(name)
     if bpy.app.version < (5, 0, 0):  # from 5.0 a material has its node tree (the property is deprecated)
         mat.use_nodes = True
+    # The game draws a face from its front side only: the same in Blender's view.
+    mat.use_backface_culling = True
     node = mat.node_tree.nodes.new("ShaderNodeTexImage")
     node.image = image
     mat.node_tree.links.new(node.outputs["Color"], mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"])

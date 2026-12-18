@@ -779,6 +779,9 @@ if bpy:
         node.location = (-400, 200)
         mat.node_tree.links.new(node.outputs["Color"], mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
         see_through_magenta(mat)
+        # The game draws a face from one side only (the side it winds counter-clockwise from): a car has inner and
+        # outer faces at one place, so Blender must hide the back of a face too, to show what the game shows.
+        mat.use_backface_culling = True
         return mat
 
     def game_picture_material(image, value):
