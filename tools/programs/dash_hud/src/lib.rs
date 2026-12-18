@@ -31,16 +31,18 @@ use rc2k_program::handlers::Handlers;
 use rc2k_program::hud::HudInput;
 use rc2k_program::registration::InitIn;
 
-/// The mod's font file, by its path in the mod. A drawing names it to write in it
-/// (`Font::File`), and the dial's numbers are painted with it.
+/// The mod's font file, by its path in the mod: the file mods/dash_hud/programs/digits.ttf. A
+/// drawing names it to write in it (`Font::File`), and the dial's numbers are painted with it.
 pub const FONT_FILE: &str = "programs/digits.ttf";
 
 /// Called once by the game when it starts the program. The answer is the list of what the
 /// program handles.
 fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut handlers = Handlers::new();
-    // Each line says: "to draw the piece with this id (as `mod.toml` lists it), call this
-    // function, and tell it these parts of the race". A piece is told nothing it does not list.
+    // Each line says: "to draw the piece with this id, call this function, and tell it these
+    // parts of the race". A piece is told nothing it does not list. The ids are those of the
+    // `[[hud_pieces]]` of the mod's manifest, mods/dash_hud/mod.toml: `id = "rev_counter"`,
+    // `id = "gear"` and `id = "minimap"`.
     handlers.hud_frame("rev_counter", &[HudInput::Engine], rev_counter::draw);
     handlers.hud_frame("gear", &[HudInput::Engine], gear::draw);
     handlers.hud_frame("minimap", &[HudInput::Map], minimap::draw);

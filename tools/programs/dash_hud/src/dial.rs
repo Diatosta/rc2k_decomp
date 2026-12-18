@@ -17,7 +17,8 @@ use rc2k_program::hud::Engine;
 use rc2k_program::picture::Pixels;
 use std::f32::consts::PI;
 
-/// The mod's blank dial, by its path in the mod: 256 by 256 pixels.
+/// The mod's blank dial, by its path in the mod (the file mods/dash_hud/programs/dial.png): 256
+/// by 256 pixels.
 pub const DIAL_FILE: &str = "programs/dial.png";
 
 // The places of the scale on the dial, in pixels of the dial picture. A place is measured from

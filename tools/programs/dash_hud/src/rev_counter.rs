@@ -15,7 +15,7 @@ use rc2k_program::hud::HudFrameIn;
 use rc2k_program::picture::{PictureId, PictureRef, Pixels};
 use std::cell::RefCell;
 
-/// The mod's needle picture: 120 by 16 pixels, lying to the right, its pivot 20 pixels in from
+/// The mod's needle picture, the file mods/dash_hud/programs/needle.png: 120 by 16 pixels, lying to the right, its pivot 20 pixels in from
 /// its left end and in the middle of its height.
 const NEEDLE_FILE: &str = "programs/needle.png";
 
