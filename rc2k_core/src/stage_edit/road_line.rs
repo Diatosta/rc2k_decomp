@@ -1086,16 +1086,29 @@ impl Profile {
 }
 
 /// The road's height profile (`road_height`): the line's points that fix a height slope or bump, and
-/// the first and last point are at the stage's flat height unless they slope to another. A line with
-/// none fixed is flat. Points that fix a height at one place (the same way along) keep the last. A point is where the
+/// the main road's first and last point are at the stage's flat height unless they slope to another
+/// (`ends`; a secondary road runs level to an end that fixes none). A line with none fixed is flat. Points that fix a height at one place (the same way along) keep the last. A point is where the
 /// centre line has it (`point_ways`: a bend with a radius at the middle of its arc), as for the
 /// sections and the fords; a point the centre line has no place for is refused.
-fn profile_of(points: &[LinePoint], centre: &Centre) -> Result<Profile, EditError> {
+fn profile_of(
+    points: &[LinePoint],
+    centre: &Centre,
+    ends: road_height::Ends,
+) -> Result<Profile, EditError> {
     let base = f64::from(HEIGHT);
     if !points.iter().any(|p| p.height.is_some()) {
         return Ok(Profile::new(vec![(0.0, base)]));
     }
-    Ok(road_height::profile(&height_spots(points, centre)?, base))
+    Ok(road_height::profile(
+        &height_spots(points, centre)?,
+        base,
+        ends,
+    ))
+}
+
+/// What the ends of road line `line` that fix no height are: the main road's at the flat ground.
+fn ends_of(line: &Line) -> road_height::Ends {
+    road_height::Ends::of(matches!(line.spec, Spec::Road(r) if r.main))
 }
 
 /// What each point of the line fixes of the road's height, with its way along the road.
@@ -1150,6 +1163,7 @@ pub(super) struct HeightView {
     pub spots: Vec<road_height::Spot>,
     pub length: f64,
     pub base: f64,
+    pub ends: road_height::Ends,
 }
 
 /// The heights of road line `line`; none for a line that has no road (all its points in one place)
@@ -1168,6 +1182,7 @@ pub(super) fn height_view(line: &Line) -> Option<HeightView> {
         spots: height_spots(&points, &centre).ok()?,
         length: centre.total,
         base: f64::from(HEIGHT),
+        ends: ends_of(line),
     })
 }
 
@@ -1493,7 +1508,7 @@ pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
         })
         .collect();
     let centre = Centre::of(&points).ok()?;
-    let profile = profile_of(&points, &centre).ok()?;
+    let profile = profile_of(&points, &centre, road_height::Ends::of(road.main)).ok()?;
     let way = *point_ways(&points, &centre).get(k)?;
     let sections = Along::new(road, &section_ways(&points, &centre));
     Some(PointFacts {
@@ -1563,7 +1578,7 @@ pub fn worked(line: &Line) -> Option<Worked> {
         })
         .collect();
     let centre = Centre::of(&points).ok()?;
-    let profile = profile_of(&points, &centre).ok()?;
+    let profile = profile_of(&points, &centre, ends_of(line)).ok()?;
     let ways = point_ways(&points, &centre);
     if ways.len() != points.len() {
         return None;
@@ -2225,7 +2240,7 @@ impl Prep {
                 ),
             ));
         }
-        let profile = profile_of(&points, &centre)
+        let profile = profile_of(&points, &centre, road_height::Ends::of(road.main))
             .map_err(|e| EditError(format!("{label}: {}", e.0), e.1))?;
         let fords = fords_of(&label, &points, &centre, &profile, &mut warnings);
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
@@ -7148,7 +7163,7 @@ mod tests {
         l.points[4].height = Some(14_000);
         l.points[5].height = Some(18_000);
         let centre = Centre::of(&l.points).unwrap();
-        let profile = profile_of(&l.points, &centre).unwrap();
+        let profile = profile_of(&l.points, &centre, road_height::Ends::Flat).unwrap();
         let ways = point_ways(&l.points, &centre);
         assert!((profile.at(ways[0]) - f64::from(HEIGHT)).abs() < 1e-9);
         assert!(

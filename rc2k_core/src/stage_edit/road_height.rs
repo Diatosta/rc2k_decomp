@@ -1,9 +1,12 @@
 //! The height a road line has along it, from the points that fix a height.
 //!
 //! A fixed height is one of two kinds. A **slope** point is a knot of the road's height curve: the
-//! road runs smoothly through it from the previous knot to the next, the line's ends being knots
-//! at the stage's flat height unless they fix one, and between two knots the curve is level at every
-//! crest and dip and never overshoots (a monotone cubic). A **bump** point leaves that curve alone
+//! road runs smoothly through it from the previous knot to the next, and between two knots the
+//! curve is level at every crest and dip and never overshoots (a monotone cubic). The main road's
+//! ends are knots at the stage's flat height unless they fix one (the route starts and finishes
+//! there); a secondary road's end that fixes none is not a knot: the road runs level to it from its
+//! nearest knot, so a side road attached to a road at its height stays at that height until a
+//! point of it fixes another (`Ends`). A **bump** point leaves that curve alone
 //! and lifts (or sinks) it: the height it fixes eases back to the height the road would have
 //! without any bump, over its reach before and after it, with the same level-at-the-crest easing,
 //! so the road beyond the reach is as it was.
@@ -39,9 +42,26 @@ pub struct Spot {
     pub reach: [f64; 2],
 }
 
+/// What a road's ends that fix no height are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ends {
+    /// Knots at the stage's flat height (the main road).
+    Flat,
+    /// No knots: the road runs level to them from its nearest knot (a secondary road).
+    Level,
+}
+
+impl Ends {
+    /// The ends of a road that is the main one or not.
+    pub fn of(main: bool) -> Self {
+        if main { Ends::Flat } else { Ends::Level }
+    }
+}
+
 /// The road's height along it: `spots` are its points in order (the first and the last are the
-/// line's ends), `base` is the stage's flat height. A road with no height fixed is flat.
-pub(super) fn profile(spots: &[Spot], base: f64) -> Profile {
+/// line's ends), `base` is the stage's flat height, `ends` what its ends that fix no height are. A
+/// road with no height fixed is flat at `base`.
+pub(super) fn profile(spots: &[Spot], base: f64, ends: Ends) -> Profile {
     let Some(last) = spots.len().checked_sub(1) else {
         return Profile::new(vec![(0.0, base)]);
     };
@@ -53,13 +73,17 @@ pub(super) fn profile(spots: &[Spot], base: f64) -> Profile {
     for (n, s) in spots.iter().enumerate() {
         let height = match s.height {
             Some(h) if !s.bump => h,
-            _ if n == 0 || n == last => base,
+            _ if (n == 0 || n == last) && ends == Ends::Flat => base,
             _ => continue,
         };
         match knots.last_mut() {
             Some(k) if s.way - k.0 < SAME_PLACE => k.1 = height,
             _ => knots.push((s.way, height)),
         }
+    }
+    if knots.is_empty() {
+        // Only bumps: they lift the flat ground.
+        knots.push((spots[0].way, base));
     }
     let curve = Profile::new(knots);
     let stretches = stretches(spots, &curve);
@@ -175,7 +199,7 @@ mod tests {
     }
 
     fn at(spots: &[Spot], way: f64) -> f64 {
-        profile(spots, BASE).at(way)
+        profile(spots, BASE, Ends::Flat).at(way)
     }
 
     #[test]
@@ -198,9 +222,38 @@ mod tests {
 
     #[test]
     fn a_road_with_no_height_is_flat() {
-        let p = profile(&spots(&[]), BASE);
+        let p = profile(&spots(&[]), BASE, Ends::Flat);
         assert_eq!(p.at(0.0), BASE);
         assert_eq!(p.at(512.0), BASE);
+    }
+
+    #[test]
+    fn a_secondary_roads_end_with_no_height_is_level_with_the_road_not_at_the_flat_ground() {
+        // A side road whose first point is at a road 40 m up: level at 40 m to its far end.
+        let side = spots(&[(0, 40.0, false)]);
+        let level = profile(&side, BASE, Ends::Level);
+        for way in [0.0, 300.0, 1000.0] {
+            assert!((level.at(way) - 40.0).abs() < 1e-9, "{way}");
+        }
+        // The main road's ends are at the flat ground.
+        assert!((profile(&side, BASE, Ends::Flat).at(1000.0) - BASE).abs() < 1e-9);
+        // A height fixed on the way: the side road climbs to it and runs level beyond.
+        let climbing = profile(
+            &spots(&[(0, 40.0, false), (5, 50.0, false)]),
+            BASE,
+            Ends::Level,
+        );
+        assert!((climbing.at(500.0) - 50.0).abs() < 1e-9);
+        assert!((climbing.at(1000.0) - 50.0).abs() < 1e-9);
+        // Bumps alone lift the flat ground, as on the main road.
+        let bump = spots(&[(5, 12.0, true)]);
+        for way in [0.0, 500.0, 1000.0] {
+            let (flat, level) = (
+                profile(&bump, BASE, Ends::Flat).at(way),
+                profile(&bump, BASE, Ends::Level).at(way),
+            );
+            assert!((flat - level).abs() < 1e-9, "{way}: {flat} {level}");
+        }
     }
 
     #[test]
@@ -234,7 +287,7 @@ mod tests {
     #[test]
     fn slope_points_are_the_old_curve() {
         let fix = [(1, 10.0), (3, 25.0), (5, 17.0), (7, 22.0)];
-        let slope = profile(&spots(&fix.map(|f| (f.0, f.1, false))), BASE);
+        let slope = profile(&spots(&fix.map(|f| (f.0, f.1, false))), BASE, Ends::Flat);
         let old = Profile::new(vec![
             (0.0, BASE),
             (100.0, 10.0),
@@ -263,7 +316,7 @@ mod tests {
         // The road climbs from 10 m to 20 m at point 8; a bump of 2 m over it.
         let mut with = spots(&[(8, 20.0, false)]);
         let without = with.clone();
-        with[4].height = Some(profile(&without, BASE).at(400.0) + 2.0);
+        with[4].height = Some(profile(&without, BASE, Ends::Flat).at(400.0) + 2.0);
         with[4].bump = true;
         assert!((at(&with, 400.0) - (at(&without, 400.0) + 2.0)).abs() < 1e-9);
         for way in [0.0, 200.0, 360.0, 440.0, 700.0, 1000.0] {

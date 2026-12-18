@@ -1157,6 +1157,14 @@ mod tests {
                 let first = s.points[0];
                 assert_eq!((first.x, first.z), (163_000, 0), "{junction:?}");
                 assert_eq!(first.height, Some(25_000), "{junction:?}");
+                // The far end, with no height of its own, is level with the road there.
+                let Spec::Road(r) = s.spec else { panic!() };
+                let facts = crate::stage_edit::road_line::point_facts(s, &r, 1).unwrap();
+                assert!(
+                    (facts.height - 25.0).abs() < 1e-6,
+                    "{junction:?}: {}",
+                    facts.height
+                );
             }
         }
     }
