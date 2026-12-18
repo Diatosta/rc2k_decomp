@@ -103,6 +103,7 @@ pub mod road_picked;
 pub mod road_preset;
 pub mod road_retri;
 mod road_rivals;
+pub mod road_route;
 pub mod road_scan;
 pub mod road_sections;
 pub mod road_surfaces;
