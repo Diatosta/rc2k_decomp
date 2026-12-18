@@ -19,9 +19,16 @@
 //!   new faces and points come after the last. The editor then shows the change in place, with
 //!   its camera and its selection kept.
 //!
-//! A race on a drive whose document has entries is built the same way, in the two phases, when
-//! the builder answers a plan ([`BuildIn::plan_asked`](crate::builder::BuildIn::plan_asked)); its
-//! second phase is told [`EditorBuildIn::pack`].
+//! **A race** on a drive whose document has entries is built the same way, in the two phases: a
+//! builder made with [`course_builder!`](crate::course_builder) is given the entries of the
+//! drive's document in a race as in the editor, so the course raced is the course edited. The game
+//! reads them from the documents of the mod's modes on a built course (the files the editor saves,
+//! by [`DocumentSpec::template`](super::mode::DocumentSpec::template)). In a race the second phase
+//! is told [`EditorBuildIn::pack`], and the first phase is told no arguments of the rally, as in
+//! the editor. The faces and points a second phase adds after the last ones are in no cell of the
+//! course file; for a race the game files every face into the cell of its first corner and every
+//! point into its own (numbering them anew), so they are drawn and driven on. A drive whose document has no entries (or no file) is built in one call, with
+//! [`BuildIn::editor`](crate::builder::BuildIn::editor) `None`.
 
 use super::entry::Phase;
 use crate::block::{Block, Fields};
@@ -71,7 +78,8 @@ pub struct EditorBuildIn<'a> {
     /// [`Course::parse`](crate::builder::Course::parse). `None` in the first phase.
     pub base: Option<&'a [u8]>,
     /// In the second phase of a race's build: the course is for the race, so the first phase's
-    /// numbers need not be kept (the faces taken away may go). `false` in the editor.
+    /// numbers need not be kept (the faces taken away may go). `false` in the editor, and in the
+    /// first phase.
     pub pack: bool,
     /// The document's entries of the phase, in the document's order.
     pub entries: Vec<EntryIn<'a>>,
@@ -133,22 +141,39 @@ pub fn plan_asked(input: &[u8]) -> Result<bool, String> {
         .is_some())
 }
 
-/// What a builder answers to the plan of a race's build: the document it reads, as the editor's
-/// entries, so that the game builds the course in the editor's two phases.
+/// What a builder answers to the plan of a race's build: the document it reads, so that the game
+/// builds the course in the editor's two phases.
 #[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RacePlan<'a> {
     /// The document's target.
     pub target: &'a str,
-    /// Its entries.
+    /// Its entries, when the program reads the document itself.
     pub entries: Vec<EntryIn<'a>>,
+    /// The entries are those of the target's documents of the mod's modes on a built course,
+    /// which the game reads (`entries` is then empty).
+    pub mode_documents: bool,
 }
 
 impl<'a> RacePlan<'a> {
-    /// The plan of a race on `target` with these entries.
+    /// The plan of a race on `target` with these entries, read by the program.
     pub fn new(target: &'a str, entries: Vec<EntryIn<'a>>) -> RacePlan<'a> {
-        RacePlan { target, entries }
+        RacePlan {
+            target,
+            entries,
+            mode_documents: false,
+        }
+    }
+
+    /// The plan of a race on `target` whose entries the game reads from the mod's modes'
+    /// documents: what [`course_builder!`](crate::course_builder) answers.
+    pub fn of_mode_documents(target: &'a str) -> RacePlan<'a> {
+        RacePlan {
+            target,
+            entries: Vec::new(),
+            mode_documents: true,
+        }
     }
 }
 
@@ -157,6 +182,9 @@ impl<'a> RacePlan<'a> {
     pub fn write(&self) -> Result<Vec<u8>, crate::block::BlockError> {
         let mut block = crate::block::BlockWriter::new();
         block.record(tag::OUT_PLAN_TARGET, self.target.as_bytes())?;
+        if self.mode_documents {
+            block.record(tag::OUT_PLAN_MODE_DOCUMENTS, &[])?;
+        }
         for entry in &self.entries {
             let mut data = alloc::vec![entry.phase.code()];
             data.extend_from_slice(&entry.kind.to_le_bytes());
@@ -197,7 +225,20 @@ impl<'a> RacePlan<'a> {
                 payload,
             });
         }
-        Ok(Some(Self { target, entries }))
+        let mode_documents = block
+            .optional(tag::OUT_PLAN_MODE_DOCUMENTS)
+            .map_err(|e| alloc::format!("the plan's documents flag: {e}"))?
+            .is_some();
+        if mode_documents && !entries.is_empty() {
+            return Err(String::from(
+                "the plan both lists entries and leaves them to the modes' documents",
+            ));
+        }
+        Ok(Some(Self {
+            target,
+            entries,
+            mode_documents,
+        }))
     }
 }
 
@@ -239,17 +280,28 @@ mod tests {
         assert_eq!(plan_asked(&block.clone().finish()), Ok(false));
         block.record(tag::IN_RACE_PLAN, &[]).unwrap();
         assert_eq!(plan_asked(&block.finish()), Ok(true));
-        let plan = RacePlan {
-            target: "wales_fwd",
-            entries: alloc::vec![EntryIn {
+        let plan = RacePlan::new(
+            "wales_fwd",
+            alloc::vec![EntryIn {
                 phase: Phase::BeforeBuild,
                 kind: 8,
                 id: 3,
                 payload: &[1, 2],
             }],
-        };
+        );
         let bytes = plan.write().unwrap();
         assert_eq!(RacePlan::read(&bytes), Ok(Some(plan)));
+        // A plan that leaves the entries to the game's reading of the modes' documents.
+        let documents = RacePlan::of_mode_documents("sample_fwd");
+        let bytes = documents.write().unwrap();
+        assert_eq!(RacePlan::read(&bytes), Ok(Some(documents)));
+        // Both at once is refused.
+        let mut both = BlockWriter::new();
+        both.record(tag::OUT_PLAN_TARGET, b"sample_fwd").unwrap();
+        both.record(tag::OUT_PLAN_MODE_DOCUMENTS, &[]).unwrap();
+        both.record(tag::OUT_PLAN_ENTRY, &[1, 8, 0, 3, 0, 0, 0])
+            .unwrap();
+        assert!(RacePlan::read(&both.finish()).is_err());
         // A whole course (a program that does not know the plan) is no plan.
         let mut course = BlockWriter::new();
         course.record(tag::OUT_COURSE, &[1]).unwrap();

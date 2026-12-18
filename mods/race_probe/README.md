@@ -1,7 +1,9 @@
 # race_probe
 
-A test mod with one program: four entries on the mods page each start a race, and the program shows what the game
-tells it when the race begins and ends. The game's tests run it (`src/programs/interface_tests.rs`).
+**The sample of a program that starts races.** Four entries of the mod each start a race of the game's own stages,
+set up by the program (the car, its tyres, its set-up, rivals), and when the race ends the program shows what the
+game told it. To see it: options, mods, switch "Race probe" on, Enter on "Race probe", "menu entries", then
+"Probe race", "Probe stage", "Probe fragile car" or "Probe rally". The game's tests run it too (`src/programs/interface_tests.rs`).
 
 ## What the player sees
 
@@ -23,28 +25,28 @@ more shows the same of the whole rally.
 
 ## How to try it
 
-1. Build the programs (`tools/programs/build_mods.sh`). It copies the program into `mod/programs/`.
-2. Copy this folder (`tools/programs/race_probe/mod`) into the game's `mods` folder as `race_probe`.
-3. Start the game, go to options, mods, and switch "Race probe" on.
-4. Options, mods, Enter on "Race probe" (the mod's own page), "menu entries", then the entry "Probe race" (the
+1. Build the programs (`tools/programs/build_mods.sh`) and copy `mods/race_probe` into the game's `mods` folder. A
+   built game (`./build.sh <target>`) has it already.
+2. Start the game, go to options, mods, and switch "Race probe" on.
+3. Options, mods, Enter on "Race probe" (the mod's own page), "menu entries", then the entry "Probe race" (the
    race starts on the first stage of the game's first rally), "Probe stage" (it starts at the other end of that
    stage, as a time trial), "Probe fragile car" (the same stage as "Probe race"; the message at the end shows the
    tyres' wear, four times what the car's own would be) or "Probe rally" (the service area opens; leave it to start
    the first stage).
-5. Drive the stage to its end, or leave it. A message shows how it ended, and the same line is in `rc2k.log`.
+4. Drive the stage to its end, or leave it. A message shows how it ended, and the same line is in `rc2k.log`.
 
 ## The files
 
 ```
-tools/programs/race_probe/mod/      the mod: what the game loads
-  mod.toml                          the manifest: the mod's name and its one program
-  programs/race_probe.wasm          the program (built; not kept in git)
+mods/race_probe/                  the mod: what the game loads
+  mod.toml                        the manifest: the mod's name and its one program
+  programs/race_probe.wasm        the program (built; not kept in git)
 ```
 
-The program's source is `tools/programs/race_probe/`. Its [README](../README.md) walks through the manifest and
-the code, function by function, and says how to build it and how to start a mod like it.
+The program's source is `tools/programs/race_probe/`. Its [README](../../tools/programs/race_probe/README.md) walks
+through the manifest and the code, function by function, and says how to build it and how to start a mod like it.
 
 ## Wiki
 
-- [Starting races, pages after them](../../../../wiki/modding/Program-race-examples.md)
-- [Interface programs](../../../../wiki/modding/Program-interface.md)
+- [Starting races, pages after them](../../wiki/modding/Program-race-examples.md)
+- [Interface programs](../../wiki/modding/Program-interface.md)

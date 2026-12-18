@@ -656,11 +656,12 @@ fn build_program(name: &str) -> Vec<u8> {
     if let Some(wasm) = prebuilt_program(name) {
         return wasm;
     }
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("tools/programs/{name}/Cargo.toml"));
+    // The programs are packages of one workspace, some in folders of their mod's (`markers/modes`).
+    let manifest =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/programs/Cargo.toml");
     assert!(
         manifest.exists(),
-        "the test program {name} is not in this checkout: {}",
+        "the workspace of the test programs is not in this checkout: {}",
         manifest.display()
     );
     let exe = std::env::current_exe().unwrap();
@@ -679,6 +680,7 @@ fn build_program(name: &str) -> Vec<u8> {
             ])
             .arg("--manifest-path")
             .arg(&manifest)
+            .args(["--package", name])
             .env("CARGO_TARGET_DIR", &target)
             .env_remove("RUSTFLAGS")
             .env_remove("CARGO_ENCODED_RUSTFLAGS")

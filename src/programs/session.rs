@@ -111,6 +111,22 @@ pub(crate) fn editor_modes(
     })
 }
 
+/// The editor modes of the mod `mod_id`, its program started first if it was waiting; none when it
+/// has no interface program or it is off.
+pub(crate) fn mod_editor_modes(
+    o: crate::owners::Owners<'static>,
+    mod_id: &str,
+) -> Vec<rc2k_program::editor::mode::ModeSpec> {
+    with(|host| host.editor_modes(mod_id, &mut |id| crate::programs::answers::take(o, id)))
+}
+
+/// The editor modes of the mod `mod_id` when its program runs; `None` while it waits or is off.
+pub(crate) fn running_mod_editor_modes(
+    mod_id: &str,
+) -> Option<Vec<rc2k_program::editor::mode::ModeSpec>> {
+    with(|host| host.running_editor_modes(mod_id))
+}
+
 /// Calls the mod's editor handler for an overlay's drawing (`InterfaceHost::call_overlay`).
 #[cfg_attr(
     not(debug_ui),
