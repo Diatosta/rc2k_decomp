@@ -190,7 +190,7 @@ fn unnamed(code: u8) -> String {
 }
 
 /// The phrases of a note's codes: the first, and those after it.
-fn phrases_of(codes: &[u8]) -> Result<(Phrase, Vec<Phrase>), String> {
+pub(crate) fn phrases_of(codes: &[u8]) -> Result<(Phrase, Vec<Phrase>), String> {
     let mut phrases = Vec::new();
     let mut k = 0;
     while k < codes.len() {
