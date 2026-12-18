@@ -24,7 +24,8 @@ use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs, gauge};
 use rc2k_program::limits::DAMAGE_GAUGES;
 use rc2k_program::registration::InitIn;
 
-/// The piece of HUD this program draws: the `id` under `[[hud_pieces]]` in `mod.toml`.
+/// The piece of HUD this program draws: the `id` under `[[hud_pieces]]` in the mod's manifest,
+/// mods/damage_hud/mod.toml (`id = "damage"`, shown to the player as "Car damage").
 const DAMAGE_PIECE: &str = "damage";
 
 /// The middle of the drawn car, in units from the bottom left corner of the view (a view is 600
@@ -76,8 +77,11 @@ const PARTS: [(f32, f32, f32, f32, usize); 4] = [
 /// right): the side of the car (-1 left, 1 right) and the top edge of the wheel.
 const WHEELS: [(f32, f32); 4] = [(-1.0, -45.0), (1.0, -45.0), (-1.0, 38.0), (1.0, 38.0)];
 
-/// The three parts named beside the car: the label (a key of the mod's `lang/` files), its top
-/// edge, and the gauge whose figure follows it.
+/// The three parts named beside the car: the label, its top edge, and the gauge whose figure
+/// follows it. The labels are text keys of the mod's language files: the game shows `engine`,
+/// `gearbox` and `body` of mods/damage_hud/lang/en.toml (`engine = "ENG"`, `gearbox = "GBX"`,
+/// `body = "BODY"`), or of lang/de.toml, es.toml, fr.toml, it.toml or pt.toml in the player's
+/// language (pt.toml has `engine = "MOTOR"`).
 const LABELS: [(&str, f32, usize); 3] = [
     ("text:engine", -70.0, gauge::ENGINE),
     ("text:gearbox", -22.0, gauge::GEARBOX),
@@ -251,7 +255,7 @@ fn draw_damage(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
     for (label, y, part) in LABELS {
         drawing.push(DrawCmd::Text {
             font: Font::Game(LABEL_FONT),
-            // A key: the game draws the words of the player's language.
+            // A key: the game draws its words from mods/damage_hud/lang/<language>.toml.
             text: label.to_owned(),
             at: Point {
                 x: CAR_X + layout::LABEL_X,

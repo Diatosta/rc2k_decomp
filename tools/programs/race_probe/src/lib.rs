@@ -1,10 +1,14 @@
-//! Race probe: a test mod that does what a mode that runs races needs from the engine. Three
-//! entries on the mods page each start a race of the game: "Probe race" a stage of a rally with a
-//! start state (worn tyres), upgrade modifiers (more power, grip and brakes) and a field of
-//! rivals; "Probe stage" a stage by its number alone, driven backwards as a time trial, with a
-//! set-up and a gearbox; "Probe rally" a rally of three stages that the game makes for the race
-//! from the program's own list. The race events tell the program how the race began and ended,
-//! and it shows the end as a message.
+//! Race probe: a test mod that does what a mode that runs races needs from the engine. Four entries
+//! on the mods page each start a race of the game: "Probe race" a stage of a rally with a start
+//! state (worn tyres), upgrade modifiers (more power, grip and brakes) and a field of rivals;
+//! "Probe stage" a stage by its number alone, driven backwards as a time trial, with a set-up and
+//! a gearbox; "Probe fragile car" a stage in a car that wears and breaks four times as fast as it
+//! does; "Probe rally" a rally of three stages that the game makes for the race from the
+//! program's own list. The race events tell the program how the race began and ended, and it
+//! shows the end as a message.
+//!
+//! The mod's files are in tools/programs/race_probe/mod/: `mod.toml` names this program. The
+//! entries' labels and the messages are plain words in this file: the mod has no language files.
 #![deny(unsafe_code)]
 
 use rc2k_program::action::{
@@ -22,13 +26,20 @@ use std::cell::Cell;
 const TOKEN: u64 = 4242;
 /// The token of the probe's single stage.
 const STAGE_TOKEN: u64 = 4243;
+/// The token of the probe's race in a fragile car.
+const FRAGILE_TOKEN: u64 = 4244;
 /// The token of the probe's rally made of a list of stages.
-const RALLY_TOKEN: u64 = 4244;
+const RALLY_TOKEN: u64 = 4245;
 
-/// The keys of the three entries: what the game tells the program when the player picks one.
+/// The keys of the four entries: what the game tells the program when the player picks one.
 const RACE_KEY: &str = "probe_race";
 const STAGE_KEY: &str = "probe_stage";
+const FRAGILE_KEY: &str = "probe_fragile";
 const RALLY_KEY: &str = "probe_rally";
+
+/// The durability of the fragile car, in thousandths of the car's own: a quarter, so every
+/// rise of a damage or wear gauge counts four times (1000 / 250).
+const FRAGILE_DURABILITY: u16 = 250;
 
 /// The places of two of a car's six set-up values (`rc2k_program::service::SETUPS` lists all
 /// six): the tyre and the brake balance.
@@ -58,22 +69,26 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     Ok(handlers)
 }
 
-/// The handler of `Event::MenuEntries` for the mods page: three entries, "Probe race", "Probe
-/// stage" and "Probe rally", each with its key.
+/// The handler of `Event::MenuEntries` for the mods page: four entries, "Probe race", "Probe
+/// stage", "Probe fragile car" and "Probe rally", each with its key.
 fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     entries.add.push(Entry::new(RACE_KEY, "Probe race"));
     entries.add.push(Entry::new(STAGE_KEY, "Probe stage"));
+    entries
+        .add
+        .push(Entry::new(FRAGILE_KEY, "Probe fragile car"));
     entries.add.push(Entry::new(RALLY_KEY, "Probe rally"));
     Ok(entries)
 }
 
-/// The handler of `Event::MenuPick`: the player picked one of the three entries, told by its key.
+/// The handler of `Event::MenuPick`: the player picked one of the four entries, told by its key.
 /// The answer starts that entry's race.
 fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
     let race = match picked.pick.key.as_str() {
         RACE_KEY => rally_stage_race(),
         STAGE_KEY => single_stage_race(),
+        FRAGILE_KEY => fragile_car_race(),
         RALLY_KEY => made_rally_race(),
         other => return Err(Failure(format!("the entry {other:?} is not the probe's"))),
     };
@@ -98,6 +113,26 @@ fn single_stage_race() -> StartSpec {
     let course = CourseRef::Stage(StageRef::new(41, true));
     let mut race = StartSpec::new(Mode::TimeTrial, course, player);
     race.token = STAGE_TOKEN;
+    race
+}
+
+/// The race of "Probe fragile car": the first stage of the game's first rally in a car that
+/// stands a quarter of what it does, and nothing else changed.
+fn fragile_car_race() -> StartSpec {
+    // The player's car: the game's car 4.
+    let mut player = PlayerSpec::new("game:4");
+    // How well the car stands wear and hits, in thousandths of the car's own. Every rise of one
+    // of its gauges (the engine, the suspension, each tyre's wear and the rest) counts
+    // 1000 / durability times: four times here. 2000 would be a car that lasts twice as long.
+    player.modifiers.durability = FRAGILE_DURABILITY;
+
+    // Where the race is driven: stage 1 of the game's rally 1.
+    let course = CourseRef::RallyStage {
+        rally: "game:1".into(),
+        stage: 1,
+    };
+    let mut race = StartSpec::new(Mode::SingleRally, course, player);
+    race.token = FRAGILE_TOKEN;
     race
 }
 

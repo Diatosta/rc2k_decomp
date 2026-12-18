@@ -6,21 +6,25 @@ walks through the mod's files and the program's code.
 
 ## The files
 
-```
-mods/dash_hud/              the mod: what the game loads
-  mod.toml                  the manifest: the program and the three HUD pieces
-  programs/dial.png         the dial's face with no scale on it, 256 by 256 pixels
-  programs/needle.png       the needle, lying to the right of its pivot, 120 by 16 pixels
-  programs/digits.ttf       a small font: the digits and a few letters
-tools/programs/dash_hud/    the program's source
-  Cargo.toml                the crate: its name and its one dependency, the API crate rc2k_program
-  assets/make_assets.py     draws dial.png and needle.png and makes digits.ttf
-  src/lib.rs                `init`: which function draws which piece
-  src/rev_counter.rs        the rev counter: the made dial and the turned needle
-  src/dial.rs               painting a car's scale onto the blank dial
-  src/gear.rs               the gear: a picture of the game's and a text in the mod's font
-  src/minimap.rs            the map: the route as lines, cut to a circle
-```
+The mod has two halves: what the game loads, in `mods/dash_hud/`, and the program's source, here in
+`tools/programs/dash_hud/`. The code names the files of the first half by their place in the mod's folder
+(`"programs/dial.png"`), and the pieces of HUD by their `id` in `mod.toml`.
+
+| File | What it is for |
+| --- | --- |
+| `mods/dash_hud/mod.toml` | the manifest: the program, and the three pieces of HUD whose ids `init` names (`rev_counter`, `gear`, `minimap`) |
+| `mods/dash_hud/programs/dial.png` | the dial's face with no scale on it, 256 by 256 pixels: `dial::DIAL_FILE`, read and painted with the car's scale |
+| `mods/dash_hud/programs/needle.png` | the needle, lying to the right of its pivot, 120 by 16 pixels: `rev_counter`'s `NEEDLE_FILE`, drawn turned |
+| `mods/dash_hud/programs/digits.ttf` | a small font of the digits and a few letters: `FONT_FILE`, for the gear and the dial's numbers |
+| `mods/dash_hud/programs/dash_hud.wasm` | the built program (made by the build, not kept in git) |
+| `mods/dash_hud/README.md` | what the player sees and how to switch the pieces |
+| `tools/programs/dash_hud/Cargo.toml` | the crate: its name and its one dependency, the API crate `rc2k_program` |
+| `tools/programs/dash_hud/assets/make_assets.py` | draws `dial.png` and `needle.png` and makes `digits.ttf` |
+| `tools/programs/dash_hud/src/lib.rs` | `init`: which function draws which piece; `FONT_FILE` |
+| `tools/programs/dash_hud/src/rev_counter.rs` | the rev counter: the made dial and the turned needle |
+| `tools/programs/dash_hud/src/dial.rs` | painting a car's scale onto the blank dial |
+| `tools/programs/dash_hud/src/gear.rs` | the gear: a picture of the game's and a text in the mod's font |
+| `tools/programs/dash_hud/src/minimap.rs` | the map: the route as lines, cut to a circle |
 
 The two pictures and the font are made by `assets/make_assets.py` from nothing but its own code: nothing in
 this mod comes from the game. The font, "Dash Digits", is part of this project and under its licence.

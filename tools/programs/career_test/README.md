@@ -12,19 +12,24 @@ saves with the player's data.
 
 ## The files
 
-```
-mods/career_test/                   the mod: what the game loads
-  mod.toml                          the manifest: the mod's name and its one program
-  lang/en.toml, lang/pt.toml        every text of the pages, by key
-tools/programs/career_test/         the program's source
-  Cargo.toml                        the crate: its name and its one dependency, the API crate rc2k_program
-  src/lib.rs                        `init` and the functions the game calls
-  src/pages.rs                      the pages: one function for each, a list of widgets
-  src/service.rs                    the repair page's state and what its rows do
-  src/catalog.rs                    the game's cars and rallies, asked of the game once
-  src/career.rs                     the saved career, in the program's store
-  src/rules.rs                      the arithmetic: prices, prizes, repair costs, with tests
-```
+The mod has two halves: what the game loads, in `mods/career_test/`, and the program's source, here in
+`tools/programs/career_test/`. A text of the code that begins with `text:` names a line of the language files of the
+first half.
+
+| File | What it is for |
+| --- | --- |
+| `mods/career_test/mod.toml` | the manifest: the mod's id, its name and description (keys of `lang/`), and its one program |
+| `mods/career_test/lang/en.toml` | the English words of every `text:` key the code names: the menu entry (`entry = "Career"`), the pages' titles and labels, the parts and setups, the messages, the results with their figures (`{0}`, `{1}`) |
+| `mods/career_test/lang/pt.toml` | the same keys in Portuguese, shown to a player who plays the game in Portuguese |
+| `mods/career_test/programs/career_test.wasm` | the built program (made by the build, not kept in git) |
+| `mods/career_test/README.md` | what the player sees and how to play it |
+| `tools/programs/career_test/Cargo.toml` | the crate: its name and its one dependency, the API crate `rc2k_program` |
+| `tools/programs/career_test/src/lib.rs` | `init` and the functions the game calls; the dealer's reasons and the messages of a refused pick |
+| `tools/programs/career_test/src/pages.rs` | the pages: one function for each, a list of widgets; each function names the keys it uses |
+| `tools/programs/career_test/src/service.rs` | the repair page's state and what its rows do |
+| `tools/programs/career_test/src/catalog.rs` | the game's cars and rallies, asked of the game once |
+| `tools/programs/career_test/src/career.rs` | the saved career, in the program's store (kept with the player's saved data, not in the mod's folder) |
+| `tools/programs/career_test/src/rules.rs` | the arithmetic: prices, prizes, repair costs, with tests |
 
 ## How it works
 
@@ -80,7 +85,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
 line of the file, `rc2k_program::interface_program!(init);`, connects `init` to the game.
 
 **2. `rally_modes_entries`** is called when the rally modes menu opens. It answers one entry, with the key
-`career` and the text key `text:entry` ("Career"), added after the game's own.
+`career` and the text key `text:entry` (the line `entry = "Career"` of `mods/career_test/lang/en.toml`), added after
+the game's own.
 
 **3. `entry_picked`** is called when the player picks that entry. It answers `Action::OpenPage(HOME_PAGE)`.
 

@@ -228,7 +228,8 @@ pub fn clock(ms: u32) -> String {
 
 /// `text` cut to `most` characters, with `..` at the cut.
 pub fn fit(text: &str, most: usize) -> String {
-    // A key of the mod's texts is replaced by the game: cutting it would name another key.
+    // A key of the mod's texts (`text:...`, a line of mods/career_test/lang/en.toml or pt.toml)
+    // is replaced by the game: cutting it would name another key.
     if text.starts_with("text:") || text.chars().count() <= most {
         return text.to_owned();
     }

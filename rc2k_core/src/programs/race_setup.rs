@@ -14,10 +14,10 @@ use crate::menu::player::{Player, SetupField};
 use crate::mods::id::ContentId;
 use crate::mods::rally::Rally;
 use crate::race::snapshot::{GAUGES, TYRE_GAUGES};
-use rc2k_program::action::{Modifiers, Opponents, StageRef, StartState};
+use rc2k_program::action::{FallKind, Modifiers, Opponents, StageRef, StartState};
 use rc2k_program::limits::{
-    DAMAGE_GAUGES, FIRST_MOD_STAGE_PLACE, MAX_OPPONENTS, MAX_SKILL, MODIFIER_MAX, MODIFIER_MIN,
-    MODIFIER_NEUTRAL, WHEELS,
+    DAMAGE_GAUGES, DURABILITY_MIN, FIRST_MOD_STAGE_PLACE, MAX_HUD_CARS, MAX_ID_BYTES,
+    MAX_OPPONENTS, MAX_PATH_BYTES, MAX_SKILL, MODIFIER_MAX, MODIFIER_MIN, MODIFIER_NEUTRAL, WHEELS,
 };
 use rc2k_program::service::{SETUP_MOST, SETUPS};
 use std::ops::RangeInclusive;
@@ -54,6 +54,9 @@ pub struct Boosts {
     pub grip: u16,
     /// The brakes' force and the handbrake's.
     pub brakes: u16,
+    /// How well the car stands wear and hits: each step's rise of its gauges is counted at a
+    /// thousand over this (`race::course_rules::car_divisor`). Never 0.
+    pub durability: u16,
 }
 
 impl Boosts {
@@ -61,6 +64,7 @@ impl Boosts {
         power: MODIFIER_NEUTRAL,
         grip: MODIFIER_NEUTRAL,
         brakes: MODIFIER_NEUTRAL,
+        durability: MODIFIER_NEUTRAL,
     };
 
     pub fn is_neutral(&self) -> bool {
@@ -76,7 +80,7 @@ impl Boosts {
 
 /// The boosts the modifiers ask for. Refused: a figure outside `MODIFIER_RANGE` (none today: the
 /// range is every figure a modifier can hold, so the check is the place a future bound goes), and
-/// a durability other than the car's own (a car's damage is not scaled yet).
+/// a durability below `DURABILITY_MIN` (the gauges' rise is divided by it).
 pub fn boosts_of(m: &Modifiers) -> Result<Boosts, String> {
     for (name, value) in [("power", m.power), ("grip", m.grip), ("brakes", m.brakes)] {
         if !MODIFIER_RANGE.contains(&value) {
@@ -87,16 +91,18 @@ pub fn boosts_of(m: &Modifiers) -> Result<Boosts, String> {
             ));
         }
     }
-    if m.durability != MODIFIER_NEUTRAL {
+    if !(DURABILITY_MIN..=*MODIFIER_RANGE.end()).contains(&m.durability) {
         return Err(format!(
-            "a durability modifier of {}: the game does not scale a car's damage yet, leave it at {MODIFIER_NEUTRAL}",
-            m.durability
+            "a durability modifier of {}: it may be {DURABILITY_MIN} to {} thousandths of the car's own (a thousand is the car as it is); a car cannot stand nothing at all",
+            m.durability,
+            MODIFIER_RANGE.end()
         ));
     }
     Ok(Boosts {
         power: m.power,
         grip: m.grip,
         brakes: m.brakes,
+        durability: m.durability,
     })
 }
 
@@ -507,68 +513,224 @@ impl RaceSetup {
     pub fn play_record(&self) -> PlayRecord {
         PlayRecord {
             boosts: self.cars.iter().map(|c| c.boosts).collect(),
+            look: None,
+            fall: None,
         }
     }
 }
 
-/// What changes the play of a race, which a replay keeps to play it as it was: each car's boosts.
+/// What changes the play of a race, which a replay keeps to play it as it was: each car's boosts
+/// (its durability among them), and the look and the rain or snow the race was given in place of
+/// the stage's own.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayRecord {
     pub boosts: Vec<Boosts>,
+    /// The look the race ran in; none: the stage's own.
+    pub look: Option<LookRecord>,
+    /// The rain or snow the race ran in; none: the look's own.
+    pub fall: Option<FallRecord>,
 }
 
-const RECORD_VERSION: u32 = 1;
+/// The look a race was given, as its replay names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LookRecord {
+    /// Another stage's look, by the stage's number.
+    OfStage(u32),
+    /// A look file of a mod.
+    File {
+        /// The mod's id.
+        mod_id: String,
+        /// The file's path in the mod.
+        path: String,
+        /// The fingerprint of the file's bytes as the race read them, so that a file changed
+        /// since is found.
+        hash: u64,
+    },
+}
+
+/// The rain or snow a race was given, as its replay keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FallRecord {
+    /// Rain or snow.
+    pub kind: FallKind,
+    /// How much falls at most, 0 to 255.
+    pub amount: u8,
+}
+
+/// The record's first version: the cars' three boosts (power, grip, brakes), two bytes each.
+/// Still read: its cars have the durability they come with.
+const RECORD_VERSION_BOOSTS: u32 = 1;
+/// The version written: a car's four boosts (the durability last), then the look and the fall.
+const RECORD_VERSION: u32 = 2;
+
+/// The look's kinds in the record.
+const LOOK_NONE: u8 = 0;
+const LOOK_OF_STAGE: u8 = 1;
+const LOOK_FILE: u8 = 2;
 
 impl PlayRecord {
-    /// Whether any car is changed (a race with none is recorded as it always was).
+    /// Whether the race is changed (a race with nothing changed is recorded as it always was,
+    /// with no record at all).
     pub fn changes_play(&self) -> bool {
-        self.boosts.iter().any(|b| !b.is_neutral())
+        self.boosts.iter().any(|b| !b.is_neutral()) || self.look.is_some() || self.fall.is_some()
     }
 
-    /// The record's bytes: a version, the number of cars and the three boosts of each.
+    /// The record's bytes, every number little-endian: the version (`RECORD_VERSION`), the
+    /// number of cars, the four boosts of each (power, grip, brakes, durability; two bytes
+    /// each), then the look (a byte for its kind: 0 none; 1 a stage's, followed by the stage's
+    /// number in four bytes; 2 a file's, followed by the mod's id and the file's path, each as
+    /// two bytes of length and its text, and the eight bytes of the file's fingerprint), then
+    /// the fall (a byte 1 when there is one, its kind, its amount; three zeros when there is
+    /// none).
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = RECORD_VERSION.to_le_bytes().to_vec();
         out.extend((self.boosts.len() as u32).to_le_bytes());
         for b in &self.boosts {
-            for v in [b.power, b.grip, b.brakes] {
+            for v in [b.power, b.grip, b.brakes, b.durability] {
                 out.extend(v.to_le_bytes());
             }
+        }
+        match &self.look {
+            None => out.push(LOOK_NONE),
+            Some(LookRecord::OfStage(place)) => {
+                out.push(LOOK_OF_STAGE);
+                out.extend(place.to_le_bytes());
+            }
+            Some(LookRecord::File { mod_id, path, hash }) => {
+                out.push(LOOK_FILE);
+                for text in [mod_id, path] {
+                    out.extend((text.len() as u16).to_le_bytes());
+                    out.extend(text.as_bytes());
+                }
+                out.extend(hash.to_le_bytes());
+            }
+        }
+        match self.fall {
+            None => out.extend([0, 0, 0]),
+            Some(fall) => out.extend([1, fall.kind as u8, fall.amount]),
         }
         out
     }
 
-    /// The record from its bytes; None when it is not one this game reads (a version it does not
-    /// know, a number of cars past the race's, a boost outside `MODIFIER_RANGE`): the replay is
-    /// then refused rather than played with other figures.
-    pub fn from_bytes(bytes: &[u8]) -> Option<PlayRecord> {
-        let word = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
-        if word(0)? != RECORD_VERSION {
-            return None;
+    /// The record from its bytes, of either version. Refused with the reason, in words, when it
+    /// is not one this game reads (a version it does not know, a number of cars past the race's,
+    /// a boost outside its range, a look or a fall of no known kind, bytes missing or left
+    /// over): the replay is then refused rather than played with other figures.
+    pub fn from_bytes(bytes: &[u8]) -> Result<PlayRecord, String> {
+        let mut bytes = Bytes(bytes);
+        let version = bytes.u32()?;
+        if version != RECORD_VERSION_BOOSTS && version != RECORD_VERSION {
+            return Err(format!(
+                "its record of what a program changed of the race is of version {version}, and this game reads versions {RECORD_VERSION_BOOSTS} and {RECORD_VERSION}: it was made by a newer game"
+            ));
         }
-        let n = word(4)? as usize;
-        if n > rc2k_program::limits::MAX_HUD_CARS || bytes.len() != 8 + 6 * n {
-            return None;
+        let cars = bytes.u32()? as usize;
+        if cars > MAX_HUD_CARS {
+            return Err(format!(
+                "its record of what a program changed names {cars} cars, and a race has {MAX_HUD_CARS} at most"
+            ));
         }
         let mut boosts = Vec::new();
-        for k in 0..n {
-            let v = |m: usize| {
-                let at = 8 + 6 * k + 2 * m;
-                Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+        for _ in 0..cars {
+            let (power, grip, brakes) = (bytes.u16()?, bytes.u16()?, bytes.u16()?);
+            let durability = if version == RECORD_VERSION_BOOSTS {
+                MODIFIER_NEUTRAL
+            } else {
+                bytes.u16()?
             };
-            let b = Boosts {
-                power: v(0)?,
-                grip: v(1)?,
-                brakes: v(2)?,
+            let modifiers = Modifiers {
+                power,
+                grip,
+                brakes,
+                durability,
             };
-            if [b.power, b.grip, b.brakes]
-                .iter()
-                .any(|m| !MODIFIER_RANGE.contains(m))
-            {
-                return None;
-            }
-            boosts.push(b);
+            boosts.push(
+                boosts_of(&modifiers)
+                    .map_err(|why| format!("its record of what a program changed has {why}"))?,
+            );
         }
-        Some(PlayRecord { boosts })
+        let (look, fall) = if version == RECORD_VERSION_BOOSTS {
+            (None, None)
+        } else {
+            (bytes.look()?, bytes.fall()?)
+        };
+        if !bytes.0.is_empty() {
+            return Err(format!(
+                "its record of what a program changed has {} bytes too many",
+                bytes.0.len()
+            ));
+        }
+        Ok(PlayRecord { boosts, look, fall })
+    }
+}
+
+/// What is left to read of a record's bytes.
+struct Bytes<'a>(&'a [u8]);
+
+impl Bytes<'_> {
+    fn take(&mut self, n: usize) -> Result<&[u8], String> {
+        let (head, rest) = self
+            .0
+            .split_at_checked(n)
+            .ok_or("its record of what a program changed is cut short")?;
+        self.0 = rest;
+        Ok(head)
+    }
+
+    fn u8(&mut self) -> Result<u8, String> {
+        Ok(self.take(1)?[0])
+    }
+
+    fn u16(&mut self) -> Result<u16, String> {
+        let b = self.take(2)?;
+        Ok(u16::from_le_bytes([b[0], b[1]]))
+    }
+
+    fn u32(&mut self) -> Result<u32, String> {
+        let b = self.take(4)?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn u64(&mut self) -> Result<u64, String> {
+        Ok(u64::from(self.u32()?) | u64::from(self.u32()?) << 32)
+    }
+
+    /// A text of at most `most` bytes, after its length.
+    fn text(&mut self, most: usize) -> Result<String, String> {
+        let len = usize::from(self.u16()?);
+        if len > most {
+            return Err(format!(
+                "its record of what a program changed has a name of {len} bytes, and one has {most} at most"
+            ));
+        }
+        String::from_utf8(self.take(len)?.to_vec())
+            .map_err(|_| "its record of what a program changed has a name that is no text".into())
+    }
+
+    fn look(&mut self) -> Result<Option<LookRecord>, String> {
+        match self.u8()? {
+            LOOK_NONE => Ok(None),
+            LOOK_OF_STAGE => Ok(Some(LookRecord::OfStage(self.u32()?))),
+            LOOK_FILE => Ok(Some(LookRecord::File {
+                mod_id: self.text(MAX_ID_BYTES)?,
+                path: self.text(MAX_PATH_BYTES)?,
+                hash: self.u64()?,
+            })),
+            kind => Err(format!(
+                "its record of what a program changed has a look of kind {kind}, which this game does not know"
+            )),
+        }
+    }
+
+    fn fall(&mut self) -> Result<Option<FallRecord>, String> {
+        let (present, kind, amount) = (self.u8()?, self.u8()?, self.u8()?);
+        match (present, FallKind::from_code(kind)) {
+            (0, _) if kind == 0 && amount == 0 => Ok(None),
+            (1, Some(kind)) => Ok(Some(FallRecord { kind, amount })),
+            _ => Err(format!(
+                "its record of what a program changed has a rain or snow this game does not know ({present}, {kind}, {amount})"
+            )),
+        }
     }
 }
 
@@ -604,7 +766,7 @@ mod tests {
     }
 
     #[test]
-    fn modifiers_may_be_any_figure_and_the_durability_stays_neutral() {
+    fn modifiers_may_be_any_figure_and_the_durability_any_but_none() {
         for (power, grip, brakes) in [
             (1250, 800, 1100),
             (0, 0, 0),
@@ -622,17 +784,56 @@ mod tests {
                 Boosts {
                     power,
                     grip,
-                    brakes
+                    brakes,
+                    durability: MODIFIER_NEUTRAL
                 }
             );
         }
         assert!(boosts_of(&modifiers()).unwrap().is_neutral());
+        for durability in [DURABILITY_MIN, 250, 1100, u16::MAX] {
+            let boosts = boosts_of(&Modifiers {
+                durability,
+                ..modifiers()
+            })
+            .unwrap();
+            assert_eq!(boosts.durability, durability);
+            assert!(!boosts.is_neutral());
+        }
+        // A car that stands nothing at all is refused: the gauges' rise is divided by it.
         let why = boosts_of(&Modifiers {
-            durability: 1100,
+            durability: 0,
             ..modifiers()
         })
         .unwrap_err();
-        assert!(why.contains("durability") && why.contains("1100"), "{why}");
+        assert!(
+            why.contains("durability modifier of 0") && why.contains("1 to 65535"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_durability_alone_puts_a_race_out_of_the_records() {
+        let race = |durability: u16| RaceSetup {
+            token: 0,
+            cars: vec![CarSetup {
+                setup: SetupValues::default(),
+                boosts: Boosts {
+                    durability,
+                    ..Boosts::NEUTRAL
+                },
+                start: Vec::new(),
+            }],
+            field: None,
+            rally: None,
+            time_trial: false,
+            made: None,
+        };
+        assert!(race(MODIFIER_NEUTRAL).is_plain());
+        assert!(!race(MODIFIER_NEUTRAL).play_record().changes_play());
+        for durability in [1, 999, 1001, u16::MAX] {
+            assert!(!race(durability).is_plain());
+            assert!(race(durability).play_record().changes_play());
+        }
     }
 
     #[test]
@@ -941,33 +1142,193 @@ mod tests {
                     power: 1100,
                     grip: 900,
                     brakes: 1000,
+                    durability: 2500,
                 },
                 Boosts::NEUTRAL,
             ],
+            look: None,
+            fall: None,
         };
         assert!(record.changes_play());
         assert!(
             !PlayRecord {
-                boosts: vec![Boosts::NEUTRAL]
+                boosts: vec![Boosts::NEUTRAL],
+                look: None,
+                fall: None,
             }
             .changes_play()
         );
         let bytes = record.to_bytes();
-        assert_eq!(PlayRecord::from_bytes(&bytes), Some(record));
-        assert_eq!(PlayRecord::from_bytes(&bytes[..bytes.len() - 1]), None);
+        // The layout: version 2, two cars of four boosts, no look (one byte), no fall (three).
+        let mut laid_out = Vec::new();
+        for word in [2u32, 2] {
+            laid_out.extend(word.to_le_bytes());
+        }
+        for boost in [1100u16, 900, 1000, 2500, 1000, 1000, 1000, 1000] {
+            laid_out.extend(boost.to_le_bytes());
+        }
+        laid_out.extend([0, 0, 0, 0]);
+        assert_eq!(bytes, laid_out);
+        assert_eq!(PlayRecord::from_bytes(&bytes), Ok(record));
+        let cut = PlayRecord::from_bytes(&bytes[..bytes.len() - 1]).unwrap_err();
+        assert!(cut.contains("cut short"), "{cut}");
+        let mut longer = bytes.clone();
+        longer.push(0);
+        let why = PlayRecord::from_bytes(&longer).unwrap_err();
+        assert!(why.contains("1 bytes too many"), "{why}");
+        // A version this game does not know is refused by its number.
         let mut other_version = bytes.clone();
-        other_version[0] = 2;
-        assert_eq!(PlayRecord::from_bytes(&other_version), None);
+        other_version[0] = 3;
+        let why = PlayRecord::from_bytes(&other_version).unwrap_err();
+        assert!(
+            why.contains("version 3") && why.contains("versions 1 and 2"),
+            "{why}"
+        );
         // A boost at the top of the range is a boost, not a damaged record.
         let mut wild = bytes.clone();
         wild[8] = 0xFF;
         wild[9] = 0xFF;
         assert_eq!(
             PlayRecord::from_bytes(&wild).map(|r| r.boosts[0].power),
-            Some(u16::MAX)
+            Ok(u16::MAX)
         );
+        // A durability of none is no car's.
+        let mut fragile = bytes.clone();
+        fragile[14] = 0;
+        fragile[15] = 0;
+        let why = PlayRecord::from_bytes(&fragile).unwrap_err();
+        assert!(why.contains("durability modifier of 0"), "{why}");
         let mut many = bytes;
         many[4] = 200;
-        assert_eq!(PlayRecord::from_bytes(&many), None);
+        assert!(
+            PlayRecord::from_bytes(&many)
+                .unwrap_err()
+                .contains("200 cars")
+        );
+    }
+
+    #[test]
+    fn the_play_records_first_version_is_read_with_the_cars_own_durability() {
+        // Version 1 as it was written: the version, the cars, three boosts a car.
+        let mut old = Vec::new();
+        for word in [1u32, 2] {
+            old.extend(word.to_le_bytes());
+        }
+        for boost in [1100u16, 900, 1000, 0, u16::MAX, 1] {
+            old.extend(boost.to_le_bytes());
+        }
+        let record = PlayRecord::from_bytes(&old).unwrap();
+        assert_eq!(
+            record.boosts,
+            [
+                Boosts {
+                    power: 1100,
+                    grip: 900,
+                    brakes: 1000,
+                    durability: MODIFIER_NEUTRAL,
+                },
+                Boosts {
+                    power: 0,
+                    grip: u16::MAX,
+                    brakes: 1,
+                    durability: MODIFIER_NEUTRAL,
+                },
+            ]
+        );
+        assert_eq!((record.look, record.fall), (None, None));
+        // It has no look and no fall after its cars: bytes there are too many, bytes short of
+        // its cars cut it.
+        let mut longer = old.clone();
+        longer.extend([0, 0, 0, 0]);
+        assert!(
+            PlayRecord::from_bytes(&longer)
+                .unwrap_err()
+                .contains("too many")
+        );
+        assert!(
+            PlayRecord::from_bytes(&old[..old.len() - 2])
+                .unwrap_err()
+                .contains("cut short")
+        );
+    }
+
+    #[test]
+    fn the_play_record_keeps_a_look_and_a_fall_and_refuses_kinds_it_does_not_know() {
+        let cars = vec![Boosts::NEUTRAL];
+        for (look, fall) in [
+            (Some(LookRecord::OfStage(41)), None),
+            (
+                Some(LookRecord::File {
+                    mod_id: "race_probe".into(),
+                    path: "programs/dusk.look".into(),
+                    hash: 0x0123_4567_89AB_CDEF,
+                }),
+                Some(FallRecord {
+                    kind: FallKind::Snow,
+                    amount: 200,
+                }),
+            ),
+            (
+                None,
+                Some(FallRecord {
+                    kind: FallKind::Rain,
+                    amount: 0,
+                }),
+            ),
+        ] {
+            let record = PlayRecord {
+                boosts: cars.clone(),
+                look,
+                fall,
+            };
+            // Either alone changes the play (the fall changes the wheels' grip).
+            assert!(record.changes_play());
+            assert_eq!(PlayRecord::from_bytes(&record.to_bytes()), Ok(record));
+        }
+        // A stage's look: its kind, then the stage's number; the fall's three bytes last.
+        let of_stage = PlayRecord {
+            boosts: cars.clone(),
+            look: Some(LookRecord::OfStage(0x0102)),
+            fall: Some(FallRecord {
+                kind: FallKind::Snow,
+                amount: 9,
+            }),
+        }
+        .to_bytes();
+        assert_eq!(&of_stage[16..], &[1, 2, 1, 0, 0, 1, 1, 9]);
+        // A file's look: the mod's id and the path counted, then the fingerprint.
+        let of_file = PlayRecord {
+            boosts: cars.clone(),
+            look: Some(LookRecord::File {
+                mod_id: "ab".into(),
+                path: "c".into(),
+                hash: 0x0807_0605_0403_0201,
+            }),
+            fall: None,
+        }
+        .to_bytes();
+        assert_eq!(
+            &of_file[16..],
+            &[
+                2, 2, 0, b'a', b'b', 1, 0, b'c', 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0
+            ]
+        );
+        let plain = PlayRecord {
+            boosts: cars,
+            look: None,
+            fall: None,
+        }
+        .to_bytes();
+        let look_at = plain.len() - 4;
+        let mut unknown_look = plain.clone();
+        unknown_look[look_at] = 3;
+        let why = PlayRecord::from_bytes(&unknown_look).unwrap_err();
+        assert!(why.contains("look of kind 3"), "{why}");
+        for fall in [[1, 2, 0], [2, 0, 0], [0, 1, 0], [0, 0, 5]] {
+            let mut unknown_fall = plain.clone();
+            unknown_fall[look_at + 1..].copy_from_slice(&fall);
+            let why = PlayRecord::from_bytes(&unknown_fall).unwrap_err();
+            assert!(why.contains("rain or snow"), "{why}");
+        }
     }
 }

@@ -71,7 +71,7 @@
 //! | [`PlayerSpec::car`], [`PlayerSpec::gearbox`], [`PlayerSpec::start_state`] | applied |
 //! | [`PlayerSpec::setup`] | applied; refused in [`Mode::Arcade`], which sets its cars up itself |
 //! | [`Modifiers::power`], [`Modifiers::grip`], [`Modifiers::brakes`] | applied |
-//! | [`Modifiers::durability`] | not applied yet: any value but [`MODIFIER_NEUTRAL`] is refused |
+//! | [`Modifiers::durability`] | applied; 0 is refused (the least is [`DURABILITY_MIN`](crate::limits::DURABILITY_MIN)) |
 //! | [`StartSpec::opponents`] | applied |
 //! | [`StartSpec::environment`] ([`Environment::look`], [`Environment::fall`]) | not applied yet: refused when set |
 //!
@@ -338,7 +338,13 @@ pub enum CourseRef {
 /// Multipliers on a car's figures for one race ([`PlayerSpec::modifiers`]), in thousandths:
 /// [`MODIFIER_NEUTRAL`] (1000) leaves the figure as the car has it, 500 halves it, 2000 doubles
 /// it. Each may be [`MODIFIER_MIN`](crate::limits::MODIFIER_MIN) to
-/// [`MODIFIER_MAX`](crate::limits::MODIFIER_MAX).
+/// [`MODIFIER_MAX`](crate::limits::MODIFIER_MAX), but [`durability`](Modifiers::durability),
+/// which starts at [`DURABILITY_MIN`](crate::limits::DURABILITY_MIN).
+///
+/// A race with any modifier away from [`MODIFIER_NEUTRAL`] is not one the game's own menus
+/// could have started: its times stay out of the game's records (the program has them in the
+/// race's results), and its replay keeps the modifiers and plays back with them, whether or not
+/// the program is still installed.
 ///
 /// The game's cars have no mass to change: what a lighter car would do is what more
 /// [`power`](Modifiers::power) and stronger [`brakes`](Modifiers::brakes) do.
@@ -351,9 +357,39 @@ pub struct Modifiers {
     pub grip: u16,
     /// The force of the brakes and of the handbrake.
     pub brakes: u16,
-    /// How well the car stands damage and wear. The game does not change it yet: any value
-    /// but [`MODIFIER_NEUTRAL`] is refused
-    /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
+    /// How well this car stands wear and hits, from
+    /// [`DURABILITY_MIN`](crate::limits::DURABILITY_MIN) (1) up.
+    ///
+    /// A car's state is a list of **gauges** ([`hud::gauge`](crate::hud::gauge) names them:
+    /// engine, gearbox, suspension, each tyre's wear and so on), each 0 (whole) to 100 (gone).
+    /// Driving raises them a little every moment (wear) and a knock raises some of them at
+    /// once (a hit). With a durability of `d`, every such rise counts `1000 / d` times what it
+    /// would for the car as it is:
+    ///
+    /// | `durability` | A rise of 6 in a gauge becomes |
+    /// | --- | --- |
+    /// | 2000 | 3: the car lasts twice as long |
+    /// | 1000 ([`MODIFIER_NEUTRAL`]) | 6: the car as it is |
+    /// | 500 | 12: the car lasts half as long |
+    /// | 1 | the whole gauge: the first knock breaks what it touches |
+    ///
+    /// It scales how fast the gauges rise, not what a gauge at a given height does to the car,
+    /// and not the gauges the car starts with ([`PlayerSpec::start_state`]). The game holds a
+    /// gauge at 100 as always. It is per car: give every player the same figure for a race
+    /// that is harder or kinder to all of them.
+    ///
+    /// 0 would be a car that stands nothing at all: a race that asks for it is refused
+    /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)), and the reason names the
+    /// player.
+    ///
+    /// ```
+    /// use rc2k_program::action::PlayerSpec;
+    ///
+    /// // A fragile car: wear and hits count twice.
+    /// let mut player = PlayerSpec::new("game:4");
+    /// player.modifiers.durability = 500;
+    /// # let _ = player;
+    /// ```
     pub durability: u16,
 }
 

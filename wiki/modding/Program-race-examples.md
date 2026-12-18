@@ -218,7 +218,7 @@ game does not hold is refused as not kept: ask again on the next stage).
 
 The times of a race are kept under its `records_key`. A stage raced alone (the single rally's or the time trial's) keeps
 its time in the game's own best times, as a race of the menus does, unless the program changed the race (its cars'
-modifiers, a start state): a changed race is not a time for the game's records. A whole rally of the game's own stages
+modifiers, the durability among them, or a start state): a changed race is not a time for the game's records. A whole rally of the game's own stages
 enters nothing in them; a whole rally of a mod's own stages enters its stage times in the mod's own best times, which
 the game's best-times page shows after a stage. A rally the game makes for the race (`CourseRef::Stages`, and a stage
 by its number that no rally lists) has no records at all: its times are in the results the program is given, and

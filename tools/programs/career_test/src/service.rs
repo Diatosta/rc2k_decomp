@@ -8,6 +8,10 @@
 //!
 //! The time is counted by the API's [`Account`], which adds up the work as the game's own
 //! service area does; the money is the career's.
+//!
+//! The messages are text keys of `mods/career_test/lang/en.toml` (and `lang/pt.toml`), shown in
+//! the player's language: `nothing_to_do = "nothing to do"`, `no_money = "(money)"` and
+//! `no_time = "(time)"`.
 
 use crate::career::{self, Career};
 use crate::rules::{self, NotRepaired, PARTS, Part};

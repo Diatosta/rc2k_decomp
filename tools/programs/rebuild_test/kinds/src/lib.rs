@@ -2,7 +2,8 @@
 //! document.
 //!
 //! An entry is one edit the player made in the stage editor ("hide this face"). The game keeps
-//! the entries in a document (a file of the mod's own store), with their undo and redo. Two
+//! the entries in a document (a file of the mod's own store, `edits/<target>.toml`: in
+//! mods/rebuild_test/ for a mod installed as a folder), with their undo and redo. Two
 //! programs must agree on what an entry holds:
 //!
 //! - the mode (`../modes`) tells the game the kinds, so that the game can check, show and save

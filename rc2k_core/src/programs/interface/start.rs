@@ -39,8 +39,7 @@ enum Course {
 /// words: an id the game has not, a stage that is not there, a mode the course may not be raced
 /// in, more players than the mode has, a records key that is not the course's, a set-up, a
 /// modifier, a start state or a field outside the game's limits (`race_setup`), and every part of
-/// the description the engine does not apply yet (the course as a program's, the conditions, a
-/// car's durability).
+/// the description the engine does not apply yet (the course as a program's, the conditions).
 pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceSetup), String> {
     let mode = match spec.mode {
         Mode::SingleRally => LaunchMode::Single,
@@ -1051,12 +1050,19 @@ mod tests {
                 brakes
             );
         }
-        // A figure the game does not change yet is refused, named by player and by what.
+        // A durability alone makes the race another one, kept in its replay's record.
+        let mut durable = spec();
+        durable.players[0].car = id_of_car(&registry, 5);
+        durable.players[0].modifiers.durability = 900;
+        let (_, setup) = launch_of(&durable, &registry).unwrap();
+        assert_eq!(setup.cars[0].boosts.durability, 900);
+        assert!(!setup.is_plain() && setup.play_record().changes_play());
+        // A car that stands nothing is refused, named by player and by what.
         let mut bad = full.clone();
-        bad.players[0].modifiers.durability = 900;
+        bad.players[0].modifiers.durability = 0;
         let why = launch_of(&bad, &registry).unwrap_err();
         assert!(
-            why.contains("player 1") && why.contains("durability"),
+            why.contains("player 1") && why.contains("durability modifier of 0"),
             "{why}"
         );
         let mut bad = full.clone();
