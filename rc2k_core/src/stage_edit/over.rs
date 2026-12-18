@@ -6,6 +6,7 @@
 
 use super::image::{CourseImage, FaceBytes, PointUsers, is_drawn};
 use super::look::corner_points;
+use crate::race::faces::second_texture_of;
 
 /// Where the four corners' opacities are.
 const AT: usize = 0x22;
@@ -63,6 +64,35 @@ pub fn corner_opacities(
         .collect()
 }
 
+/// The lowest and the highest opacity of the picture over at `points`: the corners there of the
+/// drawn faces `live` accepts that carry a picture over their own. None when no such face has a
+/// corner at any of the points.
+pub fn opacity_at(
+    image: &CourseImage,
+    users: &PointUsers,
+    points: &[u32],
+    live: impl Fn(u32) -> bool,
+) -> Option<(u8, u8)> {
+    let mut range: Option<(u8, u8)> = None;
+    for &point in points {
+        for &face in users.of(point) {
+            let Some(bytes) = image.faces.get(face as usize) else {
+                continue;
+            };
+            if !live(face) || !is_drawn(bytes) || second_texture_of(bytes) == 0 {
+                continue;
+            }
+            let corners = corner_points(bytes);
+            let opacity = opacity_of(bytes);
+            for k in (0..4).filter(|&k| corners[k] == point) {
+                let o = opacity[k];
+                range = Some(range.map_or((o, o), |(lo, hi)| (lo.min(o), hi.max(o))));
+            }
+        }
+    }
+    range
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::image::tests::straight;
@@ -90,5 +120,31 @@ mod tests {
         // Nothing changes when the corners have it already.
         let again = corner_opacities(&image, &users, &[corners[1]], |_| true, |_| Some(0));
         assert!(again.is_empty());
+    }
+
+    #[test]
+    fn the_opacity_at_the_points_counts_only_faces_with_a_picture_over() {
+        let mut image = straight(4, 10, 10);
+        let users = image.point_users();
+        let face = 1usize;
+        let corners = corner_points(&image.faces[face]);
+        // No face has a picture over its own yet: nothing to show.
+        assert_eq!(opacity_at(&image, &users, &corners, |_| true), None);
+        let first = crate::race::faces::texture_of(&image.faces[face]);
+        crate::race::faces::store_textures(&mut image.faces[face], first, 7);
+        put_opacity(&mut image.faces[face], [40, 200, 200, 0x80]);
+        assert_eq!(
+            opacity_at(&image, &users, &[corners[1]], |_| true),
+            Some((200, 200))
+        );
+        assert_eq!(
+            opacity_at(&image, &users, &corners, |_| true),
+            Some((40, 200))
+        );
+        // A face the edit took away is not counted.
+        assert_eq!(
+            opacity_at(&image, &users, &corners, |f| f != face as u32),
+            None
+        );
     }
 }

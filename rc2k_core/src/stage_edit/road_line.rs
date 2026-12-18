@@ -2306,6 +2306,11 @@ impl TieRoad {
         (way, side, lateral.abs() - edge(side, way))
     }
 
+    /// The place of the road's middle at the way `s` (held to the road), in metres.
+    pub fn centre(&self, s: f64) -> [f64; 2] {
+        self.prep.centre.at(s.clamp(0.0, self.prep.length))
+    }
+
     /// The direction the road runs in at the way `s`: a unit vector on the plan.
     pub fn direction(&self, s: f64) -> [f64; 2] {
         self.prep.centre.tangent(s)
