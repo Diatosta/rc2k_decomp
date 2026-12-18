@@ -1755,8 +1755,9 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         return;
     }
     // The wheel moves the camera along the view, a step a notch (a notch comes over several frames);
-    // the Sculpt tool's wheel sets its radius, and Ctrl and the wheel move the camera.
-    let notches = if sculpting && !ui.io().key_ctrl() {
+    // the Sculpt tool's wheel sets its radius, and Ctrl and the wheel move the camera; while X is
+    // held for painting the wheel is the paint brush's.
+    let notches = if (sculpting && !ui.io().key_ctrl()) || super::paint::takes_wheel(ui, editor) {
         0
     } else {
         rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel())

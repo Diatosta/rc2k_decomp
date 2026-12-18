@@ -960,6 +960,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         goto_view: String::new(),
         texture_target: Default::default(),
         over_opacity: super::over_ui::FIRST_OPACITY,
+        over_seen: None,
         textures,
         chosen_texture: None,
         texture_pick: Default::default(),

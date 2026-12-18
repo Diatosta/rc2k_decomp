@@ -543,6 +543,9 @@ pub struct Editor {
     pub goto_view: String,
     pub texture_target: super::over_ui::TextureTarget,
     pub over_opacity: i32,
+    /// The picked corners and the opacities of the picture over there that the Opacity field was
+    /// last set from.
+    pub over_seen: Option<(Vec<u32>, (u8, u8))>,
     /// The textures the stage's faces use.
     pub textures: Vec<TextureEntry>,
     /// The texture chosen in the list.
