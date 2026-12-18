@@ -598,6 +598,22 @@ pub fn notes_problem(notes: &[Note]) -> Option<PlaceError> {
     None
 }
 
+/// For each of `notes` alone, why the route cannot take it, whatever the notes around it: wrong in
+/// itself, before the first place a note can start or past the route's end (`place` with that note
+/// only). What a road made again can do to a note that fitted before.
+pub fn alone_problems(notes: &[Note], route: &Route) -> Vec<Option<String>> {
+    notes
+        .iter()
+        .map(|note| {
+            note_problem(note).or_else(|| {
+                place(std::slice::from_ref(note), route)
+                    .err()
+                    .map(|e| e.why)
+            })
+        })
+        .collect()
+}
+
 /// A note as the file says it, its phrases read.
 fn note_of(r: RawNote) -> Result<Note, String> {
     // The places first: a note's measure is what is wrong before its words.

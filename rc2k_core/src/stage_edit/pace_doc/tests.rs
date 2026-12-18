@@ -353,3 +353,64 @@ fn suggestions_taken_are_one_step_among_the_notes_or_in_their_place() {
     assert_eq!(doc.notes(Direction::Forward).unwrap().len(), 2);
     assert!(doc.notes(Direction::Backward).is_none());
 }
+
+fn held(id: u32, at: f64, to: Option<f64>) -> DocNote {
+    DocNote {
+        id,
+        note: Note {
+            to,
+            ..note(at, "auto")
+        },
+        lost: false,
+    }
+}
+
+#[test]
+fn a_note_run_into_the_next_by_following_ends_at_the_next_ones_start() {
+    let mut list = vec![
+        held(1, 100.0, Some(150.002)),
+        held(2, 150.0, Some(170.0)),
+        held(3, 170.0, None),
+        held(4, 200.0, Some(260.0)),
+        held(5, 250.0, None),
+    ];
+    // Note 4 ran into note 5 before the road was made again: that is the player's to put right.
+    let shortened = end_at_next(&mut list, &[4].into());
+    assert_eq!(shortened, 1);
+    let ends: Vec<Option<f64>> = list.iter().map(|n| n.note.to).collect();
+    assert_eq!(
+        ends,
+        [Some(150.0), Some(170.0), None, Some(260.0), None],
+        "{ends:?}"
+    );
+}
+
+#[test]
+fn notes_a_moved_finish_leaves_past_the_routes_end_are_told_not_moved_away() {
+    let (before, old) = main_road(&[0, 100, 200, 300, 400]);
+    let text = "[[forward]]\nat = 150.0\ncall = \"auto\"\n\n[[forward]]\nat = 380.0\nto = 440.0\ncall = \"finish\"\n";
+    let mut doc = PaceDoc::read("hills", text).unwrap();
+    assert_eq!(doc.anchor_loose(&before, &old), Ok(2));
+    assert!(doc.outside(&old).is_empty());
+    // The same line with its road ending at its points: the finish comes 56 m back, and the
+    // second note's end is now past the route's end.
+    let mut line = before.line.clone();
+    crate::stage_edit::line_tool::set_ends_at_points(&mut line, true);
+    let Spec::Road(road) = line.spec else {
+        unreachable!()
+    };
+    let new = build(&line, &road).unwrap().image;
+    let after = MainRoad { line, road };
+    doc.follow_road(Some(&before), &after, &old, &new).unwrap();
+    let outside = doc.outside(&new);
+    assert_eq!(outside.len(), 1, "{outside:?}");
+    assert_eq!((outside[0].0, outside[0].1), (Direction::Forward, 1));
+    assert!(
+        outside[0].2.contains("past the route's end"),
+        "{}",
+        outside[0].2
+    );
+    // It stays where its road took it (its place on the ground), not moved inside the route.
+    let to = doc.notes(Direction::Forward).unwrap()[1].note.to.unwrap();
+    assert!(to > 340.0, "{to}");
+}
