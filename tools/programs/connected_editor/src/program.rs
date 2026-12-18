@@ -39,7 +39,8 @@ use rc2k_program::registration::InitIn;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The piece's id in the mod's manifest.
+/// The piece's id in the mod's manifest, mods/connected/mod.toml (`id = "route_bar"` under
+/// `[[hud_pieces]]`, shown to the player as "Route bar").
 const ROUTE_BAR_PIECE: &str = "route_bar";
 
 /// Room for an answer that is a document's entries.
@@ -143,7 +144,7 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     // "When the player picks one of my entries, call `entry_picked`."
     handlers.menu_pick(entry_picked);
     // "While a race is on the screen, call `route::draw_route_bar` to draw the piece route_bar
-    // (as `mod.toml` lists it), and tell it the course's timed places and each car's way along
+    // (as mods/connected/mod.toml lists it), and tell it the course's timed places and each car's way along
     // it."
     handlers.hud_frame(ROUTE_BAR_PIECE, &[HudInput::Course], route::draw_route_bar);
     // "When the debug window opens in a race, call `route::debug_section` for my section of it."
@@ -161,7 +162,9 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
 
 /// The handler of `Event::MenuEntries` for the mods page: one entry for each joins document of
 /// the rallies whose course this mod builds. The game lists them in `menu.drive_documents` (the
-/// rally files decide which they are); an entry's key is its document's target.
+/// rally files decide which they are: mods/connected/rallies/connected.toml has six drives, each
+/// with its `document`); an entry's key is its document's target, the name of its file in
+/// mods/connected/programs/joins/ (`wales_fwd` is programs/joins/wales_fwd.toml).
 fn mods_page_entries(menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     for document in menu.drive_documents {
