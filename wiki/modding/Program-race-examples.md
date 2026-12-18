@@ -158,6 +158,27 @@ Action::StartRace(Box::new(race))
 
 The sample `tools/programs/race_probe` starts this rally from its entry "Probe rally".
 
+**A course a builder makes**: a stage raced alone, on the course a mod's course builder makes of the stages the
+program lists ([A course a program builds](Program-interface#a-course-a-program-builds)). The builder is named as a
+rally file names it, `"<mod>:course_builder"` (or `"course_builder"` for the program's own mod's), and is given the
+stages and the named numbers. The course is built when the game takes the answer, before the race starts, and a
+builder that fails refuses the race with its reason in `race.refused`. It has no records either:
+
+```rust
+// The course the builder of the sample mod rebuild_test makes of the game's stage 34 (it builds the
+// first stage it is given), raced in the single rally mode. The mod rebuild_test must be switched on.
+let course = CourseRef::Source {
+    program: "rebuild_test:course_builder".into(),
+    stages: vec![StageRef::new(34, false), StageRef::new(71, false)],
+    args: vec![],
+};
+let mut race = StartSpec::new(Mode::SingleRally, course, PlayerSpec::new("game:4"));
+race.token = RACE;
+Action::StartRace(Box::new(race))
+```
+
+The sample `tools/programs/race_probe` starts this course from its entry "Probe built course".
+
 **Arcade**: a level of the arcade, numbered as the level choice counts them (the `ArcadeLevels` query lists them with
 whether each is open). The arcade's own flow runs from there; the mode takes no other course.
 
@@ -237,8 +258,8 @@ The times of a race are kept under its `records_key`. A stage raced alone (the s
 its time in the game's own best times, as a race of the menus does, unless the program changed the race (its cars'
 modifiers, the durability among them, a start state, or a look or a rain or snow of its own): a changed race is not a time for the game's records. A whole rally of the game's own stages
 enters nothing in them; a whole rally of a mod's own stages enters its stage times in the mod's own best times, which
-the game's best-times page shows after a stage. A rally the game makes for the race (`CourseRef::Stages`, and a stage
-by its number that no rally lists) has no records at all: its times are in the results the program is given, and
+the game's best-times page shows after a stage. A rally the game makes for the race (`CourseRef::Stages`, a stage
+by its number that no rally lists, and a course a builder makes, `CourseRef::Source`) has no records at all: its times are in the results the program is given, and
 nowhere else. The program reads the game's tables with the `Records` query (a table
 of the best scores, ten rows for a group) and shows them in a `Table` widget; the game's flow comes back to the program's
 page after a race (`Action::OpenPage` from the results handler above).

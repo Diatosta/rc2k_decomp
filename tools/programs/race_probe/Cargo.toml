@@ -4,10 +4,11 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-# The program of the sample mod `mods/race_probe`: five entries on the mods page each start a race
+# The program of the sample mod `mods/race_probe`: six entries on the mods page each start a race
 # (one with a start state, modifiers and rivals; one a single stage by its number with a set-up
 # and a gearbox; one in a car that wears and breaks four times as fast; one a rally made of a list
-# of stages; one in another stage's look and in rain), and the race events say how it ended. An interface program.
+# of stages; one in another stage's look and in rain; one on the course another mod's builder makes),
+# and the race events say how it ended. An interface program.
 
 [lib]
 crate-type = ["cdylib"]
