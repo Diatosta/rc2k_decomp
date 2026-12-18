@@ -2134,10 +2134,17 @@ pub fn text(id: u32) -> Vec<u8> {
         return crate::programs::made_rally::name_text();
     }
     if let Some((k, n)) = rc2k_core::strings::own::mod_stage_name_place(id) {
-        return rallies()
-            .get(k)
-            .and_then(|r| Some(r.stages.get(n)?.mod_stage.as_ref()?.def.name.clone()))
-            .map_or_else(Vec::new, |name| crate::files::ansi_bytes(&name));
+        let listed = rallies();
+        // The place after the listed rallies is the rally made for a program's race.
+        let name = match listed.get(k) {
+            Some(r) => r
+                .stages
+                .get(n)
+                .and_then(|s| Some(s.mod_stage.as_ref()?.def.name.clone())),
+            None if k == listed.len() => crate::programs::made_rally::stage_name(n),
+            None => None,
+        };
+        return name.map_or_else(Vec::new, |name| crate::files::ansi_bytes(&name));
     }
     let place = (id - MOD_FIRST) as usize;
     if place >= FIRST_LEVEL_NAME {

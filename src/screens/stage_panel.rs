@@ -256,7 +256,7 @@ struct DrivePage {
 }
 
 /// Hundredths of a mile in a length in metres.
-fn hundredths_of_a_mile(metres: f64) -> u32 {
+pub(crate) fn hundredths_of_a_mile(metres: f64) -> u32 {
     const METRES_PER_MILE: f64 = 1609.344;
     (metres / METRES_PER_MILE * 100.0).round() as u32
 }

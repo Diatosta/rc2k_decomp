@@ -265,3 +265,45 @@ by its number that no rally lists, and a course a builder makes, `CourseRef::Sou
 nowhere else. The program reads the game's tables with the `Records` query (a table
 of the best scores, ten rows for a group) and shows them in a `Table` widget; the game's flow comes back to the program's
 page after a race (`Action::OpenPage` from the results handler above).
+
+## A championship of your own
+
+A championship of rallies of your own, run on the game's championship screens, is one `StartRace` with
+`CourseRef::Series` ([A series of rallies](Program-interface#a-series-of-rallies)). The sample mod
+`championship_sample` ([Sample mods](Sample-mods)) is one to copy. Its steps:
+
+1. **Describe the championship in a file of the mod.** The game does not read it: the program does, so its form is
+   yours. The sample's `programs/championship.toml`:
+
+<!-- example: part -->
+```toml
+welcome = "programs/welcome.png"
+player_class = "class3"   # the A5 cars
+classes = [0, 1, 2, 3]    # the game's drivers of every class race
+points = [20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+
+[[rally]]
+name = "text:rally_moor"
+picture = "programs/moor_welcome.png"
+logo = "programs/moor_logo.png"
+legs = [
+    { service = 30 },
+    { stage = "game:0" },
+    { stage = "sample_track:flat" },
+    { service = 15 },
+    { stage = "game:1", backwards = true },
+]
+```
+
+2. **Read it and turn the stage ids into numbers.** `guest::read_file("programs/championship.toml")`, then one
+   query of `StageRecord` with the ids (`QueryArgs::ids(&["game:0", "sample_track:flat", ...])`): the game answers a
+   record for each id in the order asked, and `place` is what `StageRef::new` takes.
+3. **Let the player choose a car.** `Action::PickCar` with the cars of the class (`CarRecord::class` of a query of
+   the cars); `car.picked` is told the car.
+4. **Start the series.** `CourseRef::Series(Box::new(series))` in `Mode::SingleRally` with that car, no opponents,
+   and a token of your own.
+5. **Keep the progress.** Give `series_progress` a function: it is called where the game would save, with the state
+   to keep in the store. Offer a menu entry for each kept state that starts the same series with
+   `Series::resume = Some(state)`.
+6. **Hear the end.** `rally.finished` with `RallyFinishedIn::Championship`: `Outcome::Finished`, or `Outcome::Quit`
+   when the player left (keep the state to go on), and the player's final standing.

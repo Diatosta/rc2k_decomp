@@ -491,6 +491,12 @@ fn store_best_line(
     for (k, &face) in line.faces.iter().enumerate() {
         write_n(&mut tables.checkpoint_faces, k as u32, face)?;
     }
+    // The entries past the line are nothing of this course: a stage loaded after a longer one
+    // (a mod's after a game's, in one rally) would otherwise read the longer one's faces there
+    // (the pace notes' search for their start runs past the count on a course with no timed face).
+    for entry in tables.checkpoint_faces.iter_mut().skip(line.faces.len()) {
+        *entry = 0;
+    }
     vars.line_face_total = line.checkpoint_count;
     vars.checkpoint_count = line.checkpoint_count;
     if let Some(last) = line.last_checkpoint {

@@ -30,6 +30,20 @@ pub(crate) fn name_text() -> Vec<u8> {
     name().clone().unwrap_or_default()
 }
 
+/// The names of the made rally's stages that are a mod's own (none for a stage of the game's),
+/// by their place in it, while there is one.
+static STAGE_NAMES: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
+
+/// The name of the made rally's stage `n` (from 0), if it is a stage of a mod's.
+pub(crate) fn stage_name(n: usize) -> Option<String> {
+    STAGE_NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(n)
+        .cloned()
+        .flatten()
+}
+
 /// `text` in the game's letters; a letter its fonts have not is a question mark.
 fn game_letters(text: &str) -> Vec<u8> {
     text.chars()
@@ -101,6 +115,13 @@ pub(crate) fn install(
         },
         rally,
     };
+    *STAGE_NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = rally
+        .stages
+        .iter()
+        .map(|stage| Some(stage.mod_stage.as_ref()?.def.name.clone()))
+        .collect();
     let stages = o.system.records().stage_tables();
     let place = stages.install_made_rally(rally);
     drop(stages);
@@ -161,6 +182,10 @@ pub(crate) fn build_course(
 pub(crate) fn remove(o: Owners<'static>) {
     o.system.records().stage_tables().remove_made_rally();
     *name() = None;
+    STAGE_NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
 }
 
 #[cfg(test)]
