@@ -13,12 +13,24 @@ pub const SCREEN_ROWS: usize = crate::programs::interface::page_rows::ROWS_PER_S
 /// How many rows a column holds in the two-column layout.
 pub const COLUMN_ROWS: usize = SCREEN_ROWS / 2;
 
-/// The y of the first row of the two-column layout: under the title band, in the page's content
-/// area (the game's own two-column pages have no title band above their rows).
-pub const COLUMNS_TOP: i32 = 0xA4;
+/// The y of the list layout's first row: the first row of the game's settings pages with a list
+/// of values (the advanced options' list).
+pub const LIST_TOP: i32 = 0xBE;
+
+/// The y of the results layout's first row, the table's head: the heads of the game's results and
+/// standings pages.
+pub const RESULTS_TOP: i32 = 0xE7;
+
+/// The y of the first row of the two-column layout: the first name of the game's saved-games page,
+/// the two-column page with five rows in a column under its title band.
+pub const COLUMNS_TOP: i32 = crate::screens::slot_lists::SAVED_GAMES.first_y;
+
+/// The y of the first row of the game's setups page, whose frame and rules are drawn for rows at
+/// that height: the two-column frame is moved down by what `COLUMNS_TOP` lies below it.
+const FRAME_ROWS_TOP: i32 = crate::screens::slot_lists::SETUPS.first_y;
 
 /// How far the game's two-column frame and rules are moved down to meet `COLUMNS_TOP`.
-const COLUMNS_SHIFT: u32 = (COLUMNS_TOP - 0x48) as u32;
+const COLUMNS_SHIFT: u32 = (COLUMNS_TOP - FRAME_ROWS_TOP) as u32;
 
 /// The title band's first row and height in the menus' background picture (black behind the page's
 /// title), and the page bar's first row (black along the bottom): a backdrop leaves both alone.
@@ -51,16 +63,16 @@ pub struct Spot {
 pub fn spot(layout: PageLayout, row: usize) -> Spot {
     match layout {
         PageLayout::List => Spot {
-            y: 0xBE + 0x1B * row as i32,
+            y: LIST_TOP + 0x1B * row as i32,
             left: LIST_LEFT_X,
             value: crate::options::advanced::MENU_RIGHT_X,
             // A table keeps clear of the caret, which stands at the row's right end.
             right: TABLE_RIGHT - 2 * crate::options::advanced::MENU_CARET_GAP,
             caret: crate::options::advanced::MENU_CARET_X as i32,
         },
-        // The results pages' rows: the heads at 0xE7, a row each 0x17 lower.
+        // The results pages' rows: the heads at `RESULTS_TOP`, a row each 0x17 lower.
         PageLayout::Results => Spot {
-            y: 0xE7 + 0x17 * row as i32,
+            y: RESULTS_TOP + 0x17 * row as i32,
             left: 0x55,
             value: crate::options::advanced::MENU_RIGHT_X,
             right: 0x2EB,
@@ -249,9 +261,17 @@ mod tests {
         let first = spot(PageLayout::List, 0);
         assert_eq!(
             (first.y, first.left, first.value),
-            (0xBE, LIST_LEFT_X, 0x1D1)
+            (LIST_TOP, LIST_LEFT_X, 0x1D1)
         );
-        assert_eq!(spot(PageLayout::List, 3).y, 0xBE + 3 * 0x1B);
+        assert_eq!(spot(PageLayout::List, 3).y, LIST_TOP + 3 * 0x1B);
+    }
+
+    #[test]
+    fn each_layout_starts_where_its_game_screen_does() {
+        assert_eq!(spot(PageLayout::Columns, 0).y, 0xB5);
+        assert_eq!(spot(PageLayout::Columns, COLUMN_ROWS).y, 0xB5);
+        assert_eq!(spot(PageLayout::Results, 0).y, RESULTS_TOP);
+        assert_eq!(spot(PageLayout::List, 0).y, LIST_TOP);
     }
 
     #[test]
