@@ -2650,6 +2650,67 @@ mod tests {
     }
 
     #[test]
+    fn edits_of_one_made_face_each_named_as_the_last_left_it_all_apply() {
+        let frame = frame(8);
+        let named = |image: &CourseImage, n: usize| {
+            let face = &image.faces[n];
+            FaceKey::Centre {
+                at: centre_of(image, face).unwrap(),
+                kind: texture_of(face),
+            }
+        };
+        // A merge, two moves and a delete of face 2, each named in the course the ones before it
+        // left (the editor names a face as it shows it).
+        let mut shown = straight(8, 0, 0);
+        let mut edits = Vec::new();
+        let mut make = |shown: &mut CourseImage, next: Edit| {
+            edits.push(edit(next));
+            *shown = straight(8, 0, 0);
+            assert_eq!(
+                apply_hiding(shown, &edits, &frame, &[], Hiding::Mark(0x80)).skipped,
+                []
+            );
+        };
+        let merge = Edit::Merge {
+            corners: vec![
+                CornerKey {
+                    face: named(&shown, 1),
+                    corner: 0,
+                },
+                CornerKey {
+                    face: named(&shown, 2),
+                    corner: 1,
+                },
+            ],
+            place: MergeAt::First,
+        };
+        make(&mut shown, merge);
+        for corner in [0, 2] {
+            let lift = Edit::Corner {
+                face: named(&shown, 2),
+                corner,
+                by: [0.0, 3.0, 0.0],
+                turn: None,
+            };
+            make(&mut shown, lift);
+        }
+        let gone = Edit::Hide(named(&shown, 2));
+        make(&mut shown, gone);
+        assert_eq!(shown.faces[2][0], 0x80);
+        assert_eq!(edits.len(), 4);
+        // Applied by their kinds instead (the delete and the moves before the merge that their
+        // names follow), the later entries find no face.
+        let by_kind = [
+            edits[3].clone(),
+            edits[1].clone(),
+            edits[2].clone(),
+            edits[0].clone(),
+        ];
+        let mut image = straight(8, 0, 0);
+        assert!(!apply(&mut image, &by_kind, &frame, &[]).skipped.is_empty());
+    }
+
+    #[test]
     fn three_corners_meet_at_the_first_the_last_or_the_centre() {
         let frame = frame(8);
         let corners = [(1, 0), (2, 1), (3, 0)];

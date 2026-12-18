@@ -844,8 +844,8 @@ earlier entry): *Delete a face* with such a name takes the object away, and *Mov
 set on a point of its own, standing on the ground under its new place, so the editor shows the move in the scene as it
 is, without making the scene again. A model or a picture a mod adds is written in the document file as its id (a
 `Model` or `Pictures` field of the entry kind), not as the number the game gives it while the mods in force are these.
-The entries are applied in the order they were made once one of them names an object or lays a face, so that an entry
-made after another that moved an object names it where it stood then.
+The entries are applied in the order they were made, whatever their kinds and joins, so that an entry made after
+another that moved an object names it where it stood then.
 
 A face is named in one text: a stage's face by its stage and number (`stage 41 face 40764`, the picture optional), a
 face the builder made
@@ -857,8 +857,11 @@ Each entry names the join it is filed under by the first stage (`join = 41`: the
 
 The commands: **Ctrl+J** merges the picked places (click the first corner in corner mode and Shift+click the second,
 or drag a box over the corners, Shift adding to the picks; a place is picked once and the picks are dropped when the
-merge is made; a popup asks At first, At last or At middle; one
-entry for each group of corners that meet; up to 12 places at once, since the places all meet at one and an entry
+merge is made; a popup asks At first, At last or At middle; every corner of every face at the picked places ends at
+one point: at the middle, one entry of a corner from each place works the point out (the middle of the places) and
+the entries after it bring the other corners, of different faces in each entry, to a corner that is there already
+(`place = "first"`, that corner first), and at the first or the last place every entry is of that second sort
+(`connected_editor::merge::merge_steps`); up to 12 places at once, since the places all meet at one and an entry
 brings a corner of a face from each, 12 at most (fields `corner1` .. `corner12`; documents written when it held four
 read as they were); more picks are refused with that reason, and rows of places merge in pairs instead), **Ctrl+T** (the editor's own key: the face picked last gives its picture to the other selected faces) and the
 editor's own **Del** (take away: the picked faces are deleted from the built course, a *Delete a face* entry), the
@@ -924,7 +927,7 @@ entry of many faces is applied whole or not at all: a face that is no longer the
 reason. The overlay marks the faces named on their own, not those of runs. The faces of a selection that reaches
 across joins make entries for each join (a stage's face is filed under its stage's join). What stays one entry a
 place is the merge (and so *Merge in pairs* and *Collapse the faces*, two merges a pair of places): a call may add
-2048 entries, about a thousand pairs. An old document reads as it did; a file that has such entries applies all its edits in the file's
+2048 entries, about a thousand pairs. The edits are applied in the file's
 order, so that an entry made after a texture changed names the face by its new picture. The mode asks for this through
 the mode's `host_edits` bits (`TEXTURE`, `SWITCHES`, `LIGHT`, `OVER`) and the `editor.translate` call, which gives the
 program the faces (and the texture's kind or the bits) and takes back ops like any command. A pole and a word mark the
@@ -958,12 +961,17 @@ fail the build: it is left out, the rest apply, the result lists it (`OUT_SKIPPE
 red in the outliner
 (F4: the entries grouped by their kind) with the reason on hover and in the entry's fields, and says in the status line how many entries did not apply;
 the player can
-delete or edit them. A merge whose face (named by its centre) is no longer made, or finds a face another corner
+delete or edit them, or press **Remove the entries that did not apply** in the Entries section, which deletes them
+all from the document in one step of undo (nothing is removed without it: an entry left out today may apply again
+when the builder's rules change back). A merge whose face (named by its centre) is no longer made, or finds a face another corner
 already named, takes
 the corner of a face the builder made, of the same picture, that lies within 0.3 m of the place the merge's other
 corners are at (the
 report says which corners were found so: `entry N: corner1 of the merge found by the corners' places`). The entries
 are applied in the order of the document, each finding its faces in the course the entries before it left: a face a
 later entry names by its centre is named as the editor shows it after the earlier merges and moves, so a second merge
-on faces an earlier one moved still finds them.
+on faces an earlier one moved still finds them, and so does a move or a delete of a face that a merge or a move
+before it shifted (a face moved twice, moved then deleted, merged then moved). The order is the document's alone: the
+tables the builder reads are written entry by entry (a join's `[[join]]` table begun again each time the entries come
+back to it) and applied by their lines, not kind by kind.
 

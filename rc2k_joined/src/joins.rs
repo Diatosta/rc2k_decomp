@@ -1154,23 +1154,11 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
             )));
         }
     }
-    // The edits are applied by their kinds, in their order in the file. A face the builder made is
-    // named by its picture as the editor showed it, so where an entry changes pictures (the faces'
-    // textures) the entries that follow it name the new picture: they are applied in the file's
-    // order, as the editor made them. (Files without such entries are applied by kind, as they
-    // always were.)
-    if out.edits.iter().any(|e| {
-        matches!(
-            e.edit,
-            join_edit::Edit::FacesTexture { .. }
-                | join_edit::Edit::TextureAdd { .. }
-                | join_edit::Edit::FacesOver { .. }
-                | join_edit::Edit::Lay { .. }
-                | join_edit::Edit::Sculpt { .. }
-        ) || e.edit.names_object()
-    }) {
-        out.edits.sort_by_key(|e| e.line);
-    }
+    // The edits are applied in the file's order, whatever their kinds: each was made in the course
+    // the edits before it left, and names its faces as they were then (a face the builder made by
+    // its centre and its picture, which a move, a merge or a change of texture before it changed).
+    // The sort is stable, so a join met at several places keeps its places' order for each line.
+    out.edits.sort_by_key(|e| e.line);
     Ok(out)
 }
 
@@ -1286,7 +1274,7 @@ mod tests {
     }
 
     #[test]
-    fn edits_of_several_faces_are_read_and_the_edits_then_follow_the_files_order() {
+    fn edits_of_several_faces_are_read_and_the_edits_follow_the_files_order() {
         use crate::join_edit::Edit;
         let text = "[[join]]\nstages = [41, 42]\n\
              [[join.faces_switches]]\nset = 3072\n\
@@ -1313,18 +1301,33 @@ mod tests {
             &plan.edits[2].edit,
             Edit::FacesTexture { faces, kind: 32193, .. } if faces.len() == 2
         ));
-        // A file with no such entry keeps its edits by kind (hides first).
-        let old = "[[join]]\nstages = [41, 42]\n\
-             [[join.texture]]\nstage = 42\nface = 5\nkind = 3\n\
-             [join.texture.from]\nstage = 42\nface = 6\nkind = 3\n\
-             [[join.hide]]\nstage = 41\nface = 4\nkind = 3\n";
+        // Whatever the kinds: a face deleted after a merge and a move is found as they left it, and
+        // a join's table begun again comes after the tables between.
+        let mixed = "[[join]]\nstages = [41, 42]\n\
+             [[join.merge]]\nplace = \"last\"\n\
+             [[join.merge.corner]]\nstage = 41\nface = 1\nkind = 3\ncorner = 0\n\
+             [[join.merge.corner]]\nstage = 41\nface = 2\nkind = 3\ncorner = 1\n\
+             [[join.corner]]\nstage = 41\nface = 1\nkind = 3\ncorner = 1\nby = [0.0, 0.5, 0.0]\n\
+             [[join.hide]]\nstage = 41\nface = 1\nkind = 3\n\
+             [[join]]\nstages = [41, 42]\n\
+             [[join.corner]]\nstage = 41\nface = 2\nkind = 3\ncorner = 1\nby = [0.0, 0.5, 0.0]\n";
         let plan = super::plan(
-            old,
+            mixed,
             &images(),
             &Course::uniform(&[41, 42], Direction::Forward),
         )
         .unwrap();
-        assert!(matches!(plan.edits[0].edit, Edit::Hide(_)));
+        let kinds: Vec<&str> = plan
+            .edits
+            .iter()
+            .map(|e| match e.edit {
+                Edit::Merge { .. } => "merge",
+                Edit::Corner { .. } => "corner",
+                Edit::Hide(_) => "hide",
+                _ => "other",
+            })
+            .collect();
+        assert_eq!(kinds, ["merge", "corner", "hide", "corner"]);
         let bad = "[[join]]\nstages = [41, 42]\n[[join.faces_switches]]\nset = 1\n";
         assert!(
             super::plan(
@@ -1386,7 +1389,7 @@ mod tests {
         );
         assert!(matches!(plan.edits[4].edit, Edit::Texture { .. }));
         assert!(matches!(
-            plan.edits[5].edit,
+            plan.edits[3].edit,
             Edit::Merge {
                 place: join_edit::MergeAt::Last,
                 ..
@@ -1397,9 +1400,9 @@ mod tests {
             flip,
             shape,
             ..
-        } = &plan.edits[3].edit
+        } = &plan.edits[5].edit
         else {
-            panic!("{:?}", plan.edits[3]);
+            panic!("{:?}", plan.edits[5]);
         };
         assert_eq!((corners.len(), *flip, *shape), (3, true, Some(4)));
         assert_eq!(corners[1].by, [0.0, 0.5, 0.0]);
@@ -1740,19 +1743,20 @@ mod tests {
              [[join.hide]]\ncentre = [10.0, 5.0, 20.0]\nkind = 3\n"
         );
         let plan = plan(&text, &images, &course).unwrap();
-        // 41 -> 42 occurs at the first place and at the third: two edits at each.
+        // 41 -> 42 occurs at the first place and at the third: two edits at each, in the file's
+        // order (each entry at the first place, then at the third).
         let roads: Vec<usize> = plan.edits.iter().map(|e| e.road).collect();
-        assert_eq!(roads, [0, 0, 2, 2]);
+        assert_eq!(roads, [0, 2, 0, 2]);
         let stage_of = |n: usize| match &plan.edits[n].edit {
             Edit::Hide(FaceKey::Stage { stage, .. }) => *stage,
             other => panic!("{other:?}"),
         };
-        assert_eq!((stage_of(0), stage_of(2)), (41, 1041));
+        assert_eq!((stage_of(0), stage_of(1)), (41, 1041));
         let centre_of = |n: usize| match &plan.edits[n].edit {
             Edit::Hide(FaceKey::Centre { at, .. }) => *at,
             other => panic!("{other:?}"),
         };
-        assert_eq!(centre_of(1), [10.0, 5.0, 20.0]);
+        assert_eq!(centre_of(2), [10.0, 5.0, 20.0]);
         assert_eq!(centre_of(3), [74.0, 8.0, -12.0]);
         // The second join, 42 -> 41, is not this one.
         assert!(plan.edits.iter().all(|e| e.join == [41, 42]));

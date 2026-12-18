@@ -25,3 +25,7 @@ track = 0.8
 front = 1.3
 rear = 1.3
 height = 0.3
+
+[model.views]
+driver_eye = [0.0, 1.1, 0.0]
+interior_eye = [0.0, 1.1, 0.0]
