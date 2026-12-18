@@ -99,13 +99,6 @@ def car_ro3(points, faces):
     return bytes(out)
 
 
-def to_file_axes(v):
-    """Blender's (x towards the car's left, y back, z up) as the car files' (x back, y up, z right). The files' axes
-    are left-handed (Blender's are right-handed), so a point's side changes sign, and a face's corners go the
-    other way round (`mirrored_corners`) to keep facing out."""
-    return (v[1], v[2], -v[0])
-
-
 def wheel_places(centres):
     """The `[model.wheels]` figures from the wheels' centres in Blender's axes, by role; or the reason they do
     not fit a car."""
@@ -245,18 +238,6 @@ def car_parts(model):
         points = [i for i, g in enumerate(point_group) if g == group]
         parts.append((group, points, faces_of.get(group, [])))
     return parts
-
-
-def from_file_axes(p):
-    """The car files' (x back, y up, z right) as Blender's (x towards the car's left, y back, z up): the car comes
-    the right way round, not as its mirror image."""
-    return (-p[2], p[0], p[1])
-
-
-def mirrored_corners(corners):
-    """A face's corners with their order reversed: what a point's side changing sign (`to_file_axes`,
-    `from_file_axes`) needs for the face to keep facing out. Doing it twice gives the corners back."""
-    return corners[::-1]
 
 
 def car_properties(car):
@@ -490,7 +471,7 @@ if bpy:
         mesh = obj.evaluated_get(depsgraph).to_mesh()
         uv = mesh.uv_layers.active
         world = obj.matrix_world
-        points = [to_file_axes(world @ v.co) for v in mesh.vertices]
+        points = [assets.blender_to_car_file(world @ v.co) for v in mesh.vertices]
         faces = []
         for poly in mesh.polygons:
             material = obj.material_slots[poly.material_index].material if obj.material_slots else None
@@ -511,8 +492,8 @@ if bpy:
             for loop in poly.loop_indices:
                 u, v = (uv.data[loop].uv if uv else (0.0, 0.0))
                 corners.append((mesh.loops[loop].vertex_index, u * assets.PICTURE_SIDE, (1.0 - v) * assets.PICTURE_SIDE))
-            corners = mirrored_corners(corners)
-            n = to_file_axes(world.to_3x3() @ poly.normal)
+            corners = assets.mirrored_corners(corners)
+            n = assets.blender_to_car_file(world.to_3x3() @ poly.normal)
             normal = assets.kept_normal(assets.face_attribute(mesh, normals, poly.index), n)
             faces.append({"corners": corners, "place": place, "group": group, "normal": normal})
         obj.evaluated_get(depsgraph).to_mesh_clear()
@@ -585,16 +566,18 @@ if bpy:
             body = car_ro3(*merged(body_parts))
             dent = car_ro3(*merged(dent_parts)) if has_dent else None
             if hull_obj is not None:
-                hp = [to_file_axes(hull_obj.matrix_world @ v.co) for v in hull_obj.data.vertices]
-                hf = [{"corners": mirrored_corners([(i, 0, 0) for i in poly.vertices]), "place": None, "group": 0,
+                hp = [assets.blender_to_car_file(hull_obj.matrix_world @ v.co) for v in hull_obj.data.vertices]
+                hf = [{"corners": assets.mirrored_corners([(i, 0, 0) for i in poly.vertices]), "place": None,
+                       "group": 0,
                        "normal": assets.kept_normal(
                            assets.face_attribute(hull_obj.data, assets.NORMAL_ATTRIBUTE, poly.index),
-                           to_file_axes(hull_obj.matrix_world.to_3x3() @ poly.normal))}
+                           assets.blender_to_car_file(hull_obj.matrix_world.to_3x3() @ poly.normal))}
                       for poly in hull_obj.data.polygons]
             else:
                 bp, quads = box_hull(low, high)
-                hp = [to_file_axes(p) for p in bp]
-                hf = [{"corners": mirrored_corners([(i, 0, 0) for i in q]), "place": None, "group": 0, "normal": (0, 1, 0)} for q in quads]
+                hp = [assets.blender_to_car_file(p) for p in bp]
+                hf = [{"corners": assets.mirrored_corners([(i, 0, 0) for i in q]), "place": None, "group": 0,
+                       "normal": (0, 1, 0)} for q in quads]
             if not 2 <= len(hp) <= MOST_HULL or not hf:
                 raise ValueError("the hull has %d points (2 to %d) and needs a face" % (len(hp), MOST_HULL))
             if any(p[1] < HULL_FLOOR - 1e-4 for p in hp):
@@ -678,12 +661,11 @@ if bpy:
             role = role_name(group)
             origin = (0.0, 0.0, 0.0)
             if role in WHEELS:
-                axes = [from_file_axes(p) for p in part_points]
+                axes = [assets.car_file_to_blender(p) for p in part_points]
                 origin = tuple((min(p[k] for p in axes) + max(p[k] for p in axes)) / 2 for k in range(3))
             moved = dent is not None and any(dent["points"][i] != body["points"][i] for i in points)
             extra = (assets.DENT_NORMAL_ATTRIBUTE, [dent["faces"][n]["normal"] for n in numbers]) if moved else None
-            mesh = assets.model_mesh(role, part_points, faces, images, from_file_axes, origin, extra,
-                                     reverse=True)
+            mesh = assets.model_mesh(role, part_points, faces, images, assets.car_file_to_blender, origin, extra)
             obj = bpy.data.objects.new(role, mesh)
             obj.location = origin
             collection.objects.link(obj)
@@ -693,7 +675,7 @@ if bpy:
                 # Value 0: the car shows whole, as the game draws it; the key is the crumpled shape at value 1.
                 key.value = 0.0
                 for k, i in enumerate(points):
-                    p = from_file_axes(dent["points"][i])
+                    p = assets.car_file_to_blender(dent["points"][i])
                     key.data[k].co = (p[0] - origin[0], p[1] - origin[1], p[2] - origin[2])
         points, faces = hull["points"], [f for f in hull["faces"] if len(f["corners"]) >= 3]
         if drop_low_hull:
@@ -702,7 +684,7 @@ if bpy:
             faces = [dict(f, corners=[(number[c[0]], c[1], c[2]) for c in f["corners"]]) for f in faces
                      if all(c[0] in number for c in f["corners"])]
             points = [points[i] for i in kept]
-        mesh = assets.model_mesh("hull", points, faces, [None] * len(faces), from_file_axes, reverse=True)
+        mesh = assets.model_mesh("hull", points, faces, [None] * len(faces), assets.car_file_to_blender)
         obj = bpy.data.objects.new("hull", mesh)
         obj.display_type = "WIRE"
         collection.objects.link(obj)

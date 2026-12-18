@@ -49,8 +49,11 @@ const BEHIND: f64 = 14.0;
 const ABOVE: f64 = 4.0;
 /// The pause between two recordings of a call, as the race's co-driver makes it.
 const SPEECH_GAP: Duration = Duration::from_millis(25);
-/// The rows the list shows before it scrolls.
-const LIST_ROWS: f32 = 8.0;
+/// A row of the lists, as many text lines.
+const ROW_LINES: f32 = 1.25;
+/// The rows (with the header's) a list keeps when the window is too small for more: the window
+/// scrolls instead.
+const LEAST_ROWS: f32 = 4.0;
 /// What a cell too narrow for its text ends with (the whole text in its tooltip).
 const CUT: &str = "...";
 
@@ -89,6 +92,9 @@ struct RouteView {
     /// What the co-driver says of each note, or the note the course cannot take (`None`: the
     /// direction is not listed).
     said: Option<Result<Vec<Said>, PlaceError>>,
+    /// Why the route cannot take each note on its own, by note (`pace_file::alone_problems`): a
+    /// note a moved start or finish left outside the route.
+    alone: Vec<Option<String>>,
 }
 
 impl RouteView {
@@ -111,10 +117,14 @@ impl RouteView {
         let said = file
             .notes(direction)
             .map(|notes| pace_said::said(image, direction, notes, heading));
+        let alone = file.notes(direction).map_or_else(Vec::new, |notes| {
+            rc2k_core::race::pace_file::alone_problems(notes, &route)
+        });
         RouteView {
             places,
             metres,
             said,
+            alone,
         }
     }
 
@@ -259,6 +269,9 @@ pub struct Window {
     review_wanted: Option<bool>,
     /// Each suggestion's tick, in the order of `State::suggested` (all ticked when suggested).
     pub(super) ticked: Vec<bool>,
+    /// The height of what the window drew from the lists' top down, less the lists, at the last
+    /// frame: the room the lists leave for the rest (pixels).
+    below_lists: f32,
 }
 
 impl Default for Window {
@@ -280,6 +293,7 @@ impl Default for Window {
             review: false,
             review_wanted: None,
             ticked: Vec::new(),
+            below_lists: 0.0,
         }
     }
 }
@@ -636,12 +650,16 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
                 doc.set_listed(direction, true)
             });
         }
-        suggestions(ui, editor);
+        let [_, offered] = list_heights(ui, editor, false);
+        let top = ui.cursor_pos()[1];
+        let used = suggestions(ui, editor, offered);
+        editor.pace.window.below_lists = ui.cursor_pos()[1] - top - used;
         return;
     }
     problems(ui, editor);
-    list(ui, editor);
-    suggestions(ui, editor);
+    let [notes, offered] = list_heights(ui, editor, true);
+    let top = ui.cursor_pos()[1];
+    let used = list(ui, editor, notes) + suggestions(ui, editor, offered);
     selected_note(ui, editor);
     add_form(ui, editor);
     ui.separator();
@@ -658,6 +676,40 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     ui.text_disabled(
         "Grades are the game's: 1 is the gentlest (a radius of about 190 m or more), 5 the sharpest (under about 48 m).",
     );
+    editor.pace.window.below_lists = ui.cursor_pos()[1] - top - used;
+}
+
+/// The height of a list's row (pixels).
+fn row_height(ui: &Ui) -> f32 {
+    ui.text_line_height_with_spacing() * ROW_LINES
+}
+
+/// The heights of the notes' list (none when `notes` is false or there are no notes) and of the
+/// suggestions' (none while they are folded or there are none): the window's room under the lists'
+/// top, less what it showed under them at the last frame, shared between the two
+/// (`list_heights::share`), so that the lists grow with the window and the buttons under them stay
+/// in sight.
+fn list_heights(ui: &Ui, editor: &Editor, notes: bool) -> [f32; 2] {
+    let row = row_height(ui);
+    let direction = editor.pace.window.direction;
+    let rows = |n: usize| if n == 0 { 0.0 } else { (n as f32 + 1.0) * row };
+    let listed = if notes {
+        editor.pace.doc.notes(direction).map_or(0, <[_]>::len)
+    } else {
+        0
+    };
+    let offered = if editor.pace.window.review {
+        offered(editor, direction).len()
+    } else {
+        0
+    };
+    let room = ui.content_region_avail()[1] - editor.pace.window.below_lists;
+    let heights = rc2k_core::stage_edit::list_heights::share(
+        room,
+        &[rows(listed), rows(offered)],
+        LEAST_ROWS * row,
+    );
+    [heights[0], heights[1]]
 }
 
 /// A tab for each direction: the window lists and marks the chosen one's notes.
@@ -722,7 +774,8 @@ fn problems(ui: &Ui, editor: &Editor) {
     }
 }
 
-/// The note's red: lost (its road point is gone) or the one the load would refuse.
+/// The note's red: lost (its road point is gone), outside the route on its own, or the one the load
+/// would refuse.
 fn wrong_note(editor: &Editor, direction: Direction, n: usize) -> Option<String> {
     let held = editor.pace.doc.notes(direction)?.get(n)?;
     if held.lost {
@@ -730,9 +783,18 @@ fn wrong_note(editor: &Editor, direction: Direction, n: usize) -> Option<String>
             "its road point was taken away: it stays at its metres until it is moved".to_owned(),
         );
     }
+    let view = editor.pace.window.view.as_ref();
+    if let Some(why) = view.and_then(|v| v.route(direction).alone.get(n).cloned().flatten()) {
+        return Some(why);
+    }
     let problem = editor.pace.doc.problem(direction).or_else(|| {
-        let view = editor.pace.window.view.as_ref()?;
-        view.route(direction).said.as_ref()?.as_ref().err().cloned()
+        view?
+            .route(direction)
+            .said
+            .as_ref()?
+            .as_ref()
+            .err()
+            .cloned()
     })?;
     (problem.note == Some(n)).then_some(problem.why)
 }
@@ -749,9 +811,9 @@ fn file_words(note: &Note) -> String {
         .join(" ")
 }
 
-/// The notes in a table: place, end, what is said, the sign, an auto corner's grade and where the
-/// call is heard. A click selects a note.
-fn list(ui: &Ui, editor: &mut Editor) {
+/// The notes in a table `height` high: place, end, what is said, the sign, an auto corner's grade
+/// and where the call is heard. A click selects a note. Returns the table's height (0: none drawn).
+fn list(ui: &Ui, editor: &mut Editor, height: f32) -> f32 {
     let direction = editor.pace.window.direction;
     let notes: Vec<(u32, Note)> = editor
         .pace
@@ -766,7 +828,7 @@ fn list(ui: &Ui, editor: &mut Editor) {
             "The {} direction has no notes: the co-driver is silent on it. Add one below, or with Ctrl+Space \"Add a pace note here\".",
             direction.key()
         ));
-        return;
+        return 0.0;
     }
     let said = editor
         .pace
@@ -784,11 +846,10 @@ fn list(ui: &Ui, editor: &mut Editor) {
         .unwrap_or_default();
     let flags =
         TableFlags::BORDERS | TableFlags::ROW_BG | TableFlags::SCROLL_Y | TableFlags::RESIZABLE;
-    let rows = (notes.len() as f32 + 1.0).min(LIST_ROWS + 1.0);
-    let height = rows * ui.text_line_height_with_spacing() * 1.25;
+    // A table out of sight is not begun, but its room is kept all the same.
     let Some(_table) = ui.begin_table_with_sizing("##pace_list", 7, flags, [0.0, height], 0.0)
     else {
-        return;
+        return height;
     };
     ui.table_setup_scroll_freeze(0, 1);
     ui.table_setup_column_stretch_weight("#", TableColumnFlags::NONE, 0.35);
@@ -877,6 +938,7 @@ fn list(ui: &Ui, editor: &mut Editor) {
         w.selected = (w.selected != Some(id)).then_some(id);
         w.picking = None;
     }
+    height
 }
 
 /// `text` in a table's cell, cut to the cell's width with "..." when it is wider (the whole text in
@@ -917,16 +979,17 @@ fn offered(editor: &Editor, direction: Direction) -> Vec<usize> {
         .collect()
 }
 
-/// The calls suggested from the road (`pace_notes::suggest`), for review: each with a tick and its
-/// reason; the ticked ones, or all, taken among the notes or in their place (one step).
-fn suggestions(ui: &Ui, editor: &mut Editor) {
+/// The calls suggested from the road (`pace_notes::suggest`), for review, in a table `height` high:
+/// each with a tick and its reason; the ticked ones, or all, taken among the notes or in their place
+/// (one step). Returns the table's height (0: none drawn).
+fn suggestions(ui: &Ui, editor: &mut Editor, height: f32) -> f32 {
     if let Some(open) = editor.pace.window.review_wanted.take() {
         ui.set_next_item_open(open);
     }
     let open = ui.collapsing_header("Suggested from the road", TreeNodeFlags::empty());
     editor.pace.window.review = open;
     if !open {
-        return;
+        return 0.0;
     }
     if ui.button("Suggest") {
         super::pace_notes::suggest(editor);
@@ -943,7 +1006,7 @@ fn suggestions(ui: &Ui, editor: &mut Editor) {
     if editor.pace.suggested.is_empty() {
         ui.same_line();
         ui.text_disabled("No suggestions yet.");
-        return;
+        return 0.0;
     }
     ui.same_line();
     if ui.button("Tick all") {
@@ -962,12 +1025,10 @@ fn suggestions(ui: &Ui, editor: &mut Editor) {
             "Nothing is suggested for the {} direction.",
             direction.key()
         ));
-        return;
+        return 0.0;
     }
     let flags =
         TableFlags::BORDERS | TableFlags::ROW_BG | TableFlags::SCROLL_Y | TableFlags::RESIZABLE;
-    let rows = (shown.len() as f32 + 1.0).min(LIST_ROWS + 1.0);
-    let height = rows * ui.text_line_height_with_spacing() * 1.25;
     if let Some(_table) =
         ui.begin_table_with_sizing("##pace_suggested", 6, flags, [0.0, height], 0.0)
     {
@@ -1035,6 +1096,7 @@ fn suggestions(ui: &Ui, editor: &mut Editor) {
             direction.key()
         ));
     }
+    height
 }
 
 /// A drawing of the HUD's sign `sign` in a square of side `side`, as an item of the window: an

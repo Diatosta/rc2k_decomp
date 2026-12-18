@@ -16,6 +16,12 @@ pub struct Registered {
     pub registrations: Vec<Registration>,
 }
 
+/// Said after a registration the game cannot read: the usual cause is a program built with an
+/// older `rc2k_program` than the game's (the API number stays the same between builds of the
+/// game, the records' fields do not).
+const STALE_PROGRAM_HINT: &str =
+    " (was the program built with an older rc2k_program than this game's? Build it again)";
+
 /// Checks a program's answer to `rc2k_init` for a program of `kind`. Refused: an event of another
 /// kind of program (a class mismatch), a parameter the event does not take (the handler would
 /// never be called), the same handler number twice, the same event and parameter twice, more than
@@ -29,7 +35,8 @@ pub fn decode_registrations(bytes: &[u8], kind: Kind) -> Result<Registered, Refu
         if registrations.len() == MAX_REGISTRATIONS {
             return Err(too_many("registrations", MAX_REGISTRATIONS));
         }
-        let registration = read_record(tag::OUT_REGISTER, data, 1, Registration::read)?;
+        let registration = read_record(tag::OUT_REGISTER, data, 1, Registration::read)
+            .map_err(|why| Refusal::new(format!("{}{STALE_PROGRAM_HINT}", why.0)))?;
         let event = registration.event;
         if !event.belongs_to(kind) {
             return Err(Refusal::new(format!(
@@ -140,6 +147,14 @@ mod tests {
 
     fn reg(event: Event, handler: u32, param: Param) -> Registration {
         Registration::new(event, handler, param)
+    }
+
+    #[test]
+    fn a_registration_cut_short_says_the_program_may_be_stale() {
+        let mut block = BlockWriter::new();
+        block.record(tag::OUT_REGISTER, &[0, 0, 1]).unwrap();
+        let why = decode_registrations(&block.finish(), Kind::Interface).unwrap_err();
+        assert!(why.0.contains("Build it again"), "{why}");
     }
 
     #[test]

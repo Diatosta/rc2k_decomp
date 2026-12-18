@@ -31,7 +31,7 @@ use rc2k_core::stage_edit::lines_limits::{
     clamp_height, clamp_offset, clamp_reach, clamp_spacing, clamp_thickness,
 };
 use rc2k_core::stage_edit::look::Look;
-use rc2k_core::stage_edit::new_stage::{self, HEIGHT};
+use rc2k_core::stage_edit::new_stage::{self, HEIGHT, RUN_OUT, RUN_UP, TILE};
 use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::road_apply;
@@ -43,6 +43,7 @@ use rc2k_core::stage_edit::road_height;
 use rc2k_core::stage_edit::road_line::{self, Road};
 use rc2k_core::stage_edit::road_looks::{self, PictureTurn, Textures};
 use rc2k_core::stage_edit::road_over::{Band, Fades};
+use rc2k_core::stage_edit::road_route::{RoadEnds, RouteEnd};
 use rc2k_core::stage_edit::road_sections::{
     GROUNDS, KERBS, RoadSection, SIDEWALKS, SideWalk, Sides,
 };
@@ -88,6 +89,9 @@ const SECTION: [f32; 4] = [1.0, 0.45, 0.9, 1.0];
 /// The colour of a point that makes a ford.
 const FORD: [f32; 4] = [0.3, 0.6, 1.0, 1.0];
 const SNAPPED: [f32; 4] = [0.25, 0.9, 1.0, 1.0];
+/// The main road's start line and finish line across the road.
+const START_LINE: [f32; 4] = [0.3, 1.0, 0.35, 1.0];
+const FINISH_LINE: [f32; 4] = [1.0, 0.3, 0.3, 1.0];
 
 /// A press on a point that may become a drag of the chosen points.
 #[derive(Clone, Debug)]
@@ -457,6 +461,35 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         });
         return format!("junctions: {junctions:?}");
     }
+    // The main road's "Road ends at its points" ticked or not.
+    if let Some(on) = match what {
+        "ends-on" => Some(true),
+        "ends-off" => Some(false),
+        _ => None,
+    } {
+        let Some(Spec::Road(road)) = current(editor).map(|l| l.spec) else {
+            return "choose a road line first".to_owned();
+        };
+        if !road.main {
+            return "the road's ends are the main road's setting".to_owned();
+        }
+        edit(editor, |l, _| line_tool::set_ends_at_points(l, on));
+        return format!("ends at points: {on}");
+    }
+    // "Start line here" / "Finish line here" ticked (or not) for the chosen point.
+    if let Some((end, on)) = match what {
+        "start-here" => Some((RouteEnd::Start, true)),
+        "start-off" => Some((RouteEnd::Start, false)),
+        "finish-here" => Some((RouteEnd::Finish, true)),
+        "finish-off" => Some((RouteEnd::Finish, false)),
+        _ => None,
+    } {
+        let Some(&k) = editor.lines.selected.iter().next() else {
+            return "choose a point of the main road first".to_owned();
+        };
+        edit(editor, |l, _| line_tool::set_route_end(l, k, end, on));
+        return format!("{} at point {}: {on}", end.name(), k + 1);
+    }
     if what == "sidewalks-both" {
         let (Some(line), Some(&k)) = (current(editor), editor.lines.selected.iter().next()) else {
             return "choose a point of a road line first".to_owned();
@@ -531,8 +564,14 @@ pub(super) fn missing_texture_of(editor: &Editor, line: &Line) -> Option<String>
         rc2k_core::stage_edit::check::texture_problem_of(&table, found.texture).is_some()
     })?;
     let place = point.map_or_else(String::new, |p| format!(" point {p}"));
+    // A run's pictures are numbers in its rows, often laid by a look, which adds what is missing.
+    let way_out = if found.path.ends_with("run") {
+        "lay the look again (it adds the pictures the stage lacks), or give that run another picture (its number in the run's rows)"
+    } else {
+        "add the texture again (the Textures window) or give that setting another one (its Pick button)"
+    };
     Some(format!(
-        "{}{place} ({}) names texture {}, which the stage's table has no entry for: add the texture again (the Textures window) or give that setting another one (its Pick button)",
+        "{}{place} ({}) names texture {}, which the stage's table has no entry for: {way_out}",
         line.label(),
         found.path,
         found.texture
@@ -917,6 +956,46 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                     (k + 1).to_string(),
                 );
             }
+        }
+        // The main road's start and finish lines across the road, where Apply lays them (or, on
+        // the line being edited, why its line has no room for the route).
+        match worked.as_ref().and_then(|w| w.route.as_ref()) {
+            Some(Ok(route)) => {
+                for (timed, tone, name) in [
+                    (route.start, START_LINE, "start"),
+                    (route.finish, FINISH_LINE, "finish"),
+                ] {
+                    let across = [-timed.along[1], timed.along[0]];
+                    let end = |side: f64| {
+                        line_tool::raised(
+                            [
+                                timed.at[0] + across[0] * timed.half_width * side,
+                                timed.at[1] + across[1] * timed.half_width * side,
+                            ],
+                            timed.height,
+                        )
+                    };
+                    if let Some((a, b)) = screen.segment(end(-1.0), end(1.0)) {
+                        list.add_line(a, b, OUTLINE)
+                            .thickness((3.0 + OUTLINE_EXTRA) * scale)
+                            .build();
+                        list.add_line(a, b, tone).thickness(3.0 * scale).build();
+                        if mine {
+                            list.add_text([b[0] + r, b[1] - r], tone, name);
+                        }
+                    }
+                }
+            }
+            Some(Err(why)) if mine => {
+                if let Some(at) = shown
+                    .points
+                    .first()
+                    .and_then(|p| on_window(screen, &ground, p))
+                {
+                    list.add_text([at[0] + r * 1.4, at[1] + r * 3.0], FLAGGED, why);
+                }
+            }
+            _ => {}
         }
         if !line.is_built() {
             if let Some(at) = shown
@@ -1982,6 +2061,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 ),
             }
         }
+        ends_option(ui, editor, road);
     } else {
         {
             let _wrap = ui.push_text_wrap_pos(0.0);
@@ -2095,10 +2175,15 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     let metres = line.path_length();
     if line.points.len() >= 2 {
         if road.main {
-            ui.text(format!(
-                "Between the start and the finish: {metres:.0} m, about {} checkpoints",
-                (metres / 8.0).round()
-            ));
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            match editor.lines.worked.of(line).and_then(|w| w.route.clone()) {
+                Some(Ok(route)) => ui.text(format!(
+                    "Between the start and the finish: {:.0} m, {} checkpoints",
+                    route.length, route.span
+                )),
+                Some(Err(why)) => ui.text_colored(FLAGGED, why),
+                None => ui.text(format!("Length: {metres:.0} m")),
+            }
         } else {
             ui.text(format!("Length: {metres:.0} m"));
         }
@@ -2221,6 +2306,26 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
 
 /// The sliders of the road's junction settings: the kerb radius at the corners where it starts or
 /// ends on another road (0 sharp), and the blend length over which it eases into a junction.
+/// "Road ends at its points": the main road ends at its line's first and last points with the
+/// run-up and run-out inside the line, or (off, as a stage's road was before) goes on straight past
+/// them.
+fn ends_option(ui: &Ui, editor: &mut Editor, road: Road) {
+    let mut at_points = road.ends == RoadEnds::AtPoints;
+    if ui.checkbox("Road ends at its points##roadends", &mut at_points) {
+        edit(editor, |l, _| line_tool::set_ends_at_points(l, at_points));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            format!(
+                "On: the road ends exactly at its first and last points, so its ends curve as drawn. The run-up ({RUN_UP} checkpoints, about {:.0} m) and the run-out ({RUN_OUT}, about {:.0} m) are inside the line: the start line is that far after the first point and the finish line that far before the last, unless a point is marked \"Start line here\" or \"Finish line here\" (Point tab). A line too short for them is refused with the length it needs. Off: the start line is on the first point, the finish line on the last, and the road goes on straight past them for the run-up and run-out (a stage made before this choice is so until you tick it; Apply builds it the new way then). Turning it off takes the start and finish marks off.",
+                RUN_UP as f64 * f64::from(TILE),
+                RUN_OUT as f64 * f64::from(TILE)
+            ),
+        );
+    }
+}
+
 fn junction_settings(ui: &Ui, editor: &mut Editor, road: Road) {
     let (kerb_low, kerb_high) = road_line::KERB_RADII.into_inner();
     let (blend_low, blend_high) = road_line::BLEND_LENGTHS.into_inner();

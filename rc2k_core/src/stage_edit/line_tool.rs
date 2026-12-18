@@ -18,6 +18,7 @@ use super::road_height;
 use super::road_line::{self, Road};
 use super::road_looks::{PictureTurn, Strip};
 use super::road_over;
+use super::road_route::{RoadEnds, RouteEnd};
 use super::road_sections::{RoadSection, Sides};
 use super::session::{Applied, Session};
 use super::stream::{RoadRef, Stream, build_stream};
@@ -551,8 +552,9 @@ pub(super) fn turn_round(line: &mut Line) -> Result<(), String> {
     for p in &mut line.points {
         p.section = None;
         p.gap = false;
-        // What was before a bump is after it.
+        // What was before a bump is after it, and the start line is where the finish was.
         std::mem::swap(&mut p.reach_before, &mut p.reach_after);
+        p.route_end = p.route_end.map(RouteEnd::other);
     }
     for k in 1..n {
         line.points[n - k].gap = gaps[k];
@@ -598,7 +600,54 @@ pub fn set_split(line: &mut Line, selected: &BTreeSet<usize>, on: bool) {
     let last = line.points.len().saturating_sub(1);
     let ends: BTreeSet<usize> = [0, last].into();
     let inner: BTreeSet<usize> = selected.difference(&ends).copied().collect();
-    each_chosen(line, &inner, |p| p.split = on);
+    each_chosen(line, &inner, |p| {
+        p.split = on;
+        if on {
+            p.route_end = None;
+        }
+    });
+}
+
+/// Point `k` of the main road is the start line or the finish line (`end`, `on`) or not. A road has
+/// one of each: marking a point takes the mark off any other, and a split mark off the point.
+pub fn set_route_end(line: &mut Line, k: usize, end: RouteEnd, on: bool) {
+    if k >= line.points.len() {
+        return;
+    }
+    for (n, p) in line.points.iter_mut().enumerate() {
+        if n == k {
+            if on {
+                p.route_end = Some(end);
+                p.split = false;
+            } else if p.route_end == Some(end) {
+                p.route_end = None;
+            }
+        } else if on && p.route_end == Some(end) {
+            p.route_end = None;
+        }
+    }
+}
+
+/// Whether the main road's ends are at its points, with the run-up and run-out inside the line
+/// (`on`), or past them. A road past its points has its start and finish on its first and last
+/// points, so its start and finish marks are taken off.
+pub fn set_ends_at_points(line: &mut Line, on: bool) {
+    let Spec::Road(road) = line.spec else {
+        return;
+    };
+    line.spec = Spec::Road(Road {
+        ends: if on {
+            RoadEnds::AtPoints
+        } else {
+            RoadEnds::PastPoints
+        },
+        ..road
+    });
+    if !on {
+        for p in &mut line.points {
+            p.route_end = None;
+        }
+    }
 }
 
 /// A road width typed in metres as the half width in millimetres the road can have (the least and
@@ -690,7 +739,8 @@ pub fn first_sidewalk(section: &RoadSection, sides: Sides) -> bool {
 }
 
 /// Road line `id` made the stage's main road and every other road line a secondary road. A road
-/// that is no longer the main one gives up its split marks (only the main road has splits).
+/// that is no longer the main one gives up its split, start and finish marks (only the main road
+/// has a route).
 pub fn set_main(lines: &mut [Line], id: u32) {
     for l in lines {
         if let Spec::Road(r) = l.spec {
@@ -701,6 +751,7 @@ pub fn set_main(lines: &mut [Line], id: u32) {
             if l.id != id {
                 for p in &mut l.points {
                     p.split = false;
+                    p.route_end = None;
                 }
             }
         }
@@ -711,7 +762,11 @@ pub fn set_main(lines: &mut [Line], id: u32) {
 /// stage's road, its verge and its ground; the first road line of a stage is its main road, the
 /// next ones are secondary roads.
 pub fn new_road(image: &CourseImage, lines: &[Line]) -> Road {
-    let mut road = Road::default();
+    // A new road ends at its points: the road the player draws is the whole road.
+    let mut road = Road {
+        ends: RoadEnds::AtPoints,
+        ..Road::default()
+    };
     if let Some((r, v, g)) = new_stage::looks_of_three(image) {
         (road.road, road.verge, road.ground) = (r, v, g);
     }
@@ -721,10 +776,11 @@ pub fn new_road(image: &CourseImage, lines: &[Line]) -> Road {
     road
 }
 
-/// A new secondary road line `id` leaving the road line `from` at its point `k`: the road's
-/// settings, and from its first point (there) the section the road has at that point, so that the
-/// side road looks as the road it leaves does where it leaves it (its own sections change it
-/// further on).
+/// A new secondary road line `id` with the settings `road` leaving the road line `from` at its point
+/// `k`: its first point is there and attached to it (`road_attach`: it stays on that point when the
+/// point is moved and takes the road's height there), and has the section the road has at that
+/// point, so that the side road looks as the road it leaves does where it leaves it (its own
+/// sections change it further on).
 pub fn side_road(id: u32, from: &Line, road: Road, k: usize) -> Option<Line> {
     let point = from.points.get(k)?;
     let mut side = Line::new(
@@ -734,9 +790,11 @@ pub fn side_road(id: u32, from: &Line, road: Road, k: usize) -> Option<Line> {
             ..road
         }),
     );
-    let mut first = LinePoint::new(point.x, point.z);
-    first.section = from.section_at(k);
-    side.points.push(first);
+    side.points.push(LinePoint {
+        attach: Some(super::road_attach::at_point(from.id, k)),
+        section: from.section_at(k),
+        ..LinePoint::new(point.x, point.z)
+    });
     Some(side)
 }
 
@@ -1467,10 +1525,16 @@ mod tests {
         let second = new_road(&image, &lines);
         assert!(!second.main);
         let mut host = Line::new(1, Spec::Road(first));
-        host.points.push(LinePoint::new(5, 6));
-        let side = side_road(3, &host, first, 0).unwrap();
+        host.points = (0..5).map(|_| LinePoint::new(5, 6)).collect();
+        let side = side_road(3, &host, first, 4).unwrap();
         assert!(matches!(side.spec, Spec::Road(r) if !r.main && r.road == first.road));
-        assert_eq!(side.points, vec![LinePoint::new(5, 6)]);
+        assert_eq!(
+            side.points,
+            vec![LinePoint {
+                attach: Some(crate::stage_edit::road_attach::at_point(1, 4)),
+                ..LinePoint::new(5, 6)
+            }]
+        );
         lines.push(side);
         set_main(&mut lines, 3);
         let mains: Vec<bool> = lines
@@ -1996,5 +2060,27 @@ mod tests {
         assert!(why_not_reversed(&line).is_some());
         assert!(reverse(&mut line).is_err());
         assert!(why_not_reversed(&sectioned_main()).is_none());
+    }
+
+    #[test]
+    fn a_road_has_one_start_and_one_finish_mark_and_turning_it_round_swaps_them() {
+        let mut line = Line::new(1, Spec::Road(Road::default()));
+        line.points = (0..6).map(|k| LinePoint::new(k * 100_000, 0)).collect();
+        line.points[2].split = true;
+        set_ends_at_points(&mut line, true);
+        set_route_end(&mut line, 2, RouteEnd::Start, true);
+        assert_eq!(line.points[2].route_end, Some(RouteEnd::Start));
+        assert!(!line.points[2].split, "a start is not a split too");
+        set_route_end(&mut line, 1, RouteEnd::Start, true);
+        assert_eq!(line.points[2].route_end, None, "one start on a road");
+        set_route_end(&mut line, 4, RouteEnd::Finish, true);
+        reverse(&mut line).unwrap();
+        assert_eq!(line.points[4].route_end, Some(RouteEnd::Finish));
+        assert_eq!(line.points[1].route_end, Some(RouteEnd::Start));
+        // A split marked on the start takes the start's mark off; a road past its points has none.
+        set_split(&mut line, &[1].into(), true);
+        assert_eq!(line.points[1].route_end, None);
+        set_ends_at_points(&mut line, false);
+        assert!(line.points.iter().all(|p| p.route_end.is_none()));
     }
 }

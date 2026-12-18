@@ -262,8 +262,8 @@ pub struct HudBlock {
     /// The texture's rectangles, 16 bytes each (left, top, width, height), picked by number
     /// (sprites, markers, signs). Sign `v` is rectangle 0x4C + (v - 1) & 0xF.
     pub rects: [Rect; 0x61],
-    /// The stage marker's two colours (`draw_markers`) and the six dwords after them (probably
-    /// colours too; nothing reads them).
+    /// The players' marker colours on the stage bar and the map disc (`draw_markers`,
+    /// `draw_marker`, `draw_map_cars`; `rc2k_core::hud::drivers`).
     pub marker_colours: [u32; 8],
     /// The stage bar's four part colours, read at the byte position the kind table gives
     /// (`draw_stage_bar`).
@@ -397,9 +397,7 @@ impl HudBlock {
     pub const fn new() -> Self {
         HudBlock {
             rects: Rect::rows(RECT_ROWS),
-            marker_colours: [
-                0xffffff, 0xff0300, 0xff8d00, 0xf0ff00, 0xca1b, 0x2700ff, 0x21dcde, 0x8b00ff,
-            ],
+            marker_colours: rc2k_core::hud::drivers::MARKER_COLOURS,
             stage_colours: [0x212463, 0xe12626, 0x32a126, 0x227edc],
             sign_widths: [0x20, 0x22, 0x2d, 0x36, 0x38, 0x33, 0x32, 0x35],
             needle_kind: 0x0,

@@ -97,7 +97,8 @@ pub enum Topic {
     /// or the codes of the modes wanted ([`Mode::code`], with [`QueryArgs::numbers`]).
     Modes = 4,
     /// The mod's own settings, as the player has set them ([`SettingRecord`]). Arguments: none
-    /// for all of them, or the names of the settings wanted.
+    /// for all of them, or the names of the settings wanted. [`guest::settings`](crate::guest::settings)
+    /// asks for all of them and gives them as [`Settings`], to read by id.
     Settings = 5,
     /// How wide texts are when drawn in one of the game's fonts ([`TextWidthRecord`]), one
     /// record for each text, in the texts' order. Arguments: the texts as the ids, at least
@@ -466,20 +467,160 @@ pub struct ModeRecord {
     pub allows_stage_lists: bool,
 }
 
-/// One of the mod's own settings (those its manifest lists) with the value the player has
-/// given it: one record of the answer to a query of [`Topic::Settings`].
+/// One of the mod's own settings (those its manifest's `[[settings]]` list) with the value the
+/// player has given it, or its `default` when the player has not changed it: one record of the
+/// answer to a query of [`Topic::Settings`], and one of the [`Settings`] a HUD piece is told of
+/// ([`HudFrameIn::settings`](crate::hud::HudFrameIn::settings)).
+///
+/// A program reads its values through [`Settings`] (by the setting's id) or with the accessors
+/// below; each answers `None` when the setting is of another kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct SettingRecord {
-    /// Always `true` today: the setting is the mod's own.
-    pub own: bool,
-    /// The setting's name in the mod's manifest.
+    /// The setting's `id` in the mod's manifest.
     pub name: String,
-    /// What the setting is: 0 a switch, 1 a slider, 2 a list of choices.
-    pub kind: u8,
-    /// The value: 0 or 1 for a switch, the number for a slider, the place of the choice from
-    /// 0 for a list of choices.
+    /// What the setting is: its manifest's `kind`.
+    pub kind: SettingKind,
+    /// The value: 0 or 1 for a switch, the number for a slider, the place of the chosen choice
+    /// in the manifest's `choices`, from 0, for a choice.
     pub value: i64,
+}
+
+/// What a setting is, as its manifest's `kind` says ([`SettingRecord::kind`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum SettingKind {
+    /// `kind = "switch"`: on or off.
+    Switch = 0,
+    /// `kind = "slider"`: a whole number between the manifest's `min` and `max`.
+    Slider = 1,
+    /// `kind = "choice"`: one of the manifest's `choices`.
+    Choice = 2,
+}
+
+impl SettingKind {
+    /// The kind a code names; `None` for a code no kind has.
+    #[doc(hidden)]
+    pub const fn from_code(code: u8) -> Option<SettingKind> {
+        match code {
+            0 => Some(SettingKind::Switch),
+            1 => Some(SettingKind::Slider),
+            2 => Some(SettingKind::Choice),
+            _ => None,
+        }
+    }
+}
+
+/// The settings of the program's own mod, with their values: what the player chose on the mod's
+/// page of the Mods list, or each setting's `default`. A program never sees another mod's.
+///
+/// Every kind of interface handler reads them the same way: a HUD piece is given them in its
+/// input ([`HudFrameIn::settings`](crate::hud::HudFrameIn::settings)), and any other handler
+/// asks for them with [`guest::settings`](crate::guest::settings). A setting is then read by its
+/// `id` in the manifest, as the kind it is: [`switch`](Settings::switch),
+/// [`number`](Settings::number) or [`choice`](Settings::choice).
+///
+/// The values do not change while a handler runs. When the player changes a setting, the game
+/// starts the mod's program again (its memory is new), so a value kept from an earlier call is
+/// never an old one.
+///
+/// A course builder is not told its mod's settings: a rally gives it a setting's value as an
+/// argument instead (`"@id"` in the rally's `[course.args]`, read with
+/// [`BuildIn::arg`](crate::builder::BuildIn::arg)).
+///
+/// # Example
+///
+/// The manifest declares a switch:
+///
+/// ```toml
+/// [[settings]]
+/// id = "show_rivals"
+/// label = "Show the rivals"
+/// kind = "switch"
+/// default = true
+/// ```
+///
+/// and a handler reads it:
+///
+/// ```
+/// use rc2k_program::query::{SettingKind, SettingRecord, Settings};
+///
+/// fn shows_rivals(settings: &Settings) -> bool {
+///     // `None` only when the manifest has no switch `show_rivals`: keep its default.
+///     settings.switch("show_rivals").unwrap_or(true)
+/// }
+///
+/// // What the game gives when the player turned the switch off.
+/// let settings = Settings::new(vec![SettingRecord::new("show_rivals", SettingKind::Switch, 0)]);
+/// assert!(!shows_rivals(&settings));
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Settings(Vec<SettingRecord>);
+
+impl Settings {
+    /// The settings `records`, in the manifest's order. The game makes them; this is for a
+    /// program's own tests.
+    pub fn new(records: Vec<SettingRecord>) -> Settings {
+        Settings(records)
+    }
+
+    /// Every setting, in the order of the manifest's `[[settings]]`.
+    pub fn records(&self) -> &[SettingRecord] {
+        &self.0
+    }
+
+    /// The setting whose manifest `id` is `name`; `None` when the mod declares none of that id.
+    pub fn get(&self, name: &str) -> Option<&SettingRecord> {
+        self.0.iter().find(|setting| setting.name == name)
+    }
+
+    /// The switch `name`: `true` when it is on. `None` when the mod has no switch of that id.
+    pub fn switch(&self, name: &str) -> Option<bool> {
+        self.get(name)?.switch()
+    }
+
+    /// The slider `name`'s number. `None` when the mod has no slider of that id.
+    pub fn number(&self, name: &str) -> Option<i64> {
+        self.get(name)?.number()
+    }
+
+    /// The choice `name`: the place of the chosen one in the manifest's `choices`, from 0.
+    /// `None` when the mod has no choice setting of that id.
+    pub fn choice(&self, name: &str) -> Option<u32> {
+        self.get(name)?.choice()
+    }
+}
+
+impl SettingRecord {
+    /// The setting `name` of kind `kind` with the value `value` (as [`SettingRecord::value`]
+    /// says). The game makes them; this is for a program's own tests.
+    pub fn new(name: &str, kind: SettingKind, value: i64) -> SettingRecord {
+        SettingRecord {
+            name: String::from(name),
+            kind,
+            value,
+        }
+    }
+
+    /// A switch's value: `true` when on. `None` for a slider or a choice.
+    pub fn switch(&self) -> Option<bool> {
+        (self.kind == SettingKind::Switch).then_some(self.value != 0)
+    }
+
+    /// A slider's number. `None` for a switch or a choice.
+    pub fn number(&self) -> Option<i64> {
+        (self.kind == SettingKind::Slider).then_some(self.value)
+    }
+
+    /// A choice's place in the manifest's `choices`, from 0. `None` for a switch or a slider.
+    pub fn choice(&self) -> Option<u32> {
+        if self.kind == SettingKind::Choice {
+            u32::try_from(self.value).ok()
+        } else {
+            None
+        }
+    }
 }
 
 /// A mod the player has installed: one record of the answer to a query of [`Topic::Mods`].
@@ -1080,18 +1221,14 @@ impl ModeRecord {
 impl SettingRecord {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
-        out.bool(self.own)
-            .text(&self.name)
-            .u8(self.kind)
-            .i64(self.value);
+        out.text(&self.name).u8(self.kind as u8).i64(self.value);
     }
 
     #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<SettingRecord> {
         Some(SettingRecord {
-            own: f.bool()?,
             name: String::from(f.text()?),
-            kind: f.u8()?,
+            kind: SettingKind::from_code(f.u8()?)?,
             value: f.i64()?,
         })
     }
@@ -1129,6 +1266,26 @@ mod tests {
         let mut rec = Rec::open(&longer).unwrap();
         assert!(read(&mut rec.fields).is_some());
         assert!(rec.ends(1), "a newer version may append");
+    }
+
+    #[test]
+    fn the_most_settings_a_mod_has_fit_the_room_their_query_takes() {
+        let mut block = crate::block::BlockWriter::new();
+        let longest = "s".repeat(crate::limits::MAX_NAME_BYTES);
+        for _ in 0..crate::limits::MAX_MOD_SETTINGS {
+            let mut out = Out::new(Topic::Settings.latest_version());
+            SettingRecord::new(&longest, SettingKind::Slider, i64::MIN).write(&mut out);
+            block
+                .record(Topic::Settings.answer_tag(), &out.finish().unwrap())
+                .unwrap();
+        }
+        let bytes = block.finish();
+        assert!(bytes.len() <= crate::limits::MAX_SETTINGS_ANSWER_BYTES);
+        let read = read_answer_of::<SettingRecord>(&bytes).unwrap();
+        assert_eq!(read.len(), crate::limits::MAX_MOD_SETTINGS);
+        let settings = Settings::new(read);
+        assert_eq!(settings.number(&longest), Some(i64::MIN));
+        assert_eq!(settings.choice(&longest), None);
     }
 
     #[test]
@@ -1227,12 +1384,7 @@ mod tests {
             ModeRecord::read,
         );
         check(
-            SettingRecord {
-                own: true,
-                name: "tyres".into(),
-                kind: 2,
-                value: 1,
-            },
+            SettingRecord::new("tyres", SettingKind::Choice, 1),
             SettingRecord::write,
             SettingRecord::read,
         );

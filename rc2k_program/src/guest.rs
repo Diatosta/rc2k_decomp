@@ -488,6 +488,41 @@ pub fn query<T: crate::query::Answer>(
     crate::query::read_answer_of(&bytes).ok_or(Error::Unexpected)
 }
 
+/// The settings of the program's own mod, with the values the player chose (or their
+/// defaults), to read by the settings' ids: a query of
+/// [`Topic::Settings`](crate::query::Topic::Settings) for all of them. A HUD piece need not ask:
+/// its input has them ([`HudFrameIn::settings`](crate::hud::HudFrameIn::settings)).
+/// [`Settings`](crate::query::Settings) says how the values are read and when they change.
+///
+/// # Errors
+///
+/// As [`query`]'s: [`Error::NotAllowed`] in a course builder, which has no queries;
+/// [`Error::QuotaUsed`] when the call has made all its queries; [`Error::NoGame`] on the
+/// developer's machine, where no game runs.
+///
+/// # Example
+///
+/// ```
+/// use rc2k_program::error::Error;
+/// use rc2k_program::guest;
+///
+/// /// Whether the player wants the long version of the program's page: the mod's switch `long`.
+/// fn long_page() -> Result<bool, Error> {
+///     let settings = guest::settings()?;
+///     Ok(settings.switch("long").unwrap_or(false))
+/// }
+///
+/// // No game runs the documentation's examples.
+/// assert_eq!(long_page(), Err(Error::NoGame));
+/// ```
+pub fn settings() -> Result<crate::query::Settings, Error> {
+    let records = query::<crate::query::SettingRecord>(
+        &crate::query::QueryArgs::none(),
+        crate::limits::MAX_SETTINGS_ANSWER_BYTES,
+    )?;
+    Ok(crate::query::Settings::new(records))
+}
+
 /// How wide each of `texts` is when drawn in the game's font `font` (0 to
 /// [`GAME_FONTS`](crate::limits::GAME_FONTS) less one, as [`Font::Game`](crate::draw::Font::Game)
 /// names it): one record for each text, in the same order. A record holds the width as a share

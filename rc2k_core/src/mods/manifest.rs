@@ -446,11 +446,9 @@ impl Manifest {
                 .map_err(|e| format!("mod.toml: depends: `{other}`: {e}"))?;
             depends.push((named, need));
         }
-        let mut settings =
-            setting_def::defs_of(raw.settings).map_err(|e| format!("mod.toml: {e}"))?;
+        let settings = setting_def::defs_of(raw.settings).map_err(|e| format!("mod.toml: {e}"))?;
         let variants = setting_def::variants_of(raw.files_if, &settings)
             .map_err(|e| format!("mod.toml: {e}"))?;
-        setting_def::mark_unused_as_play(&mut settings, &variants);
         let mut programs: Vec<ProgramDef> = Vec::new();
         for program in raw.programs {
             let program = program.checked()?;

@@ -809,6 +809,11 @@ fn handle(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, request: Re
             );
         }
         Request::HostEdit(edit) => {
+            // A step made of several edits stops at the first the mode refuses: the rest would be
+            // undone with it, and their answers would hide its reason.
+            if editor.laying.as_ref().is_some_and(|job| job.failed) {
+                return;
+            }
             let answered = call_for_ops(
                 o,
                 screen,

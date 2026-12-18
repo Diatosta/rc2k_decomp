@@ -103,6 +103,9 @@ pub struct PaintTool {
     pub taken: Option<Taken>,
     /// The eyedropper is up: a click gives the look to the face clicked.
     pub armed: bool,
+    /// The kinds of the taken look's two textures while the course is loaded again numbered
+    /// otherwise: their places in the new table are found once it is loaded.
+    renumbering: Option<[u32; 2]>,
     /// The window is shown.
     pub open: bool,
     going: Option<Going>,
@@ -123,6 +126,7 @@ impl Default for PaintTool {
             parts: Parts::DEFAULT,
             taken: None,
             armed: false,
+            renumbering: None,
             open: false,
             going: None,
             hover: None,
@@ -132,15 +136,50 @@ impl Default for PaintTool {
     }
 }
 
-impl PaintTool {
-    /// A new course is the editor's: nothing is known of the old one.
-    pub fn reset(&mut self) {
-        self.going = None;
-        self.hover = None;
-        self.found_for = None;
-        self.preview.clear();
-        self.taken = None;
-        self.armed = false;
+/// The course is loaded again numbered otherwise (a mod's program built it again, a stage was saved
+/// and loaded from its file): a stroke and the hover are forgotten, and the taken look is kept by
+/// its textures' kinds, which `find_taken_again` gives their places in the new table once it is
+/// loaded. A look whose texture the table does not name is forgotten.
+pub(super) fn renumbered(editor: &mut Editor) {
+    let kinds = editor.paint.taken.and_then(|taken| {
+        let kind = |texture: u16| match texture {
+            0 => Some(0),
+            _ => editor.texture_kind(usize::from(texture)),
+        };
+        Some([kind(taken.look.texture)?, kind(taken.look.second_texture)?])
+    });
+    let tool = &mut editor.paint;
+    tool.going = None;
+    tool.hover = None;
+    tool.found_for = None;
+    tool.preview.clear();
+    tool.renumbering = kinds;
+    if kinds.is_none() {
+        tool.taken = None;
+        tool.armed = false;
+    }
+}
+
+/// The course loaded again: the taken look's textures are those of the kinds it had, in the new
+/// table. Forgotten, and said, when the course no longer has one of them.
+pub(super) fn find_taken_again(editor: &mut Editor) {
+    let Some(kinds) = editor.paint.renumbering.take() else {
+        return;
+    };
+    let Some(taken) = editor.paint.taken else {
+        return;
+    };
+    let slots = kinds
+        .map(|kind| rc2k_core::stage_edit::dropper::slot_of_kind(editor.texture_kinds(), kind));
+    match slots {
+        [Some(first), Some(second)] => {
+            editor.paint.taken = Some(taken.with_textures(first, second));
+        }
+        _ => {
+            editor.paint.taken = None;
+            editor.paint.armed = false;
+            editor.message = "the taken look is forgotten: the course built again has none of its textures (take it again)".to_owned();
+        }
     }
 }
 
@@ -550,8 +589,29 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor) {
     }
 }
 
+/// The taken look's pictures in words: the texture's place and kind, and the picture over it.
+fn taken_picture(editor: &Editor, taken: &Taken) -> String {
+    let named = |texture: u16| match editor.texture_kind(usize::from(texture)) {
+        Some(kind) => format!("texture {texture} (kind {kind})"),
+        None => format!("texture {texture}"),
+    };
+    format!(
+        "Picture: {}; {}",
+        named(taken.look.texture),
+        match taken.look.second_texture {
+            0 => "no picture over it".to_owned(),
+            over => format!("over it {}", named(over)),
+        }
+    )
+}
+
 fn contents(ui: &Ui, editor: &mut Editor) {
     let _wrap = ui.push_text_wrap_pos(ui.current_font_size() * 28.0);
+    let picture_text = editor
+        .paint
+        .taken
+        .map(|taken| taken_picture(editor, &taken))
+        .unwrap_or_default();
     let tool = &mut editor.paint;
     ui.text("Paint (hold X and sweep with the left button)");
     for what in What::ALL {
@@ -587,15 +647,7 @@ fn contents(ui: &Ui, editor: &mut Editor) {
     match tool.taken {
         None => ui.text_disabled("No look taken yet."),
         Some(taken) => {
-            ui.text(format!(
-                "Picture: texture {}{}",
-                taken.look.texture,
-                if taken.look.second_texture != 0 {
-                    format!(", over it {}", taken.look.second_texture)
-                } else {
-                    String::new()
-                }
-            ));
+            ui.text(&picture_text);
             ui.text(format!("Lay: turned {}", taken.look.kind & 7));
             ui.text(format!(
                 "Light: {}, {}, {}, {} at the corners",

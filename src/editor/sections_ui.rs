@@ -2,8 +2,9 @@
 //! checkpoints into stretches with a look of their own (light, fog, sun, lamps, weather) that
 //! changes gradually between two checkpoints. The rules are `rc2k_core::stage_edit::sections`;
 //! this is the window, the route overlay (each section's colour along the route, the blends
-//! thicker), the preview (the race follows the sections the editor holds, so the scene shows the
-//! look at the camera's place) and the reading and writing of the stage's files.
+//! thicker), the preview (the race follows the sections the editor holds: the scene shows the
+//! selected section's look, or the look at the camera's place, live as it is edited) and the
+//! reading and writing of the stage's files.
 
 use super::panel::Screen;
 use super::state::{Editor, Target};
@@ -302,6 +303,40 @@ fn chooser(ui: &Ui, editor: &mut Editor) {
     }
 }
 
+/// The look the editor's view is drawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    /// The selected section's, wherever the camera is (while the window is open): what is edited
+    /// is seen at once.
+    Selected,
+    /// The look at the camera's place, as the race has it there (the blends between sections).
+    AtCamera,
+    /// The stage's own, as if it had no sections.
+    Own,
+}
+
+impl Shown {
+    const ALL: [Shown; 3] = [Shown::Selected, Shown::AtCamera, Shown::Own];
+
+    fn label(self) -> &'static str {
+        match self {
+            Shown::Selected => "The selected section's look",
+            Shown::AtCamera => "The look at the camera (as in the race)",
+            Shown::Own => "The stage's own look",
+        }
+    }
+
+    /// The test driver's word.
+    #[cfg(feature = "remote")]
+    fn word(self) -> &'static str {
+        match self {
+            Shown::Selected => "selected",
+            Shown::AtCamera => "camera",
+            Shown::Own => "own",
+        }
+    }
+}
+
 /// A look the player may take for a section: a label and a stage's preferences.
 struct Source {
     label: String,
@@ -331,12 +366,12 @@ pub struct State {
     pub here: Option<u32>,
     /// The window is open.
     pub open: bool,
-    /// The race is to follow the sections (the preview); the stage's own look when off.
-    preview: bool,
+    /// The look the view is drawn in.
+    shown: Shown,
     /// The race's table is to be made again from the sections (something changed).
     stale: bool,
-    /// The table the race has was made for the preview being on and the sections not plain.
-    pushed: Option<bool>,
+    /// What the table the race has was made for: the look shown and the section selected.
+    pushed: Option<(Shown, usize)>,
     /// A click on the route picks a checkpoint for the new section.
     picking: bool,
     pub(super) selected: usize,
@@ -380,7 +415,7 @@ impl State {
             places: Vec::new(),
             places_for: None,
             here: None,
-            preview: true,
+            shown: Shown::Selected,
             stale: true,
             pushed: None,
             picking: false,
@@ -483,7 +518,9 @@ fn read_places(
 }
 
 /// Each frame the race is on: the checkpoints' places, the course's end and the table the race
-/// follows kept as the sections and the preview say.
+/// follows kept as the sections and the look shown say: the sections whole (the look at the
+/// camera, always while the window is closed), a table of the selected section alone, or none (the
+/// stage's own look).
 pub(super) fn sync(
     race: &crate::race::owner::Race,
     scene: &crate::scene::owner::Scene,
@@ -500,11 +537,18 @@ pub(super) fn sync(
         editor.sections.stale = true;
     }
     let s = &mut editor.sections;
-    let want = s.preview && !s.doc.is_plain();
+    // With the window closed the view is the race's: the look at the camera.
+    let shown = if s.open { s.shown } else { Shown::AtCamera };
+    let want = (shown, s.selected);
     if s.stale || s.pushed != Some(want) {
         s.stale = false;
         s.pushed = Some(want);
-        let table = want.then(|| s.doc.to_race(&s.own));
+        let table = match shown {
+            _ if s.doc.is_plain() => None,
+            Shown::Selected => s.doc.to_race_only(s.selected, &s.own),
+            Shown::AtCamera => Some(s.doc.to_race(&s.own)),
+            Shown::Own => None,
+        };
         crate::race::sections::edit(race, scene, table)?;
         // The camera's place is looked at again for the look in force.
         editor.route_at = None;
@@ -794,6 +838,25 @@ fn said(editor: &mut Editor, result: Result<String, String>) {
     }
 }
 
+/// What the view is drawn in, chosen; the undo and redo of the sections beside it.
+fn shown_choice(ui: &Ui, editor: &mut Editor) {
+    let labels: Vec<&str> = Shown::ALL.iter().map(|s| s.label()).collect();
+    let mut chosen = Shown::ALL
+        .iter()
+        .position(|s| *s == editor.sections.shown)
+        .unwrap_or(0);
+    ui.set_next_item_width(ui.current_font_size() * 18.0);
+    if ui.combo_simple_string("The view shows", &mut chosen, &labels) {
+        editor.sections.shown = Shown::ALL[chosen];
+    }
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "The selected section's look is shown wherever the camera is, so every change of it is seen at once; the look at the camera is the race's (each section where it is, changing over its blend); the stage's own is the look without sections",
+        );
+    }
+    ui.same_line();
+}
+
 /// The window's contents.
 pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     let _wrap = ui.push_text_wrap_pos(0.0);
@@ -809,8 +872,7 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
             format!("The stage's sections could not be read: {why}"),
         );
     }
-    ui.checkbox("Show the look at the camera", &mut editor.sections.preview);
-    ui.same_line();
+    shown_choice(ui, editor);
     {
         let _off = ui.begin_disabled_with_cond(!editor.can_undo());
         if ui.button("Undo") {
@@ -1066,24 +1128,13 @@ fn sky_and_look_remove(ui: &Ui, editor: &mut Editor, n: usize) {
     }
     ui.same_line();
     if ui.button("Take") {
-        let s = &mut editor.sections;
-        let look = s
-            .sources
-            .get(s.section_source)
-            .map(|src| src.prefs.clone())
-            .filter(|prefs| *prefs != s.own);
-        let result = s
-            .doc
-            .set_look(finish, n, look)
-            .map(|()| "the look is taken".to_owned());
-        said(editor, result);
+        take_look(editor, n);
     }
     // The look as the section has it, adjusted by what the sliders say.
     let prefs = item
         .look
         .clone()
         .unwrap_or_else(|| editor.sections.own.clone());
-    let own = editor.sections.own.clone();
     let mut change: Option<Change> = None;
     for (group, colours) in COLOURS.iter().enumerate() {
         let label = ["Dark colour", "Lit colour", "Fog colour"][group];
@@ -1117,14 +1168,12 @@ fn sky_and_look_remove(ui: &Ui, editor: &mut Editor, n: usize) {
     if ui.checkbox("The lamps along the road are lit", &mut lamps_on) {
         change = Some(Box::new(move |p: &mut [u8]| set_lamps(p, lamps_on)));
     }
+    ui.text_disabled(
+        "As in the race, the light's level and strength light the objects and the cars (the ground keeps its own shading), and the sun turns the cars' shadows and the sun's glare.",
+    );
     if let Some(change) = change {
         gesture(ui, editor);
-        let result = editor
-            .sections
-            .doc
-            .adjust(finish, n, &own, change)
-            .map(|()| String::new());
-        said(editor, result);
+        adjust_look(editor, n, change);
     }
     if n > 0 {
         ui.separator();
@@ -1138,6 +1187,31 @@ fn sky_and_look_remove(ui: &Ui, editor: &mut Editor, n: usize) {
             said(editor, result);
         }
     }
+}
+
+/// Section `n` given the look chosen in "Look to take" (the stage's own: no look of its own).
+fn take_look(editor: &mut Editor, n: usize) {
+    let s = &mut editor.sections;
+    let look = s
+        .sources
+        .get(s.section_source)
+        .map(|src| src.prefs.clone())
+        .filter(|prefs| *prefs != s.own);
+    let result = s
+        .doc
+        .set_look(s.finish, n, look)
+        .map(|()| "the look is taken".to_owned());
+    said(editor, result);
+}
+
+/// Section `n`'s look changed by `change` (a step of undo, or part of the gesture going on).
+fn adjust_look(editor: &mut Editor, n: usize, change: Change) {
+    let s = &mut editor.sections;
+    let result = s
+        .doc
+        .adjust(s.finish, n, &s.own, change)
+        .map(|()| String::new());
+    said(editor, result);
 }
 
 /// How far behind a checkpoint and how high the camera is put by `camera_behind`, in metres.
@@ -1199,14 +1273,135 @@ pub(super) fn describe(editor: &Editor) -> String {
             )
         })
         .collect();
+    let selected = s.doc.items().get(s.selected).map(|i| {
+        let prefs = i.look.as_deref().unwrap_or(&s.own);
+        let figures: Vec<String> = FIGURES
+            .iter()
+            .map(|f| {
+                format!(
+                    "{} {}",
+                    f.name.replace(' ', "").to_lowercase(),
+                    f.get(prefs)
+                )
+            })
+            .collect();
+        format!(
+            "selected {}: {} snow {} lights {} lamps {}",
+            s.selected + 1,
+            figures.join(" "),
+            snow(prefs),
+            cars_lights(prefs),
+            lamps(prefs)
+        )
+    });
     format!(
-        "{} sections [{}]; camera at checkpoint {}; {} checkpoints; finish {}; preview {}; unsaved {}",
+        "{} sections [{}]; {}; camera at checkpoint {}; {} checkpoints; finish {}; view shows {}; unsaved {}",
         items.len(),
         items.join("; "),
+        selected.unwrap_or_default(),
         s.here.map_or_else(|| "?".to_owned(), |c| c.to_string()),
         s.places.len(),
         s.finish,
-        s.preview,
+        s.shown.word(),
         s.unsaved()
     )
+}
+
+/// The test driver's change of the sections, as the window makes it: `window on|off`, `select N`
+/// (from 1), `show selected|camera|own` (the look the view is drawn in), `sources` (the looks to
+/// take, numbered from 0), `take N` (look N taken for the selected section), `set FIGURE VALUE` (a
+/// figure's name without spaces: `lightlevel`, `weathermost` ..), `colour dark|lit|fog R G B`,
+/// `snow|lights|lamps on|off`. No words: the sections described.
+#[cfg(feature = "remote")]
+pub(super) fn remote(editor: &mut Editor, words: &[&str]) -> Result<String, String> {
+    let number = |at: usize| -> Result<i32, String> {
+        words
+            .get(at)
+            .and_then(|w| w.parse().ok())
+            .ok_or_else(|| format!("a number expected after {}", words[at - 1]))
+    };
+    let on = |at: usize| match words.get(at).copied() {
+        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        _ => Err("on or off expected".to_owned()),
+    };
+    let n = editor.sections.selected;
+    let change: Change = match words.first().copied() {
+        None => return Ok(describe(editor)),
+        Some("window") => {
+            editor.sections.open = on(1)?;
+            return Ok(format!("the window is {}", words[1]));
+        }
+        Some("select") => {
+            let k = usize::try_from(number(1)? - 1)
+                .ok()
+                .filter(|&k| k < editor.sections.doc.items().len())
+                .ok_or("no such section")?;
+            editor.sections.selected = k;
+            return Ok(format!("section {} selected", k + 1));
+        }
+        Some("show") => {
+            let word = words.get(1).copied().unwrap_or_default();
+            editor.sections.shown = *Shown::ALL
+                .iter()
+                .find(|s| s.word() == word)
+                .ok_or("selected, camera or own expected")?;
+            return Ok(format!("the view shows {word}"));
+        }
+        Some("sources") => {
+            let labels: Vec<String> = editor
+                .sections
+                .sources
+                .iter()
+                .enumerate()
+                .map(|(k, s)| format!("{k} {}", s.label))
+                .collect();
+            return Ok(labels.join(" | "));
+        }
+        Some("take") => {
+            let k = usize::try_from(number(1)?)
+                .ok()
+                .filter(|&k| k < editor.sections.sources.len())
+                .ok_or("no such look")?;
+            editor.sections.section_source = k;
+            take_look(editor, n);
+            return Ok(editor.message.clone());
+        }
+        Some("set") => {
+            let name = words.get(1).ok_or("a figure's name expected")?;
+            let figure = *FIGURES
+                .iter()
+                .find(|f| f.name.replace(' ', "").eq_ignore_ascii_case(name))
+                .ok_or_else(|| format!("no figure {name}"))?;
+            let value = number(2)?;
+            Box::new(move |p: &mut [u8]| figure.put(p, value))
+        }
+        Some("colour") => {
+            let group = ["dark", "lit", "fog"]
+                .iter()
+                .position(|g| Some(g) == words.get(1))
+                .ok_or("dark, lit or fog expected")?;
+            let rgb = [number(2)?, number(3)?, number(4)?];
+            Box::new(move |p: &mut [u8]| {
+                for (figure, value) in COLOURS[group].iter().zip(rgb) {
+                    figure.put(p, value);
+                }
+            })
+        }
+        Some("snow") => {
+            let on = on(1)?;
+            Box::new(move |p: &mut [u8]| set_snow(p, on))
+        }
+        Some("lights") => {
+            let on = on(1)?;
+            Box::new(move |p: &mut [u8]| set_cars_lights(p, on))
+        }
+        Some("lamps") => {
+            let on = on(1)?;
+            Box::new(move |p: &mut [u8]| set_lamps(p, on))
+        }
+        Some(other) => return Err(format!("no sections command {other}")),
+    };
+    adjust_look(editor, n, change);
+    Ok(format!("section {} changed: {}", n + 1, words.join(" ")))
 }

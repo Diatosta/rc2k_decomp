@@ -55,6 +55,7 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         junction_corner_options(ui, editor, line, &chosen);
         if settings.main {
             split_option(ui, editor, line, &chosen);
+            route_end_options(ui, editor, line, &settings, &chosen);
         }
         if chosen.len() == 1 && ui.button("Point box (F2)##openbox") {
             crate::editor::commands::run(editor, Cmd::PointBox);
@@ -394,6 +395,50 @@ pub(super) fn split_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
     );
 }
 
+/// "Start line here" and "Finish line here": the chosen point of the main road is where its start
+/// line or its finish line is, in place of a run-up's length after the first point or a run-out's
+/// before the last (a road whose ends are at its points only).
+fn route_end_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, chosen: &[usize]) {
+    let one = match chosen {
+        [k] => Some(*k),
+        _ => None,
+    };
+    let why = if road.ends != RoadEnds::AtPoints {
+        Some(
+            "the road's start and finish are its first and last points: tick \"Road ends at its points\" in the Road tab to place them",
+        )
+    } else if one.is_none() {
+        Some("choose one point")
+    } else {
+        None
+    };
+    for (label, end) in [
+        ("Start line here##pointstart", RouteEnd::Start),
+        ("Finish line here##pointfinish", RouteEnd::Finish),
+    ] {
+        let mut on = one.is_some_and(|k| line.points[k].route_end == Some(end));
+        if end == RouteEnd::Finish {
+            ui.same_line();
+        } else {
+            ui.new_line();
+        }
+        let toggled = crate::editor::greyed::unless(ui, why, || ui.checkbox(label, &mut on));
+        if toggled && let Some(k) = one {
+            edit(editor, |l, _| line_tool::set_route_end(l, k, end, on));
+        }
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    crate::editor::hint::note(
+        ui,
+        "The start or finish line is at this point.",
+        format!(
+            "Unless a point is marked, the start line is a run-up's length ({RUN_UP} checkpoints, about {:.0} m) after the road's first point and the finish line a run-out's length ({RUN_OUT}, about {:.0} m) before its last. A marked point is the start (or finish) line instead; the run-up still needs that much road before the start line and the run-out that much after the finish line, and Apply refuses with the metres to move when there is not. A road has one of each: marking a point takes the mark off another. The view shows both lines across the road, start green, finish red.",
+            RUN_UP as f64 * f64::from(TILE),
+            RUN_OUT as f64 * f64::from(TILE)
+        ),
+    );
+}
+
 use rc2k_core::stage_edit::line_tool::SLIDER_MOST_RADIUS;
 
 /// The button that starts a section at the chosen point of a road line (it begins as what is in
@@ -542,7 +587,7 @@ pub(super) fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road:
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "Starts a new secondary road at this point: click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner; at a square junction corner it makes a T.",
+                "Starts a new secondary road at this point, its first point attached to it (it follows the point and takes the road's height there): click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner; at a square junction corner it makes a T.",
             );
         }
         return;
