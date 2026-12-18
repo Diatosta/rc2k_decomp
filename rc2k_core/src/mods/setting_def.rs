@@ -34,7 +34,7 @@ use serde::Deserialize;
 use std::fmt;
 
 /// The most settings a mod declares (the settings page lists them on one screen).
-pub const MOST_SETTINGS: usize = 5;
+pub const MOST_SETTINGS: usize = rc2k_program::limits::MAX_MOD_SETTINGS;
 /// The most choices of a choice setting.
 pub const MOST_CHOICES: usize = 16;
 /// The most `files_if` entries a mod has (every value of every setting may have a folder).
@@ -84,9 +84,11 @@ pub struct Def {
     pub kind: Kind,
     pub default: Value,
     /// Whether the value decides how the game plays: it is kept with a replay or a saved game
-    /// and counts in the mod's fingerprint. Worked out from the files, not declared: a setting
-    /// changes play when a folder of its `files_if` holds a file of a kind that decides play
-    /// (the manifest sets it for a setting no `files_if` uses, and `assess` for the rest).
+    /// and counts in the mod's fingerprint and its records. Worked out by what can reach a race,
+    /// never declared: a setting changes play when a folder of its `files_if` holds a file of a
+    /// kind that decides play, or when a rally of the mod reads it (`"@id"` in its rules or its
+    /// course builder's arguments); `assess` marks both. What a program reads of a setting does
+    /// not count: everything a program can do to a race is in the race's own record.
     pub changes_play: bool,
 }
 
@@ -450,12 +452,14 @@ pub(super) fn variants_of(raw: Vec<RawVariant>, defs: &[Def]) -> Result<Vec<Vari
     Ok(variants)
 }
 
-/// Marks the settings no variant uses as changing play: nothing says what they do, and a
-/// script a later host runs may read them. The rest start as looks only; `assess` marks each
-/// one whose variants' folders hold a file that decides play.
-pub(super) fn mark_unused_as_play(defs: &mut [Def], variants: &[Variant]) {
-    for def in defs {
-        def.changes_play = !variants.iter().any(|v| v.setting == def.id);
+/// Marks as changing play the settings named in `bound`: those a rally's rules or a course
+/// builder's arguments read (`"@id"`). The others keep what `assess` makes of their variants'
+/// files.
+pub fn mark_bound_as_play<'a>(defs: &mut [Def], bound: impl IntoIterator<Item = &'a str>) {
+    for id in bound {
+        if let Some(def) = defs.iter_mut().find(|d| d.id == id) {
+            def.changes_play = true;
+        }
     }
 }
 

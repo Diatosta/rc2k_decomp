@@ -108,6 +108,7 @@ fn frame(speed: f32) -> Vec<u8> {
         }],
         course: rc2k_program::course::CourseIn::default(),
         map: None,
+        settings: rc2k_program::query::Settings::default(),
     }
     .block()
     .expect("a frame the game can tell")

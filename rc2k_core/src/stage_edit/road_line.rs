@@ -3,8 +3,9 @@
 //! on flat ground, the route (checkpoints, timed places, a run-up and a run-out), the replay cameras
 //! and the route's map picture.
 //!
-//! The road's centre is the line's own curve (`lines::curve`) with a straight run-up before its first
-//! point and a run-out after its last. Along it the road is cut across at places a face apart
+//! The road's centre is the line's own curve (`lines::curve`); the main road's route lies along it as
+//! `road_route` says (its run-up and run-out inside the line, or, for a road from before that choice,
+//! straight on before its first point and after its last). Along it the road is cut across at places a face apart
 //! (closer in bends, so that a bend is not a corner); at each place the cross-section is eight points
 //! (the ground out to a skirt, the verge, the road, the same on the other side) and the faces are
 //! the quadrilaterals between two places (a sidewalk on a side adds two points and two bands there: the
@@ -31,11 +32,11 @@ use super::build::TWO_SIDED;
 use super::check::{CHECK, FIRST, MOST_FACES, NEXT, TIMED};
 use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT};
 use super::junction_patch::{self, PictureRecords};
-use super::lines::{Line, LinePoint, bends, curve_tagged};
+use super::lines::{Line, LinePoint, Spec, bends, curve_tagged};
 use super::look::{AddedFace, Look, switch};
 use super::new_stage::{
-    BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, LEAST_SPAN, MARK_18, MARK_24,
-    MOST_SPAN, MOST_TIMED, RUN_OUT, RUN_UP, STRAIGHT, TILE, header, marker, plain,
+    BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, MARK_18, MARK_24, MOST_SPAN,
+    MOST_TIMED, RUN_UP, STRAIGHT, TILE, header, marker, plain,
 };
 use super::placement;
 use super::road_blend::PictureBlend;
@@ -48,6 +49,7 @@ use super::road_looks::{self, PictureTurns};
 use super::road_network::PlaceOverride;
 use super::road_over::{self, Fade, Fades};
 use super::road_rivals::{Footprint, Rivals};
+use super::road_route::{self, Placed, RoadEnds, RouteEnd};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
@@ -208,6 +210,11 @@ pub struct Road {
     /// How the stage's junctions are built (the main road's setting is the stage's).
     #[serde(default, skip_serializing_if = "JunctionBuild::is_default")]
     pub junctions: JunctionBuild,
+    /// For the main road: whether the road ends at its line's first and last points with its
+    /// run-up and run-out inside the line, or goes on straight past them (`road_route`). A file
+    /// that does not say is a road past its points, as it was built.
+    #[serde(default, skip_serializing_if = "RoadEnds::is_default")]
+    pub ends: RoadEnds,
 }
 
 /// How a stage's junctions are built.
@@ -269,6 +276,7 @@ impl Default for Road {
             kerb_radius: DEFAULT_KERB_RADIUS,
             blend_length: DEFAULT_BLEND_LENGTH,
             junctions: JunctionBuild::default(),
+            ends: RoadEnds::default(),
         }
     }
 }
@@ -1403,6 +1411,20 @@ fn point_ways(points: &[LinePoint], centre: &Centre) -> Vec<f64> {
         .collect()
 }
 
+/// The ways of the points marked as the start line and the finish line (the first of each), given
+/// the way of each point (`point_ways`).
+fn placed_ends(points: &[LinePoint], ways: &[f64]) -> Placed {
+    let placed_at = |end: RouteEnd| {
+        ways.iter()
+            .zip(points)
+            .find_map(|(&way, p)| (p.route_end == Some(end)).then_some(way))
+    };
+    Placed {
+        start: placed_at(RouteEnd::Start),
+        finish: placed_at(RouteEnd::Finish),
+    }
+}
+
 /// The way along the road of each point that starts a section, with the section.
 fn section_ways(points: &[LinePoint], centre: &Centre) -> Vec<(f64, RoadSection)> {
     point_ways(points, centre)
@@ -1468,6 +1490,29 @@ pub struct Worked {
     /// The centre line as places (metres) with the height of the road there, a place at every
     /// bend of the line and at least every `WORKED_STEP` metres between.
     pub curve: Vec<(V2, f64)>,
+    /// For the main road: where its start and finish lines are, or why the line has no room for
+    /// its route (`road_route::plan`).
+    pub route: Option<Result<RouteShown, String>>,
+}
+
+/// Where a main road's start line and finish line lie, as the editor shows them before Apply.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RouteShown {
+    pub start: TimedLine,
+    pub finish: TimedLine,
+    /// The metres between them, and the checkpoints.
+    pub length: f64,
+    pub span: usize,
+}
+
+/// A start or finish line: the road's middle there (metres), the road's height there, its
+/// direction along the road and the road's half width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TimedLine {
+    pub at: V2,
+    pub height: f64,
+    pub along: V2,
+    pub half_width: f64,
 }
 
 /// The heights of road line `line` worked out as the build does (`profile_of`); none for a line
@@ -1500,7 +1545,41 @@ pub fn worked(line: &Line) -> Option<Worked> {
         }
         curve.push((place, profile.at(way)));
     }
-    Some(Worked { heights, curve })
+    let route = match line.spec {
+        Spec::Road(road) if road.main => Some(route_shown(line, &road, &points, &centre, &profile)),
+        _ => None,
+    };
+    Some(Worked {
+        heights,
+        curve,
+        route,
+    })
+}
+
+/// Where the start and finish lines of main road `line` (settings `road`; its `points`, centre line
+/// and heights worked out) lie, or why its line has no room for the route.
+fn route_shown(
+    line: &Line,
+    road: &Road,
+    points: &[LinePoint],
+    centre: &Centre,
+    profile: &Profile,
+) -> Result<RouteShown, String> {
+    let placed = placed_ends(points, &point_ways(points, centre));
+    let route = road_route::plan(&line.label(), centre.total, road.ends, placed)?;
+    let sections = Along::new(road, &section_ways(points, centre));
+    let timed = |way: f64| TimedLine {
+        at: centre.route_at(way),
+        height: profile.at(way),
+        along: centre.tangent(way),
+        half_width: sections.at(way, way).half,
+    };
+    Ok(RouteShown {
+        start: timed(route.start),
+        finish: timed(route.finish()),
+        length: route.length(),
+        span: route.span,
+    })
 }
 
 /// The points of a cut across the road, from the one side's outer edge to the other's, as the
@@ -1681,11 +1760,12 @@ fn over_laid(look: Look) -> Look {
 
 /// The first-timed checkpoints: the start line, the splits and the finish line. The splits are the
 /// ones `split_every` metres apart along the road (filling the road) and the ones the player placed
-/// (`placed`: their ways along the road, in metres), which are always kept: a spaced split closer
-/// than `LEAST_SPLIT` to a placed one (or to a spaced one before it) is left out.
+/// (`placed`: their ways from the start line, in metres), which are always kept: a spaced split
+/// closer than `LEAST_SPLIT` to a placed one (or to a spaced one before it) is left out.
 ///
-/// Refused, with the metres to move: a placed split nearer than `LEAST_SPLIT` to the start, the
-/// finish or another placed split; and more timed places than a stage has.
+/// Refused, with the metres to move: a placed split before the start line or after the finish
+/// line, or nearer than `LEAST_SPLIT` to the start, the finish or another placed split; and more
+/// timed places than a stage has.
 fn timed_places(
     span: usize,
     length: f64,
@@ -1716,6 +1796,25 @@ fn timed_places(
                 Ok(())
             }
         };
+        if way < 0.0 || way > length {
+            let (what, off) = if way < 0.0 {
+                ("before the start line", -way)
+            } else {
+                ("after the finish line", way - length)
+            };
+            let reason = format!(
+                "a split is {off:.0} m {what}: the splits are between the start and the finish line (move it, take its mark off, or place the {} elsewhere)",
+                if way < 0.0 {
+                    "start line"
+                } else {
+                    "finish line"
+                }
+            );
+            return Err(match spot(way) {
+                Some(place) => EditError::at(place, reason),
+                None => EditError::new(reason),
+            });
+        }
         near(0.0, "the start")?;
         near(length, "the finish")?;
         if n > 0 {
@@ -1848,6 +1947,9 @@ pub(super) struct Prep {
     pub length: f64,
     /// The way along the road, in metres, of each point the player made a split (`LinePoint::split`).
     pub placed_splits: Vec<f64>,
+    /// The ways of the points the player marked as the start line and the finish line
+    /// (`LinePoint::route_end`; the first of each).
+    pub placed_ends: Placed,
     /// The radius of the kerbs at the mouth where the road starts and where it ends, in metres: the
     /// `corner` of its first and last points where it meets another road (None where the point has
     /// none set: the junction palette's radius is taken).
@@ -1998,15 +2100,6 @@ const PREPARING: f64 = 0.1;
 const JOINING: f64 = 0.3;
 const LAYING: f64 = 0.5;
 
-/// Why the main road's length is not one a stage has.
-fn main_length_problem(label: &str, length: f64) -> String {
-    format!(
-        "{label} is {length:.0} m long: a stage's main road is {:.0} m to {:.0} m (the checkpoints a stage holds)",
-        LEAST_SPAN as f64 * CHECKPOINT_STEP,
-        MOST_SPAN as f64 * CHECKPOINT_STEP
-    )
-}
-
 /// The faces a cut across a road makes at the least (its road surface).
 const LEAST_FACES_PER_CUT: usize = 1;
 
@@ -2076,8 +2169,13 @@ impl Prep {
                 MOST_CUTS as f64 * CHECKPOINT_STEP / 1000.0
             )));
         }
-        if road.main && cuts > MOST_SPAN {
-            return Err(EditError::new(main_length_problem(&label, centre.total)));
+        // A road that ends at its points has its run-up and run-out between them.
+        if road.main && cuts > MOST_SPAN + road_route::inside_checkpoints(road.ends) {
+            return Err(EditError::new(road_route::length_problem(
+                &label,
+                centre.total,
+                road.ends,
+            )));
         }
         for m in centre.mitres.iter().filter(|m| m.turn > MOST_MITRE_TURN) {
             let spot = centre.spot(m.way);
@@ -2100,11 +2198,13 @@ impl Prep {
             Along::new(road, &section_ways(&points, &centre)).with_abrupt_starts_at(&corners);
         centre.widen_zones(&sections);
         let length = centre.total;
-        let placed_splits = point_ways(&points, &centre)
-            .into_iter()
+        let ways = point_ways(&points, &centre);
+        let placed_splits = ways
+            .iter()
             .zip(&points)
-            .filter_map(|(way, p)| p.split.then_some(way))
+            .filter_map(|(&way, p)| p.split.then_some(way))
             .collect();
+        let placed_ends = placed_ends(&points, &ways);
         Ok(Self {
             id: line.id,
             label,
@@ -2115,6 +2215,7 @@ impl Prep {
             fords,
             length,
             placed_splits,
+            placed_ends,
             drawn: line.points.iter().map(LinePoint::metres).collect(),
             warnings: warnings
                 .into_iter()
@@ -2129,20 +2230,28 @@ impl Prep {
     }
 }
 
-/// The ways each road is laid between and the cuts across it, about, apart: the main road from the
-/// run-up before its first checkpoint to the run-out after its last (with cuts `step` apart), a
-/// secondary road along its length.
+/// Where the route lies along the main road `prep` (`road_route::plan`): refused, at the line, when
+/// the line has no room for it.
+fn route_of(prep: &Prep) -> Result<road_route::RoutePlan, EditError> {
+    road_route::plan(&prep.label, prep.length, prep.road.ends, prep.placed_ends).map_err(|why| {
+        let at = prep.placed_ends.start.or(prep.placed_ends.finish);
+        match at {
+            Some(way) => EditError::at(prep.centre.spot(way).on(prep.id), why),
+            None => EditError::new(why),
+        }
+    })
+}
+
+/// The ways each road is laid between and the cuts across it, about, apart: the main road as its
+/// ends lie (`road_route::laid_range`, with cuts `step` apart), a secondary road along its length.
 fn laying_ranges(preps: &[Prep], main: usize, step: f64) -> Vec<(f64, f64, f64)> {
     preps
         .iter()
         .enumerate()
         .map(|(k, prep)| {
             if k == main {
-                (
-                    -(RUN_UP as f64) * step,
-                    prep.length + RUN_OUT as f64 * step,
-                    step,
-                )
+                let (from, to) = road_route::laid_range(prep.length, prep.road.ends, step);
+                (from, to, step)
             } else {
                 (0.0, prep.length, secondary_step(prep.length))
             }
@@ -2193,7 +2302,7 @@ pub struct TieRoad {
     prep: Prep,
     mouths: Vec<(f64, f64)>,
     /// The ways the road is laid between: a secondary road its length (on to the middle of a road
-    /// it ends on), the main road from its run-up to its run-out.
+    /// it ends on), the main road as its ends lie (`road_route::laid_range`).
     laid: (f64, f64),
 }
 
@@ -3630,13 +3739,9 @@ pub fn build_stage_pictured(
     };
     let mut preps = preps_of(roads, work)?;
     let label = preps[main].label.clone();
-    let length = preps[main].length;
-    let span = (length / CHECKPOINT_STEP).round() as usize;
-    if !(LEAST_SPAN..=MOST_SPAN).contains(&span) {
-        return Err(EditError::new(main_length_problem(&label, length)));
-    }
-    let step = length / span as f64;
-    let count = RUN_UP + span + RUN_OUT + 1;
+    let route_plan = route_of(&preps[main])?;
+    let (span, step, length) = (route_plan.span, route_plan.step, route_plan.length());
+    let count = route_plan.count();
     let mut ranges = laying_ranges(&preps, main, step);
     work.window(PREPARING, PREPARING + JOINING);
     let patch = roads[main].1.junctions == JunctionBuild::Patch;
@@ -3960,7 +4065,7 @@ pub fn build_stage_pictured(
         .collect();
     let fixed = fixed_point;
     // The route: the checkpoints of both ways, at `step` metres apart along the road.
-    let checkpoint_way = |k: usize| (k as f64 - RUN_UP as f64) * step;
+    let checkpoint_way = |k: usize| route_plan.checkpoint_way(k);
     // The road's face under a way along (the one after the last cut at or before it; at a junction's
     // hub, the hub's road face under the place).
     // The road faces of the junctions' hubs, the ones a place with no road face of the main road's
@@ -4033,8 +4138,19 @@ pub fn build_stage_pictured(
         length,
         step,
         f64::from(road.split_every) / MM,
-        &preps[main].placed_splits,
-        &|way| Some(preps[main].centre.spot(way).on(preps[main].id)),
+        &preps[main]
+            .placed_splits
+            .iter()
+            .map(|way| way - route_plan.start)
+            .collect::<Vec<f64>>(),
+        &|way| {
+            Some(
+                preps[main]
+                    .centre
+                    .spot(route_plan.start + way)
+                    .on(preps[main].id),
+            )
+        },
     )?;
     let chain_places: Vec<V2> = (0..count)
         .map(|k| centre.route_at(checkpoint_way(k)))
@@ -4140,6 +4256,7 @@ mod tests {
     use super::super::image::{FaceBytes, MARKER, dword, is_drawn};
     use super::super::line_tool;
     use super::super::lines::Spec;
+    use super::super::new_stage::{LEAST_SPAN, RUN_OUT};
     use super::super::over;
     use super::*;
     use crate::stage_edit::road_network::PlaceKey;
@@ -4234,6 +4351,183 @@ mod tests {
             }
             assert!(super::super::new_stage::made_here(&again));
         }
+    }
+
+    /// The S bend with its ends at its points (`RoadEnds::AtPoints`).
+    fn s_bend_at_points() -> Line {
+        let mut l = s_bend();
+        line_tool::set_ends_at_points(&mut l, true);
+        l
+    }
+
+    /// The places (metres, across the ground) of the forward route's checkpoints of `made`, and which
+    /// of them are timed.
+    fn route_places(made: &Built) -> (Vec<V2>, Vec<usize>) {
+        let again = CourseImage::parse(&made.image.pack()).unwrap();
+        let chain = route(&again, CHAIN);
+        let places = chain
+            .iter()
+            .map(|&n| {
+                let p = metres(&again, dword(&again.faces[n as usize], 4));
+                [p[0], p[2]]
+            })
+            .collect();
+        let timed = chain
+            .iter()
+            .enumerate()
+            .filter(|&(_, &n)| again.faces[n as usize][CHECK] == TIMED)
+            .map(|(k, _)| k)
+            .collect();
+        (places, timed)
+    }
+
+    /// The farthest any point of the stage's faces lies past the line's last point along the road's
+    /// last direction, in metres.
+    fn reach_past_the_end(made: &Built, l: &Line) -> f64 {
+        let n = l.points.len();
+        let (last, before) = (l.points[n - 1].metres(), l.points[n - 2].metres());
+        let along = unit(sub(last, before));
+        made.image
+            .points
+            .iter()
+            .map(|p| {
+                let at = [
+                    f64::from(p[0]) / f64::from(UNIT),
+                    f64::from(p[2]) / f64::from(UNIT),
+                ];
+                let d = sub(at, last);
+                d[0] * along[0] + d[1] * along[1]
+            })
+            .fold(f64::NEG_INFINITY, f64::max)
+    }
+
+    #[test]
+    fn a_road_at_its_points_ends_on_them_with_the_route_inside_the_line() {
+        let l = s_bend_at_points();
+        let made = build(&l, &road_of(&l)).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(course_problem(&made.image.pack()), None);
+        let (places, timed) = route_places(&made);
+        assert_eq!(places.len(), RUN_UP + made.span + RUN_OUT + 1);
+        let first = l.points[0].metres();
+        let last = l.points[l.points.len() - 1].metres();
+        // The route's first checkpoint is on the first point and its last on the last (the run-up
+        // and the run-out follow the line's own curve).
+        assert!(dist(places[0], first) < 0.01, "{:?}", places[0]);
+        assert!(dist(places[places.len() - 1], last) < 0.01);
+        assert_eq!(timed.first(), Some(&RUN_UP));
+        assert_eq!(timed.last(), Some(&(RUN_UP + made.span)));
+        // The start line is a run-up after the first point, along the curve.
+        let centre = Centre::of(&l.points).unwrap();
+        let step = centre.total / (made.span + RUN_UP + RUN_OUT) as f64;
+        assert!((made.length - (centre.total - 14.0 * step)).abs() < 1.0e-6);
+        assert!(dist(places[RUN_UP], centre.at(7.0 * step)) < 0.01);
+        // Nothing is laid on past the last point (the old road ran a run-out of 56 m beyond it): the
+        // ground beside the road's end reaches past it only as its own end's width.
+        let past = reach_past_the_end(&made, &l);
+        assert!(past < 1.0, "{past}");
+        let old = built(&s_bend());
+        assert!(reach_past_the_end(&old, &s_bend()) > 50.0);
+    }
+
+    #[test]
+    fn a_road_at_its_points_too_short_for_its_run_up_and_run_out_is_refused() {
+        let mut l = line(&[(0, 0), (150, 0)]);
+        line_tool::set_ends_at_points(&mut l, true);
+        let why = build(&l, &road_of(&l)).unwrap_err().to_string();
+        assert!(why.contains("at least 176 m"), "{why}");
+        let least = (LEAST_SPAN + RUN_UP + RUN_OUT) as i32 * TILE;
+        let mut long_enough = line(&[(0, 0), (least, 0)]);
+        line_tool::set_ends_at_points(&mut long_enough, true);
+        assert!(build(&long_enough, &road_of(&long_enough)).is_ok());
+    }
+
+    fn road_of(l: &Line) -> Road {
+        match l.spec {
+            Spec::Road(r) => r,
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn a_start_and_a_finish_placed_by_hand_are_where_the_points_are() {
+        let mut l = s_bend_at_points();
+        line_tool::set_route_end(&mut l, 2, RouteEnd::Start, true);
+        line_tool::set_route_end(&mut l, 17, RouteEnd::Finish, true);
+        let made = build(&l, &road_of(&l)).unwrap_or_else(|e| panic!("{e}"));
+        let (places, timed) = route_places(&made);
+        let start = places[timed[0]];
+        let finish = places[*timed.last().unwrap()];
+        assert!(dist(start, l.points[2].metres()) < 0.01, "{start:?}");
+        assert!(dist(finish, l.points[17].metres()) < 0.01, "{finish:?}");
+        // The run-up and the run-out lie inside the line, the road still ends at its points.
+        assert!(reach_past_the_end(&made, &l) < 1.0);
+    }
+
+    #[test]
+    fn a_placed_start_with_no_room_for_the_run_up_is_refused_at_the_point() {
+        let mut l = s_bend_at_points();
+        line_tool::set_route_end(&mut l, 1, RouteEnd::Start, true);
+        let err = build(&l, &road_of(&l)).unwrap_err();
+        assert!(
+            err.0.contains("run-up") && err.0.contains("move the start line"),
+            "{err}"
+        );
+        assert!(err.1.is_some());
+        // A road past its points takes no placed start.
+        let mut old = s_bend();
+        old.points[5].route_end = Some(RouteEnd::Start);
+        let why = build(&old, &road_of(&old)).unwrap_err().to_string();
+        assert!(why.contains("Road ends at its points"), "{why}");
+    }
+
+    #[test]
+    fn the_view_is_told_where_the_start_and_finish_lines_will_be() {
+        let mut l = s_bend_at_points();
+        let shown = worked(&l).unwrap().route.unwrap().unwrap();
+        let made = build(&l, &road_of(&l)).unwrap();
+        let (places, timed) = route_places(&made);
+        assert!(dist(shown.start.at, places[timed[0]]) < 0.01);
+        assert!(dist(shown.finish.at, places[*timed.last().unwrap()]) < 0.01);
+        assert!((shown.start.half_width - 4.0).abs() < 1.0e-9);
+        assert_eq!((shown.length, shown.span), (made.length, made.span));
+        // A line with no room for its route is told why; a secondary road has no route.
+        line_tool::set_route_end(&mut l, 1, RouteEnd::Start, true);
+        assert!(worked(&l).unwrap().route.unwrap().is_err());
+        l.spec = Spec::Road(Road {
+            main: false,
+            ..road_of(&l)
+        });
+        assert_eq!(worked(&l).unwrap().route, None);
+    }
+
+    #[test]
+    fn a_road_file_from_before_the_choice_is_a_road_past_its_points() {
+        let old: Road = toml::from_str(
+            "road = { kind = 4, texture = 1, switches = 0, second_kind = 0, second_texture = 0 }\n\
+             verge = { kind = 4, texture = 1, switches = 0, second_kind = 0, second_texture = 0 }\n\
+             ground = { kind = 4, texture = 1, switches = 0, second_kind = 0, second_texture = 0 }\n\
+             half_width = 4000\nverge_width = 4000\nsplit_every = 240000\n",
+        )
+        .unwrap();
+        assert_eq!(old.ends, RoadEnds::PastPoints);
+        let text = toml::to_string(&old).unwrap();
+        assert!(!text.contains("ends"), "{text}");
+        let new = Road {
+            ends: RoadEnds::AtPoints,
+            ..old
+        };
+        let text = toml::to_string(&new).unwrap();
+        assert!(text.contains("ends = \"at_points\""), "{text}");
+        assert_eq!(toml::from_str::<Road>(&text).unwrap(), new);
+    }
+
+    #[test]
+    fn a_split_before_the_placed_start_is_refused() {
+        let mut l = s_bend_at_points();
+        l.points[3].split = true;
+        line_tool::set_route_end(&mut l, 8, RouteEnd::Start, true);
+        let why = build(&l, &road_of(&l)).unwrap_err().to_string();
+        assert!(why.contains("before the start line"), "{why}");
     }
 
     #[test]

@@ -1094,7 +1094,7 @@ appends fields. The topics:
 | 2 | `Stages` | yes | ids |
 | 3 | `Cars` | yes | ids |
 | 4 | `Modes` | yes | mode numbers (1 single rally, 2 time trial, 3 arcade) |
-| 5 | `Settings` | yes: the mod's own settings | names |
+| 5 | `Settings` | yes: the mod's own settings (`guest::settings()` asks for all of them, to read by id: [reading a setting](Mod-settings#reading-a-setting-from-a-program)) | names |
 | 7 | `TextWidth` | in presentation calls (not the course builder's); refused (-8) until the game has its fonts | the texts as ids, and the font as the one number |
 | 8 | `ServiceTable` | in presentation calls; a car of the game only | the car's id (`game:N`): its service table (`rc2k_program::service::ServiceTable`): for each of the 14 parts the seconds of repair at the least damage and at the most, and the four flat times (gear ratio, tyre, ride height, stiffness) |
 | 9 | `Mods` | in presentation calls | none: every mod installed, in the Mods page's order (`ModRecord`: id, name, version, author, the switch, whether its files are in use) |
@@ -1310,14 +1310,24 @@ piece, on the game's thread. The function is given a `HudFrameIn`, which holds:
 | `screen` (`HudScreen`) | Where the whole screen lies, in the view's units: `left`, `top`, `width`, `height`. |
 | `bar` (`HudBar`) | Where the game's progress bar's parts lie: `left` and `right`, from the view's left edge. |
 | `cars` (`CarState`) | One record for each car of the race (up to 8), with the parts asked for. |
+| | Always: `slot`, `driver` and `marker_color` (below). |
 | `course` | With the `Course` input: the timed places and each car's way along them. |
 | `map` | With the `Map` input: the route and the cars on the map. `None` when the stage has no map. |
+| `settings` | Always: the mod's own settings with the player's values, read by id (`frame.settings.switch("id")`; [reading a setting](Mod-settings#reading-a-setting-from-a-program)). Reading one never counts as changing play. |
+
+Each car, in `cars` and on the map, says who drives it and how the game's own HUD marks it:
+
+| Field | Holds |
+| --- | --- |
+| `driver` (`Driver`) | `Player(n)`: a player at this computer, `n` from 0 (in a split screen the player whose view follows the car; in a replay the player who drove it). `Network`: a player at another computer of a network race. `Computer`: an opponent or another car the game drives. `driver.is_human()` is `true` for the first two. |
+| `marker_color` | The colour, red, green, blue and alpha, the game's own map and progress bar mark the car in. A split screen's players: white, red, orange, yellow, by the player's number. A network race: white for this computer's player, the others by their car's number from red, orange, yellow, green, blue, cyan, violet. A race driven alone: white. `None` for the computer's cars, which the game's HUD does not mark. |
 
 `screen.left` and `screen.top` are zero or less, measured from the view's left and top edge (whatever the `Anchor`: with
 a centre anchor, take half the view's width off); `width` and `height` reach at least over the view.
 
 The game copies the race into the program's memory for every call, so a piece asks for the parts it draws from and gets
-those alone. The view, `viewed`, `screen`, `bar` and each car's `slot` are always given. A field whose input was not
+those alone. The view, `viewed`, `screen`, `bar`, `settings` and each car's `slot`, `driver` and `marker_color` are
+always given. A field whose input was not
 asked for is 0, empty or `None`. Ask for what the piece draws and no more.
 
 | Input | Fills in | Changes |
@@ -1328,7 +1338,7 @@ asked for is 0, empty or `None`. Ask for what the piece draws and no more.
 | `Position` | `position` (1 for the first, 0 when the race has no places), `lap` (always 0, a stage has no laps), `checkpoint` (from 0 at the start line) | when the car passes a checkpoint or a rival |
 | `Damage` | `damage`: the 51 gauges as whole numbers, 0 (whole) towards 100 (gone); `rc2k_program::hud::gauge` names the places | when a part wears or is hit |
 | `Course` | `course` (`CourseIn`: the places and each car's `along` and `figures`), and each car's `checkpoint` | when a car passes a checkpoint |
-| `Map` | `map` (`RaceMap`): `pixels_per_metre` (0.096 on the game's maps), `width` and `height` (map pixels, 2048 on the game's), `window` (the part of the map the game's picture `Map` holds now, 128 by 128 map pixels round the viewed car, north up), `route` (the middle of the road in map pixels, at most 512 points, thinned evenly when longer) and `cars` (each with `slot`, `x` and `y` in map pixels from the map's top left corner, and `heading` in radians, 0 up the map, growing clockwise) | the cars every frame; the route never during a race |
+| `Map` | `map` (`RaceMap`): `pixels_per_metre` (0.096 on the game's maps), `width` and `height` (map pixels, 2048 on the game's), `window` (the part of the map the game's picture `Map` holds now, 128 by 128 map pixels round the viewed car, north up), `route` (the middle of the road in map pixels, at most 512 points, thinned evenly when longer) and `cars` (each with `slot`, `x` and `y` in map pixels from the map's top left corner, `heading` in radians, 0 up the map, growing clockwise, and `driver` and `marker_color` as above) | the cars every frame; the route never during a race |
 | `PaceNotes` | `notes`: the signs of the notes the co-driver has called, the nearest first, at most 4, each 0 to 15 (the number of the game's picture `PaceNote`) | when the co-driver calls a note or one is passed |
 | `StartLights` | `start_lights`: the lights lit in the countdown, 0 to 5; `None` before the countdown, after the start and after a false start | during the countdown |
 | `Messages` | `message`: the message the game shows the car's driver now, in the game's language, at most 128 characters; `None` when there is none | when the game shows or takes away a message |

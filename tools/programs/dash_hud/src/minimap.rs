@@ -1,6 +1,9 @@
 //! The map: the route round the car, drawn as lines and turned so that the car points up, with
 //! the other cars as dots, inside the game's own map ring.
 //!
+//! The players' cars are drawn in the colours the game's own HUD gives them; the computer's cars
+//! are drawn too, unless the player turned off the mod's setting `show_computer_cars`.
+//!
 //! The map is round. The route and the dots are drawn inside a round clip
 //! (`DrawCmd::ClipCircle`): the game cuts them at the circle, so a stretch of road slides in
 //! under the ring as the car nears it.
@@ -46,7 +49,12 @@ const MOST_ROUTE_LINES: usize = 80;
 
 const BACKGROUND: [u8; 4] = [16, 18, 24, 200];
 const ROAD: [u8; 4] = [235, 235, 235, 255];
-const OTHER_CAR: [u8; 4] = [90, 170, 255, 255];
+/// The colour of a computer's car. The game's own map shows only the players' cars, so it has
+/// no colour for these: this one is the mod's.
+const COMPUTER_CAR: [u8; 4] = [90, 170, 255, 255];
+
+/// The id of the mod's switch "Show the computer's cars on the map" (mods/dash_hud/mod.toml).
+const SHOW_COMPUTER_CARS: &str = "show_computer_cars";
 
 /// The map as one view shows it: centred on a car and turned so that the car points up.
 struct TurnedMap {
@@ -197,13 +205,26 @@ pub fn draw(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
         index += step;
     }
 
+    // The player's choice on the mod's page: whether the computer's cars are shown. The
+    // manifest's default (on) holds when the setting cannot be read.
+    let show_computer_cars = frame.settings.switch(SHOW_COMPUTER_CARS).unwrap_or(true);
+
     // The other cars that are near, as dots. A dot at the map's edge is cut by the clip too.
     for car in &map.cars {
-        if car.slot != own.slot {
-            let at = on_screen(&turned, car.x, car.y);
-            if reaches_map(at, DOT_SIDE) {
-                drawing.push(dot(at, OTHER_CAR));
-            }
+        if car.slot == own.slot {
+            // The car this view follows is the ring's arrow, in the middle.
+            continue;
+        }
+        // The players' cars (of this computer or of a network race) always show; the
+        // computer's cars only while the switch is on.
+        if !car.driver.is_human() && !show_computer_cars {
+            continue;
+        }
+        // A player's car has the colour the game's own map gives it; a computer's car has none.
+        let color = car.marker_color.unwrap_or(COMPUTER_CAR);
+        let at = on_screen(&turned, car.x, car.y);
+        if reaches_map(at, DOT_SIDE) {
+            drawing.push(dot(at, color));
         }
     }
 

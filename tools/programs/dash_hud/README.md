@@ -12,7 +12,7 @@ The mod has two halves: what the game loads, in `mods/dash_hud/`, and the progra
 
 | File | What it is for |
 | --- | --- |
-| `mods/dash_hud/mod.toml` | the manifest: the program, and the three pieces of HUD whose ids `init` names (`rev_counter`, `gear`, `minimap`) |
+| `mods/dash_hud/mod.toml` | the manifest: the setting `show_computer_cars`, the program, and the three pieces of HUD whose ids `init` names (`rev_counter`, `gear`, `minimap`) |
 | `mods/dash_hud/programs/dial.png` | the dial's face with no scale on it, 256 by 256 pixels: `dial::DIAL_FILE`, read and painted with the car's scale |
 | `mods/dash_hud/programs/needle.png` | the needle, lying to the right of its pivot, 120 by 16 pixels: `rev_counter`'s `NEEDLE_FILE`, drawn turned |
 | `mods/dash_hud/programs/digits.ttf` | a small font of the digits and a few letters: `FONT_FILE`, for the gear and the dial's numbers |
@@ -24,7 +24,7 @@ The mod has two halves: what the game loads, in `mods/dash_hud/`, and the progra
 | `tools/programs/dash_hud/src/rev_counter.rs` | the rev counter: the made dial and the turned needle |
 | `tools/programs/dash_hud/src/dial.rs` | painting a car's scale onto the blank dial |
 | `tools/programs/dash_hud/src/gear.rs` | the gear: a picture of the game's and a text in the mod's font |
-| `tools/programs/dash_hud/src/minimap.rs` | the map: the route as lines, cut to a circle |
+| `tools/programs/dash_hud/src/minimap.rs` | the map: the route as lines, cut to a circle, and the other cars as dots |
 
 The two pictures and the font are made by `assets/make_assets.py` from nothing but its own code: nothing in
 this mod comes from the game. The font, "Dash Digits", is part of this project and under its licence.
@@ -55,7 +55,19 @@ replaces = "rev_counter"
 - `per_player = true` makes the game ask for the piece once for each player of a split screen, so each has
   the dial of their own car.
 
-The manifest has three such tables: `rev_counter`, `gear` and `minimap`.
+The manifest has three such tables: `rev_counter`, `gear` and `minimap`. Before them it declares one setting,
+a switch the player finds on the mod's page of the Mods list:
+
+```toml
+[[settings]]
+id = "show_computer_cars"
+label = "Show the computer's cars on the map"
+kind = "switch"
+default = true
+```
+
+The map piece reads it by its `id` (below, in `src/minimap.rs`). No `[[files_if]]` and no rally uses it, so it
+changes only what is drawn: records, replays and network races do not depend on it.
 
 ### `src/lib.rs`
 
@@ -180,7 +192,10 @@ colour in twice and leave a darker or lighter dot there.
 ### `src/minimap.rs`: lines cut to a circle
 
 `frame.map.route` is the middle of the road as points in **map pixels** (a pixel of the game's big map is
-about ten metres of ground), and `frame.map.cars` has each car's place and heading.
+about ten metres of ground), and `frame.map.cars` has each car's place and heading, who drives it
+(`car.driver`: a player of this computer, a player of a network race, or the computer) and the colour the
+game's own map marks it in (`car.marker_color`; `None` for the computer's cars, which the game's map does not
+show). `frame.settings` holds the mod's settings with the player's values.
 
 - **`TurnedMap::round(car)`** keeps what turning the map takes: the car's place, and the sine and cosine of
   its heading, worked out once for a drawing.
@@ -198,7 +213,10 @@ about ten metres of ground), and `frame.map.cars` has each car's place and headi
      inside the circle, and cuts a line or a dot that crosses it;
   4. the route: a `road` from each point to the next, when either end is on the map. The clip cuts off what
      lies outside, so a stretch of road slides in under the ring as the car nears it;
-  5. the other cars that are near, as dots;
+  5. the other cars that are near, as dots. `frame.settings.switch("show_computer_cars")` is the player's
+     choice (`None` only if the manifest had no such switch; the map then keeps the default, on). A car whose
+     driver is not a person (`!car.driver.is_human()`) is left out while the switch is off. A dot has the car's
+     `marker_color`, or the mod's own blue (`COMPUTER_CAR`) for a computer's car;
   6. `DrawCmd::EndClip`;
   7. the game's own ring (`GamePicture::MapFrame`) over the map's edge, drawn whole.
 

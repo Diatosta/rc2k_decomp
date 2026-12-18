@@ -11,10 +11,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// A line's points and the heights worked out for them (none for a line with no road).
-type Kept = (Vec<LinePoint>, Option<Arc<Worked>>);
+/// A line's points and settings and the heights worked out for them (none for a line with no road).
+type Kept = (Vec<LinePoint>, Spec, Option<Arc<Worked>>);
 
-/// The heights worked out for each line, found again when its points change.
+/// The heights (and a main road's start and finish) worked out for each line, found again when its
+/// points or settings change.
 #[derive(Default)]
 pub struct WorkedCache {
     by_line: RefCell<HashMap<u32, Kept>>,
@@ -28,13 +29,14 @@ impl WorkedCache {
             return None;
         }
         let mut cache = self.by_line.borrow_mut();
-        if let Some((points, worked)) = cache.get(&line.id)
+        if let Some((points, spec, worked)) = cache.get(&line.id)
             && *points == line.points
+            && *spec == line.spec
         {
             return worked.clone();
         }
         let worked = road_line::worked(line).map(Arc::new);
-        cache.insert(line.id, (line.points.clone(), worked.clone()));
+        cache.insert(line.id, (line.points.clone(), line.spec, worked.clone()));
         worked
     }
 

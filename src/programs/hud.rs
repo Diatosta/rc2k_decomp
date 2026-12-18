@@ -38,6 +38,7 @@ use rc2k_program::course::{CarCourse, CourseIn, CoursePlace};
 use rc2k_program::event::Event;
 use rc2k_program::hud::{HudBar, HudFrameIn, HudInput, HudScreen, HudView, ViewMode};
 use rc2k_program::limits::MAX_COURSE_PLACES;
+use rc2k_program::query::Settings;
 use rc2k_program::registration::Param;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -437,6 +438,8 @@ pub(crate) fn draw(
     let mut snapshots = HashMap::new();
     let mut maps: HashMap<usize, Option<rc2k_program::hud::RaceMap>> = HashMap::new();
     let mut spent: HashMap<String, u64> = HashMap::new();
+    // Each mod's settings, read once for the frame.
+    let mut settings: HashMap<String, Result<Settings, String>> = HashMap::new();
     let mut shown: Vec<Shown> = Vec::new();
     // The plan is the frame's (`begin_frame`); one made for another list of pieces is not used.
     let plan = if engine.plan.drawn.len() == pieces.len() {
@@ -493,6 +496,25 @@ pub(crate) fn draw(
                     .clone()
             } else {
                 None
+            };
+            let own_settings = match settings
+                .entry(piece.mod_id.clone())
+                .or_insert_with(|| crate::mods::setting_records(&piece.mod_id).map(Settings::new))
+            {
+                Ok(own) => own.clone(),
+                // The mod's settings cannot be told (not the program's doing): the piece is not
+                // drawn, and the log says so once.
+                Err(why) => {
+                    let note = format!("settings {}", piece.mod_id);
+                    if engine.said.insert(note) {
+                        log(&format!(
+                            "the pieces of {} are not called: its settings cannot be told: {why}",
+                            piece.mod_id
+                        ));
+                    }
+                    engine.entries.remove(&slot);
+                    continue;
+                }
             };
             let key = key_of(&view, &options, player);
             let divisor = engine
@@ -551,6 +573,7 @@ pub(crate) fn draw(
                     },
                     cars: cars.clone(),
                     map: map.clone(),
+                    settings: own_settings,
                 };
                 let input = match input.block() {
                     Ok(input) => input,

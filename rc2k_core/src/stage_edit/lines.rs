@@ -22,6 +22,7 @@ use super::road_attach::Attach;
 use super::road_ford::Ford;
 use super::road_height;
 use super::road_line::{self, Road};
+use super::road_route::RouteEnd;
 use super::road_sections::RoadSection;
 use super::stream::Stream;
 use crate::math::portable;
@@ -113,6 +114,11 @@ pub struct LinePoint {
     /// the road's spacing makes (`Road::split_every`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub split: bool,
+    /// For the main road whose ends are at its points: the start line or the finish line is at this
+    /// point (else a run-up's length after the first point, a run-out's before the last;
+    /// `road_route`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_end: Option<RouteEnd>,
     /// For the first or last point of a road line: the road it is attached to. The point stays on
     /// that road's middle at that way along it, at the road's height there (`road_attach`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,6 +141,7 @@ impl LinePoint {
             corner: None,
             gap: false,
             split: false,
+            route_end: None,
             attach: None,
         }
     }
@@ -486,6 +493,46 @@ impl Line {
         self.made_for == Some(self.fingerprint())
     }
 
+    /// Why the start and finish marks of road line `self` (with the settings `road`) cannot be: on a
+    /// secondary road, twice, or on a split.
+    fn route_end_problem(&self, road: Road) -> Option<String> {
+        for end in [RouteEnd::Start, RouteEnd::Finish] {
+            let marked: Vec<usize> = (0..self.points.len())
+                .filter(|&k| self.points[k].route_end == Some(end))
+                .collect();
+            match marked[..] {
+                [] => {}
+                [n, ..] if !road.main => {
+                    return Some(format!(
+                        "{}, point {}: a {} mark is on a secondary road, and only the main road has a route (take the mark off, or make this the main road)",
+                        self.label(),
+                        n + 1,
+                        end.name()
+                    ));
+                }
+                [n] if self.points[n].split => {
+                    return Some(format!(
+                        "{}, point {}: the point is both a split and the {} (take one off)",
+                        self.label(),
+                        n + 1,
+                        end.name()
+                    ));
+                }
+                [_] => {}
+                [a, b, ..] => {
+                    return Some(format!(
+                        "{}: points {} and {} are both marked as the {}, a road has one (take one mark off)",
+                        self.label(),
+                        a + 1,
+                        b + 1,
+                        end.name()
+                    ));
+                }
+            }
+        }
+        None
+    }
+
     /// Why the line cannot be built, if it cannot.
     pub fn problem(&self) -> Option<String> {
         if self.points.len() < 2 {
@@ -603,6 +650,9 @@ impl Line {
                         self.label(),
                         n + 1
                     ));
+                }
+                if let Some(why) = self.route_end_problem(r) {
+                    return Some(why);
                 }
                 for (n, p) in self.points.iter().enumerate() {
                     if let Some(why) = p.section.and_then(|s| {

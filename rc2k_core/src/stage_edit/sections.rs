@@ -542,6 +542,22 @@ impl SectionsDoc {
             .collect()
     }
 
+    /// A table of one section all along the course in section `n`'s look and sky (none: there is
+    /// no section `n`): what the editor's view is drawn in to show that section's look wherever the
+    /// camera is.
+    pub fn to_race_only(&self, n: usize, own: &[u8]) -> Option<Vec<Section>> {
+        let s = self.items.get(n)?;
+        Some(vec![Section {
+            name: None,
+            start: 0,
+            blend: None,
+            look: Look {
+                prefs: s.look.clone().unwrap_or_else(|| own.to_vec()),
+                sky_slot: s.sky_slot,
+            },
+        }])
+    }
+
     /// The names the look files get, each section with a look of its own given one (two sections of
     /// one look share a file): the file of each section.
     fn file_names(&self) -> Vec<Option<String>> {
@@ -899,6 +915,29 @@ mod tests {
         assert_eq!(table[1].look.prefs, night());
         assert_eq!(table[1].name.as_deref(), Some("N"));
         assert!(crate::race::sections::Sections::new(table, FINISH).is_ok());
+    }
+
+    #[test]
+    fn one_sections_look_all_along_the_course() {
+        let mut doc = SectionsDoc::new();
+        doc.add(FINISH, 100, "N", Some(night()), 0).unwrap();
+        doc.set_sky(FINISH, 1, 7).unwrap();
+        let only = doc.to_race_only(1, &own()).unwrap();
+        assert_eq!(only.len(), 1);
+        assert_eq!((only[0].start, only[0].blend), (0, None));
+        assert_eq!(only[0].look.prefs, night());
+        assert_eq!(only[0].look.sky_slot, 7);
+        let table = crate::race::sections::Sections::new(only, FINISH).unwrap();
+        let whole = crate::race::sections::Mix {
+            from: 0,
+            to: 0,
+            t: 0.0,
+        };
+        assert_eq!(table.look_at(0), whole);
+        assert_eq!(table.look_at(FINISH), whole);
+        // The first section keeps the stage's own look; there is no third.
+        assert_eq!(doc.to_race_only(0, &own()).unwrap()[0].look.prefs, own());
+        assert!(doc.to_race_only(2, &own()).is_none());
     }
 
     #[test]
