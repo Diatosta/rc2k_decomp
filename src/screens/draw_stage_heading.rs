@@ -6,7 +6,6 @@
 
 use crate::errors::Refused;
 use crate::records::stages_store::RecordRef;
-use crate::records::trakpak_entry::track_of;
 use crate::screens::stage_panel::PanelScreen;
 use crate::strings::append_string_by_id::{StringOwners, push_string};
 use crate::text::draw_text::Canvas;
@@ -48,19 +47,12 @@ fn heading_count(stages: &crate::records::stages_store::StageTables, record: Rec
     }
 }
 
-/// The name a stage's heading shows: its track's, the rally's own for a mod's rally of one drive
-/// (its one stage is the whole course), or a stage a mod adds' own name.
+/// The name a stage's heading shows (`StageTables::stage_name_of`).
 fn stage_name(
     stages: &crate::records::stages_store::StageTables,
     record: RecordRef,
 ) -> Result<StageName, Refused> {
-    if let Some(id) = stages.course_name_of(record) {
-        return Ok(StageName::Text(id));
-    }
-    if let Some(stage) = stages.mod_stage_of(record) {
-        return Ok(StageName::Own(crate::files::ansi_bytes(&stage.def.name)));
-    }
-    Ok(StageName::Text(track_of(stages, record)?.name(stages)?))
+    Ok(StageName::Text(stages.stage_name_of(record)?))
 }
 
 /// String `id`'s bytes.

@@ -59,7 +59,7 @@ rc2k --mode a8 --players 2 --car octavia --car2 puma
 | --- | --- |
 | `--mode` | The kind of event: `single` (the single rally, the default), `time-trial`, `arcade`, `championship` (the first championship, "Mobil One") or `a8` (the A8 championship). Without `--stage` a launch is refused for the single rally and the time trial; the arcade and the championships bring their own stages. |
 | `--level` | The arcade's level, `1` .. `6`, counted as the arcade's level screen shows them (`1` unless given: the screen's start item, then its five level items). A level not opened yet by winning the one before it (or by the Unlock Arcade cheat) is refused, as the screen refuses it. Only with `--mode arcade`. |
-| `--stage` | The stage: its name, or `rally-stage` as two numbers in the stage screen's order, both counted from 1 (`4-5` is the fourth rally's fifth stage). The single rally and the time trial need this one; the others are optional. |
+| `--stage` | The stage: its name, or `rally-stage` as two numbers in the stage screen's order, both counted from 1 (`4-5` is the fourth rally's fifth stage). A stage a mod adds is found by the name its `stage.toml` gives, not its base stage's. If two stages have the name asked for, the launch is refused and lists them with their numbers. The single rally and the time trial need this one; the others are optional. |
 | `--stage-set` | The stage screen's set: `simulation` (the default) or `arcade`, or `1` / `2`. The arcade set runs each stage the other way. |
 | `--car` | Player 1's car, by name. Without it, the car the player last chose. |
 | `--car2` | Player 2's car. Without it, the same as `--car`. |

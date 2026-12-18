@@ -54,7 +54,7 @@ pub fn draw_itinerary(
                 RecordKind::Stage => {
                     let entry = crate::records::trakpak_entry::track_of(stages, r)?;
                     Ok(Row::Stage {
-                        name: entry.name(stages)?,
+                        name: stages.stage_name_of(r)?,
                         length: entry.length(stages)?,
                         hhmm: r.record(stages)?.hhmm(),
                     })
