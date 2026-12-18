@@ -531,8 +531,14 @@ pub(super) fn missing_texture_of(editor: &Editor, line: &Line) -> Option<String>
         rc2k_core::stage_edit::check::texture_problem_of(&table, found.texture).is_some()
     })?;
     let place = point.map_or_else(String::new, |p| format!(" point {p}"));
+    // A run's pictures are numbers in its rows, often laid by a look, which adds what is missing.
+    let way_out = if found.path.ends_with("run") {
+        "lay the look again (it adds the pictures the stage lacks), or give that run another picture (its number in the run's rows)"
+    } else {
+        "add the texture again (the Textures window) or give that setting another one (its Pick button)"
+    };
     Some(format!(
-        "{}{place} ({}) names texture {}, which the stage's table has no entry for: add the texture again (the Textures window) or give that setting another one (its Pick button)",
+        "{}{place} ({}) names texture {}, which the stage's table has no entry for: {way_out}",
         line.label(),
         found.path,
         found.texture
