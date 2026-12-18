@@ -152,3 +152,20 @@ pub(super) fn follow_camera(
     crate::race::sections::apply_look(race, scene)?;
     Ok(())
 }
+
+/// The first car's rain or snow made again from the look in force, as the race's step makes it under
+/// the car (`physics::surface_noise`): the editor's race takes no steps, so without this the scene
+/// would keep the fall of the look the stage was loaded with. The car stands where it is; only the
+/// amounts its view's rain and snow are drawn from change.
+pub(super) fn feel_weather(race: &Race) -> Result<(), Refused> {
+    let shared = &race.shared;
+    shared.work_mut().current_car = CAR;
+    crate::drive::load_car::load_car(shared)?;
+    crate::physics::surface_noise::surface_noise(
+        crate::race::prefs_store::StagePrefsRef::Store(&race.course.stage_prefs),
+        &race.course.numbers,
+        shared,
+    )?;
+    crate::drive::store_car::store_car(shared)?;
+    Ok(())
+}

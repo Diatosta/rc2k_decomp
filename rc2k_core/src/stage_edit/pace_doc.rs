@@ -22,10 +22,11 @@ use super::image::{CourseImage, UNIT, dword};
 use super::lines::{Line, LinePoint, Spec};
 use super::road_line::{self, Road};
 use crate::race::pace_file::{
-    Anchor, Direction, FILE, Note, PaceFile, PlaceError, Route, note_problem, notes_problem, place,
+    Anchor, Direction, FILE, Note, PaceFile, PlaceError, Route, alone_problems, note_problem,
+    notes_problem, place,
 };
 use crate::race::pace_text::{Origin, Written, write_over};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// Millimetres in a metre.
 const MM: f64 = 1000.0;
@@ -112,6 +113,28 @@ pub struct Followed {
     pub lost: usize,
     /// The road was turned round: the directions' notes were swapped.
     pub swapped: bool,
+    /// Notes whose end was brought back to the next note's start: each keeps its length as it
+    /// follows, and the route's metres between two places change a little when the road is made
+    /// again, so a note could run a few millimetres into the next.
+    pub shortened: usize,
+}
+
+/// The notes of one direction's list (in order) that run into the next one ended at the next one's
+/// start, but for those in `kept` (overlaps that were there before): how many were.
+fn end_at_next(list: &mut [DocNote], kept: &HashSet<u32>) -> usize {
+    let mut shortened = 0;
+    for k in 1..list.len() {
+        let next = list[k].note.at;
+        let held = &mut list[k - 1];
+        if let Some(to) = held.note.to
+            && next < to
+            && !kept.contains(&held.id)
+        {
+            held.note.to = Some(next.max(held.note.at));
+            shortened += 1;
+        }
+    }
+    shortened
 }
 
 impl PaceDoc {
@@ -388,6 +411,25 @@ impl PaceDoc {
             .collect()
     }
 
+    /// Each note the course `image`'s route cannot take on its own (before the first place a note
+    /// can start, past the route's end, or wrong in itself): its direction, its number and why.
+    /// What an Apply that moved the start or the finish leaves to be put right by hand.
+    pub fn outside(&self, image: &CourseImage) -> Vec<(Direction, usize, String)> {
+        let file = self.file();
+        Direction::ALL
+            .into_iter()
+            .flat_map(|direction| {
+                let problems = file.notes(direction).map_or_else(Vec::new, |notes| {
+                    alone_problems(notes, &Route::of_course(image, direction))
+                });
+                problems
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(move |(n, why)| why.map(|why| (direction, n, why)))
+            })
+            .collect()
+    }
+
     /// `misfits` in a line, naming the file; `Ok` when there is none.
     pub fn fits(&self, stage: &str, image: &CourseImage) -> Result<(), String> {
         let told: Vec<String> = self
@@ -582,6 +624,17 @@ impl PaceDoc {
             let lost = outcome.is_none();
             resolved.insert(plan.id, (plan.direction, outcome, lost));
         }
+        // The notes that ran into the next one before (the player's own, told by `problem`): only
+        // an overlap the following made is mended.
+        let overlapping: HashSet<u32> = Direction::ALL
+            .into_iter()
+            .filter_map(|d| self.lists.get(d))
+            .flat_map(|list| {
+                list.windows(2)
+                    .filter(|w| w[0].note.to.is_some_and(|to| w[1].note.at < to))
+                    .map(|w| w[0].id)
+            })
+            .collect();
         let mut followed = Followed {
             swapped,
             ..Followed::default()
@@ -617,6 +670,7 @@ impl PaceDoc {
             for direction in Direction::ALL {
                 if let Some(list) = doc.lists.get_mut(direction) {
                     list.sort_by(|a, b| a.note.at.total_cmp(&b.note.at));
+                    followed.shortened += end_at_next(list, &overlapping);
                 }
             }
             Ok(())

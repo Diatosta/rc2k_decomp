@@ -130,7 +130,6 @@ mod tests {
     use crate::stage_edit::image::{CourseImage, tests::straight};
     use crate::stage_edit::line_sidecar;
     use crate::stage_edit::lines::{LinePoint, Spec, Wall};
-    use crate::stage_edit::look::Look;
     use crate::stage_edit::road_line::Road;
     use crate::stage_edit::road_preset::RoadPreset;
     use crate::stage_edit::road_sections::RoadSection;
@@ -173,8 +172,10 @@ mod tests {
         let (at, found) = road.texture_beyond(261).unwrap();
         assert_eq!((at, found.path.as_str()), (Some(1), "section.run"));
 
-        let mut water = crate::stage_edit::stream::Stream::default();
-        water.bed_run = crate::stage_edit::road_sections::RoadRun::new(&[270]).unwrap();
+        let water = crate::stage_edit::stream::Stream {
+            bed_run: crate::stage_edit::road_sections::RoadRun::new(&[270]).unwrap(),
+            ..Default::default()
+        };
         let water = Line::new(3, Spec::Stream(water));
         assert_eq!(water.textures_named(), 271);
         assert!(
@@ -186,8 +187,10 @@ mod tests {
                 .ends_with("bed_run")
         );
 
-        let mut wall = Wall::default();
-        wall.texture = 5;
+        let mut wall = Wall {
+            texture: 5,
+            ..Default::default()
+        };
         wall.pattern.columns = 2;
         wall.pattern.across[0][0] = 300;
         let wall = Line::new(2, Spec::Wall(wall));

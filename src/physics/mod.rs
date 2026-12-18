@@ -213,7 +213,7 @@ mod stir_car_word;
 pub(crate) mod store;
 mod store_motion_length;
 mod sum_forces;
-mod surface_noise;
+pub(crate) mod surface_noise;
 pub(crate) mod tables_store;
 mod take_asked_gear;
 mod take_first_view;

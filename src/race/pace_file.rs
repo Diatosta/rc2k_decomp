@@ -55,8 +55,21 @@ pub(super) fn apply(race: &Race) -> Result<(), Refused> {
         return Ok(());
     };
     let (faces, route) = route_of(race)?;
-    let codes =
-        place(notes, &route).map_err(|why| refused(format!("{id} {}: {why}", direction.key())))?;
+    let codes = match place(notes, &route) {
+        Ok(codes) => codes,
+        // The stage editor loads the stage again after each Apply, with the notes as last saved: a
+        // road made again (its start or finish moved) may leave a note past the route's new end.
+        // The editor moves its notes with their road and checks them when the stage is saved (and
+        // so before a test drive), so its load keeps the course's own codes meanwhile.
+        Err(why) if crate::editor::active() => {
+            crate::program_log::log(&format!(
+                "race::pace_file: {id} {}: the saved notes do not fit the course being edited, left out of this load: {why}",
+                direction.key()
+            ));
+            return Ok(());
+        }
+        Err(why) => return Err(refused(format!("{id} {}: {why}", direction.key())).into()),
+    };
     let offsets = crate::physics::figures::PACE_SLOT_OFFSETS;
     for (face, slots) in faces.iter().zip(&codes) {
         for (offset, code) in offsets.iter().zip(slots) {

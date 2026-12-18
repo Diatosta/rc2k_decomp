@@ -182,6 +182,23 @@ pub(super) fn follow_apply(
             followed.lost
         ));
     }
+    if followed.shortened > 0 {
+        told.push(format!(
+            "{} ended at the next note's start (they ran into it after moving)",
+            followed.shortened
+        ));
+    }
+    // Notes the new route cannot take (a start or finish moved past them): kept where their road
+    // took them, red in the Pace notes window, and the save refused until they are put right.
+    let outside = editor.pace.doc.outside(&new);
+    if let Some((direction, n, why)) = outside.first() {
+        told.push(format!(
+            "{} no longer fit the route (red in the Pace notes window; the stage is not saved until they are moved or taken away): {} note {}: {why}",
+            outside.len(),
+            direction.key(),
+            n + 1
+        ));
+    }
     (!told.is_empty()).then(|| format!("; pace notes: {}", told.join(", ")))
 }
 
@@ -499,6 +516,13 @@ pub(super) fn describe(editor: &Editor) -> String {
                 if held.lost { " LOST" } else { "" }
             ));
         }
+    }
+    for (direction, n, why) in doc.outside(&editor.image) {
+        out.push_str(&format!(
+            "\noutside the route: {} note {}: {why}",
+            direction.key(),
+            n + 1
+        ));
     }
     for (direction, why) in doc.misfits(&editor.image) {
         out.push_str(&format!(
