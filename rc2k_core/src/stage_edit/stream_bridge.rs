@@ -277,27 +277,78 @@ pub fn crossings(
     }
     let total: f64 = stations.windows(2).map(|w| length(sub(w[1], w[0]))).sum();
     for (from, to, crossing) in &spots {
-        if *from < END_ROOM || total - *to < END_ROOM {
-            return Err(EditError::new(format!(
-                "{label} passes under {} at {} with only {:.1} m of stream on one side: a bridge needs {END_ROOM:.0} m each side of the road (the channel closes and dips there)",
-                road_label(crossing.road),
-                say(crossing.enter),
-                if *from < END_ROOM { *from } else { total - *to }
-            )));
+        let road = roads
+            .iter()
+            .find(|r| r.0 == crossing.road)
+            .map(|r| r.2)
+            .ok_or_else(|| EditError::new(format!("{label}: a crossing of an unknown road")))?;
+        if *from < END_ROOM {
+            return Err(too_little_room(
+                label,
+                &road_label(crossing.road),
+                road,
+                crossing.enter,
+                *from,
+                "first",
+            ));
+        }
+        if total - *to < END_ROOM {
+            return Err(too_little_room(
+                label,
+                &road_label(crossing.road),
+                road,
+                crossing.leave,
+                total - *to,
+                "last",
+            ));
         }
     }
     for pair in spots.windows(2) {
         let gap = pair[1].0 - pair[0].1;
         if gap < 2.0 * RAMP {
-            return Err(EditError::new(format!(
-                "{label} has two bridges {gap:.1} m apart, at {} and {}: the water needs {:.0} m between bridges to dip and rise",
-                say(pair[0].2.enter),
-                say(pair[1].2.enter),
-                2.0 * RAMP
-            )));
+            return Err(EditError::at(
+                Where::ground(pair[1].2.enter),
+                format!(
+                    "{label} has two bridges {gap:.1} m apart, at {} and {}: the water needs {:.0} m between bridges to dip and rise",
+                    say(pair[0].2.enter),
+                    say(pair[1].2.enter),
+                    2.0 * RAMP
+                ),
+            ));
         }
     }
     Ok(found.into_iter().map(|(_, c)| c).collect())
+}
+
+/// The refusal of a bridge over `road` (called `name`) whose stream has only `room` metres past the
+/// road's built edge, at `edge`, to its `end` point: it says where the edge is (asphalt, verge,
+/// sidewalk), so that the room can be told from what the view shows, and how far to move the point.
+fn too_little_room(
+    label: &str,
+    name: &str,
+    road: &TieRoad,
+    edge: V2,
+    room: f64,
+    end: &str,
+) -> EditError {
+    let (way, side, _) = road.nearest_built(edge);
+    let half = road.half_width(way);
+    let walk = road.edge(side, way) - half;
+    let built = road.built_edge(side, way);
+    let verge = built - half - walk;
+    let parts = if walk > 0.0 {
+        format!("asphalt {half:.1} m, verge {verge:.1} m, sidewalk {walk:.1} m")
+    } else {
+        format!("asphalt {half:.1} m, verge {verge:.1} m")
+    };
+    EditError::at(
+        Where::ground(edge),
+        format!(
+            "{label} passes under {name} {way:.0} m along it with only {room:.1} m of stream between the road's built edge and the stream's {end} point: a bridge needs {END_ROOM:.0} m of stream each side of the road (the channel closes and dips there). The built edge is {built:.1} m from the road's middle ({parts}); move the stream's {end} point {:.1} m further from the road, or end the stream before the road (the place is marked in the view: {})",
+            END_ROOM - room,
+            say(edge)
+        ),
+    )
 }
 
 /// Whether the bridge fits where `crossing` is: the deck's width, how square the stream crosses, a
@@ -313,27 +364,36 @@ fn check_fit(
 ) -> Result<(), EditError> {
     let deck = length(sub(crossing.leave, crossing.enter));
     if !(LEAST_DECK..=MOST_DECK).contains(&deck) {
-        return Err(EditError::new(format!(
-            "{label} crosses {name} at {} where its built width is {deck:.1} m: a small bridge needs {LEAST_DECK:.0} to {MOST_DECK:.0} m",
-            say(crossing.enter)
-        )));
+        return Err(EditError::at(
+            Where::ground(crossing.enter),
+            format!(
+                "{label} crosses {name} at {} where its built width is {deck:.1} m: a small bridge needs {LEAST_DECK:.0} to {MOST_DECK:.0} m",
+                say(crossing.enter)
+            ),
+        ));
     }
     let across = sub(crossing.leave, crossing.enter);
     // How far the stream's way lies from square to the road: the angle to the road's normal.
     let skew = (90.0 - angle_between(across, road.direction(crossing.way))).abs();
     if skew > MOST_SKEW {
-        return Err(EditError::new(format!(
-            "{label} crosses {name} at {} {skew:.0} degrees off square: a bridge needs {MOST_SKEW:.0} at the most (turn the stream's points so that it meets the road squarely)",
-            say(crossing.enter)
-        )));
+        return Err(EditError::at(
+            Where::ground(crossing.enter),
+            format!(
+                "{label} crosses {name} at {} {skew:.0} degrees off square: a bridge needs {MOST_SKEW:.0} at the most (turn the stream's points so that it meets the road squarely)",
+                say(crossing.enter)
+            ),
+        ));
     }
     let window = reach + 4.0;
     let bend = turn_between(road, crossing.way - window, crossing.way + window);
     if bend > MOST_BEND {
-        return Err(EditError::new(format!(
-            "{label} crosses {name} at {} where the road turns {bend:.0} degrees within {window:.0} m each side of it: a bridge needs a road that turns {MOST_BEND:.0} at the most (move the crossing to a straight)",
-            say(crossing.enter)
-        )));
+        return Err(EditError::at(
+            Where::ground(crossing.enter),
+            format!(
+                "{label} crosses {name} at {} where the road turns {bend:.0} degrees within {window:.0} m each side of it: a bridge needs a road that turns {MOST_BEND:.0} at the most (move the crossing to a straight)",
+                say(crossing.enter)
+            ),
+        ));
     }
     // The bridge's span along the road is the channel's width round the crossing; a junction's zone
     // or a ford's water keeps `JUNCTION_ROOM` clear of it.

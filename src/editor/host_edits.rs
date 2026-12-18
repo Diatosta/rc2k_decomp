@@ -471,21 +471,23 @@ fn lay_line(editor: &mut Editor) {
     let Some(id) = editor.laying.as_ref().and_then(|job| job.line) else {
         return;
     };
-    let built = super::lines::build_made(editor, id).and_then(|(made, _, notes)| {
-        let object = match editor.session.line(id).map(|l| &l.spec) {
-            Some(Spec::Poles(poles)) => Some(
-                editor
-                    .objects
-                    .catalogue
-                    .entry(poles.kind)
-                    .cloned()
-                    .ok_or_else(|| format!("object {} is not known", poles.kind))?,
-            ),
-            _ => None,
-        };
-        let edit = made_edit(editor, &made, object.as_ref())?;
-        Ok((edit, made, notes))
-    });
+    let built = super::lines::build_made(editor, id)
+        .map_err(|e| e.0)
+        .and_then(|(made, _, notes)| {
+            let object = match editor.session.line(id).map(|l| &l.spec) {
+                Some(Spec::Poles(poles)) => Some(
+                    editor
+                        .objects
+                        .catalogue
+                        .entry(poles.kind)
+                        .cloned()
+                        .ok_or_else(|| format!("object {} is not known", poles.kind))?,
+                ),
+                _ => None,
+            };
+            let edit = made_edit(editor, &made, object.as_ref())?;
+            Ok((edit, made, notes))
+        });
     match built {
         Ok((edit, made, notes)) => {
             let notes = if notes.is_empty() {

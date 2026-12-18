@@ -14,6 +14,7 @@ use super::texture_pick::PickTarget;
 use super::value_field::{Field, Format, Scale};
 use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TabItemFlags, TreeNodeFlags, Ui};
 use rc2k_core::race::extended_course::Extras;
+use rc2k_core::stage_edit::EditError;
 use rc2k_core::stage_edit::build::TWO_SIDED;
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::handle::{self, Axis};
