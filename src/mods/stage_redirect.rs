@@ -235,6 +235,7 @@ mod tests {
         let def = StageDef::parse(&id, "flat", "name = \"Flat\"\nbase = 41\n").unwrap();
         ModStage {
             length_from_route: false,
+            route_pace: None,
             under: String::new(),
             content_id: def.content_id(&id),
             def,

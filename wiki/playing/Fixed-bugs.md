@@ -15,6 +15,16 @@ Each entry says:
 
 ---
 
+## A time trial timed a car against the best drives of faster classes
+
+**What it is:** at each split of a time trial the game compares the car's time with the stage's ten best drives (race mode 3, `0x48C997` copies them into the race, the split's comparison reads all ten). The ten are one list for every car class, and the made-up drives a new list starts with take a random driver among the first 170 (`0x47CB74`: A8, A7 and A6 drivers, with their cars) at the A8 class's pace. So a car of one class was placed and timed against drives of any class, an A7 car mostly against A8 times.
+
+**In game:** the place and the gaps at a split named A8 cars and A8 times to a driver in an A7 or A6 car, so a good A7 drive looked seconds slow. On a mod's stage whose rivals' times are set, the made-up drives also had split times, all at the A8 pace.
+
+**Seen:** in play, on a mod's stage (an A7 car against A8 cars at the first split).
+
+**Fix:** a car is compared with the drives of its own car class only (`rc2k_core::physics::splits::keep_class`, `src/physics/compare_split_times.rs`); a list's place counts those drives. A mod's stage that sets its rivals' times has made-up drives in every class, each at its class's pace and driven by a driver of that class (`stage_times::class_paced_drives`). The best times lists stay one list. A replay records that its race compared by class (the `LGCL` section); one made before plays its splits as its race did.
+
 ## A replay of a reversed stage played the stage forwards
 
 **What it is:** the way a stage is driven (forwards or reversed) is a setting of the race, which the race takes from the front end when it starts. The replay keeps it only inside the enciphered part of its header, which the original never read back, so the viewer loaded the stage the way whatever race had run last (or forwards, after a start of the game). In the original only the reverse cheat drove a stage backwards; here the arcade's second set, the rallies' second stage set and a mod's rally (a stage listed with `direction = "reverse"`) do too.

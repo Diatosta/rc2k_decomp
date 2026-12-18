@@ -102,3 +102,20 @@ fn a_programs_field_is_ranked_against_in_every_mode_but_the_arcade() {
         assert_eq!(with_field(mode, false), split_figure(mode), "mode {mode}");
     }
 }
+
+#[test]
+fn a_car_is_compared_with_the_drives_of_its_own_class() {
+    let mut kept = [Some(100u32); 10];
+    // Drives 0 .. 4 of class 0, 5 .. 8 of class 1, drive 9's car unknown.
+    let class = |k: usize| match k {
+        0..=4 => Some(0),
+        5..=8 => Some(1),
+        _ => None,
+    };
+    keep_class(&mut kept, 1, class);
+    let left: Vec<usize> = (0..10).filter(|&k| kept[k].is_some()).collect();
+    assert_eq!(left, vec![5, 6, 7, 8]);
+    // Its place counts only the drives of its class.
+    let c = compare_known(150, &kept, |k| k as u32);
+    assert_eq!(c.figures.place, 5);
+}

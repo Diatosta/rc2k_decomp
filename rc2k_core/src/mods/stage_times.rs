@@ -355,16 +355,29 @@ pub fn per_place_in_set(listed: super::rally::Direction, set: usize) -> bool {
 }
 
 /// The four class times a stage has: its own `class`, else the base's fitted to its length (the
-/// base's when it sets no length).
+/// base's when it sets no length) and to its road: each scaled by `pace`, how much slower a metre
+/// of the stage's route is than a metre of the base's (`stage_pace::against_base`, in
+/// ten-thousandths), when the stage has a route the pace is known of. Each kept to `TIME`.
 pub fn class_times(
     set: &StageTimes,
     base: [u32; 4],
     base_hundredths: u32,
     length_m: Option<u32>,
+    pace: Option<u32>,
 ) -> [u32; 4] {
-    set.class.unwrap_or_else(|| match length_m {
-        Some(m) => base.map(|t| fit(t, base_hundredths, m)),
-        None => base,
+    set.class.unwrap_or_else(|| {
+        let mut out = match length_m {
+            Some(m) => base.map(|t| fit(t, base_hundredths, m)),
+            None => base,
+        };
+        if let Some(pace) = pace {
+            let unit = u64::from(super::stage_pace::PROPORTION);
+            for t in &mut out {
+                let scaled = (u64::from(*t) * u64::from(pace) + unit / 2) / unit;
+                *t = scaled.clamp(u64::from(*TIME.start()), u64::from(*TIME.end())) as u32;
+            }
+        }
+        out
     })
 }
 
@@ -440,9 +453,106 @@ pub fn rival_table(set: &StageTimes, places: usize) -> Result<Option<Vec<Vec<u32
     Ok(Some(table))
 }
 
+/// The car class (0: the fastest, A8, .. 3: A5) of each of a stage's ten made-up best drives when
+/// the stage sets its rivals' times: every class has some, so that a time trial, which compares a
+/// car with the drives of its own class, has made-up rivals in each.
+pub const MADE_UP_CLASSES: [usize; 10] = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1];
+
+/// One of a stage's made-up best drives paced for its class.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PacedDrive {
+    /// The drive's car class (0 .. 3).
+    pub class: usize,
+    /// Its rank among the made-up drives of its class (0: the fastest).
+    pub rank: usize,
+    /// Its time at each timed place, the finish last.
+    pub at: Vec<u32>,
+}
+
+/// The ten made-up best drives of a stage whose rivals' table is `rows` (the fastest first, at the
+/// first class's pace) and whose class times are `class`: drive n is of class `MADE_UP_CLASSES[n]`
+/// and drives as that class's rival of its rank does, the row of its rank scaled by its class's time
+/// over the first's (each time rounded, kept to `TIME` and after the one before); then the drives are
+/// put in the order of their finishes (a tie keeps the order of the classes).
+pub fn class_paced_drives(rows: &[Vec<u32>], class: [u32; 4]) -> Vec<PacedDrive> {
+    let mut ranks = [0usize; 4];
+    let first = u64::from(class[0].max(1));
+    let mut drives: Vec<PacedDrive> = MADE_UP_CLASSES
+        .iter()
+        .filter_map(|&c| {
+            let rank = ranks[c];
+            let row = rows.get(rank)?;
+            ranks[c] += 1;
+            let mut before = 0u32;
+            let at = row
+                .iter()
+                .map(|&t| {
+                    let scaled = (u64::from(t) * u64::from(class[c]) + first / 2) / first;
+                    let kept =
+                        scaled.clamp(u64::from(*TIME.start()), u64::from(*TIME.end())) as u32;
+                    before = kept.max(before.saturating_add(1));
+                    before
+                })
+                .collect();
+            Some(PacedDrive { class: c, rank, at })
+        })
+        .collect();
+    drives.sort_by_key(|d| d.at.last().copied().unwrap_or(0));
+    drives
+}
+
+/// The driver (by number among the game's drivers) of a made-up drive of class `class` and rank
+/// `rank` in the list of stage slot `slot`: one of the class's own drivers, the same every time
+/// the list is made (no random number is drawn), and another for each rank and stage.
+pub fn made_up_driver(class: usize, rank: usize, slot: usize) -> u32 {
+    use crate::saves::defaults::{CLASS_DRIVER_COUNTS, CLASS_FIRST_DRIVERS};
+    let count = CLASS_DRIVER_COUNTS[class] as usize;
+    CLASS_FIRST_DRIVERS[class] + ((slot * 7 + rank * 3) % count) as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_made_up_drive_has_a_driver_of_its_class() {
+        use crate::saves::defaults::{CLASS_DRIVER_COUNTS, CLASS_FIRST_DRIVERS};
+        for class in 0..4 {
+            let first = CLASS_FIRST_DRIVERS[class];
+            let range = first..first + CLASS_DRIVER_COUNTS[class];
+            for slot in 0..40 {
+                assert!(range.contains(&made_up_driver(class, 0, slot)));
+                assert!(range.contains(&made_up_driver(class, 2, slot)));
+            }
+            assert_ne!(made_up_driver(class, 0, 5), made_up_driver(class, 1, 5));
+        }
+    }
+
+    #[test]
+    fn the_made_up_drives_are_paced_for_their_own_class() {
+        let rows: Vec<Vec<u32>> = (0..10)
+            .map(|r| vec![1000 + r * 10, 2000 + r * 20])
+            .collect();
+        let class = [2000, 2200, 2400, 3000];
+        let drives = class_paced_drives(&rows, class);
+        assert_eq!(drives.len(), 10);
+        // Each class has drives, ranked from its own fastest.
+        for c in 0..4 {
+            let of: Vec<_> = drives.iter().filter(|d| d.class == c).collect();
+            assert!(!of.is_empty(), "class {c}");
+            assert_eq!(of[0].rank, 0);
+        }
+        // The fastest drive of the first class is the first row; of the second, the first row at
+        // its pace (2200 / 2000).
+        assert_eq!(drives[0].at, vec![1000, 2000]);
+        let second = drives.iter().find(|d| d.class == 1).unwrap();
+        assert_eq!(second.at, vec![1100, 2200]);
+        // In the order of their finishes.
+        assert!(drives.windows(2).all(|w| w[0].at[1] <= w[1].at[1]));
+        // A table of fewer rows gives fewer drives; none gives none.
+        assert_eq!(class_paced_drives(&rows[..1], class).len(), 4);
+        assert!(class_paced_drives(&[], class).is_empty());
+    }
 
     #[test]
     fn times_are_read_as_hundredths_or_as_minutes_and_seconds() {
@@ -503,14 +613,22 @@ mod tests {
     fn the_class_times_are_set_or_fitted() {
         let base = [55100, 61000, 63800, 66000];
         let none = StageTimes::default();
-        assert_eq!(class_times(&none, base, 1200, None), base);
-        let half = class_times(&none, base, 1200, Some(9656));
+        assert_eq!(class_times(&none, base, 1200, None, None), base);
+        let half = class_times(&none, base, 1200, Some(9656), None);
         assert_eq!(half, [27550, 30500, 31900, 33000]);
         let own = StageTimes {
             class: Some([1, 2, 3, 4]),
-            ..none
+            ..none.clone()
         };
-        assert_eq!(class_times(&own, base, 1200, Some(9656)), [1, 2, 3, 4]);
+        assert_eq!(
+            class_times(&own, base, 1200, Some(9656), None),
+            [1, 2, 3, 4]
+        );
+        // A road a tenth slower a metre than its base's.
+        let paced = class_times(&none, base, 1200, Some(9656), Some(11_000));
+        assert_eq!(paced, [30305, 33550, 35090, 36300]);
+        // Set class times are the stage's whatever its road.
+        assert_eq!(class_times(&own, base, 1200, None, Some(1)), [1, 2, 3, 4]);
     }
 
     #[test]

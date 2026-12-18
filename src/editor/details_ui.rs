@@ -85,6 +85,40 @@ pub struct State {
     pub editing: Option<(u32, Vec<String>)>,
     /// The base stage's values the fields were filled from, and the stage they are those of.
     pub base: Option<(u32, Base)>,
+    /// What the route tells of the times (`RoutePace`), and the course revision and base stage it
+    /// was worked out for.
+    pub pace: Option<(u32, u32, Option<RoutePace>)>,
+}
+
+/// What the course's route tells of the computer drivers' times: how much slower a metre of it is
+/// than a metre of the base stage (ten-thousandths; none for a base with no pace),
+/// and the fastest class's pace time at each timed place in hundredths of a second (what the
+/// fastest times are laid out by).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoutePace {
+    pub against_base: Option<u32>,
+    pub shares: Vec<u32>,
+}
+
+/// What the route of the course the editor holds tells of the times, worked out again only when
+/// the course or the base stage changed.
+fn route_pace(editor: &mut Editor) -> Option<RoutePace> {
+    let key = (editor.course_revision, editor.stage);
+    if let Some((revision, stage, pace)) = &editor.details.pace
+        && (*revision, *stage) == key
+    {
+        return pace.clone();
+    }
+    let pace =
+        rc2k_core::mods::stage_pace::Route::of_course(&editor.image).map(|route| RoutePace {
+            against_base: rc2k_core::mods::stage_pace::against_base(&route, editor.stage),
+            shares: rc2k_core::mods::stage_pace::shares(&route)
+                .iter()
+                .map(|t| (t * 100.0).round() as u32)
+                .collect(),
+        });
+    editor.details.pace = Some((key.0, key.1, pace.clone()));
+    pace
 }
 
 /// The surfaces a stage has while it sets none: its route's shares when there are any, else the
@@ -178,21 +212,23 @@ impl State {
             table: false,
             editing: None,
             base: None,
+            pace: None,
         }
     }
 
     /// The times filled from `measured`, the driver's run of the stage (`stage_measure::fill`):
     /// the class times, the fastest rival's times at each place with the gap, and the arcade's
-    /// clock, replacing what was typed. False (nothing changed) when the base stage `course` has
-    /// no driver time to fit the class times by.
-    pub fn fill_from_measure(&mut self, measured: &Measured, course: u32) -> bool {
-        let (Some((_, base)), Some(base_driver)) = (&self.base, stage_measure::base_driver(course))
-        else {
-            return false;
+    /// clock, replacing what was typed. Refused (nothing changed, the reason) when the base
+    /// stage's values are not read yet, the base stage `course` has no driver times to fit the
+    /// class times by, or the timing has no run in each class's car.
+    pub fn fill_from_measure(&mut self, measured: &Measured, course: u32) -> Result<(), String> {
+        let Some((_, base)) = &self.base else {
+            return Err("the Stage details window has not read the base stage yet".into());
         };
-        let Ok(filled) = stage_measure::fill(measured, base.class, base_driver) else {
-            return false;
+        let Some(base_driver) = stage_measure::base_driver(course) else {
+            return Err("the base stage has no driver times to fill from".into());
         };
+        let filled = stage_measure::fill(measured, base.class, base_driver)?;
         self.class = filled.class.map(|t| t.to_string());
         self.fastest = filled.fastest.iter().map(u32::to_string).collect();
         self.gap = filled.gap.to_string();
@@ -200,7 +236,7 @@ impl State {
         self.editing = None;
         self.arcade = filled.arcade.iter().map(u32::to_string).collect();
         self.measured = Some(measured.clone());
-        true
+        Ok(())
     }
 
     /// The fields filled from the base stage `stage`'s values `base`: a blank field, and a field
@@ -754,8 +790,9 @@ fn surfaces_section(ui: &Ui, editor: &mut Editor) {
 }
 
 /// The class times the stage has as the window has them: the four typed, else the base's fitted
-/// to the length typed.
-fn class_now(editor: &Editor) -> Option<[u32; 4]> {
+/// to the length typed and the route's pace.
+fn class_now(editor: &mut Editor) -> Option<[u32; 4]> {
+    let pace = route_pace(editor).and_then(|p| p.against_base);
     let (_, base) = editor.details.base.as_ref()?;
     let typed: Vec<u32> = editor
         .details
@@ -771,6 +808,7 @@ fn class_now(editor: &Editor) -> Option<[u32; 4]> {
         base.class,
         base.hundredths,
         editor.details.length.trim().parse().ok(),
+        pace,
     ))
 }
 
@@ -846,16 +884,18 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
     let route = ways.last().copied();
     let length_text = editor.details.length.trim().to_owned();
     let length_m = length_text.parse::<u32>().ok();
+    let pace = route_pace(editor);
     let fitted = stage_times::class_times(
         &StageTimes::default(),
         base.class,
         base.hundredths,
         length_m,
+        pace.as_ref().and_then(|p| p.against_base),
     );
     match route {
         Some(m) => {
             ui.text_disabled(format!(
-                "The route is {m:.0} m with {} timed places (the splits and the finish). The times are fitted from the length above ({}).",
+                "The route is {m:.0} m with {} timed places (the splits and the finish). The times are fitted from the length above ({}) and the route's bends and straights against the base stage's.",
                 ways.len(),
                 length_m.map_or_else(|| "none".to_owned(), |l| format!("{l} m"))
             ));
@@ -889,7 +929,14 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
         }
     }
     let class0 = stage_times::parse_time(&editor.details.class[0]).unwrap_or(fitted[0]);
-    let hints = stage_times::default_fastest(class0, &ways);
+    // Laid out by the route's pace at each place (a standing start, the bends), else by its length.
+    let hints = match pace.as_ref().filter(|p| p.shares.len() == ways.len()) {
+        Some(p) => {
+            let shares: Vec<f64> = p.shares.iter().map(|&t| f64::from(t)).collect();
+            stage_times::default_fastest(class0, &shares)
+        }
+        None => stage_times::default_fastest(class0, &ways),
+    };
     let places = editor.details.fastest.len();
     for (k, text) in editor.details.fastest.iter_mut().enumerate() {
         let _id = ui.push_id(1000 + k as i32);
@@ -970,7 +1017,7 @@ fn arcade_section(ui: &Ui, editor: &mut Editor) {
     if editor.details.measured.is_none() {
         ui.text_colored(
             [1.0, 0.8, 0.4, 1.0],
-            "The clock below is an estimate from the length of each leg: a driver may run out of time on it. \"Measure with the game's driver\" (Computer drivers' times, above) fits it to this road.",
+            "The clock below is an estimate from the length of each leg: a driver may run out of time on it. \"Time the stage\" (Computer drivers' times, above) fits it to this road.",
         );
     }
     let legs = stage_arcade::legs_of(&ways);
@@ -1128,7 +1175,12 @@ mod tests {
     #[test]
     fn a_measure_fills_every_time_and_is_kept_with_the_details() {
         let measured = Measured {
-            forward: vec![1500, 3100, 5400],
+            class: vec![
+                vec![1500, 3100, 5400],
+                vec![1600, 3300, 5700],
+                vec![1700, 3500, 6000],
+                vec![1800, 3700, 6300],
+            ],
             arcade: vec![1480, 3050, 5300],
         };
         let mut state = State::of(&StageDetails::default());
@@ -1139,16 +1191,16 @@ mod tests {
             ..base("5000")
         };
         // Without the base's values the window cannot fit anything: nothing changes.
-        assert!(!state.fill_from_measure(&measured, 21));
+        assert!(state.fill_from_measure(&measured, 21).is_err());
         assert_eq!(state.measured, None);
         state.follow_base(21, with_classes);
         // A course with no driver time (not one of the game's) fills nothing.
-        assert!(!state.fill_from_measure(&measured, 5));
-        assert!(state.fill_from_measure(&measured, 21));
+        assert!(state.fill_from_measure(&measured, 5).is_err());
+        state.fill_from_measure(&measured, 21).unwrap();
         let made = state.details().unwrap();
         // The driver took 5400 where it took longer on the base: the classes keep the proportion.
         let class = made.times.class.unwrap();
-        let base_driver = u64::from(stage_measure::base_driver(21).unwrap());
+        let base_driver = u64::from(stage_measure::base_driver(21).unwrap()[0]);
         let margin = 100 + u64::from(stage_measure::CLASS_MARGIN_PERCENT);
         assert_eq!(
             class[0],

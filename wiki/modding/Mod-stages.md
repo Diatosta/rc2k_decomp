@@ -116,12 +116,20 @@ duration = "0:25"
 ### The computer drivers' times (`[times]`)
 
 A stage is driven as its base stage, and the computer drivers' times are the base stage's **fitted to the stage's
-length**: each of the base's four class times (the pace of each class of driver) is multiplied by `length_m` over the
-base's length. They make the stage's ten made-up best times (the lists of the single rally and the time trial: the first class time
-plus a slack of 4 minutes that is scaled by the length the same way) and are the computer drivers' stage times where a championship uses them. A stage that sets no `length_m` is as long as its route, so its times are fitted to that. The optional table `[times]` sets them by hand: the rivals by timed place, whose first ten rows are the stage's ten best
+length and road**: each of the base's four class times (the pace of each class: A8, A7, A6, A5) is multiplied by
+`length_m` over the base's length, and then by how much slower a metre of the stage's route is for that class than a
+metre of the base's. That second figure comes from the route's shape: a car of the class is given a speed at each point
+of the route (no more than the class's top speed, no more than a bend's radius lets it take, gained from a standing start
+and out of each bend, shed before each bend), and the time that speed takes over a kilometre of the route is set against
+the same over the base stage's route (the game's 36 stages' figures are built in). A stage as twisty as its base is as
+fast a metre; one with more hairpins is slower; a straighter one is faster. The base's own times carry what the shape
+does not tell: the surface, the climbs. (Without a route in a file, as a stage a program builds, the length alone.)
+The class times make the stage's ten made-up best times (the lists of the single rally and the time trial: the first class time
+plus a slack of 4 minutes that is scaled by the length the same way) and are the computer drivers' stage times where a championship uses them. A stage that sets no `length_m` is as long as its route, so its times are fitted to that. The optional table `[times]` sets them by hand: the rivals by timed place, whose first ten rows make the stage's ten best
 times (the finish time of a row and, in a time trial, the car's time against it at each timed place). **All times are in
 hundredths of a second** (a car's stage time: a 1657 m stage takes about 5400), each 100 to 8640000, and a row of times rises from
-one timed place to the next.
+one timed place to the next. The stage editor's "Time the stage" fills the whole table from runs of the game's own
+computer driver ([below](#what-the-stage-editor-timed-measured)).
 
 | Key | Value | Meaning |
 | --- | --- | --- |
@@ -132,9 +140,16 @@ one timed place to the next.
 
 The per-place rows (`fastest`, `gap`, `[[times.rival]]`) are counted from the start, so they are laid only in the tables of a stage driven the way its road was built (forward); where a rally or the arcade drives the stage the other way round, the stage page and the rivals use the class times' fitted ones, as the stage page of a stage with no `[times]` does.
 
-With `fastest`, the rivals' rows are the table's: its first ten rows make the stage's ten best times (a row's last time is the
-best time's, the others its time at each timed place), instead of the made-up ones. The number of times must be the number of timed places
+With `fastest`, the rivals' rows are the table's, at the fastest class's (A8's) pace, and they make the stage's ten best times
+instead of the made-up ones (a drive's last time is its best time, the others its time at each timed place). A time trial
+compares a car's time at a split with the best drives of its own car class only, so the ten are drives of every class:
+drives 1 to 10 are of the classes A8, A7, A6, A5, A8, A7, A6, A5, A8, A7, each in a car of its class (one of the game's
+drivers of that class), and the n-th drive of a class drives as the table's n-th rival does at that class's pace (its
+row's times scaled by the class's time over the first class's); the ten are then listed by their finishes. So in an A7
+car you meet the A7 drives, the fastest of them at the A7 class time. The number of times must be the number of timed places
 the course has (its splits and its finish). A row of rival times without `fastest` is refused. The stage editor's "Stage details" window shows and edits all of these.
+A stage's best times are kept once made (in `var/mods/records.toml`): a list made before the stage's times changed keeps
+its drives until a file of the mod's stages changes (its course, its `stage.toml`: timing it again is such a change).
 
 <!-- example: stage mod=my_stages id=timed -->
 
@@ -161,14 +176,16 @@ at = [1700, 3500, 5200]
 - A rival whose finish is before the one above it: `` `[times]`: rival 3's finish (4787) is before rival 2's (6000): ... ``
 - A table that does not fit the stage's course (read with the mod, not when the stage is raced): `` `[times]`: `fastest` has 4 times and the stage has 3 timed places (its splits and its finish) ``. A course whose timed places lie at one point (a leg of no length) is refused too.
 
-### What the stage editor measured (`[measured]`)
+### What the stage editor timed (`[measured]`)
 
-The stage editor's "Measure with the game's driver" (Stage details) drives the stage with the game's own computer driver and keeps the times it took, so the run is not made again. The table is written by the editor; the game reads it only to check it, and a stage works the same without it.
+The stage editor's "Time the stage" (Stage details) drives the stage with the game's own computer driver, once in a car of each of the four classes (the class's first car in the game's list: Seat Cordoba WRC, Renault Mégane, Peugeot 106 Maxi, Nissan Micra Maxi) as a single rally drives it and once as the arcade drives it (in the A8 car), and keeps what each run took, so the runs are not made again. The table is written by the editor; the game reads it only to check it, and a stage works the same without it.
 
 | Key | Value | Meaning |
 | --- | --- | --- |
-| `forward` | 1 to 15 times (hundredths of a second), rising | The driver's stage time at each split and the finish, as a single rally drives the stage. |
-| `arcade` | as many times as `forward` | The same as the arcade drives the stage (the other way round). |
+| `class` | four rows of 1 to 15 times (hundredths of a second), each rising | Each class's run (A8 first): the driver's stage time at each split and the finish, as a single rally drives the stage. |
+| `arcade` | as many times as a `class` row | The same as the arcade drives the stage (in the A8 car). |
+
+A `[measured]` an older editor wrote (`forward` and `arcade`: one run, in one car) is still read; it fills nothing, and the Stage details window asks for the stage to be timed again.
 
 <!-- example: stage mod=my_stages id=measured -->
 
@@ -177,11 +194,12 @@ name = "Measured Test"
 base = 21
 
 [measured]
-forward = [1500, 3100, 5400]
+class = [[1500, 3100, 5400], [1600, 3300, 5700], [1700, 3500, 6000], [1800, 3700, 6300]]
 arcade = [1480, 3050, 5300]
 ```
 
-- `forward` and `arcade` of different lengths: `` `[measured]`: `forward` has 3 times and `arcade` 2: both are for the same splits and finish ``
+- `arcade` of another length than the runs: `` `[measured]`: `class`, run 1 has 3 times and `arcade` 2: both are for the same splits and finish ``
+- Runs for some classes only: `` `[measured]`: `class` has 2 runs: one for each of the 4 classes ``
 
 ### The arcade clock (`[arcade]`)
 

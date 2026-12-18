@@ -1,13 +1,14 @@
-//! "Measure with the game's driver" (the Stage details window): the stage driven by the game's own
-//! computer driver, off screen and on a clock of its own (`measure`), to fill the class times, the
-//! fastest rivals' times and the arcade's clock from what the driver took.
+//! "Time the stage" (the Stage details window): the stage driven by the game's own computer driver,
+//! off screen and on a clock of its own (`measure`), to fill the class times, the fastest rivals'
+//! times and the arcade's clock from what the driver took.
 //!
-//! The run is this program again (`--measure-stage`), twice: as a single rally drives the stage,
-//! and as the arcade drives it (the other way round). Each run writes its times into a file the
-//! editor reads when the program ends; the progress file says how far it has come. The stage must
-//! be saved first (the run reads the mod's files, not the editor's memory), with only its own mod
-//! in force (`--only-mod`). The two runs' times are kept in the stage's manifest (`[measured]`),
-//! so that they are not made again, and "Measure again" makes them anew.
+//! The run is this program again (`--measure-stage`), five times: as a single rally drives the
+//! stage, once in a car of each of the four classes (`CLASS_CARS`), and as the arcade drives it
+//! (the other way round). Each run writes its times into a file the editor reads when the program
+//! ends; the progress file says how far it has come. The stage must be saved first (the run reads
+//! the mod's files, not the editor's memory), with only its own mod in force (`--only-mod`). The
+//! runs' times are kept in the stage's manifest (`[measured]`), so that they are not made again,
+//! and "Time the stage again" makes them anew.
 
 use super::state::{Editor, Target};
 use crate::platform::ffi::imgui::ui::Ui;
@@ -22,33 +23,65 @@ const CAN_MEASURE: bool = !cfg!(any(web, target_os = "ios", target_os = "android
 /// mod (the program puts it there, `--stage-id`).
 const MEASURE_STAGE: &str = "7-1";
 
-/// The car of every measured run: the first of the car list, so that the same stage always gives
-/// the same times whatever car the player drives.
-const CAR: &str = "1";
+/// The car each class's run is made in (A8, A7, A6, A5): the class's first car in the game's own
+/// list, so that the same stage always gives the same times whatever car the player drives. The
+/// arcade's run is made in the first class's.
+const CLASS_CARS: [&str; 4] = [
+    "Seat Cordoba WRC",
+    "Renault Megane",
+    "Peugeot 106 Maxi",
+    "Nissan Micra Maxi",
+];
 /// The gearbox of every measured run: the first of the three.
 const GEARBOX: &str = "1";
 
-/// The two runs a measure is made of.
+/// The runs a measure is made of, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Run {
-    /// As a single rally drives the stage.
-    Simulation,
+    /// As a single rally drives the stage, in a car of the class (0: A8 .. 3: A5).
+    Class(usize),
     /// As the arcade drives it.
     Arcade,
 }
 
+/// How many runs a measure is made of: one for each class, then the arcade's.
+const RUNS: usize = 5;
+
 impl Run {
-    fn name(self) -> &'static str {
+    fn name(self) -> String {
         match self {
-            Run::Simulation => "the single rally's run",
-            Run::Arcade => "the arcade's run",
+            Run::Class(k) => format!(
+                "the single rally's run in the {} class's car",
+                CLASS_NAMES[k]
+            ),
+            Run::Arcade => "the arcade's run".to_owned(),
+        }
+    }
+
+    /// The run's place among the measure's runs (0 ..).
+    fn step(self) -> usize {
+        match self {
+            Run::Class(k) => k,
+            Run::Arcade => RUNS - 1,
+        }
+    }
+
+    /// The run after this one, none after the last.
+    fn next(self) -> Option<Run> {
+        match self {
+            Run::Class(k) if k + 1 < CLASS_CARS.len() => Some(Run::Class(k + 1)),
+            Run::Class(_) => Some(Run::Arcade),
+            Run::Arcade => None,
         }
     }
 
     /// The run's file, in the game's `var` folder.
     fn file(self) -> PathBuf {
         let name: &[u8] = match self {
-            Run::Simulation => b"var\\measure_simulation.txt",
+            Run::Class(0) => b"var\\measure_class1.txt",
+            Run::Class(1) => b"var\\measure_class2.txt",
+            Run::Class(2) => b"var\\measure_class3.txt",
+            Run::Class(_) => b"var\\measure_class4.txt",
             Run::Arcade => b"var\\measure_arcade.txt",
         };
         let path = crate::files::host_path(name);
@@ -71,7 +104,10 @@ impl Run {
             "--stage",
             MEASURE_STAGE,
             "--car",
-            CAR,
+            match self {
+                Run::Class(k) => CLASS_CARS[k],
+                Run::Arcade => CLASS_CARS[0],
+            },
             "--gearbox",
             GEARBOX,
             "--then",
@@ -86,12 +122,22 @@ impl Run {
     }
 }
 
+/// The classes' names, A8 first.
+const CLASS_NAMES: [&str; 4] = ["A8", "A7", "A6", "A5"];
+
+/// What one run gave: the stage times at the places and the checkpoints it got stuck at.
+#[derive(Clone, Debug, Default)]
+struct Done {
+    times: Vec<u32>,
+    stuck: Vec<u32>,
+}
+
 /// A measure being made.
 struct Job {
     run: Run,
     child: Child,
-    /// The first run's times and the checkpoints it got stuck at, once it is done.
-    simulation: Option<(Vec<u32>, Vec<u32>)>,
+    /// What the runs before this one gave, in order.
+    done: Vec<Done>,
     began: std::time::Instant,
 }
 
@@ -141,12 +187,12 @@ pub(super) fn cannot(editor: &Editor) -> Option<String> {
         return Some("the Stage details window has not read the base stage yet".into());
     }
     if stage_measure::base_driver(editor.stage).is_none() {
-        return Some("the base stage has no measured driver time".into());
+        return Some("the base stage has no driver times to fill from".into());
     }
     None
 }
 
-fn start(editor: &mut Editor, run: Run, simulation: Option<(Vec<u32>, Vec<u32>)>) {
+fn start(editor: &mut Editor, run: Run, done: Vec<Done>) {
     let Target::Stage(stage) = &editor.target else {
         return;
     };
@@ -180,7 +226,7 @@ fn start(editor: &mut Editor, run: Run, simulation: Option<(Vec<u32>, Vec<u32>)>
             editor.measure.job = Some(Job {
                 run,
                 child,
-                simulation,
+                done,
                 began: std::time::Instant::now(),
             });
         }
@@ -203,7 +249,7 @@ pub(super) fn tick(editor: &mut Editor) {
     if std::mem::take(&mut editor.measure.ask) && editor.measure.job.is_none() {
         match cannot(editor) {
             Some(why) => editor.measure.failed = Some(why),
-            None => start(editor, Run::Simulation, None),
+            None => start(editor, Run::Class(0), Vec::new()),
         }
     }
     if std::mem::take(&mut editor.measure.cancel) && editor.measure.job.take().is_some() {
@@ -238,31 +284,43 @@ pub(super) fn tick(editor: &mut Editor) {
         Ok(crate::measure::Outcome::Failed(why)) => {
             editor.measure.failed = Some(format!("{}: {why}", job.run.name()));
         }
-        Ok(crate::measure::Outcome::Done { times, stuck }) => match job.run {
-            Run::Simulation => start(editor, Run::Arcade, Some((times, stuck))),
-            Run::Arcade => {
-                let (simulation, first_stuck) = job.simulation.take().unwrap_or_default();
-                finish(editor, simulation, times, [first_stuck, stuck]);
+        Ok(crate::measure::Outcome::Done { times, stuck }) => {
+            let mut done = std::mem::take(&mut job.done);
+            done.push(Done { times, stuck });
+            match job.run.next() {
+                Some(next) => start(editor, next, done),
+                None => finish(editor, done),
             }
-        },
+        }
     }
 }
 
 fn remove_files() {
-    for run in [Run::Simulation, Run::Arcade] {
+    for run in (0..CLASS_CARS.len()).map(Run::Class).chain([Run::Arcade]) {
         let file = run.file();
         let _ = std::fs::remove_file(crate::measure::progress_file(&file));
         let _ = std::fs::remove_file(&file);
     }
 }
 
-/// Both runs are done: the measure is the stage's, and the fields are filled from it.
-fn finish(editor: &mut Editor, simulation: Vec<u32>, arcade: Vec<u32>, stuck: [Vec<u32>; 2]) {
+/// Every run is done (`done`, in the order of `Run`): the measure is the stage's, and the fields
+/// are filled from it.
+fn finish(editor: &mut Editor, done: Vec<Done>) {
+    let runs: Vec<Run> = (0..CLASS_CARS.len())
+        .map(Run::Class)
+        .chain([Run::Arcade])
+        .collect();
+    let stuck: Vec<(String, Vec<u32>)> = runs
+        .iter()
+        .zip(&done)
+        .map(|(run, d)| (run.name(), d.stuck.clone()))
+        .collect();
+    let (classes, arcade) = done.split_at(CLASS_CARS.len().min(done.len()));
     let measured = Measured {
-        forward: simulation,
-        arcade,
+        class: classes.iter().map(|d| d.times.clone()).collect(),
+        arcade: arcade.first().map(|d| d.times.clone()).unwrap_or_default(),
     };
-    if let Some(why) = stage_measure::stuck_problem(&stuck[0], &stuck[1]) {
+    if let Some(why) = stage_measure::stuck_problem(&stuck) {
         editor.measure.failed = Some(why);
         editor.measure.warning = None;
         return;
@@ -278,24 +336,25 @@ fn finish(editor: &mut Editor, simulation: Vec<u32>, arcade: Vec<u32>, stuck: [V
         Err(why) => editor.measure.failed = Some(why),
         Ok(m) => {
             editor.measure.warning = stuck_warning(&stuck);
-            if editor.details.fill_from_measure(&m, editor.stage) {
-                // Kept at once: the measure is of the saved stage, and the details are saved with it.
-                editor.details_save = true;
-                editor.message = format!(
-                    "measured: the computer driver took {}; the times are filled and saved",
-                    rc2k_core::mods::stage_times::clock(m.finish())
-                );
-            } else {
-                editor.measure.failed =
-                    Some("the base stage has no measured driver time to fill from".into());
+            match editor.details.fill_from_measure(&m, editor.stage) {
+                Ok(()) => {
+                    // Kept at once: the measure is of the saved stage, and the details are saved
+                    // with it.
+                    editor.details_save = true;
+                    editor.message = format!(
+                        "timed: the computer driver took {} in the A8 car; the times are filled and saved",
+                        rc2k_core::mods::stage_times::clock(m.finish())
+                    );
+                }
+                Err(why) => editor.measure.failed = Some(why),
             }
         }
     }
 }
 
-/// What to tell of the checkpoints the driver got stuck at (the single rally's run, then the
-/// arcade's), if it did.
-fn stuck_warning(stuck: &[Vec<u32>; 2]) -> Option<String> {
+/// What to tell of the checkpoints the driver got stuck at (each run's name and its list), if it
+/// did.
+fn stuck_warning(stuck: &[(String, Vec<u32>)]) -> Option<String> {
     let at = |list: &[u32]| {
         list.iter()
             .map(u32::to_string)
@@ -303,9 +362,9 @@ fn stuck_warning(stuck: &[Vec<u32>; 2]) -> Option<String> {
             .join(", ")
     };
     let mut parts = Vec::new();
-    for (list, run) in stuck.iter().zip([Run::Simulation, Run::Arcade]) {
+    for (run, list) in stuck {
         if !list.is_empty() {
-            parts.push(format!("{}: at checkpoint {}", run.name(), at(list)));
+            parts.push(format!("{run}: at checkpoint {}", at(list)));
         }
     }
     (!parts.is_empty()).then(|| {
@@ -321,17 +380,15 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     let ways = rc2k_core::stage_edit::check::timing(&editor.image).map_or(0, |w| w.len());
     if let Some(job) = &editor.measure.job {
         let done = progress(job).unwrap_or(0.0) / 100.0;
-        let (step, offset) = match job.run {
-            Run::Simulation => (1, 0.0),
-            Run::Arcade => (2, 0.5),
-        };
+        let step = job.run.step();
         ui.text(format!(
-            "Measuring, run {step} of 2 ({}), {} s",
+            "Timing, run {} of {RUNS} ({}), {} s",
+            step + 1,
             job.run.name(),
             job.began.elapsed().as_secs()
         ));
-        ui.progress_bar(offset + done * 0.5).build();
-        if ui.button("Cancel the measure##details_measure_cancel") {
+        ui.progress_bar((step as f32 + done) / RUNS as f32).build();
+        if ui.button("Cancel the timing##details_measure_cancel") {
             editor.measure.cancel = true;
         }
         return;
@@ -339,11 +396,15 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     match &editor.details.measured {
         None => ui.text_colored(
             [1.0, 0.8, 0.4, 1.0],
-            "These times are estimates, from the route's length and the base stage's pace. Measuring drives the stage once with the game's computer driver and makes them fit this road.",
+            "These times are estimates, from the base stage's pace over this route's bends and straights. Timing the stage drives it with the game's computer driver in a car of each class and makes them fit this road.",
+        ),
+        Some(m) if !m.by_class() => ui.text_colored(
+            [1.0, 0.8, 0.4, 1.0],
+            "The stage was measured by an older editor, in one car: time it again to fill the times from a run in each class's car.",
         ),
         Some(m) => {
             ui.text(format!(
-                "Measured with the game's driver: {} over the route, {} timed places.",
+                "Timed with the game's driver: {} over the route in the A8 car, {} timed places.",
                 rc2k_core::mods::stage_times::clock(m.finish()),
                 m.places()
             ));
@@ -356,24 +417,27 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         ui.text_colored([1.0, 0.8, 0.4, 1.0], warning);
     }
     if let Some(why) = &editor.measure.failed {
-        ui.text_colored([1.0, 0.5, 0.4, 1.0], format!("Not measured: {why}"));
+        ui.text_colored([1.0, 0.5, 0.4, 1.0], format!("Not timed: {why}"));
     }
     let reason = cannot(editor);
     let label = if editor.details.measured.is_some() {
-        "Measure again with the game's driver##details_measure"
+        "Time the stage again##details_measure"
     } else {
-        "Measure with the game's driver##details_measure"
+        "Time the stage##details_measure"
     };
     if super::greyed::unless(ui, reason.as_deref(), || ui.button(label)) {
         editor.measure.ask = true;
     }
-    if editor.details.measured.is_some()
-        && ui.button("Fill the times from the measure##details_measure_fill")
+    if editor
+        .details
+        .measured
+        .as_ref()
+        .is_some_and(Measured::by_class)
+        && ui.button("Fill the times from the timing##details_measure_fill")
         && let Some(m) = editor.details.measured.clone()
-        && !editor.details.fill_from_measure(&m, editor.stage)
+        && let Err(why) = editor.details.fill_from_measure(&m, editor.stage)
     {
-        editor.measure.failed =
-            Some("the base stage has no measured driver time to fill from".into());
+        editor.measure.failed = Some(why);
     }
 }
 
@@ -417,8 +481,8 @@ pub(super) fn remote(editor: &mut Editor, ask: Ask) -> String {
     match &d.measured {
         None => "idle: not measured".to_owned(),
         Some(m) => format!(
-            "measured: forward {:?} arcade {:?} stuck {:?} | class {:?} fastest {:?} gap {} arcade {:?}",
-            m.forward, m.arcade, editor.measure.warning, d.class, d.fastest, d.gap, d.arcade
+            "measured: class {:?} arcade {:?} stuck {:?} | class {:?} fastest {:?} gap {} arcade {:?}",
+            m.class, m.arcade, editor.measure.warning, d.class, d.fastest, d.gap, d.arcade
         ),
     }
 }
