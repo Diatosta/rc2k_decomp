@@ -17,7 +17,9 @@ your own name and change it, or import a car to start from (section 6). The file
 
 ## 1. Model the car in Blender
 
-Metres, the ground at z = 0, the car's **front towards -Y**, its left side +X (its right -X: the car's own left, seen from behind it), up Z. Make one mesh object a part
+Metres, the ground at z = 0, the car's **front towards -Y**, up Z: the axes of every model
+([Adding models and pictures](Adding-models-and-pictures#making-the-model-files-the-blender-add-on), "Axes"), so Blender's Front view
+shows the car's nose, and the car's own left side is at +X (its right at -X). Make one mesh object a part
 and **name it by its role** (anything after the role, `wheel_fl.001`, is fine; a mesh with none of these names is
 part of the body):
 

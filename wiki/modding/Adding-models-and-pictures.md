@@ -258,11 +258,20 @@ for each mesh, `pictures/<image name>.pcx` (256 x 256, 24 bit) for each image it
 want the mod called. **Start from the sample**: `tools/blender/samples/rc2k_test_pack.blend` is the test pack below laid
 out as the exporter wants it, with a Text block, `README`, that says what every property does.
 
+**Axes** (the same for every model, a stage and a car): what you see in Blender is what the game shows, not its mirror
+image. Metres; Blender's Z is up (the game's y), the ground is z = 0. A model's **front faces -Y**: Blender's Front
+view (numpad 1) shows the model as the game shows it to an eye looking along the game's z (heading 0) when the object
+stands with no turn, and as you face it, its right is +X. Text on a face reads in the game as it reads in Blender.
+Blender's +Y is the game's "ahead" (its z) and +X the game's right (its x). The game draws a face from one side only:
+the side Blender shows as its front (its normal points out, the corners counter-clockwise seen from there); turn on
+**Backface Culling** (Material properties > Settings) to see what the game draws. The sample's sign shows it: its
+arrow points right (+X) and its post is at its left end, seen from the front, in Blender and on the road.
+
 Step by step:
 
-1. Model the object in metres, z up; the game's y up is Blender's z. Keep to 4096 points and faces and faces of at most
-   64 corners (triangles and quads are the usual). A model is its mesh's own points: where the object stands in the
-   scene is not exported (the sample's models stand side by side).
+1. Model the object in metres, z up, its front towards -Y (the axes above). Keep to 4096 points and faces and faces
+   of at most 64 corners (triangles and quads are the usual). A model is its mesh's own points: where the object
+   stands in the scene is not exported (the sample's models stand side by side).
 2. UV-unwrap it (the active UV map is used; v runs up as in Blender) and give each face a material whose Image Texture
    node feeds Base Color. Images are scaled to 256 x 256.
 3. Give the object custom properties: `rc2k_hit` ("none", "solid", "shakes", "falls", "rises", "touches" or
@@ -286,8 +295,9 @@ sets the texture words as above; the add-on's `build_ro3` is the reference.
 
 The sample mod `rc2k_test_pack` (in the repository's `mods/`, and in a built game's `mods` folder) is a small pack: a
 crate that shakes where any point of it is under the car, a traffic cone that is knocked away when the car is over its foot
-and a sign board on a post that is a wall (`hit` and `reach` in its `assets.toml`), and three pictures, a checker,
-stripes (which says its surface is gravel) and an arrow. Switch it on, and the stage editor's New object list and texture browser offer them. Its source is
+and a sign board on a post that is a wall (`hit` and `reach` in its `assets.toml`; its arrow points right, its post at
+its left end as you face its front), and three pictures, a checker, stripes (which says its surface is gravel) and an
+arrow. Switch it on, and the stage editor's New object list and texture browser offer them. Its source is
 the Blender file `tools/blender/samples/rc2k_test_pack.blend`: exported unchanged into `mods/rc2k_test_pack/`, it writes
 the pack's files exactly as they are. The file was made by a script, `tools/test_assets/make_pack.py`
 (`blender -b --factory-startup --python tools/test_assets/make_pack.py -- mods/rc2k_test_pack`).
@@ -308,15 +318,16 @@ The add-on reads what it writes, and the game's own models (the game's folder is
   `assets.toml` names it, or one of the game's own (`files/a`, `files/b`, `files/g/frnt`, `files/s/extr` of your game,
   `OBJnnnn.RO3`), with the game's pictures as the game draws it outside a stage (a texture kind a stage gives its own
   picture shows the picture of the kind's number). Only the faces of the model's ordinary look are imported; its
-  faces of two corners become edges. A game car's body read this way stands as a car's files do (front towards -Y);
+  faces of two corners become edges. It stands in the axes above (a sign's text reads as in the game). A game
+  car's body read this way stands as a car does (front towards -Y);
   to start a car from a game car, import it as a car ([Making a car](Making-a-car#6-importing-a-car)).
 - **File > Import > Rally Championship stage** reads a stage of your game (its `files/levels/LEVELnn/LOCALDAT`): each
   object kind the stage's table names as a model drawn with that stage's pictures (in the collection `<stage> models`,
   left out of the view), every object standing on the course as an instance of its model, placed and turned as the
   course has it, and (with **Course** ticked in the file picker, the default) the course's ground and walls as one mesh
-  object, `<stage> course`, drawn as the game draws it (below). The stage stands in Blender as it does in the game: the
-  game's x to the right, z ahead and y up become Blender's x, y and z, so a stage is not mirrored, and its models
-  (made for this stage only, in its axes) are not either. The course can also be a mod's stage folder whose course is
+  object, `<stage> course`, drawn as the game draws it (below). The stage stands in Blender as it does in the game, in the axes
+  above: the game's x to the right, z ahead and y up become Blender's x, y and z, so neither the stage nor its models
+  are mirrored. The course can also be a mod's stage folder whose course is
   `cdat00c` (plain or the extended format of mods' stages).
 
 What the course mesh holds:

@@ -10,8 +10,11 @@ without Blender (`python3 rc2k_assets.py --self-test`) it checks the file writer
 Blender extension `build_extension.py` builds, with `rc2k_car.py`.
 
 How a mesh becomes a model:
-- Metres, Blender's z up becomes the game's y up (x, z, -y); faces keep their winding (counter-clockwise from
-  outside). Faces of more than 64 corners, or models of more than 4096 points or faces, are refused.
+- Metres; the model stands in Blender as the game shows it (`game_to_blender`): Z up, the model's front (the side an
+  eye looking along the game's z sees of the object with no turn) facing -Y, as Blender's Front view shows it, its
+  right as you face it at +X; the ground is z = 0. Faces are counter-clockwise seen from their front (Blender's
+  normals point out); the game draws a face from that side only. Faces of more than 64 corners, or models of more
+  than 4096 points or faces, are refused.
 - A face's picture is the Image Texture node of its material (the node linked to Base Color, else the first
   one). A face without one is drawn with no picture, or with the picture its `rc2k_texture` face attribute names
   (an imported model's own texture word: a picture of the game); a material whose custom property
@@ -43,7 +46,7 @@ without its picture), a picture that is not 256 x 256 24-bit, and texture coordi
 The game's own files: a model of the game (`files/a`, `files/b`, `files/g/frnt`, `files/s/extr`, `OBJnnnn.RO3`) is
 imported with the game's pictures, the faces of its ordinary look only; File > Import > Rally Championship stage reads
 a stage's table (`files/levels/LEVELnn/LOCALDAT`): every object kind it names drawn with the stage's pictures, every
-object on the course an instance of it (in the stage's own axes, `stage_axes`: not mirrored), and, when asked, the
+object on the course an instance of it (in the same axes), and, when asked, the
 course drawn as the game draws it: each face's two triangles wound as the game sees them, the stage's pictures laid by
 its texture records, the picture over a face, the corners' light (`course_look`, `import_course`). See the wiki on
 shipping such models."""
@@ -153,6 +156,43 @@ def kept_normal(stored, computed):
     if a == 0 or b == 0:
         return computed
     return stored if sum(s * c for s, c in zip(stored, computed)) / (a * b) >= SAME_NORMAL else computed
+
+
+# ---- the axes: one rule for every model, stage and car ----
+# The game's space is x right, y up, z ahead (with no turn its eye looks along +z): a left-handed space. Blender's is
+# right-handed with Z up. Everything stands in Blender as the game shows it, not as its mirror image: the game's x is
+# Blender's X, its y Blender's Z, its z Blender's Y. So a model's front (the side an eye looking along the game's z
+# sees of the object with no turn) faces -Y, where Blender's Front view looks from; facing it, its right is +X (a car,
+# whose front is its nose, has its own left at +X). The mapping is a mirror (one axis swapped), so a face's corners go
+# the other way round under it, once each way (`mirrored_corners`), for the side Blender shows as the face's front to
+# be the side the game draws.
+
+
+def game_to_blender(p):
+    """A point or direction of the game's axes (x right, y up, z ahead) in Blender's: (x, z, y)."""
+    return (p[0], p[2], p[1])
+
+
+def blender_to_game(v):
+    """A point or direction of Blender's axes in the game's: the inverse of `game_to_blender`, also (x, z, y)."""
+    return (v[0], v[2], v[1])
+
+
+def car_file_to_blender(p):
+    """A car file's axes (x back, y up, z to the car's right) in Blender's: a car's front towards -Y, its left at
+    +X, like any model's front and its right as you face it."""
+    return (-p[2], p[0], p[1])
+
+
+def blender_to_car_file(v):
+    """Blender's axes in a car file's: the inverse of `car_file_to_blender`."""
+    return (v[1], v[2], -v[0])
+
+
+def mirrored_corners(corners):
+    """A face's corners taken the other way round: what each of the mappings above (mirrors, all of them) needs for
+    a face to keep the side it is drawn from. Doing it twice gives the corners back."""
+    return corners[::-1]
 
 
 def pcx_bytes(width, height, rgb):
@@ -593,8 +633,8 @@ DOUBLED_PICTURES = range(400, 800)
 LIGHTS_AT, SECOND_KIND_AT, SECOND_TEXTURE_AT, OVER_AT, BACK_LIGHTS_AT, BACK_OVER_AT = 0x14, 0x20, 0x21, 0x22, 0x28, 0x2C
 # A face's two triangles: corners 0, 1, 2 and corners 3, 2, 1 (a face whose fourth corner is its third has the
 # first only). The game draws a triangle only when the eye is on the side of (b - a) x (c - a), in its own axes
-# (x right, y up, z ahead: a left-handed space); `STAGE_AXES` puts that side where Blender's front of the
-# triangle taken the other way round (a, c, b) is.
+# (x right, y up, z ahead: a left-handed space); `game_to_blender` puts that side where Blender's front of the
+# triangle taken the other way round (`mirrored_corners`) is.
 TRIANGLES = ((0, 1, 2), (3, 2, 1))
 # Coordinates of the picture: 2^24 is one whole page.
 PAGE = float(1 << 24)
@@ -874,8 +914,33 @@ def keyed_alpha(rgb):
                  for i in range(0, len(rgb), 3))
 
 
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _self_test_axes():
+    """The axis rule: each mapping and its inverse give a point back; each is a mirror, and with the corners the
+    other way round the side Blender shows as a triangle's front is the side the game draws (the eye on the side of
+    (b - a) x (c - a), the game's arithmetic in its own axes); the game's right is Blender's +X, its ahead +Y."""
+    p = (1.0, 2.0, 3.0)
+    assert blender_to_game(game_to_blender(p)) == p and car_file_to_blender(blender_to_car_file(p)) == p
+    assert game_to_blender((1, 0, 0)) == (1, 0, 0) and game_to_blender((0, 0, 1)) == (0, 1, 0)
+    assert car_file_to_blender((-1, 0, 0)) == (0, -1, 0) and car_file_to_blender((0, 0, -1)) == (1, 0, 0)
+    triangle = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]  # the game draws it seen from -z
+    for to_blender in (game_to_blender, car_file_to_blender):
+        a, b, c = triangle
+        drawn = _cross([b[k] - a[k] for k in range(3)], [c[k] - a[k] for k in range(3)])
+        a, b, c = mirrored_corners([to_blender(q) for q in triangle])
+        front = _cross([b[k] - a[k] for k in range(3)], [c[k] - a[k] for k in range(3)])
+        assert front == to_blender(drawn), (front, drawn)
+        x, y, z = (to_blender(v) for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
+        assert sum(m * n for m, n in zip(_cross(x, y), z)) == -1  # a mirror
+    assert mirrored_corners(mirrored_corners([1, 2, 3])) == [1, 2, 3]
+
+
 def _self_test():
     assert game_folder_of("/nonexistent/x.ro3") is None
+    _self_test_axes()
     data = build_ro3(
         [(0, 0, 0), (1, 0, 0), (0, 1, 0)],
         [{"corners": [(0, 0, 0), (1, 256, 0), (2, 0, 256)], "place": 0, "normal": (0, 0, 1)}],
@@ -1088,7 +1153,7 @@ if bpy:
     def mesh_model(obj, depsgraph, images):
         mesh = obj.evaluated_get(depsgraph).to_mesh()
         uv = mesh.uv_layers.active
-        points = [(v.co.x, v.co.z, -v.co.y) for v in mesh.vertices]
+        points = [blender_to_game(v.co) for v in mesh.vertices]
         faces = []
         for poly in mesh.polygons:
             material = obj.material_slots[poly.material_index].material if obj.material_slots else None
@@ -1102,8 +1167,8 @@ if bpy:
             for loop in poly.loop_indices:
                 u, v = (uv.data[loop].uv if uv else (0.0, 0.0))
                 corners.append((mesh.loops[loop].vertex_index, u * PICTURE_SIDE, (1.0 - v) * PICTURE_SIDE))
-            n = poly.normal
-            normal = kept_normal(face_attribute(mesh, NORMAL_ATTRIBUTE, poly.index), (n.x, n.z, -n.y))
+            corners = mirrored_corners(corners)
+            normal = kept_normal(face_attribute(mesh, NORMAL_ATTRIBUTE, poly.index), blender_to_game(poly.normal))
             word = kept if kept is not None else face_attribute(mesh, TEXTURE_ATTRIBUTE, poly.index)
             faces.append({"corners": corners, "place": None, "word": (word or 0) & 0xFFFFFFFF, "normal": normal,
                           "image": image})
@@ -1277,25 +1342,23 @@ if bpy:
         else:
             mat.blend_method = "HASHED"
 
-    def model_mesh(name, points, faces, images, to_blender, origin=(0.0, 0.0, 0.0), extra_normals=None, edges=(),
-                   reverse=False):
+    def model_mesh(name, points, faces, images, to_blender, origin=(0.0, 0.0, 0.0), extra_normals=None, edges=()):
         """A mesh of a read model's faces: `points` in the file's axes, `to_blender` turning a point into Blender's;
         `images[i]` the image of face i, or (image, value) for a picture of the game whose value the exporter writes
         (`game_picture_material`), or None (no picture: its texture word kept in `rc2k_texture`); `origin` taken
         off every point (the object stands there). `extra_normals` (name, list) adds a second normal attribute;
-        `edges` are lines (a game file's faces of two corners); `reverse` takes each face's corners the other way
-        round (when `to_blender` mirrors the model, as a car's does)."""
+        `edges` are lines (a game file's faces of two corners). `to_blender` is one of the axis rule's mappings (all
+        mirrors), so each face's corners are taken the other way round (`mirrored_corners`)."""
         mesh = bpy.data.meshes.new(name)
         verts = []
         for p in points:
             b = to_blender(p)
             verts.append((b[0] - origin[0], b[1] - origin[1], b[2] - origin[2]))
-        order = (lambda corners: corners[::-1]) if reverse else (lambda corners: corners)
-        mesh.from_pydata(verts, list(edges), [[c[0] for c in order(f["corners"])] for f in faces])
+        mesh.from_pydata(verts, list(edges), [[c[0] for c in mirrored_corners(f["corners"])] for f in faces])
         uv = mesh.uv_layers.new(name="UVMap")
         loop = 0
         for f in faces:
-            for _, u, v in order(f["corners"]):
+            for _, u, v in mirrored_corners(f["corners"]):
                 uv.data[loop].uv = (u / PICTURE_SIDE, 1.0 - v / PICTURE_SIDE)
                 loop += 1
         slots = {}
@@ -1324,16 +1387,6 @@ if bpy:
         mesh.update()
         return mesh
 
-    def stage_axes(p):
-        """A stage's place (the game's x right, y up, z ahead) in Blender's axes, not mirrored: x, z, y. The game's
-        space is left-handed and Blender's right-handed, so this mapping turns a triangle's winding round: the
-        course's triangles and a stage's models are taken the other way round under it."""
-        return (p[0], p[2], p[1])
-
-    def pack_axes(p):
-        """The game's (x, y up, z) as Blender's (x, y, z up): the inverse of the exporter's (x, z, -y)."""
-        return (p[0], -p[2], p[1])
-
     def mod_images(mod, names, images):
         """The images of a model's picture list (None where the picture is not found); `images` caches by name."""
         out = []
@@ -1356,7 +1409,7 @@ if bpy:
             local = word & (PICTURE_FLAG | LOCAL_FLAG) == PICTURE_FLAG | LOCAL_FLAG
             faces_images.append(listed[place] if local and place < len(listed) else None)
         name = entry["name"] if entry else os.path.splitext(os.path.basename(path))[0]
-        mesh = model_mesh(name, model["points"], model["faces"], faces_images, pack_axes)
+        mesh = model_mesh(name, model["points"], model["faces"], faces_images, game_to_blender)
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
         if entry:
@@ -1493,10 +1546,6 @@ if bpy:
 
     # ---- the game's own files ----
 
-    def game_axes(kind):
-        """How a game model's points turn into Blender's: a car's kinds as a car's files, the rest as scenery."""
-        return (lambda p: (-p[2], p[0], p[1])) if kind in CAR_KINDS else pack_axes
-
     def game_model_parts(model):
         """A game model's faces drawn in its ordinary look (variants 0 and 1), and its faces of two corners as
         lines; the faces of the other looks are left out."""
@@ -1512,10 +1561,9 @@ if bpy:
             cache[number] = picture_image("tx%04d" % number, path) if path else None
         return cache[number]
 
-    def import_game_model(files, path, collection, skins=None, cache=None, in_stage=False):
-        """A model of the game's files as a mesh, with the game's pictures (`skins`: a stage's lists). `in_stage`:
-        in a stage's axes (`stage_axes`, faces the other way round) to stand on its course; else in the axes the
-        exporter writes back."""
+    def import_game_model(files, path, collection, skins=None, cache=None):
+        """A model of the game's files as a mesh, with the game's pictures (`skins`: a stage's lists); a car's
+        kinds in a car's axes, the rest as any model (as it stands on a stage, and as the exporter writes back)."""
         with open(path, "rb") as f:
             model = read_ro3(f.read())
         cache = {} if cache is None else cache
@@ -1523,8 +1571,8 @@ if bpy:
         faces, edges = game_model_parts(model)
         images = [game_image(files, game_picture(f["word"], skins or {}), cache) for f in faces]
         name = "obj%04d" % kind if kind is not None else os.path.splitext(os.path.basename(path))[0].lower()
-        axes, reverse = (stage_axes, True) if in_stage else (game_axes(kind), kind in CAR_KINDS)
-        mesh = model_mesh(name, model["points"], faces, images, axes, edges=edges, reverse=reverse)
+        axes = car_file_to_blender if kind in CAR_KINDS else game_to_blender
+        mesh = model_mesh(name, model["points"], faces, images, axes, edges=edges)
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
         return obj
@@ -1799,9 +1847,9 @@ if bpy:
                 # A back has vertices of its own: Blender keeps no two faces on the same three vertices.
                 at = vertex_of.setdefault((p, triangle["back"]), len(verts))
                 if at == len(verts):
-                    verts.append(stage_axes([v / UNIT for v in look["points"][p]]))
+                    verts.append(game_to_blender([v / UNIT for v in look["points"][p]]))
                 corners.append(at)
-            faces.append(corners[::-1])  # the other way round under `stage_axes`
+            faces.append(mirrored_corners(corners))
         mesh = bpy.data.meshes.new(name)
         mesh.from_pydata(verts, [], faces)
         images = {}
@@ -1820,15 +1868,17 @@ if bpy:
         mesh.polygons.foreach_set("material_index", indices)
         for layer, part in ((COURSE_UV, "uv"), (OVER_UV, "over_uv")):
             uv = mesh.uv_layers.new(name=layer)
-            uv.data.foreach_set("uv", [c for t in look["triangles"] for u, v in t[part][::-1] for c in (u, 1.0 - v)])
+            uv.data.foreach_set("uv", [c for t in look["triangles"] for u, v in mirrored_corners(t[part])
+                                       for c in (u, 1.0 - v)])
         mesh.uv_layers.active = mesh.uv_layers[COURSE_UV]
         light = mesh.color_attributes.new(LIGHT_LAYER, "BYTE_COLOR", "CORNER")
-        light.data.foreach_set("color_srgb", [c for t in look["triangles"] for rgb in t["colour"][::-1]
+        light.data.foreach_set("color_srgb", [c for t in look["triangles"] for rgb in mirrored_corners(t["colour"])
                                               for c in (rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, 1.0)])
         mesh.color_attributes.active_color = light
         mesh.color_attributes.render_color_index = mesh.color_attributes.active_color_index
         strength = mesh.attributes.new(STRENGTH_LAYER, "FLOAT", "CORNER")
-        strength.data.foreach_set("value", [s / 255.0 for t in look["triangles"] for s in t["strength"][::-1]])
+        strength.data.foreach_set("value", [s / 255.0 for t in look["triangles"]
+                                            for s in mirrored_corners(t["strength"])])
         number = mesh.attributes.new(FACE_LAYER, "INT", "FACE")
         number.data.foreach_set("value", [t["face"] for t in look["triangles"]])
         back = mesh.attributes.new(BACK_LAYER, "BOOLEAN", "FACE")
@@ -1883,7 +1933,7 @@ if bpy:
                 continue
             holder = bpy.data.collections.new("obj%04d" % kind)
             models.children.link(holder)
-            import_game_model(files, path_of, holder, skins, cache, in_stage=True)
+            import_game_model(files, path_of, holder, skins, cache)
             kinds[kind] = holder
         count = 0
         data = read_course_file(folder)
@@ -1899,9 +1949,9 @@ if bpy:
                 empty = bpy.data.objects.new("%s slot %d" % (holder.name, slot), None)
                 empty.instance_type = "COLLECTION"
                 empty.instance_collection = holder
-                empty.location = stage_axes(course["points"][point])
+                empty.location = game_to_blender(course["points"][point])
                 # The game turns an object by `turns` about its up axis from x towards z: from Blender's x towards
-                # its y under `stage_axes`.
+                # its y under `game_to_blender`.
                 empty.rotation_euler = (0.0, 0.0, turns * 2 * math.pi)
                 top.objects.link(empty)
                 count += 1
