@@ -66,7 +66,8 @@
 //! | Part of the description | Today |
 //! | --- | --- |
 //! | [`CourseRef::Rally`], [`CourseRef::RallyStage`], [`CourseRef::Stage`], [`CourseRef::ArcadeLevel`] | started |
-//! | [`CourseRef::Stages`], [`CourseRef::Source`] | not started yet: refused |
+//! | [`CourseRef::Stages`] | started: a rally made for the race from the list, run whole, with no records |
+//! | [`CourseRef::Source`] | not started yet: refused |
 //! | [`PlayerSpec::car`], [`PlayerSpec::gearbox`], [`PlayerSpec::start_state`] | applied |
 //! | [`PlayerSpec::setup`] | applied; refused in [`Mode::Arcade`], which sets its cars up itself |
 //! | [`Modifiers::power`], [`Modifiers::grip`], [`Modifiers::brakes`] | applied |
@@ -200,9 +201,28 @@ impl StageRef {
 /// What a race is driven on ([`StartSpec::course`]).
 ///
 /// The game starts a race on [`CourseRef::Rally`], [`CourseRef::RallyStage`],
-/// [`CourseRef::Stage`] and [`CourseRef::ArcadeLevel`]. It does not start one on
-/// [`CourseRef::Stages`] or [`CourseRef::Source`] yet: such a race is refused
+/// [`CourseRef::Stage`], [`CourseRef::Stages`] and [`CourseRef::ArcadeLevel`]. It does not
+/// start one on [`CourseRef::Source`] yet: such a race is refused
 /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)), and the program goes on.
+///
+/// # A rally made for the race
+///
+/// [`CourseRef::Stages`] names no rally of the game: the game makes one in memory from the
+/// list, for this race alone, and takes it away when the race is over. So does
+/// [`CourseRef::Stage`] for a stage that no rally lists. A made rally is in no menu of the game
+/// and in no file. On the game's screens it has the name of the program's mod.
+///
+/// It has **no records**. [`StartSpec::records_key`] must be empty (any other key is refused).
+/// The game's stage pages show made-up record holders and times for its stages, as for a rally
+/// nobody has driven yet, made anew for each race; no time of the race is entered anywhere.
+/// The program gets the times in the race's results
+/// ([`RaceResults`](crate::results::RaceResults),
+/// [`RallyResults`](crate::results::RallyResults)) and keeps what it wants of them itself.
+///
+/// The replay of a stage of a made rally is a replay of that stage: the player saves and plays
+/// it as any other ([`Action::SaveSlot`], [`Action::PlayReplay`]), and it plays whether or not
+/// the program is there. The replay keeps its stage (the number and the way), not the made
+/// rally; the game's replay viewer shows no rally's name, for this replay or any other.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum CourseRef {
@@ -239,13 +259,55 @@ pub enum CourseRef {
     /// second set. The race's records are those of that rally and set
     /// ([`StartSpec::records_key`] may name that rally's key, or be empty).
     ///
+    /// A stage that is in no rally of the stage choice (a mod's stage that no rally lists, or
+    /// one that is only a part of a course a program builds) is raced all the same, as the one
+    /// stage of a rally the game makes for the race
+    /// ([A rally made for the race](CourseRef#a-rally-made-for-the-race)): the race has no
+    /// records then, and [`StartSpec::records_key`] must be empty.
+    ///
     /// Refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)): a number no stage
-    /// has, and a stage that is in no rally of the stage choice (a mod's stage that no rally
-    /// lists, or one that is only a part of a course a program builds).
+    /// has.
     Stage(StageRef),
-    /// A rally made of these stages, 1 to
-    /// [`MAX_STAGE_LIST`](crate::limits::MAX_STAGE_LIST) of them. Not started yet: a race on
-    /// it is refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
+    /// A rally made for this race from a list of stages
+    /// ([A rally made for the race](CourseRef#a-rally-made-for-the-race)): 1 to
+    /// [`MAX_STAGE_LIST`](crate::limits::MAX_STAGE_LIST) stages, each by its number and the
+    /// way it is driven ([`StageRef`]), in the order they are raced. Stages of the game and of
+    /// mods may be mixed, and a stage may be listed more than once (there and back, say).
+    ///
+    /// The game runs it as it runs a whole rally ([`CourseRef::Rally`]), under the same rules:
+    /// only in [`Mode::SingleRally`], for one player, with opponents
+    /// ([`StartSpec::opponents`]). There is a service before the first stage and after every
+    /// second stage. The field is ranked after each stage and over the rally. The program is
+    /// told of each stage's start
+    /// ([`Event::RaceStarted`](crate::event::Event::RaceStarted)) and end
+    /// ([`Event::StageFinished`](crate::event::Event::StageFinished)), of each service
+    /// ([`Event::RallyService`](crate::event::Event::RallyService)) and of the rally's end
+    /// ([`Event::RallyFinished`](crate::event::Event::RallyFinished)). As in any whole rally a
+    /// program starts, the player cannot save the game inside it.
+    ///
+    /// A list of one stage is a rally of one stage, with its service and its ranking; for one
+    /// stage as a plain race, use [`CourseRef::Stage`].
+    ///
+    /// ```
+    /// use rc2k_program::action::{CourseRef, Mode, Opponents, PlayerSpec, StageRef, StartSpec};
+    ///
+    /// // The game's stage 41 there and back, then its stage 62.
+    /// let course = CourseRef::Stages(vec![
+    ///     StageRef::new(41, false),
+    ///     StageRef::new(41, true),
+    ///     StageRef::new(62, false),
+    /// ]);
+    /// let mut race = StartSpec::new(Mode::SingleRally, course, PlayerSpec::new("game:4"));
+    /// race.opponents = Some(Opponents::new(vec!["game:3".into(), "game:7".into()], 60));
+    /// # let _ = race;
+    /// ```
+    ///
+    /// Refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)): a number no stage
+    /// has, a mode other than [`Mode::SingleRally`], no opponents, more than one player, and a
+    /// records key that is not empty. A list of no stage or of more than
+    /// [`MAX_STAGE_LIST`](crate::limits::MAX_STAGE_LIST) is refused when the game takes the
+    /// answer, and the program is stopped
+    /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
     Stages(Vec<StageRef>),
     /// A course that a course builder program of a mod builds from stages (the program kind
     /// [`Kind::CourseBuilder`](crate::kind::Kind::CourseBuilder)). Not started yet: a race on
@@ -597,8 +659,9 @@ impl Opponents {
 ///   ([`Event::RaceRefused`](crate::event::Event::RaceRefused)), and nothing is started.
 ///
 /// The race's times are entered in the game's own records only when the race is one the
-/// game's menus could have started: no opponents, not a whole rally, every modifier neutral,
-/// no start state, and no set-up value given in a single rally (whose cars the menus always
+/// game's menus could have started: no opponents, not a whole rally, not a rally made for the
+/// race ([A rally made for the race](CourseRef#a-rally-made-for-the-race)), every modifier
+/// neutral, no start state, and no set-up value given in a single rally (whose cars the menus always
 /// give the standard set-up; a time trial's set-up is the player's to choose, so one given
 /// there keeps the race in the records, and so does a gearbox in any mode). The times of any
 /// other race are told to the program alone ([`RaceResults`](crate::results::RaceResults)).
@@ -611,21 +674,23 @@ pub struct StartSpec {
     /// the mode ([`RallyRecord::playable_in`](crate::query::RallyRecord::playable_in)).
     pub course: CourseRef,
     /// The players, the first player first: as many as the mode has ([`Mode`]), and one for a
-    /// whole rally.
+    /// whole rally ([`CourseRef::Rally`], [`CourseRef::Stages`]).
     pub players: Vec<PlayerSpec>,
     /// The conditions: the look and the rain or snow. Not applied yet: leave it as
     /// [`StartSpec::new`] sets it.
     pub environment: Environment,
     /// The field the player is ranked against. `None`: no field. A whole rally
-    /// ([`CourseRef::Rally`]) needs one; the arcade ([`Mode::Arcade`]) has its own and takes
-    /// none.
+    /// ([`CourseRef::Rally`], [`CourseRef::Stages`]) needs one; the arcade ([`Mode::Arcade`])
+    /// has its own and takes none.
     pub opponents: Option<Opponents>,
     /// The key of the records the race's times belong to. Empty, which [`StartSpec::new`]
     /// sets: the course's own records. The only other value the game takes is that same key,
     /// written out: the rally's [`RallyRecord::records_key`](crate::query::RallyRecord::records_key)
     /// (for [`CourseRef::Stage`], of the rally the stage is found in), or the arcade level's
-    /// [`ArcadeLevelRecord::records_key`](crate::query::ArcadeLevelRecord::records_key). At
-    /// most [`MAX_RECORDS_KEY_BYTES`](crate::limits::MAX_RECORDS_KEY_BYTES) bytes.
+    /// [`ArcadeLevelRecord::records_key`](crate::query::ArcadeLevelRecord::records_key). A
+    /// rally the game makes for the race has no records and takes the empty key alone
+    /// ([A rally made for the race](CourseRef#a-rally-made-for-the-race)). At most
+    /// [`MAX_RECORDS_KEY_BYTES`](crate::limits::MAX_RECORDS_KEY_BYTES) bytes.
     pub records_key: String,
     /// The program's own number for the race. The game gives it no meaning and passes it back
     /// in every event of the race ([`StartedIn::token`](crate::results::StartedIn::token),

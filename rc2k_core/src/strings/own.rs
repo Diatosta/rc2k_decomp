@@ -34,6 +34,9 @@ pub const MOD_LAST: u32 = 0x22FF;
 /// the rallies' and their drives' names): a rally's own name, or a rally of drives' name and the
 /// drive's number.
 pub const MOD_LEVEL_NAME: u32 = MOD_FIRST + 0xF8;
+/// The id of the name of the rally made for a program's race from its list of stages (after the
+/// six level names): the name of the program's mod, while the race lasts.
+pub const MOD_MADE_RALLY_NAME: u32 = MOD_FIRST + 0xFE;
 
 /// The first and last id of a text a mod's new car has: the car in slot `34 + k` of the cars in
 /// force has its name at `MOD_CAR_FIRST + k`.

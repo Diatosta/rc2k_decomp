@@ -153,6 +153,12 @@ impl races::EventRaces for Game<'_> {
                 let record =
                     crate::menu::calc_cpu_times::record(screens, self.owners.system, tables)?;
                 crate::mods::stage_redirect::select(stages.mod_stage_of(record).as_ref());
+                // And each stage the way the rally lists it (the game's own go the one way the
+                // championship has).
+                if record.table.mod_rally().is_some() {
+                    race.shared.state.data_mut().settings.direction =
+                        stages.direction_of(record, 0);
+                }
                 crate::race::program_course::finish();
                 // The summary's block, 0 for none (the race reads it:
                 // `RACE_STATE.settings.rivals`).

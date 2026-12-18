@@ -211,7 +211,7 @@ fn modes() -> Vec<ModeRecord> {
                 modifier_max: MODIFIER_MAX,
                 max_players: most_players(mode) as u8,
                 max_opponents: opponents as u8,
-                allows_stage_lists: false,
+                allows_stage_lists: mode == Mode::SingleRally,
             }
         })
         .collect()
@@ -512,7 +512,7 @@ mod tests {
         assert_eq!(
             told,
             [
-                (Mode::SingleRally, 4, MAX_OPPONENTS as u8, false),
+                (Mode::SingleRally, 4, MAX_OPPONENTS as u8, true),
                 (Mode::TimeTrial, 2, MAX_OPPONENTS as u8, false),
                 (Mode::Arcade, 1, 0, false),
             ]
