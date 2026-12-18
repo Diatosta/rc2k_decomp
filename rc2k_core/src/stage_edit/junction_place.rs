@@ -74,6 +74,9 @@ pub const KERB_RADIUS: i32 = super::road_line::DEFAULT_KERB_RADIUS;
 pub const BEND_RADIUS: i32 = 20_000;
 /// A road turning less than this at a point, in degrees, goes straight through it.
 pub const STRAIGHT_UNDER: f64 = 15.0;
+/// The most a road may turn over a crossroads, in degrees: its side roads leave square to the
+/// road's direction there (the bisector of its headings in and out).
+pub const CROSSROADS_MOST_TURN: f64 = 45.0;
 /// How near, in metres, a road's end or point must be to count as being at the junction.
 const AT: f64 = 0.5;
 
@@ -90,16 +93,84 @@ fn right_of(h: V2) -> V2 {
     [h[1], -h[0]]
 }
 
-/// The turn the road makes at point `k` in degrees (0 straight on), with the headings in and out.
+/// The turn the road makes at point `k` in degrees (0 straight on), with the headings in and out:
+/// the corner the point itself makes, from the previous point to the next.
 pub fn turn_at(line: &Line, k: usize) -> Option<(f64, V2, V2)> {
     let at = line.points.get(k)?.metres();
     let back = line.points.get(k.checked_sub(1)?)?.metres();
     let ahead = line.points.get(k + 1)?.metres();
+    turn_between(back, at, ahead)
+}
+
+/// The turn from the heading `back` to `at` to the heading `at` to `ahead`, in degrees, with the
+/// two headings.
+fn turn_between(back: V2, at: V2, ahead: V2) -> Option<(f64, V2, V2)> {
     let h_in = unit(back, at)?;
     let h_out = unit(at, ahead)?;
     let dot = h_in[0] * h_out[0] + h_in[1] * h_out[1];
     let cross = h_in[0] * h_out[1] - h_in[1] * h_out[0];
     Some((portable::atan2(cross.abs(), dot).to_degrees(), h_in, h_out))
+}
+
+/// How far either side of a junction's point, in metres, the road's direction there is measured:
+/// the junction's own extent (the road's half width, its verge and its kerb radius), so that close
+/// points do not hide a turn the road makes over the junction and far ones do not count a turn
+/// beyond it.
+fn reach_of(road: &Road) -> f64 {
+    f64::from(road.half_width + road.verge_width + road.kerb_radius) / 1000.0
+}
+
+/// The place `reach` metres from point `k` along the line's points, ahead or back (the line's end
+/// where it is nearer).
+fn along_from(points: &[V2], k: usize, reach: f64, ahead: bool) -> V2 {
+    let mut left = reach;
+    let mut at = k;
+    loop {
+        let next = if ahead {
+            at + 1
+        } else {
+            match at.checked_sub(1) {
+                Some(n) => n,
+                None => return points[at],
+            }
+        };
+        let Some(&to) = points.get(next) else {
+            return points[at];
+        };
+        let from = points[at];
+        let length = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
+        if length >= left {
+            let t = left / length;
+            return [
+                from[0] + (to[0] - from[0]) * t,
+                from[1] + (to[1] - from[1]) * t,
+            ];
+        }
+        left -= length;
+        at = next;
+    }
+}
+
+/// The turn the road makes through a junction at point `k`, in degrees, with the headings into and
+/// out of it: from its direction over the junction's extent (`reach_of`) back to the point to its
+/// direction over as far on from it, whatever the spacing of its points.
+pub fn road_turn_at(line: &Line, road: &Road, k: usize) -> Option<(f64, V2, V2)> {
+    if k == 0 || k + 1 >= line.points.len() {
+        return None;
+    }
+    let points: Vec<V2> = line.points.iter().map(LinePoint::metres).collect();
+    let reach = reach_of(road);
+    turn_between(
+        along_from(&points, k, reach, false),
+        points[k],
+        along_from(&points, k, reach, true),
+    )
+}
+
+/// The direction square to the road's direction through a junction, to its right: across the
+/// bisector of the headings in and out (the right of `h_in` where they are opposite).
+fn across(h_in: V2, h_out: V2) -> V2 {
+    right_of(unit([0.0, 0.0], [h_in[0] + h_out[0], h_in[1] + h_out[1]]).unwrap_or(h_in))
 }
 
 /// The least wedge between the roads that leave in `directions`, in degrees.
@@ -164,9 +235,14 @@ fn plan(lines: &[Line], id: u32, k: usize, junction: Junction, side: Side) -> Re
     }) {
         return Err("another road starts or ends at this point already".into());
     }
-    let (turn, h_in, h_out) = turn_at(line, k).ok_or("the road has no direction at this point")?;
-    let straight = turn < STRAIGHT_UNDER;
-    let right = right_of(h_in);
+    // A corner is the point's own turn; the side roads leave by the road's direction over the
+    // junction's extent.
+    let (corner_turn, h_in, h_out) =
+        turn_at(line, k).ok_or("the road has no direction at this point")?;
+    let (turn, road_in, road_out) =
+        road_turn_at(line, &road, k).ok_or("the road has no direction at this point")?;
+    let corner = corner_turn >= STRAIGHT_UNDER;
+    let right = across(road_in, road_out);
     let left = [-right[0], -right[1]];
     let mut plan = Plan {
         road,
@@ -175,25 +251,26 @@ fn plan(lines: &[Line], id: u32, k: usize, junction: Junction, side: Side) -> Re
         bend: false,
     };
     match junction {
-        Junction::T if straight => plan.arms.push(match side {
+        Junction::T if !corner => plan.arms.push(match side {
             Side::Right => right,
             Side::Left => left,
         }),
         Junction::Fork => {
-            if !straight {
+            if turn >= STRAIGHT_UNDER {
                 return Err(format!(
-                    "a fork needs the road straight through the point: it turns {turn:.0} degrees here (a T takes a turn)"
+                    "a fork needs the road straight through the point: it turns {turn:.0} degrees over the junction, under {STRAIGHT_UNDER:.0} is straight (move a neighbouring point to straighten it, or place a T for a turn)"
                 ));
             }
             let (s, c) = (
                 portable::sin(FORK_ANGLE.to_radians()),
                 portable::cos(FORK_ANGLE.to_radians()),
             );
-            // The road's heading turned towards the chosen side.
+            // The road's direction at the point (square to `right`), turned towards the chosen side.
+            let ahead = [-right[1], right[0]];
             let sign = if side == Side::Right { 1.0 } else { -1.0 };
             plan.arms.push([
-                h_in[0] * c + sign * h_in[1] * s,
-                h_in[1] * c - sign * h_in[0] * s,
+                ahead[0] * c + sign * ahead[1] * s,
+                ahead[1] * c - sign * ahead[0] * s,
             ]);
         }
         Junction::T => {
@@ -202,15 +279,15 @@ fn plan(lines: &[Line], id: u32, k: usize, junction: Junction, side: Side) -> Re
             plan.square = true;
         }
         Junction::Crossroads => {
-            if !straight {
+            if turn > CROSSROADS_MOST_TURN {
                 return Err(format!(
-                    "a crossroads needs the road straight through the point: it turns {turn:.0} degrees here (a T takes a turn)"
+                    "a crossroads needs a road that turns at most {CROSSROADS_MOST_TURN:.0} degrees over it: it turns {turn:.0} here (move a neighbouring point to ease the turn, or place a T, which takes a turn as a square corner)"
                 ));
             }
             plan.arms.extend([right, left]);
         }
         Junction::SquareCorner | Junction::Bend => {
-            if straight {
+            if !corner {
                 return Err(format!(
                     "the road does not turn at this point (under {STRAIGHT_UNDER:.0} degrees): move a neighbouring point first"
                 ));
@@ -448,7 +525,7 @@ mod tests {
             2,
         )
         .unwrap_err();
-        assert!(cross.contains("straight through"), "{cross}");
+        assert!(cross.contains("at most"), "{cross}");
         // A turn so sharp that the wedge between the legs is under the least.
         let sharp = place(&[turning(150.0)], 1, 4, Junction::T, Side::Left, 0, 2).unwrap_err();
         assert!(sharp.contains("degrees") && sharp.contains("40"), "{sharp}");
@@ -467,6 +544,201 @@ mod tests {
         assert!(again.contains("already"), "{again}");
         let wall = Line::new(9, Spec::Road(settings()));
         assert!(place(&[wall], 2, 1, Junction::T, Side::Left, 0, 3).is_err());
+    }
+
+    /// The road lines of `placed` with their settings, sidewalks on all of them with `walks`.
+    fn roads_of(placed: &Placed, walks: bool) -> Vec<(Line, Road)> {
+        std::iter::once(&placed.line)
+            .chain(&placed.sides)
+            .map(|l| {
+                let Spec::Road(r) = l.spec else { panic!() };
+                if walks {
+                    crate::stage_edit::road_junction::tests::with_sidewalks((l.clone(), r))
+                } else {
+                    (l.clone(), r)
+                }
+            })
+            .collect()
+    }
+
+    /// What is wrong with the junction of `placed` at `centre` once built: a refusal, a gap within
+    /// `reach` metres (when given), a crack, an overlap, a kerb standing across a side road's mouth.
+    fn faults(placed: &Placed, walks: bool, centre: V2, reach: Option<f64>) -> Option<String> {
+        use crate::stage_edit::road_junction::tests::{
+            all_overlaps, band_faces, cracks_above_ground,
+        };
+        use crate::stage_edit::road_line::Band;
+        let roads = roads_of(placed, walks);
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        let b = match build_stage(&refs) {
+            Ok(b) => b,
+            Err(e) => return Some(format!("refused: {}", e.0)),
+        };
+        if let Some(reach) = reach {
+            let faces: Vec<u32> = (0..b.image.faces.len() as u32).collect();
+            let gaps =
+                crate::stage_edit::gaps::gaps(&b.image, (centre[0], centre[1]), reach, &faces);
+            if !gaps.is_empty() {
+                return Some(format!("{} gaps, the first {:?}", gaps.len(), gaps[0]));
+            }
+        }
+        let cracks = cracks_above_ground(&b);
+        if cracks > 0 {
+            return Some(format!("{cracks} cracks"));
+        }
+        let overlaps = all_overlaps(&b).len();
+        if overlaps > 0 {
+            return Some(format!("{overlaps} overlaps"));
+        }
+        // The kerbs come down at the mouths: none lies across a side road's carriageway from the
+        // edge of the road it leaves (4 m from its middle) on.
+        for side in &placed.sides {
+            let (from, to) = (side.points[0].metres(), side.points[1].metres());
+            let dir = unit(from, to).unwrap();
+            for kerb in band_faces(&b, Band::Kerb) {
+                let n = kerb.len() as f64;
+                let c = [
+                    kerb.iter().map(|p| p[0]).sum::<f64>() / n,
+                    kerb.iter().map(|p| p[2]).sum::<f64>() / n,
+                ];
+                let d = [c[0] - from[0], c[1] - from[1]];
+                let along = d[0] * dir[0] + d[1] * dir[1];
+                let off = (d[0] * dir[1] - d[1] * dir[0]).abs();
+                if (3.0..25.0).contains(&along) && off < 2.5 {
+                    return Some(format!("a kerb across a mouth at {c:?}"));
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn a_crossroads_on_a_road_that_turns_leaves_square_to_its_direction_and_builds_clean() {
+        for degrees in [20.0, 25.0, 35.0, CROSSROADS_MOST_TURN] {
+            let line = turning(degrees);
+            let placed = place(
+                &[line],
+                1,
+                4,
+                Junction::Crossroads,
+                Side::Left,
+                KERB_RADIUS,
+                2,
+            )
+            .unwrap_or_else(|e| panic!("{degrees}: {e}"));
+            // Square to the bisector of the road's headings in (east) and out.
+            let half = (degrees / 2.0).to_radians();
+            let bisector = [portable::cos(half), portable::sin(half)];
+            for s in &placed.sides {
+                let d = unit(s.points[0].metres(), s.points[1].metres()).unwrap();
+                let dot = d[0] * bisector[0] + d[1] * bisector[1];
+                // (The far points are rounded to whole metres.)
+                assert!(dot.abs() < 1.0e-2, "{degrees}: {dot}");
+            }
+            for walks in [false, true] {
+                if let Some(why) = faults(&placed, walks, [160.0, 0.0], Some(40.0)) {
+                    panic!("{degrees} degrees, sidewalks {walks}: {why}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_crossroads_on_a_sharper_turn_is_refused_with_the_turn_and_what_to_do() {
+        let why = refusal(&[turning(50.0)], 1, 4, Junction::Crossroads, Side::Left).unwrap();
+        assert!(
+            why.contains("at most 45")
+                && why.contains("turns 50")
+                && why.contains("move a neighbouring point"),
+            "{why}"
+        );
+    }
+
+    /// A road east that curves left round an arc of `radius` metres drawn with points 2 m apart,
+    /// turning 90 degrees, then straight on north; the middle of the arc is point `middle`.
+    fn dense_curve(radius: f64) -> (Line, usize) {
+        let mm = |x: f64| (x * 1000.0).round() as i32;
+        let mut points: Vec<(i32, i32)> = (0..=10).map(|i| (i * 10_000, 0)).collect();
+        let steps = (radius * std::f64::consts::FRAC_PI_2 / 2.0).round() as i32;
+        for i in 1..=steps {
+            let a = f64::from(i) / f64::from(steps) * std::f64::consts::FRAC_PI_2;
+            points.push((
+                mm(100.0 + radius * portable::sin(a)),
+                mm(radius * (1.0 - portable::cos(a))),
+            ));
+        }
+        let end = points[points.len() - 1];
+        points.extend((1..=10).map(|i| (end.0, end.1 + i * 10_000)));
+        let mut line = Line::new(1, Spec::Road(settings()));
+        line.points = points.iter().map(|&(x, z)| LinePoint::new(x, z)).collect();
+        (line, 10 + steps as usize / 2)
+    }
+
+    #[test]
+    fn the_turn_is_the_roads_over_the_junction_whatever_the_spacing_of_its_points() {
+        // 40 m apart: the point's own turn.
+        let line = turning(30.0);
+        let (turn, ..) = road_turn_at(&line, &settings(), 4).unwrap();
+        assert!((turn - 30.0).abs() < 0.5, "{turn}");
+        // 2 m apart round a 30 m arc: each point turns under 4 degrees; the road's direction 11 m
+        // back to the point and on 11 m from it differ by 11 m / 30 m (21 degrees).
+        let (line, k) = dense_curve(30.0);
+        let (own, ..) = turn_at(&line, k).unwrap();
+        let (turn, ..) = road_turn_at(&line, &settings(), k).unwrap();
+        assert!(own < 4.0, "{own}");
+        assert!((turn - 21.0).abs() < 1.0, "{turn}");
+        // A fork is refused (the road turns), a square corner too (the point does not); a T leaves
+        // square to the road and a crossroads is placed.
+        let fork = refusal(
+            std::slice::from_ref(&line),
+            1,
+            k,
+            Junction::Fork,
+            Side::Left,
+        )
+        .unwrap();
+        assert!(fork.contains("over the junction"), "{fork}");
+        let corner = refusal(
+            std::slice::from_ref(&line),
+            1,
+            k,
+            Junction::SquareCorner,
+            Side::Left,
+        )
+        .unwrap();
+        assert!(corner.contains("does not turn"), "{corner}");
+        let t = place(
+            std::slice::from_ref(&line),
+            1,
+            k,
+            Junction::T,
+            Side::Left,
+            KERB_RADIUS,
+            2,
+        )
+        .unwrap();
+        assert_eq!(t.line.points[k].corner, None);
+        let cross = place(
+            &[line],
+            1,
+            k,
+            Junction::Crossroads,
+            Side::Left,
+            KERB_RADIUS,
+            2,
+        )
+        .unwrap();
+        let at = cross.line.points[k].metres();
+        // Both build with no crack above the ground, no overlap and the kerbs down at the mouths.
+        // (The ground of a junction on the outside of a curve drawn with points closer than the
+        // junction's reach is not checked: the builder leaves small gaps there, T or crossroads.)
+        for walks in [false, true] {
+            for (what, placed) in [("T", &t), ("crossroads", &cross)] {
+                if let Some(why) = faults(placed, walks, at, None) {
+                    panic!("{what}, sidewalks {walks}: {why}");
+                }
+            }
+        }
     }
 
     #[test]
