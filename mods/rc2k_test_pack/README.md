@@ -1,7 +1,10 @@
 # rc2k_test_pack
 
-A test fixture and a worked example: an asset pack of three models and three pictures, made from nothing by a
-script. Nothing in it is from the original game.
+A test fixture and a worked example: an asset pack of three models and three pictures. Nothing in it is from the
+original game. Its source is a Blender file,
+[`tools/blender/samples/rc2k_test_pack.blend`](../../tools/blender/samples/rc2k_test_pack.blend): open it to see how
+models are laid out for the exporter (one mesh a model, its custom properties, the pictures' materials, and a Text
+block, `README`, that says what each property does).
 
 ## What it is for
 
@@ -53,10 +56,13 @@ surface = "gravel"
 
 1. In the game's folder run `rc2k --new-mod my_pack --mod-name "My pack"`. It makes `mods/my_pack/` with its `mod.toml`
    and a `README.md` that lists what a mod can hold.
-2. Install Blender and the asset exporter add-on ([Asset packs](../../wiki/modding/Adding-models-and-pictures.md)).
-   Model the objects, export each into `mods/my_pack/models/`, and the pictures into `mods/my_pack/pictures/`.
-3. List them in `mods/my_pack/assets.toml`, with `hit`, `reach` and `sound` where a car should meet them.
-4. To see the whole route in one script: `blender -b --python tools/test_assets/make_pack.py -- <folder>/rc2k_test_pack`.
+2. Install Blender and the add-on ([Asset packs](../../wiki/modding/Adding-models-and-pictures.md)). Open
+   `tools/blender/samples/rc2k_test_pack.blend`, save it under your own name, and change or add meshes, giving each
+   the custom properties `rc2k_hit`, `rc2k_reach` and `rc2k_sound` where a car should meet it.
+3. Export with File > Export > Rally Championship asset pack into `mods/my_pack/` as `assets.toml`: it writes the
+   models, the pictures and the list. Exported unchanged into this folder, the sample writes this mod's files as they are.
+4. `tools/test_assets/make_pack.py` is how the sample was made, by script
+   (`blender -b --factory-startup --python tools/test_assets/make_pack.py -- mods/rc2k_test_pack`).
 5. Switch the mod on and open the stage editor: the models are in New object, the pictures in the texture browser.
 
 ## Wiki

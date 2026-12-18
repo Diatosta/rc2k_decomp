@@ -1,9 +1,12 @@
 """Makes the test asset pack `rc2k_test_pack` (a crate, a traffic cone and a sign board on a post, and the pictures
-checker, stripes and arrow) with Blender and the asset exporter, from nothing but this script:
+checker, stripes and arrow) and its Blender file, from nothing but this script:
 
-    blender -b --python tools/test_assets/make_pack.py -- <folder to write the mod into> [<folder>/rc2k_test_pack]
+    blender -b --factory-startup --python tools/test_assets/make_pack.py -- <folder>/rc2k_test_pack [<file>.blend]
 
-The folder's name is the mod's id. The made `.ro3` and `.pcx` files are built output, kept in git so the mod works without Blender; run this again after changing it.
+It saves the pack as the sample Blender file (by default `tools/blender/samples/rc2k_test_pack.blend`), which is what a
+modder opens: the models laid out as the exporter wants them, with a Text block that says what each property does.
+Then it exports them with the add-on into the folder. The folder's name is the mod's id. The made `.ro3` and `.pcx`
+files are built output, kept in git so the mod works without Blender; run this again after changing it.
 Every model asks to behave like the game's object kind 3, so a car that runs into one is stopped as by a tree.
 """
 
@@ -15,7 +18,11 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import sample_blend  # noqa: E402
+
 SIDE = 256
+PACK_ID = "rc2k_test_pack"
 # What a car's touch does with each model (the add-on's `rc2k_hit` and `rc2k_reach`): the crate shakes where
 # any point of it is under the car, the cone is knocked away when the car is over its foot, the sign is a wall.
 RECORDS = {
@@ -30,6 +37,46 @@ version = "1.0.0"
 author = "rc2k"
 description = "Three simple models (a crate, a traffic cone, a sign board on a post) and three pictures (a checker, stripes, an arrow) to try the asset packs with."
 game = ">= 0.1"
+"""
+
+
+README = """The sample asset pack rc2k_test_pack: a crate, a traffic cone, a sign board
+======================================================================
+
+This file is the source of the sample mod's models and pictures. Open it, change it, and export
+it with File > Export > Rally Championship asset pack, naming the file assets.toml inside the
+mod's folder (mods/rc2k_test_pack). Exported unchanged it writes the mod's files exactly as they
+are: models/crate.ro3, cone.ro3, sign.ro3, pictures/checker.pcx, stripes.pcx, arrow.pcx and
+assets.toml. With nothing selected the exporter takes the active collection's meshes; select
+some to export only those.
+
+AXES: metres, up is Z (the game's y), the ground is z = 0. A model is its mesh's own points:
+where the object stands in this file (side by side here) is not exported.
+
+ONE MESH, ONE MODEL: the object's name is the model's name (crate, cone, sign: lower case
+letters, digits, - and _). At most 4096 points and faces, faces of 3 to 64 corners.
+
+PICTURES: each face's material has an Image Texture node feeding Base Color; the image's name is
+the picture's name (checker, stripes, arrow; 256 x 256, packed in this file). UVs give the place.
+The picture's properties are the custom properties of the material that wears it
+(Properties editor > Material > Custom Properties):
+  rc2k_surface   what a car drives on where the picture is laid ("gravel" on the material
+                 stripes), or four names separated by commas for the picture's quarters
+  rc2k_draw      how it is drawn as a face's second picture: blended, shadow or added
+  rc2k_title     the name the texture browser shows
+  rc2k_picture   export the material's picture even when no model wears it
+
+THE OBJECTS' CUSTOM PROPERTIES (Properties editor > Object > Custom Properties):
+  rc2k_title     the name the stage editor lists the model by ("Test crate")
+  rc2k_group     the tab of the editor's Objects window it is listed in
+  rc2k_hit       what a car's touch does: none, solid, shakes, falls, rises, touches, flashes
+                 (crate: shakes, cone: falls, sign: solid)
+  rc2k_reach     centre (only where it stands is tried against the car) or outline (every point)
+  rc2k_sound     the sound of a touch, 0 to 11
+  rc2k_fades_at  the distance it is drawn to (0: always)
+  rc2k_behaves_like  the game's object kind whose record it starts from (below 800)
+
+Wiki: Adding models and pictures. This file was made by tools/test_assets/make_pack.py.
 """
 
 
@@ -74,7 +121,8 @@ def arrow(x, y):
 
 def material(name, image):
     mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
+    if bpy.app.version < (5, 0, 0):  # from 5.0 a material has its node tree (the property is deprecated)
+        mat.use_nodes = True
     tree = mat.node_tree
     node = tree.nodes.new("ShaderNodeTexImage")
     node.image = image
@@ -106,7 +154,7 @@ def build(name, fill):
     bm.to_mesh(mesh)
     bm.free()
     obj = bpy.data.objects.new(name, mesh)
-    bpy.context.scene.collection.objects.link(obj)
+    bpy.data.collections[PACK_ID].objects.link(obj)
     return obj
 
 
@@ -161,12 +209,17 @@ def main():
     if not args:
         sys.exit("usage: blender -b --python make_pack.py -- <mod folder>")
     folder = os.path.abspath(args[0])
+    blend = os.path.abspath(args[1]) if len(args) > 1 else os.path.join(HERE, "..", "blender", "samples", PACK_ID + ".blend")
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "mod.toml"), "w") as f:
         f.write(MOD_TOML)
     load_exporter()
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj)
+    for old in list(bpy.data.collections):
+        bpy.data.collections.remove(old)
+    bpy.context.scene.collection.children.link(bpy.data.collections.new(PACK_ID))
+    bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection.children[PACK_ID]
     images = {"checker": picture("checker", checker), "stripes": picture("stripes", stripes),
               "arrow": picture("arrow", arrow)}
     mats = {n: material(n, i) for n, i in images.items()}
@@ -175,17 +228,16 @@ def main():
         for key, value in RECORDS[obj.name].items():
             obj[key] = value
         unwrap(obj)
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in objects:
-        obj.select_set(True)
-    listing = os.path.join(folder, "assets.toml")
-    bpy.ops.export_scene.rc2k_assets(filepath=listing)
-    # The stripes say what a car drives on where they are laid (the exporter does not write it).
-    with open(listing) as f:
-        text = f.read()
-    text = text.replace('name = "stripes"\ntitle = "stripes"\n', 'name = "stripes"\ntitle = "stripes"\nsurface = "gravel"\n')
-    with open(listing, "w") as f:
-        f.write(text)
-
+    # Stripes laid on a face drive as gravel (the picture's `surface`).
+    mats["stripes"]["rc2k_surface"] = "gravel"
+    # Side by side to look at: the exporter takes a mesh's own points, not where the object stands.
+    for n, obj in enumerate(objects):
+        obj.location.x = 2.0 * (n - 1)
+    text = sample_blend.readme("README", README)
+    sample_blend.show(text, (0.0, 0.0, 0.8), 7.5, objects[0], "OBJECT")
+    os.makedirs(os.path.dirname(blend), exist_ok=True)
+    sample_blend.save(blend)
+    # The export as a modder does it: nothing selected, so the active collection's meshes.
+    bpy.ops.export_scene.rc2k_assets(filepath=os.path.join(folder, "assets.toml"))
 
 main()

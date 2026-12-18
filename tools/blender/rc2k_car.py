@@ -1,11 +1,14 @@
-"""Blender add-on: exports a car as a mod's new car with a model of its own (see the wiki page "Making a car"):
-File > Export > Rally Championship car.
+"""Blender add-on: exports a car as a mod's new car with a model of its own, and imports one (see the wiki page
+"Making a car"): File > Export > Rally Championship car, File > Import > Rally Championship car (a mod's
+`cars/<id>.toml`) and File > Import > Rally Championship game car (one of the game's cars, 0 to 33, from the game's
+files, laid out to export as a mod car). Imported, a car is laid out as the exporter wants it (below), and a car the
+exporter wrote imported and exported again is the same files.
 
 Name the file `cars/<id>.toml` inside the mod's folder (the id is lower case letters, digits, `_` and `-`). The
 add-on writes `cars/<id>.toml`, `models/<id>_body.ro3`, `models/<id>_hull.ro3` (and `models/<id>_dent.ro3` when
 the car has a dent shape key), `pictures/<id>_<image>.pcx`, adds the car's models and pictures to `assets.toml`,
 and writes a `mod.toml` when the folder has none. Install this file and `rc2k_assets.py` (the same folder) as add-ons. Run without Blender (`python3 rc2k_car.py --self-test`) it
-checks the file writers.
+checks the file writers and readers.
 
 The car is the selected meshes (or, with none selected, the active collection's). Metres; ground at z = 0, the
 car's front towards -Y, +X to its right, Z up. A mesh's name begins with its part's role:
@@ -14,7 +17,9 @@ car's front towards -Y, +X to its right, Z up. A mesh's name begins with its par
   hull (the collision points: its vertices, 2 to 55, none below 0.14 m; without it the body's bounding box is used).
 The four wheels are needed. A wheel's mesh is centred on its axle; the axles' places are measured from the wheels.
 A shape key named `dent` on any mesh makes the dented twin: the car as it is crumpled (same points and faces).
-UV maps and the Image Texture of each face's material give the pictures (at most 8 images, scaled to 256 x 256).
+UV maps and the Image Texture of each face's material give the pictures (at most 8 images, scaled to 256 x 256);
+a material whose custom property `rc2k_game_picture` is set (an imported game car's glass) gives its faces that
+picture of the game instead, and a face of an imported car with no picture keeps its file's (`rc2k_texture`).
 Custom properties of the active collection: `rc2k_name` (the car's name, up to 21 characters), `rc2k_base` (the
 game's car 0 to 33 whose sounds, lights and menu pages the car takes; default 3), `rc2k_driver_eye` and
 `rc2k_interior_eye` (x, y, z in metres, the driver's and the interior view's eye; optional), `rc2k_icon` with
@@ -163,8 +168,11 @@ def car_toml(car_id, name, base, body, dented, hull, pictures, wheels, eyes, ico
 
 
 def assets_text(old, car_id, models, pictures, extra_pictures=()):
-    """`assets.toml` with the blocks of this car's assets (names beginning `<car_id>_`) replaced by the new ones."""
-    kept = []
+    """`assets.toml` with the blocks of this car's assets (names beginning `<car_id>_`) replaced by the new ones, in
+    the place of the first of them (at the end when there was none), the other blocks kept as they were."""
+    ours = "".join('\n[[model]]\nname = "%s"\n' % name for name in models)
+    ours += "".join('\n[[picture]]\nname = "%s"\n' % name for name in pictures)
+    parts, placed = [], False
     for block in [b for b in ("\n" + old).split("\n[[") if b.strip()]:
         name = ""
         for line in block.splitlines():
@@ -172,12 +180,13 @@ def assets_text(old, car_id, models, pictures, extra_pictures=()):
                 name = line.split("=", 1)[1].strip().strip('"')
                 break
         if not name.startswith(car_id + "_"):
-            kept.append("[[" + block.rstrip() + "\n")
-    text = "\n".join(kept)
-    for name in models:
-        text += '\n[[model]]\nname = "%s"\n' % name
-    for name in pictures:
-        text += '\n[[picture]]\nname = "%s"\n' % name
+            parts.append("\n[[" + block.rstrip() + "\n")
+        elif not placed:
+            parts.append(ours)
+            placed = True
+    if not placed:
+        parts.append(ours)
+    text = "".join(parts)
     # Pictures the car's file names that other tools make (the icon): listed when the list lacks them.
     for name in extra_pictures:
         if '\nname = "%s"\n' % name not in "\n" + text + "\n":
@@ -188,6 +197,157 @@ def assets_text(old, car_id, models, pictures, extra_pictures=()):
 def check_name(text):
     if not text or len(text) > 32 or text.isdigit() or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_-" for c in text):
         raise ValueError("the car's id (the file's name) is lower case letters, digits, _ and - (at most 32, not only digits)")
+
+
+def group_of(word):
+    """A car face's group (its part) from its texture word."""
+    return word >> 24 & 0x7F
+
+
+def place_of(word):
+    """A car face's picture: its place, 0 to 7, in the car's list, or a picture of the game from 1000."""
+    return word & 0xFFFFFF
+
+
+def role_name(group):
+    """The mesh name of a part by its group: the role, or `group_<n>` for a group the roles do not name (the
+    exporter puts such a mesh in the body)."""
+    return ROLES[group] if group < len(ROLES) else "group_%d" % group
+
+
+def car_parts(model):
+    """A car model split into its parts: (group, point numbers, face numbers) in the order of the groups. A point
+    goes with the part of the first face that uses it, and a point no face uses with the part of the nearest point
+    before it that one does (the exporter writes each part's points one after another)."""
+    point_group = [None] * len(model["points"])
+    faces_of = {}
+    for n, face in enumerate(model["faces"]):
+        group = group_of(face["word"])
+        faces_of.setdefault(group, []).append(n)
+        for point, _, _ in face["corners"]:
+            if point_group[point] is None:
+                point_group[point] = group
+    last = min(faces_of) if faces_of else 0
+    for i, group in enumerate(point_group):
+        if group is None:
+            point_group[i] = last
+        else:
+            last = group
+    parts = []
+    for group in sorted(set(point_group) | set(faces_of)):
+        points = [i for i, g in enumerate(point_group) if g == group]
+        parts.append((group, points, faces_of.get(group, [])))
+    return parts
+
+
+def from_file_axes(p):
+    """The car files' (x back, y up, z right) as Blender's (x right, y back, z up)."""
+    return (p[2], p[0], p[1])
+
+
+def car_properties(car):
+    """The collection's custom properties of a car file read (a dict of its tables): what the exporter takes."""
+    head, sounds, shown = car.get("car", {}), car.get("sounds", {}), car.get("pictures", {})
+    props = {"rc2k_name": head.get("name", ""), "rc2k_base": int(head.get("model", 3))}
+    for key in ("icon", "icon_mask"):
+        if key in head:
+            props["rc2k_" + key] = head[key]
+    for key in SOUND_KEYS:
+        if key in sounds:
+            props["rc2k_sound_" + key] = sounds[key]
+    for key in ("service", "results"):
+        if key in shown:
+            props["rc2k_picture_" + key] = shown[key]
+    if "pages" in shown:
+        props["rc2k_pictures_pages"] = ",".join(shown["pages"])
+    for key, value in car.get("model", {}).get("views", {}).items():
+        props["rc2k_" + key] = tuple(float(v) for v in value)
+    return props
+
+
+# The game's cars 0 to 33, as the game's tables give them: the first of the car's eight pictures, the object kinds
+# of its body, its dented twin and its hull (the wheels' places are measured from the body's wheels, as a mod car's
+# are), the groups of its parts in the order of GAME_ROLES (-1: none), the masks
+# of the groups drawn far and from inside, and the driver's and the interior view's eyes (16.16 metres: x
+# sideways, y up, z forward).
+GAME_CARS = [
+    (1000, 401, 402, 501, (9, 7, 8, 31, 6, 1, 16, 17, 29, 30, 10, 15, 14, 13, 11, 12), (0x8000FFE6, 0xE3F8C01C), (-24064, 70656, -13056), (0, 71168, -32256)),  # car 0
+    (1008, 403, 404, 503, (16, 14, 15, 13, 9, 3, 26, 23, 30, 29, 11, 6, 5, 12, 4, 10), (0xE481FF7F, 0xFFFFFFFF), (-23040, 75008, -6144), (0, 76032, -19968)),  # car 1
+    (1016, 405, 406, 505, (23, 21, 22, 20, 11, 25, 6, 7, 30, 29, 18, 5, 4, 1, 16, 19), (0x62FE0DFF, 0xFE05B334), (-22784, 70144, -16640), (0, 69632, -34304)),  # car 2
+    (1024, 407, 408, 507, (15, 13, 14, 12, 10, 24, 21, 22, 29, 30, 11, 5, 4, 3, 6, 8), (0xE160FF7F, 0x6F860AB6), (-22272, 68096, -6144), (0, 66304, -26112)),  # car 3
+    (1032, 409, 410, 509, (15, 13, 14, 12, 16, 24, 17, 18, 29, 30, 5, 2, 3, 7, 4, 8), (0x6707F1FF, 0xF9380A6E), (-23808, 71680, -4608), (0, 69120, -32512)),  # car 4
+    (1040, 411, 412, 511, (14, 12, 13, 11, 2, 26, 22, 23, 29, 30, 1, 7, 6, 5, 4, 15), (0xE4C0FEFF, 0x772807C2), (-23040, 75264, -9216), (0, 75008, -26880)),  # car 5
+    (1232, 451, 452, 551, (13, 11, 12, 10, 22, 24, 21, 20, 29, 30, 6, 4, 1, 3, 7, 5), (0xE1F03EFF, 0x6E8A4352), (-22016, 73472, -12544), (0, 74240, -28416)),  # car 6
+    (1056, 415, 416, 515, (14, 12, 13, 11, 15, 24, 22, 23, 29, 30, 7, 5, 4, 1, 6, 9), (0x67C0FBF7, 0xF92501BC), (-24832, 72192, -18432), (0, 75776, -34560)),  # car 7
+    (1064, 417, 418, 517, (17, 15, 16, 14, 12, 26, 2, 1, 29, 30, 13, 22, 21, 18, 20, 19), (0xE47FFD07, 0x67E02E10), (-25856, 71936, -14592), (0, 70656, -34304)),  # car 8
+    (1072, 419, 420, 519, (13, 12, 14, 11, 4, 24, 16, 15, 29, 30, 6, 8, 9, 5, 10, 18), (0xE105FF7F, 0x7F7803CA), (-24576, 66304, -13568), (0, 68864, -35328)),  # car 9
+    (1080, 421, 422, 521, (15, 13, 14, 12, 4, 23, 21, 22, 29, 30, 5, 10, 9, 3, 8, 11), (0xF0E0FFFB, 0x639F0FA6), (24832, 75520, -10496), (0, 74240, -31744)),  # car 10
+    (1088, 423, 424, 523, (13, 11, 12, 10, 22, 24, 21, 20, 29, 30, 6, 4, 1, 3, 7, 5), (0xE1F03EFF, 0x6E8A4352), (-22016, 73472, -12544), (0, 74240, -28416)),  # car 11
+    (1096, 425, 426, 525, (17, 15, 16, 14, 7, 24, 9, 10, 29, 30, 5, 13, 13, 2, 3, 18), (0xE187E7BF, 0x7F482970), (22272, 75264, -8448), (0, 74496, -26624)),  # car 12
+    (1104, 427, 428, 527, (16, 14, 15, 13, 9, 26, 12, 11, 29, 30, 3, 6, 5, 2, 4, 22), (0x4741FAFF, 0x7C8601EA), (-20736, 68864, 2560), (0, 72704, -11264)),  # car 13
+    (1112, 429, 430, 529, (13, 11, 12, 10, 9, 28, 15, 16, 29, 30, 14, 7, 8, 2, 4, 23), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -6656), (0, 74752, -22016)),  # car 14
+    (1120, 431, 432, 531, (15, 13, 14, 12, 11, 4, 17, 18, 29, 30, 16, 3, 3, 5, 6, 10), (0xF007FFF9, 0x6F31031E), (-22016, 72192, -11520), (0, 72960, -29440)),  # car 15
+    (1128, 433, 434, 533, (16, 14, 15, 13, 4, 24, 23, 22, 29, 30, 8, 6, 7, 2, 5, 12), (0xE1C1F3FF, 0x7F0A0FC2), (-23040, 74496, -6912), (0, 75520, -26368)),  # car 16
+    (1136, 435, 436, 535, (23, 25, 22, 24, 6, 5, 8, 7, 29, 30, 21, 3, 4, 13, 12, 9), (0x6BE03FFB, 0x783E483C), (-22784, 70144, -16640), (0, 70912, -26112)),  # car 17
+    (1144, 437, 438, 537, (22, 20, 16, 21, 23, 1, 19, 18, 29, 30, 25, 7, 6, 8, 3, 24), (0xE3FD03FB, 0x7E00E6F4), (-22784, 79360, -6656), (0, 79104, -25856)),  # car 18
+    (1152, 439, 440, 539, (20, 22, 19, 21, 9, 3, 24, 23, 29, 30, 6, 18, 18, 5, 1, 4), (0xF1FC03FF, 0x6604CDC8), (-23296, 76544, -9728), (0, 76544, -26624)),  # car 19
+    (1160, 441, 442, 541, (28, 26, 27, 25, 9, 1, 13, 14, 29, 30, 24, 12, 10, 2, 5, 6), (0xFF00377F, 0x61F31D92), (-22016, 72192, -11520), (0, 72960, -29440)),  # car 20
+    (1168, 443, 444, 543, (11, 9, 10, 8, 14, 2, 19, 20, 30, 16, 5, 17, 1, 3, 4, 29), (0xE01B7F7F, 0x564390E6), (-22016, 72192, -11520), (0, 72960, -29440)),  # car 21
+    (1176, 445, 446, 545, (14, 12, 13, 11, 15, 24, 22, 23, 29, 30, 7, 5, 4, 1, 6, 9), (0x67C0FBF7, 0xF92501BC), (24832, 72192, -18432), (0, 75776, -34560)),  # car 22
+    (1184, 447, 448, 547, (12, 10, 11, 9, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -14848), (0, 74752, -34304)),  # car 23
+    (1048, 413, 414, 513, (12, 13, 11, 14, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -14848), (0, 74752, -34304)),  # car 24
+    (1192, 449, 450, 549, (8, 6, 7, 5, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -14848), (0, 74752, -34304)),  # car 25
+    (1227, 453, 454, 553, (4, 2, 3, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -14848), (0, 74752, -34304)),  # car 26
+    (1226, 455, 456, 555, (4, 2, 3, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -14848), (0, 74752, -34304)),  # car 27
+    (1225, 457, 458, 557, (6, 4, 5, 3, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -14848), (0, 74752, -34304)),  # car 28
+    (1225, 459, 460, 559, (6, 4, 5, 3, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -14848), (0, 74752, -34304)),  # car 29
+    (1219, 463, 464, 563, (5, 7, 4, 6, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -14848), (0, 74752, -34304)),  # car 30
+    (1219, 463, 464, 563, (5, 7, 4, 6, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -14848), (0, 74752, -34304)),  # car 31
+    (1228, 465, 465, 565, (5, 7, 4, 6, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1), (0xFFFFFFFF, 0xFFFFFFFF), (-23040, 72448, -14848), (0, 74752, -34304)),  # car 32
+    (1264, 570, 570, 571, (9, 7, 8, 31, 6, 1, 16, 17, 29, 30, 10, 15, 14, 13, 11, 12), (0x8000FFE6, 0xE3F8C01C), (-24064, 70656, -13056), (0, 71168, -32256)),  # car 33
+]
+# The parts the game's car records name a group for, in the records' order; a wiper's group is body to a mod car.
+GAME_ROLES = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "windows", "front_bumper", "body", "body", "body", "body",
+              "bonnet", "mirror_a", "mirror_b", "lamps", "rear_bumper", "spoiler"]
+GAME_PICTURES = 8
+
+
+def game_car_roles(row):
+    """A game car's groups by role: each group its record names, then the groups drawn from inside but not far
+    (the interior); the other groups are the body."""
+    groups, (far, inside) = row[4], row[5]
+    roles = {}
+    for role, group in zip(GAME_ROLES, groups):
+        if 0 <= group < 32 and role != "body":
+            roles.setdefault(group, role)
+    for group in range(32):
+        if group not in roles and inside >> group & 1 and not far >> group & 1:
+            roles[group] = "interior"
+    return roles
+
+
+def game_car_model(model, roles, first_picture):
+    """A game car's body (or dented twin) as a mod car's: only the faces of its ordinary look (no variant), each
+    face's group made its role's, and the points no face uses left out (the same for the body and its twin, so
+    `used` is the body's points: None to work them out)."""
+    faces = [f for f in model["faces"] if f["word"] >> 16 & 0xFF == 0 and len(f["corners"]) >= 3]
+    used = sorted({c[0] for f in faces for c in f["corners"]})
+    number = {old: new for new, old in enumerate(used)}
+    out = []
+    for f in faces:
+        group = ROLES.index(roles.get(group_of(f["word"]), "body"))
+        picture = f["word"] & 0xFFFF
+        place = picture - first_picture if first_picture <= picture < first_picture + GAME_PICTURES else picture
+        out.append({"corners": [(number[p], u, v) for p, u, v in f["corners"]], "word": place | group << 24,
+                    "normal": f["normal"]})
+    return {"points": [model["points"][i] for i in used], "faces": out}
+
+
+def game_car_properties(number, row):
+    """The collection's custom properties of a game car: its base car is itself."""
+    eye = lambda raw: tuple(round(v / assets.UNIT, 3) for v in raw)
+    return {"rc2k_name": "Car %d" % number, "rc2k_base": number, "rc2k_driver_eye": eye(row[6]),
+            "rc2k_interior_eye": eye(row[7])}
 
 
 def _self_test():
@@ -207,12 +367,45 @@ def _self_test():
         pass
     text = assets_text('[[model]]\nname = "x_body"\n\n[[model]]\nname = "other"\n', "x", ["x_body"], ["x_p0"])
     assert text.count("[[model]]") == 2 and "other" in text and "x_p0" in text
+    again = assets_text('[[model]]\nname = "x_body"\n\n[[picture]]\nname = "ic"\n', "x", ["x_body"], ["x_p0"], ["ic"])
+    assert again == '[[model]]\nname = "x_body"\n\n[[picture]]\nname = "x_p0"\n\n[[picture]]\nname = "ic"\n', again
     check_name("sunrise")
     text = car_toml("x", "X", 3, "x_body", None, "x_hull", ["p"] * 8, {"track": 1, "front": 1, "rear": 1, "height": 0.3}, {},
                     media={"revs": "m/r.wav", "pages": ["a", "b", "c", "d"], "results": "m/s.pcx"})
     assert '[sounds]\nrevs = "m/r.wav"' in text and 'pages = ["a", "b", "c", "d"]' in text and "throttle" not in text
     assert assets_text("", "x", [], [], ["ic"]).count('name = "ic"') == 1
+    assert group_of(3 | 5 << 24) == 5 and place_of(1000 | 2 << 24) == 1000 and role_name(14) == "group_14"
+    assert len(GAME_CARS) == 34 and game_car_roles(GAME_CARS[0])[31] == "wheel_rr"
+    assert game_car_roles(GAME_CARS[0]).get(6) == "windows" and game_car_properties(0, GAME_CARS[0])["rc2k_base"] == 0
+    split = car_parts({"points": [0] * 5, "faces": [{"word": 0, "corners": [(0, 0, 0), (1, 0, 0), (2, 0, 0)]},
+                                                  {"word": 3 << 24, "corners": [(4, 0, 0), (4, 0, 0), (4, 0, 0)]}]})
+    assert split == [(0, [0, 1, 2, 3], [0]), (3, [4], [1])], split
+    assets_test = getattr(assets, "tomllib", None)
+    here = os.path.join(HERE, "..", "..", "mods", "rc2k_test_car")
+    if assets_test is not None and os.path.isdir(here):
+        _self_test_sample(here)
     print("self-test ok")
+
+
+def _self_test_sample(folder):
+    """The sample car: its files read, split into the parts the exporter wrote, and written again the same."""
+    car = assets.read_toml(os.path.join(folder, "cars", "rc2k_test_car.toml"))
+    mod = assets.ModFolder(folder)
+    props = car_properties(car)
+    assert props["rc2k_name"] == "Box Racer" and props["rc2k_base"] == 3 and props["rc2k_driver_eye"] == (0.0, 1.1, 0.0)
+    assert props["rc2k_pictures_pages"].count(",") == 3
+    model = car["model"]
+    for key in ("body", "dented", "hull"):
+        data = open(mod.model_file(model[key]), "rb").read()
+        read = assets.read_ro3(data)
+        faces = [{"corners": f["corners"], "place": place_of(f["word"]), "group": group_of(f["word"]),
+                  "normal": f["normal"]} for f in read["faces"]]
+        assert car_ro3(read["points"], faces) == data, key
+        if key == "body":
+            parts = car_parts(read)
+            assert [role_name(g) for g, _, _ in parts] == ROLES, [g for g, _, _ in parts]
+            # The parts' points one after another, as the exporter writes them.
+            assert [p for _, points, _ in parts for p in points] == list(range(len(read["points"])))
 
 
 try:
@@ -229,36 +422,48 @@ bl_info = {
 }
 
 if bpy:
-    from bpy_extras.io_utils import ExportHelper
+    from bpy_extras.io_utils import ExportHelper, ImportHelper
 
     def mesh_faces(obj, depsgraph, group, images, key_value=None):
         """The points and faces of a mesh object in the car files' axes; `key_value` the value of its `dent` key."""
         keys = obj.data.shape_keys
         saved = None
-        if keys and "dent" in keys.key_blocks and key_value is not None:
+        dented = keys is not None and "dent" in keys.key_blocks
+        if dented and key_value is not None:
             saved = keys.key_blocks["dent"].value
             keys.key_blocks["dent"].value = key_value
             # The key's new value reaches the evaluated mesh only once the depsgraph is updated.
             bpy.context.view_layer.update()
             depsgraph = bpy.context.evaluated_depsgraph_get()
+        # An imported mesh keeps its files' normals: the dented file's where the dent key is whole.
+        normals = assets.DENT_NORMAL_ATTRIBUTE if dented and key_value == 1.0 else assets.NORMAL_ATTRIBUTE
         mesh = obj.evaluated_get(depsgraph).to_mesh()
         uv = mesh.uv_layers.active
         world = obj.matrix_world
         points = [to_file_axes(world @ v.co) for v in mesh.vertices]
         faces = []
         for poly in mesh.polygons:
-            image = assets.material_image(obj.material_slots[poly.material_index].material) if obj.material_slots else None
+            material = obj.material_slots[poly.material_index].material if obj.material_slots else None
+            # A material of a picture of the game (an imported game car's) writes that picture, not the image.
+            kept = material.get(assets.GAME_PICTURE) if material else None
+            image = assets.material_image(material) if kept is None else None
             place = None
-            if image is not None:
+            if kept is not None:
+                place = int(kept)
+            elif image is not None:
                 if image.name not in images:
                     images.append(image.name)
                 place = images.index(image.name)
+            else:
+                # A face with no image keeps the place its file gave it (a picture of the game, from 1000).
+                place = assets.face_attribute(mesh, assets.TEXTURE_ATTRIBUTE, poly.index)
             corners = []
             for loop in poly.loop_indices:
                 u, v = (uv.data[loop].uv if uv else (0.0, 0.0))
                 corners.append((mesh.loops[loop].vertex_index, u * assets.PICTURE_SIDE, (1.0 - v) * assets.PICTURE_SIDE))
-            n = world.to_3x3() @ poly.normal
-            faces.append({"corners": corners, "place": place, "group": group, "normal": to_file_axes(n)})
+            n = to_file_axes(world.to_3x3() @ poly.normal)
+            normal = assets.kept_normal(assets.face_attribute(mesh, normals, poly.index), n)
+            faces.append({"corners": corners, "place": place, "group": group, "normal": normal})
         obj.evaluated_get(depsgraph).to_mesh_clear()
         if saved is not None:
             keys.key_blocks["dent"].value = saved
@@ -331,7 +536,10 @@ if bpy:
             if hull_obj is not None:
                 hp = [to_file_axes(hull_obj.matrix_world @ v.co) for v in hull_obj.data.vertices]
                 hf = [{"corners": [(i, 0, 0) for i in poly.vertices], "place": None, "group": 0,
-                       "normal": to_file_axes(hull_obj.matrix_world.to_3x3() @ poly.normal)} for poly in hull_obj.data.polygons]
+                       "normal": assets.kept_normal(
+                           assets.face_attribute(hull_obj.data, assets.NORMAL_ATTRIBUTE, poly.index),
+                           to_file_axes(hull_obj.matrix_world.to_3x3() @ poly.normal))}
+                      for poly in hull_obj.data.polygons]
             else:
                 bp, quads = box_hull(low, high)
                 hp = [to_file_axes(p) for p in bp]
@@ -392,16 +600,191 @@ if bpy:
                     f.write('id = "%s"\nname = "%s"\nversion = "1.0.0"\nauthor = "unknown"\n' % (mod_id, name))
             self.report({"INFO"}, "car %s written to %s" % (car_id, folder))
 
+    # ---- import ----
+
+    def build_car(context, car_id, props, body, dent, hull, face_image, drop_low_hull=False):
+        """A car in a new collection named `car_id`: a mesh a part, named by its role, the wheels standing at their
+        axles, the dented twin as the `dent` shape key of the parts it moves, the hull. `body`, `dent` and `hull`
+        are read models (the car files' axes; `dent` None for none); `face_image(face)` gives a body face's image,
+        or None. `drop_low_hull` leaves out the hull's points under the hull's floor (the game's own hulls have the
+        wheels' contact points, which the game adds itself to a mod car's)."""
+        collection = bpy.data.collections.new(car_id)
+        context.scene.collection.children.link(collection)
+        for key, value in props.items():
+            collection[key] = value
+        for group, points, numbers in car_parts(body):
+            # A point faces of two parts share (the game's own cars have some) is in each part's mesh.
+            shared = sorted({c[0] for n in numbers for c in body["faces"][n]["corners"]} - set(points))
+            points = points + shared
+            number = {old: new for new, old in enumerate(points)}
+            faces = []
+            for n in numbers:
+                f = body["faces"][n]
+                faces.append({"corners": [(number[p], u, v) for p, u, v in f["corners"]],
+                              "word": place_of(f["word"]), "normal": f["normal"]})
+            images = [face_image(body["faces"][n]) for n in numbers]
+            part_points = [body["points"][i] for i in points]
+            role = role_name(group)
+            origin = (0.0, 0.0, 0.0)
+            if role in WHEELS:
+                axes = [from_file_axes(p) for p in part_points]
+                origin = tuple((min(p[k] for p in axes) + max(p[k] for p in axes)) / 2 for k in range(3))
+            moved = dent is not None and any(dent["points"][i] != body["points"][i] for i in points)
+            extra = (assets.DENT_NORMAL_ATTRIBUTE, [dent["faces"][n]["normal"] for n in numbers]) if moved else None
+            mesh = assets.model_mesh(role, part_points, faces, images, from_file_axes, origin, extra)
+            obj = bpy.data.objects.new(role, mesh)
+            obj.location = origin
+            collection.objects.link(obj)
+            if moved:
+                obj.shape_key_add(name="Basis")
+                key = obj.shape_key_add(name="dent")
+                for k, i in enumerate(points):
+                    p = from_file_axes(dent["points"][i])
+                    key.data[k].co = (p[0] - origin[0], p[1] - origin[1], p[2] - origin[2])
+        points, faces = hull["points"], [f for f in hull["faces"] if len(f["corners"]) >= 3]
+        if drop_low_hull:
+            kept = [i for i, p in enumerate(points) if p[1] >= HULL_FLOOR - 1e-4]
+            number = {old: new for new, old in enumerate(kept)}
+            faces = [dict(f, corners=[(number[c[0]], c[1], c[2]) for c in f["corners"]]) for f in faces
+                     if all(c[0] in number for c in f["corners"])]
+            points = [points[i] for i in kept]
+        mesh = assets.model_mesh("hull", points, faces, [None] * len(faces), from_file_axes)
+        obj = bpy.data.objects.new("hull", mesh)
+        obj.display_type = "WIRE"
+        collection.objects.link(obj)
+        assets.make_active(context, collection)
+        return collection
+
+    def import_mod_car(context, path):
+        """A mod's car (`cars/<id>.toml`) with its models and pictures."""
+        car_id = os.path.splitext(os.path.basename(path))[0]
+        folder = os.path.dirname(os.path.dirname(os.path.abspath(path)))
+        car = assets.read_toml(path)
+        model = car.get("model")
+        if not model or "body" not in model or "hull" not in model:
+            raise ValueError("%s has no [model] with a body and a hull: a car of the game's models has nothing to "
+                             "import (import the game's car instead)" % path)
+        mod = assets.ModFolder(folder)
+
+        def read(name):
+            file = mod.model_file(name)
+            if file is None:
+                raise ValueError("the model %s is not in %s's assets.toml or has no file" % (name, folder))
+            with open(file, "rb") as f:
+                return assets.read_ro3(f.read())
+
+        body, hull = read(model["body"]), read(model["hull"])
+        dent = read(model["dented"]) if model.get("dented") else None
+        if dent and (len(dent["points"]) != len(body["points"]) or len(dent["faces"]) != len(body["faces"])):
+            raise ValueError("the dented body has other points or faces than the body")
+        images, pictures = {}, list(model.get("pictures", []))
+
+        def face_image(face):
+            place = place_of(face["word"])
+            if place >= len(pictures):
+                return None
+            name = pictures[place]
+            if name not in images:
+                file = mod.picture_file(name)
+                # The exporter names a car's pictures `<id>_<image>`: the image is named without the id.
+                own = name[len(car_id) + 1:] if name.startswith(car_id + "_") else name
+                images[name] = assets.picture_image(own.replace("/", "_"), file) if file else None
+            return images[name]
+
+        return build_car(context, car_id, car_properties(car), body, dent, hull, face_image)
+
+    def import_game_car(context, game, number, car_id):
+        """The game's car `number` from the game's files, laid out as a mod car to start from."""
+        files = assets.game_files(game)
+        if files is None:
+            raise ValueError("%s is not the game's folder (it has no files/a and files/b)" % game)
+        if not 0 <= number < len(GAME_CARS):
+            raise ValueError("the game's cars are 0 to %d" % (len(GAME_CARS) - 1))
+        row = GAME_CARS[number]
+        first, kinds = row[0], row[1:4]
+
+        def read(kind):
+            path = assets.model_path(files, kind)
+            if path is None:
+                raise ValueError("the game's files have no model of kind %d" % kind)
+            with open(path, "rb") as f:
+                return assets.read_ro3(f.read())
+
+        roles = game_car_roles(row)
+        body = game_car_model(read(kinds[0]), roles, first)
+        dent = game_car_model(read(kinds[1]), roles, first) if kinds[1] != kinds[0] else None
+        if dent and len(dent["points"]) != len(body["points"]):
+            dent = None
+        cache = {}
+
+        def face_image(face):
+            place = place_of(face["word"])
+            if place < GAME_PICTURES:
+                return assets.game_image(files, first + place, cache)
+            # Another picture of the game (the glass): shown, and written as the game's picture it is.
+            image = assets.game_image(files, place, cache)
+            return (image, place) if image else None
+
+        return build_car(context, car_id, game_car_properties(number, row), body, dent, read(kinds[2]), face_image,
+                         drop_low_hull=True)
+
+    class ImportCar(bpy.types.Operator, ImportHelper):
+        """A mod's car (cars/<id>.toml): its parts, wheels, hull, dent and pictures, as the exporter wants them"""
+        bl_idname = "import_scene.rc2k_car"
+        bl_label = "Rally Championship car"
+        filename_ext = ".toml"
+        filter_glob: bpy.props.StringProperty(default="*.toml", options={"HIDDEN"})
+
+        def execute(self, context):
+            try:
+                import_mod_car(context, self.filepath)
+            except (ValueError, OSError) as why:
+                self.report({"ERROR"}, str(why))
+                return {"CANCELLED"}
+            return {"FINISHED"}
+
+    class ImportGameCar(bpy.types.Operator):
+        """One of the game's cars from your game's files, laid out as a mod car to start from"""
+        bl_idname = "import_scene.rc2k_game_car"
+        bl_label = "Rally Championship game car"
+        bl_options = {"REGISTER", "UNDO"}
+        game: bpy.props.StringProperty(name="Game folder", subtype="DIR_PATH",
+                                       description="The game's folder (the one holding files)")
+        car: bpy.props.IntProperty(name="Car", min=0, max=len(GAME_CARS) - 1, description="The game's car, 0 to 33")
+        car_id: bpy.props.StringProperty(name="Collection", default="",
+                                         description="The collection's name (the car's id when exported)")
+
+        def invoke(self, context, event):
+            return context.window_manager.invoke_props_dialog(self)
+
+        def execute(self, context):
+            try:
+                import_game_car(context, bpy.path.abspath(self.game), self.car, self.car_id or "car_%d" % self.car)
+            except (ValueError, OSError) as why:
+                self.report({"ERROR"}, str(why))
+                return {"CANCELLED"}
+            return {"FINISHED"}
+
     def menu(self, context):
         self.layout.operator(ExportCar.bl_idname, text="Rally Championship car (cars/<id>.toml)")
 
+    def menu_import(self, context):
+        self.layout.operator(ImportCar.bl_idname, text="Rally Championship car (cars/<id>.toml)")
+        self.layout.operator(ImportGameCar.bl_idname, text="Rally Championship game car")
+
+    CLASSES = (ExportCar, ImportCar, ImportGameCar)
+
     def register():
-        bpy.utils.register_class(ExportCar)
+        for cls in CLASSES:
+            bpy.utils.register_class(cls)
         bpy.types.TOPBAR_MT_file_export.append(menu)
+        bpy.types.TOPBAR_MT_file_import.append(menu_import)
 
     def unregister():
+        bpy.types.TOPBAR_MT_file_import.remove(menu_import)
         bpy.types.TOPBAR_MT_file_export.remove(menu)
-        bpy.utils.unregister_class(ExportCar)
+        for cls in reversed(CLASSES):
+            bpy.utils.unregister_class(cls)
 
 if __name__ == "__main__" and "--self-test" in sys.argv:
     _self_test()

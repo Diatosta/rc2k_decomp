@@ -28,10 +28,15 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | `markers` | A small mode of the stage editor (a tool, commands, a panel section, an overlay), a rally whose course it opens on, and a course builder that stands a pole at each marker, raced too. | `mods/markers/README.md` |
 | `rebuild_test` | A small course builder in two phases, its rally, and the editor mode whose entries it applies; a race drives the edited course. | `mods/rebuild_test/README.md` |
 | `connected` | A course builder that joins stages into one course, a join editor mode, a HUD piece. | `mods/connected/README.md` |
-| `rc2k_test_car` | A test fixture: a made-up car with a model, pictures and sounds of its own. | `mods/rc2k_test_car/README.md` |
-| `rc2k_test_pack` | A test fixture: an asset pack of three models and three pictures. | `mods/rc2k_test_pack/README.md` |
+| `rc2k_test_car` | A test fixture: a made-up car with a model, pictures and sounds of its own. Its source is a Blender file to start from, `tools/blender/samples/rc2k_test_car.blend`. | `mods/rc2k_test_car/README.md` |
+| `rc2k_test_pack` | A test fixture: an asset pack of three models and three pictures. Its source is a Blender file to start from, `tools/blender/samples/rc2k_test_pack.blend`. | `mods/rc2k_test_pack/README.md` |
 
 The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list and the build commands.
+
+The two Blender samples' sources are Blender files to open and start from, in `tools/blender/samples/`
+(`rc2k_test_car.blend`, `rc2k_test_pack.blend`, with a `README.md`): each is laid out as the exporter wants it, says
+what each part is in a Text block, and exported unchanged gives its mod's files ([Making a car](Making-a-car),
+[Adding models and pictures](Adding-models-and-pictures)).
 
 ## Where to start
 
@@ -39,8 +44,8 @@ The folder `mods/` has a `README.md` of its own, `mods/README.md`, with the list
 | --- | --- |
 | Change a picture | `hires_sample`, then [Your first mod](Your-first-mod) |
 | Add a stage, a rally, a car | `sample_track`, `sample_rally`, `sample_car` |
-| Add a car with a model of its own | `rc2k_test_car` |
-| Add models and pictures for stage makers | `rc2k_test_pack` |
+| Add a car with a model of its own | `rc2k_test_car` (open `tools/blender/samples/rc2k_test_car.blend`) |
+| Add models and pictures for stage makers | `rc2k_test_pack` (open `tools/blender/samples/rc2k_test_pack.blend`) |
 | Draw on the HUD | `damage_hud` |
 | Replace a piece of the game's HUD, draw pictures | `dash_hud` |
 | Make a page of your own | `widgets_gallery`, then `career_test` |
