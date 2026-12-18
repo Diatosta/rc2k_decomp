@@ -166,8 +166,9 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
             "Alt+drag or Ctrl+drag a chosen point raises or lowers it (a drag over the ground moves it \
              along). A point with a height fixes the road's height there (metres, the stage's flat \
              ground is 10); the road climbs smoothly between them, at any grade, and is level \
-             at each. The first and last point are at the flat ground unless fixed; a point with no \
-             height follows the ones around it.",
+             at each. The main road's first and last point are at the flat ground unless fixed (a \
+             secondary road runs level to an end with no height); a point with no height \
+             follows the ones around it.",
         );
     } else {
         ui.text_disabled("Alt+drag or Ctrl+drag a chosen point raises or lowers it.");
@@ -326,7 +327,7 @@ pub(super) fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
         crate::editor::hint::tip(
             ui,
             "On: the road runs smoothly through this height to the next points that fix one (the \
-             line's ends are at the flat ground). Off: a bump here only: the height eases back to \
+             main road's ends are at the flat ground). Off: a bump here only: the height eases back to \
              what the road would have without it, over the reach each side.",
         );
     }
@@ -592,11 +593,10 @@ pub(super) fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road:
         }
         return;
     }
-    let Some(point) = line.points.get(k) else {
+    let id = line_tool::next_id(editor.session.lines());
+    let Some(side) = line_tool::side_road(id, line, road, k) else {
         return;
     };
-    let id = line_tool::next_id(editor.session.lines());
-    let side = line_tool::side_road(id, road, line.id, k, point);
     let mut lines = editor.session.lines().to_vec();
     lines.push(side);
     editor.lines.current = Some(id);

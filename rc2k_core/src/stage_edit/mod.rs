@@ -69,6 +69,7 @@ pub mod pace_doc;
 pub mod pace_features;
 pub mod pad;
 pub mod paint;
+mod patch_corner;
 pub mod path;
 pub mod pick;
 pub mod picture;

@@ -776,10 +776,13 @@ pub fn new_road(image: &CourseImage, lines: &[Line]) -> Road {
     road
 }
 
-/// A new secondary road line `id` with the settings `road`, its first point where point `k` of the
-/// road line `host` is and attached to it (`road_attach`): it stays on that point when the point is
-/// moved and takes the road's height there.
-pub fn side_road(id: u32, road: Road, host: u32, k: usize, point: &LinePoint) -> Line {
+/// A new secondary road line `id` with the settings `road` leaving the road line `from` at its point
+/// `k`: its first point is there and attached to it (`road_attach`: it stays on that point when the
+/// point is moved and takes the road's height there), and has the section the road has at that
+/// point, so that the side road looks as the road it leaves does where it leaves it (its own
+/// sections change it further on).
+pub fn side_road(id: u32, from: &Line, road: Road, k: usize) -> Option<Line> {
+    let point = from.points.get(k)?;
     let mut side = Line::new(
         id,
         Spec::Road(Road {
@@ -788,10 +791,11 @@ pub fn side_road(id: u32, road: Road, host: u32, k: usize, point: &LinePoint) ->
         }),
     );
     side.points.push(LinePoint {
-        attach: Some(super::road_attach::at_point(host, k)),
+        attach: Some(super::road_attach::at_point(from.id, k)),
+        section: from.section_at(k),
         ..LinePoint::new(point.x, point.z)
     });
-    side
+    Some(side)
 }
 
 /// The texture number typed as `number`, when the stage's table (`table`, the kinds by number) has
@@ -1520,7 +1524,9 @@ mod tests {
         ];
         let second = new_road(&image, &lines);
         assert!(!second.main);
-        let side = side_road(3, first, 1, 4, &LinePoint::new(5, 6));
+        let mut host = Line::new(1, Spec::Road(first));
+        host.points = (0..5).map(|_| LinePoint::new(5, 6)).collect();
+        let side = side_road(3, &host, first, 4).unwrap();
         assert!(matches!(side.spec, Spec::Road(r) if !r.main && r.road == first.road));
         assert_eq!(
             side.points,

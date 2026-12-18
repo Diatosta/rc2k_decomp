@@ -335,6 +335,18 @@ impl Surface {
     /// The height of the roads' surface at `p`, a place on a road, a verge, or beside one (where it
     /// is the nearest road's, a rounded corner's fill).
     pub(super) fn hard_height(&self, p: V2) -> f64 {
+        self.blended(p, true)
+    }
+
+    /// `hard_height` with no sidewalk's lift: the height of the roads' own level, as a rounded
+    /// corner's bands are lifted from it by their own distance from the corner's arc.
+    pub(super) fn level_height(&self, p: V2) -> f64 {
+        self.blended(p, false)
+    }
+
+    /// The roads' heights at `p` blended as `hard_height` says, with each road's sidewalk lift
+    /// (`lifted`) or without.
+    fn blended(&self, p: V2, lifted: bool) -> f64 {
         let places: Vec<Place> = self.roads.iter().map(|r| r.place(p)).collect();
         let mut on = self.on(&places);
         if on.is_empty() {
@@ -359,7 +371,11 @@ impl Surface {
             if share <= 0.0 {
                 continue;
             }
-            let own = self.roads[j].hard_at(&places[j]);
+            let own = if lifted {
+                self.roads[j].hard_at(&places[j])
+            } else {
+                self.roads[j].level(places[j].way)
+            };
             up = Some(match up {
                 None => own,
                 Some(z) => z + (own - z) * share,
