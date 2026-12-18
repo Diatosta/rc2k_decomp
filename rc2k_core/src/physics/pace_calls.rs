@@ -74,8 +74,8 @@ pub fn calls(target: u32, last: u32) -> Option<(u32, u32)> {
     Some((if gap > MOST_CALLED { target } else { last }, gap))
 }
 
-/// The most groups.
-pub(crate) const MOST_GROUPS: u32 = 0x400;
+/// The most groups: as many as the tables' entries.
+pub(crate) const MOST_GROUPS: u32 = crate::race::pace_notes::NOTE_ROOM;
 
 /// The first group called at `checkpoint`; `None` when there are none or none is at it
 /// (an error past `MOST_GROUPS`).
@@ -88,13 +88,13 @@ pub fn find_group(
         return Ok(None);
     }
     if groups > MOST_GROUPS {
-        return Err(Invalid("more than 0x400 pace note groups"));
+        return Err(Invalid("more pace note groups than the tables hold"));
     }
     Ok((0..groups).find(|&n| checkpoint_of(n) == checkpoint))
 }
 
 /// The texts' room.
-pub const TEXT_LEN: u32 = 0x4000;
+pub const TEXT_LEN: u32 = crate::race::pace_notes::TEXT_ROOM;
 /// The first bad code.
 pub(crate) const BAD_CODE: u32 = 0x54;
 
@@ -120,9 +120,7 @@ pub fn code(byte: u8) -> Code {
 /// A text place checked before its code is read.
 pub fn text_place(place: u32) -> Result<u32, Invalid> {
     if place >= TEXT_LEN {
-        return Err(Invalid(
-            "a pace note text place past the text buffer's 0x4000",
-        ));
+        return Err(Invalid("a pace note text place past the texts' room"));
     }
     Ok(place)
 }
@@ -174,10 +172,11 @@ mod tests {
         assert_eq!(find_group(0, 3, |_| unreachable!()), Ok(None));
         assert_eq!(find_group(4, 3, |n| n + 1), Ok(Some(2)));
         assert_eq!(find_group(4, 9, |n| n), Ok(None));
-        assert!(find_group(0x401, 3, |_| unreachable!()).is_err());
+        assert!(find_group(MOST_GROUPS + 1, 3, |_| unreachable!()).is_err());
         assert_eq!(code(0), Code::End);
         assert_eq!(code(0x53), Code::Call);
         assert_eq!(code(0x54), Code::Bad);
-        assert!(text_place(0x4000).is_err());
+        assert!(text_place(TEXT_LEN).is_err());
+        assert_eq!(text_place(TEXT_LEN - 1), Ok(TEXT_LEN - 1));
     }
 }
