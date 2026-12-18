@@ -699,6 +699,7 @@ impl GameFont for rc2k_core::screens::settings_pages::Font {
             F::Grey => crate::gfx::typefaces::fonts::ITEM_GREY.into(),
             F::Cell => crate::gfx::typefaces::fonts::NAME.into(),
             F::Marked => crate::gfx::typefaces::fonts::MARKED_NAME.into(),
+            F::ListMarked => crate::gfx::typefaces::fonts::LIST_MARKED.into(),
             F::Question => crate::gfx::typefaces::fonts::TITLE.into(),
             F::CaptionA => crate::gfx::typefaces::fonts::CAPTION_A.into(),
             F::CaptionB => crate::gfx::typefaces::fonts::CAPTION_B.into(),
