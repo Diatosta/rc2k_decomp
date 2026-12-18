@@ -2192,6 +2192,9 @@ pub struct FordSpan {
 pub struct TieRoad {
     prep: Prep,
     mouths: Vec<(f64, f64)>,
+    /// The ways the road is laid between: a secondary road its length (on to the middle of a road
+    /// it ends on), the main road from its run-up to its run-out.
+    laid: (f64, f64),
 }
 
 impl TieRoad {
@@ -2218,6 +2221,11 @@ impl TieRoad {
         [at[0] + across[0] * off, at[1] + across[1] * off]
     }
 
+    /// Half the width of the road's surface (its asphalt, without verge or sidewalk) at the way `s`.
+    pub fn half_width(&self, s: f64) -> f64 {
+        self.prep.sections.at(s, s).half
+    }
+
     /// How far the road's built width reaches from its centre at the way `s`, on `side`: the road, its
     /// verge and its sidewalk (what a ford's water covers; the ground beyond is the stage's).
     pub fn built_edge(&self, side: RoadSide, s: f64) -> f64 {
@@ -2233,8 +2241,43 @@ impl TieRoad {
     }
 
     /// `nearest`, with the distance taken from the edge of the road's built width (`built_edge`).
+    /// The road is built only between the ends it is laid to: a place past one is beyond the road
+    /// by how far it lies past the end (and beside it), however near the line the road would go on
+    /// in it lies.
     pub fn nearest_built(&self, at: [f64; 2]) -> (f64, RoadSide, f64) {
-        self.nearest_by(at, |side, way| self.built_edge(side, way))
+        let (way, side, beside) = self.nearest_by(at, |side, way| self.built_edge(side, way));
+        let past = self.past_laid_end(at, way);
+        let beyond = if past <= 0.0 {
+            beside
+        } else if beside <= 0.0 {
+            past
+        } else {
+            (past * past + beside * beside).sqrt()
+        };
+        (way, side, beyond)
+    }
+
+    /// How far, in metres, the place `at` (whose nearest way along the road is `way`) lies along
+    /// the road past the end it is laid to (0 or less: not past it). Only a place nearest an end of
+    /// the road's middle can be past it.
+    fn past_laid_end(&self, at: [f64; 2], way: f64) -> f64 {
+        // The way of an end, give or take the rounding of the sum of the segments' lengths.
+        const AT_END: f64 = 1.0e-6;
+        let centre = &self.prep.centre;
+        let (Some(&first), Some(&last)) = (centre.poly.first(), centre.poly.last()) else {
+            return 0.0;
+        };
+        let along = |from: V2, way: V2| {
+            let d = sub(at, from);
+            d[0] * way[0] + d[1] * way[1]
+        };
+        if way <= AT_END {
+            along(first, [-centre.head[0], -centre.head[1]]) + self.laid.0.min(0.0)
+        } else if way >= centre.total - AT_END {
+            along(last, centre.tail) - (self.laid.1 - centre.total).max(0.0)
+        } else {
+            0.0
+        }
     }
 
     fn nearest_by(
@@ -2333,25 +2376,29 @@ pub fn tie_roads(
     let work = RoadWork::new();
     let mut preps = preps_of(roads, &work)?;
     let mut plans: Vec<Plan> = vec![Plan::default(); preps.len()];
+    // A stage of one road lays it as its main road.
+    let main = match roads.iter().position(|r| r.1.main) {
+        Some(main) => main,
+        None if preps.len() == 1 => 0,
+        None => return Err(EditError::new("the stage has no main road")),
+    };
+    let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
+    let mut ranges = laying_ranges(&preps, main, step);
     if preps.len() > 1 {
-        let main = roads
-            .iter()
-            .position(|r| r.1.main)
-            .ok_or_else(|| EditError::new("the stage has no main road"))?;
-        let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
-        let mut ranges = laying_ranges(&preps, main, step);
         plans = road_junction::plan(&mut preps, main, &mut ranges, told, &work)?.plans;
     }
     Ok(preps
         .into_iter()
         .zip(plans)
-        .map(|(prep, plan)| TieRoad {
+        .zip(ranges)
+        .map(|((prep, plan), (from, to, _))| TieRoad {
             prep,
             mouths: plan
                 .mouths
                 .iter()
                 .map(|&(way, zone)| (way - zone, way + zone))
                 .collect(),
+            laid: (from, to),
         })
         .collect())
 }
