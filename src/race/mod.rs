@@ -98,6 +98,8 @@ pub(crate) mod owner_replay;
 pub(crate) mod owner_shared;
 mod owner_views;
 mod pace_notes;
+#[cfg(test)]
+mod pace_notes_check;
 pub(crate) mod panel_store;
 mod part_notices;
 pub(crate) mod plain_slot;

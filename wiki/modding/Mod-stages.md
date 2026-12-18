@@ -42,9 +42,15 @@ The folder's name is the stage's **id**. It is 1 to 48 characters of lower-case 
 the id); a rally of the mod names it as `stage = "flat"`, a rally of another mod as `stage = "my_stages:flat"`
 ([Rallies and cars of a mod](Mod-rallies-and-cars)). The editor lists it as `flat (my_stages)`: the stage's name, then the mod's id.
 
-The stage is **driven as its base stage**: its texts, route map (unless it has its own `map.sq`), pictures, co-driver,
+The stage is **driven as its base stage**: its texts, route map (unless it has its own `map.sq`), pictures,
 settings (`localdat`: textures, objects, light, fog and sky) and class times are the base stage's. Only the course
 is the stage's own, and what the files below lay over the base.
+
+The **co-driver's calls** are not the base stage's: the game reads them from the course's own route markers (each
+checkpoint's eight pace-note slots, [Course files](Course-files#checkpoints-the-route)), whichever stage it is driven as. So a stage made from
+a road line (New stage, the Lines tool's road) has none and the co-driver is silent but for the count-down; a copy of a
+game stage ("New stage of a mod from this one", or a game's `cdat00c` copied by hand) keeps the calls its markers hold,
+which are right as long as the road under them is not moved.
 
 ### What a stage folder may hold
 
@@ -78,7 +84,7 @@ refuses the stage (TOML's own words, for example `unknown field ...`), as does a
 
 | Key | Type | Range | Meaning |
 | --- | --- | --- | --- |
-| `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called: the stage page's heading ("es 1/1: Flat Test") and the stage's results lines show it, not the base stage's name. |
+| `name` | text | 1 to 28 characters, plain ASCII, no control characters | What the stage is called: the stage choice and the stage page's heading ("es 1/1: Flat Test"), the itinerary, the results, the best times and records pages and a launch's `--stage "Flat Test"` ([Running and options](Running-and-options)) all use it, not the base stage's name. Two stages (a game's and a mod's, or two mods') with one name make `--stage` refuse by name, listing their numbers, and `--stage 7-1` (rally and stage) picks one. |
 | `base` | number | one of the 36 course numbers above | The game stage it is driven as. |
 | `description` | text | 0 to 400 characters; `\n` is a line break | The stage page's text. Left out, the base stage's text; `""` (empty) shows no text, which is how the editor starts a new stage. |
 | `length_m` | number | 100 to 500000 | The page's length, in metres (the page shows the player's units). Left out, it is the stage's own route, measured from the start line to the finish (the figure the editor's "Use the route's length" gives), never the base stage's; a stage whose course has no timed route, or that a program builds, has the base's. Everything that follows the length follows it: the page's extension, the fitted class times, the total, the rivals' times and the arcade's clock. |
@@ -231,7 +237,7 @@ The words of the refusals:
 ## `cdat00c`: the course
 
 `stages/<id>/cdat00c` is the stage's course. It is the game's own course format
-([Course files](Course-files)), or, when the stage needs more than 256 textures (up to 1024), the
+([Course files](Course-files#checkpoints-the-route)), or, when the stage needs more than 256 textures (up to 1024), the
 [extended course format](Course-files#the-extended-course-format); the two are told apart by the file's first four
 bytes. The stage editor writes the plain format whenever every texture is below 256.
 

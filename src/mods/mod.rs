@@ -2102,7 +2102,7 @@ fn level_name(slot: usize) -> Vec<u8> {
     text.into_bytes()
 }
 
-/// The text of a mod's text id (a rally's or a new car's name, as the game's text is:
+/// The text of a mod's text id (a rally's, a stage's or a new car's name, as the game's text is:
 /// Windows-1252, ASCII here as `Rally::parse` and `NewCar::parse` demand); nothing for an id no
 /// mod gives.
 pub fn text(id: u32) -> Vec<u8> {
@@ -2126,6 +2126,12 @@ pub fn text(id: u32) -> Vec<u8> {
     }
     if id == rc2k_core::strings::own::MOD_MADE_RALLY_NAME {
         return crate::programs::made_rally::name_text();
+    }
+    if let Some((k, n)) = rc2k_core::strings::own::mod_stage_name_place(id) {
+        return rallies()
+            .get(k)
+            .and_then(|r| Some(r.stages.get(n)?.mod_stage.as_ref()?.def.name.clone()))
+            .map_or_else(Vec::new, |name| crate::files::ansi_bytes(&name));
     }
     let place = (id - MOD_FIRST) as usize;
     if place >= FIRST_LEVEL_NAME {

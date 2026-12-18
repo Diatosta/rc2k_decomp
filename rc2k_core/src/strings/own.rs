@@ -46,9 +46,37 @@ pub const MOD_CAR_FIRST: u32 = 0x2300;
 pub const MOD_CAR_DESCRIPTION: u32 = MOD_CAR_FIRST + 0x20;
 pub const MOD_CAR_LAST: u32 = 0x23FF;
 
+/// The first id of the names of the stages a mod adds, six to a rally (the rally at place `k` of
+/// the rallies in force has its stage `n`'s at `MOD_STAGE_NAME_FIRST + 6 * k + n`), room for every
+/// rally the mods may add (`mods::switch::MOST_RALLIES`).
+pub const MOD_STAGE_NAME_FIRST: u32 = 0x2400;
+/// The last id of the names of a mod's stages.
+pub const MOD_STAGE_NAME_LAST: u32 = MOD_STAGE_NAME_FIRST + 6 * 256 - 1;
+/// The stages a rally lists: the names' ids of one rally are this many.
+const STAGE_NAMES_A_RALLY: u32 = 6;
+
+/// The id of the name of stage `stage` (from 0) of the rally at `rally` of the rallies in force:
+/// the name its mod's stage gives it. None past the room.
+pub fn mod_stage_name_id(rally: usize, stage: usize) -> Option<u32> {
+    let (rally, stage) = (u32::try_from(rally).ok()?, u32::try_from(stage).ok()?);
+    (stage < STAGE_NAMES_A_RALLY && rally < 256)
+        .then(|| MOD_STAGE_NAME_FIRST + rally * STAGE_NAMES_A_RALLY + stage)
+}
+
+/// The rally and the stage (both from 0) a stage name's id (`mod_stage_name_id`) is of.
+pub fn mod_stage_name_place(id: u32) -> Option<(usize, usize)> {
+    let offset = id.checked_sub(MOD_STAGE_NAME_FIRST)?;
+    (id <= MOD_STAGE_NAME_LAST).then_some((
+        (offset / STAGE_NAMES_A_RALLY) as usize,
+        (offset % STAGE_NAMES_A_RALLY) as usize,
+    ))
+}
+
 /// Whether `id` is a mod's text.
 pub fn is_mod_text(id: u32) -> bool {
-    (MOD_FIRST..=MOD_LAST).contains(&id) || (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id)
+    (MOD_FIRST..=MOD_LAST).contains(&id)
+        || (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id)
+        || (MOD_STAGE_NAME_FIRST..=MOD_STAGE_NAME_LAST).contains(&id)
 }
 
 /// A page's text ids.
@@ -1020,5 +1048,21 @@ mod tests {
     fn a_value_that_is_not_a_text_is_refused() {
         assert!(File::parse("axes = 3").is_err());
         assert!(File::parse("axes = ").is_err());
+    }
+
+    #[test]
+    fn a_stage_name_id_is_of_its_rally_and_its_place_in_it() {
+        assert_eq!(mod_stage_name_id(0, 0), Some(MOD_STAGE_NAME_FIRST));
+        assert_eq!(mod_stage_name_id(2, 3), Some(MOD_STAGE_NAME_FIRST + 15));
+        assert_eq!(mod_stage_name_id(255, 5), Some(MOD_STAGE_NAME_LAST));
+        assert_eq!(mod_stage_name_id(256, 0), None);
+        assert_eq!(mod_stage_name_id(0, 6), None);
+        for (rally, stage) in [(0, 0), (1, 5), (17, 2), (255, 5)] {
+            let id = mod_stage_name_id(rally, stage).unwrap();
+            assert!(is_mod_text(id));
+            assert_eq!(mod_stage_name_place(id), Some((rally, stage)));
+        }
+        assert_eq!(mod_stage_name_place(MOD_STAGE_NAME_FIRST - 1), None);
+        assert_eq!(mod_stage_name_place(MOD_STAGE_NAME_LAST + 1), None);
     }
 }
