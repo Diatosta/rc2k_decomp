@@ -1,6 +1,6 @@
 # race_probe: the program
 
-The source of the test mod [race_probe](mod/README.md): two entries on the mods page each start a race, and the
+The source of the test mod [race_probe](mod/README.md): three entries on the mods page each start a race, and the
 program shows what the game tells it when the race begins and ends. That page says what the player sees and how to
 try it; this one walks through the mod's files and the program's code.
 
@@ -30,7 +30,8 @@ kind = "interface"
 ### The program, top to bottom
 
 `src/lib.rs`. A **token** is a number the program chooses for a race it starts; the game gives it back in every
-event of that race. `TOKEN` is 4242 ("Probe race") and `STAGE_TOKEN` 4243 ("Probe stage"). A `thread_local!` cell, `STARTED_TOKEN`, keeps the token the last
+event of that race. `TOKEN` is 4242 ("Probe race"), `STAGE_TOKEN` 4243 ("Probe stage") and `RALLY_TOKEN` 4244
+("Probe rally"). A `thread_local!` cell, `STARTED_TOKEN`, keeps the token the last
 `race_started` brought, until a race's end takes it.
 
 **1. `init`** names the function for each event. The first two are the way in; the four after are the race's
@@ -45,8 +46,9 @@ handlers.race_finished(Races::Own, race_finished);
 handlers.rally_finished(Races::Own, rally_finished);
 ```
 
-**2. `mods_page_entries`** is called when the mods page lists the mod. It adds two entries to the mod's own page:
-"Probe race" with the key `probe_race`, and "Probe stage" with the key `probe_stage`.
+**2. `mods_page_entries`** is called when the mods page lists the mod. It adds three entries to the mod's own page:
+"Probe race" with the key `probe_race`, "Probe stage" with the key `probe_stage`, and "Probe rally" with the key
+`probe_rally`.
 
 **3. `entry_picked`** is called when the player picks an entry, and is told which by its key. It answers with
 `Action::StartRace` and that entry's race.
@@ -75,6 +77,21 @@ handlers.rally_finished(Races::Own, rally_finished);
 
 It is a time trial with nothing else changed, so its time enters the game's best times; the race of "Probe race"
 has modifiers and rivals, so its times are told to the program alone.
+
+`made_rally_race` (the entry "Probe rally") races on a rally that is in no file:
+
+- `CourseRef::Stages(vec![StageRef::new(41, false), StageRef::new(41, true), StageRef::new(62, false)])`: a list of
+  one to six stages, each by its number and the way it is driven, in the order they are raced. The game makes a
+  rally of them for this race alone, and takes it away when the race is over. The same stage may come twice: here
+  stage 41 is driven there and back.
+- `Mode::SingleRally` and `race.opponents`: the game runs the list as a whole rally, which is run in the mode of the
+  single rally, by one player, against a field.
+- `race.records_key` is left empty: a rally made for the race has no records. Its times come to the program in the
+  results of each stage and of the rally, and go nowhere else.
+- `race.token`: `RALLY_TOKEN`.
+
+The game calls `race_started` and `stage_finished` for each of the three stages, and `rally_finished` at the end.
+The program has no handler for the service (`Handlers::rally_service`), so the game shows its own service area.
 
 **4. `race_started`** is called when the race is on the start line, with the token. It writes a line to the
 game's log (`guest::log`, level `Info`: `race.started token=4242`, or `4243` for "Probe stage") and keeps the

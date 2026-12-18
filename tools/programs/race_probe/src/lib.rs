@@ -1,9 +1,10 @@
-//! Race probe: a test mod that does what a mode that runs races needs from the engine. Two entries
-//! on the mods page each start a race of the game: "Probe race" a stage of a rally with a start
-//! state (worn tyres), upgrade modifiers (more power, grip and brakes) and a field of rivals;
-//! "Probe stage" a stage by its number alone, driven backwards as a time trial, with a set-up and
-//! a gearbox. The race events tell the program how the race began and ended, and it shows the end
-//! as a message.
+//! Race probe: a test mod that does what a mode that runs races needs from the engine. Three
+//! entries on the mods page each start a race of the game: "Probe race" a stage of a rally with a
+//! start state (worn tyres), upgrade modifiers (more power, grip and brakes) and a field of
+//! rivals; "Probe stage" a stage by its number alone, driven backwards as a time trial, with a
+//! set-up and a gearbox; "Probe rally" a rally of three stages that the game makes for the race
+//! from the program's own list. The race events tell the program how the race began and ended,
+//! and it shows the end as a message.
 #![deny(unsafe_code)]
 
 use rc2k_program::action::{
@@ -21,10 +22,13 @@ use std::cell::Cell;
 const TOKEN: u64 = 4242;
 /// The token of the probe's single stage.
 const STAGE_TOKEN: u64 = 4243;
+/// The token of the probe's rally made of a list of stages.
+const RALLY_TOKEN: u64 = 4244;
 
-/// The keys of the two entries: what the game tells the program when the player picks one.
+/// The keys of the three entries: what the game tells the program when the player picks one.
 const RACE_KEY: &str = "probe_race";
 const STAGE_KEY: &str = "probe_stage";
+const RALLY_KEY: &str = "probe_rally";
 
 /// The places of two of a car's six set-up values (`rc2k_program::service::SETUPS` lists all
 /// six): the tyre and the brake balance.
@@ -54,21 +58,23 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     Ok(handlers)
 }
 
-/// The handler of `Event::MenuEntries` for the mods page: two entries, "Probe race" and "Probe
-/// stage", each with its key.
+/// The handler of `Event::MenuEntries` for the mods page: three entries, "Probe race", "Probe
+/// stage" and "Probe rally", each with its key.
 fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     entries.add.push(Entry::new(RACE_KEY, "Probe race"));
     entries.add.push(Entry::new(STAGE_KEY, "Probe stage"));
+    entries.add.push(Entry::new(RALLY_KEY, "Probe rally"));
     Ok(entries)
 }
 
-/// The handler of `Event::MenuPick`: the player picked one of the two entries, told by its key.
+/// The handler of `Event::MenuPick`: the player picked one of the three entries, told by its key.
 /// The answer starts that entry's race.
 fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
     let race = match picked.pick.key.as_str() {
         RACE_KEY => rally_stage_race(),
         STAGE_KEY => single_stage_race(),
+        RALLY_KEY => made_rally_race(),
         other => return Err(Failure(format!("the entry {other:?} is not the probe's"))),
     };
     Ok(Action::StartRace(Box::new(race)))
@@ -92,6 +98,34 @@ fn single_stage_race() -> StartSpec {
     let course = CourseRef::Stage(StageRef::new(41, true));
     let mut race = StartSpec::new(Mode::TimeTrial, course, player);
     race.token = STAGE_TOKEN;
+    race
+}
+
+/// The race of "Probe rally": a rally of three stages that is in no file. The program lists the
+/// stages and the game makes a rally of them for this race alone: the game's stage 41 from its
+/// start to its finish, the same stage back again, then the game's stage 62. The game runs it as
+/// a whole rally, against two rivals: a service before the first stage and after the second,
+/// and the field ranked after each stage.
+fn made_rally_race() -> StartSpec {
+    // The player's car: the game's car 4.
+    let player = PlayerSpec::new("game:4");
+
+    // Where the race is driven: each stage by its number and the way it is driven (`false`:
+    // from its start to its finish; `true`: from its finish to its start), in the order they
+    // are raced. One to six stages make a rally.
+    let course = CourseRef::Stages(vec![
+        StageRef::new(41, false),
+        StageRef::new(41, true),
+        StageRef::new(62, false),
+    ]);
+    // A whole rally is run in the mode of the single rally, by one player.
+    let mut race = StartSpec::new(Mode::SingleRally, course, player);
+    // A whole rally needs its field. The rivals: the game's cars 3 and 7, at 60 % of the game's
+    // best driving.
+    race.opponents = Some(Opponents::new(vec!["game:3".into(), "game:7".into()], 60));
+    // A rally made for the race has no records, so `race.records_key` stays empty, as
+    // `StartSpec::new` set it: the times come to this program in the results, and nowhere else.
+    race.token = RALLY_TOKEN;
     race
 }
 

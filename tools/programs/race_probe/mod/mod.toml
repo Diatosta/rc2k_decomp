@@ -2,7 +2,7 @@ id = "race_probe"
 name = "Race probe"
 version = "1.0.0"
 author = "Sample"
-description = "A test mod: two entries on the mods page each start a race (one with a start state, modifiers and rivals; one a stage by its number with a set-up and a gearbox) and show how it ended."
+description = "A test mod: three entries on the mods page each start a race (a rally's stage with a start state, modifiers and rivals; a stage by its number; a rally made of a list of stages) and show how it ended."
 game = ">= 0.1"
 
 [[programs]]

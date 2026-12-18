@@ -2529,6 +2529,54 @@ mod race_probe {
     }
 
     #[test]
+    fn the_third_pick_starts_a_rally_made_of_its_list_of_stages() {
+        use rc2k_core::menu::launch::Mode;
+        use rc2k_core::programs::race_setup::{MOD_SECTION, MadeRally, RallyPlan};
+        use rc2k_program::action::StageRef;
+        let mut host = probe();
+        let input = rc2k_program::menu::PickIn {
+            pick: Pick {
+                place: Place::ModsPages,
+                key: "probe_rally".into(),
+                page: 0,
+            },
+        }
+        .block()
+        .unwrap();
+        let result = host.call("probe", &call(Event::MenuPick, &input), &mut sources);
+        let CallResult::Reply(Decoded::Action(Action::StartRace(spec))) = result else {
+            panic!("no race: {result:?} {:?}", host.status("probe"));
+        };
+        assert_eq!(spec.token, 4244);
+        // The championship's flow on a section of three stages, in the table after the mods'
+        // rallies (the registry has none), with the two rivals; out of the records.
+        let (launch, setup) =
+            rc2k_core::programs::interface::start::launch_of(&spec, &registry()).unwrap();
+        assert_eq!((launch.mode, launch.stage), (Mode::Championship, None));
+        assert_eq!(
+            setup.rally,
+            Some(RallyPlan {
+                section: MOD_SECTION,
+                stages: 3,
+                mod_rally: Some(0)
+            })
+        );
+        assert_eq!(
+            setup.made,
+            Some(MadeRally {
+                stages: vec![
+                    StageRef::new(41, false),
+                    StageRef::new(41, true),
+                    StageRef::new(62, false)
+                ],
+                table: 0
+            })
+        );
+        assert_eq!(setup.field.as_ref().unwrap().cars, [3, 7]);
+        assert!(!setup.is_plain());
+    }
+
+    #[test]
     fn a_pick_of_an_entry_that_is_not_the_probes_stops_the_program() {
         let mut host = probe();
         let input = rc2k_program::menu::PickIn {
