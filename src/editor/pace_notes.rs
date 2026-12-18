@@ -12,7 +12,9 @@
 //! mod the game refuses.
 
 use super::state::{Editor, Target};
-use rc2k_core::race::pace_file::{Anchor, Corner, Direction, FILE, Note, Phrase, Route};
+#[cfg(feature = "remote")]
+use rc2k_core::race::pace_file::{Anchor, Corner, Phrase};
+use rc2k_core::race::pace_file::{Direction, FILE, Note, Route};
 use rc2k_core::race::pace_suggest::Suggested;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::pace_doc::{MainRoad, PaceDoc};
@@ -423,6 +425,7 @@ pub(super) fn take(
 }
 
 /// The suggestions in a line (the test driver's `editorpace suggest`).
+#[cfg(feature = "remote")]
 fn describe_suggested(editor: &Editor) -> String {
     let mut out = String::new();
     for direction in Direction::ALL {
