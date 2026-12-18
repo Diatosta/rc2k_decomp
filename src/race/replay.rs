@@ -108,6 +108,17 @@ pub(super) fn seal_replay_header(
     Ok(())
 }
 
+/// The front end's choice of stage and way the viewed replay's sealed header keeps (as read from
+/// the file); none when it does not open to a part the game sealed.
+pub(crate) fn sealed_choice(race: &Race) -> Option<rc2k_core::race::replay::SealedChoice> {
+    // Logic in `rc2k_core::race::replay::{opened, sealed_choice}`.
+    use rc2k_core::race::replay::{SEAL_KEY, opened, sealed_choice};
+    let sealed = race.replay_work().sealed_header;
+    sealed_choice(&opened(&sealed, |block| {
+        crate::race::save_seal::open_block(SEAL_KEY, block)
+    }))
+}
+
 /// Where the version byte and the player's name stand in the sealed header.
 const VERSION_AT: usize = 4;
 const PLAYER_NAME_AT: usize = 0xD;
@@ -483,11 +494,55 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
 
 #[cfg(test)]
 mod seal_key_tests {
+    use super::{PLAYER_NAME_AT, VERSION_AT, put_header, sealed_choice};
     use crate::test_support::own::race;
 
     #[test]
     fn seal_key_starts_at_zero() {
         assert_eq!(race().replay.seal_key(), 0);
+    }
+
+    /// A sealed part as the game seals it (the chained blocks through the game's cipher), the
+    /// version, the stage and the way set and the checksum made.
+    fn sealed_part(stage: u8, direction: u8) -> [u32; 64] {
+        use rc2k_core::race::replay::{
+            SEAL_KEY, SEAL_VERSION, SEALED_DIRECTION_AT, SEALED_STAGE_AT, chained, seal_checksum,
+        };
+        let mut plain = [0u32; 64];
+        put_header(&mut plain, VERSION_AT, &[SEAL_VERSION]).unwrap();
+        put_header(&mut plain, PLAYER_NAME_AT, b"Ann").unwrap();
+        put_header(&mut plain, SEALED_STAGE_AT, &[stage]).unwrap();
+        put_header(&mut plain, SEALED_DIRECTION_AT, &[direction]).unwrap();
+        plain[0] = seal_checksum(&plain[1..]);
+        let mut w = crate::race::seal_store::SealWork::new();
+        w.key = SEAL_KEY;
+        let mut before = [0u32; 2];
+        for n in 0..32 {
+            w.block = chained([plain[2 * n], plain[2 * n + 1]], before);
+            crate::race::save_seal::seal_block(&mut w);
+            before = w.sealed;
+            plain[2 * n..2 * n + 2].copy_from_slice(&w.sealed);
+        }
+        plain
+    }
+
+    /// The viewer reads the stage and the way back out of a replay's sealed part; a part that is
+    /// damaged gives none.
+    #[test]
+    fn the_viewer_opens_the_sealed_choice() {
+        use rc2k_core::race::replay::SealedChoice;
+        let _g = crate::test_support::test_lock();
+        let kept = race().replay_work().sealed_header;
+        for (stage, direction) in [(22u8, 1u8), (41, 0)] {
+            race().replay_work_mut().sealed_header = sealed_part(stage, direction);
+            assert_eq!(
+                sealed_choice(race()),
+                Some(SealedChoice { stage, direction })
+            );
+        }
+        race().replay_work_mut().sealed_header[9] ^= 0x100;
+        assert_eq!(sealed_choice(race()), None);
+        race().replay_work_mut().sealed_header = kept;
     }
 }
 

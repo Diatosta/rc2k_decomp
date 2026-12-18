@@ -92,6 +92,30 @@ fn select_replays_stage(race: &Race) -> Result<(), Refused> {
     Ok(())
 }
 
+/// The way the replay's stage was driven, which the stage is loaded in (`RaceVars::direction`):
+/// the one the file records, else the one its sealed header keeps for its stage. Refused, with
+/// the reason, when neither says: the stage loaded the other way would not be the one driven.
+fn set_replays_direction(race: &Race) -> Result<(), Refused> {
+    let recorded = race
+        .replay
+        .v2()
+        .lock()
+        .ext
+        .as_ref()
+        .and_then(|e| e.direction);
+    let header_stage = race.replay_work().header_stage;
+    let sealed = crate::race::replay::sealed_choice(race);
+    let direction = rc2k_core::race::replay::replay_direction(recorded, sealed, header_stage)
+        .map_err(|reason| {
+            crate::program_log::log(&format!(
+                "replay: its stage's way is not known (recorded {recorded:?}, sealed {sealed:?}, stage {header_stage})"
+            ));
+            crate::errors::Recover(reason)
+        })?;
+    race.shared.vars_mut().direction = direction;
+    Ok(())
+}
+
 pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
     let (gfx, sound, scene) = (o.gfx, o.sound, o.scene);
     let shared = &race.shared;
@@ -144,6 +168,7 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
         crate::race::read_replay_header::read_replay_header(race)?;
         race_shell::set_replay_needle_signs(race);
         select_replays_stage(race)?;
+        set_replays_direction(race)?;
         // A replay looks the same at every viewing: its random numbers start from its own seed.
         crate::menu::launch::seed_next_stage(rc2k_core::race::replay::viewing_seed(
             race.replay_work().header_seed,
