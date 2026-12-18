@@ -1,8 +1,9 @@
 //! Draws one item of the replay viewer's list, unless it is absent (a camera button of a part the
 //! layout does not have): its picture as a quad (`drive::tyre_quad`) on the item's place at the
 //! picture's width (its absolute value), centred (`item_place`). The colour is grey when the item
-//! is marked unusable (bit 7), else white, or for the highlighted item red while a camera is
-//! edited, else yellow and red by turns (bit 3 of `frame_clock` - `move_clock`).
+//! is marked unusable (bit 7, or bit 6 on a row item: another replay while the last race's is
+//! shown), else white, or for the highlighted item red while a camera is edited, else yellow and
+//! red by turns (bit 3 of `frame_clock` - `move_clock`).
 //!
 //! The panel's pictures hold the numbers 1 and 2 only, and the car item's only the first two
 //! players alone and together. Where an item needs more (the car item of a further player, pair

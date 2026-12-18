@@ -50,8 +50,11 @@ are: models/crate.ro3, cone.ro3, sign.ro3, pictures/checker.pcx, stripes.pcx, ar
 assets.toml. With nothing selected the exporter takes the active collection's meshes; select
 some to export only those.
 
-AXES: metres, up is Z (the game's y), the ground is z = 0. A model is its mesh's own points:
-where the object stands in this file (side by side here) is not exported.
+AXES: metres, up is Z (the game's y), the ground is z = 0. A model's front faces -Y (what
+Blender's Front view shows is what an eye looking along the game's z sees of an object with no
+turn), and as you face it its right is +X: the sign's arrow points right, its post at its left
+end. A model is its mesh's own points: where the object stands in this file (side by side here)
+is not exported.
 
 ONE MESH, ONE MODEL: the object's name is the model's name (crate, cone, sign: lower case
 letters, digits, - and _). At most 4096 points and faces, faces of 3 to 64 corners.
@@ -113,9 +116,9 @@ def stripes(x, y):
 
 
 def arrow(x, y):
-    """A white arrow pointing up on blue: a shaft and a head."""
-    shaft = 96 <= x < 160 and 120 <= y < 224
-    head = 24 <= y < 128 and abs(x - 128) <= (y - 24) * 0.8
+    """A white arrow pointing right on blue: a shaft and a head (it points left when mirrored)."""
+    shaft = 32 <= x < 136 and 96 <= y < 160
+    head = 128 <= x < 232 and abs(y - 128) <= (232 - x) * 0.8
     return (1.0, 1.0, 1.0) if shaft or head else (0.05, 0.2, 0.8)
 
 
@@ -171,6 +174,23 @@ def unwrap(obj):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
+def lay_board(obj, material_index):
+    """The whole picture across the front (-Y) and the back (+Y) of the faces of `material_index`, its top up and
+    its right on the right as you face either side."""
+    mesh = obj.data
+    points = [mesh.vertices[v].co for p in mesh.polygons if p.material_index == material_index for v in p.vertices]
+    low = [min(c[k] for c in points) for k in range(3)]
+    high = [max(c[k] for c in points) for k in range(3)]
+    uv = mesh.uv_layers.active
+    for poly in mesh.polygons:
+        if poly.material_index != material_index or abs(poly.normal.y) < 0.99:
+            continue
+        for loop in poly.loop_indices:
+            co = mesh.vertices[mesh.loops[loop].vertex_index].co
+            across = (co.x - low[0]) / (high[0] - low[0])
+            uv.data[loop].uv = (across if poly.normal.y < 0 else 1.0 - across, (co.z - low[2]) / (high[2] - low[2]))
+
+
 def make_crate(mat):
     def fill(bm):
         box(bm, (0, 0, 0.6), (1.2, 1.2, 1.2), 0)
@@ -196,8 +216,10 @@ def make_cone(mat):
 
 
 def make_sign(post_mat, board_mat):
+    """A board on a post at its left end (as you face its front, the -Y side), its arrow pointing right (+X): the
+    way round the game shows it."""
     def fill(bm):
-        box(bm, (0, 0, 1.1), (0.12, 0.12, 2.2), 0)
+        box(bm, (-0.5, 0.1, 1.1), (0.12, 0.12, 2.2), 0)
         box(bm, (0, 0, 1.7), (1.2, 0.08, 0.9), 1)
     obj = build("sign", fill)
     obj.data.materials.append(post_mat)
@@ -230,6 +252,7 @@ def main():
         for key, value in RECORDS[obj.name].items():
             obj[key] = value
         unwrap(obj)
+    lay_board(objects[2], 1)
     # Stripes laid on a face drive as gravel (the picture's `surface`).
     mats["stripes"]["rc2k_surface"] = "gravel"
     # Side by side to look at: the exporter takes a mesh's own points, not where the object stands.

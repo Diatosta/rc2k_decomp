@@ -1136,6 +1136,7 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
         // The tables the session sets are in the scene's file as well; they are the session's.
         editor.drop_session_tables();
         editor.textures = stage_textures(race, &editor.image, &editor.texture_table());
+        super::paint::find_taken_again(editor);
         if !std::mem::take(&mut editor.keep_message) {
             let skipped = editor
                 .modes
@@ -1808,6 +1809,8 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         editor.message = format!("the saved course cannot be loaded again: {why}");
         return false;
     }
+    // The taken look is named by its kinds while the table is still the old course's.
+    super::paint::renumbered(editor);
     editor.extras = extras;
     editor.session = Session::new(list, base);
     editor.image = image;
@@ -1819,7 +1822,6 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.drop_picks();
     editor.drag = None;
     editor.sculpt.reset();
-    editor.paint.reset();
     editor.new_corners.clear();
     editor.refind_picks(&names, &|_| None);
     editor.reload = false;

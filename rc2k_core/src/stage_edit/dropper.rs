@@ -77,9 +77,11 @@ impl Taken {
         let mut now = before;
         if parts.picture {
             now.texture = self.look.texture;
-            if parts.lay {
-                now.second_texture = self.look.second_texture;
-            }
+        }
+        match self.over_given(parts) {
+            OverGift::Stays => {}
+            OverGift::TakenOff => now.second_texture = 0,
+            OverGift::Given { texture, .. } => now.second_texture = texture,
         }
         if parts.lay {
             now.kind = (now.kind & !LAY_BITS) | (self.look.kind & LAY_BITS);
@@ -95,10 +97,56 @@ impl Taken {
         now
     }
 
+    /// What becomes of the picture over a face's own when `parts` of the look are given: it is the
+    /// taken face's (none there takes it off) when the picture and the lay are given together, as
+    /// the pair is one look; otherwise the face keeps its own.
+    pub fn over_given(&self, parts: Parts) -> OverGift {
+        if !(parts.picture && parts.lay) {
+            return OverGift::Stays;
+        }
+        match self.look.second_texture {
+            0 => OverGift::TakenOff,
+            texture => OverGift::Given {
+                texture,
+                order: self.look.second_kind & LAY_BITS,
+            },
+        }
+    }
+
+    /// The look with its textures at the places `first` and `second` of the table (the same
+    /// pictures in a course whose table is numbered otherwise).
+    pub fn with_textures(mut self, first: u16, second: u16) -> Self {
+        self.look.texture = first;
+        self.look.second_texture = second;
+        self
+    }
+
     /// The corner lights a face that has `before` gets.
     pub fn lights_given(&self, before: [u8; 4], parts: Parts) -> [u8; 4] {
         if parts.light { self.lights } else { before }
     }
+}
+
+/// What a gift does to the picture over a face's own (its second texture).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverGift {
+    /// The face keeps the picture over it that it has, or none.
+    Stays,
+    /// The picture over the face is taken off (the taken face has none).
+    TakenOff,
+    /// The taken face's picture over: its texture, laid in the corner order `order` (the low bits
+    /// of the second type byte).
+    Given { texture: u16, order: u8 },
+}
+
+/// The place in a table of textures (`kinds`, place 0 first) of the first texture of kind `kind`:
+/// 0 for kind 0 (no texture), which place 0 stands for; `None` when the table has none of it.
+pub fn slot_of_kind(kinds: impl IntoIterator<Item = u32>, kind: u32) -> Option<u16> {
+    if kind == 0 {
+        return Some(0);
+    }
+    let at = kinds.into_iter().skip(1).position(|k| k == kind)? + 1;
+    u16::try_from(at).ok()
 }
 
 /// Which paint keys count: X held paints and I held takes a look, but never with Ctrl held and
@@ -186,6 +234,50 @@ mod tests {
         let got = taken().given(before, Parts::ALL);
         assert_eq!((got.texture, got.second_texture), (51, 0));
         assert_eq!(got.second_kind, 0);
+    }
+
+    #[test]
+    fn the_picture_over_goes_with_the_picture_and_the_lay_only() {
+        let none = taken();
+        assert_eq!(none.over_given(Parts::PICTURE_ONLY), OverGift::Stays);
+        assert_eq!(none.over_given(Parts::DEFAULT), OverGift::TakenOff);
+        let lay_only = Parts {
+            picture: false,
+            ..Parts::DEFAULT
+        };
+        assert_eq!(none.over_given(lay_only), OverGift::Stays);
+        let mut over = taken();
+        over.look.second_texture = 7;
+        over.look.second_kind = 0x0E;
+        assert_eq!(
+            over.over_given(Parts::ALL),
+            OverGift::Given {
+                texture: 7,
+                order: 6
+            }
+        );
+        // The plain stage's gift agrees: the face that had an over of its own gets the taken one,
+        // laid as it lies on the taken face.
+        let mut before = look(0x01, 3, 0);
+        before.second_texture = 9;
+        before.second_kind = 0x01;
+        let got = over.given(before, Parts::DEFAULT);
+        assert_eq!((got.texture, got.second_texture), (51, 7));
+        assert_eq!(got.second_kind & 7, 6);
+    }
+
+    #[test]
+    fn a_texture_is_found_again_by_its_kind() {
+        let table = [7, 2992, 3004, 2992];
+        assert_eq!(slot_of_kind(table, 2992), Some(1));
+        assert_eq!(slot_of_kind(table, 3004), Some(2));
+        assert_eq!(slot_of_kind(table, 0), Some(0));
+        // Place 0 is no texture whatever kind the table lists there.
+        assert_eq!(slot_of_kind(table, 7), None);
+        assert_eq!(slot_of_kind(table, 55), None);
+        let moved = taken().with_textures(3, 9);
+        assert_eq!((moved.look.texture, moved.look.second_texture), (3, 9));
+        assert_eq!(moved.lights, taken().lights);
     }
 
     #[test]
