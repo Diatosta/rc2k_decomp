@@ -220,6 +220,15 @@ pub fn combined<'a>(
     Fingerprint(hash.0)
 }
 
+/// The fingerprint of one file's bytes (64-bit FNV-1a over its length and its bytes): what a
+/// replay keeps of a file it was made with, so that a file changed since is found.
+pub fn of_file(bytes: &[u8]) -> Fingerprint {
+    let mut hash = Fnv(Fnv::OFFSET);
+    hash.put_length(bytes.len());
+    hash.put(bytes);
+    Fingerprint(hash.0)
+}
+
 /// The fingerprint of `files`, each a key and its bytes; only the behaviour files count, in
 /// any order. A mod with none has the fingerprint of nothing.
 pub fn fingerprint<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Fingerprint {
@@ -254,6 +263,15 @@ fn hash_of<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_files_fingerprint_never_changes_and_tells_bytes_and_lengths_apart() {
+        // FNV-1a of the eight bytes of the length 0.
+        assert_eq!(of_file(b"").0, 0xA8C7_F832_281A_39C5);
+        assert_ne!(of_file(b"a"), of_file(b"b"));
+        assert_ne!(of_file(b""), of_file(&[0]));
+        assert_eq!(of_file(b"look"), of_file(b"look"));
+    }
 
     #[test]
     fn files_fall_in_their_areas() {

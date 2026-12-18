@@ -61,6 +61,19 @@
 //! # let _ = race;
 //! ```
 //!
+//! A race can be run in another look than its stage's own, and in rain or snow:
+//!
+//! ```
+//! use rc2k_program::action::{CourseRef, Fall, FallKind, Look, Mode, PlayerSpec, StartSpec};
+//!
+//! // The game's stage 41 in the look of its stage 45, in heavy rain.
+//! let course = CourseRef::Stage(rc2k_program::action::StageRef::new(41, false));
+//! let mut race = StartSpec::new(Mode::TimeTrial, course, PlayerSpec::new("game:4"));
+//! race.environment.look = Some(Look::OfStage(45));
+//! race.environment.fall = Some(Fall::new(FallKind::Rain, 200));
+//! # let _ = race;
+//! ```
+//!
 //! # What the game starts today
 //!
 //! | Part of the description | Today |
@@ -73,7 +86,7 @@
 //! | [`Modifiers::power`], [`Modifiers::grip`], [`Modifiers::brakes`] | applied |
 //! | [`Modifiers::durability`] | applied; 0 is refused (the least is [`DURABILITY_MIN`](crate::limits::DURABILITY_MIN)) |
 //! | [`StartSpec::opponents`] | applied |
-//! | [`StartSpec::environment`] ([`Environment::look`], [`Environment::fall`]) | not applied yet: refused when set |
+//! | [`StartSpec::environment`] ([`Environment::look`], [`Environment::fall`]) | applied, in every mode; a look of a stage that is not there, or a look file the mod does not have or that is not a stage's settings, is refused |
 //!
 //! "Refused" is [`Event::RaceRefused`](crate::event::Event::RaceRefused): the game starts
 //! nothing, tells the program the reason in words, and the program goes on. The game never
@@ -544,18 +557,35 @@ impl PlayerSpec {
 
 /// Where a race's look comes from ([`Environment::look`]).
 ///
-/// A **look** is what a stage's own conditions file holds: the light, the fog, the sun, the
-/// lamps, the rain or snow and the turn of the sky. The game has no list of weathers or hours
-/// to choose from: night, rain and snow are the figures of a look.
+/// A **look** is how a stage looks and what falls on it: the light and its colours, the fog,
+/// the sun's place and glare, the lamps and whether the cars drive with their lights on, the
+/// turn and height of the sky, and the rain or snow. Every stage has its own; the game has no
+/// list of weathers or hours to choose from, so night, dusk, rain and snow are the look of some
+/// stage, or a look file made for them.
+///
+/// A race given a look is drawn with it from start to finish. The road, the scenery and the
+/// sky's picture stay the stage's own: only the figures above change. None of them changes how
+/// a car drives: the road grips the same in any look, rain and snow included.
+///
+/// The game reads the look when it takes the race ([`Action::StartRace`]) and again when a
+/// replay of the race is opened, so the replay plays in the same look. A replay whose look file
+/// has changed since, or whose stage is not there, is not played.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Look {
     /// The look of another stage, by the stage's number
-    /// ([`StageRecord::place`](crate::query::StageRecord::place)).
+    /// ([`StageRecord::place`](crate::query::StageRecord::place)): one of the game's own
+    /// stages, or a stage a mod adds (numbered from
+    /// [`FIRST_MOD_STAGE_PLACE`](crate::limits::FIRST_MOD_STAGE_PLACE)). A number no stage has
+    /// is refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
     OfStage(u32),
-    /// A look file (a `.look` file, as a mod stage's sections name them) of the mod's
-    /// `programs/` folder, by its path in the mod (`programs/dusk.look`; lower-case letters,
-    /// digits and `_ - .`, with `/` between folders).
+    /// A look file of the mod's own `programs/` folder, by its path in the mod
+    /// (`programs/dusk.look`: lower-case letters, digits and `_ - .`, with `/` between folders,
+    /// ending in `.look`). The file is in the form of a stage's settings file, the same as the
+    /// look files of a mod stage's sections: a copy of a stage's settings with the look's
+    /// figures changed (the wiki's "Course sections" page lists them). A path that is not of
+    /// that form stops the program; a file the mod does not have, or that is not the size of a
+    /// stage's settings, refuses the race ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
     File(String),
 }
 
@@ -582,31 +612,49 @@ impl FallKind {
     }
 }
 
-/// The rain or snow of a race ([`Environment::fall`]), in place of the look's own. It is the
-/// one part of a look that changes how a car drives: the wheels grip less where it falls.
+/// The rain or snow of a race ([`Environment::fall`]), in place of the look's own.
+///
+/// The game draws it (the drops or flakes, and on the windscreen) and plays its sound, the
+/// more the heavier it is. Like the rest of a look it does not change how a car drives: the
+/// road grips the same. The race's replay keeps it, so that the replay looks as the race did.
+///
+/// A stage's own rain or snow varies along the road; a race's own falls the same all along it.
+///
+/// ```
+/// use rc2k_program::action::{Fall, FallKind};
+///
+/// // Light snow; a fall of 0 takes the look's rain or snow away.
+/// let snow = Fall::new(FallKind::Snow, 60);
+/// let dry = Fall::new(FallKind::Rain, 0);
+/// # let _ = (snow, dry);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Fall {
     /// Rain or snow.
     pub kind: FallKind,
-    /// How much falls at most along the stage: 0 (none) to 255 (the heaviest the game tells
-    /// apart).
+    /// How much falls, the same all along the stage: 0 (none: a dry race, whatever the look
+    /// holds) to 255 (the heaviest the game tells apart). The game's own wet stages run from
+    /// about 5 to the heaviest.
     pub amount: u8,
 }
 
 impl Fall {
-    /// A fall of `kind`, up to `amount` (0 none to 255 the heaviest).
+    /// A fall of `kind`, `amount` all along the stage (0 none to 255 the heaviest).
     pub fn new(kind: FallKind, amount: u8) -> Fall {
         Fall { kind, amount }
     }
 }
 
-/// The conditions of a race ([`StartSpec::environment`]). `None` leaves a condition as the
-/// stage has it.
+/// The conditions of a race ([`StartSpec::environment`]): the look it is run in and the rain
+/// or snow that falls. `None` leaves a condition as the stage has it, which [`StartSpec::new`]
+/// does for both.
 ///
-/// The game does not apply either of them yet: a race with one set is refused
-/// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)). Leave both `None`, which
-/// [`StartSpec::new`] does.
+/// The fall is laid over the look: a look of a wet stage with a fall of 0 is that stage's light
+/// on a dry road. A race given either is not one the game's menus could have started, so its
+/// times are not entered in the game's records (the program has them in
+/// [`RaceResults`](crate::results::RaceResults)). In a whole rally ([`CourseRef::Rally`]) every
+/// stage is run in them.
 ///
 /// A stage has no surface or number of laps to set: the surface belongs to each piece of the
 /// road (the tyres for it are a set-up value, [`PlayerSpec::setup`]), and every stage runs
@@ -614,9 +662,9 @@ impl Fall {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct Environment {
-    /// The look the race is run in, in place of the stage's own. Not applied yet.
+    /// The look the race is run in, in place of the stage's own ([`Look`]).
     pub look: Option<Look>,
-    /// The rain or snow, in place of the look's. Not applied yet.
+    /// The rain or snow, in place of the look's ([`Fall`]).
     pub fall: Option<Fall>,
 }
 
@@ -661,7 +709,7 @@ impl Opponents {
 /// The race's times are entered in the game's own records only when the race is one the
 /// game's menus could have started: no opponents, not a whole rally, not a rally made for the
 /// race ([A rally made for the race](CourseRef#a-rally-made-for-the-race)), every modifier
-/// neutral, no start state, and no set-up value given in a single rally (whose cars the menus always
+/// neutral, no start state, the stage's own conditions, and no set-up value given in a single rally (whose cars the menus always
 /// give the standard set-up; a time trial's set-up is the player's to choose, so one given
 /// there keeps the race in the records, and so does a gearbox in any mode). The times of any
 /// other race are told to the program alone ([`RaceResults`](crate::results::RaceResults)).
@@ -676,8 +724,8 @@ pub struct StartSpec {
     /// The players, the first player first: as many as the mode has ([`Mode`]), and one for a
     /// whole rally ([`CourseRef::Rally`], [`CourseRef::Stages`]).
     pub players: Vec<PlayerSpec>,
-    /// The conditions: the look and the rain or snow. Not applied yet: leave it as
-    /// [`StartSpec::new`] sets it.
+    /// The conditions: the look and the rain or snow ([`Environment`]). [`StartSpec::new`]
+    /// sets the stage's own.
     pub environment: Environment,
     /// The field the player is ranked against. `None`: no field. A whole rally
     /// ([`CourseRef::Rally`], [`CourseRef::Stages`]) needs one; the arcade ([`Mode::Arcade`])

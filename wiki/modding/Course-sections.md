@@ -26,8 +26,8 @@ What the game does with a sectioned course:
   checkpoint, the last one at the finish), beside the sixteen splits the car holds; a car that goes back behind an end
   keeps its first time. They are named in the log (`race::sections: car 0 finished Clear at 1523`).
 
-Nothing of this changes how a car drives, but for the rain or snow a look holds: the surface under the tyres reads
-it (and a blend changes it gradually). A stage with no `sections.toml` runs none of this, and its replays and held
+Nothing of this changes how a car drives: the rain or snow a look holds is drawn (the drops or flakes, the
+windscreen) and heard, and the road grips the same. A stage with no `sections.toml` runs none of this, and its replays and held
 races are identical to before.
 
 ## A course of several stages

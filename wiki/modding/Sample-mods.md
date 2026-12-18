@@ -24,7 +24,7 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | `dash_hud` | Pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod. | `mods/dash_hud/README.md` |
 | `widgets_gallery` | One page with every widget a program's page can draw. | `mods/widgets_gallery/README.md` |
 | `career_test` | A small career on the programs' API: a store, pages, races with upgrades, prizes. | `mods/career_test/README.md` |
-| `race_probe` | Two entries that start races set up by the program, and the race's events told back. | `mods/race_probe/README.md` |
+| `race_probe` | Five entries that start races set up by the program (rivals, a set-up, a fragile car, a rally of a list of stages, dusk and rain), and the race's events told back. | `mods/race_probe/README.md` |
 | `markers` | A small mode of the stage editor (a tool, commands, a panel section, an overlay), a rally whose course it opens on, and a course builder that stands a pole at each marker, raced too. | `mods/markers/README.md` |
 | `rebuild_test` | A small course builder in two phases, its rally, and the editor mode whose entries it applies; a race drives the edited course. | `mods/rebuild_test/README.md` |
 | `connected` | A course builder that joins stages into one course, a join editor mode, a HUD piece. | `mods/connected/README.md` |

@@ -157,29 +157,6 @@ pub fn open_viewed_replay(
         };
         replay.v2().lock().ext = Some(extension);
     }
-    // A race run in a look or a rain or snow of its own would play back in the stage's: the game
-    // gives a race none yet, so it plays no replay that has one.
-    let conditions = replay.v2().lock().ext.as_ref().is_some_and(|e| {
-        e.play
-            .as_ref()
-            .is_some_and(|p| p.look.is_some() || p.fall.is_some())
-    });
-    if conditions {
-        let why = "its race ran in a look or a rain or snow of its own, which this game does not give a race yet";
-        crate::program_log::log(&format!("replay refused: {why}"));
-        crate::race::close_viewed_replay::close_viewed_replay(race)?;
-        return Ok(Opened::Refused(why.into()));
-    }
-    // A race a program changed the cars of plays with the same changes (none for any other).
-    crate::programs::race_setup::replay_opened(
-        replay
-            .v2()
-            .lock()
-            .ext
-            .as_ref()
-            .and_then(|e| e.play.clone())
-            .as_ref(),
-    );
     // The mods the replay was made with must be installed as they were: it plays with exactly those.
     let made_with = replay
         .v2()
@@ -270,6 +247,16 @@ pub fn open_viewed_replay(
         for car in &ext.cars {
             crate::race::replay_v2_cars::number_of_entry(car)?;
         }
+    }
+    // A race a program changed (its cars, its look, its rain or snow) plays with the same changes
+    // (none for any other). Its look is read with the replay's mods in force; one that cannot be
+    // read as the race read it refuses the replay.
+    let play = replay.v2().lock().ext.as_ref().and_then(|e| e.play.clone());
+    if let Err(why) = crate::programs::race_setup::replay_opened(play.as_ref()) {
+        crate::program_log::log(&format!("replay refused: {why}"));
+        crate::mods::leave_race()?;
+        crate::race::close_viewed_replay::close_viewed_replay(race)?;
+        return Ok(Opened::Refused(why));
     }
     Ok(Opened::Yes)
 }

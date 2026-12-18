@@ -2556,7 +2556,7 @@ mod race_probe {
         );
         assert!(setup.field.is_none() && setup.cars[0].start.is_empty());
         assert!(!setup.is_plain());
-        let record = setup.play_record();
+        let record = setup.play_record(None);
         assert!(record.changes_play());
         // The car's gauges rise four times as fast: the step's divisor is a quarter.
         assert_eq!(
@@ -2615,6 +2615,42 @@ mod race_probe {
         );
         assert_eq!(setup.field.as_ref().unwrap().cars, [3, 7]);
         assert!(!setup.is_plain());
+    }
+
+    #[test]
+    fn the_fifth_pick_starts_a_stage_in_another_stages_look_and_rain_kept_in_its_replay() {
+        use rc2k_core::programs::race_setup::{FallRecord, LookRecord, PlayRecord};
+        use rc2k_program::action::{FallKind, Look};
+        let mut host = probe();
+        let input = rc2k_program::menu::PickIn {
+            pick: Pick {
+                place: Place::ModsPages,
+                key: "probe_dusk".into(),
+                page: 0,
+            },
+        }
+        .block()
+        .unwrap();
+        let result = host.call("probe", &call(Event::MenuPick, &input), &mut sources);
+        let CallResult::Reply(Decoded::Action(Action::StartRace(spec))) = result else {
+            panic!("no race: {result:?} {:?}", host.status("probe"));
+        };
+        assert_eq!(spec.token, 4246);
+        let (_, setup) =
+            rc2k_core::programs::interface::start::launch_of(&spec, &registry()).unwrap();
+        // The look of stage 65 and rain of 220; nothing of the cars is changed.
+        assert_eq!(setup.conditions.look, Some(Look::OfStage(65)));
+        let rain = FallRecord {
+            kind: FallKind::Rain,
+            amount: 220,
+        };
+        assert_eq!(setup.conditions.fall, Some(rain));
+        assert!(setup.cars[0].boosts.is_neutral() && setup.field.is_none());
+        // Out of the game's records, and its replay keeps the look and the rain.
+        assert!(!setup.is_plain());
+        let record = setup.play_record(Some(LookRecord::OfStage(65)));
+        assert!(record.changes_play());
+        assert_eq!(PlayRecord::from_bytes(&record.to_bytes()), Ok(record));
     }
 
     #[test]
