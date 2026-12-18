@@ -121,6 +121,8 @@ def arrow(x, y):
 
 def material(name, image):
     mat = bpy.data.materials.new(name)
+    # The game draws a face from its front side only: the same in Blender's view.
+    mat.use_backface_culling = True
     if bpy.app.version < (5, 0, 0):  # from 5.0 a material has its node tree (the property is deprecated)
         mat.use_nodes = True
     tree = mat.node_tree
