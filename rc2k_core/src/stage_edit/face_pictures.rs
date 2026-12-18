@@ -335,6 +335,25 @@ mod tests {
     }
 
     #[test]
+    fn picture_corners_the_extras_were_read_with_are_not_written_with_another_course() {
+        // A course with cut faces is read (its extras hold its faces' corners, as a race's do);
+        // another course with none of its own, written with those extras (a stage laid again by a
+        // builder that cuts nothing), has none: they would name faces it does not have.
+        let whole = tile_corners(&quarter_record(), 0, 0x10).unwrap();
+        let mut cut = straight(3, 0, 0);
+        cut_in_two(&mut cut, 1, FaceAxis::Down, 0.5, whole).unwrap();
+        let file = cut.to_file(&Extras::default()).unwrap();
+        let read = extended_course::split(&file).unwrap().extras;
+        assert_eq!(read.face_pictures.len(), 2);
+        let other = straight(1, 0, 0);
+        let written = other.to_file(&read).unwrap();
+        assert!(!extended_course::is_extended(&written));
+        let kept = other.pack_keeping_file(|_, _| true, &read, false).unwrap();
+        assert_eq!(kept.file, written);
+        CourseImage::parse_file(&written).unwrap();
+    }
+
+    #[test]
     fn a_marker_or_a_face_that_is_not_there_cannot_carry_corners() {
         let mut image = straight(1, 0, 0);
         let corners = [[1, 2]; 4];

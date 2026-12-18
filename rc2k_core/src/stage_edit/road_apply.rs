@@ -327,6 +327,9 @@ pub struct Plan {
     pictures: PictureRecords,
     /// What the last Apply laid is kept with the stage: it need not be built again.
     has_laid: bool,
+    /// The stage is laid from its lines alone (`lay_bare`): what the roads made before is not
+    /// wanted.
+    bare: bool,
     /// The roads the places where roads meet were told run through them.
     told: Vec<PlaceOverride>,
 }
@@ -336,7 +339,8 @@ impl Plan {
     pub fn inputs(&self) -> Inputs {
         Inputs {
             now: self.now.clone(),
-            was: (self.was_main.is_some() && !self.has_laid).then(|| self.was.clone()),
+            was: (self.was_main.is_some() && !self.has_laid && !self.bare)
+                .then(|| self.was.clone()),
             gates: self.gates.clone(),
             pictures: self.pictures.clone(),
             told: self.told.clone(),
@@ -356,11 +360,35 @@ pub fn plan(
     has_laid: bool,
     gates: Option<GateKit>,
 ) -> Result<Plan, String> {
-    if !new_stage::made_here(image) {
-        return Err(NOT_MADE_HERE.to_owned());
-    }
     if !has_laid && session.lines().iter().any(|l| l.built_from.is_some()) {
         return Err(NO_RECORD.to_owned());
+    }
+    plan_of(image, session, textures, applied, has_laid, gates, false)
+}
+
+/// `plan` for laying the stage again from its lines alone (`lay_bare`): no record of what the
+/// lines laid before is needed, as nothing done since is carried.
+pub fn plan_bare(
+    image: &CourseImage,
+    session: &Session,
+    textures: &mut Textures,
+    applied: u32,
+    gates: Option<GateKit>,
+) -> Result<Plan, String> {
+    plan_of(image, session, textures, applied, false, gates, true)
+}
+
+fn plan_of(
+    image: &CourseImage,
+    session: &Session,
+    textures: &mut Textures,
+    applied: u32,
+    has_laid: bool,
+    gates: Option<GateKit>,
+    bare: bool,
+) -> Result<Plan, String> {
+    if !new_stage::made_here(image) {
+        return Err(NOT_MADE_HERE.to_owned());
     }
     road_attach::resolve(&mut session.lines().to_vec()).map_err(|e| e.0)?;
     let (roads, waiting) = roads_to_lay(session.lines(), applied);
@@ -388,6 +416,7 @@ pub fn plan(
         road,
         new_ground,
         has_laid,
+        bare,
         gates,
         pictures: textures.picture_records(),
         told: session.junctions().to_vec(),
@@ -429,6 +458,47 @@ pub fn lay_from(
         generated,
         told: plan.told,
     }
+}
+
+/// The stage `plan` makes laid from its road lines alone (`built`, the roads `plan.inputs()` builds):
+/// nothing done on the stage since (sculpted ground, faces and objects put, looks changed, faces
+/// taken away) is carried, and what the lines laid before is not looked at.
+pub fn lay_bare(plan: Plan, built: Built) -> Laid {
+    let generated = built.image.clone();
+    Laid {
+        roads: plan.roads,
+        now: plan.now,
+        waiting: plan.waiting,
+        built,
+        sculpted: 0,
+        carried: Carried::default(),
+        generated,
+        told: plan.told,
+    }
+}
+
+/// The hand work on the stage of `image` and `session` that laying it again from its lines alone
+/// leaves out: what an Apply would carry, told from `laid` (what the lines laid at the last Apply),
+/// and the points of the ground sculpted since. None: the stage has no such record (or one it does
+/// not fit), so its hand work cannot be told from what the lines made.
+pub fn hand_work_of(
+    image: &CourseImage,
+    session: &Session,
+    laid: Option<&CourseImage>,
+) -> Option<(Carried, usize)> {
+    let reference = laid?;
+    let main = session.lines().iter().find_map(|l| match l.spec {
+        Spec::Road(r) if r.main => Some(l.built_from.as_ref().map_or(r, |w| w.road)),
+        _ => None,
+    })?;
+    let before = before_of(image, Some(reference.clone()), Some(main));
+    let skip = hand_work(session);
+    let ground = strip_look(main.ground);
+    let mut onto = reference.clone();
+    let sculpted = carry_sculpt(image, &skip, &before, &main, &ground, &mut onto);
+    let carried = carry_hand_work(image, &skip, &before, ground, &mut onto);
+    // A stage the record is not the lines' making of: its hand work cannot be told either.
+    (!carried.unfit).then_some((carried, sculpted))
 }
 
 /// The stage of `image` and `session` made again for an Apply of road line `applied`: the roads
@@ -1101,6 +1171,72 @@ mod tests {
         // What the fence made is not the player's work: it is not carried, the fence is built again.
         assert_eq!(again.laid.carried.faces, 0);
         assert_eq!(again.finished.others, vec![2]);
+    }
+
+    #[test]
+    fn a_stage_laid_again_from_its_lines_alone_keeps_no_hand_work_and_says_what_it_leaves_out() {
+        let (image, session) = stage(vec![curved()]);
+        let first = apply(&image, &session, 1).unwrap();
+        let (mut image, mut session) = go_on(&first);
+        let kept = first.finished.side.as_ref().unwrap().laid.clone().unwrap();
+        let laid = CourseImage::parse_file(&kept).unwrap().0;
+        // Nothing done by hand: nothing to leave out.
+        let (none, sculpted) = hand_work_of(&image, &session, Some(&laid)).unwrap();
+        assert!(none.is_empty() && sculpted == 0, "{none:?} {sculpted}");
+        // By hand: a ground face takes another picture, another is taken away.
+        let ground_look = strip_look(look(0x57));
+        let far: Vec<u32> = image
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| {
+                is_drawn(f)
+                    && Look::of(f) == ground_look
+                    && image.corners(f).iter().all(|p| {
+                        let x = f64::from(p[0]) / f64::from(UNIT);
+                        (100.0..140.0).contains(&x)
+                    })
+            })
+            .map(|(n, _)| n as u32)
+            .collect();
+        session
+            .change_looks(&mut image, &[far[0]], |l| Look { texture: 0x58, ..l })
+            .unwrap();
+        session.remove(&mut image, far[1]).unwrap();
+        let (hand, _) = hand_work_of(&image, &session, Some(&laid)).unwrap();
+        assert_eq!((hand.looks, hand.removed), (1, 1), "{hand:?}");
+        assert_eq!(hand.kept.len(), 2, "{:?}", hand.kept);
+        assert!(
+            hand.kept
+                .iter()
+                .any(|k| k.starts_with("a face taken away at"))
+        );
+        // Without a record of what the lines laid, the hand work cannot be told.
+        assert!(hand_work_of(&image, &session, None).is_none());
+        // Laid again from the lines alone: the same stage the lines make on their own, also
+        // with no record (a stage whose record was lost is mended this way).
+        let mut base = vec![0u32; BYTE_TEXTURES];
+        for (n, kind) in base.iter_mut().enumerate() {
+            *kind = 1000 + n as u32;
+        }
+        let mut extras = Vec::new();
+        let mut textures = Textures {
+            records: &[],
+            base: &base,
+            extras: &mut extras,
+            listed: &[],
+        };
+        let plan = plan_bare(&image, &session, &mut textures, 1, None).unwrap();
+        let inputs = plan.inputs();
+        assert!(inputs.was.is_none());
+        let built = inputs.build_now(&RoadWork::new()).unwrap();
+        let bare = lay_bare(plan, built);
+        assert!(bare.carried.is_empty() && bare.sculpted == 0);
+        assert_eq!(bare.generated, bare.built.image);
+        assert_eq!(
+            bare.built.image.to_file(&Extras::default()).unwrap(),
+            laid.to_file(&Extras::default()).unwrap()
+        );
     }
 
     /// The ground faces far from the road given another picture: what a builder of another time

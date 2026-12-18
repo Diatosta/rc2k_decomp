@@ -3750,6 +3750,12 @@ pub fn build_stage_pictured(
                 ),
             ));
         }
+        if report.over_whole > 0 {
+            notes.push(format!(
+                "{} faces cut out at junctions have a picture over them, so they show their pictures whole (a face's own picture corners hold one picture)",
+                report.over_whole
+            ));
+        }
         if report.whole_picture > 0 {
             notes.push(format!(
                 "{} faces cut out at junctions show the whole picture of their tile (the pictures of the stage's textures were not at hand)",

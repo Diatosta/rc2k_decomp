@@ -821,7 +821,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     };
     let users = image.point_users();
     let base_table = base_table(race);
-    let extras = race.course.extras().clone();
+    let extras = editor_extras(race);
     let table: Vec<u32> = base_table
         .iter()
         .copied()
@@ -1127,7 +1127,7 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
             std::mem::take(&mut editor.fresh_blank),
         );
         editor.base_table = base_table(race);
-        editor.extras = race.course.extras().clone();
+        editor.extras = editor_extras(race);
         // The tables the session sets are in the scene's file as well; they are the session's.
         editor.drop_session_tables();
         editor.textures = stage_textures(race, &editor.image, &editor.texture_table());
@@ -1725,6 +1725,15 @@ fn save_details(editor: &Editor) -> Result<String, String> {
 /// image, the session (nothing to undo) and everything that numbers the faces and points are of
 /// the file, and the stage is loaded again from it. False (and a message) when the file does not
 /// fit the game's room for a course.
+/// What the race's course carries beyond the game's tables, as the editor keeps it: without the
+/// faces' own picture corners, which are the editor's image's (`CourseImage::pictures`, numbered by
+/// its faces) and are written from it.
+fn editor_extras(race: &Race) -> rc2k_core::race::extended_course::Extras {
+    let mut extras = race.course.extras().clone();
+    extras.face_pictures.clear();
+    extras
+}
+
 fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     let unpacked = std::mem::take(&mut editor.rebase_unpacked);
     let lines = editor.rebase_lines.take();

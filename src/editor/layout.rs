@@ -275,6 +275,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     super::new_mod_ui::window(ui, editor);
     super::menu_picture::question(ui, editor);
     super::road_job::question(ui, editor);
+    super::lines::bare_question(ui, editor);
     close_question(ui, editor);
 }
 

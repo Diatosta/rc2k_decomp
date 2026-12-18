@@ -577,6 +577,11 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 &bytes[0x14..0x18],
                 corners.join("; ")
             ) + &marker
+                + &editor
+                    .image
+                    .pictures
+                    .get(n)
+                    .map_or_else(String::new, |c| format!(" picture corners {c:?}"))
         }
         Request::Choose(kind) => {
             super::browser::choose_game_texture(editor, *kind);
