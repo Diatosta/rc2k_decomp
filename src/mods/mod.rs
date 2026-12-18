@@ -1515,6 +1515,10 @@ pub struct ModStage {
     pub def: StageDef,
     /// Whether `def`'s length is the stage's route's (its manifest sets none).
     pub length_from_route: bool,
+    /// How much slower a metre of the stage's route is than a metre of its base's, in
+    /// ten-thousandths (`stage_pace::against_base`): what its class times follow when it sets
+    /// none. None: no route in a file, or a base with no pace.
+    pub route_pace: Option<u32>,
     /// The behaviour fingerprint of the mod it comes from.
     pub fingerprint: Fingerprint,
     /// Whether the mod is an archive (its files are inside the `.zip`).
@@ -1572,6 +1576,7 @@ fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<Mo
                 content_id: def.content_id(&accepted.manifest.id),
                 def: def.clone(),
                 length_from_route: false,
+                route_pace: None,
                 fingerprint: fingerprint_in(accepted, values),
                 archive: accepted.archive,
                 under: under.to_owned(),
@@ -1602,15 +1607,18 @@ fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<Mo
         .collect()
 }
 
-/// `stage` with the length of its route as its length when its manifest sets none: the page's
-/// extension, the fitted class times, the total and the rivals' times follow from it.
+/// `stage` with the length of its route as its length when its manifest sets none (the page's
+/// extension, the fitted class times, the total and the rivals' times follow from it), and with its
+/// route's pace against its base's (the fitted class times follow it).
 fn with_route_length(mut stage: ModStage) -> ModStage {
-    if stage.def.details.length_m.is_none()
-        && let Some(metres) = road_surfaces::route_length_of(&stage)
-    {
-        stage.def.details.length_m = Some(metres);
+    let Some(facts) = road_surfaces::route_of(&stage) else {
+        return stage;
+    };
+    if stage.def.details.length_m.is_none() {
+        stage.def.details.length_m = Some(facts.length_m);
         stage.length_from_route = true;
     }
+    stage.route_pace = facts.pace;
     stage
 }
 

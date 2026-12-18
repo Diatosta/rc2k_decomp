@@ -86,6 +86,8 @@ pub(super) fn cars_of_race(
         rc2k_core::race::replay_v2::LeagueTable {
             names: league.names,
             rows: league.rows,
+            // `physics::compare_split_times` compares a car with its own class's drives.
+            by_class: true,
         }
     };
     Extension {

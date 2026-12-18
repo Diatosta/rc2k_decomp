@@ -30,6 +30,15 @@ pub struct Attach {
     pub from: i32,
 }
 
+/// The attachment of an end to point `k` of road line `road`, exactly on it.
+pub fn at_point(road: u32, k: usize) -> Attach {
+    Attach {
+        road,
+        point: k as u32,
+        from: 0,
+    }
+}
+
 /// The attached ends of `line`: the point's number and what it is attached to.
 pub fn ends(line: &Line) -> Vec<(usize, Attach)> {
     let last = line.points.len().saturating_sub(1);

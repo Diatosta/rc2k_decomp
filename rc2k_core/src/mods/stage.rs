@@ -660,7 +660,8 @@ mod tests {
             times: Default::default(),
             arcade: None,
             measured: Some(crate::mods::stage_measure::Measured {
-                forward: vec![1500, 3100],
+                class: vec![vec![1500, 3100]; 4],
+                cars: vec![0; 4],
                 arcade: vec![1400, 3000],
             }),
         };

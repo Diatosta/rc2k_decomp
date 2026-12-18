@@ -351,17 +351,41 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
         } else {
             table.directions[n]
         };
+        // Each made-up drive is paced for its car's class and driven by a driver of that class, so
+        // that a time trial, which compares a car with the drives of its own class, has rivals of
+        // the car's class at that class's pace.
+        let class = rally
+            .row(stages, n as u32 + 1)?
+            .record(stages)?
+            .class_times();
+        let slot = table.first_slot as usize + n;
+        let mut source = GameSource {
+            log: &mut to_nowhere,
+            so,
+            data: o.data,
+            race: o.race,
+        };
+        let drives = rc2k_core::mods::stage_times::class_paced_drives(&rows, class)
+            .into_iter()
+            .map(|d| {
+                let number = rc2k_core::mods::stage_times::made_up_driver(d.class, d.rank, slot);
+                let driver = rc2k_core::saves::defaults::Source::driver(&mut source, number)
+                    .map_err(|e| BadInput(e.0))?;
+                Ok((d.at, driver))
+            })
+            .collect::<Result<Vec<_>, BadInput>>()?;
         for (set, copy) in by_table.iter_mut().enumerate() {
             if !rc2k_core::mods::stage_times::per_place_in_set(listed, set) {
                 continue;
             }
-            for (entry, row) in copy.blocks[n].entries.iter_mut().zip(&rows) {
-                entry.time = *row.last().expect("a table row has a time");
+            for (entry, (at, driver)) in copy.blocks[n].entries.iter_mut().zip(&drives) {
+                entry.time = *at.last().expect("a table row has a time");
                 let mut checkpoints = [0; rc2k_core::saves::defaults::CHECKPOINTS];
-                for (put, &time) in checkpoints.iter_mut().zip(row) {
+                for (put, &time) in checkpoints.iter_mut().zip(at) {
                     *put = time;
                 }
                 entry.checkpoints = Some(checkpoints);
+                entry.driver = driver.clone();
             }
         }
     }

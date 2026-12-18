@@ -8,9 +8,10 @@
 //! times every time it is made on the same stage. Each split the car crosses, and the finish, is
 //! noted with the stage time; when the car has finished the times are written into the file as
 //! `ok <time> <time> ..` (hundredths of a second, the splits first and the finish last), and a
-//! second line `stuck <checkpoint> ..` naming the checkpoints the driver got stuck at for good
-//! (the game's driver then puts the car on a checkpoint further on, which makes the time a little
-//! shorter than a driver that never stuck would have had). A run that did not finish within
+//! second line `stuck <checkpoint>@<stretch> ..` naming the checkpoints the driver got stuck at for
+//! good, each with the stretch of the stage it was in (how many timed places the car had crossed:
+//! 0 is the start to the first split). The game's driver then puts the car on a checkpoint further
+//! on, so the run's times say nothing of that stretch. A run that did not finish within
 //! `LONGEST` hundredths of a second writes `failed <why>` instead. The file `<file>.progress` holds the percent of the checkpoints passed, about twice a
 //! second, for the program that started this one.
 //!
@@ -47,8 +48,16 @@ static OUT: OnceLock<PathBuf> = OnceLock::new();
 /// What the race has given so far: the stage times at the places crossed, in order.
 static PLACES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
-/// The checkpoints the driver got stuck at for good, in order.
-static STUCK: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// The checkpoints the driver got stuck at for good, in order, each with the stretch it was in.
+static STUCK: Mutex<Vec<Stuck>> = Mutex::new(Vec::new());
+
+/// A place the driver got stuck at for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stuck {
+    pub checkpoint: u32,
+    /// The stretch of the stage: how many timed places the car had crossed (0: none yet).
+    pub stretch: u32,
+}
 
 /// When the progress was last written.
 static PROGRESS_AT: Mutex<Option<std::time::Instant>> = Mutex::new(None);
@@ -124,7 +133,10 @@ pub fn stalled(checkpoint: u32, on: u32) {
         STUCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(checkpoint);
+            .push(Stuck {
+                checkpoint,
+                stretch: places().len() as u32,
+            });
     }
 }
 
@@ -156,7 +168,11 @@ pub fn frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refus
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        write_result(&format!("ok {}\nstuck {}", join(&places), join(&stuck)));
+        let stuck: Vec<String> = stuck
+            .iter()
+            .map(|s| format!("{}@{}", s.checkpoint, s.stretch))
+            .collect();
+        write_result(&format!("ok {}\nstuck {}", join(&places), stuck.join(" ")));
         crate::program_log::log(&format!(
             "measure: finished in {} hundredths of a second, {} places",
             places.last().copied().unwrap_or(0),
@@ -237,8 +253,8 @@ pub fn progress_file(result: &Path) -> PathBuf {
 )]
 pub enum Outcome {
     /// The stage times at the splits and the finish, in hundredths of a second, and the
-    /// checkpoints the driver got stuck at for good (it was moved on from each).
-    Done { times: Vec<u32>, stuck: Vec<u32> },
+    /// places the driver got stuck at for good (it was moved on from each).
+    Done { times: Vec<u32>, stuck: Vec<Stuck> },
     /// The run could not measure the stage (why).
     Failed(String),
 }
@@ -265,12 +281,27 @@ pub fn parse_result(text: &str) -> std::result::Result<Outcome, String> {
             })
             .collect::<std::result::Result<Vec<_>, _>>()
     };
+    let stuck = stuck
+        .trim()
+        .strip_prefix("stuck")
+        .unwrap_or("")
+        .split_whitespace()
+        .map(|t| {
+            let (checkpoint, stretch) = t.split_once('@').unwrap_or((t, ""));
+            match (checkpoint.parse(), stretch.parse()) {
+                (Ok(checkpoint), Ok(stretch)) => Ok(Stuck {
+                    checkpoint,
+                    stretch,
+                }),
+                _ => Err(format!(
+                    "the measure's file has \"{t}\" for a place the driver got stuck at"
+                )),
+            }
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     Ok(Outcome::Done {
         times: numbers(times, "a time")?,
-        stuck: numbers(
-            stuck.trim().strip_prefix("stuck").unwrap_or(""),
-            "a checkpoint",
-        )?,
+        stuck,
     })
 }
 
@@ -288,12 +319,22 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_result("ok 1500 3100\nstuck 1589 2001"),
+            parse_result("ok 1500 3100\nstuck 1589@0 2001@1"),
             Ok(Outcome::Done {
                 times: vec![1500, 3100],
-                stuck: vec![1589, 2001]
+                stuck: vec![
+                    Stuck {
+                        checkpoint: 1589,
+                        stretch: 0
+                    },
+                    Stuck {
+                        checkpoint: 2001,
+                        stretch: 1
+                    }
+                ]
             })
         );
+        assert!(parse_result("ok 1500\nstuck 1589").is_err());
         assert_eq!(
             parse_result("failed stuck at 3"),
             Ok(Outcome::Failed("stuck at 3".into()))
