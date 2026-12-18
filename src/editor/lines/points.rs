@@ -542,7 +542,7 @@ pub(super) fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road:
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "Starts a new secondary road at this point: click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner; at a square junction corner it makes a T.",
+                "Starts a new secondary road at this point, its first point attached to it (it follows the point and takes the road's height there): click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner; at a square junction corner it makes a T.",
             );
         }
         return;
@@ -551,7 +551,7 @@ pub(super) fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road:
         return;
     };
     let id = line_tool::next_id(editor.session.lines());
-    let side = line_tool::side_road(id, road, point);
+    let side = line_tool::side_road(id, road, line.id, k, point);
     let mut lines = editor.session.lines().to_vec();
     lines.push(side);
     editor.lines.current = Some(id);

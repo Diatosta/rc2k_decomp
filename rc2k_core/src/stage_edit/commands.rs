@@ -737,7 +737,7 @@ pub const TABLE: [Info; COUNT] = [
         "Junctions row",
         Windows,
         None,
-        "opens or folds the row of the Item panel's Point tab that places a T, a crossroads, a square corner or a bend on the chosen road point",
+        "opens or folds the row of the Item panel's Point tab that places a T, a fork, a crossroads or a square corner on the chosen road point",
     ),
     info(
         Cmd::NewStageWindow,
