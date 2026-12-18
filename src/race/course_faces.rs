@@ -760,6 +760,11 @@ fn draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
     if second != 0 {
         ctx.view.face.borrow_mut().polygon_mode = face_mode(second, picked);
         trap.finish()?;
+        // The picture over the face's own has corners of its own, else the face's.
+        let own_over = ctx
+            .reads
+            .stage_prefs
+            .read(|p| p.face_over_picture(ctx.view.face.borrow().course_face));
         face_texture_coordinates(
             ctx.reads.course(),
             &ctx.part.points,
@@ -767,7 +772,7 @@ fn draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
             &ctx.view.face,
             &ctx.view.polygon,
             second_set(),
-            own,
+            own_over,
         )?;
     }
     face_lights(ctx)?;

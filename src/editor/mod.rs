@@ -16,6 +16,8 @@ mod details_ui;
 #[cfg(debug_ui)]
 mod document_file;
 #[cfg(debug_ui)]
+mod face_copy_ui;
+#[cfg(debug_ui)]
 mod file_choice;
 #[cfg(debug_ui)]
 mod float;
@@ -53,6 +55,8 @@ mod item_panel;
 mod kept_picks;
 #[cfg(debug_ui)]
 mod kind_props;
+#[cfg(debug_ui)]
+mod knife_ui;
 #[cfg(debug_ui)]
 mod layout;
 #[cfg(debug_ui)]

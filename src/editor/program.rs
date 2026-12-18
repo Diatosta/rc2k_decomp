@@ -332,7 +332,11 @@ fn finished(editor: &mut Editor, run: Running) {
     let skipped = built.result.parts.skipped.clone();
     // What is picked, named as it is shown (the edit's move in): the faces the entries added are
     // numbered anew by every build.
-    let names = editor.pick_names().made_from(editor.image.faces.len());
+    let names = editor
+        .follow_picks
+        .take()
+        .unwrap_or_else(|| editor.pick_names())
+        .made_from(editor.image.faces.len());
     let first_phase = editor
         .program
         .as_ref()

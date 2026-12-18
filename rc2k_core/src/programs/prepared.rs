@@ -4,7 +4,7 @@
 
 use super::Refusal;
 use super::output::CourseResult;
-use crate::race::extended_course::{self, ExtraTexture, Extras, Traits};
+use crate::race::extended_course::{self, ExtraTexture, Extras, FacePicture, Traits};
 use crate::race::faces::BYTE_TEXTURES;
 use crate::race::sections::{Blend, Look, Section};
 use crate::race::stage_files::{PREFS_SIZE, StagePrefsFile};
@@ -114,6 +114,15 @@ impl Prepared {
             .collect();
         let mut extras = Extras {
             textures,
+            face_pictures: result
+                .parts
+                .face_pictures
+                .iter()
+                .map(|p| FacePicture {
+                    face: p.face,
+                    corners: p.corners,
+                })
+                .collect(),
             ..Extras::default()
         };
         // The pictures of the table's kinds past the first 256 are loaded with the stage, except
@@ -143,6 +152,11 @@ impl Prepared {
         // A course that is a container already has its textures (the result's check refuses one
         // that has a table in the result as well).
         let file = if extended_course::is_extended(&result.course) {
+            if !result.parts.face_pictures.is_empty() {
+                return Err(Refusal::new(
+                    "gives faces picture corners beside a course in the extended format, which carries its own",
+                ));
+            }
             result.course.clone()
         } else {
             extended_course::join(&result.course, &extras)

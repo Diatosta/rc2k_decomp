@@ -299,6 +299,10 @@ The same words and keys as the join editor's.
 | Shift + wheel | With the New object tool: turns the object to put down 15 degrees a notch. With objects selected: turns them, each 15 degrees a notch from where it stands, as one undo step |
 | Ctrl+J | Opens the merge menu at the mouse, once two corners are picked |
 | Ctrl+Shift+J | Opens the menu that merges two rows of picked corners in pairs (see Merging in pairs) |
+| Shift+K | The knife: click the two ends of a line (or drag it); the selected faces it crosses, or the faces under it, are cut in two along it (see Cutting faces: the knife). Escape or a right click puts it down |
+| Y | Splits the picked faces off the faces they share corners with (outside a grab) |
+| Ctrl+E | Extrudes the picked face's edge nearest the mouse (or the edge of the two picked corners); the mouse places the far edge, a click or Enter lays it, Escape lays it straight on |
+| Ctrl+D | Duplicates the picked faces; the mouse places the copies, a click or Enter lays them, Escape lays them in place |
 | Ctrl+T | The face picked last (the one clicked last) gives its own picture to the other selected faces (a picture over theirs stays); also the "Picture from the picked face" button of the Edit section. One undo step. The same gift as the eyedropper's with only the picture ticked |
 | Hold X, left button | Paint mode: sweep over faces to give them the chosen picture, the taken look or a step of light (see Painting and the eyedropper) |
 | Hold I, click | The eyedropper: takes the look of the face clicked; the clicks after it give the look (Esc puts it down) |

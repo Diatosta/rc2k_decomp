@@ -130,12 +130,13 @@ pub const RESERVED_LETTERS: &[u8] = b"WASDQECMRTNGHXYZVBOILFK";
 /// The digits the editor keeps when pressed alone or with Shift: its own tool keys (Move, Face,
 /// Object, Lines, Sculpt).
 pub const RESERVED_DIGITS: &[u8] = b"12345";
-/// The letters the editor keeps with Ctrl (save, undo, redo, close, find, copy a picture).
+/// The letters the editor keeps with Ctrl (save, undo, redo, close, find, copy a picture, extrude,
+/// duplicate).
 /// Ctrl+0 (the interface at its usual size) is kept too: the other interface keys (Ctrl and plus or
 /// minus) are not keys a mod can name. Nor can a mod name the command palette's key (Ctrl+Space):
 /// `KeyCode` has letters, digits and function keys only.
 /// Ctrl+J (merge) is not one: like P, the editor gives it to a mode that has a command on it.
-pub const RESERVED_CTRL_LETTERS: &[u8] = b"SZYWFT";
+pub const RESERVED_CTRL_LETTERS: &[u8] = b"SZYWFTED";
 
 /// What in the game keeps the key, in words ("the editor's own keys"), or `None` when a tool or a
 /// command of a mode may take it. Besides the letters and digits above, the editor keeps every

@@ -3,6 +3,7 @@
 //! the record. Both are read from and written into the 64-byte face record.
 
 use super::image::{FACE, FIRST_OBJECT, FaceBytes, LAST_OBJECT, MARKER, dword};
+use crate::race::extended_course::PictureCorners;
 use crate::race::faces::{second_texture_of, store_textures, texture_of};
 use serde::{Deserialize, Serialize};
 
@@ -139,6 +140,14 @@ pub struct AddedFace {
     /// and the light rows then have no part in; every corner names the point it stands at.
     #[serde(default, skip_serializing_if = "Option::is_none", with = "marker_hex")]
     pub marker: Option<FaceBytes>,
+    /// Where its corners lie on its picture, when it carries picture corners of its own (a piece
+    /// the knife cut out of a face: see `extended_course::PictureCorners`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<PictureCorners>,
+    /// Where its corners lie on its picture over its own, when that picture has corners of its own
+    /// (else it is laid by `picture`, or by its texture).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over_picture: Option<PictureCorners>,
 }
 
 /// The marker's record in the list's file: its bytes in hexadecimal.
@@ -247,6 +256,8 @@ impl AddedFace {
             back_lights: row(at::BACK_LIGHTS, 0),
             back_fog: row(at::BACK_FOG, 0),
             marker: None,
+            picture: None,
+            over_picture: None,
         }
     }
 
@@ -308,6 +319,8 @@ impl AddedFace {
                 back_lights: [0; 4],
                 back_fog: [0; 4],
                 marker: Some(*face),
+                picture: None,
+                over_picture: None,
             };
         }
         let row = |from: usize| [face[from], face[from + 1], face[from + 2], face[from + 3]];
@@ -319,7 +332,23 @@ impl AddedFace {
             back_lights: row(at::BACK_LIGHTS),
             back_fog: row(at::BACK_FOG),
             marker: None,
+            picture: None,
+            over_picture: None,
         }
+    }
+
+    /// The added face face `n` of `image` is: its record, with the picture corners it carries.
+    pub fn of_image(image: &super::image::CourseImage, n: usize) -> Option<Self> {
+        let face = image.faces.get(n)?;
+        let key = n as u32;
+        Some(Self {
+            picture: image.pictures.get(&key).copied(),
+            over_picture: image
+                .pictures
+                .get(&(key | crate::race::extended_course::OVER_PICTURE))
+                .copied(),
+            ..Self::of(face)
+        })
     }
 }
 

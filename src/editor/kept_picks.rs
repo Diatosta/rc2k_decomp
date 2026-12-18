@@ -30,6 +30,16 @@ impl PickNames {
         self
     }
 
+    /// Names of faces alone (what an edit will make, to be picked when the course is made).
+    pub fn of_faces(faces: Vec<FaceName>) -> Self {
+        Self {
+            faces,
+            picked: None,
+            corners: Vec::new(),
+            fresh_from: u32::MAX,
+        }
+    }
+
     /// The numbers the faces named had (a face may come more than once).
     pub fn numbers(&self) -> impl Iterator<Item = u32> + '_ {
         self.faces

@@ -191,7 +191,15 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
                 total_points
             )));
         }
-        list.added_faces.push(added);
+        let key = (base.faces.len() + n) as u32;
+        list.added_faces.push(AddedFace {
+            picture: edited.pictures.get(&key).copied(),
+            over_picture: edited
+                .pictures
+                .get(&(key | crate::race::extended_course::OVER_PICTURE))
+                .copied(),
+            ..added
+        });
     }
     if list.adds() {
         list.base = Some(Base::of(base));

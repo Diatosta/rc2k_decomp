@@ -784,6 +784,7 @@ mod tests {
             points: Vec::new(),
             faces: Vec::new(),
             origin: Vec::new(),
+            pictures: Default::default(),
         }
     }
 

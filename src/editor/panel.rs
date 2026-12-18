@@ -1384,6 +1384,12 @@ pub(super) fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if let Some(kind) = asks.merge {
         ask_merge(editor, kind);
     }
+    if asks.extrude {
+        super::face_copy_ui::begin_extrude(editor, screen, ui.mouse_pos());
+    }
+    if asks.duplicate {
+        super::face_copy_ui::begin_duplicate(editor, screen, ui.mouse_pos());
+    }
 }
 
 /// The merge menu asked for: refused, with the reason, when what it merges is not there to merge.
@@ -1597,6 +1603,20 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     {
         // The mouse drives: the pad's cursor goes until the pad is used again.
         editor.pad_driving = false;
+    }
+    if super::knife_ui::active(editor) {
+        super::knife_ui::mouse(ui, screen, editor, at);
+        return;
+    }
+    if super::face_copy_ui::active(editor) {
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            super::face_copy_ui::lay(editor, true);
+        } else if ui.is_mouse_clicked(MouseButton::Left) {
+            super::face_copy_ui::lay(editor, false);
+        } else {
+            super::face_copy_ui::follow(editor, screen, at);
+        }
+        return;
     }
     if super::line_grab::active(editor) {
         if ui.is_mouse_clicked(MouseButton::Right) {

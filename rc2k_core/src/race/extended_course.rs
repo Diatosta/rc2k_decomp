@@ -24,8 +24,9 @@
 //!         (the pictures its added objects are drawn with): a u32 count and for each the kind the
 //!         place is of (u32, as `SKIN_KINDS`) and the picture's number (u32)
 //! "FPIC"  (optional) the faces that carry picture corners of their own: a u32 count and for each the
-//!         face's number in the course (u32, rising, a drawn face) and its four corners' picture
-//!         coordinates (u, v as u32 each, corner by corner: see `FacePicture`)
+//!         face's number in the course (u32, rising, a drawn face; with `OVER_PICTURE`, bit 31, the
+//!         corners of its picture over its own) and its four corners' picture coordinates (u, v as
+//!         u32 each, corner by corner: see `FacePicture`)
 //! "AIDS"  (optional) the ids (`mod/name`) of the models and pictures mods add that the entries above name:
 //!         a u32 count and for each a byte length and the id's bytes. An entry of "OBJS" (its kind),
 //!         "SKIN" (its picture) or "PICS" names one by `ASSET_FLAG` or its place in this list. The
@@ -105,10 +106,22 @@ pub const PAGE: u32 = 1 << 24;
 /// order and the texture's place.
 pub type PictureCorners = [[u32; 2]; 4];
 
+/// The bit of a face picture's face number (an `FPIC` entry's, a key of `CourseImage::pictures`)
+/// that makes it the corners of the face's picture over its own (its second picture). Without
+/// such an entry the picture over a face is laid by the face's own picture corners when it has
+/// them, else by its texture.
+pub const OVER_PICTURE: u32 = rc2k_program::built::OVER_PICTURE;
+
+/// The face a face picture's number is of, without `OVER_PICTURE`.
+pub const fn picture_face(number: u32) -> u32 {
+    number & !OVER_PICTURE
+}
+
 /// A face that carries its own picture corners instead of its texture's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FacePicture {
-    /// The face's number in the course.
+    /// The face's number in the course (with `OVER_PICTURE`: the corners are those of its picture
+    /// over its own).
     pub face: u32,
     pub corners: PictureCorners,
 }
@@ -657,11 +670,13 @@ fn check_face_pictures(course: &[u8], pictures: &[FacePicture]) -> Result<(), In
         .checked_mul(RECORD)
         .and_then(|n| n.checked_add(HEADER))
         .ok_or(wrong)?;
-    if last.face >= faces {
-        return Err(wrong);
-    }
+    let _ = last;
     for picture in pictures {
-        let at = faces_at + picture.face as usize * FACE_BYTES;
+        let face = picture_face(picture.face);
+        if face >= faces {
+            return Err(wrong);
+        }
+        let at = faces_at + face as usize * FACE_BYTES;
         let kind = *course.get(at).ok_or(wrong)?;
         if !is_drawn_kind(kind) {
             return Err(wrong);

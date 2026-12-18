@@ -865,6 +865,10 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         rebase: None,
         rebase_unpacked: false,
         rebase_picks: None,
+        knife: None,
+        knife_cut: None,
+        copying: None,
+        follow_picks: None,
         rebase_lines: None,
         lines_unread,
         reapply_lines: Vec::new(),
@@ -2215,6 +2219,10 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             super::panel::cancel_drag(editor);
         } else if editor.grab.is_some() {
             editor.cancel_grab();
+        } else if super::knife_ui::active(editor) {
+            super::knife_ui::cancel(editor);
+        } else if super::face_copy_ui::active(editor) {
+            super::face_copy_ui::lay(editor, true);
         } else if editor.confirm_close {
             // Escape answers the question: Cancel.
             editor.confirm_close = false;
@@ -2251,7 +2259,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::T) {
             run_command(editor, Cmd::Shelf);
         }
-        if pressed(key::K) && !mode_keeps_letter(editor, b'K') {
+        if pressed(key::K) && down(key::SHIFT) {
+            run_command(editor, Cmd::Knife);
+        } else if pressed(key::K) && !mode_keeps_letter(editor, b'K') {
             run_command(editor, Cmd::Browser);
         }
         // F3 shows or hides the second view, Shift+F3 swaps it with the main view.
@@ -2456,6 +2466,12 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             if pressed(key::ENTER) {
                 editor.asks.keep = true;
             }
+        } else if super::face_copy_ui::active(editor) {
+            if pressed(key::ENTER) {
+                super::face_copy_ui::lay(editor, false);
+            }
+        } else if pressed(key::Y) && !line_grabbing && editor.tool != Tool::Line {
+            run_command(editor, Cmd::Split);
         }
         // The arrow keys nudge in the course's axes (x right and z ahead when the camera looks along z),
         // Page Up and Down in y; Shift makes it ten steps.
@@ -2479,6 +2495,12 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if pressed(key::Y) {
             super::panel::redo(editor);
+        }
+        if pressed(key::E) && editor.grab.is_none() && !line_grabbing {
+            run_command(editor, Cmd::Extrude);
+        }
+        if pressed(key::D) && editor.grab.is_none() && !line_grabbing {
+            run_command(editor, Cmd::Duplicate);
         }
         take_dressing_keys(editor, &pressed, down(key::SHIFT), down(key::ALT), true);
         // A mode that has a command on Ctrl+J has it: the editor's own merge is for a stage.
@@ -2908,6 +2930,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             super::lines::note_records(race, editor);
             super::picture_ui::note_mirror(race, editor);
             super::picture_ui::note_refusals(race, editor);
+            super::knife_ui::apply(race, editor);
             super::lines::reapply(editor);
             super::host_edits::resume_line(editor);
             super::program::poll(editor);

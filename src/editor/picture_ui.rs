@@ -588,7 +588,7 @@ fn own_of_list(editor: &Editor, texture: u16) -> Option<&ExtraTexture> {
 }
 
 /// The record of a texture of the stage, as the faces use it.
-fn record_of(race: &Race, editor: &Editor, texture: u16) -> Result<Record, String> {
+pub(super) fn record_of(race: &Race, editor: &Editor, texture: u16) -> Result<Record, String> {
     match own_of_list(editor, texture).and_then(|t| t.record.as_deref()) {
         Some(own) => Ok(*own),
         None => super::run::template_record(race, editor, texture),

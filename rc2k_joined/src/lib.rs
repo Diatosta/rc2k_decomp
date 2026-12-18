@@ -1500,6 +1500,7 @@ pub fn build_course(
             })
             .collect();
         let frame = join_frame::RouteFrame::new(route, spans).map_err(BuildError::new)?;
+        let records = kinds;
         let kinds: Vec<u32> = textures.iter().map(|t| t.number).collect();
         // The textures the entries add (a texture the course lacks, a picture laid another way) are
         // put in the table after the stage's own 256, which the faces then name.
@@ -1509,6 +1510,7 @@ pub fn build_course(
             .map(|(at, record)| (at as usize, record))
             .collect();
         table.grow_for(&by_hand.edits);
+        table.game = game_records(&table.kinds, records);
         let done = join_edit::apply_with(&mut combined, &by_hand.edits, &frame, &table);
         for &number in table.kinds.iter().skip(textures.len()) {
             textures.push(entries::TextureEntry {
@@ -1567,6 +1569,25 @@ pub fn build_course(
         map,
         report,
     })
+}
+
+/// The game's records of the texture kinds `kinds` (each once), for the join editor's entries
+/// that need a texture's record (a cut's pieces show their parts of the picture it lays).
+pub(crate) fn game_records(
+    kinds: &[u32],
+    records: &land_pictures::KindRecords,
+) -> Vec<(u32, Box<[u8; join_edit::RECORD_BYTES]>)> {
+    let mut out: Vec<(u32, Box<[u8; join_edit::RECORD_BYTES]>)> = Vec::new();
+    for &kind in kinds {
+        if kind != 0
+            && !out.iter().any(|(k, _)| *k == kind)
+            && let Some(record) = records.record(kind)
+            && let Ok(record) = <[u8; join_edit::RECORD_BYTES]>::try_from(&record[..])
+        {
+            out.push((kind, Box::new(record)));
+        }
+    }
+    out
 }
 
 /// A stage's checkpoints that its map places, and where its route's first and last checkpoints

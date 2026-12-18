@@ -1207,6 +1207,7 @@ mod tests {
                 }],
             }],
             texture_records: Vec::new(),
+            face_pictures: Vec::new(),
             info_records: vec![built::InfoRecord {
                 texture: 32_000,
                 record: [1; built::INFO_RECORD_BYTES],
