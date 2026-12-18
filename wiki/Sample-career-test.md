@@ -90,4 +90,4 @@ start from nothing.
 
 ## What it leaves out
 
-No profiles (one career for the install), no championship points between rallies, no sponsors, no pictures; a car's mass and durability have no figure in the game to change, so the upgrades are the three that have.
+No profiles (one career for the install), no championship points between rallies, no sponsors, no pictures; a car's mass has no figure in the game to change, and its durability (`Modifiers::durability`, how well it stands wear and hits) is left as it is, so the upgrades are power, grip and brakes.

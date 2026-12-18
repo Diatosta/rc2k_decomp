@@ -331,6 +331,11 @@ pub const MODIFIER_MIN: u16 = u16::MIN;
 /// (finite, no panic, replays identical) over the whole span from [`MODIFIER_MIN`]; how wild a race
 /// gets is the program's to choose.
 pub const MODIFIER_MAX: u16 = u16::MAX;
+/// The smallest [`Modifiers::durability`](crate::action::Modifiers::durability): 1, a car that
+/// wears and breaks a thousand times as fast as it does. A durability of 0 would be a car that
+/// stands nothing at all: a race that asks for it is refused
+/// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
+pub const DURABILITY_MIN: u16 = 1;
 /// The most an opponent's skill may be: a skill is 0 to this. An answer over it is refused, and the
 /// program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_SKILL: u8 = 100;

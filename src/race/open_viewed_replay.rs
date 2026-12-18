@@ -32,8 +32,9 @@ pub enum Opened {
     Missing,
     /// The file exists but cannot be used.
     Damaged,
-    /// The replay was made with mods that play differently from those in force (the reason, in
-    /// words).
+    /// The replay is not one this game plays as it was driven (the reason, in words): it was
+    /// made with mods that play differently from those in force, or it keeps changes to its race
+    /// that this game does not read or does not apply.
     Refused(String),
 }
 
@@ -145,9 +146,29 @@ pub fn open_viewed_replay(
             .then(|| rc2k_core::race::replay_v2::Extension::parse(&bytes))
             .flatten();
         let Some(extension) = extension else {
+            // A record of a race's changed cars that this game does not read (a newer game's) is
+            // told to the player in words; any other extension that does not read is damaged.
+            if let Some(why) = rc2k_core::race::replay_v2::Extension::play_problem(&bytes) {
+                crate::program_log::log(&format!("replay refused: {why}"));
+                crate::race::close_viewed_replay::close_viewed_replay(race)?;
+                return Ok(Opened::Refused(why));
+            }
             return failed("its extension does not read");
         };
         replay.v2().lock().ext = Some(extension);
+    }
+    // A race run in a look or a rain or snow of its own would play back in the stage's: the game
+    // gives a race none yet, so it plays no replay that has one.
+    let conditions = replay.v2().lock().ext.as_ref().is_some_and(|e| {
+        e.play
+            .as_ref()
+            .is_some_and(|p| p.look.is_some() || p.fall.is_some())
+    });
+    if conditions {
+        let why = "its race ran in a look or a rain or snow of its own, which this game does not give a race yet";
+        crate::program_log::log(&format!("replay refused: {why}"));
+        crate::race::close_viewed_replay::close_viewed_replay(race)?;
+        return Ok(Opened::Refused(why.into()));
     }
     // A race a program changed the cars of plays with the same changes (none for any other).
     crate::programs::race_setup::replay_opened(
