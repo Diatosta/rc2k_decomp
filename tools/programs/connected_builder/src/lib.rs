@@ -2,14 +2,14 @@
 //! their files through the game, joins them into one course and answers with it.
 //!
 //! All of the work is the crate `rc2k_joined` (`rc2k_joined::program::run`), which also runs
-//! outside the game, in its own tests.
+//! outside the game, in its own tests. This crate gives it the game's files and loading bar
+//! ([`Game`]) and makes the program of it.
 //!
 //! The mod's files the builder works with, in mods/connected/: the rally `rallies/connected.toml`
 //! names it (`program = "connected:course_builder"`) for each drive, with the drive's stages and
 //! its document's name, which the game gives the builder; the builder reads the hand fixes of
 //! the joins, `programs/joins.toml`, and a drive's join editor document,
-//! `programs/joins/<target>.toml` (`wales_fwd.toml`, ...). The stages' own files are the game's. This crate gives it the game's files and loading bar
-//! ([`Game`]) and makes the program of it.
+//! `programs/joins/<target>.toml` (`wales_fwd.toml`, ...). The stages' own files are the game's.
 //!
 //! The program is in the raw form, `program!`: `call` is given the game's input block as bytes
 //! and answers the output block as bytes. A builder written from scratch uses

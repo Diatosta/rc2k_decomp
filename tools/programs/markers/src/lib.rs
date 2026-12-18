@@ -145,8 +145,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
 
     // The same mode on the course of the mod's rally, which the mod's course builder makes
     // (`programs/rebuild_builder.wasm`, the second program of the manifest mods/markers/mod.toml:
-    // the course of a stage of the game). The builder's second phase changes nothing for a marker; the markers are only
-    // drawn over the course.
+    // the course of a stage of the game). The builder's second phase changes nothing for a
+    // marker; the markers are only drawn over the course.
     let mut course_mode = place_mode.clone();
     course_mode.id = COURSE_MODE.into();
     course_mode.label = "Markers (built course)".into();

@@ -4,8 +4,9 @@
 //! begins with `text:` is a key of the mod's language files, `mods/career_test/lang/en.toml`
 //! (English) and `mods/career_test/lang/pt.toml` (Portuguese): the game shows the words of the
 //! player's language. Figures after `|`s go into the text's `{0}`, `{1}`: `text:terms|500|2500`
-//! is the line `terms = "fee {0}, win {1}"` of en.toml, shown as "fee 500, win 2500". A button and a row of a
-//! list carry a token of `crate::tokens`: `page_changed` is told the token of the one picked.
+//! is the line `terms = "fee {0}, win {1}"` of en.toml, shown as "fee 500, win 2500". A button
+//! and a row of a list carry a token of `crate::tokens`: `page_changed` is told the token of the
+//! one picked.
 
 use crate::career::Career;
 use crate::catalog::Catalog;

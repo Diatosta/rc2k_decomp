@@ -144,8 +144,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     // "When the player picks one of my entries, call `entry_picked`."
     handlers.menu_pick(entry_picked);
     // "While a race is on the screen, call `route::draw_route_bar` to draw the piece route_bar
-    // (as mods/connected/mod.toml lists it), and tell it the course's timed places and each car's way along
-    // it."
+    // (as mods/connected/mod.toml lists it), and tell it the course's timed places and each
+    // car's way along it."
     handlers.hud_frame(ROUTE_BAR_PIECE, &[HudInput::Course], route::draw_route_bar);
     // "When the debug window opens in a race, call `route::debug_section` for my section of it."
     handlers.debug_section(route::debug_section);
