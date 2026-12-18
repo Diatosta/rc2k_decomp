@@ -44,6 +44,7 @@ pub mod lines_snap;
 pub mod lines_textures;
 pub mod lines_tie;
 pub mod list;
+pub mod list_heights;
 pub mod look;
 mod look_along;
 pub mod map_art;
