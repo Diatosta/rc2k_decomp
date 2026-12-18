@@ -15,8 +15,9 @@ Scripting workspace's text editor.
 
 ## Start from a sample
 
-1. Install the add-ons: Edit > Preferences > Add-ons > Install from disk, `tools/blender/rc2k_assets.py` and then
-   `tools/blender/rc2k_car.py` (the car's add-on needs the other). Tested with Blender 5.3.
+1. Install the add-ons as one Blender extension: `python3 tools/blender/build_extension.py` writes
+   `dist/rc2k_blender-1.0.0.zip`; in Blender (4.2 or later, tested with 5.3) Edit > Preferences > Get Extensions, the
+   arrow menu at the top right > Install from Disk, and choose the zip.
 2. Open the sample, save it under your own name, and change the meshes, pictures and properties. Keep the names'
    roles (`body`, `wheel_fl`, ...) and the axes (metres, the ground at z = 0, the car's front towards -Y).
 3. Make your mod (`rc2k --new-mod my_car` in the game's folder) and export into its folder. With nothing selected

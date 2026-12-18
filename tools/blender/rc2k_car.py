@@ -7,13 +7,14 @@ exporter wrote imported and exported again is the same files.
 Name the file `cars/<id>.toml` inside the mod's folder (the id is lower case letters, digits, `_` and `-`). The
 add-on writes `cars/<id>.toml`, `models/<id>_body.ro3`, `models/<id>_hull.ro3` (and `models/<id>_dent.ro3` when
 the car has a dent shape key), `pictures/<id>_<image>.pcx`, adds the car's models and pictures to `assets.toml`,
-and writes a `mod.toml` when the folder has none. Install this file and `rc2k_assets.py` (the same folder) as add-ons. Run without Blender (`python3 rc2k_car.py --self-test`) it
+and writes a `mod.toml` when the folder has none. Both files are in the Blender extension `tools/blender/build_extension.py` builds (install it with
+Preferences > Get Extensions > Install from Disk). Run without Blender (`python3 rc2k_car.py --self-test`) it
 checks the file writers and readers.
 
 The car is the selected meshes (or, with none selected, the active collection's). Metres; ground at z = 0, the
-car's front towards -Y, +X to its right, Z up. A mesh's name begins with its part's role:
+car's front towards -Y, +X to its left, Z up. A mesh's name begins with its part's role:
   body (also any name that is none of the others), interior, windows, wheel_fl, wheel_fr, wheel_rl, wheel_rr
-  (front/rear, left/right: left is -X), front_bumper, bonnet, rear_bumper, spoiler, lamps, mirror_a, mirror_b,
+  (front/rear, left/right: left is +X), front_bumper, bonnet, rear_bumper, spoiler, lamps, mirror_a, mirror_b,
   hull (the collision points: its vertices, 2 to 55, none below 0.14 m; without it the body's bounding box is used).
 The four wheels are needed. A wheel's mesh is centred on its axle; the axles' places are measured from the wheels.
 A shape key named `dent` on any mesh makes the dented twin: the car as it is crumpled (same points and faces).
@@ -37,13 +38,16 @@ import os
 import struct
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-try:
-    import rc2k_assets as assets  # noqa: E402
-except ImportError as why:
-    raise ImportError("rc2k_car.py needs rc2k_assets.py beside it: install both files (Preferences > Add-ons > Install "
-                      "from disk, once for each)") from why
+if __package__:
+    # Installed as part of the Blender extension: the asset pack's module is the package's.
+    from . import rc2k_assets as assets  # noqa: E402
+else:
+    HERE = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, HERE)
+    try:
+        import rc2k_assets as assets  # noqa: E402
+    except ImportError as why:
+        raise ImportError("rc2k_car.py needs rc2k_assets.py beside it") from why
 
 ROLES = [
     "body", "interior", "windows", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "front_bumper", "bonnet",
@@ -96,8 +100,10 @@ def car_ro3(points, faces):
 
 
 def to_file_axes(v):
-    """Blender's (x right, y back, z up) as the car files' (x back, y up, z right)."""
-    return (v[1], v[2], v[0])
+    """Blender's (x towards the car's left, y back, z up) as the car files' (x back, y up, z right). The files' axes
+    are left-handed (Blender's are right-handed), so a point's side changes sign, and a face's corners go the
+    other way round (`mirrored_corners`) to keep facing out."""
+    return (v[1], v[2], -v[0])
 
 
 def wheel_places(centres):
@@ -108,8 +114,9 @@ def wheel_places(centres):
             raise ValueError("the car has no %s mesh" % role)
     left = [centres["wheel_fl"], centres["wheel_rl"]]
     right = [centres["wheel_fr"], centres["wheel_rr"]]
-    if any(c[0] >= 0 for c in left) or any(c[0] <= 0 for c in right):
-        raise ValueError("the left wheels (wheel_fl, wheel_rl) must be at -X and the right ones at +X")
+    if any(c[0] <= 0 for c in left) or any(c[0] >= 0 for c in right):
+        raise ValueError("the left wheels (wheel_fl, wheel_rl) must be at +X and the right ones at -X (the car's "
+                         "front is -Y: its left is on the +X side)")
     front = [centres["wheel_fl"], centres["wheel_fr"]]
     rear = [centres["wheel_rl"], centres["wheel_rr"]]
     if any(c[1] >= 0 for c in front) or any(c[1] <= 0 for c in rear):
@@ -241,8 +248,15 @@ def car_parts(model):
 
 
 def from_file_axes(p):
-    """The car files' (x back, y up, z right) as Blender's (x right, y back, z up)."""
-    return (p[2], p[0], p[1])
+    """The car files' (x back, y up, z right) as Blender's (x towards the car's left, y back, z up): the car comes
+    the right way round, not as its mirror image."""
+    return (-p[2], p[0], p[1])
+
+
+def mirrored_corners(corners):
+    """A face's corners with their order reversed: what a point's side changing sign (`to_file_axes`,
+    `from_file_axes`) needs for the face to keep facing out. Doing it twice gives the corners back."""
+    return corners[::-1]
 
 
 def car_properties(car):
@@ -312,6 +326,40 @@ GAME_ROLES = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "windows", "front_
 GAME_PICTURES = 8
 
 
+# The game's text numbers of its cars' names (car 30 has none), as its car choice lists them. A text's number is
+# its place among the `tok...` lines of the language file (`files/locale/*.TXT`); the update disc's Clio is not in
+# the launch's files.
+GAME_CAR_NAME_TEXTS = (
+    0x22d, 0x233, 0x22f, 0x225, 0x232, 0x229, 0x23d, 0x226, 0x234, 0x227, 0x22c, 0x222, 0x224, 0x228, 0x22a, 0x223,
+    0x231, 0x22e, 0x230, 0x22b, 0x235, 0x236, 0x237, 0x23a, 0x23b, 0x23c, 0x23e, 0x23f, 0x240, 0x241, None, 0x243,
+    0x244, 0x1038,
+)
+CLIO_NAME = "Renault Clio"
+
+
+def game_car_names(locale_folder):
+    """The names of the game's cars 0 to 33 as the game's car choice shows them (with the class, "Seat Cordoba WRC
+    (A8)"), read from a language file of `locale_folder` (the English one if there, else the first); a car whose
+    name is not there is called "Car <number>"."""
+    names = ["Car %d" % n for n in range(len(GAME_CAR_NAME_TEXTS))]
+    names[33] = CLIO_NAME
+    texts = sorted(f for f in os.listdir(locale_folder) if f.upper().endswith(".TXT")) if os.path.isdir(locale_folder) else []
+    if not texts:
+        return names
+    texts.sort(key=lambda f: f.upper() != "ENGLISH.TXT")
+    wanted = {text: number for number, text in enumerate(GAME_CAR_NAME_TEXTS) if text is not None}
+    with open(os.path.join(locale_folder, texts[0]), encoding="cp1252", errors="replace") as f:
+        place = 0
+        for line in f:
+            if line.startswith("tok"):
+                if place in wanted:
+                    shown = [field.strip() for field in line.rstrip("\r\n").split("\t")[1:] if field.strip()]
+                    if shown:
+                        names[wanted[place]] = shown[0]
+                place += 1
+    return names
+
+
 def game_car_roles(row):
     """A game car's groups by role: each group its record names, then the groups drawn from inside but not far
     (the interior); the other groups are the body."""
@@ -326,11 +374,20 @@ def game_car_roles(row):
     return roles
 
 
+def is_ordinary_look(face):
+    """Whether a game car's face is drawn in the car's ordinary look: a face with no variant, and the faces of
+    variants 1 to 4 with extra 0, which are the four wheels' outer faces (the rim picture) as they are drawn
+    while the wheel turns slowly (the same face with extra 1 is the picture of a fast-turning wheel). The
+    other variants are the car's numbers, letters and decals, left out."""
+    variant = face["word"] >> 16 & 0xFF
+    return variant == 0 or (1 <= variant <= 4 and face["extra"] == 0)
+
+
 def game_car_model(model, roles, first_picture):
     """A game car's body (or dented twin) as a mod car's: only the faces of its ordinary look (no variant), each
     face's group made its role's, and the points no face uses left out (the same for the body and its twin, so
     `used` is the body's points: None to work them out)."""
-    faces = [f for f in model["faces"] if f["word"] >> 16 & 0xFF == 0 and len(f["corners"]) >= 3]
+    faces = [f for f in model["faces"] if is_ordinary_look(f) and len(f["corners"]) >= 3]
     used = sorted({c[0] for f in faces for c in f["corners"]})
     number = {old: new for new, old in enumerate(used)}
     out = []
@@ -357,12 +414,12 @@ def _self_test():
     assert word == 3 | 5 << 24, hex(word)
     assert role_of("Wheel_FL.001") == "wheel_fl" and role_of("Cube") == "body" and role_of("hull") == "hull"
     assert role_of("front_bumper") == "front_bumper"
-    centres = {"wheel_fl": (-0.8, -1.3, 0.3), "wheel_fr": (0.8, -1.3, 0.3), "wheel_rl": (-0.8, 1.2, 0.3), "wheel_rr": (0.8, 1.2, 0.3)}
+    centres = {"wheel_fl": (0.8, -1.3, 0.3), "wheel_fr": (-0.8, -1.3, 0.3), "wheel_rl": (0.8, 1.2, 0.3), "wheel_rr": (-0.8, 1.2, 0.3)}
     assert wheel_places(centres) == {"track": 0.8, "front": 1.3, "rear": 1.2, "height": 0.3}
-    centres["wheel_fl"] = (0.8, -1.3, 0.3)
+    centres["wheel_fl"] = (-0.8, -1.3, 0.3)
     try:
         wheel_places(centres)
-        raise AssertionError("a left wheel at +X is refused")
+        raise AssertionError("a left wheel at -X is refused")
     except ValueError:
         pass
     text = assets_text('[[model]]\nname = "x_body"\n\n[[model]]\nname = "other"\n', "x", ["x_body"], ["x_p0"])
@@ -375,6 +432,7 @@ def _self_test():
     assert '[sounds]\nrevs = "m/r.wav"' in text and 'pages = ["a", "b", "c", "d"]' in text and "throttle" not in text
     assert assets_text("", "x", [], [], ["ic"]).count('name = "ic"') == 1
     assert group_of(3 | 5 << 24) == 5 and place_of(1000 | 2 << 24) == 1000 and role_name(14) == "group_14"
+    assert len(GAME_CAR_NAME_TEXTS) == len(GAME_CARS) == 34 and game_car_names("/nonexistent")[5] == "Car 5"
     assert len(GAME_CARS) == 34 and game_car_roles(GAME_CARS[0])[31] == "wheel_rr"
     assert game_car_roles(GAME_CARS[0]).get(6) == "windows" and game_car_properties(0, GAME_CARS[0])["rc2k_base"] == 0
     split = car_parts({"points": [0] * 5, "faces": [{"word": 0, "corners": [(0, 0, 0), (1, 0, 0), (2, 0, 0)]},
@@ -412,14 +470,6 @@ try:
     import bpy  # noqa: F401
 except ImportError:
     bpy = None
-
-bl_info = {
-    "name": "Rally Championship car",
-    "category": "Import-Export",
-    "blender": (3, 0, 0),
-    "version": (1, 0, 0),
-    "description": "Exports a car as a mod's new car with a model of its own",
-}
 
 if bpy:
     from bpy_extras.io_utils import ExportHelper, ImportHelper
@@ -461,6 +511,7 @@ if bpy:
             for loop in poly.loop_indices:
                 u, v = (uv.data[loop].uv if uv else (0.0, 0.0))
                 corners.append((mesh.loops[loop].vertex_index, u * assets.PICTURE_SIDE, (1.0 - v) * assets.PICTURE_SIDE))
+            corners = mirrored_corners(corners)
             n = to_file_axes(world.to_3x3() @ poly.normal)
             normal = assets.kept_normal(assets.face_attribute(mesh, normals, poly.index), n)
             faces.append({"corners": corners, "place": place, "group": group, "normal": normal})
@@ -535,7 +586,7 @@ if bpy:
             dent = car_ro3(*merged(dent_parts)) if has_dent else None
             if hull_obj is not None:
                 hp = [to_file_axes(hull_obj.matrix_world @ v.co) for v in hull_obj.data.vertices]
-                hf = [{"corners": [(i, 0, 0) for i in poly.vertices], "place": None, "group": 0,
+                hf = [{"corners": mirrored_corners([(i, 0, 0) for i in poly.vertices]), "place": None, "group": 0,
                        "normal": assets.kept_normal(
                            assets.face_attribute(hull_obj.data, assets.NORMAL_ATTRIBUTE, poly.index),
                            to_file_axes(hull_obj.matrix_world.to_3x3() @ poly.normal))}
@@ -543,7 +594,7 @@ if bpy:
             else:
                 bp, quads = box_hull(low, high)
                 hp = [to_file_axes(p) for p in bp]
-                hf = [{"corners": [(i, 0, 0) for i in q], "place": None, "group": 0, "normal": (0, 1, 0)} for q in quads]
+                hf = [{"corners": mirrored_corners([(i, 0, 0) for i in q]), "place": None, "group": 0, "normal": (0, 1, 0)} for q in quads]
             if not 2 <= len(hp) <= MOST_HULL or not hf:
                 raise ValueError("the hull has %d points (2 to %d) and needs a face" % (len(hp), MOST_HULL))
             if any(p[1] < HULL_FLOOR - 1e-4 for p in hp):
@@ -631,13 +682,16 @@ if bpy:
                 origin = tuple((min(p[k] for p in axes) + max(p[k] for p in axes)) / 2 for k in range(3))
             moved = dent is not None and any(dent["points"][i] != body["points"][i] for i in points)
             extra = (assets.DENT_NORMAL_ATTRIBUTE, [dent["faces"][n]["normal"] for n in numbers]) if moved else None
-            mesh = assets.model_mesh(role, part_points, faces, images, from_file_axes, origin, extra)
+            mesh = assets.model_mesh(role, part_points, faces, images, from_file_axes, origin, extra,
+                                     reverse=True)
             obj = bpy.data.objects.new(role, mesh)
             obj.location = origin
             collection.objects.link(obj)
             if moved:
                 obj.shape_key_add(name="Basis")
                 key = obj.shape_key_add(name="dent")
+                # Value 0: the car shows whole, as the game draws it; the key is the crumpled shape at value 1.
+                key.value = 0.0
                 for k, i in enumerate(points):
                     p = from_file_axes(dent["points"][i])
                     key.data[k].co = (p[0] - origin[0], p[1] - origin[1], p[2] - origin[2])
@@ -648,7 +702,7 @@ if bpy:
             faces = [dict(f, corners=[(number[c[0]], c[1], c[2]) for c in f["corners"]]) for f in faces
                      if all(c[0] in number for c in f["corners"])]
             points = [points[i] for i in kept]
-        mesh = assets.model_mesh("hull", points, faces, [None] * len(faces), from_file_axes)
+        mesh = assets.model_mesh("hull", points, faces, [None] * len(faces), from_file_axes, reverse=True)
         obj = bpy.data.objects.new("hull", mesh)
         obj.display_type = "WIRE"
         collection.objects.link(obj)
@@ -743,23 +797,50 @@ if bpy:
                 return {"CANCELLED"}
             return {"FINISHED"}
 
+    GAME_CAR_ITEMS = {}
+
+    def game_car_items(self, context):
+        """The dropdown's cars: names from the game folder typed in the dialog (read once per folder)."""
+        game = bpy.path.abspath(self.game)
+        if game not in GAME_CAR_ITEMS:
+            files = assets.game_files(game) if game else None
+            names = game_car_names(os.path.join(files or "", "locale"))
+            # Blender keeps the strings the callback returns: they stay in the dictionary.
+            GAME_CAR_ITEMS[game] = [(str(n), "%s [%d]" % (name, n), "The game's car %d" % n) for n, name in enumerate(names)]
+        return GAME_CAR_ITEMS[game]
+
     class ImportGameCar(bpy.types.Operator):
         """One of the game's cars from your game's files, laid out as a mod car to start from"""
         bl_idname = "import_scene.rc2k_game_car"
         bl_label = "Rally Championship game car"
         bl_options = {"REGISTER", "UNDO"}
         game: bpy.props.StringProperty(name="Game folder", subtype="DIR_PATH",
-                                       description="The game's folder (the one holding files)")
-        car: bpy.props.IntProperty(name="Car", min=0, max=len(GAME_CARS) - 1, description="The game's car, 0 to 33")
-        car_id: bpy.props.StringProperty(name="Collection", default="",
-                                         description="The collection's name (the car's id when exported)")
+                                       description="The game's folder (the one holding `files`): the car and its name "
+                                                   "are read from it")
+        car: bpy.props.EnumProperty(name="Car", items=game_car_items,
+                                    description="The game's car to import, as its car choice names it ([number])")
 
         def invoke(self, context, event):
-            return context.window_manager.invoke_props_dialog(self)
+            # The game folder kept in the extension's preferences is the dialog's start.
+            if not self.game:
+                self.game = assets.remembered_game_folder(context)
+            return context.window_manager.invoke_props_dialog(self, width=420)
+
+        def draw(self, context):
+            col = self.layout.column()
+            col.label(text="Imports one of the game's cars as a mod car to start from:")
+            col.label(text="its parts, pictures, wheels and hull, laid out as the exporter wants.")
+            col.separator()
+            col.prop(self, "game")
+            col.prop(self, "car")
 
         def execute(self, context):
+            number = int(self.car)
             try:
-                import_game_car(context, bpy.path.abspath(self.game), self.car, self.car_id or "car_%d" % self.car)
+                name = game_car_names(os.path.join(assets.game_files(bpy.path.abspath(self.game)) or "", "locale"))[number]
+                # The collection is named after the car (without its class mark); it holds the car's parts.
+                import_game_car(context, bpy.path.abspath(self.game), number, name.split(" (")[0])
+                assets.remember_game_folder(context, self.game)
             except (ValueError, OSError) as why:
                 self.report({"ERROR"}, str(why))
                 return {"CANCELLED"}

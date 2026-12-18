@@ -12,7 +12,9 @@
 //! mod the game refuses.
 
 use super::state::{Editor, Target};
-use rc2k_core::race::pace_file::{Anchor, Corner, Direction, FILE, Note, Phrase, Route};
+#[cfg(feature = "remote")]
+use rc2k_core::race::pace_file::{Anchor, Corner, Phrase};
+use rc2k_core::race::pace_file::{Direction, FILE, Note, Route};
 use rc2k_core::race::pace_suggest::Suggested;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::pace_doc::{MainRoad, PaceDoc};
@@ -325,6 +327,8 @@ pub(super) fn suggest(editor: &mut Editor) -> String {
             .suggested
             .extend(found.notes.into_iter().map(|s| (direction, s)));
     }
+    // Every suggestion starts ticked in the window's list.
+    editor.pace.window.ticked = vec![true; editor.pace.suggested.len()];
     told.dedup();
     let line = if editor.pace.suggested.is_empty() {
         "pace notes: nothing to suggest (the course has no start line, or no bend, crest or finish after it)".to_owned()
@@ -421,6 +425,7 @@ pub(super) fn take(
 }
 
 /// The suggestions in a line (the test driver's `editorpace suggest`).
+#[cfg(feature = "remote")]
 fn describe_suggested(editor: &Editor) -> String {
     let mut out = String::new();
     for direction in Direction::ALL {

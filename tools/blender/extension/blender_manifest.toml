@@ -1,0 +1,20 @@
+schema_version = "1.0.0"
+
+id = "rc2k_blender"
+version = "1.0.0"
+name = "Rally Championship mods"
+tagline = "Cars, models and asset packs for the game's mods"
+maintainer = "Diatosta"
+type = "add-on"
+
+# Extensions came with Blender 4.2; the add-ons are tested with Blender 5.3.
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+tags = ["Import-Export"]
+
+[permissions]
+# The add-ons write a mod's files (models, pictures, cars, assets.toml) into the folder the user names in the
+# export dialog, and read them (and the game's own files, from the game folder the user names) when importing.
+files = "Reads and writes mod files in the folders you choose"

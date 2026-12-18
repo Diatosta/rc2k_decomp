@@ -104,9 +104,11 @@ the stage from them, exactly as a race would.
 ### The sealed part
 
 The `0x100` bytes at `0x070` are enciphered. They hold a checksum, the player's name, the date
-and the car's set-up at the time of the race. The game writes them and never deciphers them
-again: nothing in playback depends on them, and a reader that only wants the race can skip
-them. The checksum doubles as the key that scrambles the stage time in the index, which ties a
+and the car's set-up at the time of the race. Playback deciphers them for one thing only: the
+direction a file without a `DIRN` section (below) drove its stage in, taken from `0x34` when the
+stage number at `0x33` is the header's stage (a network race's joiner had chosen some other
+stage, and such a file is refused with the reason, as is one whose part does not decipher to the
+checksum and the `6`). A reader that only wants the race can otherwise skip them. The checksum doubles as the key that scrambles the stage time in the index, which ties a
 time to the replay it was driven in.
 
 The plain bytes, before enciphering (offsets from the start of the sealed part):
@@ -420,6 +422,7 @@ sections. The sections of this version:
 | `PROG` | the record | Only in a race on a course a mod's program built ([Course builders](Program-course-builders#replays)): version `u16` (1), the mod id and the rally id (length byte, text), the module's SHA-256, the API version and host revision (`u32` each), the arguments (count `u32`, each a name and an `i64`), the stages (count `u32`, each the course number `u32` and a direction byte) and the SHA-256 of the program's output. The file has the modded version number; a damaged record makes the file unreadable. |
 | `RIVL` | 4 + 12 n | The rivals a car's time at a checkpoint is ranked against in a championship (n, at most 90): a u32 count, then for each a u32 name (numbered as in the best-times files), car and time (hundredths). Playback ranks against them; a file without the section (written before it was kept, or damaged) is ranked against the rivals the game holds when it plays. |
 | `LEAG` | 680 | The league table a car's time at a checkpoint is compared against in a time trial: ten u32 names, then for each of the sixteen splits the ten drivers' times there (u32, hundredths). Playback compares against it; a file without the section is compared against the table the game holds. |
+| `DIRN` | 4 | The direction the race drove its stage in, u32: 0 forward, 1 reverse (the race's own setting, before the few stages that run their course the other way turn it). Playback loads the stage that way. A file without it (written before it was kept, or damaged) takes the direction from the sealed part (above). |
 | `PLAY` | the record | Only in a race a mod's [program](Program-interface#start-state-modifiers-and-opponents) started with something that changes how the cars drive or how the race looks: the record [below](#the-play-section). A record this game cannot read makes it refuse the file with the reason (it would otherwise play the race with other figures). |
 
 #### The `PLAY` section

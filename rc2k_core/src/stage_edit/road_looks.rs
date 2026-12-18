@@ -9,7 +9,7 @@ use super::lines::LinePoint;
 use super::look::Look;
 use super::placement::{self, MAPPING_AT, Record};
 use super::road_line::Road;
-use super::road_sections::{RoadSection, Sidewalks};
+use super::road_sections::{RoadSection, Sides, Sidewalks};
 use crate::race::extended_course::{ExtraTexture, Traits};
 use crate::race::faces::BYTE_TEXTURES;
 use serde::{Deserialize, Serialize};
@@ -214,10 +214,23 @@ pub fn strip_look(look: Look) -> Look {
 pub fn road_textures<'a>(roads: impl IntoIterator<Item = (&'a Road, &'a [LinePoint])>) -> Vec<u16> {
     let mut wanted: Vec<u16> = Vec::new();
     for (road, points) in roads {
-        let sections = points
-            .iter()
-            .filter_map(|p| p.section)
-            .flat_map(|s| s.run.textures(s.road.texture));
+        // A section's road (and its run of pictures), its verge, and where it has sidewalks their
+        // tops and kerbs: what the builder lays and a junction cuts.
+        let sections = points.iter().filter_map(|p| p.section).flat_map(|s| {
+            let walks: Vec<u16> = if s.sidewalks.sides == Sides::None {
+                Vec::new()
+            } else {
+                (0..2)
+                    .map(|side| s.walk(side))
+                    .flat_map(|w| [w.look.texture, w.kerb_face().texture])
+                    .collect()
+            };
+            s.run
+                .textures(s.road.texture)
+                .into_iter()
+                .chain([s.verge.texture])
+                .chain(walks)
+        });
         for t in [road.road.texture, road.verge.texture, road.ground.texture]
             .into_iter()
             .chain(sections)
@@ -517,5 +530,16 @@ mod tests {
             vec![1, 2, 3, 9, 4]
         );
         assert!(road_textures([]).is_empty());
+        // A section with sidewalks: their tops and kerbs too (the junctions cut them).
+        let mut walked = point;
+        let mut section = walked.section.unwrap();
+        section.sidewalks.sides = Sides::Both;
+        section.sidewalks.look = look(7);
+        section.sidewalks.kerb_look = Some(look(8));
+        walked.section = Some(section);
+        assert_eq!(
+            road_textures([(&road, &[walked][..])]),
+            vec![1, 2, 3, 9, 7, 8]
+        );
     }
 }

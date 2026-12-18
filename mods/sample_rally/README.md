@@ -67,8 +67,8 @@ snow = 180
 ```
 
 `look` is a stage's number (or a look file of the mod, `"programs/night.look"`); `rain` or `snow` is how much falls.
-They change what the stage looks and sounds like, not how the car drives. A race in them is kept out of the best
-times (it is not the stage as the game runs it); its replay keeps them.
+They change what the stage looks and sounds like, not how the car drives. They are the rally's own, the same for
+every driver, so a race in them counts in the rally's own best times; its replay keeps them.
 
 ## Make your own
 

@@ -128,7 +128,10 @@ A rally of six `[[drive]]`s is listed as a rally of the game's is: six stages, e
 - the ten best arcade scores.
 
 A rally's stage times are its own, shared by the single rally, the time trial and the arcade, and apart
-from the game's records of the same stages.
+from the game's records of the same stages. A stage the rally's file runs in another look or in rain or snow
+([Rallies and cars](Mod-rallies-and-cars#a-stage-in-another-look-in-rain-or-in-snow)) counts there like any other: the
+weather is the rally's own, the same for every driver. A race a program changed (its cars, its field, or a look or
+weather of the program's) counts in no best times.
 
 - A rally keeps its records under the mod's **race fingerprint**, a hash of only the files that decide what a
   time means: course files and stages, edit lists and sections, the data tables (`files/a/textinfo`, car
