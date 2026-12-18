@@ -179,6 +179,10 @@ pub(super) struct Plan {
     /// a cut across the road that lies near one is moved onto it, so that the edge and the cut
     /// meet in a corner and no thin face lies between them.
     pub nudges: Vec<f64>,
+    /// The ways along the road where a rounded corner of a junction touches its edge
+    /// (`junction_patch`): the road is cut there, so that the corner's faces and the road's meet in
+    /// corners of both.
+    pub corner_cuts: Vec<f64>,
     /// Whether a square corner's two cuts face along their own legs (`junction_patch`, which lays
     /// the corner's wedge itself) and not along the line that halves the corner.
     pub split_corners: bool,
@@ -5200,7 +5204,7 @@ pub(super) mod tests {
     }
 
     /// The outline of a drawn face in metres (x, z, up), in the order round its edge.
-    fn ring_of(c: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    pub(crate) fn ring_of(c: &[[f64; 3]]) -> Vec<[f64; 3]> {
         if c.len() == 4 && c[2] != c[3] {
             vec![c[0], c[1], c[3], c[2]]
         } else {
@@ -6072,6 +6076,7 @@ pub(super) mod tests {
             gaps: Vec::new(),
             partings: Vec::new(),
             nudges: Vec::new(),
+            corner_cuts: Vec::new(),
             split_corners: false,
         };
         assert_eq!(plan.factors(50.0), [1.0, 1.0]);
