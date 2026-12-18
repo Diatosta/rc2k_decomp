@@ -164,6 +164,9 @@ pub struct Asks {
     pub keep: bool,
     /// Ctrl+J (the corners), Ctrl+Shift+J (in pairs) or the collapse button: the merge menu.
     pub merge: Option<rc2k_core::stage_edit::weld::MergeKind>,
+    /// Ctrl+E: extrude the picked edge; Ctrl+D: duplicate the picked faces (both from the mouse).
+    pub extrude: bool,
+    pub duplicate: bool,
 }
 
 /// A grab (G) in progress: the selection follows the mouse on a plane facing the camera, or only along
@@ -341,6 +344,18 @@ pub struct Editor {
     pub fresh_blank: bool,
     /// The course file the editor is to begin again from (a stage of a mod just saved or made).
     pub rebase: Option<Vec<u8>>,
+    /// The knife being drawn (Shift+K), and the cut it asked for, made where the course's texture
+    /// records can be read.
+    pub knife: Option<super::knife_ui::Knife>,
+    pub knife_cut: Option<super::knife_ui::Pending>,
+    /// Faces being extruded or duplicated, following the mouse until they are laid.
+    pub copying: Option<super::face_copy_ui::Copying>,
+    /// What a mode's edit will make and is to be picked once the course is built again (the
+    /// knife's pieces): instead of what is picked now.
+    pub follow_picks: Option<super::kept_picks::PickNames>,
+    /// What was picked when `rebase` was asked for, to be found again in the course it holds
+    /// (`None`: what is picked as the course is made again).
+    pub rebase_picks: Option<super::kept_picks::PickNames>,
     /// `rebase` is a program's second phase that kept the first phase's numbering: its faces are
     /// packed into cell runs for the engine, the editor keeps the numbers.
     pub rebase_unpacked: bool,
@@ -870,7 +885,7 @@ impl Editor {
     /// Whether the open mode takes over the editor's own edit `edit` (a bit of `HostEdits`): it is
     /// asked for, and its program makes entries of it, instead of the editor making it. Only a
     /// course a mod's program builds is changed by a mode's document alone.
-    pub fn mode_takes(&self, edit: u8) -> bool {
+    pub fn mode_takes(&self, edit: u16) -> bool {
         self.program.is_some()
             && self
                 .modes
@@ -929,7 +944,7 @@ impl Editor {
     }
 
     /// The table's kinds in order.
-    fn texture_kinds(&self) -> impl Iterator<Item = u32> + '_ {
+    pub fn texture_kinds(&self) -> impl Iterator<Item = u32> + '_ {
         // A game stage's edit list has textures of its own, after the extras.
         let listed = matches!(self.target, Target::Edits)
             .then(|| self.session.list().textures.iter().map(|t| t.kind))
@@ -1031,43 +1046,6 @@ impl Editor {
             self.session.is_removed(face),
             self.view_hidden.contains(&face),
         )
-    }
-
-    /// The picks let go that a rebuild took away or dropped (`was_away`: the faces that were taken
-    /// away before it), so that no outline or panel is left of a face that is no more.
-    pub fn drop_lost_picks(&mut self, was_away: &BTreeSet<u32>) {
-        let count = self.image.faces.len();
-        let keeps = |face: u32| {
-            rc2k_core::stage_edit::pick::pick_survives(
-                face,
-                count,
-                was_away.contains(&face),
-                self.session.is_removed(face),
-            )
-        };
-        let picked = self.picked_face();
-        let selected: BTreeSet<u32> = self
-            .selected
-            .iter()
-            .copied()
-            .filter(|&f| keeps(f))
-            .collect();
-        let hits: Vec<_> = self
-            .hits
-            .iter()
-            .copied()
-            .filter(|h| keeps(h.face))
-            .collect();
-        let lost = picked.is_some_and(|f| !keeps(f));
-        self.selected = selected;
-        self.hits = hits;
-        if lost {
-            self.picked = 0;
-            self.facts = None;
-            self.sync_corners();
-        } else if let Some(face) = picked {
-            self.picked = self.hits.iter().position(|h| h.face == face).unwrap_or(0);
-        }
     }
 
     /// The face picked, if any.

@@ -228,6 +228,10 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         }
         Cmd::SwitchPicking => super::panel::switch_mode(editor),
         Cmd::Grab => editor.asks.grab = true,
+        Cmd::Knife => super::knife_ui::begin(editor),
+        Cmd::Split => super::face_copy_ui::split(editor),
+        Cmd::Extrude => editor.asks.extrude = true,
+        Cmd::Duplicate => editor.asks.duplicate = true,
         Cmd::MergeCorners => editor.asks.merge = Some(MergeKind::Corners),
         Cmd::MergePairs => editor.asks.merge = Some(MergeKind::Pairs),
         Cmd::Collapse => editor.asks.merge = Some(MergeKind::Collapse),

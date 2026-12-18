@@ -539,6 +539,12 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
         .iter()
         .map(|(entry, record)| built::TextureRecord::new(*entry, **record))
         .collect();
+    parts.face_pictures = built
+        .course
+        .pictures
+        .iter()
+        .map(|&(face, corners)| built::FacePicture::new(face, corners))
+        .collect();
     parts.map = map;
     parts.timed = timed;
     Ok(parts)
@@ -1192,6 +1198,15 @@ pub fn second_numbered(
         .iter()
         .map(|r| (r.entry as usize, Box::new(r.record)))
         .collect();
+    // A knife's cut lays its pieces' pictures by the textures' records: the game's are read only
+    // for it.
+    if plan
+        .edits
+        .iter()
+        .any(|e| matches!(e.edit, join_edit::Edit::Cut { .. }))
+    {
+        table.game = crate::game_records(&table.kinds, &kind_records(source)?);
+    }
     let table_before = table.clone();
     table.grow_for(&plan.edits);
     let done = join_edit::apply_hiding_with(&mut image, &plan.edits, &frame, &table, hiding);
@@ -1214,11 +1229,15 @@ pub fn second_numbered(
         let count = crate::course::dword(course, 4) as usize;
         course[at..at + count * RECORD].to_vec()
     };
+    // The faces' own picture corners, by the numbers the course file gives them.
+    let mut face_pictures: Vec<(u32, crate::course::PictureCorners)> =
+        image.pictures.iter().map(|(&k, &c)| (k, c)).collect();
     let (file, cells) = match finish {
         Finish::Pack => {
             let packed = image.pack();
             origins = origins_of(&packed.origins, &request.places, &request.ways)?;
             let cells = packed.records.len() / RECORD;
+            face_pictures.clone_from(&packed.pictures);
             (packed.file(), cells)
         }
         Finish::Keep => {
@@ -1308,7 +1327,7 @@ pub fn second_numbered(
             )
             .into_bytes(),
             // The base's own list (a base the editor gave back) is not this phase's.
-            tag::OUT_SKIPPED => continue,
+            tag::OUT_SKIPPED | tag::OUT_FACE_PICTURES => continue,
             // The lists the objects put changed are written in their place, from the tables.
             tag::OUT_SLOTS | tag::OUT_PICTURES if tables.is_some() => continue,
             tag::OUT_TEXTURES | tag::OUT_TEXTURE_RECORDS if table_grew => continue,
@@ -1327,6 +1346,22 @@ pub fn second_numbered(
         .map_err(|e| format!("the skipped entries: {e}"))?
     {
         out.record(tag::OUT_SKIPPED, list).map_err(too_long)?;
+    }
+    if !face_pictures.is_empty() {
+        let mut pictures = BlockWriter::new();
+        let mut picture_parts = Parts::new();
+        picture_parts.face_pictures = face_pictures
+            .iter()
+            .map(|&(face, corners)| built::FacePicture::new(face, corners))
+            .collect();
+        picture_parts.write(&mut pictures).map_err(too_long)?;
+        let pictures = pictures.finish();
+        let pictures = Block::parse(&pictures).map_err(|e| format!("the face pictures: {e}"))?;
+        let record = pictures
+            .required(tag::OUT_FACE_PICTURES)
+            .map_err(|e| format!("the face pictures: {e}"))?;
+        out.record(tag::OUT_FACE_PICTURES, record)
+            .map_err(too_long)?;
     }
     Ok(out.finish())
 }

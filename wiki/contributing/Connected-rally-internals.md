@@ -793,8 +793,31 @@ A document is a rally driven one way, of the kinds of entries a rally's joins ha
 
 | Kind | Phase | What it does |
 | --- | --- | --- |
-| Delete a face (the `[[join.hide]]` table of old files), Delete faces (`[[join.hide_faces]]`), Move a corner, Move corners (`[[join.move_corners]]`), Lay a face, Take a picture, Merge corners, Light of corners, Texture of faces, Switches of faces, Picture over faces, Opacity of the picture over corners, Face laid by a tool (`[[join.lay]]`), Object put on the course (`[[join.object]]`), Ground sculpted (`[[join.sculpt]]`) | after the build | change the finished course's faces and objects (the second phase) |
+| Delete a face (the `[[join.hide]]` table of old files), Delete faces (`[[join.hide_faces]]`), Move a corner, Move corners (`[[join.move_corners]]`), Lay a face, Take a picture, Merge corners, Light of corners, Texture of faces, Switches of faces, Picture over faces, Opacity of the picture over corners, Face laid by a tool (`[[join.lay]]`), Object put on the course (`[[join.object]]`), Ground sculpted (`[[join.sculpt]]`), Cut faces (`[[join.knife]]`), Split faces off (`[[join.split]]`) | after the build | change the finished course's faces and objects (the second phase) |
 | Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change takes effect when the editor is opened again) |
+
+**Faces cut by the knife** (`[[join.knife]]`: `at`, a place on the cut, x, y, z in metres of the finished course;
+`across`, a direction square to the cut; the faces as `[[join.knife.face]]` tables or `runs`, as *Delete faces*
+names them; the editor's **Shift+K**). Not the hand fixes' `[[join.cut]]`, which takes a stage's faces away beyond a
+line. Each named face the plane crosses is taken away and laid again at the end of the course as its pieces, cut
+edge to edge (`rc2k_program::knife`: each of the two triangles the game draws it as on its own, so the pieces look as
+the face did); a face of the course that shares an edge the cut crosses (welded or not, its corners at the same
+places) is laid again too with the new corner on that edge, so no crack opens. Each new corner's light, the
+opacity of the picture over the face and the back's bytes are mixed along its edge; the pieces of a face whose
+picture is laid by its corners carry picture corners of their own (the course's `FPIC`, given to the game as the
+result's `face_pictures`) that show their parts of the face's picture, worked out from the texture's info record
+(the course table's own, else the game's record of its kind); a picture laid from the world needs none, and the
+picture over a face's own (a fade) gets corners of its own (bit 31 of the face number, `OVER_PICTURE`) where it is
+laid otherwise than the pieces' own corners lay it (`knife::piece_pictures`). The entry is left out (red) when its
+line crosses none of its faces, a face is crossed twice (bent in) or its texture's record is not known. The pieces are made faces, named by their
+centres by later entries.
+
+**Faces split off** (`[[join.split]]`: the faces as `[[join.split.face]]` tables or `runs`; the editor's **Y**):
+each corner a named face shares with a face that is not named (and not taken away), as the same point or at the
+same place, gets a point of its own that the named faces use (they keep their numbers). The copy stands the least
+step the course holds (a 65536th of a metre on each axis) toward the middle of the faces using it: the editor joins
+corners by their places when it moves them, so the faces split off then move alone and the others stay; no gap
+shows. Left out (red) when the faces share no corner with others.
 
 **An object put on the course** (`[[join.object]]`: `kind`, `at` x, y, z in metres of the finished course, `turn` in
 degrees, optional `record`, `skins` and `pictures`; an after-the-build entry, so the editor puts and takes back an

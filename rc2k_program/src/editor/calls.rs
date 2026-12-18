@@ -250,6 +250,25 @@ pub enum HostEditIn {
         /// How far, in course units.
         by: [i32; 3],
     },
+    /// [`CUT`](super::mode::HostEdits::CUT): the faces cut in two along the plane of the line the
+    /// knife drew (the plane through `at` square to `across`; [`knife`](crate::knife) works out
+    /// the pieces, and the faces beside them that share an edge the cut crosses get the new corner
+    /// on it too).
+    Cut {
+        /// A place on the plane, in course units (x, y up, z).
+        at: [i32; 3],
+        /// A direction square to the plane, as a vector of length [`CUT_ACROSS`].
+        across: [i32; 3],
+        /// The faces cut, by number.
+        faces: Vec<u32>,
+    },
+    /// [`SPLIT`](super::mode::HostEdits::SPLIT): the faces split off the faces they share corners
+    /// with ([`face_copy::split_points`](crate::face_copy::split_points)): each corner they share
+    /// with a face that is not one of them becomes a point of their own.
+    Split {
+        /// The faces, by number.
+        faces: Vec<u32>,
+    },
     /// [`ADD_FACES`](super::mode::HostEdits::ADD_FACES): what one of the editor's tools that lay
     /// faces made (New face, New wall, the line tools), all as one step of undo: faces laid, faces
     /// of the course taken away (the ground a fence cuts), objects put (the poles of a line) and
@@ -340,6 +359,9 @@ pub struct SculptedPlace {
 /// The most faces laid, faces taken away, switch changes and objects one [`HostEditIn::Laid`]
 /// call holds, each (a plan of more is told in several).
 pub const MOST_LAID: usize = 64;
+
+/// The length of [`HostEditIn::Cut`]'s `across`: a direction told to a millionth.
+pub const CUT_ACROSS: i32 = 1_000_000;
 /// The most objects one [`HostEditIn::ObjectsAway`] or [`HostEditIn::ObjectsMoved`] holds: an
 /// object is named by where it stands, so a mode makes an entry for each, and a call may make
 /// [`MAX_EDITOR_OPS`](crate::limits::MAX_EDITOR_OPS) ops (a group counting its ops); half of them
@@ -488,6 +510,17 @@ impl TranslateIn {
             HostEditIn::Move { by } => {
                 out.u8(10).i32(by[0]).i32(by[1]).i32(by[2]);
             }
+            HostEditIn::Split { faces } => {
+                out.u8(24);
+                write_ids(out, faces);
+            }
+            HostEditIn::Cut { at, across, faces } => {
+                out.u8(23);
+                for v in at.iter().chain(across) {
+                    out.i32(*v);
+                }
+                write_ids(out, faces);
+            }
             HostEditIn::Laid {
                 faces,
                 switches,
@@ -606,6 +639,14 @@ impl TranslateIn {
             },
             10 => HostEditIn::Move {
                 by: [f.i32()?, f.i32()?, f.i32()?],
+            },
+            24 => HostEditIn::Split {
+                faces: read_ids(f)?,
+            },
+            23 => HostEditIn::Cut {
+                at: [f.i32()?, f.i32()?, f.i32()?],
+                across: [f.i32()?, f.i32()?, f.i32()?],
+                faces: read_ids(f)?,
             },
             11 => {
                 let n = usize::from(f.u16()?);
@@ -1105,6 +1146,16 @@ mod tests {
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::Move { by: [10, -20, 30] },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Split { faces: vec![4, 1] },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Cut {
+                    at: [65_536, -3, 7],
+                    across: [0, -CUT_ACROSS, 0],
+                    faces: vec![9, 2],
+                },
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::Laid {

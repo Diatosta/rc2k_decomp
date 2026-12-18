@@ -166,6 +166,7 @@ pub mod draw;
 pub mod editor;
 pub mod error;
 pub mod event;
+pub mod face_copy;
 #[cfg(feature = "guest")]
 pub mod guest;
 #[cfg(feature = "guest")]
@@ -174,6 +175,7 @@ pub mod handlers;
 pub mod hex;
 pub mod hud;
 pub mod kind;
+pub mod knife;
 pub mod limits;
 pub mod menu;
 pub mod page;

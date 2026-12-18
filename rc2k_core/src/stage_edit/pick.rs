@@ -130,12 +130,6 @@ pub fn taken_away_listed(taken_away: impl IntoIterator<Item = u32>, face_count: 
     listed
 }
 
-/// Whether a face picked before a rebuild is still picked after it: the course still has it and a
-/// rebuild has not taken it away (a face that was already taken away and picked from the list stays).
-pub fn pick_survives(face: u32, face_count: usize, was_away: bool, is_away: bool) -> bool {
-    (face as usize) < face_count && (was_away || !is_away)
-}
-
 /// The faces the ray meets and `wanted` is true of, nearest first.
 pub fn pick(image: &CourseImage, ray: &Ray, wanted: impl Fn(u32) -> bool) -> Vec<Hit> {
     let mut hits: Vec<Hit> = image
@@ -212,15 +206,6 @@ pub fn sight_blocked(
 mod tests {
     use super::super::image::tests::straight;
     use super::*;
-
-    #[test]
-    fn a_pick_a_rebuild_took_away_or_dropped_does_not_survive_it() {
-        assert!(pick_survives(3, 10, false, false));
-        assert!(!pick_survives(3, 10, false, true));
-        assert!(pick_survives(3, 10, true, true));
-        assert!(!pick_survives(10, 10, false, false));
-        assert!(!pick_survives(12, 10, true, true));
-    }
 
     #[test]
     fn a_face_taken_away_or_hidden_is_not_pickable() {

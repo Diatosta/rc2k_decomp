@@ -189,6 +189,7 @@ bank a section names; the rest are for a course that goes beyond one stage's tab
 | `OUT_MAP` | `0x018C` | The route's map, as tiles. |
 | `OUT_TIMED` | `0x018D` | The timed places with the stage each belongs to. |
 | `OUT_ORIGINS`, `OUT_SKIPPED`, `OUT_PLAN_TARGET`, `OUT_PLAN_ENTRY` | `0x018E` .. `0x0191` | For an editor mode: [Editor modes](Program-editor-modes). |
+| `OUT_FACE_PICTURES` | `0x0194` | Faces that carry picture corners of their own (`built::FacePicture`: a `u32` count, then for each the face's number and its four corners' u, v as `u32` in 2^-24 of a page; rising, each face once): a face cut out of a tile shows its part of the picture. The game puts them in the course's `FPIC` section ([Course files](Course-files#the-extended-course-format)); with a course that is a container already they are refused. |
 | `OUT_PLAN_MODE_DOCUMENTS` | `0x0193` | A plan's answer, empty, with `OUT_PLAN_TARGET` and no `OUT_PLAN_ENTRY`: the game reads the entries from the target's documents of the mod's modes on a built course (above). |
 
 The typed forms of the optional records are in `rc2k_program::built` (`course.parts`).

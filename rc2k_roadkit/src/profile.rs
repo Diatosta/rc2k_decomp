@@ -3028,6 +3028,7 @@ pub(crate) mod tests {
             points: Vec::new(),
             faces: Vec::new(),
             origin: Vec::new(),
+            pictures: Default::default(),
         };
         let quad = |image: &mut CourseImage, corners: [[f64; 3]; 4], tex: u8, sw: u16| {
             let base = image.points.len() as u32;

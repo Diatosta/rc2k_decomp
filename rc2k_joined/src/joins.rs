@@ -120,6 +120,10 @@ struct JoinText {
     #[serde(default)]
     move_corners: Vec<Spanned<join_edit::MoveCornersText>>,
     #[serde(default)]
+    knife: Vec<Spanned<join_edit::CutText>>,
+    #[serde(default)]
+    split: Vec<Spanned<join_edit::SplitText>>,
+    #[serde(default)]
     corner: Vec<Spanned<join_edit::CornerText>>,
     #[serde(default)]
     quad: Vec<Spanned<join_edit::QuadText>>,
@@ -640,6 +644,14 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
                 .map_err(|w| bad("a move of corners", w))?;
             entries.push(Entry::MoveCorners(m.get_ref().clone()));
         }
+        for f in &join.split {
+            f.get_ref().edit().map_err(|w| bad("a split", w))?;
+            entries.push(Entry::Split(f.get_ref().clone()));
+        }
+        for c in &join.knife {
+            c.get_ref().edit().map_err(|w| bad("a knife cut", w))?;
+            entries.push(Entry::Cut(c.get_ref().clone()));
+        }
         for c in &join.corner {
             c.get_ref().edit().map_err(|w| bad("a corner", w))?;
             entries.push(Entry::Corner(c.get_ref().clone()));
@@ -1076,6 +1088,14 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
                 let l = line_of(source, m.span().start);
                 out.edits.push(edit(l, m.get_ref().edit())?);
             }
+            for f in &join.split {
+                let l = line_of(source, f.span().start);
+                out.edits.push(edit(l, f.get_ref().edit())?);
+            }
+            for c in &join.knife {
+                let l = line_of(source, c.span().start);
+                out.edits.push(edit(l, c.get_ref().edit())?);
+            }
             for c in &join.corner {
                 let l = line_of(source, c.span().start);
                 out.edits.push(edit(l, c.get_ref().edit())?);
@@ -1337,6 +1357,26 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn knife_cuts_and_splits_are_read_as_edits_in_their_order() {
+        use crate::join_edit::Edit;
+        let text = "[[join]]\nstages = [41, 42]\n\
+             [[join.split]]\n\
+             [[join.split.face]]\nstage = 41\nface = 3\nkind = 3\n\
+             [[join.knife]]\nat = [1.0, 2.0, 3.0]\nacross = [0.0, 0.0, 1.0]\n\
+             [[join.knife.face]]\nstage = 42\nface = 5\nkind = 3\n";
+        let plan = plan(
+            text,
+            &images(),
+            &Course::uniform(&[41, 42], Direction::Forward),
+        )
+        .unwrap();
+        assert_eq!(plan.edits.len(), 2);
+        assert!(matches!(plan.edits[0].edit, Edit::Split(_)));
+        assert!(matches!(plan.edits[1].edit, Edit::Cut { .. }));
+        assert!(plan.edits[0].line < plan.edits[1].line);
     }
 
     #[test]

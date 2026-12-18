@@ -7,16 +7,19 @@ use rc2k_joined::doc_entries::{self, DocEntry, JoinTo, MODE, corner_lists, face_
 use rc2k_joined::editor_mode;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::{
-    ANY_KIND, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
+    ANY_KIND, CornerLightText, CornerRefText, CornerText, CutText, FaceRef, FacesOverText,
     FacesSwitchesText, FacesTextureText, HideFacesText, LayText, LightBy,
     MOST_FACES as MOST_ENTRY_FACES, MergeAt, MergeText, MoveCornersText, OBJECT_KIND, SculptText,
+    SplitText,
 };
 use rc2k_joined::joins::ObjectText;
 use rc2k_joined::sculpt_edit::{self, SculptMove};
 use rc2k_joined::stage_names::StageNames;
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
-use rc2k_program::editor::calls::{EditorCallIn, HostEditIn, OpenIn, SculptedPlace, TranslateIn};
+use rc2k_program::editor::calls::{
+    CUT_ACROSS, EditorCallIn, HostEditIn, OpenIn, SculptedPlace, TranslateIn,
+};
 use rc2k_program::editor::fade;
 use rc2k_program::editor::ops::{Op, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
@@ -721,6 +724,8 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::OverOpacity(value) => opacity_places(Opacity::To(*value)),
         HostEditIn::OverFade => opacity_places(Opacity::Fade),
         HostEditIn::Hide { faces } => hide(faces),
+        HostEditIn::Cut { at, across, faces } => cut(*at, *across, faces),
+        HostEditIn::Split { faces } => split(faces),
         HostEditIn::Merge { place } => merge(u32::from(*place)),
         HostEditIn::MergePairs { place } => merge_pairs(u32::from(*place)),
         HostEditIn::Collapse { place, faces } => collapse(u32::from(*place), faces),
@@ -1031,6 +1036,45 @@ fn hide(numbers: &[u32]) -> Result<Vec<Op>, String> {
             ops,
         },
         status(format!("{n} face(s) deleted from the joins"), false),
+    ])
+}
+
+/// The faces `numbers` cut along the plane through `at` square to `across` (the knife's line):
+/// one entry for each join the faces are of, one step.
+fn cut(at: [i32; 3], across: [i32; 3], numbers: &[u32]) -> Result<Vec<Op>, String> {
+    let names = named_faces(numbers)?;
+    let n = names.len();
+    let at = at.map(|v| f64::from(v) / UNITS);
+    let across = across.map(|v| f64::from(v) / f64::from(CUT_ACROSS));
+    let ops = face_ops(names, |faces, runs| {
+        Entry::Cut(CutText {
+            faces,
+            runs,
+            at,
+            across,
+        })
+    })?;
+    Ok(vec![
+        Op::Group {
+            label: "cut faces".into(),
+            ops,
+        },
+        status(format!("{n} face(s) cut in the joins"), false),
+    ])
+}
+
+/// The faces `numbers` split off the faces they share corners with: one entry for each join the
+/// faces are of, one step.
+fn split(numbers: &[u32]) -> Result<Vec<Op>, String> {
+    let names = named_faces(numbers)?;
+    let n = names.len();
+    let ops = face_ops(names, |faces, runs| Entry::Split(SplitText { faces, runs }))?;
+    Ok(vec![
+        Op::Group {
+            label: "split faces off".into(),
+            ops,
+        },
+        status(format!("{n} face(s) split off in the joins"), false),
     ])
 }
 

@@ -158,8 +158,8 @@ Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
 - `OverlayValidity`: `Static`, `UntilChange(mask)` with the bits `CHANGE_DOCUMENT` (1), `CHANGE_SELECTION` (2) and
   `CHANGE_COURSE` (4) (another bit refuses the program; with 0 the drawing is kept whatever changes), `Camera(metres)` (while the camera is within that distance of where it was), or `Every`.
 - Keys: `Key::plain(b'K')`, `Key::with(KeyCode::Char(b'K'), CTRL)` or a function key. The game keeps these: function
-  keys F1, F2, F3 (the editor's second view; Shift+F3 swaps it with the main view), F4 (the editor's outliner) and F9 to F12, and F5 to F8 (the editor's workspaces); the letters W A S D Q E C M R T N G H X Y Z V B O I with no modifier but Shift, and L (lays the picture from above), F (frames the picked faces) and K (the texture browser) the same way; the digits 1 to 5;
-  Ctrl+S, Z, Y, W, F and T; Ctrl+0; Alt+H (shows the hidden faces) and Alt+A (lets go of the selection). (Ctrl+Space, the command palette, cannot be named: a key is a letter, a digit or F1 to F12; a mode's tools and commands are listed in the palette and the right-click menu with their keys.) (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
+  keys F1, F2, F3 (the editor's second view; Shift+F3 swaps it with the main view), F4 (the editor's outliner) and F9 to F12, and F5 to F8 (the editor's workspaces); the letters W A S D Q E C M R T N G H X Y Z V B O I with no modifier but Shift, and L (lays the picture from above), F (frames the picked faces) and K (the texture browser; Shift+K the knife) the same way; the digits 1 to 5;
+  Ctrl+S, Z, Y, W, F, T, E and D; Ctrl+0; Alt+H (shows the hidden faces) and Alt+A (lets go of the selection). (Ctrl+Space, the command palette, cannot be named: a key is a letter, a digit or F1 to F12; a mode's tools and commands are listed in the palette and the right-click menu with their keys.) (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
   it while the mode is open.) A key on one of them, or on two specs of one mode, refuses the program.
 
 ### Host edits
@@ -179,6 +179,8 @@ does not take is refused with "not changed: this course is built by a mod's prog
 | `SWITCHES` | The switches of faces (solid wall, no driving, wet surface) |
 | `LIGHT` | The light of corners |
 | `OVER` | The picture over a face's own and its opacity |
+| `SPLIT` | Faces split off the faces they share corners with (`HostEditIn::Split`; `rc2k_program::face_copy::split_points`) |
+| `CUT` | The knife: faces cut in two along a line (`HostEditIn::Cut`: a place on the cut, a direction square to it, the faces; `rc2k_program::knife` works out the pieces as the editor does) |
 
 `HostEdits(0)` takes none; `HostEdits::ALL` takes all. A mode on a stage of its own (`ModeCourse::OwnStage`) takes
 none: the editor's tools change the stage itself there, and a mode that names any refuses the program at its start.

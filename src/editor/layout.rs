@@ -258,6 +258,8 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::paint::draw(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
+        super::knife_ui::draw(ui, editor);
+        super::face_copy_ui::draw(ui, &screen, editor);
         super::inset::marks(ui, &screen, editor);
         super::status::draw_rings(ui, &screen, editor);
         super::problem_spot::draw(ui, &screen, editor);
@@ -605,6 +607,40 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
         editor,
         Cmd::CopyPicture,
         Some("The face clicked last gives its own picture to the other selected faces."),
+        false,
+    );
+    command_button(
+        ui,
+        editor,
+        Cmd::Extrude,
+        Some(
+            "The picked face's edge nearest the mouse (or, picking corners, the edge of the two picked) carried on: a new face beyond it, the face's copy; the mouse places its far edge.",
+        ),
+        false,
+    );
+    command_button(
+        ui,
+        editor,
+        Cmd::Duplicate,
+        Some("The picked faces copied; the mouse places the copies."),
+        false,
+    );
+    command_button(
+        ui,
+        editor,
+        Cmd::Split,
+        Some(
+            "The picked faces get points of their own where they share corners with faces not picked: moving them then leaves the others where they are.",
+        ),
+        false,
+    );
+    command_button(
+        ui,
+        editor,
+        Cmd::Knife,
+        Some(
+            "Draw a line over the view (two clicks or a drag): the selected faces it crosses (or, with none selected, the faces under it) are cut in two along it.",
+        ),
         false,
     );
     ui.text_disabled("G grabs with the mouse (Ctrl+Space: every command)");

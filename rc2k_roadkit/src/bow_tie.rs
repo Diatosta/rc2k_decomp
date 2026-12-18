@@ -184,6 +184,7 @@ mod tests {
                 .collect(),
             faces: Vec::new(),
             origin: Vec::new(),
+            pictures: Default::default(),
         };
         let mut face = [0u8; FACE];
         face[1] = 3;

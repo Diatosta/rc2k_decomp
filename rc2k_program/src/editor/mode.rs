@@ -374,32 +374,36 @@ impl OverlaySpec {
 /// assert!(!edits.takes(HostEdits::LIGHT));
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HostEdits(pub u8);
+pub struct HostEdits(pub u16);
 
 impl HostEdits {
     /// Moving corners (the item panel's coordinates, the arrow keys, G) and merging them
     /// (Ctrl+J), and the Sculpt tool's strokes (ground raised and lowered).
-    pub const MOVE_CORNERS: u8 = 1;
+    pub const MOVE_CORNERS: u16 = 1;
     /// Taking faces away (Del).
-    pub const HIDE: u8 = 2;
+    pub const HIDE: u16 = 2;
     /// Putting a texture of the course's table on faces.
-    pub const TEXTURE: u8 = 4;
+    pub const TEXTURE: u16 = 4;
     /// The faces the editor's tools lay (New face, New wall, the line tools), with the switches
     /// those tools change on the faces beside them.
-    pub const ADD_FACES: u8 = 8;
+    pub const ADD_FACES: u16 = 8;
     /// Objects: put, moved, turned and taken away.
-    pub const OBJECTS: u8 = 16;
+    pub const OBJECTS: u16 = 16;
     /// The switches of faces (solid wall, no driving, wet surface).
-    pub const SWITCHES: u8 = 32;
+    pub const SWITCHES: u16 = 32;
     /// The light of corners (the item panel's Set, Darken and Lighten).
-    pub const LIGHT: u8 = 64;
+    pub const LIGHT: u16 = 64;
     /// The picture over a face's own: its texture and its opacity at the corners.
-    pub const OVER: u8 = 128;
+    pub const OVER: u16 = 128;
+    /// The knife: faces cut in two along a line drawn over the view.
+    pub const CUT: u16 = 256;
+    /// Split: faces given points of their own where they share corners with faces not picked.
+    pub const SPLIT: u16 = 512;
     /// Every edit above.
-    pub const ALL: u8 = 255;
+    pub const ALL: u16 = 1023;
 
     /// Whether the set holds the edit `edit` (one of the bits above).
-    pub const fn takes(self, edit: u8) -> bool {
+    pub const fn takes(self, edit: u16) -> bool {
         self.0 & edit != 0
     }
 }
@@ -549,7 +553,7 @@ impl ModeSpec {
             .text(&self.help)
             .u8(self.course.code())
             .u32(self.handler)
-            .u8(self.host_edits.0);
+            .u16(self.host_edits.0);
         out.count(self.documents.len());
         for d in &self.documents {
             out.text(&d.name).text(&d.template).u32(d.max_bytes);
@@ -593,7 +597,7 @@ impl ModeSpec {
         let help = String::from(f.text()?);
         let course = ModeCourse::from_code(f.u8()?)?;
         let handler = f.u32()?;
-        let host_edits = HostEdits(f.u8()?);
+        let host_edits = HostEdits(f.u16()?);
         let mut documents = Vec::new();
         for _ in 0..count(f, 10)? {
             documents.push(DocumentSpec {
