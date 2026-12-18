@@ -31,6 +31,10 @@ part of the body):
 | `mirror_a`, `mirror_b` | 12, 13 | the mirrors, come off; drawn from inside | no |
 | `hull` | | the collision points (see below) | no |
 
+Keep the driver's eye (and the interior eye) outside the `windows` mesh: the glass is drawn with the game's glass
+picture, pale streaks, so a glass box that surrounds the eye fills the in-car view with streaks. Model the glass as
+sheets (a windscreen, side panes) that the eye looks through, and set `rc2k_driver_eye` where the driver sits.
+
 The wheels turn about their axles and steer, so a wheel mesh is centred on its axle (the game's wheel is a short
 cylinder along X). The add-on measures the axles from the four wheel meshes: the left ones at -X, the front ones at -Y.
 A part that is missing is not on the car, and so cannot fall off.
