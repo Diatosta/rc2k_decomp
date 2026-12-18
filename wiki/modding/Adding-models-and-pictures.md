@@ -294,7 +294,7 @@ the pack's files exactly as they are. The file was made by a script, `tools/test
 
 ## Importing models
 
-The add-on reads what it writes, and the game's own models:
+The add-on reads what it writes, and the game's own models (the game's folder is kept in the extension's preferences, "Game folder": the model and stage imports open their file picker in it, and the game's folder of a file you pick is saved back):
 
 - **File > Import > Rally Championship asset pack** reads a mod's `assets.toml`: every model a mesh named by its name,
   side by side in a collection named by the mod's folder, with its custom properties and its pictures as materials

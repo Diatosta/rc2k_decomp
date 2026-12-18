@@ -406,6 +406,12 @@ def game_root(path):
     return None
 
 
+def game_folder_of(path):
+    """The game's folder (the one holding `files`) that a file of the game is in, else None."""
+    files = game_root(path)
+    return os.path.dirname(files) if files else None
+
+
 def kind_of_file(path):
     """The object kind of a game model file by its name (`OBJnnnn.RO3`), or None."""
     name = os.path.splitext(os.path.basename(path))[0].lower()
@@ -528,6 +534,7 @@ def read_course(data):
 
 
 def _self_test():
+    assert game_folder_of("/nonexistent/x.ro3") is None
     data = build_ro3(
         [(0, 0, 0), (1, 0, 0), (0, 1, 0)],
         [{"corners": [(0, 0, 0), (1, 256, 0), (2, 0, 256)], "place": 0, "normal": (0, 0, 1)}],
@@ -936,6 +943,34 @@ if bpy:
         if layer:
             context.view_layer.active_layer_collection = layer
 
+    def remembered_game_folder(context):
+        """The game folder kept in the extension's preferences ("" when none, or when the add-on runs on its own,
+        not as the extension)."""
+        entry = context.preferences.addons.get(__package__) if __package__ else None
+        return entry.preferences.game_folder if entry else ""
+
+    def remember_game_folder(context, folder):
+        """Keeps `folder` as the extension's game folder (when it is the game's and not what is kept). Blender saves
+        preferences by itself when it closes (if the user lets it), but a value set from Python does not mark them
+        changed, so they are saved here at once, only when the user's "Auto-Save Preferences" is on."""
+        entry = context.preferences.addons.get(__package__) if __package__ else None
+        folder = os.path.abspath(bpy.path.abspath(folder)) if folder else ""
+        if entry is None or not folder or game_files(folder) is None or entry.preferences.game_folder == folder:
+            return
+        entry.preferences.game_folder = folder
+        if context.preferences.use_preferences_save:
+            bpy.ops.wm.save_userpref()
+
+    def pick_in_game_folder(operator, context, *inside):
+        """Opens the file picker of an import in the remembered game folder (in `inside` of its `files`), when there
+        is one and the picker has no place of its own yet."""
+        folder = remembered_game_folder(context)
+        files = game_files(folder) if folder else None
+        if files and not operator.filepath:
+            operator.filepath = os.path.join(files, *inside) + os.sep
+        context.window_manager.fileselect_add(operator)
+        return {"RUNNING_MODAL"}
+
     class ImportModel(bpy.types.Operator, ImportHelper):
         """A model file (.ro3) as a mesh, with its pictures from the mod's assets.toml (or the game's)"""
         bl_idname = "import_scene.rc2k_model"
@@ -945,6 +980,9 @@ if bpy:
         files: bpy.props.CollectionProperty(type=bpy.types.OperatorFileListElement, options={"HIDDEN", "SKIP_SAVE"})
         directory: bpy.props.StringProperty(subtype="DIR_PATH", options={"HIDDEN", "SKIP_SAVE"})
 
+        def invoke(self, context, event):
+            return pick_in_game_folder(self, context, "a")
+
         def execute(self, context):
             paths = [os.path.join(self.directory, f.name) for f in self.files if f.name] or [self.filepath]
             try:
@@ -953,6 +991,7 @@ if bpy:
                     files = game_root(path)
                     if files:
                         import_game_model(files, path, collection)
+                        remember_game_folder(context, os.path.dirname(files))
                         continue
                     folder = mod_folder_of(path)
                     mod = ModFolder(folder) if folder else None
@@ -1050,9 +1089,13 @@ if bpy:
         filter_glob: bpy.props.StringProperty(default="LOCALDAT;localdat", options={"HIDDEN"})
         course: bpy.props.BoolProperty(name="Course", default=True, description="The course's ground and walls")
 
+        def invoke(self, context, event):
+            return pick_in_game_folder(self, context, "levels")
+
         def execute(self, context):
             try:
                 count = import_stage(context, self.filepath, self.course)
+                remember_game_folder(context, game_folder_of(self.filepath))
             except (ValueError, OSError) as why:
                 self.report({"ERROR"}, str(why))
                 return {"CANCELLED"}

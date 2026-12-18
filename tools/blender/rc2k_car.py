@@ -812,6 +812,9 @@ if bpy:
                                     description="The game's car to import, as its car choice names it ([number])")
 
         def invoke(self, context, event):
+            # The game folder kept in the extension's preferences is the dialog's start.
+            if not self.game:
+                self.game = assets.remembered_game_folder(context)
             return context.window_manager.invoke_props_dialog(self, width=420)
 
         def draw(self, context):
@@ -828,6 +831,7 @@ if bpy:
                 name = game_car_names(os.path.join(assets.game_files(bpy.path.abspath(self.game)) or "", "locale"))[number]
                 # The collection is named after the car (without its class mark); it holds the car's parts.
                 import_game_car(context, bpy.path.abspath(self.game), number, name.split(" (")[0])
+                assets.remember_game_folder(context, self.game)
             except (ValueError, OSError) as why:
                 self.report({"ERROR"}, str(why))
                 return {"CANCELLED"}

@@ -170,7 +170,7 @@ The add-ons read what they write, so a car can be opened again in Blender (insta
   list (one place is written).
 - **File > Import > Rally Championship game car** reads one of the game's cars from your own game's files (the dialog
   asks for the game's folder, the one that holds `files`, and lists the cars by the names the game's car choice
-  shows, each with its number in brackets; the collection is named after the car): the body, the dented body and the hull of that car, its eight
+  shows, each with its number in brackets; the collection is named after the car). The game folder is kept in the extension's preferences (Edit > Preferences > Get Extensions > the extension > Game folder): the dialog starts with it, and the model and stage imports open their file picker in it; a folder you choose in a dialog is saved back (when Blender's "Auto-Save Preferences" is on): the body, the dented body and the hull of that car, its eight
   pictures, and the eyes, laid out as above with `rc2k_base` set to that car, so it exports as a mod car at once. The
   game's groups become the roles (its wipers become body; the parts drawn only from inside, the interior), the faces of
   the car's other looks (its numbers and marks) are left out, and the hull's points on the ground (the wheels'
