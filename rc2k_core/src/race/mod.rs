@@ -29,6 +29,7 @@ pub mod music;
 pub mod outcome;
 pub mod overview;
 pub mod pace;
+pub mod pace_file;
 pub mod pace_notes;
 pub mod panel;
 pub mod plates;

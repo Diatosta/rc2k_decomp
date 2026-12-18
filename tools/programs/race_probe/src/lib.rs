@@ -8,7 +8,7 @@
 //! the sample `rebuild_test`, makes of a stage the program names. The race events tell the program
 //! how the race began and ended, and it shows the end as a message.
 //!
-//! The mod's files are in tools/programs/race_probe/mod/: `mod.toml` names this program. The
+//! The mod's files are in mods/race_probe/: `mod.toml` names this program. The
 //! entries' labels and the messages are plain words in this file: the mod has no language files.
 #![deny(unsafe_code)]
 

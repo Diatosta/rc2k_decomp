@@ -101,7 +101,7 @@ A builder is one function, `fn(BuildIn) -> Result<Course, Failure>`, made into a
 | `stages` | The rally's stages, in the order of its file (2 to 64; 1 to 64 for a race a program starts), each a `StageIn`: `number`, the stage's number in the game (the course number the rally file names; for a stage of a mod, the game's stage it is driven as); `backwards`, whether it is driven from its finish to its start; `mod_stage`, for a stage of a mod the name of its folder in the mod. |
 | `args` | The rally's `[course.args]` (or the numbers of the race a program starts), at most 16, each a name and a whole number. `job.arg("name")` is the value of one, if the rally gives it. |
 | `document` | In a race: the key of the document the rally keeps this drive's hand work in, when it has one (below). None for a race a program starts. |
-| `plan_asked`, `editor` | The editor's: [Editor modes](Program-editor-modes). A builder with no editor mode has `None` and `false`. |
+| `editor` | The entries of a stage editor mode's document, in the editor and in a race on a drive whose document has entries: [Editor modes](Program-editor-modes#two-phases-on-a-built-course). A builder with no editor mode has `None`, and so has a race a program starts. |
 | `revision` | The build revision the game asks for (1 today). A builder written for another returns `Err`. |
 
 A stage names its files: `stage.course_file()` is the path of its course file (`srclvls/level41/cdat00c` for the game's
@@ -189,6 +189,7 @@ bank a section names; the rest are for a course that goes beyond one stage's tab
 | `OUT_MAP` | `0x018C` | The route's map, as tiles. |
 | `OUT_TIMED` | `0x018D` | The timed places with the stage each belongs to. |
 | `OUT_ORIGINS`, `OUT_SKIPPED`, `OUT_PLAN_TARGET`, `OUT_PLAN_ENTRY` | `0x018E` .. `0x0191` | For an editor mode: [Editor modes](Program-editor-modes). |
+| `OUT_PLAN_MODE_DOCUMENTS` | `0x0193` | A plan's answer, empty, with `OUT_PLAN_TARGET` and no `OUT_PLAN_ENTRY`: the game reads the entries from the target's documents of the mod's modes on a built course (above). |
 
 The typed forms of the optional records are in `rc2k_program::built` (`course.parts`).
 
@@ -292,7 +293,19 @@ the stage editor on the built course, and the mode's document changes how it is 
 the build, and entries applied to the finished course in a second, quick call. See
 [Editor modes](Program-editor-modes#two-phases-on-a-built-course).
 
-A race on a course the builder makes first asks the builder for its plan (`IN_RACE_PLAN`). A builder that answers with no target, or an empty one, is built in one call as usual. A builder that fails while giving its plan, or answers with something that is not a plan, is **refused**: the race does not start, and the player is told "The course of <rally> could not be built" with the reason (the reason is in the program log too). The game does not fall back to building the course in one call.
+A race on a course the builder makes is built as the editor builds it when the drive's document has entries: the
+game reads the document the editor saved and calls the builder for the two phases, so the course raced is the course
+edited ([Editor modes](Program-editor-modes#two-phases-on-a-built-course)). A drive whose document has no entries is
+built in one call, with `job.editor` `None`.
+
+On the wire the game first asks the builder for its plan (`IN_RACE_PLAN`, with `IN_DOCUMENT`): which document its
+build reads. `course_builder!` answers it without calling the builder's function: the drive's document, with
+`OUT_PLAN_MODE_DOCUMENTS` (the game reads the entries from the documents of the mod's modes on a built course). A
+program in the raw form may answer the entries itself (`OUT_PLAN_ENTRY`, a document it reads from its own files), or
+no target, or an empty one, to be built in one call. A program that fails while giving its plan, or answers with
+something that is not a plan, is **refused**: the race does not start, and the player is told "The course of <rally>
+could not be built" with the reason (the reason is in the program log too). The game does not fall back to building
+the course in one call.
 
 ## A whole course builder, from start to finish
 

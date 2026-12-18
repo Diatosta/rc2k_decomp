@@ -1,20 +1,22 @@
 # race_probe: the program
 
-The source of the test mod [race_probe](mod/README.md): five entries on the mods page each start a race, and the
-program shows what the game tells it when the race begins and ends. That page says what the player sees and how to
-try it; this one walks through the mod's files and the program's code.
+The source of the sample mod [race_probe](../../../mods/race_probe/README.md), **the sample of a program that
+starts races**: five entries on the mods page each start a race, and the program shows what the game tells it when
+the race begins and ends. To see it in the game: options, mods, switch "Race probe" on, Enter on it, "menu
+entries", then "Probe race", "Probe stage", "Probe fragile car", "Probe rally" or "Probe built course" (with the
+sample mod "Rebuild test" on). That page says what the player sees; this one walks through the mod's files and the
+program's code.
 
 ## The files
 
-The mod has two halves: what the game loads, in `tools/programs/race_probe/mod/` (a test mod, beside its source), and
-the program's source, in `tools/programs/race_probe/`. The labels and messages are plain words in the code: the mod has
-no language files.
+The mod has two halves: what the game loads, in `mods/race_probe/`, and the program's source, in
+`tools/programs/race_probe/`. The labels and messages are plain words in the code: the mod has no language files.
 
 | File | What it is for |
 | --- | --- |
-| `tools/programs/race_probe/mod/mod.toml` | the manifest: the mod's name and its one program |
-| `tools/programs/race_probe/mod/programs/race_probe.wasm` | the built program (made by the build, not kept in git) |
-| `tools/programs/race_probe/mod/README.md` | what the player sees and how the game's tests use it |
+| `mods/race_probe/mod.toml` | the manifest: the mod's name and its one program |
+| `mods/race_probe/programs/race_probe.wasm` | the built program (made by the build, not kept in git) |
+| `mods/race_probe/README.md` | what the player sees and how the game's tests use it |
 | `tools/programs/race_probe/Cargo.toml` | the crate: its name and its one dependency, the API crate `rc2k_program` |
 | `tools/programs/race_probe/src/lib.rs` | the whole program |
 
@@ -22,7 +24,7 @@ no language files.
 
 ### The manifest
 
-`mod/mod.toml` names the program and nothing else. The menu entry and the race are the program's:
+`mods/race_probe/mod.toml` names the program and nothing else. The menu entry and the race are the program's:
 
 ```toml
 [[programs]]
@@ -144,8 +146,8 @@ The last line of the file, `rc2k_program::interface_program!(init);`, connects `
 
 ## Building this sample
 
-`tools/programs/build_mods.sh` builds the program with the other samples and copies it to `mod/programs/`. Copy
-`mod/` into the game's `mods` folder as `race_probe` and switch it on at options, mods.
+`tools/programs/build_mods.sh` builds the program with the other samples and copies it to
+`mods/race_probe/programs/`. Copy `mods/race_probe` into the game's `mods` folder and switch it on at options, mods.
 
 ## Make your own
 

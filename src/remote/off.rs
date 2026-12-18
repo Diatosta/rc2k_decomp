@@ -121,6 +121,9 @@ pub fn audio_turn_done() {}
 pub fn sound_loaded(_voices: u32, _limit: impl std::fmt::Display, _list: &impl std::fmt::Debug) {}
 
 #[inline(always)]
+pub fn pace_groups(_pace: &crate::physics::pace_store::PaceNotes) {}
+
+#[inline(always)]
 pub fn pace_call(_car: u32, _checkpoint: u32, _group: u32) {}
 
 #[inline(always)]

@@ -653,6 +653,51 @@ pub fn with_spare_points(file: &[u8], spare: usize) -> Result<Vec<u8>, EditError
     }
 }
 
+/// How many faces and points of a course file (a plain one or a container) no cell record's run
+/// holds. The race finds what to draw and what a car stands on by the cells, so such a face is never
+/// drawn nor driven on: a program's second phase adds its faces and points after the last ones.
+pub fn outside_cells(file: &[u8]) -> Result<(usize, usize), EditError> {
+    let parts = extended_course::split(file).map_err(|e| EditError::new(e.0))?;
+    let plain = parts.course;
+    if plain.len() < HEADER {
+        return Err(EditError::new("a course file shorter than its header"));
+    }
+    let (records, faces, points) = (
+        dword(plain, 4) as usize,
+        dword(plain, 8) as usize,
+        dword(plain, 12) as usize,
+    );
+    let table = records
+        .checked_mul(RECORD)
+        .and_then(|n| plain.get(HEADER..HEADER.checked_add(n)?))
+        .ok_or_else(|| EditError::new("a course file shorter than its cell records"))?;
+    let (mut face_in, mut point_in) = (vec![false; faces], vec![false; points]);
+    for record in table.as_chunks::<RECORD>().0 {
+        for (first_at, held) in [(8, &mut face_in), (16, &mut point_in)] {
+            let (first, last) = (dword(record, first_at), dword(record, first_at + 4));
+            if first == NONE || first > last {
+                continue;
+            }
+            for n in first..=last {
+                if let Some(cell) = held.get_mut(n as usize) {
+                    *cell = true;
+                }
+            }
+        }
+    }
+    let outside = |held: &[bool]| held.iter().filter(|&&held| !held).count();
+    Ok((outside(&face_in), outside(&point_in)))
+}
+
+/// The course file `file` (a plain one or a container) packed again: every face in the run of its
+/// first corner's cell and every point in its own, numbered anew (`pack`), with the container's
+/// parts kept. What the race loads of a course whose faces or points some lie outside every cell
+/// (`outside_cells`).
+pub fn filed_into_cells(file: &[u8]) -> Result<Vec<u8>, EditError> {
+    let (image, extras) = CourseImage::parse_file(file)?;
+    Ok(image.pack_keeping_file(|_, _| true, &extras, true)?.file)
+}
+
 /// A course file packed from lists, with the numbers its faces and points have in it: for each face
 /// and point of the lists, where it went.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -787,6 +832,59 @@ pub(crate) mod tests {
         set_dword(&mut tree, 4, at);
         image.faces.push(tree);
         image
+    }
+
+    #[test]
+    fn faces_added_after_the_last_cell_are_filed_into_their_cells() {
+        let image = straight(3, 0, 0);
+        let packed = image.pack();
+        assert_eq!(outside_cells(&packed).unwrap(), (0, 0));
+        // A quad and its four points added after the last ones, as a second phase adds them: in no
+        // cell's run.
+        let mut grown = CourseImage::parse(&packed).unwrap();
+        let base = grown.points.len() as u32;
+        grown.points.extend([
+            [4 * UNIT, 51 * UNIT, -2 * UNIT],
+            [6 * UNIT, 51 * UNIT, -2 * UNIT],
+            [4 * UNIT, 51 * UNIT, 2 * UNIT],
+            [6 * UNIT, 51 * UNIT, 2 * UNIT],
+        ]);
+        let mut quad = grown.faces[0];
+        for (k, p) in [base, base + 1, base + 2, base + 3].into_iter().enumerate() {
+            set_dword(&mut quad, 4 + 4 * k, p);
+        }
+        let records = dword(&packed, 4) as usize;
+        let mut file = packed[..HEADER + records * RECORD].to_vec();
+        for face in grown.faces.iter().chain(std::iter::once(&quad)) {
+            file.extend_from_slice(face);
+        }
+        for point in &grown.points {
+            file.extend(point.iter().flat_map(|v| v.to_le_bytes()));
+        }
+        set_dword(&mut file, 8, grown.faces.len() as u32 + 1);
+        set_dword(&mut file, 12, grown.points.len() as u32);
+        assert_eq!(outside_cells(&file).unwrap(), (1, 4));
+        // Filed: every face and point in a cell, the route's links still from marker to marker
+        // (the course's three markers make two links).
+        let filed = filed_into_cells(&file).unwrap();
+        assert_eq!(outside_cells(&filed).unwrap(), (0, 0));
+        assert_eq!(
+            CourseImage::cell_report(&filed),
+            Some((grown.faces.len() + 1, 0, 0))
+        );
+        let refiled = CourseImage::parse(&filed).unwrap();
+        let links = refiled
+            .faces
+            .iter()
+            .filter(|f| f[0] == MARKER && f[1] == CHAIN)
+            .filter(|f| {
+                refiled
+                    .faces
+                    .get(dword(&f[..], 0x0C) as usize)
+                    .is_some_and(|next| next[0] == MARKER && next[1] == CHAIN)
+            })
+            .count();
+        assert_eq!(links, 2);
     }
 
     #[test]

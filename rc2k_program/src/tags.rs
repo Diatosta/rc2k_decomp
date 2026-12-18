@@ -45,8 +45,9 @@ pub mod course_builder {
     pub const IN_EDIT_PACK: u16 = 0x0108;
     /// Input, optional, once, in a race's input (no `IN_TARGET`): the game asks which document
     /// the build reads and what it holds, to build the course in the editor's two phases. The
-    /// program answers with `OUT_PLAN_TARGET` and `OUT_PLAN_ENTRY` records (or, a program that does
-    /// not know it, with the whole course). Empty.
+    /// program answers with `OUT_PLAN_TARGET` and either `OUT_PLAN_ENTRY` records (a document it
+    /// reads itself) or `OUT_PLAN_MODE_DOCUMENTS` (the game reads the documents of the mod's modes);
+    /// a program that does not know it answers with the whole course. Empty.
     pub const IN_RACE_PLAN: u16 = 0x0109;
     /// Input, optional, once, in a race's input (no `IN_TARGET`): the key of the document (text of
     /// `a-z 0-9 _ -`) the rally keeps this drive's hand work in, when the drive has one. A build
@@ -100,6 +101,10 @@ pub mod course_builder {
     /// Output, optional, once: the info records of table entries of the course's own (an entry past
     /// the first 256 that shows a kind's picture another way: `built::TextureRecord`).
     pub const OUT_TEXTURE_RECORDS: u16 = 0x0192;
+    /// Output of a plan, optional, once, with `OUT_PLAN_TARGET` and no `OUT_PLAN_ENTRY`: the
+    /// entries are those of the target's documents of the mod's stage editor modes on a built
+    /// course, which the game reads from the mod's files as the editor does. Empty.
+    pub const OUT_PLAN_MODE_DOCUMENTS: u16 = 0x0193;
 
     /// An `OUT_PLACES` role: the start line.
     pub const ROLE_START: u8 = 0;
@@ -364,6 +369,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(course_builder::OUT_PLAN_TARGET),
     named!(course_builder::OUT_PLAN_ENTRY),
     named!(course_builder::OUT_TEXTURE_RECORDS),
+    named!(course_builder::OUT_PLAN_MODE_DOCUMENTS),
     named!(interface::IN_INIT),
     named!(interface::IN_PLACE),
     named!(interface::IN_BASE_ENTRY),
@@ -520,7 +526,10 @@ mod tests {
             OUT_TIMED,
             OUT_ORIGINS,
             OUT_SKIPPED,
+            OUT_PLAN_TARGET,
+            OUT_PLAN_ENTRY,
             OUT_TEXTURE_RECORDS,
+            OUT_PLAN_MODE_DOCUMENTS,
         ];
         for (n, tag) in outputs.into_iter().enumerate() {
             assert_eq!(tag >> 8, kind);

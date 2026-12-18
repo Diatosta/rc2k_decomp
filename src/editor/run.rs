@@ -12,6 +12,7 @@ use super::state::{
 };
 use crate::errors::Refused;
 use crate::owners::Owners;
+use crate::programs::mode_documents::PhaseEntries;
 use crate::race::owner::Race;
 use rc2k_core::math::portable;
 use rc2k_core::race::faces::{
@@ -254,46 +255,14 @@ pub fn ask_program(request: ProgramRequest) {
     ask();
 }
 
-/// The entries of the mode's document files, by the phase they are inputs of.
-struct PhaseEntries {
-    before: Vec<rc2k_core::programs::output::EntryInput>,
-    after: Vec<rc2k_core::programs::output::EntryInput>,
-}
-
 /// The entries of the mode's document files, those of the first phase and those of the second.
 fn document_entries(
     request: &ProgramRequest,
     spec: &rc2k_program::editor::mode::ModeSpec,
 ) -> Result<PhaseEntries, String> {
-    use rc2k_core::stage_edit::document::Schema;
-    use rc2k_program::editor::entry::Phase;
-    let schema = Schema::from_mode(spec).map_err(|e| e.0)?;
-    let mut entries = PhaseEntries {
-        before: Vec::new(),
-        after: Vec::new(),
-    };
-    let mut id = 0u32;
-    for (_, parsed) in
-        super::document_file::read_documents(&request.mod_id, &request.target, spec, &schema)?
-    {
-        for entry in parsed {
-            id += 1;
-            let Some(phase) = schema.phase_of(entry.kind) else {
-                continue;
-            };
-            let input = rc2k_core::programs::output::EntryInput {
-                phase: phase.code(),
-                kind: entry.kind,
-                id,
-                payload: entry.payload,
-            };
-            match phase {
-                Phase::BeforeBuild => entries.before.push(input),
-                Phase::AfterBuild => entries.after.push(input),
-            }
-        }
-    }
-    Ok(entries)
+    crate::programs::mode_documents::phase_entries(&request.target, spec, &mut |path| {
+        super::document_file::read(&request.mod_id, path)
+    })
 }
 
 /// What the editor is opened on.

@@ -33,6 +33,7 @@ pub(crate) mod menus;
 #[cfg(test)]
 #[path = "../../tools/programs/connected_goldens/mod.rs"]
 mod mod_goldens;
+pub(crate) mod mode_documents;
 pub(crate) mod pages;
 pub(crate) mod pictures;
 pub(crate) mod race_events;
