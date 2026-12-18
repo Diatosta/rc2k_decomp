@@ -97,8 +97,38 @@ fn load_and_run(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
     }
 
     crate::mods::enter_menus(o, &made_with)?;
-    let restored = restore(o);
-    match restored {
+    match put_back(o)? {
+        PutBack::Runs => {}
+        PutBack::Over => {
+            go_back::go_back(menus);
+            return Ok(());
+        }
+        PutBack::Damaged(why) => return damaged(menus, slot, why),
+    }
+    if menus.play.champ_view.read().event_mode == EventMode::A8 {
+        crate::menu::run_a8_championship::run_a8_championship_in(o)?;
+    } else {
+        crate::menu::run_championship::run_championship_in(o)?;
+    }
+    go_back::go_back(menus);
+    Ok(())
+}
+
+/// What putting a saved game back came to.
+pub(crate) enum PutBack {
+    /// The event goes on from where the game was saved.
+    Runs,
+    /// The game was saved at the event's end: nothing more happens.
+    Over,
+    /// The file does not hold what a saved game does, for this reason.
+    Damaged(&'static str),
+}
+
+/// The saved game in the save-games buffer put back into the game, and the event made ready to go
+/// on from where it was saved: the next section's start, or the stage after the one saved at.
+pub(crate) fn put_back(o: Owners<'static>) -> Result<PutBack, Refused> {
+    let menus = o.menus;
+    match restore(o) {
         Ok(Resume::NextSection) => {
             menus.screens.event.write().section =
                 menus.screens.event.read().section.wrapping_add(1);
@@ -108,28 +138,30 @@ fn load_and_run(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
             menus.screens.event.write().stage_in_section =
                 menus.screens.event.read().stage_in_section.wrapping_add(1);
         }
-        Ok(Resume::Over) => {
-            go_back::go_back(menus);
-            return Ok(());
-        }
+        Ok(Resume::Over) => return Ok(PutBack::Over),
         // A file that is not a saved game's: the player is told and is back at the menu; the
         // game ends only for what is not the file's doing.
-        Ok(Resume::Corrupt) => return damaged(menus, slot, "the saved game is corrupt"),
-        Err(Refused::BadInput(why)) => return damaged(menus, slot, why.0),
+        Ok(Resume::Corrupt) => return Ok(PutBack::Damaged("the saved game is corrupt")),
+        Err(Refused::BadInput(why)) => return Ok(PutBack::Damaged(why.0)),
         Err(Refused::Fatal(error)) if error.code == CORRUPT => {
-            return damaged(menus, slot, error.message);
+            return Ok(PutBack::Damaged(error.message));
         }
         Err(other) => return Err(other),
     }
     menus.screens.event.write().continuing_save = true;
-    crate::menu::link_player_names::link_player_names(data)?;
-    if menus.play.champ_view.read().event_mode == EventMode::A8 {
-        crate::menu::run_a8_championship::run_a8_championship_in(o)?;
-    } else {
-        crate::menu::run_championship::run_championship_in(o)?;
-    }
-    go_back::go_back(menus);
-    Ok(())
+    crate::menu::link_player_names::link_player_names(o.data)?;
+    Ok(PutBack::Runs)
+}
+
+/// The section a saved game in the save-games buffer was saved in (its head's fourth word).
+pub(crate) fn saved_section(o: Owners<'static>) -> Result<u32, Refused> {
+    let at = PAYLOAD_OFFSET + 4 * crate::saves::gather_savegame::Head::Section.index();
+    let word = o
+        .saves
+        .save_games
+        .file
+        .read_at(at, 4, "the savegame's head")?;
+    Ok(u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
 }
 
 /// The saved game in the slot's file put back into the game, and where the event stands. A

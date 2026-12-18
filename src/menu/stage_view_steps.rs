@@ -111,7 +111,8 @@ pub fn play_rally_speech(o: crate::owners::Owners<'static>) -> Result<(), Refuse
     })?
     .unwrap_or(0);
     crate::input::take_key::take_key(input);
-    if championship(&menus.play.champ_view) {
+    // A rally of a program's series has no speech: the game's names its own rallies.
+    if championship(&menus.play.champ_view) && !crate::programs::series::runs() {
         crate::sound::start_stream::start_stream(
             o,
             menus.lists.rally_speech(section as usize)?,
@@ -136,9 +137,11 @@ pub fn load_welcome_picture(o: Owners<'static>) -> Result<(), Refused> {
             .lists
             .welcome_picture(championship, section as usize)?,
     )?;
-    if crate::gfx::load_picture_with_overlay::load_picture_with_overlay_in(
+    if crate::gfx::load_picture_with_overlay::load_picture_under_overlay_in(
         &path,
         &menus.texts.titlebar_png,
+        // A rally of a program's series lays its own picture over the game's.
+        &|gfx| crate::programs::series::lay_rally_picture(gfx, section),
         o.gfx,
         o.system,
         o.strings,

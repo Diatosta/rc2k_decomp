@@ -147,6 +147,8 @@ pub struct ModRallyTable {
     /// kind (a welcome, service areas between the stages, the end), `run_len` of them.
     pub run: [Record; RUN_ROWS],
     pub run_len: usize,
+    /// Which stage of the rally (from 0) each row of the run is, for the rows that are stages.
+    pub run_stages: [Option<usize>; RUN_ROWS],
     /// How each stage is driven.
     pub directions: [Direction; STAGES],
     /// The stage record's original best-times slot, by stage (the map and the pictures are by
@@ -156,8 +158,12 @@ pub struct ModRallyTable {
     pub mod_stages: [Option<ModStage>; STAGES],
 }
 
-/// The most rows of a rally run whole: its section's slots and the end.
-const RUN_ROWS: usize = rc2k_core::programs::race_setup::MOD_SECTION_SLOTS + 1;
+/// The most rows of a rally run whole: the section ends before it that number a series' rally's
+/// section (at most five), its welcome, its legs and its end.
+const RUN_ROWS: usize =
+    (rc2k_program::limits::MAX_SERIES_RALLIES - 1) + 1 + rc2k_program::limits::MAX_SERIES_LEGS + 1;
+
+const _: () = assert!(RUN_ROWS > rc2k_core::programs::race_setup::MOD_SECTION_SLOTS);
 
 /// The rows of a rally of `stages` stages run whole: the section's slots with the stages' rows of
 /// `rows` (the header first), the welcome and the service area of the championship's first
@@ -202,6 +208,9 @@ const NUMBER_WORD: usize = 16;
 
 /// The record word that holds the time of day the stage starts at (hours * 100 + minutes).
 const START_WORD: usize = 4;
+
+/// The record word that holds a service area's time allowed, in seconds.
+const SERVICE_TIME_WORD: usize = 5;
 
 /// The record words that belong to a stage's two record holders (`HOLDER_WORDS`) are the
 /// rally's own; the rest are the original stage's.
@@ -294,10 +303,12 @@ impl ModRallyTable {
         match table {
             RecordTable::ModReversed(_) if self.reverses() => self.stage_count - 1 - place,
             // The run's rows are the section's: a stage's place is found by its row's.
-            RecordTable::ModRun(_) => {
-                rc2k_core::programs::race_setup::mod_stage_at(self.stage_count, place + 1)
-                    .unwrap_or(usize::MAX)
-            }
+            RecordTable::ModRun(_) => self
+                .run_stages
+                .get(place + 1)
+                .copied()
+                .flatten()
+                .unwrap_or(usize::MAX),
             RecordTable::ModDrive(_, drive) => drive,
             _ => place,
         }
@@ -410,7 +421,8 @@ impl StageTables {
                 Some(table.name_id)
             };
         }
-        let table = self.mod_rallies().get(record.table.mod_rally()?)?;
+        // The rally made for a program's race is the table after the listed ones.
+        let table = self.mod_table(record.table.mod_rally()?)?;
         let n = table.drive_at(record.table, record.index.checked_sub(1)?);
         *table.stage_name_ids.get(n)?
     }
@@ -665,6 +677,84 @@ impl StageTables {
         place
     }
 
+    /// The made rally's run whole becomes section `section` of a series (`programs::series`): as
+    /// many section ends before it as there are sections before (the flow finds a section by them),
+    /// its welcome named `name_id`, its `slots` (services with their time allowed, stages), then the
+    /// section's end, or the championship's end for the series' last rally. Refused with no made
+    /// rally, or with a slot naming a stage it has not.
+    pub fn set_series_run(
+        &self,
+        section: usize,
+        slots: &[rc2k_core::programs::race_setup::SeriesSlot],
+        last: bool,
+    ) -> Result<(), crate::errors::BadInput> {
+        use crate::errors::BadInput;
+        use rc2k_core::programs::race_setup::SeriesSlot;
+        let made = self
+            .mod_rallies
+            .made()
+            .ok_or(BadInput("a series' rally with no made rally"))?;
+        if section + slots.len() + 2 > RUN_ROWS {
+            return Err(BadInput("a series' rally longer than a run holds"));
+        }
+        let mut table = made.clone();
+        let section_end = Record::from_words({
+            let mut words = [0; Record::WORDS];
+            words[0] = rc2k_core::menu::championship::SECTION_END;
+            words
+        });
+        let the_end = *self
+            .championship
+            .last()
+            .expect("the championship's records end with the end's record");
+        let mut run = [section_end; RUN_ROWS];
+        let mut run_stages = [None; RUN_ROWS];
+        // The first stage keeps its own time of day; the others follow it.
+        let first = slots
+            .iter()
+            .find_map(|s| match *s {
+                SeriesSlot::Stage(n) => made.events.records.get(1 + n).map(Record::hhmm),
+                _ => None,
+            })
+            .unwrap_or(0);
+        let times = rc2k_core::programs::race_setup::series_times(slots, first);
+        let mut len = section;
+        for (slot, time) in slots.iter().zip(times) {
+            let mut row = match *slot {
+                SeriesSlot::Welcome => {
+                    let mut welcome = self.championship[0];
+                    welcome.set_word(NAME_WORD, made.name_id);
+                    welcome
+                }
+                SeriesSlot::Service { seconds } => {
+                    let mut service = self.championship[1];
+                    service.set_word(SERVICE_TIME_WORD, seconds);
+                    service
+                }
+                SeriesSlot::Stage(n) => {
+                    run_stages[len] = Some(n);
+                    *made
+                        .events
+                        .records
+                        .get(1 + n)
+                        .filter(|_| n < made.stage_count)
+                        .ok_or(BadInput("a series' slot past its rally's stages"))?
+                }
+            };
+            if let Some(time) = time {
+                row.set_word(START_WORD, time);
+            }
+            run[len] = row;
+            len += 1;
+        }
+        run[len] = if last { the_end } else { section_end };
+        table.run = run;
+        table.run_len = len + 1;
+        table.run_stages = run_stages;
+        self.mod_rallies.set_made(Some(table));
+        Ok(())
+    }
+
     /// The made rally's table is taken away: its race is over.
     pub fn remove_made_rally(&self) {
         self.mod_rallies.set_made(None);
@@ -732,6 +822,9 @@ fn build_named(stages: &StageTables, place: usize, name_id: u32, rally: ModRally
     let mut table = ModRallyTable {
         run,
         run_len,
+        run_stages: std::array::from_fn(|row| {
+            rc2k_core::programs::race_setup::mod_stage_at(stage_count, row)
+        }),
         stage_count,
         drive_name_ids: std::array::from_fn(|n| {
             rally.rally.drives.get(n)?.name.as_ref()?;

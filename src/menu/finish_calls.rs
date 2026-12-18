@@ -84,7 +84,11 @@ impl finish::Finish for Game<'_> {
         let menus = self.menus;
         match v {
             Var::RacerNumber | Var::RacerCar => self.racer_get(v),
-            Var::Section => menus.screens.event.read().section,
+            // A program's series ends its rallies at the finish scenes it names.
+            Var::Section => {
+                let section = menus.screens.event.read().section;
+                crate::programs::series::finish_scene(section).unwrap_or(section)
+            }
             Var::EventMode => menus.play.champ_view.read().event_mode.word(),
             _ => match word(v) {
                 Some(word) => self.owners.race.shared.state.word(word),

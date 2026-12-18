@@ -792,6 +792,8 @@ pub enum Callee {
     TakeKey,
     /// Loads the screen's background picture from the given path.
     LoadBackground(Text),
+    /// The championship tables' background, with the heads of a series' rallies laid on it.
+    LoadSeasonBackground(Text),
     /// Loads the advanced page's background, with the pictures of a mod's program page over it.
     LoadPageBackground,
     /// Prepares the menu scene.
@@ -892,6 +894,16 @@ impl Callee {
                     menus,
                     entry.owners.gfx,
                     entry.owners.system,
+                )?;
+            }
+            Self::LoadSeasonBackground(path) => {
+                crate::menu::load_background::load_background_laid_in(
+                    path(menus),
+                    &mut GameCanvas::new(entry.owners.gfx),
+                    menus,
+                    entry.owners.gfx,
+                    entry.owners.system,
+                    &mut crate::programs::series::lay_round_heads,
                 )?;
             }
             Self::PrepareScene => prepare_scene(&entry.owners),

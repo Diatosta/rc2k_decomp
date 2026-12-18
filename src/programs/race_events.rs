@@ -204,7 +204,13 @@ pub(crate) fn rally_ended(o: Owners<'static>) {
             return;
         }
     };
-    match RallyFinishedIn::Championship(ChampionshipResults { players }).block() {
+    match RallyFinishedIn::Championship(ChampionshipResults::new(
+        0,
+        rc2k_program::results::Outcome::Finished,
+        players,
+    ))
+    .block()
+    {
         Ok(input) => deliver(o, Event::RallyFinished, None, &input),
         Err(e) => log(&format!("championship results input: {e}")),
     }

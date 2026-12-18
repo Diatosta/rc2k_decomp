@@ -80,7 +80,11 @@ pub fn draw_championship_table(
             HeldText,
         >::new(canvas, o),
         first,
-        menus.play.champ_view.read().event_mode == EventMode::A8,
+        &crate::programs::series::round_heads().unwrap_or_else(|| {
+            rc2k_core::screens::championship_table::game_heads(
+                menus.play.champ_view.read().event_mode == EventMode::A8,
+            )
+        }),
         &rows,
     )
 }

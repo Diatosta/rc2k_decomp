@@ -103,5 +103,9 @@ pub const SCREEN: Screen = Screen {
 };
 
 pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refused> {
+    // A program's series is saved by its program, which is given the state at once.
+    if crate::programs::series::runs() {
+        return crate::programs::series::save_progress(o, true);
+    }
     screen_entry(o, ScreenId::SaveChampionship)
 }
