@@ -20,6 +20,11 @@ pub fn keep_stage_best(
 ) -> Result<(), Refused> {
     use rc2k_core::menu::bests;
     let record = stage_record(menus, system)?;
+    // A mod's rally keeps its times in its own table (the mods' records), never in the game's
+    // rows, so there is no stage best to write.
+    if record.table.mod_rally().is_some() {
+        return Ok(());
+    }
     let p = current_player(menus, data)?;
     let figure = p.get().figure;
     if !bests::takes_record(
