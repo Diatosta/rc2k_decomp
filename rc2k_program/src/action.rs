@@ -330,8 +330,8 @@ pub enum CourseRef {
     /// **When the course is built.** As soon as the game takes the answer, before the race
     /// starts: the game shows the player that the course is being built (Escape stops it), or
     /// reads the build it kept of the same builder given the same stages and numbers (a second
-    /// race on the same course starts at once). The stage page before the race shows the
-    /// course's own map, as for a mod's rally whose course is built.
+    /// race on the same course starts at once). The race then starts on the course, as every
+    /// race a program starts does, without the game's stage page.
     ///
     /// **What the builder is given** ([`BuildIn`](crate::builder::BuildIn)): the stages in this
     /// list's order, each with its way ([`StageIn`](crate::builder::StageIn)), and the numbers

@@ -1,11 +1,12 @@
-//! Race probe: a test mod that does what a mode that runs races needs from the engine. Four entries
+//! Race probe: a test mod that does what a mode that runs races needs from the engine. Five entries
 //! on the mods page each start a race of the game: "Probe race" a stage of a rally with a start
 //! state (worn tyres), upgrade modifiers (more power, grip and brakes) and a field of rivals;
 //! "Probe stage" a stage by its number alone, driven backwards as a time trial, with a set-up and
 //! a gearbox; "Probe fragile car" a stage in a car that wears and breaks four times as fast as it
 //! does; "Probe rally" a rally of three stages that the game makes for the race from the
-//! program's own list. The race events tell the program how the race began and ended, and it
-//! shows the end as a message.
+//! program's own list; "Probe built course" the course that the course builder of another mod,
+//! the sample `rebuild_test`, makes of a stage the program names. The race events tell the program
+//! how the race began and ended, and it shows the end as a message.
 //!
 //! The mod's files are in tools/programs/race_probe/mod/: `mod.toml` names this program. The
 //! entries' labels and the messages are plain words in this file: the mod has no language files.
@@ -30,12 +31,20 @@ const STAGE_TOKEN: u64 = 4243;
 const FRAGILE_TOKEN: u64 = 4244;
 /// The token of the probe's rally made of a list of stages.
 const RALLY_TOKEN: u64 = 4245;
+/// The token of the probe's race on a course a builder makes.
+const BUILT_TOKEN: u64 = 4246;
 
-/// The keys of the four entries: what the game tells the program when the player picks one.
+/// The keys of the five entries: what the game tells the program when the player picks one.
 const RACE_KEY: &str = "probe_race";
 const STAGE_KEY: &str = "probe_stage";
 const FRAGILE_KEY: &str = "probe_fragile";
 const RALLY_KEY: &str = "probe_rally";
+const BUILT_KEY: &str = "probe_built";
+
+/// The course builder of the probe's built course: the mod's id, a colon, then the program's kind.
+/// It is the builder of the sample mod `rebuild_test`, which must be switched on; a builder of this
+/// mod's own would be named by its kind alone, `"course_builder"`.
+const BUILDER: &str = "rebuild_test:course_builder";
 
 /// The durability of the fragile car, in thousandths of the car's own: a quarter, so every
 /// rise of a damage or wear gauge counts four times (1000 / 250).
@@ -69,8 +78,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     Ok(handlers)
 }
 
-/// The handler of `Event::MenuEntries` for the mods page: four entries, "Probe race", "Probe
-/// stage", "Probe fragile car" and "Probe rally", each with its key.
+/// The handler of `Event::MenuEntries` for the mods page: five entries, "Probe race", "Probe
+/// stage", "Probe fragile car", "Probe rally" and "Probe built course", each with its key.
 fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     entries.add.push(Entry::new(RACE_KEY, "Probe race"));
@@ -79,10 +88,13 @@ fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
         .add
         .push(Entry::new(FRAGILE_KEY, "Probe fragile car"));
     entries.add.push(Entry::new(RALLY_KEY, "Probe rally"));
+    entries
+        .add
+        .push(Entry::new(BUILT_KEY, "Probe built course"));
     Ok(entries)
 }
 
-/// The handler of `Event::MenuPick`: the player picked one of the four entries, told by its key.
+/// The handler of `Event::MenuPick`: the player picked one of the five entries, told by its key.
 /// The answer starts that entry's race.
 fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
     let race = match picked.pick.key.as_str() {
@@ -90,6 +102,7 @@ fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
         STAGE_KEY => single_stage_race(),
         FRAGILE_KEY => fragile_car_race(),
         RALLY_KEY => made_rally_race(),
+        BUILT_KEY => built_course_race(),
         other => return Err(Failure(format!("the entry {other:?} is not the probe's"))),
     };
     Ok(Action::StartRace(Box::new(race)))
@@ -133,6 +146,33 @@ fn fragile_car_race() -> StartSpec {
     };
     let mut race = StartSpec::new(Mode::SingleRally, course, player);
     race.token = FRAGILE_TOKEN;
+    race
+}
+
+/// The race of "Probe built course": the course the builder [`BUILDER`] makes of the game's stage
+/// 34, raced alone in the single rally mode. The builder of `rebuild_test` makes its course of the
+/// first stage it is given, as the stage's files hold it (the road turned round for a stage driven
+/// backwards); another builder could join several stages, or read numbers it is given.
+fn built_course_race() -> StartSpec {
+    // The player's car: the game's car 4.
+    let player = PlayerSpec::new("game:4");
+
+    // Where the race is driven: the course the builder makes. It is given the stages, each by its
+    // number and the way it is driven (one to 64 of them, in the order the builder gets them), and
+    // named whole numbers. This builder reads no numbers, so none is given; one that does would
+    // get, say, `("steps".into(), 4)`.
+    let course = CourseRef::Source {
+        program: BUILDER.into(),
+        stages: vec![StageRef::new(34, false)],
+        args: Vec::new(),
+    };
+    // The game builds the course as soon as it takes this answer, before the race starts (or reads
+    // the build it kept of the same course). A builder that is not switched on, or that fails, is
+    // a refusal: the game tells this program the reason in `race.refused` and starts nothing.
+    let mut race = StartSpec::new(Mode::SingleRally, course, player);
+    // A course a builder makes for the race has no records: `race.records_key` stays empty, and
+    // the times come to this program in the results alone.
+    race.token = BUILT_TOKEN;
     race
 }
 

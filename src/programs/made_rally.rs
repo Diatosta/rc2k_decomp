@@ -4,8 +4,8 @@
 //! there from the pick to the end of the run. No menu lists it, it is in no file, and its times
 //! enter no records: its best-times slots are made-up ones each run, as those of a rally nobody
 //! has driven, and nothing saves them. A course's rally is one drive, as a rally file with a
-//! `[course]` is: its one stage is the course, which the stage page and the race find through
-//! the table as they find any mod rally's course.
+//! `[course]` is: its one stage is the course, which the race finds through the table as it
+//! finds any mod rally's course.
 
 use crate::mods::{ModRally, ModStage, RallyStage};
 use crate::owners::Owners;
@@ -75,7 +75,7 @@ pub(crate) fn install(
     let ids: Vec<ContentId> = mod_stages.iter().map(|s| s.content_id.clone()).collect();
     let owner = ModId::new(mod_id).map_err(|e| format!("the mod's id {mod_id:?}: {}", e.0))?;
     let rally = made_rally(mod_name, &owner, made, &ids)?;
-    // The builder must be there now; the stage page and the race take it again when they build.
+    // The builder must be there now; the race takes it again when it loads the course.
     if let Some(course) = &rally.course {
         crate::mods::course_builder(course.mod_id.as_str())
             .map_err(|why| format!("the course builder of the mod {}: {why}", course.mod_id))?;
@@ -135,7 +135,7 @@ pub(crate) fn install(
 /// The course of the made rally, when it is one a course builder makes, is built now (or read
 /// from the kept build) while the player is told, as the stage page builds a course it has no
 /// build of: a builder that fails, or that the player stops, refuses the race before it starts.
-/// The stage page and the race then read the kept build. `Ok(Err(why))`: the build was refused,
+/// The race then reads the kept build. `Ok(Err(why))`: the build was refused,
 /// in words; `Err`: the game cannot go on.
 pub(crate) fn build_course(
     o: Owners<'static>,

@@ -12,7 +12,8 @@ it makes, is [the connected rally's](Connected-rally-internals).
 ## The rally side
 
 A rally of a mod names a builder in its file (`rallies/<id>.toml`, every key on
-[Rallies and cars](Mod-rallies-and-cars)):
+[Rallies and cars](Mod-rallies-and-cars)), or an interface program starts a race on the builder's course with stages
+and numbers of its own ([A course a program builds](Program-interface#a-course-a-program-builds)). A rally file:
 
 <!-- example: rally mod=long_wales id=wales -->
 ```toml
@@ -80,6 +81,7 @@ kind = "course_builder"
 | Moment | What happens |
 | --- | --- |
 | The stage is chosen on the stage page | The kept build is read. With none, the course is built there, a panel saying so; Escape stops it. |
+| A program starts a race on the builder's course (`CourseRef::Source`) | The same, when the game takes the program's answer, before the race starts. A build that fails or is stopped refuses the race: the program is told the reason in `race.refused` ([A course a program builds](Program-interface#a-course-a-program-builds)). |
 | The race starts | The kept build is read, or the course is built while the loading bar shows the program's `progress`. |
 | A replay of such a race is played | The same: the course is built again or read, and compared with the replay's. |
 | An editor mode opens on the builder's course | The same, with the editor's records in the input ([Editor modes](Program-editor-modes)). |
@@ -96,9 +98,9 @@ A builder is one function, `fn(BuildIn) -> Result<Course, Failure>`, made into a
 
 | Field | Holds |
 | --- | --- |
-| `stages` | The rally's stages, in the order of its file (2 to 64), each a `StageIn`: `number`, the stage's number in the game (the course number the rally file names; for a stage of a mod, the game's stage it is driven as); `backwards`, whether it is driven from its finish to its start; `mod_stage`, for a stage of a mod the name of its folder in the mod. |
-| `args` | The rally's `[course.args]`, at most 16, each a name and a whole number. `job.arg("name")` is the value of one, if the rally gives it. |
-| `document` | In a race: the key of the document the rally keeps this drive's hand work in, when it has one (below). |
+| `stages` | The rally's stages, in the order of its file (2 to 64; 1 to 64 for a race a program starts), each a `StageIn`: `number`, the stage's number in the game (the course number the rally file names; for a stage of a mod, the game's stage it is driven as); `backwards`, whether it is driven from its finish to its start; `mod_stage`, for a stage of a mod the name of its folder in the mod. |
+| `args` | The rally's `[course.args]` (or the numbers of the race a program starts), at most 16, each a name and a whole number. `job.arg("name")` is the value of one, if the rally gives it. |
+| `document` | In a race: the key of the document the rally keeps this drive's hand work in, when it has one (below). None for a race a program starts. |
 | `plan_asked`, `editor` | The editor's: [Editor modes](Program-editor-modes). A builder with no editor mode has `None` and `false`. |
 | `revision` | The build revision the game asks for (1 today). A builder written for another returns `Err`. |
 
@@ -467,6 +469,6 @@ clock and no random numbers, and nothing stays in its memory from one build to t
 
 | Source | What it is |
 | --- | --- |
-| `tools/programs/rebuild_test` | A small builder in two phases (`builder/`), with the editor mode whose entries it applies (`modes/`). Its mod, `mods/rebuild_test`, has a rally that names the builder, so the course is raced and edited: the mod's `README.md` says how to try it, the source's walks through the code. |
+| `tools/programs/rebuild_test` | A small builder in two phases (`builder/`), with the editor mode whose entries it applies (`modes/`). Its mod, `mods/rebuild_test`, has a rally that names the builder, so the course is raced and edited: the mod's `README.md` says how to try it, the source's walks through the code. `tools/programs/race_probe`'s entry "Probe built course" races the same builder's course from a program (`CourseRef::Source`). |
 | `tools/programs/flat_report` | The game's test program, in the raw form: reads a file, reports, builds nothing, with the blocks written by hand. |
 | `tools/programs/connected_builder` | The connected rally's builder, which joins six stages by road it makes ([internals](Connected-rally-internals)). |

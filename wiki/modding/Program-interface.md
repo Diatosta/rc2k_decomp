@@ -376,7 +376,7 @@ is the race the program described; anything else is refused with its reason, nev
 | Part | What starts | What is refused, and the reason |
 | --- | --- | --- |
 | Mode | `SingleRally`, `TimeTrial`, `Arcade` (with `CourseRef::ArcadeLevel`, below) | |
-| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`) or of a mod, run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own; `CourseRef::Stage(StageRef)`: one stage by its number and its way, a race of its own ([below](#a-stage-by-its-number)); `CourseRef::Stages(list)`: a rally the game makes for the race from 1 to 6 stages, run whole ([below](#a-rally-made-of-a-list-of-stages)) | `CourseRef::Source`, which is not started yet: "a course a program builds is not started yet"; an id that is not there; "the stage N is not there"; "the stage N (the list's stage K) is not there"; a rally the mode does not list; a whole rally in another mode than the rally mode, with two players or more, or with no opponents; a stage past what the stage choice shows of the rally |
+| Course | `CourseRef::ArcadeLevel(n)`, with `Mode::Arcade` and with nothing else (the one mode takes the one course): the game's own arcade flow runs from level `n`, counted as the arcade's level choice counts them (1 its first item, 2 to 6 the game's other levels, 7 on the mods' levels; the `ArcadeLevels` query lists them with whether each is open); `CourseRef::Rally(id)`: the **whole rally** of the game (`game:N`) or of a mod, run as the championship runs a rally ([below](#a-whole-rally)); `CourseRef::RallyStage { rally, stage }`: one stage of a rally of the game (`game:N`) or of a mod (`modid:name`), a race of its own; `CourseRef::Stage(StageRef)`: one stage by its number and its way, a race of its own ([below](#a-stage-by-its-number)); `CourseRef::Stages(list)`: a rally the game makes for the race from 1 to 6 stages, run whole ([below](#a-rally-made-of-a-list-of-stages)); `CourseRef::Source { program, stages, args }`: the course a mod's course builder makes of 1 to 64 stages, raced alone ([below](#a-course-a-program-builds)) | an id that is not there; "the stage N is not there"; "the stage N (the list's stage K) is not there"; a rally the mode does not list; a whole rally in another mode than the rally mode, with two players or more, or with no opponents; a stage past what the stage choice shows of the rally; for `Source`, a builder that is not there or fails ([below](#a-course-a-program-builds)) |
 | Players | 1 to 4 in the single rally, 1 or 2 in the time trial | "N players: the mode has 1 to M" |
 | A player's car | a car id, or none (empty): the player's own car, the one chosen in the game (the car screen's `PickCar` lets the player choose) | "the car ... is not there" |
 | Set-up | `setup`: any of the car's six set-up values, set after the event's own ([below](#set-up-and-gearbox)); not in the arcade | "the arcade sets every car up itself: it takes no set-up"; a place past 5, a place twice or a value past its most stops the program when the answer is taken ("sets a car up with a tyre of 6: it runs 0 to 5") |
@@ -385,7 +385,7 @@ is the race the program described; anything else is refused with its reason, nev
 | Start state | the gauges and the tyres' wear the car starts with (below) | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
 | Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "N opponents, not 1 to 7", "an opponents' skill of N", "the opponent's car ... is a mod's: ..." |
 | Conditions | `environment` left as `StartSpec::new` sets it (no look, no rain or snow: the stage's own) | a `look` or a `fall`: "a look and a rain or snow of the race's own are not applied yet: a stage is run in its own" |
-| Records key | empty (the course's own records), or the rally's own key written out (`RallyRecord::records_key`); empty alone for a rally the game makes for the race, which has no records | "the records key ... is not the rally's own (...)"; "the records key ...: a rally made of a list of stages has no records, so its key is the empty one" |
+| Records key | empty (the course's own records), or the rally's own key written out (`RallyRecord::records_key`); empty alone for a rally the game makes for the race, which has no records | "the records key ... is not the rally's own (...)"; "the records key ...: a rally made of a list of stages has no records, so its key is the empty one" (for `Source`: "a course a program builds for the race has no records") |
 
 ### A refused start
 
@@ -516,6 +516,44 @@ Refused: a number no stage has ("the stage 1001 (the list's stage 2) is not ther
 rally ("a whole rally is run in the rally mode only"), no opponents, two players or more, and a records key that is
 not empty. A list of no stage or of more than 6 stops the program when the answer is taken ("lists 7 stages, not 1 to
 6").
+
+### A course a program builds
+
+`CourseRef::Source { program, stages, args }` asks a **course builder** ([Course builders](Program-course-builders))
+for the course: the race is driven on what the builder makes of the stages, as the race of a mod's rally with a
+`[course]` is. The builder may be the program's own mod's (`program = "course_builder"`) or any other mod's that is
+switched on (`"<mod>:course_builder"`). The stages are 1 to 64 `StageRef`s, in the order the builder is given them;
+the arguments 0 to 16 named whole numbers, which the builder reads as it reads a rally file's `[course.args]`.
+
+```rust
+// The course the builder of the sample mod rebuild_test makes of the game's stage 34 (it builds its
+// course of the first stage it is given and leaves the others), raced as a time trial.
+let course = CourseRef::Source {
+    program: "rebuild_test:course_builder".into(),
+    stages: vec![StageRef::new(34, false), StageRef::new(71, false)],
+    args: vec![],
+};
+let race = StartSpec::new(Mode::TimeTrial, course, PlayerSpec::new("game:4"));
+```
+
+The game makes a rally for the race ([the made rally above](#a-rally-made-of-a-list-of-stages): in memory, the program's
+mod's name, no records, no saved game) whose one stage is the course, and races that stage alone, as `CourseRef::Stage`
+races a stage: in `SingleRally` or `TimeTrial`, with the mode's players, with or without opponents; `race.started`,
+then `stage.finished` and `race.finished`.
+
+| | |
+| --- | --- |
+| When it is built | When the game takes the answer, before the race starts: the player sees that the course is being built (Escape stops it), or the kept build of the same builder, stages and numbers is read at once ([The kept build](Program-course-builders#the-kept-build)). The race then starts on the course (as every race a program starts, without the game's stage page) and reads the kept build. |
+| What the builder gets | The stages with their ways, the numbers by name, no document of hand work (`BuildIn::document` is `None`). |
+| Rules of play | The standard ones of a built course: the car wears over the whole course as over one stage, its tyres are not changed from stage to stage. |
+| Replays | As any race on a built course: the replay keeps the builder's mod and module hash, the numbers, the stages and the hash of the course built (`PROG`, [Replays](Program-course-builders#replays)). It plays with the builder's mod switched on, whether or not the program that started the race is there; it is refused with the reason if the builder or the course is not the same. |
+
+Refused (`race.refused`, the reason in words): a `program` that names no course builder ("the course program
+"roads:interface": only a course builder builds a course"), a builder whose mod is not switched on or has none ("the
+course builder of the mod roads: the mod roads is not switched on"), a number no stage has, the arcade, a records key
+that is not empty, and a builder that fails or is stopped ("The course of Race probe could not be built: ..." with the
+builder's reason). A `program` over 64 bytes, no stage or more than 64, more than 16 numbers, and a number's name that
+is not 1 to 64 lower-case letters, digits and `_` or is given twice stop the program when the answer is taken.
 
 ### Set-up and gearbox
 
@@ -718,9 +756,10 @@ did not start is not shown, and a new race forgets one still waiting. Events are
 input to a race or a replay: what a program says here cannot change a race, and a replay never calls one. A program
 that returns something the checks refuse is stopped as for any event.
 
-`tools/programs/race_probe` is a small program with four entries on the mods page: one starts a race with a start
+`tools/programs/race_probe` is a small program with five entries on the mods page: one starts a race with a start
 state, modifiers and two rivals, one a stage by its number with a set-up and a gearbox, one a stage in a car a
-quarter as durable as it is, one a rally made of a list of three stages; each shows the results message.
+quarter as durable as it is, one a rally made of a list of three stages, one a course the builder of the sample mod
+`rebuild_test` makes; each shows the results message.
 [Sample: career test](Sample-career-test) uses all of it, with the
 store, with pages of its own opened from an entry in the rally modes menu.
 

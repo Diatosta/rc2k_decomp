@@ -1,11 +1,11 @@
 # race_probe
 
-A test mod with one program: four entries on the mods page each start a race, and the program shows what the game
+A test mod with one program: five entries on the mods page each start a race, and the program shows what the game
 tells it when the race begins and ends. The game's tests run it (`src/programs/interface_tests.rs`).
 
 ## What the player sees
 
-On the mods page, under "Race probe", four entries:
+On the mods page, under "Race probe", five entries:
 
 - "Probe race" starts the first stage of the game's first rally in car 4, with worn tyres and more power, grip and
   brakes than the car has, against two rivals.
@@ -17,6 +17,10 @@ On the mods page, under "Race probe", four entries:
   then its stage 62, in car 4 against two rivals. The game runs it as a whole rally: the service area before the
   first stage and after the second, and the results and the standings after each stage. The rally is named "Race
   probe", after the mod. Its times enter no records.
+- "Probe built course" starts a race on the course that the course builder of the sample mod `rebuild_test` makes of
+  the game's stage 34, in car 4, alone. The game builds the course first (a notice says so while it builds; the
+  second time it reads the build it kept), then the race starts. It needs `rebuild_test` switched on; without it the game says the builder's mod is not
+  switched on and starts nothing. Its times enter no records.
 
 When a stage is over a message shows the outcome, the time, the place and the tyres; when the rally is over, one
 more shows the same of the whole rally.
@@ -30,7 +34,8 @@ more shows the same of the whole rally.
    race starts on the first stage of the game's first rally), "Probe stage" (it starts at the other end of that
    stage, as a time trial), "Probe fragile car" (the same stage as "Probe race"; the message at the end shows the
    tyres' wear, four times what the car's own would be) or "Probe rally" (the service area opens; leave it to start
-   the first stage).
+   the first stage) or "Probe built course" (the course is built, then the race starts; switch the sample mod
+   "Rebuild test" on first).
 5. Drive the stage to its end, or leave it. A message shows how it ended, and the same line is in `rc2k.log`.
 
 ## The files
