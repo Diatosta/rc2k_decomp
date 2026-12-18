@@ -238,7 +238,8 @@ pub fn item_drawn(item: u32, flags: u8) -> bool {
 
 /// The item's bit for "greyed".
 pub(crate) const GREY: u8 = 0x80;
-/// The item's bit for "ticked": it cannot be chosen but looks as it does.
+/// The item's bit for "ticked": it cannot be chosen (another replay while the last race's is
+/// shown, which opening one would overwrite); drawn grey.
 pub(crate) const TICK: u8 = 0x40;
 /// The mark of a camera button after the rows whose part the layout does not have: the item
 /// cannot be chosen (the same bit as a ticked one) and is not drawn.
@@ -334,16 +335,17 @@ pub fn centred(x: u32, box_width: u32, width: u32) -> u32 {
     (((box_width.wrapping_sub(width) as i32) >> 1) as u32).wrapping_add(x)
 }
 
-/// An item's colour: grey when marked (`GREY`), white unless highlighted; the highlighted one
-/// red while a camera is edited, else alternating yellow and red (bit 3 of the clocks'
-/// difference, asked only then).
+/// An item's colour: grey when marked (`GREY`, or `TICK`: a row item that cannot be chosen
+/// now, such as another replay while the last race's is shown), white unless highlighted; the
+/// highlighted one red while a camera is edited, else alternating yellow and red (bit 3 of the
+/// clocks' difference, asked only then).
 pub fn item_colour(
     flags: u8,
     highlighted: bool,
     editing: impl FnOnce() -> bool,
     clocks: impl FnOnce() -> u32,
 ) -> u32 {
-    if flags & GREY != 0 {
+    if flags & (GREY | TICK) != 0 {
         0x0066_6666
     } else if !highlighted {
         0x00FF_FFFF
@@ -721,6 +723,10 @@ mod tests {
         assert_eq!(centred(10, 5, 10), 10u32.wrapping_sub(3));
         assert_eq!(
             item_colour(GREY, true, || unreachable!(), || unreachable!()),
+            0x666666
+        );
+        assert_eq!(
+            item_colour(TICK, false, || unreachable!(), || unreachable!()),
             0x666666
         );
         assert_eq!(item_colour(0, false, || unreachable!(), || 0), 0xFFFFFF);
