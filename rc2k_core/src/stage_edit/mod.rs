@@ -79,6 +79,7 @@ pub mod rebuild;
 pub mod reference_picture;
 pub mod reference_store;
 pub mod references;
+pub mod refind;
 pub mod right_click;
 pub mod road_apply;
 pub mod road_attach;

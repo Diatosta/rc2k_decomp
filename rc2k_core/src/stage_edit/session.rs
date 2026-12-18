@@ -287,6 +287,32 @@ pub struct Session {
     redo: Vec<Step>,
     /// How many steps were done when the edits were last saved (or the session began).
     saved_at: usize,
+    /// How the last step done, undone or done again numbered the faces anew, in order.
+    renumbered: Vec<Renumber>,
+}
+
+/// One change of the faces' numbers a step makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Renumber {
+    /// The face at this number deleted: those after it number one lower.
+    Delete(u32),
+    /// A face put at this number: it and those after it number one higher.
+    Insert(u32),
+    /// The faces from this number on taken off the end.
+    Cut(u32),
+}
+
+impl Renumber {
+    /// The number face `face` has after the change (`None`: it is gone).
+    fn of(self, face: u32) -> Option<u32> {
+        match self {
+            Renumber::Delete(at) if face == at => None,
+            Renumber::Delete(at) if face > at => Some(face - 1),
+            Renumber::Insert(at) if face >= at => Some(face + 1),
+            Renumber::Cut(from) if face >= from => None,
+            _ => Some(face),
+        }
+    }
 }
 
 impl Session {
@@ -301,7 +327,17 @@ impl Session {
             undo: Vec::new(),
             redo: Vec::new(),
             saved_at: 0,
+            renumbered: Vec::new(),
         }
+    }
+
+    /// The number a face had before the last step done, undone or done again has after it; `None`
+    /// for a face the step deleted (an added face) or took off the end. A face the step took away
+    /// keeps its number.
+    pub fn follow_face(&self, face: u32) -> Option<u32> {
+        self.renumbered
+            .iter()
+            .try_fold(face, |face, change| change.of(face))
     }
 
     /// The edits as they stand.
@@ -350,6 +386,7 @@ impl Session {
     fn push(&mut self, image: &mut CourseImage, step: Step) -> Changed {
         self.redo.clear();
         self.undo.push(step.clone());
+        self.renumbered.clear();
         self.take(image, &step)
     }
 
@@ -1367,12 +1404,14 @@ impl Session {
     pub fn undo(&mut self, image: &mut CourseImage) -> Option<Changed> {
         let step = self.undo.pop()?;
         self.redo.push(step.clone());
+        self.renumbered.clear();
         Some(self.take(image, &step.inverse()))
     }
 
     pub fn redo(&mut self, image: &mut CourseImage) -> Option<Changed> {
         let step = self.redo.pop()?;
         self.undo.push(step.clone());
+        self.renumbered.clear();
         Some(self.take(image, &step))
     }
 
@@ -1433,20 +1472,27 @@ impl Session {
             Step::Truncate { points, faces } => {
                 image.points.truncate(image.points.len() - points.len());
                 image.faces.truncate(image.faces.len() - faces.len());
+                self.renumbered
+                    .push(Renumber::Cut(image.faces.len() as u32));
                 self.sync_added(image);
                 Changed::Structure
             }
             Step::DeleteAdded { face, .. } => {
                 image.faces.remove(*face as usize);
+                self.renumbered.push(Renumber::Delete(*face));
                 self.sync_added(image);
                 Changed::Structure
             }
             Step::InsertAdded { face, bytes } => {
                 image.faces.insert(*face as usize, *bytes);
+                self.renumbered.push(Renumber::Insert(*face));
                 self.sync_added(image);
                 Changed::Structure
             }
             Step::RemoveMany(faces) => {
+                // Deleted from the last down, each number is the one the face has when it goes.
+                self.renumbered
+                    .extend(faces.iter().rev().map(|&(at, _)| Renumber::Delete(at)));
                 let mut next = 0;
                 let mut at = 0u32;
                 image.faces.retain(|_| {
@@ -1461,6 +1507,9 @@ impl Session {
                 Changed::Structure
             }
             Step::InsertMany(faces) => {
+                // Put from the first up, each at the number it ends with.
+                self.renumbered
+                    .extend(faces.iter().map(|&(at, _)| Renumber::Insert(at)));
                 let total = image.faces.len() + faces.len();
                 let mut old = std::mem::take(&mut image.faces).into_iter();
                 let mut put = faces.iter().peekable();
@@ -2021,6 +2070,35 @@ mod tests {
                 None,
             ),
         )
+    }
+
+    #[test]
+    fn the_faces_are_followed_through_their_numbers_as_steps_add_and_delete_them() {
+        let (mut image, mut s) = session();
+        let base = s.base().faces;
+        let (points, face) = new_quad(&image);
+        s.add(&mut image, &points, &[face, face, face]).unwrap();
+        // Added: every face keeps its number.
+        assert_eq!(s.follow_face(0), Some(0));
+        assert_eq!(s.follow_face(base + 2), Some(base + 2));
+        // The first added face deleted: it is gone, the ones after it number one lower; a face of
+        // the stage taken away keeps its number.
+        s.remove(&mut image, base).unwrap();
+        assert_eq!(s.follow_face(base), None);
+        assert_eq!(s.follow_face(base + 2), Some(base + 1));
+        assert_eq!(s.follow_face(1), Some(1));
+        s.remove(&mut image, 1).unwrap();
+        assert_eq!(s.follow_face(1), Some(1));
+        // Undone: the face taken away is back at its number, then the deleted one comes back.
+        s.undo(&mut image).unwrap();
+        assert_eq!(s.follow_face(1), Some(1));
+        s.undo(&mut image).unwrap();
+        assert_eq!(s.follow_face(base), Some(base + 1));
+        assert_eq!(s.follow_face(base + 1), Some(base + 2));
+        // The adding undone: the added faces are gone, the stage's keep their numbers.
+        s.undo(&mut image).unwrap();
+        assert_eq!(s.follow_face(base + 1), None);
+        assert_eq!(s.follow_face(base - 1), Some(base - 1));
     }
 
     #[test]

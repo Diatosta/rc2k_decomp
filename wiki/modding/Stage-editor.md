@@ -224,6 +224,13 @@ farther along it. Objects are picked within a small sphere about where they stan
 the face under the cursor to the selection (or takes it out again): the move tool moves all of the
 selected faces.
 
+What is picked stays picked through an edit, also one that numbers the faces anew: faces added or
+deleted, undo and redo, the stage made again (Save, Apply), and in a mod's mode (the connected
+rally's join editor) every rebuild an edit asks for. A face is found again by its number where the
+edit keeps it, else by where its corners stand; a picked corner is its face's same corner (so
+corners moved on one axis and then on another stay picked), else the corner standing at its place.
+Only what the edit takes away is let go.
+
 ## Taking faces away
 
 Delete, or the panel's "Take away" button, takes the picked face away: it disappears from the

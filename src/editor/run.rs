@@ -864,6 +864,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         fresh_blank: false,
         rebase: None,
         rebase_unpacked: false,
+        rebase_picks: None,
         rebase_lines: None,
         lines_unread,
         reapply_lines: Vec::new(),
@@ -1190,6 +1191,8 @@ fn start_blank(editor: &mut Editor, opening: &Opening) {
     }
     editor.message = match blank_course(editor) {
         Ok(file) => {
+            // A new course: nothing of the one before is picked in it.
+            editor.let_go_selection();
             editor.rebase = Some(file);
             editor.blank = true;
             super::reference_images::start_blank(editor);
@@ -1725,6 +1728,12 @@ fn save_details(editor: &Editor) -> Result<String, String> {
 /// the file, and the stage is loaded again from it. False (and a message) when the file does not
 /// fit the game's room for a course.
 fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
+    // What is picked is found again in the course made again, by its places: the file numbers the
+    // faces its own way.
+    let names = editor
+        .rebase_picks
+        .take()
+        .unwrap_or_else(|| editor.pick_names());
     let unpacked = std::mem::take(&mut editor.rebase_unpacked);
     let lines = editor.rebase_lines.take();
     let opened = match &lines {
@@ -1798,6 +1807,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.sculpt.reset();
     editor.paint.reset();
     editor.new_corners.clear();
+    editor.refind_picks(&names, &|_| None);
     editor.reload = false;
     editor.stale = false;
     editor.chosen_texture = None;

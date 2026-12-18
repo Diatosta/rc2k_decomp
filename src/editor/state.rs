@@ -341,6 +341,9 @@ pub struct Editor {
     pub fresh_blank: bool,
     /// The course file the editor is to begin again from (a stage of a mod just saved or made).
     pub rebase: Option<Vec<u8>>,
+    /// What was picked when `rebase` was asked for, to be found again in the course it holds
+    /// (`None`: what is picked as the course is made again).
+    pub rebase_picks: Option<super::kept_picks::PickNames>,
     /// `rebase` is a program's second phase that kept the first phase's numbering: its faces are
     /// packed into cell runs for the engine, the editor keeps the numbers.
     pub rebase_unpacked: bool,
@@ -1026,43 +1029,6 @@ impl Editor {
             self.session.is_removed(face),
             self.view_hidden.contains(&face),
         )
-    }
-
-    /// The picks let go that a rebuild took away or dropped (`was_away`: the faces that were taken
-    /// away before it), so that no outline or panel is left of a face that is no more.
-    pub fn drop_lost_picks(&mut self, was_away: &BTreeSet<u32>) {
-        let count = self.image.faces.len();
-        let keeps = |face: u32| {
-            rc2k_core::stage_edit::pick::pick_survives(
-                face,
-                count,
-                was_away.contains(&face),
-                self.session.is_removed(face),
-            )
-        };
-        let picked = self.picked_face();
-        let selected: BTreeSet<u32> = self
-            .selected
-            .iter()
-            .copied()
-            .filter(|&f| keeps(f))
-            .collect();
-        let hits: Vec<_> = self
-            .hits
-            .iter()
-            .copied()
-            .filter(|h| keeps(h.face))
-            .collect();
-        let lost = picked.is_some_and(|f| !keeps(f));
-        self.selected = selected;
-        self.hits = hits;
-        if lost {
-            self.picked = 0;
-            self.facts = None;
-            self.sync_corners();
-        } else if let Some(face) = picked {
-            self.picked = self.hits.iter().position(|h| h.face == face).unwrap_or(0);
-        }
     }
 
     /// The face picked, if any.
