@@ -67,7 +67,7 @@
 //! | --- | --- |
 //! | [`CourseRef::Rally`], [`CourseRef::RallyStage`], [`CourseRef::Stage`], [`CourseRef::ArcadeLevel`] | started |
 //! | [`CourseRef::Stages`] | started: a rally made for the race from the list, run whole, with no records |
-//! | [`CourseRef::Source`] | not started yet: refused |
+//! | [`CourseRef::Source`] | started: the course a mod's course builder makes of the stages, raced alone, with no records |
 //! | [`PlayerSpec::car`], [`PlayerSpec::gearbox`], [`PlayerSpec::start_state`] | applied |
 //! | [`PlayerSpec::setup`] | applied; refused in [`Mode::Arcade`], which sets its cars up itself |
 //! | [`Modifiers::power`], [`Modifiers::grip`], [`Modifiers::brakes`] | applied |
@@ -200,17 +200,17 @@ impl StageRef {
 
 /// What a race is driven on ([`StartSpec::course`]).
 ///
-/// The game starts a race on [`CourseRef::Rally`], [`CourseRef::RallyStage`],
-/// [`CourseRef::Stage`], [`CourseRef::Stages`] and [`CourseRef::ArcadeLevel`]. It does not
-/// start one on [`CourseRef::Source`] yet: such a race is refused
+/// The game starts a race on every kind of course. What the game cannot start as described
+/// (an id or a stage that is not there, a mode the course is not raced in) is refused
 /// ([`Event::RaceRefused`](crate::event::Event::RaceRefused)), and the program goes on.
 ///
 /// # A rally made for the race
 ///
 /// [`CourseRef::Stages`] names no rally of the game: the game makes one in memory from the
 /// list, for this race alone, and takes it away when the race is over. So does
-/// [`CourseRef::Stage`] for a stage that no rally lists. A made rally is in no menu of the game
-/// and in no file. On the game's screens it has the name of the program's mod.
+/// [`CourseRef::Stage`] for a stage that no rally lists, and [`CourseRef::Source`], whose rally
+/// is the one course a course builder makes. A made rally is in no menu of the game and in no
+/// file. On the game's screens it has the name of the program's mod.
 ///
 /// It has **no records**. [`StartSpec::records_key`] must be empty (any other key is refused).
 /// The game's stage pages show made-up record holders and times for its stages, as for a rally
@@ -222,7 +222,9 @@ impl StageRef {
 /// The replay of a stage of a made rally is a replay of that stage: the player saves and plays
 /// it as any other ([`Action::SaveSlot`], [`Action::PlayReplay`]), and it plays whether or not
 /// the program is there. The replay keeps its stage (the number and the way), not the made
-/// rally; the game's replay viewer shows no rally's name, for this replay or any other.
+/// rally; the game's replay viewer shows no rally's name, for this replay or any other. The
+/// replay of a built course keeps what the course was built by and from
+/// ([`CourseRef::Source`] says what).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum CourseRef {
@@ -309,13 +311,73 @@ pub enum CourseRef {
     /// answer, and the program is stopped
     /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
     Stages(Vec<StageRef>),
-    /// A course that a course builder program of a mod builds from stages (the program kind
-    /// [`Kind::CourseBuilder`](crate::kind::Kind::CourseBuilder)). Not started yet: a race on
-    /// it is refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)).
+    /// A course that a mod's course builder makes for this race from stages
+    /// ([`Kind::CourseBuilder`](crate::kind::Kind::CourseBuilder), written with
+    /// [`course_builder!`](crate::course_builder); the [`builder`](crate::builder) module says
+    /// what it is given). The race is driven on what the builder makes, in place of the stages'
+    /// own files, as the race of a mod's rally with a course program is. The builder may be of
+    /// any mod switched on, the program's own or another's.
+    ///
+    /// The game makes a rally for the race whose one stage is the course
+    /// ([A rally made for the race](CourseRef#a-rally-made-for-the-race)), and races that stage
+    /// alone, as [`CourseRef::Stage`] races a stage: in [`Mode::SingleRally`] or
+    /// [`Mode::TimeTrial`], with as many players as the mode has, and with or without
+    /// [`StartSpec::opponents`]. Its end is told as
+    /// [`Event::StageFinished`](crate::event::Event::StageFinished) and then
+    /// [`Event::RaceFinished`](crate::event::Event::RaceFinished). It has no records:
+    /// [`StartSpec::records_key`] must be empty.
+    ///
+    /// **When the course is built.** As soon as the game takes the answer, before the race
+    /// starts: the game shows the player that the course is being built (Escape stops it), or
+    /// reads the build it kept of the same builder given the same stages and numbers (a second
+    /// race on the same course starts at once). The stage page before the race shows the
+    /// course's own map, as for a mod's rally whose course is built.
+    ///
+    /// **What the builder is given** ([`BuildIn`](crate::builder::BuildIn)): the stages in this
+    /// list's order, each with its way ([`StageIn`](crate::builder::StageIn)), and the numbers
+    /// by their names ([`ArgIn`](crate::builder::ArgIn), [`BuildIn::arg`](crate::builder::BuildIn::arg)),
+    /// as a rally file's `[course.args]` gives them; no document of hand work
+    /// ([`BuildIn::document`](crate::builder::BuildIn::document) is `None`). The race is played
+    /// under the standard rules of such a course: the car wears over the whole course as over
+    /// one stage, and its tyres stay as they are from stage to stage.
+    ///
+    /// **Its replay** keeps the builder (its mod and a fingerprint of its module), the numbers,
+    /// the stages with their ways and a fingerprint of the course built. It plays back with the
+    /// builder's mod switched on, whether or not the program that started the race is there:
+    /// the course is built again (or read from the kept build), and the replay is refused with
+    /// the reason if the module or the course is not the same.
+    ///
+    /// ```
+    /// use rc2k_program::action::{CourseRef, Mode, PlayerSpec, StageRef, StartSpec};
+    ///
+    /// // The course the builder of the mod `roads` makes of the game's stage 41 and stage 62
+    /// // backwards, given the number `steps`.
+    /// let course = CourseRef::Source {
+    ///     program: "roads:course_builder".into(),
+    ///     stages: vec![StageRef::new(41, false), StageRef::new(62, true)],
+    ///     args: vec![("steps".into(), 4)],
+    /// };
+    /// let race = StartSpec::new(Mode::TimeTrial, course, PlayerSpec::new("game:4"));
+    /// # let _ = race;
+    /// ```
+    ///
+    /// Refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)), with the reason in
+    /// words: a `program` that names no course builder (another kind, or no kind at all), a
+    /// builder whose mod is not switched on or has no course builder, a number no stage has, a
+    /// mode other than the two above, a records key that is not empty, and a builder that fails,
+    /// answers what the game does not take as a course, or is stopped by the player (the reason
+    /// begins "The course of" and the name of the program's mod). A `program` longer than
+    /// [`MAX_ID_BYTES`](crate::limits::MAX_ID_BYTES), a list of no stage or of more than
+    /// [`MAX_SOURCE_STAGES`](crate::limits::MAX_SOURCE_STAGES), more than
+    /// [`MAX_SOURCE_ARGS`](crate::limits::MAX_SOURCE_ARGS) numbers, and a name that is not 1 to
+    /// [`MAX_SOURCE_ARG_NAME_BYTES`](crate::limits::MAX_SOURCE_ARG_NAME_BYTES) lower-case
+    /// letters, digits and `_`, or is given twice, are refused when the game takes the answer,
+    /// and the program is stopped
+    /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
     Source {
         /// The course builder, as a rally's file names one: `modid:course_builder` (the mod's
-        /// id, then the program's kind), or the kind alone for the program's own mod. At most
-        /// [`MAX_ID_BYTES`](crate::limits::MAX_ID_BYTES) bytes.
+        /// id, a colon, then the program's kind), or `course_builder` alone for the program's
+        /// own mod. At most [`MAX_ID_BYTES`](crate::limits::MAX_ID_BYTES) bytes.
         program: String,
         /// The stages the course is built from, in order: 1 to
         /// [`MAX_SOURCE_STAGES`](crate::limits::MAX_SOURCE_STAGES).
@@ -323,7 +385,8 @@ pub enum CourseRef {
         /// What the builder is given besides the stages: named whole numbers, at most
         /// [`MAX_SOURCE_ARGS`](crate::limits::MAX_SOURCE_ARGS) of them, each name 1 to
         /// [`MAX_SOURCE_ARG_NAME_BYTES`](crate::limits::MAX_SOURCE_ARG_NAME_BYTES) lower-case
-        /// letters, digits and `_`, and given once.
+        /// letters, digits and `_`, and given once. What each means is the builder's to say
+        /// (its mod's documentation).
         args: Vec<(String, i64)>,
     },
     /// A level of the arcade, by its number in the arcade's level choice: 1 for its first item,

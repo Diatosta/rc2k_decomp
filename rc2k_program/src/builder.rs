@@ -5,7 +5,9 @@
 //! A rally of a mod names it in its file (`[course] program = "<mod>:course_builder"`), with the
 //! stages the course is made from and, if the builder takes any, arguments. When the player picks
 //! that rally the game calls the builder's one function with a [`BuildIn`] and takes the
-//! [`Course`] it returns. What a builder makes of its stages is its own business: one of them
+//! [`Course`] it returns. A program may also start a race on a course a builder makes
+//! ([`CourseRef::Source`](crate::action::CourseRef::Source)): the program gives the stages and
+//! the arguments, and the builder is called the same way. What a builder makes of its stages is its own business: one of them
 //! chosen by an argument, several in a row, parts of each, a route decided by a seed.
 //!
 //! # The smallest course builder, from start to finish
@@ -195,14 +197,15 @@ use alloc::vec::Vec;
 /// this long or a little shorter; [`Bank::new`] fills a shorter one up with zeros.
 pub const PREFERENCES_BYTES: usize = 0x206C;
 
-/// One stage of the rally, as the rally's file lists it under `[[stage]]`.
+/// One stage of the rally, as the rally's file lists it under `[[stage]]` (or as the program that
+/// started the race lists it, [`CourseRef::Source`](crate::action::CourseRef::Source)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StageIn<'a> {
     /// The stage's number in the game: its course number, as the rally's file names it
     /// (`course = 41`). For a stage of a mod, the number of the game's stage it is driven as.
     pub number: u32,
-    /// Whether the rally drives the stage from its finish to its start.
+    /// Whether the race drives the stage from its finish to its start.
     pub backwards: bool,
     /// For a stage of a mod: the name of its folder in the mod (`stages/<name>/`). `None` for a
     /// stage of the game.
@@ -234,7 +237,8 @@ impl StageIn<'_> {
     }
 }
 
-/// One argument of the rally's file (`[course.args]`): a name and a whole number.
+/// One argument of the rally's file (`[course.args]`), or of the race a program started
+/// ([`CourseRef::Source`](crate::action::CourseRef::Source)): a name and a whole number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ArgIn<'a> {
@@ -242,7 +246,8 @@ pub struct ArgIn<'a> {
     pub name: &'a str,
     /// Its value. A switch (`true` / `false` in the file) is 1 or 0; an argument bound to a
     /// setting of the mod (`"@setting"` in the file) is the setting's value when the rally was
-    /// picked (a switch 1 or 0, a choice the number of the choice from 0).
+    /// picked (a switch 1 or 0, a choice the number of the choice from 0). A program that starts
+    /// a race gives the number itself.
     pub value: i64,
 }
 
@@ -254,13 +259,15 @@ pub struct BuildIn<'a> {
     /// The revision of the build the game asks for (1 today). A builder written for another
     /// revision returns `Err`.
     pub revision: u32,
-    /// The rally's stages, in the order of its file: 2 to 64.
+    /// The rally's stages, in the order of its file: 2 to 64. For a race a program started
+    /// ([`CourseRef::Source`](crate::action::CourseRef::Source)), the program's list: 1 to 64.
     pub stages: Vec<StageIn<'a>>,
-    /// The rally's arguments (`[course.args]`), at most 16. None in the first phase of a stage
-    /// editor mode's course ([`EditorBuildIn`]).
+    /// The rally's arguments (`[course.args]`), or the race's that a program started, at most
+    /// 16. None in the first phase of a stage editor mode's course ([`EditorBuildIn`]).
     pub args: Vec<ArgIn<'a>>,
     /// In a race: the key of the document the rally keeps this drive's hand work in, when it
-    /// has one (see the stage editor's modes, [`editor`](crate::editor)).
+    /// has one (see the stage editor's modes, [`editor`](crate::editor)). `None` for a race a
+    /// program started, which has no hand work.
     pub document: Option<&'a str>,
     /// In a race: the game asks which document the build reads and what it holds, in place of
     /// the course. A builder made with [`course_builder!`](crate::course_builder) answers its

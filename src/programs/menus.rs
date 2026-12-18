@@ -487,6 +487,25 @@ pub(super) fn run(
                 // told why and goes on.
                 Err(why) => return race_refused(o, mod_id, mod_name, spec.token, &why),
             };
+            // A course a builder makes is built before the race is started, so that a builder
+            // that fails refuses the race the program asked for.
+            if setup
+                .made
+                .as_ref()
+                .is_some_and(|made| made.course.is_some())
+            {
+                match super::made_rally::build_course(o) {
+                    Ok(Ok(())) => {}
+                    Ok(Err(why)) => {
+                        super::made_rally::remove(o);
+                        return race_refused(o, mod_id, mod_name, spec.token, &why);
+                    }
+                    Err(e) => {
+                        super::made_rally::remove(o);
+                        return Err(e);
+                    }
+                }
+            }
             log(&format!("{mod_id}: starts a race ({})", spec.token));
             // The stage choice is answered with the made rally's stage, which is gone after the
             // run: the choice the menus had is theirs again then.

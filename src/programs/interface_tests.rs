@@ -2610,11 +2610,63 @@ mod race_probe {
                     StageRef::new(41, true),
                     StageRef::new(62, false)
                 ],
-                table: 0
+                table: 0,
+                course: None
             })
         );
         assert_eq!(setup.field.as_ref().unwrap().cars, [3, 7]);
         assert!(!setup.is_plain());
+    }
+
+    #[test]
+    fn the_fifth_pick_starts_a_race_on_the_course_another_mods_builder_makes_of_a_stage() {
+        use rc2k_core::menu::launch::{Mode, Stage};
+        use rc2k_core::mods::id::ModId;
+        use rc2k_core::mods::rally::{Arg, CourseRules};
+        use rc2k_core::programs::race_setup::{MadeCourse, MadeRally, made_rally};
+        use rc2k_program::action::StageRef;
+        let mut host = probe();
+        let input = rc2k_program::menu::PickIn {
+            pick: Pick {
+                place: Place::ModsPages,
+                key: "probe_built".into(),
+                page: 0,
+            },
+        }
+        .block()
+        .unwrap();
+        let result = host.call("probe", &call(Event::MenuPick, &input), &mut sources);
+        let CallResult::Reply(Decoded::Action(Action::StartRace(spec))) = result else {
+            panic!("no race: {result:?} {:?}", host.status("probe"));
+        };
+        assert_eq!(spec.token, 4246);
+        // The made rally's one stage, raced alone after the registry's rallies, out of the
+        // records.
+        let (launch, setup) =
+            rc2k_core::programs::interface::start::launch_of(&spec, &registry()).unwrap();
+        assert_eq!(launch.mode, Mode::Single);
+        assert_eq!(launch.stage, Some(Stage::Place { rally: 7, stage: 1 }));
+        let made = setup.made.clone().unwrap();
+        assert_eq!(
+            made,
+            MadeRally {
+                stages: vec![StageRef::new(34, false)],
+                table: 0,
+                course: Some(MadeCourse {
+                    program: "rebuild_test:course_builder".into(),
+                    args: Vec::new(),
+                }),
+            }
+        );
+        assert!(setup.rally.is_none() && setup.field.is_none() && !setup.is_plain());
+        // The rally it makes is one drive, built by rebuild_test's builder with the standard rules.
+        let rally =
+            made_rally("Race probe", &ModId::new("race_probe").unwrap(), &made, &[]).unwrap();
+        let drive = rally.drive(0).unwrap();
+        assert_eq!(drive.course.mod_id.as_str(), "rebuild_test");
+        assert_eq!(drive.course.args, Vec::<(String, Arg)>::new());
+        assert_eq!(drive.course.rules, CourseRules::default());
+        assert_eq!(rally.menu_stages(), 1);
     }
 
     #[test]

@@ -1,11 +1,15 @@
-//! The rally made for a race from a program's own list of stages (`CourseRef::Stages`, and a
-//! stage by its number that no rally of the stage choice lists): a table of the mods' rallies'
-//! kind, after theirs, that is there from the pick to the end of the run. No menu lists it, it is
-//! in no file, and its times enter no records: its best-times slots are made-up ones each run,
-//! as those of a rally nobody has driven, and nothing saves them.
+//! The rally made for a race from a program's own list of stages (`CourseRef::Stages`, a stage by
+//! its number that no rally of the stage choice lists, and the stages a mod's course builder makes
+//! a course of, `CourseRef::Source`): a table of the mods' rallies' kind, after theirs, that is
+//! there from the pick to the end of the run. No menu lists it, it is in no file, and its times
+//! enter no records: its best-times slots are made-up ones each run, as those of a rally nobody
+//! has driven, and nothing saves them. A course's rally is one drive, as a rally file with a
+//! `[course]` is: its one stage is the course, which the stage page and the race find through
+//! the table as they find any mod rally's course.
 
 use crate::mods::{ModRally, ModStage, RallyStage};
 use crate::owners::Owners;
+use crate::records::stages_store::{RecordRef, RecordTable};
 use rc2k_core::mods::fingerprint::Fingerprint;
 use rc2k_core::mods::id::{ContentId, ModId};
 use rc2k_core::mods::rally::{Place, STAGES};
@@ -58,8 +62,9 @@ fn driven(
 
 /// The rally `made` describes gets its table and its made-up records, for the race the program
 /// of mod `mod_id` (named `mod_name`, which is the rally's name) asked for. Refused, in words: a
-/// stage that is not there, a table that is not at the place the description was checked for
-/// (the mods in force changed in between), and records the game could not make up.
+/// stage that is not there, a course program that is not the course builder of a mod in force, a
+/// table that is not at the place the description was checked for (the mods in force changed in
+/// between), and records the game could not make up.
 pub(crate) fn install(
     o: Owners<'static>,
     mod_id: &str,
@@ -68,21 +73,32 @@ pub(crate) fn install(
 ) -> Result<(), String> {
     let mod_stages = crate::mods::menu_stages();
     let ids: Vec<ContentId> = mod_stages.iter().map(|s| s.content_id.clone()).collect();
-    let rally = made_rally(mod_name, made, &ids)?;
+    let owner = ModId::new(mod_id).map_err(|e| format!("the mod's id {mod_id:?}: {}", e.0))?;
+    let rally = made_rally(mod_name, &owner, made, &ids)?;
+    // The builder must be there now; the stage page and the race take it again when they build.
+    if let Some(course) = &rally.course {
+        crate::mods::course_builder(course.mod_id.as_str())
+            .map_err(|why| format!("the course builder of the mod {}: {why}", course.mod_id))?;
+    }
     let listed = rally
         .stages
         .iter()
         .map(|stage| driven(stage, &mod_stages))
         .collect::<Result<Vec<_>, _>>()?;
-    let owner = ModId::new(mod_id).map_err(|e| format!("the mod's id {mod_id:?}: {}", e.0))?;
-    // The table has six stages, as the game's: a shorter rally repeats its last (never shown).
+    // The table has six stages, as the game's: a shorter rally repeats its last (never shown,
+    // and a course's rally shows its first alone).
     let last = listed.len() - 1;
     let rally = ModRally {
         id: rally.content_id(&owner),
         // No records are kept of it, so it has no race to tell apart.
         fingerprint: Fingerprint(0),
         stages: std::array::from_fn::<_, STAGES, _>(|n| listed[n.min(last)].clone()),
-        course_stages: Vec::new(),
+        // A course is built from every stage of the list, as from a rally file's.
+        course_stages: if rally.course.is_some() {
+            vec![listed]
+        } else {
+            Vec::new()
+        },
         rally,
     };
     let stages = o.system.records().stage_tables();
@@ -103,13 +119,42 @@ pub(crate) fn install(
         ));
     }
     crate::program_log::log(&format!(
-        "mods: {mod_id}: a rally made of the stages {:?} (table {place} of the mods' rallies)",
+        "mods: {mod_id}: a rally made of the stages {:?}{} (table {place} of the mods' rallies)",
         made.stages
             .iter()
             .map(|s| (s.place, s.backwards))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>(),
+        made.course.as_ref().map_or(String::new(), |c| format!(
+            ", one course built by {} with {:?}",
+            c.program, c.args
+        ))
     ));
     Ok(())
+}
+
+/// The course of the made rally, when it is one a course builder makes, is built now (or read
+/// from the kept build) while the player is told, as the stage page builds a course it has no
+/// build of: a builder that fails, or that the player stops, refuses the race before it starts.
+/// The stage page and the race then read the kept build. `Ok(Err(why))`: the build was refused,
+/// in words; `Err`: the game cannot go on.
+pub(crate) fn build_course(
+    o: Owners<'static>,
+) -> Result<Result<(), String>, crate::errors::Refused> {
+    let Some(k) = o.system.records().stage_tables().made_rally() else {
+        return Ok(Ok(()));
+    };
+    // The made rally's one stage, in the stage choice's first set.
+    let record = RecordRef {
+        table: RecordTable::Mod(k),
+        index: 1,
+    };
+    match crate::menu::route_page::build_for(o, record, 0) {
+        Ok(()) => Ok(Ok(())),
+        Err(crate::errors::Refused::Recoverable(crate::errors::Recover(why))) => {
+            Ok(Err(why.to_owned()))
+        }
+        Err(other) => Err(other),
+    }
 }
 
 /// The made rally is taken away, if there is one: its race is over or was not started.
