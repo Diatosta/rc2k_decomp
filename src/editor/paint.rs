@@ -195,6 +195,19 @@ fn under(editor: &Editor, screen: &Screen, at: [f32; 2]) -> Option<Hover> {
     })
 }
 
+/// Whether the wheel is the brush's this frame: X held for painting, the mouse over the course and
+/// no other gesture going. The editor's own mouse work then leaves the wheel alone, so the camera
+/// does not move while the radius changes.
+pub(super) fn takes_wheel(ui: &Ui, editor: &Editor) -> bool {
+    let (painting, _) = rc2k_core::stage_edit::dropper::paint_keys(
+        is_down(PAINT_KEY),
+        is_down(TAKE_KEY),
+        ui.io().key_ctrl(),
+        grabbing(editor),
+    );
+    painting && !busy(editor) && !ui.io().want_capture_mouse()
+}
+
 /// The mouse's part of the frame: the brush follows the mouse, the wheel sets its radius, a press
 /// begins a stroke (X held), takes a look (I held) or gives it (the eyedropper up). True when the
 /// frame's mouse work was taken here and the editor's own must not run.
@@ -315,8 +328,12 @@ fn take(editor: &mut Editor, face: u32) {
     editor.paint.taken = Some(taken);
     editor.paint.armed = true;
     editor.paint.open = true;
-    editor.message =
-        format!("look of face {face} taken: click faces to give it (Esc puts the eyedropper down)");
+    // A look is taken to be given: paint (X) gives it from now on too, not the Textures window's
+    // picture.
+    editor.paint.what = What::Look;
+    editor.message = format!(
+        "look of face {face} taken: click faces or paint (X) to give it (Esc puts the eyedropper down)"
+    );
 }
 
 /// A stroke begun at the brush; refused with the reason when what it gives is not there.
@@ -328,7 +345,7 @@ fn begin(editor: &mut Editor) {
     let what = editor.paint.what;
     match what {
         What::Picture if editor.chosen_texture.is_none_or(|t| t == 0) => {
-            editor.refuse("not painted: choose a picture in the Textures window first");
+            editor.refuse("not painted: choose a picture in the Textures window, or take a look (hold I and click a face)");
             return;
         }
         What::Picture if editor.texture_target == super::over_ui::TextureTarget::Over => {

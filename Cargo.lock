@@ -473,6 +473,7 @@ dependencies = [
  "qrcode",
  "rc2k_joined",
  "rc2k_program",
+ "rc2k_roadkit",
  "rqrr",
  "serde",
  "sha2",

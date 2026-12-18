@@ -333,6 +333,40 @@ impl PaceDoc {
         })
     }
 
+    /// `notes` taken into `direction` (one step; listed now if it was not): put among its notes by
+    /// their `at`, or in place of them all when `replace`. Refused (nothing changed) when the list
+    /// they make is not one the file can hold (`pace_file::notes_problem`).
+    pub fn take(
+        &mut self,
+        direction: Direction,
+        notes: &[Note],
+        replace: bool,
+    ) -> Result<(), String> {
+        if let Some((n, why)) = notes
+            .iter()
+            .enumerate()
+            .find_map(|(n, note)| Some((n, note_problem(note)?)))
+        {
+            return Err(format!("{} new note {}: {why}", direction.key(), n + 1));
+        }
+        self.change(|doc| {
+            let made: Vec<DocNote> = notes.iter().map(|n| doc.made(n.clone())).collect();
+            let list = doc.lists.get_mut(direction).get_or_insert_with(Vec::new);
+            if replace {
+                list.clear();
+            }
+            for note in made {
+                let at = list.partition_point(|n| n.note.at <= note.note.at);
+                list.insert(at, note);
+            }
+            let file: Vec<Note> = list.iter().map(|n| n.note.clone()).collect();
+            match notes_problem(&file) {
+                Some(problem) => Err(format!("{} {problem}", direction.key())),
+                None => Ok(()),
+            }
+        })
+    }
+
     /// The first thing wrong with a direction's notes as a file (`pace_file::notes_problem`), the
     /// note's number with it.
     pub fn problem(&self, direction: Direction) -> Option<PlaceError> {
@@ -589,6 +623,17 @@ impl PaceDoc {
         })?;
         Ok(followed)
     }
+}
+
+/// Metres from the start line along the route `direction` of `image` of the places `at` (metres on
+/// the ground), each where the route passes nearest to it (none: the route has no start line).
+pub fn route_metres(
+    image: &CourseImage,
+    direction: Direction,
+    at: &[[f64; 2]],
+) -> Vec<Option<f64>> {
+    let path = Path::of(image, direction);
+    at.iter().map(|&p| path.metres_of(p)).collect()
 }
 
 /// Where a note is after its road was made again: its direction, its anchor and place on the

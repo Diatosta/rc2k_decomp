@@ -211,6 +211,31 @@ What the editor does with the notes besides:
   turns them into notes of the file (the codes mapped back to their words), as a start. A call the file has no words for
   (a few of the game's notes say "into" or a distance by hand, or have a corner after their first word) is left out and
   listed in `rc2k.log`.
+- **Suggest calls from the road**: the editor reads the course's route (both directions) and suggests a note for each
+  bend, with the reason for each in words, for you to take all of them or only some. Nothing changes until you take
+  them; taking them is one step of the timeline, put among the notes already there (a suggestion that overlaps one of
+  them is left out) or in place of them all. What is suggested:
+  - **Bends**: a stretch of road turning one way (at least 12 degrees in all) becomes an `auto` corner from a
+    checkpoint before its turn to one after it, as the game's own stages place theirs. The game grades an `auto` corner
+    itself as the stage loads (its turn over its length, `1` the gentlest to `5`, and `long` from 120 m), so the
+    grade the reason tells is the one the co-driver says, and a bend moved a little is still called right.
+  - **Square corners** (a turn of 75 degrees or more within 40 m, such as a square junction corner of the main road),
+    **hairpins** (115 degrees or more within 110 m) and **tight hairpins** (145 degrees or more) are said as such.
+  - **Tightens** or **opens** after a bend of 50 m or more whose second half turns three times what its first half
+    does (tightens), or its first half six times its second (opens).
+  - **Crests**: where the road's grade falls by 10 % or more over its top (measured 20 m each side) the call is
+    `over crest`, starting about 24 m before the top (with the corner it is in, if it is in one); 30 % or more is a
+    `jump`.
+  - **Junctions, fords and bridges** that the stage's lines make on the main road: a road meeting it (`past junction`,
+    or `junction` after a square corner it turns into), a ford (`through water`), a stream's bridge (`over bridge`).
+    A stage copied from one of the game's has no lines, so only its route's shape is read.
+  - **The finish** (`finish`, "over, finish, to stop") at the finish line.
+
+  The rules were checked on the game's own 36 stages, both ways: of the game's 8884 corners the suggestions find
+  about 81 % (the same side, overlapping), about 81 % of the suggested corners are the game's, and where both are
+  `auto` corners the game grades 74 % of them the same and 98 % within one grade. The game's stages also call many
+  junctions, hazards (caution, chicane, road dips) and bridges, which their routes' shape does not show: those are
+  yours to add.
 
 ## The edit list
 

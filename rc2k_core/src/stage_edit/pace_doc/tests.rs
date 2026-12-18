@@ -323,3 +323,33 @@ fn a_note_moved_past_another_keeps_the_list_in_order() {
             .is_err()
     );
 }
+
+#[test]
+fn suggestions_taken_are_one_step_among_the_notes_or_in_their_place() {
+    let mut doc = read();
+    let taken = [note(200.0, "right 2"), note(400.0, "finish")];
+    doc.take(Direction::Forward, &taken, false).unwrap();
+    assert_eq!(doc.steps(), 1);
+    let ats: Vec<f64> = doc
+        .notes(Direction::Forward)
+        .unwrap()
+        .iter()
+        .map(|n| n.note.at)
+        .collect();
+    assert_eq!(ats, [120.0, 200.0, 300.0, 400.0]);
+    // The notes there keep their own comments.
+    assert!(doc.text().text.contains("# The first bend."));
+    doc.take(Direction::Backward, &taken, true).unwrap();
+    assert_eq!(doc.notes(Direction::Backward).unwrap().len(), 2);
+    doc.take(Direction::Forward, &taken, true).unwrap();
+    assert_eq!(doc.notes(Direction::Forward).unwrap().len(), 2);
+    assert_eq!(doc.steps(), 3);
+    // A list the file cannot hold (two notes at one place overlapping) changes nothing.
+    let mut long = note(390.0, "auto");
+    long.to = Some(420.0);
+    assert!(doc.take(Direction::Forward, &[long], false).is_err());
+    assert_eq!(doc.steps(), 3);
+    assert!(doc.undo() && doc.undo() && doc.undo());
+    assert_eq!(doc.notes(Direction::Forward).unwrap().len(), 2);
+    assert!(doc.notes(Direction::Backward).is_none());
+}
