@@ -5,10 +5,10 @@
 
 use super::panel::{looks_to_change_in, said};
 use super::state::{Editor, Mode};
-use rc2k_core::stage_edit::dropper::{Parts, Taken};
+use rc2k_core::stage_edit::dropper::{OverGift, Parts, Taken};
 use rc2k_core::stage_edit::image::is_drawn;
 use rc2k_core::stage_edit::light::{LightEdit, corner_lights};
-use rc2k_core::stage_edit::look::{corner_points, lights_of};
+use rc2k_core::stage_edit::look::{Look, corner_points, lights_of};
 use rc2k_program::editor::calls::{HostEditIn, NO_ORDER, PlacedFace};
 use rc2k_program::editor::mode::HostEdits;
 
@@ -86,16 +86,11 @@ fn look(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts) -> bool
     let mut lights = Vec::new();
     for &face in faces {
         let bytes = &editor.image.faces[face as usize];
-        looks.push((
-            face,
-            taken.given(rc2k_core::stage_edit::look::Look::of(bytes), parts),
-        ));
+        looks.push((face, taken.given(Look::of(bytes), parts)));
         lights.push((face, taken.lights_given(lights_of(bytes), parts)));
     }
     // A face whose look stays is left to the session's own "nothing changes" for that part.
-    looks.retain(|&(face, new)| {
-        new != rc2k_core::stage_edit::look::Look::of(&editor.image.faces[face as usize])
-    });
+    looks.retain(|&(face, new)| new != Look::of(&editor.image.faces[face as usize]));
     lights.retain(|&(face, new)| new != lights_of(&editor.image.faces[face as usize]));
     match editor
         .session
@@ -112,30 +107,94 @@ fn look(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts) -> bool
     }
 }
 
-/// The look in a course a mod's mode builds: the picture (with the way it lies, when that is
-/// given) and the switches are entries of the mode's document; the light is set at the corners of
-/// the faces, which end up selected, as the Light section would set it.
+/// The look in a course a mod's mode builds: the picture (with the way it lies and the picture
+/// over it, when the lay is given too), the switches and the corners' lights are entries of the
+/// mode's document, asked of it as one step: all of them, or none when the mode refuses one (the
+/// reason is said).
 fn look_in_mode(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts) -> bool {
-    let wants_edits = (parts.picture, parts.switches);
+    match edits_in_mode(editor, faces, taken, parts) {
+        Ok(edits) => {
+            let given = super::host_edits::ask_as_one_step(editor, "look given", edits);
+            if given {
+                editor.message =
+                    "the look is given (the mode's document keeps it; the course is built again)"
+                        .to_owned();
+            }
+            given
+        }
+        Err(why) => {
+            editor.refuse(format!("not changed: {why}"));
+            false
+        }
+    }
+}
+
+/// The mode's edits that give `parts` of the look `taken` to `faces`, in the order the document
+/// is to apply them (the picture over before the picture, whose entry also lays the picture over).
+/// Refused, with the reason: a part the mode does not take, or a picture the course's table has
+/// no kind for.
+fn edits_in_mode(
+    editor: &Editor,
+    faces: &[u32],
+    taken: &Taken,
+    parts: Parts,
+) -> Result<Vec<HostEditIn>, String> {
+    let refused = |what: &str| {
+        let mod_id = editor.program.as_ref().map_or("", |p| p.mod_id.as_str());
+        format!("this course is built by a mod's program ({mod_id}); {what}")
+    };
+    let kind_of = |texture: u16| {
+        editor
+            .texture_kind(usize::from(texture))
+            .ok_or_else(|| format!("the course has no texture {texture}"))
+    };
+    let mut edits = Vec::new();
     if parts.lay && !parts.picture {
-        editor.refuse(
-            "not changed: in a course a mod's mode builds the way a picture lies is given with the picture",
+        return Err(
+            "in a course a mod's mode builds the way a picture lies is given with the picture"
+                .to_owned(),
         );
-        return false;
     }
     if parts.picture {
-        let texture = taken.look.texture;
-        let Some(kind) = editor.texture_kind(usize::from(texture)) else {
-            editor.refuse(format!("not changed: the course has no texture {texture}"));
-            return false;
-        };
         if !editor.mode_takes(HostEdits::TEXTURE) {
-            editor.program_looks_refused("a picture cannot be given to faces in this course");
-            return false;
+            return Err(refused("a picture cannot be given to faces in this course"));
         }
+        let kind = kind_of(taken.look.texture)?;
+        let over = taken.over_given(parts);
+        // The faces whose picture over changes: all of them when one is given, those that have
+        // one when it is taken off.
+        let over_faces: Vec<u32> = match over {
+            OverGift::Stays => Vec::new(),
+            OverGift::Given { .. } => faces.to_vec(),
+            OverGift::TakenOff => faces
+                .iter()
+                .copied()
+                .filter(|&face| Look::of(&editor.image.faces[face as usize]).second_texture != 0)
+                .collect(),
+        };
+        if !over_faces.is_empty() && !editor.mode_takes(HostEdits::OVER) {
+            return Err(refused(
+                "the picture over the faces' own cannot be changed in this course",
+            ));
+        }
+        let second_order = match over {
+            OverGift::Given { texture, order } => {
+                edits.push(HostEditIn::OverTexture {
+                    texture,
+                    kind: kind_of(texture)?,
+                    faces: over_faces,
+                });
+                order
+            }
+            OverGift::TakenOff if !over_faces.is_empty() => {
+                edits.push(HostEditIn::OverRemove { faces: over_faces });
+                NO_ORDER
+            }
+            OverGift::TakenOff | OverGift::Stays => NO_ORDER,
+        };
         if parts.lay {
             let order = taken.look.kind & 7;
-            editor.ask_mode(HostEditIn::Placed {
+            edits.push(HostEditIn::Placed {
                 kind,
                 record: None,
                 faces: faces
@@ -143,13 +202,13 @@ fn look_in_mode(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts)
                     .map(|&face| PlacedFace {
                         face,
                         order,
-                        second_order: NO_ORDER,
+                        second_order,
                     })
                     .collect(),
             });
         } else {
-            editor.ask_mode(HostEditIn::Texture {
-                texture,
+            edits.push(HostEditIn::Texture {
+                texture: taken.look.texture,
                 kind,
                 faces: faces.to_vec(),
             });
@@ -157,11 +216,12 @@ fn look_in_mode(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts)
     }
     if parts.switches {
         if !editor.mode_takes(HostEdits::SWITCHES) {
-            editor.program_looks_refused("the switches of faces cannot be changed in this course");
-            return false;
+            return Err(refused(
+                "the switches of faces cannot be changed in this course",
+            ));
         }
         let set = taken.look.switches;
-        editor.ask_mode(HostEditIn::Switches {
+        edits.push(HostEditIn::Switches {
             set,
             clear: !set,
             faces: faces.to_vec(),
@@ -169,23 +229,22 @@ fn look_in_mode(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts)
     }
     if parts.light {
         if !editor.mode_takes(HostEdits::LIGHT) {
-            editor.program_looks_refused("the corner lights of this course cannot be changed here");
-            return false;
+            return Err(refused(
+                "the corner lights of this course cannot be changed here",
+            ));
         }
-        light_corners(editor, faces, taken.lights);
+        edits.push(light_corners_edit(faces, taken.lights));
     }
-    editor.message =
-        "the look is given (the mode's document keeps it; the course is built again)".to_owned();
-    wants_edits.0 || wants_edits.1 || parts.light
+    Ok(edits)
 }
 
-/// The mode asked to give the faces' corners the lights `lights` (one for each corner of a face,
-/// as taken), in its own entries: all the faces in one request, one step of its document.
-fn light_corners(editor: &mut Editor, faces: &[u32], lights: [u8; 4]) {
-    editor.ask_mode(HostEditIn::LightCorners {
+/// The edit that gives the faces' corners the lights `lights` (one for each corner of a face, as
+/// taken), in the mode's own entries: all the faces in one request, one step of its document.
+fn light_corners_edit(faces: &[u32], lights: [u8; 4]) -> HostEditIn {
+    HostEditIn::LightCorners {
         lights,
         faces: faces.to_vec(),
-    });
+    }
 }
 
 /// The faces picked and the mode asked to light their corners.
@@ -202,7 +261,7 @@ fn ask_light(editor: &mut Editor, faces: Vec<u32>, edit: LightEdit) {
 /// The light of the corners of `faces` set or stepped, in every face that uses them.
 fn light(editor: &mut Editor, faces: &[u32], edit: LightEdit) -> bool {
     if let (LightEdit::Set(value), true) = (edit, editor.mode_takes(HostEdits::LIGHT)) {
-        light_corners(editor, faces, [value; 4]);
+        editor.ask_mode(light_corners_edit(faces, [value; 4]));
         return true;
     }
     if editor.mode_takes(HostEdits::LIGHT) {
