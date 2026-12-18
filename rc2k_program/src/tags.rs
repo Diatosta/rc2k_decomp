@@ -178,7 +178,7 @@ pub mod interface {
     pub const IN_RACE_REFUSED: u16 = 0x021A;
     /// Input of `series.progress`, once: where a series stands and its kept state
     /// (`results::SeriesProgressIn`).
-    pub const IN_SERIES_PROGRESS: u16 = 0x021E;
+    pub const IN_SERIES_PROGRESS: u16 = 0x021F;
 
     /// Output of `rc2k_init`, once per handler the program registers.
     pub const OUT_REGISTER: u16 = 0x0281;
