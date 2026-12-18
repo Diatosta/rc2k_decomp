@@ -21,6 +21,11 @@
 //! tests; `career` keeps the career in the program's store, so that it is there the next time
 //! the game runs; `catalog` asks the game for its cars and rallies; `pages` builds the pages;
 //! `service` is the repair page's state.
+//!
+//! A text that begins with `text:` is a key of the mod's language files,
+//! `mods/career_test/lang/en.toml` (English) and `mods/career_test/lang/pt.toml` (Portuguese):
+//! the game shows the words the key has in the file of the player's language, or in the English
+//! file when the mod has no file for it. Figures after `|`s go into the words' `{0}`, `{1}`.
 #![deny(unsafe_code)]
 
 mod career;
@@ -135,6 +140,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
 /// own, with the key `career` and the words of `text:entry` ("Career").
 fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
+    // The label is a text key: the game shows `entry` of the mod's language file,
+    // mods/career_test/lang/en.toml (`entry = "Career"`), in the player's language.
     entries.add.push(Entry::new("career", "text:entry"));
     Ok(entries)
 }
@@ -211,7 +218,10 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
                 match rules::dealing(car.price, career.money, owned) {
                     // A car the player can buy: its price beside it.
                     Dealing::Buy => offer.note = car.price.to_string(),
-                    // A car that cannot be taken is shown with the reason.
+                    // A car that cannot be taken is shown with the reason. The reasons and the
+                    // screen's title are keys of mods/career_test/lang/en.toml:
+                    // `dealer_no_money = "Not enough money"`, `you_have_it = "you have it"` and
+                    // `dealer_title = "Car dealer"`.
                     Dealing::TooDear => {
                         offer.choosable = false;
                         offer.reason = "text:dealer_no_money".into();
@@ -251,6 +261,9 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
             let number = (token - EVENT_AT) as usize;
             let catalog = catalog::get()?;
             // The rows are greyed when these do not hold; a pick that comes anyway is told why.
+            // The messages are keys of mods/career_test/lang/en.toml:
+            // `buy_first = "buy a car first"` and
+            // `no_money_for_fee = "Not enough money for the fee."`.
             let (Some(event), Some(car)) = (catalog.events.get(number), &career.car) else {
                 return Ok(Action::ShowMessage {
                     text: "text:buy_first".into(),
@@ -276,7 +289,9 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
                 player.start_state = Some(start_state);
             }
 
-            // The rivals: as many as the event's terms say, taken from the game's cars.
+            // The rivals: as many as the event's terms say, taken from the game's cars. The
+            // message is a key of mods/career_test/lang/en.toml:
+            // `no_rivals = "The game has no cars to race against."`.
             let mut rivals = Vec::new();
             for rival in 0..event.terms.rivals {
                 let Some(car) = rules::rival_slot(number, rival, catalog.rivals.len()) else {
@@ -301,6 +316,8 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
         }
 
         // The home page's "Repair the car": the garage's service opens on the career's damage.
+        // The message is a key of mods/career_test/lang/en.toml:
+        // `no_service_table = "The game has no service table for this car."`.
         GO_REPAIR => {
             if service::open_in_garage(&career)? {
                 Ok(Action::OpenPage(SERVICE_PAGE))
@@ -428,7 +445,10 @@ fn rally_finished(finished: RallyFinishedIn) -> Result<Action, Failure> {
     let repairs = rules::repair_total(&part_damages(&career.damage));
 
     // The result as texts with their figures: one line for the results page, one for the
-    // home page's "Last race".
+    // home page's "Last race". They are keys of mods/career_test/lang/en.toml with the figures
+    // after `|`s: `race_finished = "Place {0} in {1}"`, `last_finished = "Place {0} in {1}, +{2}"`,
+    // and for a rally not driven to its end `race_retired`, `last_retired`, `race_quit`,
+    // `last_quit`, `race_crashed_out` and `last_crashed_out`.
     let result;
     let mut prize = 0;
     match rally.outcome {
