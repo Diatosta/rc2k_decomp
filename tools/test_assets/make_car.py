@@ -18,7 +18,7 @@ import math
 import os
 import runpy
 import sys
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -46,16 +46,20 @@ are: models/, the car's pictures, cars/rc2k_test_car.toml and assets.toml.
 To make your own car, save this file under another name, keep the names and properties below,
 and export into your own mod's folder as cars/<your id>.toml.
 
-AXES: metres. The ground is z = 0, the car's front looks towards -Y, its right side is +X, up is Z.
+AXES: metres. The ground is z = 0, the car's front looks towards -Y, its left side is +X (its right -X), up is Z.
 
 THE MESHES (the collection rc2k_test_car). A mesh's name begins with its role; anything after it
 is fine (wheel_fl.001), and a mesh named none of these is part of the body.
   body            the shell. Its shape key "dent" is the car crumpled (the same points and faces,
-                  moved); the game blends towards it by the damage.
+                  moved: a few named pushes at the nose, the bonnet edge, a side and a rear corner); the
+                  game blends towards it by the damage.
+                  To make one: Object Data > Shape Keys, + (Basis), + again and rename it exactly
+                  "dent", edit its points in Edit Mode (move only, add or delete none), and leave
+                  its Value at 0: the exporter reads the shape itself, the value is only the view.
   interior        seats, dashboard: drawn only near the car and from inside
   windows         the glass, drawn see-through; keep the driver's eye outside it
   wheel_fl, wheel_fr, wheel_rl, wheel_rr
-                  front/rear, left/right (left is -X); each centred on its axle. The exporter
+                  front/rear, left/right (left is +X); each centred on its axle. The exporter
                   measures the track, the axles and the wheels' height from them. All four needed.
   front_bumper, bonnet, rear_bumper, spoiler, lamps, mirror_a, mirror_b
                   the parts that come off in a crash (each optional)
@@ -138,6 +142,12 @@ def box(bm, centre, size):
     bmesh.ops.translate(bm, vec=centre, verts=verts)
 
 
+def shell(bm, centre, size, cuts):
+    """A box cut into a grid on each face (`cuts` new edges along each edge), so that the dent has points to bend."""
+    box(bm, centre, size)
+    bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True)
+
+
 def wheel(bm, centre):
     result = bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=0.3, radius2=0.3, depth=0.22)
     verts = result["verts"]
@@ -187,15 +197,15 @@ def main():
     bpy.context.view_layer.active_layer_collection = bpy.context.view_layer.layer_collection.children[CAR_ID]
     skin = material("paint", picture("paint", paint))
     rubber = material("tyre", picture("tyre", tyre))
-    # Blender's axes: the car's front is -Y, its right +X, the ground z = 0. Length 4 m, width 1.7 m.
+    # Blender's axes: the car's front is -Y, its left +X (its right -X), the ground z = 0. Length 4 m, width 1.7 m.
     parts = [
-        ("body", skin, lambda bm: box(bm, (0, 0, 0.55), (1.6, 3.6, 0.5))),
+        ("body", skin, lambda bm: shell(bm, (0, 0, 0.55), (1.6, 3.6, 0.5), 5)),
         ("interior", rubber, lambda bm: box(bm, (0, 0.2, 0.85), (1.3, 1.6, 0.3))),
         ("windows", skin, lambda bm: box(bm, (0, -0.5, 1.0), (1.4, 0.05, 0.35))),
-        ("wheel_fl", rubber, lambda bm: wheel(bm, (-0.8, -1.3, 0.3))),
-        ("wheel_fr", rubber, lambda bm: wheel(bm, (0.8, -1.3, 0.3))),
-        ("wheel_rl", rubber, lambda bm: wheel(bm, (-0.8, 1.3, 0.3))),
-        ("wheel_rr", rubber, lambda bm: wheel(bm, (0.8, 1.3, 0.3))),
+        ("wheel_fl", rubber, lambda bm: wheel(bm, (0.8, -1.3, 0.3))),
+        ("wheel_fr", rubber, lambda bm: wheel(bm, (-0.8, -1.3, 0.3))),
+        ("wheel_rl", rubber, lambda bm: wheel(bm, (0.8, 1.3, 0.3))),
+        ("wheel_rr", rubber, lambda bm: wheel(bm, (-0.8, 1.3, 0.3))),
         ("front_bumper", skin, lambda bm: box(bm, (0, -1.95, 0.45), (1.7, 0.3, 0.3))),
         ("bonnet", skin, lambda bm: box(bm, (0, -1.1, 0.85), (1.5, 1.2, 0.15))),
         ("rear_bumper", skin, lambda bm: box(bm, (0, 1.95, 0.45), (1.7, 0.3, 0.3))),
@@ -210,15 +220,30 @@ def main():
         obj = build(name, fill, mat, collection)
         unwrap(obj)
         objects[name] = obj
-    # The crumpled shape: both ends pushed in and down.
+    # The crumpled shape: the same points moved, each by a named push. A push moves the points within `radius` metres
+    # of `centre` by `move` (x, y, z in metres), the most at the centre and less towards the edge. The car's front
+    # is -Y and its left +X, so the pushes go back along +Y at the front and forwards along -Y at the rear.
+    pushes = [
+        # name,                 centre,              radius, move
+        ("front left corner", (0.8, -1.8, 0.55), 0.7, (-0.12, 0.20, -0.03)),  # a hit on the left of the nose
+        ("front right corner", (-0.8, -1.8, 0.55), 0.6, (0.06, 0.14, -0.02)),  # a lighter touch on the right
+        ("bonnet edge", (0.1, -1.8, 0.8), 0.6, (0.0, 0.10, -0.12)),  # the bonnet's front edge folds down
+        ("left side", (0.8, -0.2, 0.55), 0.6, (-0.10, 0.0, 0.0)),  # a scrape along the left door
+        ("rear right corner", (-0.8, 1.8, 0.55), 0.65, (0.10, -0.20, -0.04)),  # a crushed rear corner
+    ]
     body = objects["body"]
     body.shape_key_add(name="Basis")
     dent = body.shape_key_add(name="dent")
+    # Value 0: Blender shows the car whole (as the game draws it); the key is the crumpled shape at value 1.
+    dent.value = 0.0
     for point, v in zip(dent.data, body.data.vertices):
-        if v.co.y < -1.0:
-            point.co = (v.co.x * 0.5, v.co.y + 0.8, v.co.z - 0.3)
-        elif v.co.y > 1.0:
-            point.co = (v.co.x * 0.5, v.co.y - 0.8, v.co.z - 0.3)
+        moved = Vector(v.co)
+        for _, centre, radius, move in pushes:
+            distance = (v.co - Vector(centre)).length
+            if distance < radius:
+                share = 1.0 - (distance / radius) ** 2
+                moved += Vector(move) * share
+        point.co = moved
     # The hull is only points the car hits with: drawn as wire, so the car shows through it.
     objects["hull"].display_type = "WIRE"
     collection["rc2k_name"] = "Box Racer"

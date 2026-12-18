@@ -17,7 +17,7 @@ your own name and change it, or import a car to start from (section 6). The file
 
 ## 1. Model the car in Blender
 
-Metres, the ground at z = 0, the car's **front towards -Y**, its right side +X, up Z. Make one mesh object a part
+Metres, the ground at z = 0, the car's **front towards -Y**, its left side +X (its right -X: the car's own left, seen from behind it), up Z. Make one mesh object a part
 and **name it by its role** (anything after the role, `wheel_fl.001`, is fine; a mesh with none of these names is
 part of the body):
 
@@ -26,7 +26,7 @@ part of the body):
 | `body` | 0 | the shell: whatever stays on the car | yes |
 | `interior` | 1 | seats, dashboard: drawn only near and from inside | no |
 | `windows` | 2 | the glass, drawn see-through | no |
-| `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | 3 to 6 | the wheels (front or rear, left is -X), centred on their axles | yes |
+| `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr` | 3 to 6 | the wheels (front or rear, left is +X), centred on their axles | yes |
 | `front_bumper` | 7 | comes off when the car is damaged | no |
 | `bonnet` | 8 | comes off | no |
 | `rear_bumper` | 9 | comes off | no |
@@ -40,7 +40,7 @@ picture, pale streaks, so a glass box that surrounds the eye fills the in-car vi
 sheets (a windscreen, side panes) that the eye looks through, and set `rc2k_driver_eye` where the driver sits.
 
 The wheels turn about their axles and steer, so a wheel mesh is centred on its axle (the game's wheel is a short
-cylinder along X). The add-on measures the axles from the four wheel meshes: the left ones at -X, the front ones at -Y.
+cylinder along X). The add-on measures the axles from the four wheel meshes: the left ones at +X, the front ones at -Y.
 A part that is missing is not on the car, and so cannot fall off.
 
 - **Pictures**: UV-unwrap and give each face a material whose Image Texture node feeds Base Color. The car may use up
@@ -48,6 +48,12 @@ A part that is missing is not on the car, and so cannot fall off.
 - **Damage**: the body can be crumpled where the car is hit. Give any mesh a **shape key named `dent`** (the car as it
   looks crumpled; the same points and faces, moved). The game blends from the whole shape to the dent by the damage,
   front, back and sides separately. A car without a `dent` key does not crumple.
+  To make one in Blender: select the mesh, open Properties > Object Data > Shape Keys and press **+** once (that adds
+  `Basis`, the whole shape), then **+** again and rename the new key to exactly `dent`. With `dent` selected, go into
+  Edit Mode and move the points to the crumpled shape (only move points: do not add, delete or merge any, the key
+  keeps the same points and faces). Back in Object Mode leave the key's **Value at 0**: the exporter reads the
+  `dent` shape itself, and the value only changes how the car looks in Blender (at 1 the car is shown crumpled). Any
+  part may have its own `dent` key; parts without one keep their shape when the car is crumpled.
 - **Hull**: a mesh named `hull` with 2 to 55 vertices and at least one face. These points are what the car hits
   walls and scenery with (the game's own hulls have about 30). Keep every point at least 0.14 m above the ground: the
   game adds the four wheels' contact points on the ground (from the wheels' places) and a little clearance itself, and
@@ -69,7 +75,7 @@ Racer's). The add-on writes a `title` in `assets.toml` only for a model that has
 
 ## 2. Export
 
-Install `tools/blender/rc2k_car.py` and `tools/blender/rc2k_assets.py` (Edit > Preferences > Add-ons > Install from disk, once for each; the first needs the second; tested with Blender 5.3). Select the car's meshes (with none
+Build the Blender extension with `python3 tools/blender/build_extension.py` (it writes `dist/rc2k_blender-<version>.zip` in the source folder; `dist/` is not committed), then in Blender (4.2 or later; tested with 5.3) open Edit > Preferences > Get Extensions, the arrow menu at the top right > **Install from Disk**, and choose the zip. One extension holds both add-ons (the car's uses the asset pack's). Its permission "files" is the exporter and importer reading and writing the mod's folder; it uses no network. Select the car's meshes (with none
 selected the active collection's meshes are taken) and choose **File > Export > Rally Championship car**; name the file `cars/<id>.toml` inside the mod's folder, `<id>` being
 lower-case letters, digits, `_` and `-`. The add-on checks the limits first and refuses with the reason (a missing
 wheel, a wheel on the wrong side, more than 8 images, too many points). It writes:
@@ -148,7 +154,7 @@ game is played only with the same files.
 
 ## 6. Importing a car
 
-The add-ons read what they write, so a car can be opened again in Blender (install both, as for exporting):
+The add-ons read what they write, so a car can be opened again in Blender (install the extension, as for exporting):
 
 - **File > Import > Rally Championship car** reads a mod's `cars/<id>.toml` with its models and pictures (found
   through the mod's `assets.toml`): a collection named by the id, every part a mesh named by its role, the wheels'
@@ -162,8 +168,9 @@ The add-ons read what they write, so a car can be opened again in Blender (insta
   (`rc2k_texture`). What is not kept: the tables of the car's file the exporter does not write, a picture of another
   pack, pictures that are not 256 x 256 24-bit (they are written as such), and a picture used at two places of the
   list (one place is written).
-- **File > Import > Rally Championship game car** reads one of the game's cars, 0 to 33, from your own game's files
-  (name the game's folder, the one that holds `files`): the body, the dented body and the hull of that car, its eight
+- **File > Import > Rally Championship game car** reads one of the game's cars from your own game's files (the dialog
+  asks for the game's folder, the one that holds `files`, and lists the cars by the names the game's car choice
+  shows, each with its number in brackets; the collection is named after the car): the body, the dented body and the hull of that car, its eight
   pictures, and the eyes, laid out as above with `rc2k_base` set to that car, so it exports as a mod car at once. The
   game's groups become the roles (its wipers become body; the parts drawn only from inside, the interior), the faces of
   the car's other looks (its numbers and marks) are left out, and the hull's points on the ground (the wheels'

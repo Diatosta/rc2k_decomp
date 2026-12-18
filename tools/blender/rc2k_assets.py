@@ -6,7 +6,8 @@ File > Import > Rally Championship asset pack (assets.toml).
 Export: for the pack's folder it writes `models/<name>.ro3` for each selected mesh object (with none selected, the
 active collection's meshes), `pictures/<name>.pcx` (256 x 256, 24 bit) for each image the meshes' materials use and
 the image of each material whose custom property `rc2k_picture` is set, `assets.toml` and, when the folder has none, `mod.toml`. Run
-without Blender (`python3 rc2k_assets.py --self-test`) it checks the file writers and readers.
+without Blender (`python3 rc2k_assets.py --self-test`) it checks the file writers and readers. It is part of the
+Blender extension `build_extension.py` builds, with `rc2k_car.py`.
 
 How a mesh becomes a model:
 - Metres, Blender's z up becomes the game's y up (x, z, -y); faces keep their winding (counter-clockwise from
@@ -604,14 +605,6 @@ try:
 except ImportError:
     bpy = None
 
-bl_info = {
-    "name": "Rally Championship asset pack",
-    "category": "Import-Export",
-    "blender": (3, 0, 0),
-    "version": (1, 1, 0),
-    "description": "Exports and imports models and pictures of the game's mods",
-}
-
 if bpy:
     from bpy_extras.io_utils import ExportHelper, ImportHelper
 
@@ -778,6 +771,7 @@ if bpy:
         node.interpolation = "Closest"
         node.location = (-400, 200)
         mat.node_tree.links.new(node.outputs["Color"], mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+        see_through_magenta(mat)
         return mat
 
     def game_picture_material(image, value):
@@ -791,22 +785,69 @@ if bpy:
             mat[GAME_PICTURE] = value
         return mat
 
-    def model_mesh(name, points, faces, images, to_blender, origin=(0.0, 0.0, 0.0), extra_normals=None, edges=()):
+    def see_through_magenta(mat):
+        """Makes the material's picture show the game's see-through colour (magenta, which the game draws as clear
+        in every picture) as clear in Blender: the Principled BSDF's alpha is 0 where the picture's red and blue are
+        nearly full and its green nearly none (the game keys by the top five bits of each colour, so a little under
+        full still counts), and the material's render method is one that shows alpha (Dithered, hashed, so faces
+        keep their order). Only what Blender shows changes: the exporter reads the Image Texture node, not alpha."""
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        picture = next(n for n in nodes if n.type == "TEX_IMAGE")
+        split = nodes.new("ShaderNodeSeparateColor")
+        split.location = (-200, 400)
+        links.new(picture.outputs["Color"], split.inputs["Color"])
+
+        def compare(operation, channel, limit, y):
+            node = nodes.new("ShaderNodeMath")
+            node.operation = operation
+            node.inputs[1].default_value = limit
+            node.location = (0, y)
+            links.new(split.outputs[channel], node.inputs[0])
+            return node
+
+        red = compare("GREATER_THAN", "Red", 0.96, 500)
+        green = compare("LESS_THAN", "Green", 0.04, 350)
+        blue = compare("GREATER_THAN", "Blue", 0.96, 200)
+        both = nodes.new("ShaderNodeMath")
+        both.operation = "MULTIPLY"
+        both.location = (200, 450)
+        links.new(red.outputs[0], both.inputs[0])
+        links.new(green.outputs[0], both.inputs[1])
+        key = nodes.new("ShaderNodeMath")
+        key.operation = "MULTIPLY"
+        key.location = (350, 350)
+        links.new(both.outputs[0], key.inputs[0])
+        links.new(blue.outputs[0], key.inputs[1])
+        opaque = nodes.new("ShaderNodeMath")
+        opaque.operation = "SUBTRACT"
+        opaque.inputs[0].default_value = 1.0
+        opaque.location = (500, 350)
+        links.new(key.outputs[0], opaque.inputs[1])
+        links.new(opaque.outputs[0], nodes["Principled BSDF"].inputs["Alpha"])
+        if hasattr(mat, "surface_render_method"):
+            mat.surface_render_method = "DITHERED"
+        else:
+            mat.blend_method = "HASHED"
+
+    def model_mesh(name, points, faces, images, to_blender, origin=(0.0, 0.0, 0.0), extra_normals=None, edges=(),
+                   reverse=False):
         """A mesh of a read model's faces: `points` in the file's axes, `to_blender` turning a point into Blender's;
         `images[i]` the image of face i, or (image, value) for a picture of the game whose value the exporter writes
         (`game_picture_material`), or None (no picture: its texture word kept in `rc2k_texture`); `origin` taken
         off every point (the object stands there). `extra_normals` (name, list) adds a second normal attribute;
-        `edges` are lines (a game file's faces of two corners)."""
+        `edges` are lines (a game file's faces of two corners); `reverse` takes each face's corners the other way
+        round (when `to_blender` mirrors the model, as a car's does)."""
         mesh = bpy.data.meshes.new(name)
         verts = []
         for p in points:
             b = to_blender(p)
             verts.append((b[0] - origin[0], b[1] - origin[1], b[2] - origin[2]))
-        mesh.from_pydata(verts, list(edges), [[c[0] for c in f["corners"]] for f in faces])
+        order = (lambda corners: corners[::-1]) if reverse else (lambda corners: corners)
+        mesh.from_pydata(verts, list(edges), [[c[0] for c in order(f["corners"])] for f in faces])
         uv = mesh.uv_layers.new(name="UVMap")
         loop = 0
         for f in faces:
-            for _, u, v in f["corners"]:
+            for _, u, v in order(f["corners"]):
                 uv.data[loop].uv = (u / PICTURE_SIDE, 1.0 - v / PICTURE_SIDE)
                 loop += 1
         slots = {}
@@ -968,7 +1009,7 @@ if bpy:
 
     def game_axes(kind):
         """How a game model's points turn into Blender's: a car's kinds as a car's files, the rest as scenery."""
-        return (lambda p: (p[2], p[0], p[1])) if kind in CAR_KINDS else pack_axes
+        return (lambda p: (-p[2], p[0], p[1])) if kind in CAR_KINDS else pack_axes
 
     def game_model_parts(model):
         """A game model's faces drawn in its ordinary look (variants 0 and 1), and its faces of two corners as
@@ -994,7 +1035,8 @@ if bpy:
         faces, edges = game_model_parts(model)
         images = [game_image(files, game_picture(f["word"], skins or {}), cache) for f in faces]
         name = "obj%04d" % kind if kind is not None else os.path.splitext(os.path.basename(path))[0].lower()
-        mesh = model_mesh(name, model["points"], faces, images, game_axes(kind), edges=edges)
+        mesh = model_mesh(name, model["points"], faces, images, game_axes(kind), edges=edges,
+                         reverse=kind in CAR_KINDS)
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
         return obj

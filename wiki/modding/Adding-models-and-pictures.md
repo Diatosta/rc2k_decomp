@@ -251,8 +251,7 @@ them without Blender (`python3 tools/test_assets/make_sky.py <repository> <mod f
 
 ## Making the model files: the Blender add-on
 
-`tools/blender/rc2k_assets.py` in the source is a Blender add-on (Edit > Preferences > Add-ons > Install from disk, or
-run it from Blender's Text editor). With meshes selected (with none, the active collection's meshes), File > Export >
+`tools/blender/rc2k_assets.py` in the source is a Blender add-on, installed as part of a Blender extension: `python3 tools/blender/build_extension.py` writes `dist/rc2k_blender-<version>.zip`, and in Blender (4.2 or later) Edit > Preferences > Get Extensions, the arrow menu at the top right > **Install from Disk** takes the zip (the extension holds this add-on and the car add-on of [Making a car](Making-a-car); it asks for the "files" permission to read and write the mod's folder, and uses no network). With meshes selected (with none, the active collection's meshes), File > Export >
 "Rally Championship asset pack" writes, into the folder of the file you name (`assets.toml`), `models/<object name>.ro3`
 for each mesh, `pictures/<image name>.pcx` (256 x 256, 24 bit) for each image its materials use, `assets.toml`, and a
 `mod.toml` when the folder has none (edit its id, name and author). The folder name is the mod's id, so name it as you
