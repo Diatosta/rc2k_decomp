@@ -176,6 +176,9 @@ pub mod interface {
     pub const IN_CAR_PICKED: u16 = 0x0219;
     /// Input of `race.refused`, once: the start's token and why it was refused (`results::RaceRefusedIn`).
     pub const IN_RACE_REFUSED: u16 = 0x021A;
+    /// Input of `screen.closed`, once: the screen's token and the player's answer
+    /// (`screen::ScreenClosedIn`).
+    pub const IN_SCREEN_CLOSED: u16 = 0x0220;
 
     /// Output of `rc2k_init`, once per handler the program registers.
     pub const OUT_REGISTER: u16 = 0x0281;
@@ -404,6 +407,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(interface::IN_SERVICE),
     named!(interface::IN_CAR_PICKED),
     named!(interface::IN_RACE_REFUSED),
+    named!(interface::IN_SCREEN_CLOSED),
     named!(interface::OUT_REGISTER),
     named!(interface::OUT_ENTRY_ADD),
     named!(interface::OUT_ACTION),
@@ -570,6 +574,7 @@ mod tests {
             IN_TOKEN,
             IN_SERVICE,
             IN_CAR_PICKED,
+            IN_SCREEN_CLOSED,
             IN_EDITOR_OVERLAY,
             IN_EDITOR_OPEN,
             IN_EDITOR_TOOL,

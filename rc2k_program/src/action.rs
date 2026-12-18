@@ -15,7 +15,7 @@
 //! | --- | --- | --- |
 //! | [`ActionRights::None`] | [`MenuEntries`], [`PageBuild`], [`HudFrame`], [`RaceStarted`] and the others that answer no verb | none |
 //! | [`ActionRights::Notices`] | [`StageFinished`], [`RaceFinished`], [`RallyFinished`], [`RallyService`] | [`Action::Nothing`], [`Action::ShowMessage`], [`Action::OpenPage`] |
-//! | [`ActionRights::Pick`] | [`MenuPick`], [`CarPicked`], [`RaceRefused`] | every verb but the five of the next row |
+//! | [`ActionRights::Pick`] | [`MenuPick`], [`CarPicked`], [`RaceRefused`], [`ScreenClosed`] | every verb but the five of the next row |
 //! | [`ActionRights::Page`] | [`PageEvent`] | every verb, with [`Action::SetGameOption`], [`Action::CaptureKey`], [`Action::LoadSlot`], [`Action::SaveSlot`] and [`Action::PlayReplay`] |
 //!
 //! The five verbs of the last row change what belongs to the player (options, keys, saved
@@ -104,11 +104,13 @@
 //! [`RallyService`]: crate::event::Event::RallyService
 //! [`CarPicked`]: crate::event::Event::CarPicked
 //! [`RaceRefused`]: crate::event::Event::RaceRefused
+//! [`ScreenClosed`]: crate::event::Event::ScreenClosed
 
 use crate::block::Fields;
 use crate::event::ActionRights;
 use crate::limits::{DAMAGE_GAUGES, MODIFIER_NEUTRAL, WHEELS};
 use crate::picker::CarPicker;
+use crate::screen::ScreenSpec;
 use crate::wire::Out;
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -1223,6 +1225,11 @@ pub enum Action {
         /// replays gives it.
         slot: u32,
     },
+    /// The game shows one of its own screens with what the [`ScreenSpec`] gives it, and then
+    /// tells the program how the player closed it
+    /// ([`Event::ScreenClosed`](crate::event::Event::ScreenClosed)). The screens, and what may
+    /// stop the program, are in [`screen`](crate::screen).
+    ShowScreen(Box<ScreenSpec>),
 }
 
 /// The two lists of slots the game has: what [`Action::SaveSlot`] saves, and what a query of
@@ -1287,11 +1294,13 @@ pub enum Verb {
     SaveSlot = 14,
     /// The verb of [`Action::PlayReplay`].
     PlayReplay = 15,
+    /// The verb of [`Action::ShowScreen`].
+    ShowScreen = 16,
 }
 
 impl Verb {
     /// Every verb, in the order of the codes.
-    pub const ALL: [Verb; 16] = [
+    pub const ALL: [Verb; 17] = [
         Verb::Nothing,
         Verb::ShowMessage,
         Verb::OpenPage,
@@ -1308,6 +1317,7 @@ impl Verb {
         Verb::LoadSlot,
         Verb::SaveSlot,
         Verb::PlayReplay,
+        Verb::ShowScreen,
     ];
 
     /// The verb of a code. `None` for a code no verb has.
@@ -1364,6 +1374,7 @@ impl Action {
             Action::LoadSlot { .. } => Verb::LoadSlot,
             Action::SaveSlot { .. } => Verb::SaveSlot,
             Action::PlayReplay { .. } => Verb::PlayReplay,
+            Action::ShowScreen(_) => Verb::ShowScreen,
         }
     }
 
@@ -1416,6 +1427,7 @@ impl Action {
             Action::SaveSlot { kind, slot, name } => {
                 out.u8(*kind as u8).u32(*slot).text(name);
             }
+            Action::ShowScreen(spec) => spec.write(out),
         }
     }
 
@@ -1462,6 +1474,7 @@ impl Action {
                 name: String::from(f.text()?),
             },
             Verb::PlayReplay => Action::PlayReplay { slot: f.u32()? },
+            Verb::ShowScreen => Action::ShowScreen(Box::new(ScreenSpec::read(f)?)),
         })
     }
 }
@@ -1588,6 +1601,10 @@ pub(crate) mod tests {
                     reason: String::new(),
                 }],
             })),
+            Action::ShowScreen(Box::new(crate::screen::ScreenSpec::new(
+                9,
+                crate::screen::GameScreen::Question(crate::screen::Question::new("Sure?")),
+            ))),
         ];
         for course in course_variants.drain(..) {
             actions.push(Action::StartRace(Box::new(StartSpec {

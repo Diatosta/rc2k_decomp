@@ -112,6 +112,7 @@ use crate::page::{Page, PageBuildIn, PageEventIn};
 use crate::picker::CarPickedIn;
 use crate::registration::{InitOut, Param, Registration};
 use crate::results::{RaceRefusedIn, RallyFinishedIn, ResultsIn, ServiceIn, StartedIn};
+use crate::screen::ScreenClosedIn;
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -162,6 +163,7 @@ pub(crate) enum Function {
     RallyService(fn(ServiceIn) -> Result<Action, Failure>),
     CarPicked(fn(CarPickedIn) -> Result<Action, Failure>),
     RaceRefused(fn(RaceRefusedIn) -> Result<Action, Failure>),
+    ScreenClosed(fn(ScreenClosedIn) -> Result<Action, Failure>),
     Editor(EditorFunctions),
 }
 
@@ -257,6 +259,11 @@ impl Function {
                 let refused =
                     RaceRefusedIn::parse(input).ok_or_else(|| cannot_be_read("race.refused"))?;
                 action(function(refused)?)
+            }
+            Function::ScreenClosed(function) => {
+                let closed =
+                    ScreenClosedIn::parse(input).ok_or_else(|| cannot_be_read("screen.closed"))?;
+                action(function(closed)?)
             }
             Function::Editor(functions) => functions.call(input),
         }
@@ -735,6 +742,17 @@ impl Handlers {
             Event::RaceRefused,
             Param::None,
             Function::RaceRefused(function),
+        );
+    }
+
+    /// The function called when a game screen the program showed with
+    /// [`Action::ShowScreen`] is closed: it is told the player's answer and returns what the
+    /// game does next ([`Event::ScreenClosed`]).
+    pub fn screen_closed(&mut self, function: fn(ScreenClosedIn) -> Result<Action, Failure>) {
+        self.set(
+            Event::ScreenClosed,
+            Param::None,
+            Function::ScreenClosed(function),
         );
     }
 

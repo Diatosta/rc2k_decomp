@@ -79,6 +79,7 @@ pub(crate) mod locked_notes;
 pub(crate) mod page_settings;
 pub(crate) mod player_number_text;
 mod players_results;
+pub(crate) mod program_screen;
 pub(crate) mod results_pages;
 pub(crate) mod savegame_page_numbers;
 pub(crate) mod service_area_frame;

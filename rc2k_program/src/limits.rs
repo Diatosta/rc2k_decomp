@@ -670,6 +670,23 @@ pub const MOD_STAGE_PLACES: u32 = 10_000;
 /// key's own length; the words it becomes are cut to fit their place).
 pub const MAX_PICKER_TEXT_KEY_CHARS: usize = 64;
 
+// ---- The game's own screens a program shows (`screen`). ----
+
+/// The most characters of the title of a game screen a program shows
+/// ([`Question::title`](crate::screen::Question::title),
+/// [`PictureScreen::title`](crate::screen::PictureScreen::title)). An answer over it is refused,
+/// and the program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+/// A title too wide for the title bar is cut.
+pub const MAX_SCREEN_TITLE_CHARS: usize = 32;
+/// The most characters of the question of the game's question screen
+/// ([`Question::text`](crate::screen::Question::text)). An answer over it is refused, and the
+/// program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)). A
+/// question too wide for the screen is cut.
+pub const MAX_QUESTION_CHARS: usize = 64;
+/// The most characters of a `text:<key>` a game screen's text may be (the key's own length; the
+/// words it becomes are cut to fit their place).
+pub const MAX_SCREEN_TEXT_KEY_CHARS: usize = 64;
+
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);
     assert!(MAX_OPPONENTS < MAX_HUD_CARS);
