@@ -1011,14 +1011,26 @@ pub type CourseBuild = for<'a> fn(BuildIn<'a>) -> Result<Course, Failure>;
 pub type InterfaceInit = fn(InitIn) -> Result<Handlers, Failure>;
 
 /// Runs a course builder's function on the game's input block: the block is read as a
-/// [`BuildIn`], and the [`Course`] is written as the block the game reads.
+/// [`BuildIn`], and the [`Course`] is written as the block the game reads. A race's question of
+/// the plan is answered without the function: the drive's document, whose entries the game reads
+/// from the mod's modes' documents (none: the course is built in one call).
 #[doc(hidden)]
 pub fn run_course_build(build: CourseBuild, input: &[u8]) -> Result<Vec<u8>, Failure> {
-    let job = BuildIn::parse(input).map_err(|why| {
+    let unread = |why: String| {
         Failure(std::format!(
             "what the game sent for the course cannot be read: {why}"
         ))
-    })?;
+    };
+    let job = BuildIn::parse(input).map_err(unread)?;
+    if crate::editor::build_in::plan_asked(input).map_err(unread)? {
+        let plan = match job.document {
+            Some(document) => crate::editor::build_in::RacePlan::of_mode_documents(document),
+            None => crate::editor::build_in::RacePlan::new("", Vec::new()),
+        };
+        return plan
+            .write()
+            .map_err(|e| Failure(std::format!("the plan does not fit a block: {e}")));
+    }
     build(job)?.block().map_err(|e| {
         Failure(std::format!(
             "the course does not fit what the game reads: {e}"
@@ -1722,5 +1734,33 @@ mod tests {
             panic!("three bytes were read as an input");
         };
         assert!(why.contains("cannot be read"), "{why}");
+    }
+
+    fn never_called(_job: BuildIn<'_>) -> Result<Course, Failure> {
+        Err("a plan was answered by the builder's function".into())
+    }
+
+    #[test]
+    fn a_races_plan_is_answered_by_the_crate_with_the_drives_document() {
+        use crate::editor::build_in::RacePlan;
+        use crate::tags::course_builder as tag;
+        let mut input = crate::block::BlockWriter::new();
+        input.record_u32(tag::IN_REVISION, 1);
+        input.record(tag::IN_STAGE, &[41, 0, 0, 0, 0]).unwrap();
+        input.record(tag::IN_RACE_PLAN, &[]).unwrap();
+        let no_document = input.clone().finish();
+        input.record(tag::IN_DOCUMENT, b"sample_fwd").unwrap();
+        let answer = run_course_build(never_called, &input.finish()).unwrap();
+        assert_eq!(
+            RacePlan::read(&answer),
+            Ok(Some(RacePlan::of_mode_documents("sample_fwd")))
+        );
+        // A drive with no document: a plan with an empty target, so the course is built in one
+        // call.
+        let answer = run_course_build(never_called, &no_document).unwrap();
+        assert_eq!(
+            RacePlan::read(&answer),
+            Ok(Some(RacePlan::new("", Vec::new())))
+        );
     }
 }

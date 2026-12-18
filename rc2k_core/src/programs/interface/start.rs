@@ -3,32 +3,44 @@
 //! content now. What the engine cannot apply yet is refused with its reason, never left out: a
 //! race that starts is the race the program described.
 
-use crate::content::registry::{Registry, most_players};
+use crate::content::registry::{GAME_RALLIES, Registry, most_players};
 use crate::menu::launch::{
     Choice, LAUNCH_LEVELS, Launch, MOST_PLAYERS, Mode as LaunchMode, Stage, Then, Tune,
 };
 use crate::programs::race_setup::{
-    CarSetup, RaceSetup, boosts_of, field_of, rally_plan, setup_values, start_gauges,
+    CarSetup, Conditions, FallRecord, MadeRally, RaceSetup, boosts_of, field_of, made_rally_plan,
+    rally_plan, setup_values, start_gauges,
 };
-use rc2k_program::action::{CourseRef, Environment, Mode, StageRef, StartSpec};
+use rc2k_program::action::{CourseRef, Environment, Look, Mode, StageRef, StartSpec};
 
 /// One choice for each player of a race.
 type PerPlayer = [Option<Choice>; MOST_PLAYERS as usize];
 
-/// Which rally a description's course is, and what of it is raced.
-struct Course {
-    /// The rally's place among the registry's, from 0.
-    rally: usize,
-    /// The one stage raced, from 1, and the stage choice's set (from 0) it is driven in; none:
-    /// the whole rally.
-    stage: Option<(u32, u32)>,
+/// What a description's course is raced on.
+enum Course {
+    /// A rally of the registry.
+    Listed {
+        /// The rally's place among the registry's, from 0.
+        rally: usize,
+        /// The one stage raced, from 1, and the stage choice's set (from 0) it is driven in;
+        /// none: the whole rally.
+        stage: Option<(u32, u32)>,
+    },
+    /// A rally made for the race from the description's own stages.
+    Made {
+        stages: Vec<StageRef>,
+        /// Whether its one stage is raced alone, as a stage of the stage choice is; else the
+        /// rally is run whole.
+        alone: bool,
+    },
 }
 
 /// The launch that starts `spec`, and what the race asks of its cars and its field. Refused, in
-/// words: an id the game has not, a stage no rally of the stage choice lists, a mode the course
-/// may not be raced in, more players than the mode has, a set-up, a modifier, a start state or a
-/// field outside the game's limits (`race_setup`), and every part of the description the engine
-/// does not apply yet (the course as a list of stages or as a program's, the conditions).
+/// words: an id the game has not, a stage that is not there, a mode the course may not be raced
+/// in, more players than the mode has, a records key that is not the course's, a set-up, a
+/// modifier, a start state or a field outside the game's limits (`race_setup`), a look of a stage
+/// that is not there, and every part of the description the engine does not apply yet (the course
+/// as a program's).
 pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceSetup), String> {
     let mode = match spec.mode {
         Mode::SingleRally => LaunchMode::Single,
@@ -36,45 +48,83 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         Mode::Arcade => return arcade_launch(spec, registry),
     };
     let course = course_of(spec, registry)?;
-    let rally = &registry.rallies()[course.rally];
-    let id = &rally.id;
-    if rally.playable_in & spec.mode.bit() == 0 {
-        return Err(format!(
-            "the rally {id:?} cannot be raced in that mode ({})",
-            registry.mode(spec.mode).map_or("?", |m| m.name.as_str())
-        ));
-    }
-    let plan = match course.stage {
-        None => {
-            if spec.mode != Mode::SingleRally {
-                return Err("a whole rally is run in the rally mode only".into());
-            }
-            if spec.opponents.is_none() {
-                return Err("a whole rally needs its field of opponents".into());
-            }
-            Some(rally_plan(course.rally, rally.stages.len()).ok_or_else(|| {
-                format!(
-                    "the rally {id:?} has {} stages: a whole rally has one to six",
-                    rally.stages.len()
-                )
-            })?)
+    let whole_rally_rules = || {
+        if spec.mode != Mode::SingleRally {
+            return Err("a whole rally is run in the rally mode only".to_owned());
         }
-        Some((stage, _)) => {
-            let shown = registry.shown_stages(course.rally);
-            if stage as usize > shown {
+        if spec.opponents.is_none() {
+            return Err("a whole rally needs its field of opponents".to_owned());
+        }
+        Ok(())
+    };
+    // The place of the stage raced alone, as the launch names it (the rally from 1), the stage
+    // choice's set, the whole rally's plan and the rally made for the race.
+    let (stage, set, plan, made) = match course {
+        Course::Listed { rally: at, stage } => {
+            let rally = &registry.rallies()[at];
+            let id = &rally.id;
+            if rally.playable_in & spec.mode.bit() == 0 {
                 return Err(format!(
-                    "the stage {stage} of the rally {id:?}, of which the stage choice shows {shown}"
+                    "the rally {id:?} cannot be raced in that mode ({})",
+                    registry.mode(spec.mode).map_or("?", |m| m.name.as_str())
                 ));
             }
-            None
+            let plan = match stage {
+                None => {
+                    whole_rally_rules()?;
+                    Some(rally_plan(at, rally.stages.len()).ok_or_else(|| {
+                        format!(
+                            "the rally {id:?} has {} stages: a whole rally has one to six",
+                            rally.stages.len()
+                        )
+                    })?)
+                }
+                Some((stage, _)) => {
+                    let shown = registry.shown_stages(at);
+                    if stage as usize > shown {
+                        return Err(format!(
+                            "the stage {stage} of the rally {id:?}, of which the stage choice shows {shown}"
+                        ));
+                    }
+                    None
+                }
+            };
+            if !spec.records_key.is_empty() && spec.records_key != rally.records_key {
+                return Err(format!(
+                    "the records key {:?} is not the rally's own ({:?})",
+                    spec.records_key, rally.records_key
+                ));
+            }
+            let place = stage.map(|(stage, set)| (rally_in_set(at, set), stage));
+            (place, stage.map_or(0, |(_, set)| set), plan, None)
+        }
+        Course::Made { stages, alone } => {
+            if !spec.records_key.is_empty() {
+                return Err(format!(
+                    "the records key {:?}: a rally made of a list of stages has no records, so its key is the empty one",
+                    spec.records_key
+                ));
+            }
+            let made = MadeRally {
+                table: made_table(registry),
+                stages,
+            };
+            if alone {
+                // The made rally's one stage, raced as a stage of the stage choice is.
+                let place = (made_launch_rally(registry), 1);
+                (Some(place), 0, None, Some(made))
+            } else {
+                whole_rally_rules()?;
+                let plan = made_rally_plan(made.table, made.stages.len()).ok_or_else(|| {
+                    format!(
+                        "a list of {} stages: a rally made of a list has one to six",
+                        made.stages.len()
+                    )
+                })?;
+                (None, 0, Some(plan), Some(made))
+            }
         }
     };
-    if !spec.records_key.is_empty() && spec.records_key != rally.records_key {
-        return Err(format!(
-            "the records key {:?} is not the rally's own ({:?})",
-            spec.records_key, rally.records_key
-        ));
-    }
     let players = spec.players.len() as u32;
     if plan.is_some() && players != 1 {
         return Err(format!(
@@ -88,7 +138,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         ));
     }
     let (cars, gearboxes, setups) = players_of(spec, registry)?;
-    conditions_of(spec)?;
+    let conditions = conditions_of(spec, registry)?;
     let field = spec
         .opponents
         .as_ref()
@@ -101,19 +151,13 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         } else {
             mode
         },
-        stage: course.stage.map(|(stage, _)| Stage::Place {
-            rally: course.rally as u32 + 1,
-            stage,
-        }),
+        stage: stage.map(|(rally, stage)| Stage::Place { rally, stage }),
         level: None,
         // The cars' set-up is the race's own (`RaceSetup`), installed once the event has set
         // its own: the launch's tune is the command line's.
         tune: Tune::default(),
         // The stage choice's sets by number, the first unless the stage is driven in the other.
-        stage_set: course
-            .stage
-            .filter(|(_, set)| *set != 0)
-            .map(|(_, set)| Choice::Number(set + 1)),
+        stage_set: (set != 0).then_some(Choice::Number(set + 1)),
         cars,
         gearboxes,
         players,
@@ -128,13 +172,40 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             field,
             rally: plan,
             time_trial: spec.mode == Mode::TimeTrial,
+            conditions,
+            made,
         },
     ))
 }
 
-/// The rally of the course `spec` names, and its stage if one is raced alone. Refused: a rally
-/// that is not there, a stage that no rally of the stage choice lists, and the courses the game
-/// does not start yet.
+/// The number (from 1) the stage choice's set `set` (from 0) lists the registry's rally `at`
+/// under, which is how a launch names a rally. The first set lists the game's rallies in the
+/// registry's order; the second lists them in the reverse order (its first rally is the game's
+/// last). The mods' rallies follow the game's, in the same order in both sets.
+fn rally_in_set(at: usize, set: u32) -> u32 {
+    if set != 0 && at < GAME_RALLIES {
+        (GAME_RALLIES - at) as u32
+    } else {
+        at as u32 + 1
+    }
+}
+
+/// The place a rally made for a race has among the mods' rallies' tables, from 0: after the
+/// rallies of the mods in force, which follow the game's own in the registry.
+fn made_table(registry: &Registry) -> u32 {
+    registry.rallies().len().saturating_sub(GAME_RALLIES) as u32
+}
+
+/// The number a launch names the made rally by: the one after the registry's rallies, from 1.
+fn made_launch_rally(registry: &Registry) -> u32 {
+    registry.rallies().len() as u32 + 1
+}
+
+/// What the course `spec` names is raced on. A stage by its number is raced in the rally of the
+/// stage choice that lists it; one that no such rally lists (a mod's stage that is in none, or
+/// only a part of a course a program builds) is raced as the one stage of a rally made for it.
+/// Refused: a rally or a stage that is not there, a list that names one, and the courses the
+/// game does not start yet.
 fn course_of(spec: &StartSpec, registry: &Registry) -> Result<Course, String> {
     let rally_at = |id: &str| {
         registry
@@ -143,25 +214,43 @@ fn course_of(spec: &StartSpec, registry: &Registry) -> Result<Course, String> {
             .position(|r| r.id == id)
             .ok_or_else(|| format!("the rally {id:?} is not there"))
     };
+    let is_there = |stage: &StageRef| {
+        registry
+            .stages()
+            .iter()
+            .any(|s| s.record.place == stage.place)
+    };
     match &spec.course {
-        CourseRef::Rally(id) => Ok(Course {
+        CourseRef::Rally(id) => Ok(Course::Listed {
             rally: rally_at(id)?,
             stage: None,
         }),
-        CourseRef::RallyStage { rally, stage } => Ok(Course {
+        CourseRef::RallyStage { rally, stage } => Ok(Course::Listed {
             rally: rally_at(rally)?,
             stage: Some((*stage, 0)),
         }),
-        CourseRef::Stage(stage) => {
-            let found = registry
-                .stage_place(*stage, spec.mode)
-                .ok_or_else(|| stage_not_found(*stage, registry))?;
-            Ok(Course {
+        CourseRef::Stage(stage) => match registry.stage_place(*stage, spec.mode) {
+            Some(found) => Ok(Course::Listed {
                 rally: found.rally,
                 stage: Some((found.stage, found.set)),
-            })
-        }
-        CourseRef::Stages(_) => Err("a rally made of a list of stages is not started yet".into()),
+            }),
+            None if is_there(stage) => Ok(Course::Made {
+                stages: vec![*stage],
+                alone: true,
+            }),
+            None => Err(format!("the stage {} is not there", stage.place)),
+        },
+        CourseRef::Stages(stages) => match stages.iter().position(|stage| !is_there(stage)) {
+            Some(n) => Err(format!(
+                "the stage {} (the list's stage {}) is not there",
+                stages[n].place,
+                n + 1
+            )),
+            None => Ok(Course::Made {
+                stages: stages.clone(),
+                alone: false,
+            }),
+        },
         CourseRef::Source { .. } => Err("a course a program builds is not started yet".into()),
         CourseRef::ArcadeLevel(_) => {
             Err("an arcade level is the arcade's course: no other mode starts one".into())
@@ -169,28 +258,25 @@ fn course_of(spec: &StartSpec, registry: &Registry) -> Result<Course, String> {
     }
 }
 
-/// Why the stage choice has no place for `stage`: no stage has its number, or no rally lists it
-/// as a stage of its own.
-fn stage_not_found(stage: StageRef, registry: &Registry) -> String {
-    let number = stage.place;
-    match registry.stages().iter().find(|s| s.record.place == number) {
-        None => format!("the stage {number} is not there"),
-        Some(row) => format!(
-            "the stage {number} ({}) is a stage of no rally of the stage choice: a stage that is in none is not started alone yet",
-            row.id
-        ),
+/// The conditions `spec` asks for, checked against the content now. Refused: a look of a stage
+/// that is not there. A look file's path was checked with the answer; the file is read when the
+/// race is asked for.
+fn conditions_of(spec: &StartSpec, registry: &Registry) -> Result<Conditions, String> {
+    let Environment { look, fall } = &spec.environment;
+    if let Some(Look::OfStage(place)) = look
+        && !registry.stages().iter().any(|s| s.record.place == *place)
+    {
+        return Err(format!(
+            "the stage {place}, whose look the race asks for, is not there"
+        ));
     }
-}
-
-/// The conditions `spec` asks for. Refused: any, as the game runs a stage in its own look only
-/// so far.
-fn conditions_of(spec: &StartSpec) -> Result<(), String> {
-    if spec.environment != Environment::default() {
-        return Err(
-            "a look and a rain or snow of the race's own are not applied yet: a stage is run in its own".into(),
-        );
-    }
-    Ok(())
+    Ok(Conditions {
+        look: look.clone(),
+        fall: fall.map(|fall| FallRecord {
+            kind: fall.kind,
+            amount: fall.amount,
+        }),
+    })
 }
 
 /// What the players of `spec` choose and ask of their cars: the car each names (by its name, as a
@@ -250,7 +336,7 @@ pub fn arcade_records_key(level: u32) -> String {
 /// The launch of a level of the arcade, as its item of the level choice starts it. Whether the
 /// level is open is the game's to say when it runs (`menu::launch::arcade_problem`): it depends on
 /// what the player has won. Refused: a description that sets what the arcade fixes (a field, a
-/// set-up, more than one player), and the conditions.
+/// set-up, more than one player), and a look of a stage that is not there.
 fn arcade_launch(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceSetup), String> {
     let CourseRef::ArcadeLevel(level) = spec.course else {
         return Err(
@@ -276,7 +362,7 @@ fn arcade_launch(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
     if spec.opponents.is_some() {
         return Err("the arcade's levels have their own field: no opponents".into());
     }
-    conditions_of(spec)?;
+    let conditions = conditions_of(spec, registry)?;
     let (cars, gearboxes, setups) = players_of(spec, registry)?;
     if setups.iter().any(|car| car.setup.is_given()) {
         return Err("the arcade sets every car up itself: it takes no set-up".into());
@@ -301,6 +387,8 @@ fn arcade_launch(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             field: None,
             rally: None,
             time_trial: false,
+            conditions,
+            made: None,
         },
     ))
 }
@@ -335,7 +423,7 @@ fn plain_letters(name: &str) -> String {
 mod tests {
     use super::*;
     use crate::content::registry::{GameCar, GameContent, GameStage, ModRows};
-    use crate::programs::race_setup::{MOD_SECTION, RallyPlan};
+    use crate::programs::race_setup::{MOD_SECTION, MadeRally, RallyPlan};
     use rc2k_program::action::{
         Fall, FallKind, Gearbox, Look, Modifiers, Opponents, PlayerSpec, StartState,
     };
@@ -485,6 +573,83 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_stages_is_a_rally_made_for_the_race_and_run_whole() {
+        use crate::mods::id::ModId;
+        use crate::mods::rally::{COURSES, Rally};
+        use crate::mods::stage::StageDef;
+        let pack = ModId::new("pack").unwrap();
+        let flat = StageDef::manifest_text("Flat", COURSES[2]);
+        let tour = "name = \"Tour\"\n[[stage]]\ncourse = 41\n";
+        let registry = registry_with(&ModRows {
+            stages: vec![(pack.clone(), StageDef::parse(&pack, "flat", &flat).unwrap())],
+            rallies: vec![(pack.clone(), Rally::parse(&pack, "tour", tour).unwrap())],
+            ..ModRows::default()
+        });
+        let list = vec![
+            StageRef::new(41, false),
+            StageRef::new(1000, true),
+            StageRef::new(26, true),
+        ];
+        let mut whole = spec();
+        whole.course = CourseRef::Stages(list.clone());
+        whole.opponents = Some(Opponents {
+            cars: vec![id_of_car(&registry, 2)],
+            skill: 40,
+        });
+        let (launch, setup) = launch_of(&whole, &registry).unwrap();
+        // The championship's flow on a section made of the list, in the table after the one
+        // rally the mods add; no stage is chosen, and the times are no records'.
+        assert_eq!(launch.mode, LaunchMode::Championship);
+        assert_eq!((launch.stage, launch.stage_set), (None, None));
+        assert_eq!(
+            setup.rally,
+            Some(RallyPlan {
+                section: MOD_SECTION,
+                stages: 3,
+                mod_rally: Some(1)
+            })
+        );
+        assert_eq!(
+            setup.made,
+            Some(MadeRally {
+                stages: list,
+                table: 1
+            })
+        );
+        assert!(!setup.is_plain());
+        // A list of one stage is a rally of one stage, run whole all the same.
+        let mut one = whole.clone();
+        one.course = CourseRef::Stages(vec![StageRef::new(41, true)]);
+        let (launch, setup) = launch_of(&one, &registry).unwrap();
+        assert_eq!(launch.mode, LaunchMode::Championship);
+        assert_eq!(setup.rally.map(|plan| plan.stages), Some(1));
+        // The whole rally's rules: the rally mode, a field, one player.
+        let refused = |change: &dyn Fn(&mut StartSpec), word: &str| {
+            let mut spec = whole.clone();
+            change(&mut spec);
+            let why = launch_of(&spec, &registry).unwrap_err();
+            assert!(why.contains(word), "{why}");
+        };
+        refused(&|s| s.mode = Mode::TimeTrial, "rally mode only");
+        refused(&|s| s.opponents = None, "opponents");
+        refused(&|s| s.players = vec![s.players[0].clone(); 2], "one player");
+        // It has no records: any key is refused. A number no stage has is named by its place
+        // in the list, and a list longer than a rally holds by its length.
+        refused(&|s| s.records_key = "pack:tour".into(), "has no records");
+        refused(
+            &|s| {
+                s.course =
+                    CourseRef::Stages(vec![StageRef::new(41, false), StageRef::new(1001, false)]);
+            },
+            "the stage 1001 (the list's stage 2) is not there",
+        );
+        refused(
+            &|s| s.course = CourseRef::Stages(vec![StageRef::new(41, false); 7]),
+            "a list of 7 stages",
+        );
+    }
+
+    #[test]
     fn a_mods_rally_is_run_whole_in_a_section_made_of_its_stages() {
         use crate::mods::id::ModId;
         use crate::mods::rally::Rally;
@@ -611,13 +776,6 @@ mod tests {
             ),
             (
                 StartSpec {
-                    course: CourseRef::Stages(vec![StageRef::new(41, false)]),
-                    ..ok(spec())
-                },
-                "a list of stages is not started yet",
-            ),
-            (
-                StartSpec {
                     course: CourseRef::ArcadeLevel(2),
                     ..ok(spec())
                 },
@@ -648,22 +806,12 @@ mod tests {
             (
                 StartSpec {
                     environment: Environment {
-                        look: Some(Look::OfStage(41)),
+                        look: Some(Look::OfStage(40)),
                         fall: None,
                     },
                     ..ok(spec())
                 },
-                "look",
-            ),
-            (
-                StartSpec {
-                    environment: Environment {
-                        look: None,
-                        fall: Some(Fall::new(FallKind::Rain, 100)),
-                    },
-                    ..ok(spec())
-                },
-                "not applied yet",
+                "the stage 40, whose look",
             ),
             (
                 StartSpec {
@@ -712,7 +860,7 @@ mod tests {
             spec.mode = mode;
             spec.course = CourseRef::Stage(StageRef::new(place, backwards));
             launch_of(&spec, &registry).map(|(launch, setup)| {
-                assert!(setup.is_plain() && setup.rally.is_none());
+                assert!(setup.is_plain() && setup.rally.is_none() && setup.made.is_none());
                 assert_eq!(
                     launch.mode == LaunchMode::TimeTrial,
                     mode == Mode::TimeTrial
@@ -721,14 +869,24 @@ mod tests {
             })
         };
         let at = |rally, stage| Some(Stage::Place { rally, stage });
-        // The game's stage 4 of its third rally (course 34), each way, in both modes.
+        // The game's stage 4 of its third rally (course 34), each way, in both modes. The second
+        // set lists the game's six rallies in the reverse order: the third is its fourth.
         for mode in [Mode::SingleRally, Mode::TimeTrial] {
             assert_eq!(started(34, false, mode), Ok((at(3, 4), None)));
             assert_eq!(
                 started(34, true, mode),
-                Ok((at(3, 4), Some(Choice::Number(2))))
+                Ok((at(4, 4), Some(Choice::Number(2))))
             );
         }
+        // The game's first and last stages backwards: the second set's last and first rallies.
+        assert_eq!(
+            started(41, true, Mode::SingleRally),
+            Ok((at(6, 1), Some(Choice::Number(2))))
+        );
+        assert_eq!(
+            started(26, true, Mode::SingleRally),
+            Ok((at(1, 6), Some(Choice::Number(2))))
+        );
         // A stage of the game the mod's rally lists too is the game's own.
         assert_eq!(started(41, false, Mode::SingleRally), Ok((at(1, 1), None)));
         // The mod's stage, listed backwards: backwards in the first set, forwards in the second.
@@ -737,14 +895,34 @@ mod tests {
             started(1000, false, Mode::SingleRally),
             Ok((at(7, 1), Some(Choice::Number(2))))
         );
-        // A number no stage has, and a stage no rally lists, are each refused by what is wrong.
+        // A number no stage has is refused.
         let why = started(7, false, Mode::SingleRally).unwrap_err();
         assert!(why.contains("the stage 7 is not there"), "{why}");
-        let why = started(1001, false, Mode::SingleRally).unwrap_err();
-        assert!(
-            why.contains("pack:lone") && why.contains("no rally"),
-            "{why}"
-        );
+        // A stage no rally lists is the one stage of a rally made for the race, raced alone in
+        // the place after the registry's rallies, the way asked, and out of the records.
+        for (backwards, mode) in [(false, Mode::SingleRally), (true, Mode::TimeTrial)] {
+            let mut lone = spec();
+            lone.mode = mode;
+            lone.course = CourseRef::Stage(StageRef::new(1001, backwards));
+            let (launch, setup) = launch_of(&lone, &registry).unwrap();
+            assert_eq!((launch.stage, launch.stage_set), (at(8, 1), None));
+            assert_eq!(
+                launch.mode == LaunchMode::TimeTrial,
+                mode == Mode::TimeTrial
+            );
+            assert_eq!(
+                setup.made,
+                Some(MadeRally {
+                    stages: vec![StageRef::new(1001, backwards)],
+                    table: 1
+                })
+            );
+            assert!(setup.rally.is_none() && !setup.is_plain());
+            // It has no records, so no key but the empty one.
+            lone.records_key = "pack:tour".into();
+            let why = launch_of(&lone, &registry).unwrap_err();
+            assert!(why.contains("has no records"), "{why}");
+        }
         // The records are the rally's the stage was found in: its key or none.
         let mut keyed = spec();
         keyed.course = CourseRef::Stage(StageRef::new(1000, true));
@@ -825,6 +1003,47 @@ mod tests {
     }
 
     #[test]
+    fn a_look_and_a_fall_are_the_races_own_and_put_it_out_of_the_records() {
+        let registry = registry();
+        let mut asked = spec();
+        asked.environment = Environment {
+            look: Some(Look::OfStage(45)),
+            fall: Some(Fall::new(FallKind::Snow, 180)),
+        };
+        let (_, setup) = launch_of(&asked, &registry).unwrap();
+        assert_eq!(setup.conditions.look, Some(Look::OfStage(45)));
+        assert_eq!(
+            setup.conditions.fall,
+            Some(FallRecord {
+                kind: FallKind::Snow,
+                amount: 180
+            })
+        );
+        assert!(!setup.is_plain());
+        // A file's look is taken as named; the game reads it when the race is asked for.
+        asked.environment.look = Some(Look::File("programs/dusk.look".into()));
+        let (_, setup) = launch_of(&asked, &registry).unwrap();
+        assert_eq!(
+            setup.conditions.look,
+            Some(Look::File("programs/dusk.look".into()))
+        );
+        // A look of a mod's stage is the stage's number among the mods'; one past them is not there.
+        asked.environment.look = Some(Look::OfStage(crate::content::registry::MOD_STAGE_FIRST));
+        let why = launch_of(&asked, &registry).unwrap_err();
+        assert!(why.contains("whose look the race asks for"), "{why}");
+        // The arcade takes them too.
+        let mut arcade = spec();
+        arcade.mode = Mode::Arcade;
+        arcade.course = CourseRef::ArcadeLevel(1);
+        arcade.environment.fall = Some(Fall::new(FallKind::Rain, 0));
+        let (_, setup) = launch_of(&arcade, &registry).unwrap();
+        assert!(setup.conditions.is_given() && !setup.is_plain());
+        // None: the stage's own, a plain race.
+        let (_, setup) = launch_of(&spec(), &registry).unwrap();
+        assert!(!setup.conditions.is_given() && setup.is_plain());
+    }
+
+    #[test]
     fn a_start_state_modifiers_and_opponents_make_the_setup_and_a_bad_one_is_refused() {
         let registry = registry();
         let mut full = spec();
@@ -843,7 +1062,7 @@ mod tests {
         assert_eq!(setup.cars[0].boosts.power, 1100);
         assert_eq!(setup.cars[0].start.len(), 5);
         assert_eq!(setup.field.as_ref().unwrap().cars, [2, 9]);
-        assert_eq!(setup.play_record().boosts.len(), 1);
+        assert_eq!(setup.play_record(None).boosts.len(), 1);
         // Each part alone makes the race another one.
         for change in [
             |s: &mut StartSpec| s.players[0].modifiers.grip = 900,
@@ -881,7 +1100,7 @@ mod tests {
         durable.players[0].modifiers.durability = 900;
         let (_, setup) = launch_of(&durable, &registry).unwrap();
         assert_eq!(setup.cars[0].boosts.durability, 900);
-        assert!(!setup.is_plain() && setup.play_record().changes_play());
+        assert!(!setup.is_plain() && setup.play_record(None).changes_play());
         // A car that stands nothing is refused, named by player and by what.
         let mut bad = full.clone();
         bad.players[0].modifiers.durability = 0;
@@ -958,8 +1177,8 @@ mod tests {
             "own field",
         );
         refuses(
-            &|s| s.environment.look = Some(Look::OfStage(41)),
-            "not applied",
+            &|s| s.environment.look = Some(Look::OfStage(7)),
+            "not there",
         );
         refuses(&|s| s.players[0].setup = vec![(1, 5)], "no set-up");
         refuses(&|s| s.players[0].car = "nobody:nothing".into(), "not there");

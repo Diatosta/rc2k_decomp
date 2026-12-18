@@ -467,6 +467,32 @@ pub fn set_up(o: Owners<'static>) -> Result<(), Refused> {
     Ok(())
 }
 
+/// Room and records for the rally made for a program's race, whose table is `k` of the mods'
+/// rallies' (the one after the rallies in force): its stages' best-times slots are there in every
+/// table, emptied of what a made rally before it left, and filled with made-up records as a
+/// rally of a mod has before anyone drove it. Nothing saves them (`save` writes the rallies in
+/// force), so each made rally starts from made-up ones.
+pub fn set_up_made(o: Owners<'static>, k: usize) -> Result<(), Refused> {
+    let stages = o.system.records().stage_tables();
+    let table = stages
+        .mod_table(k)
+        .ok_or(BadInput("a made rally without its table"))?;
+    let first = table.first_slot as usize;
+    // No drive is kept for its place either (one would pass for a later rally's at that place).
+    drives().retain(|(of, _)| *of != k);
+    for t in tables(&o) {
+        t.with(|t| {
+            t.make_room((k + 1) * STAGES);
+            for slot in first..first + STAGES {
+                if let Some(ten) = t.at_mut(slot) {
+                    *ten = Times::default();
+                }
+            }
+        })?;
+    }
+    made_up(&o, k, table)
+}
+
 /// The tables and the records of the rallies of the mods in force now, after the mods in force
 /// changed: `save` wrote the records of the rallies in force before, so the file has them.
 pub fn set_up_again(o: Owners<'static>) -> Result<(), Refused> {

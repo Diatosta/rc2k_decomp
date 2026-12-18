@@ -101,6 +101,23 @@ Action::StartRace(Box::new(race))
 
 The sample `tools/programs/race_probe` starts this race from its entry "Probe stage".
 
+**A stage in another look, in the rain**: the race's conditions
+([Program interface](Program-interface#conditions-a-look-and-a-rain-or-snow)). The look is another stage's (or a look
+file of the mod's); the rain falls the same all along the stage (drawn and heard; the road grips as ever):
+
+```rust
+let player = PlayerSpec::new("game:4");
+let course = CourseRef::Stage(StageRef::new(41, false));
+let mut race = StartSpec::new(Mode::SingleRally, course, player);
+// Stage 41 drawn in the look of stage 65: dusk, fog, the cars' lights on.
+race.environment.look = Some(Look::OfStage(65));
+// Heavy rain: 220 of 255.
+race.environment.fall = Some(Fall::new(FallKind::Rain, 220));
+Action::StartRace(Box::new(race))
+```
+
+The sample's entry "Probe dusk rain" is this race.
+
 **A whole rally** (the championship's flow on one rally): all its stages in order, with the field you give, the
 service area between the stages where the championship has one, and after each stage the stage's results of the
 player and the field and the standings over the rally so far. It needs the opponents, and one player:
@@ -119,6 +136,27 @@ start(
     car,
 )
 ```
+
+**A rally made of a list of stages**: the same whole rally on stages the program lists, without a rally file. The
+game makes the rally for this race alone ([A rally made of a list of stages](Program-interface#a-rally-made-of-a-list-of-stages)):
+1 to 6 stages, each by its number and its way, in the order they are raced. It has no records, so the records key
+stays empty and the times are the program's to keep:
+
+```rust
+// The game's stage 41 from its start to its finish, the same stage back again, then stage 62.
+let course = CourseRef::Stages(vec![
+    StageRef::new(41, false),
+    StageRef::new(41, true),
+    StageRef::new(62, false),
+]);
+let mut race = StartSpec::new(Mode::SingleRally, course, PlayerSpec::new("game:4"));
+// A whole rally needs its field: the game's cars 3 and 7, at 60 % of the game's best driving.
+race.opponents = Some(Opponents::new(vec!["game:3".into(), "game:7".into()], 60));
+race.token = RACE;
+Action::StartRace(Box::new(race))
+```
+
+The sample `tools/programs/race_probe` starts this rally from its entry "Probe rally".
 
 **Arcade**: a level of the arcade, numbered as the level choice counts them (the `ArcadeLevels` query lists them with
 whether each is open). The arcade's own flow runs from there; the mode takes no other course.
@@ -197,8 +235,10 @@ game does not hold is refused as not kept: ask again on the next stage).
 
 The times of a race are kept under its `records_key`. A stage raced alone (the single rally's or the time trial's) keeps
 its time in the game's own best times, as a race of the menus does, unless the program changed the race (its cars'
-modifiers, the durability among them, or a start state): a changed race is not a time for the game's records. A whole rally of the game's own stages
+modifiers, the durability among them, a start state, or a look or a rain or snow of its own): a changed race is not a time for the game's records. A whole rally of the game's own stages
 enters nothing in them; a whole rally of a mod's own stages enters its stage times in the mod's own best times, which
-the game's best-times page shows after a stage. The program reads the game's tables with the `Records` query (a table
+the game's best-times page shows after a stage. A rally the game makes for the race (`CourseRef::Stages`, and a stage
+by its number that no rally lists) has no records at all: its times are in the results the program is given, and
+nowhere else. The program reads the game's tables with the `Records` query (a table
 of the best scores, ten rows for a group) and shows them in a `Table` widget; the game's flow comes back to the program's
 page after a race (`Action::OpenPage` from the results handler above).

@@ -1,18 +1,20 @@
-//! Race probe: a test mod that does what a mode that runs races needs from the engine. Three entries
+//! Race probe: a test mod that does what a mode that runs races needs from the engine. Four entries
 //! on the mods page each start a race of the game: "Probe race" a stage of a rally with a start
 //! state (worn tyres), upgrade modifiers (more power, grip and brakes) and a field of rivals;
 //! "Probe stage" a stage by its number alone, driven backwards as a time trial, with a set-up and
 //! a gearbox; "Probe fragile car" a stage in a car that wears and breaks four times as fast as it
-//! does. The race events tell the program how the race began and ended, and it shows the end
-//! as a message.
+//! does; "Probe rally" a rally of three stages that the game makes for the race from the
+//! program's own list; "Probe dusk rain" a sunny stage in the look of a dark, wet one and in
+//! heavy rain. The race events tell the program how the race began and ended, and it shows the
+//! end as a message.
 //!
-//! The mod's files are in tools/programs/race_probe/mod/: `mod.toml` names this program. The
+//! The mod's files are in mods/race_probe/: `mod.toml` names this program. The
 //! entries' labels and the messages are plain words in this file: the mod has no language files.
 #![deny(unsafe_code)]
 
 use rc2k_program::action::{
-    Action, CourseRef, Gearbox, MessageKind, Mode, Opponents, PlayerSpec, StageRef, StartSpec,
-    StartState,
+    Action, CourseRef, Fall, FallKind, Gearbox, Look, MessageKind, Mode, Opponents, PlayerSpec,
+    StageRef, StartSpec, StartState,
 };
 use rc2k_program::guest::{Failure, Level, log};
 use rc2k_program::handlers::{Handlers, Races};
@@ -27,11 +29,24 @@ const TOKEN: u64 = 4242;
 const STAGE_TOKEN: u64 = 4243;
 /// The token of the probe's race in a fragile car.
 const FRAGILE_TOKEN: u64 = 4244;
+/// The token of the probe's rally made of a list of stages.
+const RALLY_TOKEN: u64 = 4245;
+/// The token of the probe's race at dusk in the rain.
+const DUSK_TOKEN: u64 = 4246;
 
-/// The keys of the three entries: what the game tells the program when the player picks one.
+/// The keys of the five entries: what the game tells the program when the player picks one.
 const RACE_KEY: &str = "probe_race";
 const STAGE_KEY: &str = "probe_stage";
 const FRAGILE_KEY: &str = "probe_fragile";
+const RALLY_KEY: &str = "probe_rally";
+const DUSK_KEY: &str = "probe_dusk";
+
+/// The game's stage the dusk race is driven on (a sunny, dry one), and the stage whose look it
+/// takes (a dark one, the cars' lights on, with rain of its own).
+const DUSK_STAGE: u32 = 41;
+const DUSK_LOOK_OF: u32 = 65;
+/// How much rain falls on the dusk race, all along the stage: 0 none to 255 the heaviest.
+const DUSK_RAIN: u8 = 220;
 
 /// The durability of the fragile car, in thousandths of the car's own: a quarter, so every
 /// rise of a damage or wear gauge counts four times (1000 / 250).
@@ -65,8 +80,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     Ok(handlers)
 }
 
-/// The handler of `Event::MenuEntries` for the mods page: three entries, "Probe race", "Probe
-/// stage" and "Probe fragile car", each with its key.
+/// The handler of `Event::MenuEntries` for the mods page: five entries, "Probe race", "Probe
+/// stage", "Probe fragile car", "Probe rally" and "Probe dusk rain", each with its key.
 fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     entries.add.push(Entry::new(RACE_KEY, "Probe race"));
@@ -74,16 +89,20 @@ fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     entries
         .add
         .push(Entry::new(FRAGILE_KEY, "Probe fragile car"));
+    entries.add.push(Entry::new(RALLY_KEY, "Probe rally"));
+    entries.add.push(Entry::new(DUSK_KEY, "Probe dusk rain"));
     Ok(entries)
 }
 
-/// The handler of `Event::MenuPick`: the player picked one of the three entries, told by its key.
+/// The handler of `Event::MenuPick`: the player picked one of the five entries, told by its key.
 /// The answer starts that entry's race.
 fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
     let race = match picked.pick.key.as_str() {
         RACE_KEY => rally_stage_race(),
         STAGE_KEY => single_stage_race(),
         FRAGILE_KEY => fragile_car_race(),
+        RALLY_KEY => made_rally_race(),
+        DUSK_KEY => dusk_rain_race(),
         other => return Err(Failure(format!("the entry {other:?} is not the probe's"))),
     };
     Ok(Action::StartRace(Box::new(race)))
@@ -127,6 +146,53 @@ fn fragile_car_race() -> StartSpec {
     };
     let mut race = StartSpec::new(Mode::SingleRally, course, player);
     race.token = FRAGILE_TOKEN;
+    race
+}
+
+/// The race of "Probe rally": a rally of three stages that is in no file. The program lists the
+/// stages and the game makes a rally of them for this race alone: the game's stage 41 from its
+/// start to its finish, the same stage back again, then the game's stage 62. The game runs it as
+/// a whole rally, against two rivals: a service before the first stage and after the second,
+/// and the field ranked after each stage.
+fn made_rally_race() -> StartSpec {
+    // The player's car: the game's car 4.
+    let player = PlayerSpec::new("game:4");
+
+    // Where the race is driven: each stage by its number and the way it is driven (`false`:
+    // from its start to its finish; `true`: from its finish to its start), in the order they
+    // are raced. One to six stages make a rally.
+    let course = CourseRef::Stages(vec![
+        StageRef::new(41, false),
+        StageRef::new(41, true),
+        StageRef::new(62, false),
+    ]);
+    // A whole rally is run in the mode of the single rally, by one player.
+    let mut race = StartSpec::new(Mode::SingleRally, course, player);
+    // A whole rally needs its field. The rivals: the game's cars 3 and 7, at 60 % of the game's
+    // best driving.
+    race.opponents = Some(Opponents::new(vec!["game:3".into(), "game:7".into()], 60));
+    // A rally made for the race has no records, so `race.records_key` stays empty, as
+    // `StartSpec::new` set it: the times come to this program in the results, and nowhere else.
+    race.token = RALLY_TOKEN;
+    race
+}
+
+/// The race of "Probe dusk rain": the game's stage 41, a sunny and dry one, in the look of its
+/// stage 65 (dusk: dark, foggy, the cars' lights on) and in heavy rain. Nothing else is changed:
+/// a look is drawn and heard, and the car drives as it does on the stage's own.
+fn dusk_rain_race() -> StartSpec {
+    // The player's car: the game's car 4.
+    let player = PlayerSpec::new("game:4");
+    // Where the race is driven: the stage whose number is 41, from its start to its finish.
+    let course = CourseRef::Stage(StageRef::new(DUSK_STAGE, false));
+    let mut race = StartSpec::new(Mode::SingleRally, course, player);
+    // The look: the light, fog, sun, lamps, the cars' lights and the sky's turn of stage 65.
+    // The road, the scenery and the sky's picture stay stage 41's.
+    race.environment.look = Some(Look::OfStage(DUSK_LOOK_OF));
+    // The rain, in place of the look's own: the same amount all along the stage. The replay
+    // keeps it, and the look, and plays in them.
+    race.environment.fall = Some(Fall::new(FallKind::Rain, DUSK_RAIN));
+    race.token = DUSK_TOKEN;
     race
 }
 

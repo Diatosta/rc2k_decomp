@@ -436,6 +436,16 @@ colour = "blue"
 
 ## Two phases on a built course
 
+A race on the mod's rally is built the same way when the drive's document has entries: the game reads the drive's
+document from the mod's files (the file the editor saves, by the mode's `DocumentSpec` template), as the editor does
+when it opens, gives the first phase the entries of phase `BeforeBuild` and the second those of phase `AfterBuild`
+(with `pack` set). So the course raced is the course edited, and the builder's code is the same for both. A drive whose
+document has no entries (or no file) is raced on a course built in one call, with `job.editor` `None`. The faces and
+points a second phase adds after the last ones lie in no cell of the course file; for a race the game files every face
+into the cell of its first corner and every point into its own, so they are drawn and driven on. The kept build is
+built again when the document's file changes. A mod with several modes on a built course has the entries of each
+mode's documents, the modes in the order the program registered them.
+
 The course builder (`course_builder!`, see [Program course builders](Program-course-builders)) is called twice over the
 same program. The editor's records are added to its input, and the crate reads them into `job.editor` of the
 `BuildIn` it gives the builder (`EditorBuildIn`): the `target` (`IN_TARGET` on the wire), the `entries` (`IN_ENTRY`: phase, kind, id, payload) and, for the second phase, the `base` (`IN_EDIT_BASE`:
@@ -457,7 +467,7 @@ The second phase:
   build that is running;
 - must keep the first phase's numbers. A face it takes away keeps its place and is given a type byte nothing draws; a
   texture or a lift changes the face or its points in place; new faces and points stand after the last;
-- is told, when it is a race's second phase (`pack`), to make the course for the loader instead of keeping the numbers;
+- is told, when it is a race's second phase (`pack`), that the numbers need not be kept;
 - is run once when the editor opens, with the document's entries, before the stage loads, so the first frame shows the
   course the document makes (a second phase that fails there leaves the first phase's course; the editor asks again
   and says why).
@@ -540,7 +550,7 @@ id = "markers"
 name = "Markers"
 version = "1.0.0"
 author = "Sample"
-description = "A sample editor mod: named markers with a tool, commands, a panel section and an overlay."
+description = "The sample of a stage editor mode: named markers put on a course with a tool, commands, a panel and an overlay. A race on its rally shows a pole at each marker."
 game = ">= 0.1"
 
 [[programs]]
@@ -549,11 +559,10 @@ api = 1
 kind = "interface"
 
 # The course builder of the mod's rally (rallies/sample.toml), whose course the editor mode
-# "markers:course" opens on. It is the builder of the sample rebuild_test
-# (tools/programs/rebuild_test/builder): the course of a stage of the game. Its second phase leaves
-# a course alone that has no entries of its kinds.
+# "markers:course" opens on: the course of a stage of the game, with a pole at each marker of the
+# drive's document, in the editor and in a race.
 [[programs]]
-file = "programs/rebuild_builder.wasm"
+file = "programs/markers_builder.wasm"
 api = 1
 kind = "course_builder"
 ```
@@ -561,7 +570,8 @@ kind = "course_builder"
 The program has two modes. The first, `markers:place`, has the course `ModeCourse::OwnStage`: the editor's shelf offers
 it on a stage of the mod itself (the sample ships none; a stage made in the editor with the mod chosen has it). The
 second, `markers:course`, is the same mode with the course `ModeCourse::BuiltInTwoPhases`, built by
-`rebuild_builder.wasm`.
+`markers_builder.wasm`: its first phase is the course of a stage of the game, its second a square pole at each
+marker, as tall as the marker and of its colour, so a race on the rally shows the markers.
 The game opens a mode on a built course only on the document of a rally's drive whose course the mod's builder makes,
 so the mod has a rally, `rallies/sample.toml`, whose `[course]` names its builder:
 
@@ -701,18 +711,19 @@ turns each marker's place from course units into metres (divide by 65 536) and a
 (the top) and a `Label` (the name).
 
 To build it, run `tools/programs/build_mods.sh`: it builds every sample program (one cargo workspace,
-`tools/programs/`) and copies `markers.wasm` and the course builder `rebuild_builder.wasm` into
-`mods/markers/programs/`. The course builder is the one of the second sample, `tools/programs/rebuild_test/`. The
-`.wasm` files are ignored by git. Copy `mods/markers` into the game's `mods` folder to try it (a built game has it
-already). `mods/markers/README.md` says how to try it; `tools/programs/markers/README.md` walks through the program
+`tools/programs/`) and copies `markers.wasm` and the course builder `markers_builder.wasm` into
+`mods/markers/programs/`. Their source is `tools/programs/markers/`: `modes/` the interface program, `builder/` the
+course builder and `kinds/` the library both use (the kind of entry and the colours). The `.wasm` files are ignored
+by git. Copy `mods/markers` into the game's `mods` folder to try it (a built game has it
+already). `mods/markers/README.md` says how to try it; `tools/programs/markers/README.md` walks through the programs
 function by function.
 
 ### The rebuild test
 
 `mods/rebuild_test/` is the sample for the two phases. The mod has two programs, and each is a crate of
 `tools/programs/rebuild_test/` named as its `.wasm` file: `builder/` is the course builder `rebuild_builder` (the
-course of a stage of the game, for a race and as the editor's first phase; the second phase applies the document's
-entries) and `modes/` is the interface program `rebuild_modes`, the mode that offers the entries. What both need, the
+course of a stage of the game as the first phase; the second phase applies the document's entries, in the editor and
+in a race) and `modes/` is the interface program `rebuild_modes`, the mode that offers the entries. What both need, the
 kinds of entry, is a third crate, the library `kinds/`. `tools/programs/rebuild_test/README.md` walks through the three;
 the mod's `README.md` says how to try it. Its rally, `rallies/sample.toml`, names the builder, so the course is raced ("Rebuild test" in the stage
 choice) and the mode has a drive's document to open on, as the markers' has. The mode `rebuild_test:course` has the
@@ -726,6 +737,6 @@ document `edits` (`edits/{target}.toml`) and four kinds, all of phase `AfterBuil
 | Quad | 13 | key 9 | Adds a quad at the picked corner |
 
 Its builder reads `job.editor` (the `EditorBuildIn`): with `base` set it is the second phase and applies the entries
-to that output, else it is the first phase or a race, which get the same course. A race drives the course without the
-document's entries: the builder answers a race in one call and does not read the document's file. The game's test `src/programs/rebuild_test.rs` runs it against an install of
+to that output, else it is the first phase (or a race on a drive with no entries), which get the same course. A race
+on a drive whose document has entries is built in the two phases, so the race drives the edited course. The game's test `src/programs/rebuild_test.rs` runs it against an install of
 the game (it is ignored by default; it needs `RC2K_GOLDEN_INSTALL` and `RC2K_REBUILD_WASM`).

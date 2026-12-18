@@ -639,7 +639,10 @@ fn find_stage(o: Owners<'static>, launch: &Launch) -> Result<Place, Refused> {
     };
     let mut places = Vec::new();
     let mut names = Vec::new();
-    for sub in 0..RALLIES + stages.mod_rally_count() as u32 {
+    // The rallies a launch can name: the game's, the mods' and, after them, the rally made for a
+    // program's race while there is one (no menu lists that one).
+    let made = u32::from(stages.made_rally().is_some());
+    for sub in 0..RALLIES + stages.mod_rally_count() as u32 + made {
         let table = stages.group_event_table(group, sub)?;
         for number in 1..=stages.stages_in(group, sub) {
             // The stage's name is its track's (the record's own is the event's title).

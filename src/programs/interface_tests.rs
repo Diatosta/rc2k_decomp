@@ -2510,11 +2510,12 @@ mod race_probe {
             panic!("no race: {result:?} {:?}", host.status("probe"));
         };
         assert_eq!(spec.token, 4243);
-        // The game's stage 41 is the first of its first rally; backwards is the second set.
+        // The game's stage 41 is the first of its first rally; backwards is the second set, which
+        // lists the game's rallies in the reverse order (the first is its sixth).
         let (launch, setup) =
             rc2k_core::programs::interface::start::launch_of(&spec, &registry()).unwrap();
         assert_eq!(launch.mode, Mode::TimeTrial);
-        assert_eq!(launch.stage, Some(Stage::Place { rally: 1, stage: 1 }));
+        assert_eq!(launch.stage, Some(Stage::Place { rally: 6, stage: 1 }));
         assert_eq!(launch.stage_set, Some(Choice::Number(2)));
         // The automatic gearbox is the car choice's third.
         assert_eq!(launch.gearboxes[0], Some(Choice::Number(3)));
@@ -2555,7 +2556,7 @@ mod race_probe {
         );
         assert!(setup.field.is_none() && setup.cars[0].start.is_empty());
         assert!(!setup.is_plain());
-        let record = setup.play_record();
+        let record = setup.play_record(None);
         assert!(record.changes_play());
         // The car's gauges rise four times as fast: the step's divisor is a quarter.
         assert_eq!(
@@ -2566,6 +2567,90 @@ mod race_probe {
             rc2k_core::programs::race_setup::PlayRecord::from_bytes(&record.to_bytes()),
             Ok(record)
         );
+    }
+
+    #[test]
+    fn the_fourth_pick_starts_a_rally_made_of_its_list_of_stages() {
+        use rc2k_core::menu::launch::Mode;
+        use rc2k_core::programs::race_setup::{MOD_SECTION, MadeRally, RallyPlan};
+        use rc2k_program::action::StageRef;
+        let mut host = probe();
+        let input = rc2k_program::menu::PickIn {
+            pick: Pick {
+                place: Place::ModsPages,
+                key: "probe_rally".into(),
+                page: 0,
+            },
+        }
+        .block()
+        .unwrap();
+        let result = host.call("probe", &call(Event::MenuPick, &input), &mut sources);
+        let CallResult::Reply(Decoded::Action(Action::StartRace(spec))) = result else {
+            panic!("no race: {result:?} {:?}", host.status("probe"));
+        };
+        assert_eq!(spec.token, 4245);
+        // The championship's flow on a section of three stages, in the table after the mods'
+        // rallies (the registry has none), with the two rivals; out of the records.
+        let (launch, setup) =
+            rc2k_core::programs::interface::start::launch_of(&spec, &registry()).unwrap();
+        assert_eq!((launch.mode, launch.stage), (Mode::Championship, None));
+        assert_eq!(
+            setup.rally,
+            Some(RallyPlan {
+                section: MOD_SECTION,
+                stages: 3,
+                mod_rally: Some(0)
+            })
+        );
+        assert_eq!(
+            setup.made,
+            Some(MadeRally {
+                stages: vec![
+                    StageRef::new(41, false),
+                    StageRef::new(41, true),
+                    StageRef::new(62, false)
+                ],
+                table: 0
+            })
+        );
+        assert_eq!(setup.field.as_ref().unwrap().cars, [3, 7]);
+        assert!(!setup.is_plain());
+    }
+
+    #[test]
+    fn the_fifth_pick_starts_a_stage_in_another_stages_look_and_rain_kept_in_its_replay() {
+        use rc2k_core::programs::race_setup::{FallRecord, LookRecord, PlayRecord};
+        use rc2k_program::action::{FallKind, Look};
+        let mut host = probe();
+        let input = rc2k_program::menu::PickIn {
+            pick: Pick {
+                place: Place::ModsPages,
+                key: "probe_dusk".into(),
+                page: 0,
+            },
+        }
+        .block()
+        .unwrap();
+        let result = host.call("probe", &call(Event::MenuPick, &input), &mut sources);
+        let CallResult::Reply(Decoded::Action(Action::StartRace(spec))) = result else {
+            panic!("no race: {result:?} {:?}", host.status("probe"));
+        };
+        assert_eq!(spec.token, 4246);
+        let (_, setup) =
+            rc2k_core::programs::interface::start::launch_of(&spec, &registry()).unwrap();
+        // The look of stage 65 and rain of 220; nothing of the cars is changed.
+        assert_eq!(setup.conditions.look, Some(Look::OfStage(65)));
+        let rain = FallRecord {
+            kind: FallKind::Rain,
+            amount: 220,
+        };
+        assert_eq!(setup.conditions.fall, Some(rain));
+        assert!(setup.cars[0].boosts.is_neutral() && setup.field.is_none());
+        // Out of the game's records, and its replay keeps the look and the rain.
+        assert!(!setup.is_plain());
+        let record = setup.play_record(Some(LookRecord::OfStage(65)));
+        assert!(record.changes_play());
+        assert_eq!(PlayRecord::from_bytes(&record.to_bytes()), Ok(record));
     }
 
     #[test]

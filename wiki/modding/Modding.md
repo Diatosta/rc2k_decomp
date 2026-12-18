@@ -84,9 +84,9 @@ The source of the programs, and of smaller ones made to be read, is in `tools/pr
 | --- | --- |
 | `damage_hud` | a HUD piece |
 | `dash_hud` | HUD pieces that replace the game's, with pictures |
-| `markers` | a small editor mode with a document of marks |
+| `markers` | a small editor mode with a document of marks, and a course builder that stands a pole at each |
 | `rebuild_test` | a course builder in two phases and the editor mode whose entries it applies |
-| `race_probe` | an entry that starts a race and shows how it ended (its mod folder is `tools/programs/race_probe/mod`) |
+| `race_probe` | an entry that starts a race and shows how it ended |
 | `widgets_gallery`, `career_test` | pages; a store, races and the service between stages |
 | `connected_builder`, `connected_editor` | the connected rally |
 | `flat_report` | the game's test program: a course builder in the raw form that reads a file, logs and answers a report |

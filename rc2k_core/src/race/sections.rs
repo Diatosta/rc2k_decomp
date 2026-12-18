@@ -13,8 +13,8 @@
 //!   checkpoint and, for the last section, at the finish.
 //!
 //! Everything is a function of the car's checkpoint, so it is the same on every machine and in a
-//! replay; it changes how the race looks, never how a car drives
-//! (but for the rain or snow a look holds, which the surface under the tyres reads).
+//! replay; it changes how the race looks and sounds (the rain or snow's drops and sound), never
+//! how a car drives.
 
 use super::look::{Fall, Skies, Sky, mix_skies};
 
@@ -67,6 +67,20 @@ pub struct Section {
     /// section's.
     pub blend: Option<Blend>,
     pub look: Look,
+}
+
+/// The one section of a course that has no table of its own: from the start to the finish, in the
+/// stage's own look `own` (its preferences) and sky. A race given a look of its own is run on it.
+pub fn whole_course(own: Vec<u8>) -> Section {
+    Section {
+        name: None,
+        start: 0,
+        blend: None,
+        look: Look {
+            prefs: own,
+            sky_slot: OWN_SKY_SLOT,
+        },
+    }
 }
 
 /// The look in force at a place: section `from`'s own (`to == from`, `t == 0`), or between
@@ -259,6 +273,24 @@ impl Sections {
             self.sections[mix.to].look.sky(),
             mix.t,
         )
+    }
+
+    /// The table with each section's look given `look` (a stage's preferences, laid over the
+    /// section's as a section's look file is: `look::laid_over`), then the rain or snow `fall` in
+    /// place of the one the look holds. The places, blends and skies stay, so the course is timed
+    /// as before. What a race given a look or a fall of its own runs in. Refused: a look that is
+    /// not the size of a stage's preferences.
+    pub fn given(self, look: Option<&[u8]>, fall: Option<Fall>) -> Result<Sections, String> {
+        let mut sections = self.sections;
+        for section in &mut sections {
+            if let Some(look) = look {
+                section.look.prefs = super::look::laid_over(&section.look.prefs, look)?;
+            }
+            if let Some(fall) = fall {
+                fall.put(&mut section.look.prefs);
+            }
+        }
+        Sections::new(sections, self.finish)
     }
 
     /// Writes the look in force at a checkpoint into `into`, a race's own preferences.
@@ -503,5 +535,54 @@ mod tests {
         assert_eq!(ledger.observe(&s, 0, 5000, 3000), 0);
         assert_eq!(ledger.observe(&s, CARS, 5000, 3000), 0);
         assert!(ledger.crossings(CARS).is_empty());
+    }
+
+    #[test]
+    fn a_given_look_and_fall_replace_every_sections_and_keep_the_places_and_skies() {
+        let mut given = look(900, 1).prefs;
+        // The given look holds snow; the fall given after it is rain of 40.
+        Fall {
+            range: [10, 300],
+            snow: true,
+        }
+        .put(&mut given);
+        // Its fields that are not the look's are not taken.
+        given[0x100] = 0xAB;
+        let mut s = three();
+        let skies: Vec<u32> = s.sections().iter().map(|x| x.look.sky_slot).collect();
+        s = s.given(Some(&given), Some(Fall::even(40, false))).unwrap();
+        for (n, section) in s.sections().iter().enumerate() {
+            assert_eq!(crate::race::look::dword(&section.look.prefs, 0x630), 900);
+            assert_eq!(section.look.prefs[0x100], 0);
+            assert_eq!(section.look.fall(), Fall::even(40, false));
+            assert_eq!(section.look.sky_slot, skies[n]);
+        }
+        assert_eq!(s.end_of(0), 400);
+        assert_eq!(s.look_at(350).from, 0);
+        // A look alone keeps the look's own fall; a fall alone keeps each section's look.
+        let s = three().given(Some(&given), None).unwrap();
+        assert!(s.sections().iter().all(|x| x.look.fall().snow));
+        let s = three().given(None, Some(Fall::even(255, true))).unwrap();
+        let levels: Vec<u32> = s
+            .sections()
+            .iter()
+            .map(|x| crate::race::look::dword(&x.look.prefs, 0x630))
+            .collect();
+        assert_eq!(levels, [100, 200, 400]);
+        assert!(three().given(Some(&[0; 4]), None).is_err());
+    }
+
+    #[test]
+    fn a_course_with_no_table_is_one_section_of_its_own_look() {
+        let own = look(300, 1).prefs;
+        let s = Sections::new(vec![whole_course(own.clone())], 500).unwrap();
+        assert_eq!(s.len(), 1);
+        assert_eq!(s.look_at(0), Mix::of(0));
+        assert_eq!(s.look_at(499), Mix::of(0));
+        assert_eq!(s.end_of(0), 500);
+        let mut into = vec![0u8; own.len()];
+        s.write_look(&mut into, 10);
+        assert_eq!(crate::race::look::dword(&into, 0x630), 300);
+        assert_eq!(s.skies_at(0).under.slot, OWN_SKY_SLOT);
     }
 }

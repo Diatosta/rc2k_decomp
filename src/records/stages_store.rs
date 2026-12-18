@@ -879,9 +879,10 @@ impl StageTables {
         let list = GROUP_LISTS
             .get(group as usize)
             .ok_or(BadInput("a stage group past the four"))?;
-        // Past the six rallies of a group are the mods' (the same in both groups).
+        // Past the six rallies of a group are the mods' (the same in both groups), and after
+        // them the rally made for a program's race, while there is one.
         if let Some(k) = (sub as usize).checked_sub(RALLIES_IN_GROUP)
-            && k < self.mod_rally_count()
+            && self.mod_table(k).is_some()
         {
             return Ok(RecordTable::of_mod_in_group(k, group));
         }
@@ -924,7 +925,7 @@ impl StageTables {
     /// that rally's stages instead.
     pub fn championship(&self) -> RecordTable {
         match crate::programs::race_setup::rally_of_mod() {
-            Some(k) if k < self.mod_rally_count() => RecordTable::ModRun(k),
+            Some(k) if self.mod_table(k).is_some() => RecordTable::ModRun(k),
             _ => RecordTable::Championship,
         }
     }

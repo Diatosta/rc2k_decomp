@@ -420,7 +420,7 @@ sections. The sections of this version:
 | `PROG` | the record | Only in a race on a course a mod's program built ([Course builders](Program-course-builders#replays)): version `u16` (1), the mod id and the rally id (length byte, text), the module's SHA-256, the API version and host revision (`u32` each), the arguments (count `u32`, each a name and an `i64`), the stages (count `u32`, each the course number `u32` and a direction byte) and the SHA-256 of the program's output. The file has the modded version number; a damaged record makes the file unreadable. |
 | `RIVL` | 4 + 12 n | The rivals a car's time at a checkpoint is ranked against in a championship (n, at most 90): a u32 count, then for each a u32 name (numbered as in the best-times files), car and time (hundredths). Playback ranks against them; a file without the section (written before it was kept, or damaged) is ranked against the rivals the game holds when it plays. |
 | `LEAG` | 680 | The league table a car's time at a checkpoint is compared against in a time trial: ten u32 names, then for each of the sixteen splits the ten drivers' times there (u32, hundredths). Playback compares against it; a file without the section is compared against the table the game holds. |
-| `PLAY` | the record | Only in a race a mod's [program](Program-interface#start-state-modifiers-and-opponents) started with something that changes how the cars drive: the record [below](#the-play-section). A record this game cannot read makes it refuse the file with the reason (it would otherwise play the race with other figures). |
+| `PLAY` | the record | Only in a race a mod's [program](Program-interface#start-state-modifiers-and-opponents) started with something that changes how the cars drive or how the race looks: the record [below](#the-play-section). A record this game cannot read makes it refuse the file with the reason (it would otherwise play the race with other figures). |
 
 #### The `PLAY` section
 
@@ -434,12 +434,20 @@ was. Every number is little-endian. The record written today is version 2:
 | `0x04` | u32 | `n`, the number of cars the record names (the race's players, in the order of the cars; up to 8). |
 | `0x08` | 8 a car | For each car four u16 multipliers in thousandths (1000 is the car as it is): the engine's torque, the grip, the brakes' force, and the durability (the car's wear and hits count `1000 / durability`; 1 to 65535, never 0). |
 | after the cars | 1 or more | The look the race ran in, by a first byte: `0` none (the stage's own; nothing follows); `1` another stage's, followed by the stage's number (u32); `2` a look file of a mod, followed by the mod's id and the file's path in the mod (each a u16 length and that many bytes of text; at most 80 and 260 bytes) and a u64 fingerprint of the file's bytes. |
-| after the look | 3 | The rain or snow the race ran in: a byte `1` when it has one of its own, then its kind (`0` rain, `1` snow) and its amount (0 to 255); three zero bytes when it has none. |
+| after the look | 3 | The rain or snow the race ran in: a byte `1` when it has one of its own, then its kind (`0` rain, `1` snow) and its amount (0 to 255, the same all along the stage); three zero bytes when it has none. |
 
 The record ends there: bytes left over, a look or a fall of another kind, or a durability of 0 make the file
-refused. This game writes no look and no fall yet (the one byte `0` and the three zero bytes), and refuses a replay
-that has either, as it cannot give a race one; the two are laid out so that the record's version need not change
-when it can.
+refused.
+
+The look and the fall are the [conditions](Program-interface#conditions-a-look-and-a-rain-or-snow) a program gave
+the race. The game plays the replay in them: when the file is opened (with the replay's own mods in force) it reads the
+look again, a stage's preferences as a race of it reads them or the mod's look file, and lays the look and then the
+fall over the race's look as the race did. Neither changes how the cars drive (the rain or snow is drawn and heard
+only), so the state the replay checker compares is the same in any look; the replay keeps them so that it looks as the
+race did, and is refused, with the reason, when its look is a stage that is not there (a mod's stage is numbered among the mods in force, which are the
+replay's own), a mod's file that is not there, or a file whose fingerprint (64-bit FNV-1a over the file's length, as
+eight little-endian bytes, and then its bytes) is not the one recorded: "its race's look, the file programs/dusk.look
+of the mod demo, has changed since the race was run".
 
 Version 1, written before a car's durability could be changed, is still read: the same first eight bytes (with the
 version 1), then 6 bytes a car (the torque, the grip and the brakes; no durability, so the car's own) and nothing

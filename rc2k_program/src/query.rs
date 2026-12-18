@@ -460,8 +460,9 @@ pub struct ModeRecord {
     /// ([`Opponents`](crate::action::Opponents)); 0 for the arcade, which has its own.
     pub max_opponents: u8,
     /// Whether a race of the mode can be started on a list of stages
-    /// ([`CourseRef::Stages`](crate::action::CourseRef::Stages)). `false` for every mode
-    /// today.
+    /// ([`CourseRef::Stages`](crate::action::CourseRef::Stages)): `true` for the single
+    /// rally, whose whole rallies such a list is run as, `false` for the time trial and the
+    /// arcade.
     pub allows_stage_lists: bool,
 }
 
