@@ -66,7 +66,7 @@ the original game.
 | `sample_rally` | a rally of that stage and five of the game's; `depends` | a text editor |
 | `sample_car` | a new car, and more power for one of the game's | a text editor |
 | `hires_sample` | one 2048 x 2048 picture in place of a texture | `tools/hires_sample/make_picture.py` |
-| `rc2k_test_pack` | an asset pack: three models a car hits, three pictures | `tools/test_assets/make_pack.py` (Blender) |
+| `rc2k_test_pack` | an asset pack: three models a car hits, three pictures | Blender: `tools/blender/samples/rc2k_test_pack.blend` |
 | `damage_hud` | a piece of HUD drawn by an interface program | `tools/programs/damage_hud` |
 | `dash_hud` | pieces that replace the game's rev counter, gear and map, with pictures and a font | `tools/programs/dash_hud` |
 | `connected` | a course builder that joins a rally's stages, and an editor mode | `tools/programs/connected_builder`, `tools/programs/connected_editor` |
@@ -74,7 +74,7 @@ the original game.
 | `career_test` | a small career: a store, pages, races with upgrades and prizes | `tools/programs/career_test` |
 | `markers` | a small editor mode with a document of marks, and a rally whose course it opens on | `tools/programs/markers` |
 | `rebuild_test` | a course builder in two phases, its rally, and the editor mode whose entries it applies | `tools/programs/rebuild_test` |
-| `rc2k_test_car` | a car with a model, pictures and sounds of its own | `tools/test_assets/make_car.py` (Blender) |
+| `rc2k_test_car` | a car with a model, pictures and sounds of its own | Blender: `tools/blender/samples/rc2k_test_car.blend` |
 
 Each has a `README.md` in its folder: what the mod does and how to try it. A mod with a program has a second one beside the program's source (`tools/programs/<name>/README.md`), which walks through the code and says how to make one like it. [Sample mods](Sample-mods) lists them with the READMEs' paths.
 

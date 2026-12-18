@@ -252,21 +252,28 @@ them without Blender (`python3 tools/test_assets/make_sky.py <repository> <mod f
 ## Making the model files: the Blender add-on
 
 `tools/blender/rc2k_assets.py` in the source is a Blender add-on (Edit > Preferences > Add-ons > Install from disk, or
-run it from Blender's Text editor). With meshes selected, File > Export > "Rally Championship asset pack" writes, into the
-folder of the file you name (`assets.toml`), `models/<object name>.ro3` for each mesh, `pictures/<image name>.pcx`
-(256 x 256, 24 bit) for each image its materials use, `assets.toml`, and a `mod.toml` when the folder has none (edit its id,
-name and author). The folder name is the mod's id, so name it as you want the mod called.
+run it from Blender's Text editor). With meshes selected (with none, the active collection's meshes), File > Export >
+"Rally Championship asset pack" writes, into the folder of the file you name (`assets.toml`), `models/<object name>.ro3`
+for each mesh, `pictures/<image name>.pcx` (256 x 256, 24 bit) for each image its materials use, `assets.toml`, and a
+`mod.toml` when the folder has none (edit its id, name and author). The folder name is the mod's id, so name it as you
+want the mod called. **Start from the sample**: `tools/blender/samples/rc2k_test_pack.blend` is the test pack below laid
+out as the exporter wants it, with a Text block, `README`, that says what every property does.
 
 Step by step:
 
 1. Model the object in metres, z up; the game's y up is Blender's z. Keep to 4096 points and faces and faces of at most
-   64 corners (triangles and quads are the usual).
+   64 corners (triangles and quads are the usual). A model is its mesh's own points: where the object stands in the
+   scene is not exported (the sample's models stand side by side).
 2. UV-unwrap it (the active UV map is used; v runs up as in Blender) and give each face a material whose Image Texture
    node feeds Base Color. Images are scaled to 256 x 256.
 3. Give the object custom properties: `rc2k_hit` ("none", "solid", "shakes", "falls", "rises", "touches" or
    "flashes"), `rc2k_reach` ("centre" or "outline"), `rc2k_sound` (0 to 11), `rc2k_fades_at` (the distance it is drawn
    to) and, if you like, `rc2k_behaves_like` (a number below 800: the game's object kind whose record the model starts
-   from; without any of these a car passes through) and `rc2k_title` (what the editor lists it as).
+   from; without any of these a car passes through), `rc2k_title` (what the editor lists it as) and `rc2k_group` (the
+   tab of the Objects window).
+   A picture's `[[picture]]` keys are the custom properties of the material that wears it: `rc2k_surface` (a surface
+   name, or four separated by commas for the quarters), `rc2k_draw` (`blended`, `shadow` or `added`) and `rc2k_title`;
+   a material with `rc2k_picture` set has its picture exported even when no model wears it.
 4. Export into `mods/<pack id>/`. A mod that makes stages names the pack in its `depends`.
 5. Switch the pack on in the game's mods page, open the stage editor, choose New object, find the model (last in the list,
    "from mod ...") and click the ground.
@@ -281,8 +288,34 @@ sets the texture words as above; the add-on's `build_ro3` is the reference.
 The sample mod `rc2k_test_pack` (in the repository's `mods/`, and in a built game's `mods` folder) is a small pack: a
 crate that shakes where any point of it is under the car, a traffic cone that is knocked away when the car is over its foot
 and a sign board on a post that is a wall (`hit` and `reach` in its `assets.toml`), and three pictures, a checker,
-stripes (which says its surface is gravel) and an arrow. Switch it on, and the stage editor's New object list and texture browser offer them. It is made
-from nothing but a script, `tools/test_assets/make_pack.py` (run it with Blender:
-`blender -b --python tools/test_assets/make_pack.py -- <folder>/rc2k_test_pack`), which is an example of making a pack
-by script.
+stripes (which says its surface is gravel) and an arrow. Switch it on, and the stage editor's New object list and texture browser offer them. Its source is
+the Blender file `tools/blender/samples/rc2k_test_pack.blend`: exported unchanged into `mods/rc2k_test_pack/`, it writes
+the pack's files exactly as they are. The file was made by a script, `tools/test_assets/make_pack.py`
+(`blender -b --factory-startup --python tools/test_assets/make_pack.py -- mods/rc2k_test_pack`).
+
+## Importing models
+
+The add-on reads what it writes, and the game's own models:
+
+- **File > Import > Rally Championship asset pack** reads a mod's `assets.toml`: every model a mesh named by its name,
+  side by side in a collection named by the mod's folder, with its custom properties and its pictures as materials
+  (the images packed into the `.blend`); the pictures' keys become their materials' properties, and a picture no model
+  wears is kept as a material marked `rc2k_picture`. A pack the exporter wrote, imported and exported again, gives the
+  same files, byte for byte: an imported face keeps the normal its file had while it still faces the same way (the face
+  attribute `rc2k_normal`), and a face that names a picture of the game keeps its word (`rc2k_texture`). What is not
+  kept: a `file` other than `models/<name>.ro3` or `pictures/<name>.pcx`, a picture of another pack (`pack/name`,
+  imported without its picture), and pictures that are not 256 x 256 24-bit (written as such).
+- **File > Import > Rally Championship model** reads one `.ro3` (or several): a mod's, with its pictures when the mod's
+  `assets.toml` names it, or one of the game's own (`files/a`, `files/b`, `files/g/frnt`, `files/s/extr` of your game,
+  `OBJnnnn.RO3`), with the game's pictures as the game draws it outside a stage (a texture kind a stage gives its own
+  picture shows the picture of the kind's number). Only the faces of the model's ordinary look are imported; its
+  faces of two corners become edges. A game car's body read this way stands as a car's files do (front towards -Y);
+  to start a car from a game car, import it as a car ([Making a car](Making-a-car#6-importing-a-car)).
+- **File > Import > Rally Championship stage** reads a stage of your game (its `files/levels/LEVELnn/LOCALDAT`): each
+  object kind the stage's table names as a model drawn with that stage's pictures (in the collection `<stage> models`,
+  left out of the view), every object standing on the course as an instance of its model, placed and turned as the
+  course has it, and the course's ground and walls as one mesh, for reference: its shape only, with no pictures.
+
+The game's models are yours to look at and to start from on your own machine. A mod that ships them gives away the
+game's art: a mod you share must carry models of its own.
 

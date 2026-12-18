@@ -1,7 +1,10 @@
 # rc2k_test_car
 
 A test fixture and a worked example: a made-up boxy car, "Box Racer", with a model, pictures and sounds of its own.
-Nothing in it is from the original game. A script makes it from nothing.
+Nothing in it is from the original game. Its source is a Blender file,
+[`tools/blender/samples/rc2k_test_car.blend`](../../tools/blender/samples/rc2k_test_car.blend): open it to see how a car is
+laid out for the exporter (every part named by its role, the wheels, the hull, the dent, the collection's properties,
+and a Text block, `README`, that says what each is).
 
 ## What it is for
 
@@ -71,10 +74,13 @@ names the car choice's pages, the service background and the results picture.
 
 1. In the game's folder run `rc2k --new-mod my_car --mod-name "My car"`. It makes `mods/my_car/` with its `mod.toml`
    and a `README.md` that lists what a mod can hold.
-2. Install Blender and the car exporter add-on (see [Making a car](../../wiki/modding/Making-a-car.md)). Model the car,
-   with the parts named by role, and export it with the add-on into `mods/my_car/`.
-3. To see the whole route in one script, run `blender -b --python tools/test_assets/make_car.py -- <folder>/rc2k_test_car`.
-   It also runs `make_car_icon.py` and `make_car_media.py` for the icon, sounds and pictures.
+2. Install Blender and the add-ons (see [Making a car](../../wiki/modding/Making-a-car.md)). Open
+   `tools/blender/samples/rc2k_test_car.blend`, save it under your own name, change the car (keep the parts' names),
+   and export it with File > Export > Rally Championship car into `mods/my_car/` as `cars/<id>.toml`. Exported
+   unchanged into this folder, the sample writes this mod's files as they are.
+3. `tools/test_assets/make_car.py` is how the sample was made, by script
+   (`blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k_test_car`): it saves the
+   `.blend`, exports it here, and runs `make_car_icon.py` and `make_car_media.py` for the icon, sounds and pictures.
 4. Check `cars/<id>.toml` against [Car files](../../wiki/modding/Car-files.md), switch the mod on and find the car in the car choice.
 
 ## Wiki
