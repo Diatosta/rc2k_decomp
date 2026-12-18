@@ -342,8 +342,9 @@ pub enum CourseRef {
     /// one stage, and its tyres stay as they are from stage to stage.
     ///
     /// **Its replay** keeps the builder (its mod and a fingerprint of its module), the numbers,
-    /// the stages with their ways and a fingerprint of the course built. It plays back with the
-    /// builder's mod switched on, whether or not the program that started the race is there:
+    /// the stages with their ways and a fingerprint of the course built. A replay plays with the
+    /// mods it was made with (the game switches to them for it), so it plays wherever the
+    /// builder's mod is installed, whether or not the program that started the race is on:
     /// the course is built again (or read from the kept build), and the replay is refused with
     /// the reason if the module or the course is not the same.
     ///
