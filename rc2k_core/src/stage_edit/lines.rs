@@ -444,6 +444,16 @@ impl Fnv {
 }
 
 impl Line {
+    /// The section a road line's point `k` lies in: the last section set at that point or before
+    /// it (none: the road's own settings hold there).
+    pub fn section_at(&self, k: usize) -> Option<RoadSection> {
+        self.points
+            .iter()
+            .take(k.saturating_add(1))
+            .rev()
+            .find_map(|p| p.section)
+    }
+
     pub fn new(id: u32, spec: Spec) -> Self {
         Self {
             id,

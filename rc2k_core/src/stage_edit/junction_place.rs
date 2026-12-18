@@ -466,6 +466,9 @@ pub fn place(
         .cloned()
         .ok_or("the road line is not there")?;
     let at = line.points[k];
+    // A side road starts with the section the road has at the point: it looks as the road it
+    // leaves does there.
+    let section = line.section_at(k);
     if plan.square {
         line.points[k].corner = Some(kerb);
         line.points[k].radius = None;
@@ -488,6 +491,7 @@ pub fn place(
             let mut mouth = LinePoint::new(at.x, at.z);
             mouth.corner = Some(kerb);
             mouth.attach = Some(road_attach::at_point(id, k));
+            mouth.section = section;
             side_line.points = vec![mouth, LinePoint::new(far(at.x, dir[0]), far(at.z, dir[1]))];
             side_line
         })
@@ -597,6 +601,50 @@ mod tests {
             assert_eq!(placed.line.points, lines[0].points);
             build(&placed).unwrap();
         }
+    }
+
+    #[test]
+    fn a_side_road_starts_with_the_section_the_road_has_where_it_leaves() {
+        let mut line = straight();
+        let section = crate::stage_edit::road_junction::tests::plain(
+            crate::stage_edit::road_junction::tests::line(1, &[(0, 0), (1, 0)], true),
+        )
+        .0
+        .points[0]
+            .section
+            .unwrap();
+        line.points[2].section = Some(section);
+        // Point 4 lies in the section set at point 2; point 1 in none.
+        let placed = place(
+            &[line.clone()],
+            1,
+            4,
+            Junction::T,
+            Side::Left,
+            KERB_RADIUS,
+            2,
+        )
+        .unwrap();
+        assert_eq!(placed.sides[0].points[0].section, Some(section));
+        assert_eq!(placed.sides[0].points[1].section, None);
+        let placed = place(
+            &[line.clone()],
+            1,
+            1,
+            Junction::T,
+            Side::Left,
+            KERB_RADIUS,
+            2,
+        )
+        .unwrap();
+        assert_eq!(placed.sides[0].points[0].section, None);
+        // "Start a side road here" does the same.
+        let side = crate::stage_edit::line_tool::side_road(9, &line, settings(), 3).unwrap();
+        assert_eq!(side.points[0].section, Some(section));
+        assert_eq!(
+            (side.points[0].x, side.points[0].z),
+            (line.points[3].x, line.points[3].z)
+        );
     }
 
     #[test]
@@ -1109,6 +1157,14 @@ mod tests {
                 let first = s.points[0];
                 assert_eq!((first.x, first.z), (163_000, 0), "{junction:?}");
                 assert_eq!(first.height, Some(25_000), "{junction:?}");
+                // The far end, with no height of its own, is level with the road there.
+                let Spec::Road(r) = s.spec else { panic!() };
+                let facts = crate::stage_edit::road_line::point_facts(s, &r, 1).unwrap();
+                assert!(
+                    (facts.height - 25.0).abs() < 1e-6,
+                    "{junction:?}: {}",
+                    facts.height
+                );
             }
         }
     }

@@ -118,7 +118,7 @@ fn side_index(side: ReachSide) -> usize {
 fn with_reach(view: &road_line::HeightView, k: usize, side: ReachSide, metres: f64) -> Profile {
     let mut spots = view.spots.clone();
     spots[k].reach[side_index(side)] = metres;
-    road_height::profile(&spots, view.base)
+    road_height::profile(&spots, view.base, view.ends)
 }
 
 /// The whole metres of reach, as millimetres.
@@ -228,7 +228,7 @@ impl Strip {
 /// has no road.
 pub fn strip(line: &Line, count: usize) -> Option<Strip> {
     let view = road_line::height_view(line)?;
-    let profile = road_height::profile(&view.spots, view.base);
+    let profile = road_height::profile(&view.spots, view.base, view.ends);
     let count = count.max(2);
     let samples = (0..count)
         .map(|n| {
@@ -324,7 +324,7 @@ mod tests {
         let mut mended = line.clone();
         apply_reach(&mut mended, &[fix]);
         let view = road_line::height_view(&mended).unwrap();
-        let profile = road_height::profile(&view.spots, view.base);
+        let profile = road_height::profile(&view.spots, view.base, view.ends);
         let here = profile.at(360.0);
         for d in [-20.0, 20.0] {
             assert!((profile.at(360.0 + d) - here).abs() <= LEVEL);
@@ -361,7 +361,7 @@ mod tests {
         assert!(strip.followers.iter().all(|f| f.point != 3));
         let profile = {
             let view = road_line::height_view(&line).unwrap();
-            road_height::profile(&view.spots, view.base)
+            road_height::profile(&view.spots, view.base, view.ends)
         };
         for f in &strip.followers {
             assert!((f.height - profile.at(f.way)).abs() < 1e-9);

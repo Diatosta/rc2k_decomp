@@ -1086,16 +1086,29 @@ impl Profile {
 }
 
 /// The road's height profile (`road_height`): the line's points that fix a height slope or bump, and
-/// the first and last point are at the stage's flat height unless they slope to another. A line with
-/// none fixed is flat. Points that fix a height at one place (the same way along) keep the last. A point is where the
+/// the main road's first and last point are at the stage's flat height unless they slope to another
+/// (`ends`; a secondary road runs level to an end that fixes none). A line with none fixed is flat. Points that fix a height at one place (the same way along) keep the last. A point is where the
 /// centre line has it (`point_ways`: a bend with a radius at the middle of its arc), as for the
 /// sections and the fords; a point the centre line has no place for is refused.
-fn profile_of(points: &[LinePoint], centre: &Centre) -> Result<Profile, EditError> {
+fn profile_of(
+    points: &[LinePoint],
+    centre: &Centre,
+    ends: road_height::Ends,
+) -> Result<Profile, EditError> {
     let base = f64::from(HEIGHT);
     if !points.iter().any(|p| p.height.is_some()) {
         return Ok(Profile::new(vec![(0.0, base)]));
     }
-    Ok(road_height::profile(&height_spots(points, centre)?, base))
+    Ok(road_height::profile(
+        &height_spots(points, centre)?,
+        base,
+        ends,
+    ))
+}
+
+/// What the ends of road line `line` that fix no height are: the main road's at the flat ground.
+fn ends_of(line: &Line) -> road_height::Ends {
+    road_height::Ends::of(matches!(line.spec, Spec::Road(r) if r.main))
 }
 
 /// What each point of the line fixes of the road's height, with its way along the road.
@@ -1150,6 +1163,7 @@ pub(super) struct HeightView {
     pub spots: Vec<road_height::Spot>,
     pub length: f64,
     pub base: f64,
+    pub ends: road_height::Ends,
 }
 
 /// The heights of road line `line`; none for a line that has no road (all its points in one place)
@@ -1168,6 +1182,7 @@ pub(super) fn height_view(line: &Line) -> Option<HeightView> {
         spots: height_spots(&points, &centre).ok()?,
         length: centre.total,
         base: f64::from(HEIGHT),
+        ends: ends_of(line),
     })
 }
 
@@ -1334,8 +1349,44 @@ pub(super) fn cuts(
         out[k] = way;
         moved[k] = true;
     }
+    // Where a rounded corner touches the road's edge it is cut: a cut near it (not one the road
+    // needs where it is, nor one already moved) is moved there, else one is added; a place with a
+    // cut nearer than that, which may not move, is left as it is (two cuts a hair apart would make
+    // a sliver of a face).
+    for &way in &plan.corner_cuts {
+        if way <= from || way >= to {
+            continue;
+        }
+        let k = out.partition_point(|&w| w < way);
+        let nearest = [k.checked_sub(1), Some(k)]
+            .into_iter()
+            .flatten()
+            .filter(|&i| i < out.len())
+            .min_by(|&a, &b| (out[a] - way).abs().total_cmp(&(out[b] - way).abs()));
+        if let Some(i) = nearest
+            && (out[i] - way).abs() < CORNER_CUT_SNAP
+        {
+            let movable = i > 0
+                && i + 1 < out.len()
+                && !moved[i]
+                && out[i - 1] != out[i]
+                && out[i + 1] != out[i]
+                && !fixed(out[i]);
+            if movable && out[i - 1] < way && way < out[i + 1] {
+                out[i] = way;
+                moved[i] = true;
+            }
+            continue;
+        }
+        out.insert(k, way);
+        moved.insert(k, true);
+    }
     Ok(out)
 }
+
+/// How near a cut must be to where a rounded corner touches the road's edge to be moved there
+/// rather than another added, in metres.
+const CORNER_CUT_SNAP: f64 = 1.0;
 
 /// Where the road is nearest to another part of itself (the way along there), for the ground each
 /// side to leave clear.
@@ -1457,7 +1508,7 @@ pub fn point_facts(line: &Line, road: &Road, k: usize) -> Option<PointFacts> {
         })
         .collect();
     let centre = Centre::of(&points).ok()?;
-    let profile = profile_of(&points, &centre).ok()?;
+    let profile = profile_of(&points, &centre, road_height::Ends::of(road.main)).ok()?;
     let way = *point_ways(&points, &centre).get(k)?;
     let sections = Along::new(road, &section_ways(&points, &centre));
     Some(PointFacts {
@@ -1527,7 +1578,7 @@ pub fn worked(line: &Line) -> Option<Worked> {
         })
         .collect();
     let centre = Centre::of(&points).ok()?;
-    let profile = profile_of(&points, &centre).ok()?;
+    let profile = profile_of(&points, &centre, ends_of(line)).ok()?;
     let ways = point_ways(&points, &centre);
     if ways.len() != points.len() {
         return None;
@@ -2189,7 +2240,7 @@ impl Prep {
                 ),
             ));
         }
-        let profile = profile_of(&points, &centre)
+        let profile = profile_of(&points, &centre, road_height::Ends::of(road.main))
             .map_err(|e| EditError(format!("{label}: {}", e.0), e.1))?;
         let fords = fords_of(&label, &points, &centre, &profile, &mut warnings);
         let profile = profile.with_dips(fords.iter().map(|f| f.dip).collect());
@@ -2480,6 +2531,20 @@ impl TieRoad {
     }
 }
 
+/// The square corners of each road, with the place of each.
+fn square_corners(preps: &[Prep]) -> Vec<Vec<(Mitre, V2)>> {
+    preps
+        .iter()
+        .map(|p| {
+            p.centre
+                .mitres
+                .iter()
+                .map(|m| (*m, p.centre.at(m.way)))
+                .collect()
+        })
+        .collect()
+}
+
 /// The stage's roads worked out for the lines tied to them, in the order of `roads` (as
 /// `build_stage` takes them): refused, with the reason, as it refuses a stage whose roads cannot be
 /// laid. `told` says which road runs through the places where roads meet.
@@ -2498,6 +2563,30 @@ pub fn tie_roads(
     };
     let step = preps[main].length / (preps[main].length / CHECKPOINT_STEP).round().max(1.0);
     let mut ranges = laying_ranges(&preps, main, step);
+    // A stage whose junctions are patches cuts its tied lines where the patches' roads and rounded
+    // corners meet each road.
+    if preps.len() > 1 && roads[main].1.junctions == JunctionBuild::Patch {
+        let lines: Vec<&Line> = roads.iter().map(|r| r.0).collect();
+        let (_, _, meetings) = junction_patch::claim_order(&lines, &preps, told);
+        let feet = (0..preps.len())
+            .map(|k| {
+                let (from, to, step) = ranges[k];
+                Footprint::new(&preps[k], &Plan::default(), from, to, step, &work)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mitres = square_corners(&preps);
+        let mouths = junction_patch::patch_mouths(&preps, &feet, &meetings, &mitres);
+        return Ok(preps
+            .into_iter()
+            .zip(mouths)
+            .zip(ranges)
+            .map(|((prep, mouths), (from, to, _))| TieRoad {
+                prep,
+                mouths,
+                laid: (from, to),
+            })
+            .collect());
+    }
     if preps.len() > 1 {
         plans = road_junction::plan(&mut preps, main, &mut ranges, told, &work)?.plans;
     }
@@ -3752,11 +3841,11 @@ pub fn build_stage_pictured(
     } else {
         road_junction::Junctions::none(1)
     };
-    let (rank, meet) = if patch {
+    let (rank, meet, meetings) = if patch {
         let lines: Vec<&Line> = roads.iter().map(|r| r.0).collect();
         junction_patch::claim_order(&lines, &preps, &[])
     } else {
-        (Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), Vec::new())
     };
     if patch && let Some(lines) = junction_patch::end_heights(roads, &preps, &rank, &meet) {
         let refs: Vec<(&Line, Road)> = lines.iter().zip(roads).map(|(l, r)| (l, r.1)).collect();
@@ -3774,6 +3863,7 @@ pub fn build_stage_pictured(
     warnings.extend(junctions.warnings.iter().cloned());
     let mut junctions = junctions;
     let mut feet: Vec<Footprint> = Vec::with_capacity(preps.len());
+    let mitres = square_corners(&preps);
     if patch {
         // Laid once as they come, then again with each road's cuts moved onto the places where the
         // edges of the roads it meets cross its own.
@@ -3803,7 +3893,21 @@ pub fn build_stage_pictured(
             }
             junctions.plans[k].nudges.sort_by(f64::total_cmp);
         }
+        for (k, way) in junction_patch::corner_cuts(&preps, &first, &meetings, &mitres) {
+            junctions.plans[k].corner_cuts.push(way);
+        }
+        for plan in &mut junctions.plans {
+            plan.corner_cuts.sort_by(f64::total_cmp);
+        }
         feet.extend(build(&junctions)?);
+        // An upright kerb has no width in the plan a patch is cut in: it leans a little.
+        for foot in &mut feet {
+            for cross in &mut foot.cross {
+                for side in &mut cross.sides {
+                    side.angle = side.angle.max(junction_patch::LEAST_KERB_ANGLE);
+                }
+            }
+        }
     } else {
         for k in 0..preps.len() {
             let (from, to, step) = ranges[k];
@@ -3883,18 +3987,12 @@ pub fn build_stage_pictured(
                 rank: &rank,
                 margin: &margin,
                 fords: &fords,
-                mitres: &preps
-                    .iter()
-                    .map(|p| {
-                        p.centre
-                            .mitres
-                            .iter()
-                            .map(|m| (*m, p.centre.at(m.way)))
-                            .collect()
-                    })
-                    .collect::<Vec<Vec<_>>>(),
+                mitres: &mitres,
                 surface: &surface,
                 pictures,
+                preps: &preps,
+                feet: &rivals.feet,
+                meetings: &meetings,
             },
             work,
         )?;
@@ -3909,7 +4007,7 @@ pub fn build_stage_pictured(
         }
         if report.over_whole > 0 {
             notes.push(format!(
-                "{} faces cut out at junctions have a picture over them, so they show both pictures whole (the patch builder cuts the picture of a face's look only)",
+                "{} faces cut out at junctions show the whole of the picture over their own (the pictures of the stage's textures were not at hand)",
                 report.over_whole
             ));
         }
@@ -3918,12 +4016,6 @@ pub fn build_stage_pictured(
                 "{} faces cut out at junctions show the whole picture of their tile (the pictures of the stage's textures were not at hand)",
                 report.whole_picture
             ));
-        }
-        if preps.iter().any(|p| p.road.kerb_radius > 0) {
-            notes.push(
-                "the patch junctions lay sharp corners: the kerb radius is kept for the rounded corners to come"
-                    .to_owned(),
-            );
         }
         patch_report = Some(report);
         Some(resolved)
@@ -7071,7 +7163,7 @@ mod tests {
         l.points[4].height = Some(14_000);
         l.points[5].height = Some(18_000);
         let centre = Centre::of(&l.points).unwrap();
-        let profile = profile_of(&l.points, &centre).unwrap();
+        let profile = profile_of(&l.points, &centre, road_height::Ends::Flat).unwrap();
         let ways = point_ways(&l.points, &centre);
         assert!((profile.at(ways[0]) - f64::from(HEIGHT)).abs() < 1e-9);
         assert!(
