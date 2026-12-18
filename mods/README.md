@@ -20,6 +20,7 @@ wiki's pages [Making a mod](../wiki/modding/Making-a-mod.md), [Mods](../wiki/mod
 | [`rc2k_test_car`](rc2k_test_car/README.md) | A made-up car with a model, pictures and sounds of its own. | `tools/test_assets/make_car.py` (Blender; the made files are kept in the mod) |
 | [`markers`](markers/README.md) | A mode of the stage editor: named markers on a course, with a tool, commands, a panel section and an overlay. Its rally "Markers sample" is the course the mode opens on. | [`tools/programs/markers`](../tools/programs/markers/README.md), with the walk through the code (and the builder of `rebuild_test`) |
 | [`rebuild_test`](rebuild_test/README.md) | A course builder in two phases and the editor mode whose entries it applies: two programs that share a crate. Its rally "Rebuild test" is raced on the builder's course, and the mode edits it. | [`tools/programs/rebuild_test`](../tools/programs/rebuild_test/README.md), with the walk through the code |
+| [`race_probe`](race_probe/README.md) | Two entries on the mods page that start races of the game's stages, set up by the program (car, tyres, set-up, gearbox, rivals), and the race's events told back. | [`tools/programs/race_probe`](../tools/programs/race_probe/README.md), with the walk through the code |
 | [`career_test`](career_test/README.md) | A small career on the programs' API: a Career entry in the rally modes, money, a car and upgrades kept in the program's store, events with prizes, repair costs from the damage carried over. | [`tools/programs/career_test`](../tools/programs/career_test/README.md), with the walk through the code |
 
 ## The programs
@@ -49,16 +50,9 @@ that takes the crate by its version. Build that project with its `build.sh` or `
 `cargo build`: cargo only compiles, and the script also copies the program into the mod and has the game check
 it ([Making a mod](../wiki/modding/Making-a-mod.md)).
 
-## One more sample beside its program's source
+## Test code
 
-One smaller mod is kept with its source, for the game's tests. `build_mods.sh` builds it too; copy its `mod/`
-folder into the game's `mods` folder under the mod's id to try it.
-
-| Folder | What it is |
-| --- | --- |
-| [`tools/programs/race_probe`](../tools/programs/race_probe/README.md) | An entry that starts a race with a start state, modifiers and rivals, and the race events. |
-
-Three more folders of `tools/programs/` hold test code and no mod to play, each with a short `README.md`:
+Three folders of `tools/programs/` hold test code and no mod to play, each with a short `README.md`:
 [`connected_goldens`](../tools/programs/connected_goldens/README.md) (the game's tests of the connected rally),
 [`dep_test`](../tools/programs/dep_test/README.md) (a mod that depends on another) and
 [`flat_report`](../tools/programs/flat_report/README.md) (a program the game's tests run).

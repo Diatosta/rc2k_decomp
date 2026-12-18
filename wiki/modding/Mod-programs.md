@@ -333,7 +333,7 @@ them, or to try a change of the crate itself:
 - Rust by rustup; the repository's `rust-toolchain.toml` names the version and the WebAssembly target, and rustup
   installs them the first time cargo runs there.
 - `tools/programs/` is one cargo workspace. `tools/programs/build_mods.sh` builds every program in it and copies each
-  into its mod (`mods/<id>/programs/`, and `tools/programs/race_probe/mod/programs/` for the one kept with its source);
+  into its mod (`mods/<id>/programs/`);
   `tools/programs/build_mods.sh -p <name>` builds one. `./build.sh <target>` runs it before it copies `mods/` into the
   build.
 - Open `tools/programs` in an editor: its `.cargo/config.toml` builds for WebAssembly, so the editor checks the code as
