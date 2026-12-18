@@ -309,7 +309,7 @@ pub const MAX_PLAYERS: usize = 4;
 /// program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_OPPONENTS: usize = 7;
 /// The most stages of a race's stage list ([`CourseRef::Stages`](crate::action::CourseRef::Stages)):
-/// what one rally of the game holds. An answer over it is refused, and the program is stopped
+/// what one rally of the game holds, which is what the game makes of the list. An answer over it is refused, and the program is stopped
 /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_STAGE_LIST: usize = 6;
 /// The most stages a course a program builds for a race is built from
