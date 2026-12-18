@@ -1404,12 +1404,24 @@ pub(super) fn corner_cuts(
         for leg in 0..2 {
             let road = spec.roads[leg];
             for p in [spec.shape.v, spec.shape.tangent(leg)] {
-                out.push((road, way_on(&feet[road], p).0));
+                let way = way_on(&feet[road], p).0;
+                // (Near a square corner the road's cuts are the corner's: its wedge and the strip
+                // between its legs' ground are laid from them.)
+                let by_mitre = mitres[road]
+                    .iter()
+                    .any(|(m, _)| (m.way - way).abs() < MITRE_CLEAR);
+                if !by_mitre {
+                    out.push((road, way));
+                }
             }
         }
     }
     out
 }
+
+/// How near a square corner along its road a rounded corner's tangent point or corner point is
+/// left without a cut of its own, in metres.
+const MITRE_CLEAR: f64 = 12.0;
 
 /// The stretches of each road where another road meets it, as the lines tied to the road are cut
 /// at (`lines_tie`): from where the first edge of a road that meets it (its road's, or a rounded
@@ -4332,10 +4344,10 @@ mod tests {
             let table = [
                 (-306.0, 518.3, 1, 0),
                 (-608.7, 360.9, 6, 0),
-                (-670.2, 315.3, 2, 2),
+                (-670.2, 315.3, 5, 2),
                 (-568.7, 130.7, 1, 0),
                 (-452.4, -175.0, 7, 9),
-                (-746.9, -650.4, 8, 8),
+                (-746.9, -650.4, 9, 8),
                 (-75.1, -660.2, 2, 0),
                 (-108.3, -337.4, 1, 0),
                 (-645.8, -627.3, 8, 0),
@@ -4364,9 +4376,25 @@ mod tests {
             let gaps = crate::stage_edit::gaps::gaps(&b.image, (at[0], at[1]), 40.0, &drawn);
             if gaps.len() > allowed(*at).1 {
                 bad.push(format!("{} gaps at {at:?}: {:?}", gaps.len(), gaps[0]));
+            }
+            {
                 if std::env::var("P1_GAPS").is_ok() {
                     for g in &gaps {
-                        eprintln!("  gap {:?} -> {:?}", g.from, g.to);
+                        eprintln!("  gap {:?} -> {:?} face {}", g.from, g.to, g.face);
+                        for n in [g.face] {
+                            let f = &b.image.faces[n as usize];
+                            let c: Vec<(f64, f64, f64)> = b
+                                .image
+                                .corner_numbers(f)
+                                .iter()
+                                .map(|&q| {
+                                    let p = b.image.points[q as usize]
+                                        .map(|v| f64::from(v) / f64::from(UNIT));
+                                    (p[0], p[2], p[1])
+                                })
+                                .collect();
+                            eprintln!("    face {n} {:?} {c:?}", b.bands.get(n as usize));
+                        }
                     }
                 }
             }
