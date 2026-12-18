@@ -7,16 +7,22 @@
 //! (the mods' files in force before the game's own), and for a stage of a mod its own file laid
 //! over its base stage's. A look file is a file of the asking mod's `programs/` folder in the same
 //! form; the replay keeps its fingerprint and refuses to play once the file has changed.
+//!
+//! A stage of a mod's rally may be given a look and a rain or snow by the rally's file: they are
+//! read here the same way, the rally's mod in the place of the program's (`read_rally_stage`), and
+//! said in words on the stage page (`page_words`), as a program's are.
 
+use crate::mods::stage_redirect::RallyConditions;
 use rc2k_core::content::registry::MOD_STAGE_FIRST;
 use rc2k_core::mods::fingerprint;
 use rc2k_core::mods::sections::LOOK_ENDING;
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::interface::draw::is_own_file;
-use rc2k_core::programs::race_setup::LookRecord;
+use rc2k_core::programs::race_setup::{FallRecord, LookRecord};
+use rc2k_core::race::look_words::LookWords;
 use rc2k_core::race::stage_files::{PREFS_SIZE, StagePrefsFile};
 use rc2k_program::action::Look;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// A look read: what a replay names it by, and the stage preferences it is (`PREFS_SIZE` bytes).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,6 +97,12 @@ fn stage_look(place: u32, mod_stages: &[crate::mods::ModStage]) -> Result<Vec<u8
     } else {
         return Err(not_there());
     };
+    stage_prefs(place, course, own)
+}
+
+/// The preferences of the game's stage `course` as a race of it reads them, with a mod stage's own
+/// `own` laid over them; `place` names the stage in a refusal.
+fn stage_prefs(place: u32, course: u32, own: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
     let mut prefs = StagePrefsFile::from_held(&[0; PREFS_SIZE])
         .map_err(|_| "a stage's preferences cannot be made".to_owned())?;
     for folder in ["files/levels", "srclvls"] {
@@ -114,6 +126,137 @@ fn stage_look(place: u32, mod_stages: &[crate::mods::ModStage]) -> Result<Vec<u8
     }
     prefs.tweak_stage(course);
     Ok(prefs.bytes().to_vec())
+}
+
+/// The look and the rain or snow a stage of a mod's rally is given, read for its race.
+pub(crate) struct GivenStage {
+    /// The look read; none: the stage's own.
+    pub look: Option<GivenLook>,
+    pub fall: Option<FallRecord>,
+}
+
+/// The look and the rain or snow `given` names, read as a program's race's are (`read_asked`):
+/// a look file is one of the rally's mod. Refused, in words, as `read_asked`.
+pub(crate) fn read_rally_stage(given: &RallyConditions) -> Result<GivenStage, String> {
+    Ok(GivenStage {
+        look: given
+            .conditions
+            .look
+            .as_ref()
+            .map(|look| read_asked(look, &given.mod_id))
+            .transpose()?,
+        fall: given.conditions.fall,
+    })
+}
+
+/// A stage the stage page shows, as far as its look goes: a stage of a mod's rally (the rally, the
+/// stage's place in it and what the rally gives it, if anything) or one of the game's own.
+pub(crate) enum PageStage<'a> {
+    Rally {
+        rally: &'a crate::mods::ModRally,
+        n: usize,
+        given: Option<RallyConditions>,
+    },
+    Game {
+        course: u32,
+    },
+}
+
+/// What the stage page says of a stage run in a look or a rain or snow given in place of its own:
+/// by the program whose race waits or runs (`program`, its look read and its fall), else by the
+/// stage's rally. The look is the program's, else the rally's, else the stage's own; the fall the
+/// program's, else the rally's, else the look's. None when nothing is given, or when a look cannot
+/// be read (the race then refuses with the reason).
+pub(crate) fn page_words(
+    stage: &PageStage<'_>,
+    program: Option<crate::programs::race_setup::Conditions>,
+) -> Option<LookWords> {
+    let rally_given = match stage {
+        PageStage::Rally { given, .. } => given.as_ref(),
+        PageStage::Game { .. } => None,
+    };
+    if program.is_none() && rally_given.is_none() {
+        return None;
+    }
+    let (program_look, program_fall) = program.map_or((None, None), |p| (p.look, p.fall));
+    let rally_fall = rally_given
+        .and_then(|given| given.conditions.fall)
+        .map(FallRecord::engine_fall);
+    let prefs = match program_look {
+        Some(prefs) => prefs,
+        None => look_of(stage)?,
+    };
+    Some(LookWords::of(&prefs, program_fall.or(rally_fall)))
+}
+
+/// The look `stage` is run in when no program gives one: what its rally gives it, else its own.
+/// Read once for each stage (a rally's by its id, its mod's fingerprint, which covers the mod's
+/// look files and the mods that change the game's play, and the place; a game stage's by its
+/// number and those mods), as the page is drawn many times.
+fn look_of(stage: &PageStage<'_>) -> Option<Arc<Vec<u8>>> {
+    /// A stage's key and its look, or none when it could not be read.
+    type Read = (String, Option<Arc<Vec<u8>>>);
+    static READ: Mutex<Vec<Read>> = Mutex::new(Vec::new());
+    let key = match stage {
+        PageStage::Rally { rally, n, .. } => {
+            format!("{} {:016x} {n}", rally.id, rally.fingerprint.0)
+        }
+        // The mods that change the game's own stages are in the key: their files are its look.
+        PageStage::Game { course } => format!(
+            "game {course} {}",
+            crate::mods::play_set().to_names().join(" ")
+        ),
+    };
+    let mut read = READ
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((_, prefs)) = read.iter().find(|(k, _)| *k == key) {
+        return prefs.clone();
+    }
+    let prefs = match stage {
+        PageStage::Rally { rally, n, given } => {
+            match given
+                .as_ref()
+                .and_then(|g| Some((g.conditions.look.as_ref()?, g)))
+            {
+                Some((look, given)) => read_asked(look, &given.mod_id).map(|look| look.prefs),
+                None => rally
+                    .stages
+                    .get(*n)
+                    .ok_or_else(|| "a rally's stage past its six".to_owned())
+                    .and_then(own_look)
+                    .map(Arc::new),
+            }
+        }
+        PageStage::Game { course } => stage_look(*course, &[]).map(Arc::new),
+    };
+    let prefs = prefs
+        .map_err(|why| {
+            crate::program_log::log(&format!(
+                "race::given_look: the look of the stage page's stage ({key}) cannot be read: {why}"
+            ));
+        })
+        .ok();
+    read.push((key, prefs.clone()));
+    prefs
+}
+
+/// The look a stage of a mod's rally has of its own: the game's stage's, with a mod stage's own
+/// settings laid over its base stage's.
+fn own_look(stage: &crate::mods::RallyStage) -> Result<Vec<u8>, String> {
+    let course = rc2k_core::mods::rally::COURSES
+        .get(stage.track as usize)
+        .copied()
+        .ok_or("a rally's stage past the game's 36")?;
+    let own = stage
+        .mod_stage
+        .as_ref()
+        .filter(|made| made.has_prefs)
+        .map(|made| {
+            crate::mods::stage_redirect::Selected::of(made).read_file(rc2k_core::mods::stage::PREFS)
+        })
+        .transpose()?;
+    stage_prefs(course, course, own)
 }
 
 /// The look file `path` of the mod `mod_id` (in force): a `.look` file of its `programs/` folder of

@@ -63,10 +63,7 @@ impl Draft {
     /// `place` driven forward as the last stage; the slot it took, or none when there is no room.
     pub fn push(&mut self, place: Place) -> Option<usize> {
         self.has_room().then(|| {
-            self.slots.push(Stage {
-                place,
-                direction: Direction::Forward,
-            });
+            self.slots.push(Stage::new(place, Direction::Forward));
             self.slots.len() - 1
         })
     }
@@ -140,6 +137,8 @@ impl Draft {
             if stage.direction == Direction::Reverse {
                 text.push_str("direction = \"reverse\"\n");
             }
+            // The look and the rain or snow the file gave the stage are kept as they were.
+            text.push_str(&crate::mods::rally::conditions_text(&stage.conditions));
         }
         text.push_str(&self.arcade.text());
         text

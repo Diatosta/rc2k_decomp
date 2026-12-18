@@ -9,7 +9,22 @@
 //!
 //! [[stage]]
 //! stage = "flat"               # or a stage a mod adds: its own (`stages/flat/`) or `mod:flat`
+//!
+//! [[stage]]
+//! course = 63
+//! look = 51                    # optional: run in another stage's look (a stage of the game, by number)
+//! rain = 120                   # optional: rain all along the stage, 0 to 255 (or `snow`, not both)
+//!
+//! [[stage]]
+//! course = 22
+//! look = "programs/night.look" # or a look file of the mod's `programs/` folder
 //! ```
+//!
+//! A stage's `look`, `rain` and `snow` are what a program's race is given with
+//! `rc2k_program::action::Environment` (`Stage::conditions`, the same `Conditions` a program's race
+//! carries): the look's light, fog, sun and lamps in place of the stage's own, the rain or snow the
+//! same all along the stage. They change how the stage looks and sounds, not how the car drives;
+//! a race given them is kept out of the best times and its replay keeps them.
 //!
 //! A rally of drives has six `[[drive]]`s in place of the stages: each is a stage of the rally whose
 //! course a program builds from six of the game's stages, which go the way the stage set says
@@ -57,6 +72,8 @@
 
 use super::id::{ContentId, ModId};
 use super::setting_def::{Def, Kind as SettingKind, Value};
+use crate::programs::race_setup::{Conditions, FallRecord};
+use rc2k_program::action::{FallKind, Look};
 use rc2k_program::kind::Kind;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -168,6 +185,20 @@ pub enum Place {
 pub struct Stage {
     pub place: Place,
     pub direction: Direction,
+    /// The look and the rain or snow the stage is run in, in place of its own (`look`, `rain`,
+    /// `snow`); none given: its own.
+    pub conditions: Conditions,
+}
+
+impl Stage {
+    /// The stage `place`, driven `direction`, in its own look.
+    pub fn new(place: Place, direction: Direction) -> Stage {
+        Stage {
+            place,
+            direction,
+            conditions: Conditions::default(),
+        }
+    }
 }
 
 /// The most arguments a course program is given, and the longest name one has.
@@ -590,6 +621,9 @@ struct RawStage {
     stage: Option<String>,
     direction: Option<String>,
     reversed: Option<bool>,
+    look: Option<toml::Value>,
+    rain: Option<i64>,
+    snow: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -837,9 +871,98 @@ fn read_stages(
                 )));
             }
         };
-        stages.push(Stage { place, direction });
+        let conditions = stage_conditions(s, count).map_err(fail)?;
+        stages.push(Stage {
+            place,
+            direction,
+            conditions,
+        });
     }
     Ok(stages)
+}
+
+/// The lines of a `[[stage]]` that give `conditions` (`look`, `rain`, `snow`), each ending in a
+/// line break; empty for none. What `stage_conditions` reads back.
+pub fn conditions_text(conditions: &Conditions) -> String {
+    let mut text = String::new();
+    match &conditions.look {
+        Some(Look::OfStage(course)) => text.push_str(&format!("look = {course}\n")),
+        Some(Look::File(path)) => {
+            text.push_str(&format!("look = {}\n", toml::Value::String(path.clone())));
+        }
+        None => {}
+    }
+    if let Some(fall) = conditions.fall {
+        let key = match fall.kind {
+            FallKind::Rain => "rain",
+            FallKind::Snow => "snow",
+        };
+        text.push_str(&format!("{key} = {}\n", fall.amount));
+    }
+    text
+}
+
+/// The most rain or snow a stage is given (the heaviest the game tells apart).
+pub const MOST_FALL: i64 = u8::MAX as i64;
+
+/// The look and the rain or snow a stage of a rally's own is given (`look`, `rain`, `snow`), in
+/// the form a program's race gives them. Refused, in words: a look that is neither one of the
+/// game's stages by number nor a `.look` file of the mod's `programs/` folder, rain and snow
+/// together, an amount outside 0 to `MOST_FALL`, or any of them on a stage a program builds a
+/// course from (that course is one drive with the look its program gives it).
+fn stage_conditions(raw: &RawStage, count: Count) -> Result<Conditions, String> {
+    if matches!(count, Count::Course)
+        && (raw.look.is_some() || raw.rain.is_some() || raw.snow.is_some())
+    {
+        return Err(
+            "`look`, `rain` and `snow` are for the stages of a rally of its own stages, not for the stages a program builds a course from"
+                .into(),
+        );
+    }
+    let look = match &raw.look {
+        None => None,
+        Some(toml::Value::Integer(n)) => {
+            let course = u32::try_from(*n).ok().filter(|c| COURSES.contains(c));
+            Some(Look::OfStage(course.ok_or_else(|| {
+                format!("`look` {n} is not one of the game's 36 stages")
+            })?))
+        }
+        Some(toml::Value::String(path))
+            if crate::programs::interface::draw::is_own_file(
+                path,
+                &[super::sections::LOOK_ENDING],
+            ) =>
+        {
+            Some(Look::File(path.clone()))
+        }
+        Some(other) => {
+            return Err(format!(
+                "`look` {other} is neither a stage of the game (its number, as `course`) nor a {} file of the mod's programs/ folder (\"programs/dusk{}\")",
+                super::sections::LOOK_ENDING,
+                super::sections::LOOK_ENDING
+            ));
+        }
+    };
+    let amount = |name: &str, n: i64| {
+        u8::try_from(n).map_err(|_| {
+            format!("`{name}` is {n}: an amount is 0 (none) to {MOST_FALL} (the heaviest)")
+        })
+    };
+    let fall = match (raw.rain, raw.snow) {
+        (Some(_), Some(_)) => {
+            return Err("it has `rain` or `snow`, not both".into());
+        }
+        (Some(n), None) => Some(FallRecord {
+            kind: FallKind::Rain,
+            amount: amount("rain", n)?,
+        }),
+        (None, Some(n)) => Some(FallRecord {
+            kind: FallKind::Snow,
+            amount: amount("snow", n)?,
+        }),
+        (None, None) => None,
+    };
+    Ok(Conditions { look, fall })
 }
 
 /// Refused: a stage that follows itself in a course (a course may take a stage more than once, but
@@ -1241,6 +1364,85 @@ mod tests {
                 (51, 24, 0),
                 (21, 30, 0)
             ]
+        );
+    }
+
+    #[test]
+    fn a_stage_may_be_given_another_look_and_rain_or_snow_as_a_programs_race_is() {
+        let text = GOOD
+            .replacen("course = 66", "course = 66\nlook = 51\nrain = 120", 1)
+            .replacen(
+                "course = 31",
+                "course = 31\nlook = \"programs/night.look\"",
+                1,
+            )
+            .replacen("course = 71", "course = 71\nsnow = 0", 1);
+        let r = Rally::parse(&modid(), "grand", &text).unwrap();
+        let given: Vec<&Conditions> = r.stages.iter().map(|s| &s.conditions).collect();
+        assert!(!given[0].is_given());
+        assert_eq!(given[1].look, Some(Look::OfStage(51)));
+        assert_eq!(
+            given[1].fall,
+            Some(FallRecord {
+                kind: FallKind::Rain,
+                amount: 120
+            })
+        );
+        assert_eq!(
+            given[2].look,
+            Some(Look::File("programs/night.look".into()))
+        );
+        assert_eq!(given[2].fall, None);
+        // A fall of 0 is given too: it dries a wet look.
+        assert_eq!(
+            given[3].fall.map(|f| (f.kind, f.amount)),
+            Some((FallKind::Snow, 0))
+        );
+        // What the stage editor writes is read back the same.
+        for stage in &r.stages {
+            let back = format!(
+                "name = \"R\"\n[[stage]]\ncourse = 41\n{}",
+                conditions_text(&stage.conditions)
+            );
+            assert_eq!(
+                Rally::parse(&modid(), "r", &back).unwrap().stages[0].conditions,
+                stage.conditions
+            );
+        }
+    }
+
+    #[test]
+    fn a_bad_look_or_fall_is_refused_with_the_reason() {
+        let with = |extra: &str| {
+            Rally::parse(
+                &modid(),
+                "r",
+                &format!("name = \"R\"\n[[stage]]\ncourse = 41\n{extra}"),
+            )
+            .unwrap_err()
+        };
+        assert!(with("look = 40").contains("`look` 40 is not one of the game's 36 stages"));
+        assert!(with("look = -1").contains("not one of the game's 36"));
+        for bad in [
+            "\"night.look\"",
+            "\"programs/night.toml\"",
+            "\"programs/../x.look\"",
+            "true",
+        ] {
+            let why = with(&format!("look = {bad}"));
+            assert!(why.contains("programs/ folder"), "{bad}: {why}");
+        }
+        assert!(with("rain = 1\nsnow = 1").contains("not both"));
+        assert!(with("rain = 256").contains("0 (none) to 255"));
+        assert!(with("snow = -1").contains("`snow` is -1"));
+        assert!(with("fog = 1").contains("fog"));
+        // A course a program builds is one drive, in the look its program gives it.
+        let course = "name = \"R\"\n[course]\nprogram = \"joined:course_builder\"\n\
+            [[stage]]\ncourse = 41\nrain = 9\n[[stage]]\ncourse = 42\n";
+        assert!(
+            Rally::parse(&modid(), "r", course)
+                .unwrap_err()
+                .contains("not for the stages a program builds a course from")
         );
     }
 

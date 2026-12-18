@@ -408,24 +408,38 @@ fn single_rally(
         data.settings
             .set_visual_options(&menus.options.snapshot().visual());
     }
+    // The look and the rain or snow the stage's rally gives it, if it gives any (read now, as a
+    // program's race's are when it is asked for).
+    let rally_stage = crate::mods::stage_redirect::rally_conditions()
+        .map(|given| crate::race::given_look::read_rally_stage(&given))
+        .transpose()
+        .map_err(|why| {
+            crate::program_log::log(&format!(
+                "race::single_rally: the look of the rally's stage cannot be read: {why}"
+            ));
+            BadInput("a stage of a mod's rally is given a look that cannot be read")
+        })?;
     // The race a program asked for, if this is it: the field's table from this stage, and what
     // the cars start with, below.
-    let started = crate::programs::race_setup::race_starting(|field| {
-        let stage = menus.screens.event.read().stage;
-        let classes = crate::records::stages_store::event_stage_row(
-            &system.records().stage_tables(),
-            stage.group,
-            stage.sub,
-            stage.number,
-        )
-        .and_then(|record| {
-            Ok(record
-                .record(&system.records().stage_tables())?
-                .class_times())
-        })
-        .map_err(|e| e.0.to_owned())?;
-        Ok(crate::programs::race_setup::rival_rows(field, classes))
-    })
+    let started = crate::programs::race_setup::race_starting(
+        |field| {
+            let stage = menus.screens.event.read().stage;
+            let classes = crate::records::stages_store::event_stage_row(
+                &system.records().stage_tables(),
+                stage.group,
+                stage.sub,
+                stage.number,
+            )
+            .and_then(|record| {
+                Ok(record
+                    .record(&system.records().stage_tables())?
+                    .class_times())
+            })
+            .map_err(|e| e.0.to_owned())?;
+            Ok(crate::programs::race_setup::rival_rows(field, classes))
+        },
+        rally_stage,
+    )
     .map_err(|why| {
         crate::program_log::log(&format!(
             "race::single_rally: the field cannot be made: {why}"

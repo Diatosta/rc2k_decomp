@@ -173,11 +173,13 @@ pub fn garage(career: &Career, catalog: &Catalog) -> Page {
     )
 }
 
-/// The events page: a row for each event of the calendar, with its fee and what a win pays.
+/// The events page: a row for each event of the calendar, with its weather, fee and what a win
+/// pays.
 ///
 /// Its keys, in mods/career_test/lang/en.toml: the title `events`, the labels `money` and
-/// `back`, and each row's value `terms = "fee {0}, win {1}"`, `buy_first` or
-/// `short_of_money = "{0} - not enough money"`. The events' names are the game's rallies'.
+/// `back`, an event's name after its weather (`event_rain = "Rain: {0}"`, `event_night`,
+/// `event_snow`), and each row's value: `terms = "fee {0}, win {1}"`, `buy_first` or
+/// `short_of_money = "fee {0} - not enough money"`. The events' names are the game's rallies'.
 pub fn events(career: &Career, catalog: &Catalog) -> Page {
     let mut event_rows = Vec::new();
     for (number, event) in catalog.events.iter().enumerate() {
@@ -186,13 +188,19 @@ pub fn events(career: &Career, catalog: &Catalog) -> Page {
             event.terms.fee,
             rules::prize(1, event.terms.fee)
         );
-        // The rally's name is the game's: cut to fit beside the terms.
-        let mut row = ListItem::new(rules::fit(&event.name, 28), EVENT_AT + number as u32);
+        // The rally's name is the game's: cut to fit beside the terms. An event in the rain, at
+        // night or in snow says so before the name (`event_rain = "Rain: {0}"`).
+        let name = rules::fit(&event.name, 28);
+        let label = match rules::weather_key(rules::weather(number)) {
+            Some(key) => format!("text:{key}|{name}"),
+            None => name,
+        };
+        let mut row = ListItem::new(label, EVENT_AT + number as u32);
         if career.car.is_none() {
             row.value = "text:buy_first".into();
             row.enabled = false;
         } else if event.terms.fee > career.money {
-            row.value = format!("text:short_of_money|{terms}");
+            row.value = format!("text:short_of_money|{}", event.terms.fee);
             row.enabled = false;
         } else {
             row.value = terms;

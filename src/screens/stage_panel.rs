@@ -117,13 +117,7 @@ pub(super) fn draw_stage_body_in(
     if keep_entry_34 {
         // The stage this panel keeps as the race's is the one the race is driven on: a stage of a
         // mod's rally is the base stage with the mod's course (`mods::stage_redirect`).
-        crate::mods::stage_redirect::select(
-            o.system
-                .records()
-                .stage_tables()
-                .mod_stage_of(record)
-                .as_ref(),
-        );
+        o.system.records().stage_tables().select_race_stage(record);
     }
     // The logic is in `rc2k_core::screens::stage_panel::body`.
     use rc2k_core::screens::stage_panel::{Entry, Font};
@@ -215,6 +209,23 @@ pub(super) fn draw_stage_body_in(
             ..made
         })
     };
+    // A stage a program's race or its mod's rally runs in another look or in rain or snow says so
+    // in place of the weather its own entry tells of.
+    let weather = o
+        .system
+        .records()
+        .stage_tables()
+        .conditions_words(record)?
+        .map(|words| {
+            let mut line = Vec::new();
+            for (n, id) in words.text_ids().into_iter().enumerate() {
+                if n > 0 {
+                    line.push(b' ');
+                }
+                line.extend(crate::strings::append_string_by_id::own_text(o.strings, id));
+            }
+            line
+        });
     let heading = if heading_font == HEADING_FONT {
         Font::Heading
     } else {
@@ -228,9 +239,12 @@ pub(super) fn draw_stage_body_in(
         units(o.strings),
         heading,
         keep_entry_34,
-        own_description
-            .as_deref()
-            .or(drive.as_ref().map(|drive| drive.description.as_slice())),
+        rc2k_core::screens::stage_panel::OwnTexts {
+            description: own_description
+                .as_deref()
+                .or(drive.as_ref().map(|drive| drive.description.as_slice())),
+            weather: weather.as_deref(),
+        },
     )
 }
 

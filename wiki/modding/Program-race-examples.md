@@ -116,7 +116,9 @@ race.environment.fall = Some(Fall::new(FallKind::Rain, 220));
 Action::StartRace(Box::new(race))
 ```
 
-The sample's entry "Probe dusk rain" is this race.
+The sample's entry "Probe dusk rain" is this race. `career_test` gives whole rallies rain, night and snow this way
+([Sample: career test](Sample-career-test)), and a mod's rally file gives a stage the same without a program
+([Rallies and cars](Mod-rallies-and-cars#a-stage-in-another-look-in-rain-or-in-snow)).
 
 **A whole rally** (the championship's flow on one rally): all its stages in order, with the field you give, the
 service area between the stages where the championship has one, and after each stage the stage's results of the
