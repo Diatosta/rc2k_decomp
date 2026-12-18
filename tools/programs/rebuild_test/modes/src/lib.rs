@@ -7,7 +7,7 @@
 //! 1. The game calls [`init`] once. `init` answers with the program's handlers and its mode.
 //! 2. The mods page asks [`mods_page_entries`] for the mod's entry, and the player's pick of it
 //!    goes to [`entry_picked`], which opens the editor in the mode, on the course of the mod's
-//!    rally (`rallies/sample.toml`).
+//!    rally (the file mods/rebuild_test/rallies/sample.toml).
 //! 3. The editor asks the course builder for the course, shows it, and calls [`mode_opened`].
 //! 4. When the player runs one of the mode's commands (its key, or its row in the editor's
 //!    menu), the editor calls [`command_run`]. The answer is a list of ops: what the editor is
@@ -15,6 +15,9 @@
 //!    builder for its second phase and shows the changed course.
 //!
 //! The program never holds the document: the game does, with its undo, redo and saving.
+//!
+//! The words the editor shows (the mode's name, its help, the commands' names, the status lines)
+//! are plain words in this file: the mod has no language files.
 #![deny(unsafe_code)]
 
 use rc2k_program::action::Action;
@@ -32,7 +35,8 @@ use rebuild_kinds::{
     DOCUMENT, F_AT, F_FACE, F_HEIGHT, F_TEXTURE, KIND_HIDE, KIND_LIFT, KIND_QUAD, KIND_TEXTURE,
 };
 
-/// The mode's id: the mod's id, a colon, a name.
+/// The mode's id: the mod's id (`id = "rebuild_test"` of mods/rebuild_test/mod.toml), a colon,
+/// a name.
 const MODE: &str = "rebuild_test:course";
 
 /// The most bytes of the document's file, and of the answer to the selection query.
@@ -62,7 +66,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     // when the mode opens, then a quick second phase after each change of an entry it applies.
     spec.course = ModeCourse::BuiltInTwoPhases;
     // One document, kept in the file `edits/<target>.toml` of the mod's store, with the four
-    // kinds of entry it may hold.
+    // kinds of entry it may hold. The editor writes the file when the player saves: for a mod
+    // installed as a folder, mods/rebuild_test/edits/<target>.toml. The mod ships none.
     spec.documents = vec![DocumentSpec::new(
         DOCUMENT,
         "edits/{target}.toml",
@@ -98,8 +103,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
 /// The handler of `Event::MenuEntries` for the mods page: one entry for each course the mod's
 /// course builder makes for a rally. The game lists them in `menu.drive_documents`: a rally whose
 /// `[course]` names this mod's builder is one drive, and a drive has one document, the file its
-/// edits are kept in. This mod's rally (`rallies/sample.toml`) gives one: "Rebuild test,
-/// forwards".
+/// edits are kept in. This mod's rally (mods/rebuild_test/rallies/sample.toml, with
+/// `name = "Rebuild test"`) gives one: "Rebuild test, forwards".
 fn mods_page_entries(menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     for document in menu.drive_documents {
