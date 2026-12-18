@@ -28,7 +28,7 @@ the 32-bit Windows build.
 | This page | Opening a stage, flying, views, picking, taking away, moving, the command palette, adding faces and objects, sculpting, painting, textures, collision |
 | [Windows and keys](Stage-editor-windows) | The editor's windows (the Item panel, the shelf, the status bar, workspaces, the outliner, the Rallies window, the next-step strip and the test drive), the command palette and the right-click menu, and the Blender-style keys. |
 | [Lines, roads and streams](Stage-editor-lines) | The Lines tool: wall, pole and stream lines, and the road line with its sections, fords, junctions and heights. |
-| [Saving, maps, new stages and sections](Stage-editor-stages) | Saving into a mod, the stage's map, new stages and the Stage details, the Sections window and the edit list. |
+| [Saving, maps, new stages, sections and pace notes](Stage-editor-stages) | Saving into a mod, the stage's map, new stages and the Stage details, the Sections window, the pace notes and the edit list. |
 
 
 ## How to

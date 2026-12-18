@@ -536,6 +536,24 @@ pub fn save_stage_files(
     Ok(())
 }
 
+/// A file of the stage's folder in the mod `mod_id` written (`Some`) or taken away (`None`; nothing
+/// happens when it is not there). Refused, with the reason: a stage not saved in the mod yet, a file
+/// that cannot be written.
+pub fn put_stage_file(
+    mod_id: &str,
+    stage_name: &str,
+    file: &str,
+    bytes: Option<&[u8]>,
+) -> Result<(), String> {
+    stage_file_exists(mod_id, stage_name, file)?;
+    let Opened { folder, .. } = open_mod(mod_id)?;
+    let path = folder.join("stages").join(stage_name).join(file);
+    let step = bytes.map_or(GroupStep::Remove, GroupStep::Write);
+    write_group_atomic(&[(path.as_path(), step)]).map_err(|e| e.to_string())?;
+    WROTE.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
 /// Where a stage's sections are kept in a mod.
 #[derive(Clone, Copy)]
 pub enum SectionsPlace<'a> {

@@ -406,6 +406,9 @@ second of driving before the end of the note before it, so a note's call comes b
 - A direction the file does not list keeps the calls the course's markers hold (none on a road the stage editor
   laid, the copied stage's on a copy of a game stage).
 - A stage with no `pacenotes.toml` keeps its course's calls both ways.
+- `anchor` is the stage editor's: it keeps a note on its piece of the main road when the road is applied again
+  ([Pace notes in the editor](Stage-editor-stages#pace-notes)). The game only checks that its two numbers are whole
+  numbers.
 
 ### Places and room
 

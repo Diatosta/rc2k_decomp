@@ -2406,6 +2406,45 @@ pub fn place_from_point(
     }))
 }
 
+/// `place_from_point` for many places of one road (worked out once): each a point of the line and
+/// a way from it in metres.
+pub fn places_from_points(
+    line: &Line,
+    road: Road,
+    anchors: &[(usize, f64)],
+) -> Result<Vec<Option<PointPlace>>, EditError> {
+    let preps = preps_of(&[(line, road)], &RoadWork::new())?;
+    let prep = &preps[0];
+    let ways = prep.centre.point_ways();
+    Ok(anchors
+        .iter()
+        .map(|&(point, from)| {
+            let way = ways.get(point)? + from;
+            let held = way.clamp(0.0, prep.length);
+            Some(PointPlace {
+                place: prep.centre.at(held),
+                height: prep.profile.at(held),
+                way,
+                length: prep.length,
+            })
+        })
+        .collect())
+}
+
+/// `anchor_near` for many places near one road (worked out once).
+pub fn anchors_near(
+    line: &Line,
+    road: Road,
+    places: &[V2],
+    snap: f64,
+) -> Result<Vec<PointAnchor>, EditError> {
+    let preps = preps_of(&[(line, road)], &RoadWork::new())?;
+    Ok(places
+        .iter()
+        .map(|&at| anchor_on(&preps[0], at, snap))
+        .collect())
+}
+
 /// A place on a road line's middle as a point of the line and a way from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PointAnchor {
@@ -2422,8 +2461,13 @@ pub struct PointAnchor {
 /// (`from` is 0), so that it is carried with it exactly.
 pub fn anchor_near(line: &Line, road: Road, at: V2, snap: f64) -> Result<PointAnchor, EditError> {
     let preps = preps_of(&[(line, road)], &RoadWork::new())?;
-    let (way, away) = nearest_on(&preps[0], at);
-    let ways = preps[0].centre.point_ways();
+    Ok(anchor_on(&preps[0], at, snap))
+}
+
+/// `anchor_near` on a road already prepared.
+fn anchor_on(prep: &Prep, at: V2, snap: f64) -> PointAnchor {
+    let (way, away) = nearest_on(prep, at);
+    let ways = prep.centre.point_ways();
     let near = ways
         .iter()
         .enumerate()
@@ -2439,7 +2483,7 @@ pub fn anchor_near(line: &Line, road: Road, at: V2, snap: f64) -> Result<PointAn
     } else {
         way - ways.get(point).copied().unwrap_or(0.0)
     };
-    Ok(PointAnchor { point, from, away })
+    PointAnchor { point, from, away }
 }
 
 /// The way along a road line's middle nearest to `at` (metres) and how far the middle is from it,

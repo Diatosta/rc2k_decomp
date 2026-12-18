@@ -1000,6 +1000,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         modes: super::mode::ModState::default(),
         program: None,
         sections,
+        pace: super::pace_notes::of_stage(target),
         kind_props: super::kind_props::State::default(),
         outliner: super::outliner::State::default(),
         rallies: super::rallies_ui::State::default(),
@@ -1092,6 +1093,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         editor.keep_message = true;
     }
     super::reference_images::load(&mut editor);
+    super::pace_notes::anchor_on_open(&mut editor);
     Ok(editor)
 }
 

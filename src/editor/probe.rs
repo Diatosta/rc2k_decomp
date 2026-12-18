@@ -77,6 +77,9 @@ pub enum Request {
     Checkpoint(u32),
     /// The sections the editor holds and the checkpoint the camera is at.
     Sections,
+    /// The pace notes the editor holds (no words), or a change of them, an undo or a redo
+    /// (`pace_notes::remote`).
+    Pace(Vec<String>),
     /// The texture put on the selected faces, as a click on it in the browser does.
     Put(u16),
     /// What the next texture put goes on: the faces' own picture or the picture over it (the
@@ -230,6 +233,9 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .map(Request::Checkpoint)
             .ok_or_else(|| "a checkpoint's number expected".to_owned()),
         Some("sections") => Ok(Request::Sections),
+        Some("pace") => Ok(Request::Pace(
+            words[1..].iter().map(|w| (*w).to_owned()).collect(),
+        )),
         Some("put") => words
             .get(1)
             .and_then(|w| w.parse().ok())
@@ -662,6 +668,10 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
         }
         Request::Checkpoint(n) => super::sections_ui::camera_behind(editor, *n),
         Request::Sections => super::sections_ui::describe(editor),
+        Request::Pace(words) => {
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            super::pace_notes::remote(editor, &words)
+        }
         Request::Slot(slot) => {
             let slot = *slot as usize;
             let kinds = o.scene.objects.tables.borrow().object_kinds;

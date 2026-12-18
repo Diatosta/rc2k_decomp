@@ -63,6 +63,7 @@ pub mod outline;
 pub mod over;
 pub mod overlaps;
 pub mod overview;
+pub mod pace_doc;
 pub mod pad;
 pub mod paint;
 pub mod path;

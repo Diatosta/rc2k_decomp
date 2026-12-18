@@ -374,3 +374,117 @@ fn the_pace_files_routes_are_the_games() {
     }
     assert_eq!(routes, 72);
 }
+
+/// Every stage of the game, both ways: the calls imported into a pace file
+/// (`rc2k_core::race::pace_import`), written, read back and placed on the route again, make the
+/// game's own groups and calls, wherever no note had to be left out.
+#[test]
+#[ignore = "needs a game install (RC2K_GOLDEN_INSTALL)"]
+fn imported_calls_placed_again_are_the_games() {
+    use rc2k_core::race::pace_file::{Direction, PaceFile, Route, place};
+    use rc2k_core::race::pace_import::{notes_of, put_codes};
+    let mut levels: Vec<_> = std::fs::read_dir(install().join("files/levels"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    levels.sort();
+    let (mut routes, mut same, mut notes, mut left) = (0, 0, 0, 0);
+    let mut differ: Vec<String> = Vec::new();
+    let mut grades = 0;
+    for level in levels {
+        let stage = level
+            .file_name()
+            .and_then(|n| n.to_str()?.strip_prefix("LEVEL")?.parse::<u32>().ok());
+        if stage.is_none_or(|n| n < 21) {
+            continue;
+        }
+        let file = std::fs::read(level.join("CDAT00C.SQ")).unwrap();
+        let image = CourseImage::parse(&unpacked(&file)).unwrap();
+        for direction in Direction::ALL {
+            let at = format!("{} {}", level.display(), direction.key());
+            let (read, left_out) = notes_of(&image, direction);
+            let mut file = PaceFile::default();
+            *file.notes_mut(direction) = Some(read);
+            let text = file.to_text();
+            let again = PaceFile::parse("level", &text).unwrap_or_else(|e| panic!("{at}: {e}"));
+            assert_eq!(again, file, "{at}");
+            let read = again.notes(direction).unwrap();
+            let codes = place(read, &Route::of_course(&image, direction))
+                .unwrap_or_else(|e| panic!("{at}: {e}"));
+            let mut placed = image.clone();
+            put_codes(&mut placed, direction, &codes);
+            let kind = direction.marker_kind();
+            let (was, _) = load(ROOM, &OnFile::new(&image, kind), vec![0; IMAGE_LEN]);
+            let (now, _) = load(ROOM, &OnFile::new(&placed, kind), vec![0; IMAGE_LEN]);
+            routes += 1;
+            notes += read.len();
+            left += left_out.len();
+            // What the co-driver says: each group's checkpoint and its words up to the first NUL
+            // (a 'b' right after a note's words leaves a hole in the game's text, which ends the
+            // call there). The game's stages leave their finish with no end, which its last group
+            // reads; read as a note, it has a group of its own and the walk's trailing group
+            // follows it, after the finish, where nothing is called.
+            let said = |m: &Made| -> Vec<(u32, Vec<u8>)> {
+                (0..was.groups as usize)
+                    .filter_map(|g| {
+                        let [at, from] = *m.groups_at.get(g)?;
+                        let words = m.text.get(from as usize..)?;
+                        Some((at, words.iter().copied().take_while(|&b| b != 0).collect()))
+                    })
+                    .collect()
+            };
+            let graded = |c: u8| matches!(c, 0x01..=0x05 | 0x09..=0x0D | 0x11..=0x15 | 0x19..=0x1D);
+            let (game, ours) = (said(&was), said(&now));
+            let trailing = now.groups == was.groups || now.groups == was.groups + 1;
+            let regraded = trailing
+                && game.len() == ours.len()
+                && game.iter().zip(&ours).all(|(g, o)| {
+                    g.0 == o.0
+                        && g.1.len() == o.1.len()
+                        && g.1.iter().zip(&o.1).all(|(a, b)| {
+                            a == b || (graded(*a) && graded(*b) && (a ^ b) & 0x18 == 0)
+                        })
+                });
+            if left_out.is_empty() {
+                if trailing && game == ours {
+                    same += 1;
+                } else if regraded {
+                    // A note the file starts at its checkpoint's first slot where the game's
+                    // started further on: the auto corner is graded from the heading one place
+                    // before, a checkpoint earlier.
+                    grades += 1;
+                    println!("GRADE {at}: an auto corner graded otherwise");
+                } else {
+                    let g = (0..game.len())
+                        .find(|&g| game.get(g) != ours.get(g))
+                        .unwrap_or(0);
+                    println!(
+                        "DIFFER {at}: {} / {} groups, group {g}: {:x?} against the game's {:x?}",
+                        now.groups,
+                        was.groups,
+                        ours.get(g),
+                        game.get(g)
+                    );
+                    differ.push(at.clone());
+                }
+            } else {
+                println!(
+                    "{at}: {} left out, the calls {}: {}",
+                    left_out.len(),
+                    if trailing && game == ours {
+                        "the same"
+                    } else {
+                        "differ"
+                    },
+                    left_out.join(" | ")
+                );
+            }
+        }
+    }
+    println!(
+        "{routes} routes, {same} with every note imported and the same calls, {grades} with an auto corner graded otherwise; {notes} notes imported, {left} left out"
+    );
+    assert_eq!(routes, 72);
+    assert!(differ.is_empty(), "the calls differ on {differ:?}");
+}

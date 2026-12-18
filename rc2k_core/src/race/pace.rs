@@ -15,6 +15,9 @@ pub const JOIN: u8 = 0x29;
 /// The slots a checkpoint's face has.
 pub const SLOTS: u32 = 8;
 
+/// Where in a route marker's face each of its slots is, in slot order.
+pub const SLOT_PLACES: [usize; SLOTS as usize] = [0x28, 0x29, 0x2A, 0x2B, 0x19, 0x1A, 0x1B, 0x20];
+
 /// Where the face's code for `slot` is. Refused past slot 7.
 pub(crate) fn code_place(
     face: u32,
