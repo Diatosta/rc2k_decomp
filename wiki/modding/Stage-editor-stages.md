@@ -140,8 +140,54 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
 ## Pace notes
 
 A stage of a mod keeps its co-driver's calls in `stages/<id>/pacenotes.toml` ([Pace notes](Mod-stages#pace-notes)). The
-editor reads the file with the stage and saves it with the stage (Ctrl+S); the window that lists and edits the notes comes
-next. What the editor does with them already:
+editor reads the file with the stage and saves it with the stage (Ctrl+S). The **Pace notes** window (the shelf's Stage and
+mod group, or Ctrl+Space and "Pace notes window") lists and edits them; on an edit list of one of the game's stages or a
+course a mod's program builds its button is greyed (their calls are the course's own).
+
+**The window.** A tab for each direction of the route (Forward, Backward) with its count of notes; a direction the file
+does not list says so ("the course's"): the race keeps the course's own calls for it, and **Give the ... direction calls of
+its own** lists it (with no notes the co-driver is silent there). **Silence the ... direction's file** takes the direction
+out of the file again. Each note is a row:
+
+| Column | What it shows |
+| --- | --- |
+| # | The note's number in the direction (a click selects it; again, lets it go). |
+| At (m) | Its start in metres along the route from the start line (`at`). |
+| Long | Its length in metres, when it has an end of its own (`to` less `at`). |
+| Says | What the co-driver says, as the race makes it: the distance word its call starts with (`30` .. `400`, from the gap after the note before) or `into` when it is joined to the note before, then its words; an `auto` corner as the grade the game gives it; "(apart)" when it is said apart (`apart`). |
+| Sign | A drawing of the HUD sign the call shows (a corner's: the arrow turns more for a sharper grade, square for a square corner, back on itself for a hairpin; the hover names it). |
+| Auto grade | For an `auto` corner, the grade the game gives it and the route's turn over it in degrees (the length it is measured over, the note's but at least 60 m, is under the selected note). |
+| Heard at | Where the call is triggered: the end of the note before ("joined": said in the call of the note before). The car hears it about a second before it gets there. |
+
+These are worked out by the game's own load run over the stage's course as the editor holds it, so a wrong place shows at
+once (a bend graded 1 where a 4 was wanted starts too late or ends too early). Grades are the game's: 1 is the gentlest
+(a radius of about 190 m or more) and 5 the sharpest (under about 48 m); a note of 120 m or more is "long". A row in red is
+a note the game would refuse (the hover says why: past the route's end, overlapping the one before, two notes in one
+checkpoint's slots, ...; the line above the list says it too, and saving waits until it is put right) or a note whose road
+point was taken away (it stays at its metres until it is moved, which anchors it again).
+
+**A note.** The selected note's place is typed (**Starts at**; its end moves with it), or **Pick on the route** and a click
+on the route (the right button gives the picking up). **Ends at a place of its own** gives it an end (`to`, 40 m on at
+first) with **Ends at** and **Length** fields and its own Pick button; off, the note ends just after its words. **Call** is
+its first phrase and the list under it the phrases after it (**Up**, **Take away**, and **Add the word** from a list): only
+the game's recordings are offered, the corners only as the first phrase; **Long** is for a graded corner; **Said apart from
+the next note** keeps the next note from being joined with "into". Under them what the co-driver says of it and where it is
+heard, and the grade of an auto corner. **Play** says its call with the co-driver's recordings (player one's voice, at the
+co-driver's volume), the whole call it is part of as the race says it; **Show** puts the camera behind the note looking
+along the route; **Delete** takes it away. **Add a note**: type its place, press **Here** (the route's checkpoint nearest
+the camera) or **Pick on the route**, choose its call and press **Add the note**; Ctrl+Space and "Add a pace note here"
+adds an auto corner at the camera. A note moved past another is put back in order.
+
+**In the view.** While the window is open (and **Marks in the view** is on) each note of the window's direction has a pole
+at its start with its number (and its words, within 400 m of the camera) and a ring at its end. The selected note's
+stretch is drawn along the route, with a square where its call is heard. A click on a pole or a ring selects the note;
+dragged, the pole moves the note along the route (its end with it) and the ring moves its end; the right button gives the
+move back. A note the game would refuse is red.
+
+**Import the course's calls** (greyed when the course has none) replaces both directions' notes by the calls of the course's
+own slots: a stage copied from one of the game's has the game's (below); a stage built from a road line has none.
+
+What the editor does with the notes besides:
 
 - **Saving keeps the file's comments.** The file is written back over itself: comments, blank lines and the way a value
   was written stay, only the values that changed are written anew, and a note taken away takes its own comments (those just
@@ -166,9 +212,14 @@ next. What the editor does with them already:
   (a few of the game's notes say "into" or a distance by hand, or have a corner after their first word) is left out and
   listed in `rc2k.log`.
 - **Suggest calls from the road**: the editor reads the course's route (both directions) and suggests a note for each
-  bend, with the reason for each in words, for you to take all of them or only some. Nothing changes until you take
-  them; taking them is one step of the timeline, put among the notes already there (a suggestion that overlaps one of
-  them is left out) or in place of them all. What is suggested:
+  bend, with the reason for each in words, for you to take all of them or only some. In the Pace notes window, open
+  **Suggested from the road** and press **Suggest**: the direction's suggestions are listed under its notes (where,
+  how long, what the co-driver will say, with an `auto` corner's grade as the game will give it, what made it and why;
+  a reason too long for its column is whole in its tooltip), each ticked, and marked in the view in violet (a ring
+  filled when it is ticked) while the list is open. **Take ticked**, **Take all** or **In place of the notes**.
+  Nothing changes until you take them; taking them is one step of the timeline, put among the notes already there (a
+  suggestion that overlaps one of them is left out, and `rc2k.log` names it) or in place of them all. The list stays
+  until the road is applied again. What is suggested:
   - **Bends**: a stretch of road turning one way (at least 12 degrees in all) becomes an `auto` corner from a
     checkpoint before its turn to one after it, as the game's own stages place theirs. The game grades an `auto` corner
     itself as the stage loads (its turn over its length, `1` the gentlest to `5`, and `long` from 120 m), so the

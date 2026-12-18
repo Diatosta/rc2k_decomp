@@ -134,12 +134,35 @@ if !career.damage.is_empty() {
 let course = CourseRef::Rally(event.rally.clone());
 let mut race = StartSpec::new(Mode::SingleRally, course, player);
 race.opponents = Some(Opponents::new(rivals, event.terms.skill));
-// The times go to the rally's own records.
+// The times go to the rally's own records (a race in another look or in rain or snow
+// stays out of them: the game says it is not the rally as its menus run it).
 race.records_key = event.records_key.clone();
+// The weather, the same for every stage of the rally. It changes how the stages look
+// and sound, not how the car drives. The events page says which it is.
+match rules::weather(number) {
+    Weather::Own => {}
+    Weather::Rain => {
+        race.environment.fall = Some(Fall::new(FallKind::Rain, RAIN_AMOUNT));
+    }
+    Weather::Night => {
+        race.environment.look = Some(Look::OfStage(NIGHT_LOOK));
+    }
+    Weather::Snow => {
+        race.environment.look = Some(Look::OfStage(SNOW_LOOK));
+        race.environment.fall = Some(Fall::new(FallKind::Snow, SNOW_AMOUNT));
+    }
+}
 // The token says which event this is when the race's events come back.
 race.token = RACE_TOKEN_BASE + number as u64 + 1;
 Ok(Action::StartRace(Box::new(race)))
 ```
+
+The weather is the race's `environment`: a **look** (`Look::OfStage(31)`, the light, fog and lamps of the game's stage
+31, a dark one: night) and a **fall** (`Fall::new(FallKind::Rain, 150)`, rain the same all along every stage, 0 to
+255). The game has no list of weathers: night, dusk and fog are the looks of some stages. `rules::weather` says which
+event has which (the second rain, the third night, the fourth snow), and the four constants at the top of `lib.rs`
+(`NIGHT_LOOK`, `SNOW_LOOK`, `RAIN_AMOUNT`, `SNOW_AMOUNT`) what each is. The game's stage page before each stage says it
+too ("Night. Dry road."), read from the look.
 
 **6. `car_picked`** is called when the player leaves the car choice screen, with the car taken or none and the
 token the screen was opened with. It does nothing unless the car is there, the token is `DEALER_TOKEN`, a career
@@ -178,8 +201,9 @@ greyed with the reason as its value (`row.enabled = false`).
   that starts again.
 - `garage`: facts for the money and the car, the dealer button, a list with a row for each upgrade (its value is
   the price, or why the row is greyed) and "Back".
-- `events`: a list with a row for each event of the calendar (the rally's name cut to fit, its fee and what a win
-  pays; greyed without a car or without the fee) and "Back".
+- `events`: a list with a row for each event of the calendar (its weather when it is not the stages' own, before
+  the rally's name cut to fit, so that it shows however the name is cut: `rules::weather_key` picks the text; its
+  fee and what a win pays; greyed without a car or without the fee) and "Back".
 - `ask_start_again`: the question, "Yes" (`AGAIN`) and "No" (`BACK`).
 - `results`: the last rally from `LAST_RALLY`: facts for the event, the result, the prize, the repairs and the
   money; or a text that there is none; and a button back to the home page.

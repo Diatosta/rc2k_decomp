@@ -79,6 +79,35 @@ impl TextureRecord {
     }
 }
 
+/// The most faces of a course that carry picture corners of their own ([`Parts::face_pictures`]).
+pub const MOST_FACE_PICTURES: usize = 1 << 20;
+
+/// The bit of a [`FacePicture`]'s face number that makes it the corners of the face's picture over
+/// its own (its second picture), which is otherwise laid by the face's own picture corners when it
+/// has them, else by its texture.
+pub const OVER_PICTURE: u32 = 1 << 31;
+
+/// A face that carries picture corners of its own ([`Parts::face_pictures`]): where each of its
+/// corners lies on its picture, instead of where its texture's record lays them (a piece of a face
+/// the editor's knife cut shows its part of the face's picture).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct FacePicture {
+    /// The face's number in the course file; with [`OVER_PICTURE`] the corners are those of its
+    /// picture over its own.
+    pub face: u32,
+    /// (u, v) of each of its four corners, in the face's order, in 2^-24 of a page (a page is the
+    /// picture's whole 256 pixels; a coordinate past a page repeats it).
+    pub corners: [[u32; 2]; 4],
+}
+
+impl FacePicture {
+    /// Face `face`'s picture corners `corners`.
+    pub fn new(face: u32, corners: [[u32; 2]; 4]) -> FacePicture {
+        FacePicture { face, corners }
+    }
+}
+
 /// An entry of the course's texture table ([`Parts::textures`]): which texture, its tint, and how
 /// it animates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -410,6 +439,9 @@ pub struct Parts {
     pub info_records: Vec<InfoRecord>,
     /// The own info records of texture table entries past the first [`BYTE_TEXTURES`].
     pub texture_records: Vec<TextureRecord>,
+    /// The faces that carry picture corners of their own, by face number rising, each once, at
+    /// most [`MOST_FACE_PICTURES`].
+    pub face_pictures: Vec<FacePicture>,
     /// The route's map. `None`: the first stage's.
     pub map: Option<Map>,
     /// The course's timed places with their stages, at most [`MOST_TIMED`]: when given, one for
@@ -524,6 +556,18 @@ impl Parts {
             }
             put(block, tag::OUT_TEXTURE_RECORDS, &bytes)?;
         }
+        if !self.face_pictures.is_empty() {
+            let mut bytes = Vec::new();
+            count(&mut bytes, self.face_pictures.len())?;
+            for p in &self.face_pictures {
+                word(&mut bytes, p.face);
+                for corner in p.corners {
+                    word(&mut bytes, corner[0]);
+                    word(&mut bytes, corner[1]);
+                }
+            }
+            put(block, tag::OUT_FACE_PICTURES, &bytes)?;
+        }
         if let Some(map) = &self.map {
             let mut bytes = Vec::new();
             word(&mut bytes, map.width);
@@ -613,6 +657,10 @@ impl Parts {
         if let Some(data) = block.optional(tag::OUT_TEXTURE_RECORDS)? {
             parts.texture_records = read_texture_records(data)
                 .ok_or(BlockError::BadRecord(tag::OUT_TEXTURE_RECORDS))?;
+        }
+        if let Some(data) = block.optional(tag::OUT_FACE_PICTURES)? {
+            parts.face_pictures =
+                read_face_pictures(data).ok_or(BlockError::BadRecord(tag::OUT_FACE_PICTURES))?;
         }
         if let Some(data) = block.optional(tag::OUT_MAP)? {
             parts.map = Some(read_map(data).ok_or(BlockError::BadRecord(tag::OUT_MAP))?);
@@ -791,6 +839,25 @@ fn read_texture_records(data: &[u8]) -> Option<Vec<TextureRecord>> {
         .collect()
 }
 
+fn read_face_pictures(data: &[u8]) -> Option<Vec<FacePicture>> {
+    let (mut f, n) = table(data, 4 + 32, MOST_FACE_PICTURES)?;
+    let pictures = (0..n)
+        .map(|_| {
+            let face = f.u32()?;
+            let mut corners = [[0u32; 2]; 4];
+            for corner in &mut corners {
+                *corner = [f.u32()?, f.u32()?];
+            }
+            Some(FacePicture { face, corners })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    // Rising, each face once.
+    pictures
+        .windows(2)
+        .all(|w| w[0].face < w[1].face)
+        .then_some(pictures)
+}
+
 fn read_map(data: &[u8]) -> Option<Map> {
     let mut f = Fields::new(data);
     let (width, height) = (f.u32()?, f.u32()?);
@@ -891,6 +958,10 @@ mod tests {
                 entry: 257,
                 record: [3; INFO_RECORD_BYTES],
             }],
+            face_pictures: alloc::vec![
+                FacePicture::new(4, [[0, 0], [1 << 24, 0], [0, 1 << 23], [1 << 24, 1 << 23]]),
+                FacePicture::new(9, [[7; 2]; 4]),
+            ],
             info_records: alloc::vec![InfoRecord {
                 texture: 300,
                 record: [5; INFO_RECORD_BYTES],

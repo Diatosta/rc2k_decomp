@@ -46,6 +46,7 @@ mod tests {
             points: Vec::new(),
             faces,
             origin: Vec::new(),
+            pictures: Default::default(),
         }
     }
 

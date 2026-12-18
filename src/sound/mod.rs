@@ -45,7 +45,7 @@ mod race_turn;
 mod race_turn_if;
 mod repeat_spot_voices;
 mod revs_sound;
-mod sample_duration;
+pub(crate) mod sample_duration;
 mod sample_settings;
 pub(crate) mod send_command_8;
 mod send_end_of_turn;

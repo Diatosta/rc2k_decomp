@@ -243,6 +243,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::reference_images::draw(ui, &screen, editor);
         super::mod_overlays::draw(o, ui, &screen, editor);
         super::sections_ui::overlay(ui, &screen, editor);
+        super::pace_notes_ui::overlay(ui, &screen, editor);
         overlay(ui, &screen, editor);
         super::hover::update(ui, &screen, editor);
         super::road_job::poll(editor);
@@ -257,10 +258,13 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::paint::draw(ui, &screen, editor);
         picking_marks(ui, &screen, editor);
         super::boxsel::draw(ui, &screen, editor);
+        super::knife_ui::draw(ui, editor);
+        super::face_copy_ui::draw(ui, &screen, editor);
         super::inset::marks(ui, &screen, editor);
         super::status::draw_rings(ui, &screen, editor);
         super::problem_spot::draw(ui, &screen, editor);
     }
+    super::pace_notes_ui::tick(o, editor);
     super::details_ui::refresh_base(o, editor);
     super::overview_map::prepare(o, editor);
     super::status::track(editor);
@@ -275,6 +279,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
     super::new_mod_ui::window(ui, editor);
     super::menu_picture::question(ui, editor);
     super::road_job::question(ui, editor);
+    super::lines::bare_question(ui, editor);
     close_question(ui, editor);
 }
 
@@ -333,6 +338,9 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     }
     if editor.rallies.open {
         rallies(ui, editor, &frame, refit);
+    }
+    if editor.pace.window.open {
+        pace_notes(ui, editor, &frame, refit);
     }
     if editor.overview_map.open {
         super::overview_map::window(ui, editor, &frame);
@@ -602,6 +610,40 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
         Some("The face clicked last gives its own picture to the other selected faces."),
         false,
     );
+    command_button(
+        ui,
+        editor,
+        Cmd::Extrude,
+        Some(
+            "The picked face's edge nearest the mouse (or, picking corners, the edge of the two picked) carried on: a new face beyond it, the face's copy; the mouse places its far edge.",
+        ),
+        false,
+    );
+    command_button(
+        ui,
+        editor,
+        Cmd::Duplicate,
+        Some("The picked faces copied; the mouse places the copies."),
+        false,
+    );
+    command_button(
+        ui,
+        editor,
+        Cmd::Split,
+        Some(
+            "The picked faces get points of their own where they share corners with faces not picked: moving them then leaves the others where they are.",
+        ),
+        false,
+    );
+    command_button(
+        ui,
+        editor,
+        Cmd::Knife,
+        Some(
+            "Draw a line over the view (two clicks or a drag): the selected faces it crosses (or, with none selected, the faces under it) are cut in two along it.",
+        ),
+        false,
+    );
     ui.text_disabled("G grabs with the mouse (Ctrl+Space: every command)");
 }
 
@@ -714,6 +756,20 @@ fn stage_group(ui: &Ui, editor: &mut Editor) {
             editor.details.open = !editor.details.open;
         }
     }
+    let pace_why = super::pace_notes_ui::why_not(editor);
+    super::greyed::unless(ui, pace_why, || {
+        if group_button(
+            ui,
+            "Pace notes",
+            "",
+            Some("The co-driver's calls along the route: place, words, the sign and the grade the game gives"),
+            editor.pace.window.open,
+        )
+        .0
+        {
+            super::pace_notes_ui::toggle(editor);
+        }
+    });
     if group_button(
         ui,
         "Textures",
@@ -937,6 +993,43 @@ fn rallies(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         });
     editor.panels.rallies_at.collapsed = drawn.is_none();
     editor.rallies.open = open;
+}
+
+/// The Pace notes window: the co-driver's calls of a mod's stage.
+fn pace_notes(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
+    let when = if refit {
+        Condition::Always
+    } else {
+        Condition::FirstUseEver
+    };
+    let width = frame.item_width() * 2.0;
+    let first = frame.view_place(editor.panels.shelf, editor.panels.item, width, 3);
+    let (first_at, first_size) = frame.first_of(
+        "pacenotes",
+        first,
+        [width, frame.panel_height().min(frame.above_dock())],
+    );
+    let (at, put) = frame.place(&editor.panels.pace_at, ui, first_at, when);
+    let (size, grown) = frame.sized(&editor.panels.pace_at, first_size, when);
+    let mut open = true;
+    let mut window = ui
+        .window("Pace notes##edit_pace")
+        .opened(&mut open)
+        .flags(editor.panels.pace_at.flags())
+        .size(size, grown)
+        .position(at, put)
+        .bg_alpha(BACKGROUND);
+    if let Some(fold) = editor.pace.window.fold.take() {
+        window = window.collapsed(fold, Condition::Always);
+    }
+    let drawn = window.build(|| {
+        editor.panels.pace_at.track(ui);
+        super::pace_notes_ui::body(ui, editor);
+    });
+    editor.panels.pace_at.collapsed = drawn.is_none();
+    if !open {
+        super::pace_notes_ui::toggle(editor);
+    }
 }
 
 /// The views along an axis, as buttons (the keypad's 1, 3, 7, 5 and 9 do the same): for a keyboard

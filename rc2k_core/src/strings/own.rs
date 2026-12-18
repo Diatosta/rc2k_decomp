@@ -469,6 +469,19 @@ pub mod id {
     /// description of its own.
     pub const DRIVE_NO_RECORD: u32 = FIRST + 0x1F9;
     pub const DRIVE_STAGES: u32 = FIRST + 0x1FA;
+    /// The stage page of a stage run in a look or a rain or snow given in place of its own: what
+    /// the weather line says of it (`race::look_words`), each a short sentence of its own.
+    pub const CONDITIONS_DAY: u32 = FIRST + 0x14E;
+    pub const CONDITIONS_DUSK: u32 = FIRST + 0x14F;
+    pub const CONDITIONS_NIGHT: u32 = FIRST + 0x150;
+    pub const CONDITIONS_FOG: u32 = FIRST + 0x151;
+    pub const CONDITIONS_DRY: u32 = FIRST + 0x152;
+    pub const CONDITIONS_LIGHT_RAIN: u32 = FIRST + 0x153;
+    pub const CONDITIONS_RAIN: u32 = FIRST + 0x154;
+    pub const CONDITIONS_HEAVY_RAIN: u32 = FIRST + 0x155;
+    pub const CONDITIONS_LIGHT_SNOW: u32 = FIRST + 0x156;
+    pub const CONDITIONS_SNOW: u32 = FIRST + 0x157;
+    pub const CONDITIONS_HEAVY_SNOW: u32 = FIRST + 0x158;
     /// The panel the stage page shows while the course of a stage whose course a program builds
     /// is built for its map.
     pub const STAGE_PAGE_BUILDING: u32 = FIRST + 0x1FB;
@@ -708,6 +721,29 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.page_more", id::PAGE_MORE),
     ("stage_page.drive_no_record", id::DRIVE_NO_RECORD),
     ("stage_page.drive_stages", id::DRIVE_STAGES),
+    ("stage_page.conditions_day", id::CONDITIONS_DAY),
+    ("stage_page.conditions_dusk", id::CONDITIONS_DUSK),
+    ("stage_page.conditions_night", id::CONDITIONS_NIGHT),
+    ("stage_page.conditions_fog", id::CONDITIONS_FOG),
+    ("stage_page.conditions_dry", id::CONDITIONS_DRY),
+    (
+        "stage_page.conditions_light_rain",
+        id::CONDITIONS_LIGHT_RAIN,
+    ),
+    ("stage_page.conditions_rain", id::CONDITIONS_RAIN),
+    (
+        "stage_page.conditions_heavy_rain",
+        id::CONDITIONS_HEAVY_RAIN,
+    ),
+    (
+        "stage_page.conditions_light_snow",
+        id::CONDITIONS_LIGHT_SNOW,
+    ),
+    ("stage_page.conditions_snow", id::CONDITIONS_SNOW),
+    (
+        "stage_page.conditions_heavy_snow",
+        id::CONDITIONS_HEAVY_SNOW,
+    ),
     ("stage_page.building", id::STAGE_PAGE_BUILDING),
     ("advanced.mods_defaults", id::MODS_DEFAULTS),
     ("dialog.mods_defaults_title", id::MODS_DEFAULTS_TITLE),

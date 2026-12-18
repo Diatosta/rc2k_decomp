@@ -13,6 +13,8 @@ garage, events, a question before the career is deleted, the repair page and the
 - At the dealer (the game's own car choice screen, with the prices beside the cars) the player buys a car.
 - In the garage the player upgrades the car's power, grip and brakes.
 - On the events page the player enters a rally of the game for a fee. The rally is run whole, with rivals.
+  The second event is run in the rain, the third at night, the fourth in snow: the row says so, and so does the
+  game's stage page before each stage.
 - Between the stages of the rally the career's repair page takes the place of the game's service area.
 - After the rally the results page shows the place, the prize and what the repairs would cost. The money, the
   car, its upgrades and its damage are kept for the next time the game runs.

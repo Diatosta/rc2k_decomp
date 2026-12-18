@@ -254,7 +254,7 @@ pub enum Phrase {
     Before(u8, u8),
 }
 
-fn word_name(code: u8) -> &'static str {
+pub(crate) fn word_name(code: u8) -> &'static str {
     WORDS
         .iter()
         .chain(&PREPOSITIONS)
@@ -313,6 +313,32 @@ impl Phrase {
             WORDS.map(|(n, _)| n).join(", ")
         ))
     }
+}
+
+/// Every phrase a note may say, in the order the editor offers them: the corners (auto, then each
+/// side's graded, square, hairpin and tight hairpin), the words, then each preposition before each
+/// thing on the road. A note's first phrase may be any; the phrases after it are the ones that
+/// are not corners.
+pub fn phrases() -> Vec<Phrase> {
+    let sides = [Side::Left, Side::Right];
+    let mut all = vec![Phrase::Corner(Corner::Auto)];
+    for side in sides {
+        all.extend((1..=MOST_GRADE).map(|grade| {
+            Phrase::Corner(Corner::Graded {
+                side,
+                grade,
+                long: false,
+            })
+        }));
+    }
+    for corner in [Corner::Square, Corner::Hairpin, Corner::TightHairpin] {
+        all.extend(sides.map(|side| Phrase::Corner(corner(side))));
+    }
+    all.extend(WORDS.iter().map(|&(_, code)| Phrase::Word(code)));
+    for &(_, preposition) in &PREPOSITIONS {
+        all.extend(NOUNS.map(|noun| Phrase::Before(preposition, noun)));
+    }
+    all
 }
 
 fn noun_names() -> Vec<&'static str> {
@@ -1153,6 +1179,20 @@ call = "finish"
                 .starts_with("has notes, but its route has no start line")
         );
         assert!(place(&[], &no_start).is_ok());
+    }
+
+    #[test]
+    fn every_phrase_offered_reads_back_as_itself() {
+        let all = phrases();
+        assert_eq!(
+            all.len(),
+            1 + 10 + 6 + WORDS.len() + PREPOSITIONS.len() * NOUNS.count()
+        );
+        for phrase in &all {
+            assert_eq!(Phrase::parse(&phrase.name()).as_ref(), Ok(phrase));
+        }
+        let distinct: std::collections::HashSet<String> = all.iter().map(|p| p.name()).collect();
+        assert_eq!(distinct.len(), all.len());
     }
 
     #[test]

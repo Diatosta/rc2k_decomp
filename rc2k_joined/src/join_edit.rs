@@ -20,13 +20,14 @@ use std::hash::{BuildHasherDefault, Hasher};
 use serde::{Deserialize, Serialize};
 
 use super::course::{
-    CourseImage, FACE, FaceBytes, MADE_STAGE, Origin, UNIT, WAY_BITS, dword, is_geometry,
-    is_object, second_texture_of, set_dword, set_second_opacity, set_textures, switches,
-    texture_of,
+    CourseImage, FACE, FaceBytes, MADE_STAGE, OVER_PICTURE, Origin, UNIT, WAY_BITS, dword,
+    is_geometry, is_object, second_texture_of, set_dword, set_second_opacity, set_textures,
+    switches, texture_of,
 };
 use super::inspect::{face_corners, ground_under};
 use super::join_frame::RouteFrame;
 use super::sculpt_edit::{self, SculptMove};
+use rc2k_program::knife;
 
 /// The farthest a made face's centre may lie from where its name says, in metres.
 pub const FIND_WITHIN: f64 = 0.6;
@@ -287,6 +288,20 @@ pub enum Edit {
     },
     /// Ground raised or lowered by the Sculpt tool: every point at each place goes up or down.
     Sculpt { moves: Vec<SculptMove> },
+    /// The faces cut in two along a plane (the line the editor's knife drew): the plane through
+    /// `at` square to `across` (metres; `across` of any length but none). Each face the plane
+    /// crosses is laid again as its pieces (`rc2k_program::knife`), which show their parts of its
+    /// picture, light and opacity; a face beside one cut, sharing the edge the cut crosses, gets the
+    /// new corner on that edge too.
+    Cut {
+        faces: Vec<FaceKey>,
+        at: [f64; 3],
+        across: [f64; 3],
+    },
+    /// The faces split off the faces they share corners with (the editor's Split): each corner they
+    /// share with a face that is not one of them becomes a point of their own, so that moving them
+    /// leaves the others where they are.
+    Split(Vec<FaceKey>),
 }
 
 impl Edit {
@@ -306,7 +321,9 @@ impl Edit {
             Edit::HideFaces(faces)
             | Edit::FacesTexture { faces, .. }
             | Edit::FacesSwitches { faces, .. }
-            | Edit::FacesOver { faces, .. } => faces.iter().collect(),
+            | Edit::FacesOver { faces, .. }
+            | Edit::Cut { faces, .. }
+            | Edit::Split(faces) => faces.iter().collect(),
         }
     }
 
@@ -367,6 +384,13 @@ impl Edit {
                 }
             }
             Edit::TextureAdd { .. } => {}
+            Edit::Split(faces) => faces.iter_mut().for_each(key),
+            Edit::Cut { faces, at, .. } => {
+                faces.iter_mut().for_each(key);
+                for k in 0..3 {
+                    at[k] += shift[k];
+                }
+            }
         }
         self
     }
@@ -541,6 +565,58 @@ impl HideFacesText {
             &self.runs,
             "a hide of faces",
         )?))
+    }
+}
+
+/// A `knife` entry: faces cut in two along the plane through `at` square to `across` (metres), each
+/// face named on its own (a list of `face` tables) or in `runs`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CutText {
+    #[serde(rename = "face", default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<FaceRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
+    pub at: [f64; 3],
+    pub across: [f64; 3],
+}
+
+impl CutText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        if self
+            .at
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > MOST_PLACE)
+        {
+            return Err(format!(
+                "a cut's place is within {MOST_PLACE} m of the middle"
+            ));
+        }
+        if self.across.iter().any(|v| !v.is_finite()) || self.across == [0.0; 3] {
+            return Err("a cut's `across` is a direction".to_owned());
+        }
+        Ok(Edit::Cut {
+            faces: face_keys(&self.faces, &self.runs, "a cut")?,
+            at: self.at,
+            across: self.across,
+        })
+    }
+}
+
+/// A `split` entry: faces split off the faces they share corners with, each named on its own (a list
+/// of `face` tables) or in `runs`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplitText {
+    #[serde(rename = "face", default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<FaceRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
+}
+
+impl SplitText {
+    pub fn edit(&self) -> Result<Edit, String> {
+        Ok(Edit::Split(face_keys(&self.faces, &self.runs, "a split")?))
     }
 }
 
@@ -792,6 +868,9 @@ impl TextureAddText {
 pub struct TextureTable {
     pub kinds: Vec<u32>,
     pub owned: Vec<(usize, Box<[u8; RECORD_BYTES]>)>,
+    /// The game's records of the kinds (its course info), for the entries with no record of their
+    /// own: how a piece of a cut face shows its part of the picture.
+    pub game: Vec<(u32, Box<[u8; RECORD_BYTES]>)>,
 }
 
 /// The most entries a table has.
@@ -804,7 +883,20 @@ impl TextureTable {
         Self {
             kinds: kinds.to_vec(),
             owned: Vec::new(),
+            game: Vec::new(),
         }
+    }
+
+    /// The info record entry `at` lays its picture by: its own, else the game's of its kind.
+    pub fn record(&self, at: usize) -> Option<&[u8; RECORD_BYTES]> {
+        if let Some((_, own)) = self.owned.iter().find(|(n, _)| *n == at) {
+            return Some(own);
+        }
+        let kind = *self.kinds.get(at)?;
+        self.game
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, record)| &**record)
     }
 
     /// The first entry of `kind` that has `record` (none: one with no record of its own).
@@ -1767,6 +1859,13 @@ fn apply_one(
             image.origin.push(None);
             finder.add(image, image.faces.len() - 1);
         }
+        Edit::Split(keys) => {
+            let found = find_all(image, finder, keys, &find)?;
+            split(image, hidden, &found)?;
+        }
+        Edit::Cut { faces, at, across } => {
+            cut(image, finder, hidden, table, faces, *at, *across, &find)?;
+        }
         Edit::Sculpt { moves } => {
             if sculpt_edit::apply(image, moves) == 0 {
                 return Err("no point of the course lies where the stroke moved ground".to_owned());
@@ -2044,6 +2143,251 @@ fn laid_face(image: &mut CourseImage, template: FaceBytes, places: &[[i32; 3]]) 
     face
 }
 
+/// The faces `found` split off the others: each of their corners that a face not among them (and
+/// not taken away) also has, as the same point or at the same place, gets a point of its own, which
+/// the faces among them that share it use. The new point stands the least step the course holds
+/// (a 65536th of a metre on each axis) toward the middle of those faces, so that the editor, which
+/// joins corners by their places, keeps them apart from the others' when either is moved; no gap
+/// shows. The faces keep their numbers. Refused: faces that share no corner with others.
+fn split(image: &mut CourseImage, hidden: &[usize], found: &[usize]) -> Result<(), String> {
+    let set: std::collections::HashSet<usize> = found.iter().copied().collect();
+    let corners: Vec<Vec<u32>> = found
+        .iter()
+        .map(|&n| corner_numbers(image, &image.faces[n]))
+        .collect();
+    let mut points_outside: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    let mut places_outside: std::collections::HashSet<[i32; 3]> = std::collections::HashSet::new();
+    for (n, face) in image.faces.iter().enumerate() {
+        if set.contains(&n) || hidden.contains(&n) {
+            continue;
+        }
+        let used = if is_geometry(face) {
+            corner_numbers(image, face)
+        } else if is_object(face) {
+            vec![dword(face, 4)]
+        } else {
+            continue;
+        };
+        for p in used {
+            points_outside.insert(p);
+            if let Some(&place) = image.points.get(p as usize) {
+                places_outside.insert(place);
+            }
+        }
+    }
+    let shared = rc2k_program::face_copy::split_points(&corners, |p| {
+        points_outside.contains(&p)
+            || image
+                .points
+                .get(p as usize)
+                .is_some_and(|place| places_outside.contains(place))
+    });
+    if shared.is_empty() {
+        return Err("the faces share no corner with others".to_owned());
+    }
+    // Each copy a step toward the middle of the faces among them that use the point.
+    let first = image.points.len() as u32;
+    for &p in &shared {
+        let place = image.points[p as usize];
+        let users: Vec<[f64; 3]> = found
+            .iter()
+            .zip(&corners)
+            .filter(|(_, c)| c.contains(&p))
+            .filter_map(|(&n, _)| centre_of(image, &image.faces[n]))
+            .collect();
+        let toward: [f64; 3] = std::array::from_fn(|k| {
+            users.iter().map(|c| c[k]).sum::<f64>() / users.len().max(1) as f64
+        });
+        let step = |k: usize| {
+            let d = toward[k] * f64::from(UNIT) - f64::from(place[k]);
+            if d > 0.5 {
+                1
+            } else if d < -0.5 {
+                -1
+            } else {
+                0
+            }
+        };
+        image
+            .points
+            .push(std::array::from_fn(|k| place[k].saturating_add(step(k))));
+    }
+    for &n in found {
+        for k in 0..4 {
+            let p = dword(&image.faces[n], 4 + 4 * k);
+            if let Some(at) = shared.iter().position(|&s| s == p) {
+                set_dword(&mut image.faces[n], 4 + 4 * k, first + at as u32);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The bytes of a face's record that it keeps per corner: the lights, the opacities of the picture
+/// over its own, and the back's two.
+const CORNER_BYTES: [usize; 4] = [LIGHTS_AT, OPACITY_AT, 0x28, 0x2C];
+
+/// A face's corner points in its order (three for a triangle, whose fourth names its third).
+fn corner_numbers(image: &CourseImage, face: &FaceBytes) -> Vec<u32> {
+    let named = |k: usize| dword(face, 4 + 4 * k);
+    let count = if named(3) == named(2) || named(3) as usize >= image.points.len() {
+        3
+    } else {
+        4
+    };
+    (0..count).map(named).collect()
+}
+
+/// How face `n`'s own picture and the one over it are laid (`knife::Laying`): by the face's own
+/// picture corners where it has them, else by its textures' records (the course table's own, else
+/// the game's record of the kind). Refused: a texture whose record is not known.
+fn pictures_of(
+    image: &CourseImage,
+    table: &TextureTable,
+    n: usize,
+) -> Result<(knife::Laying, knife::Laying), String> {
+    let face = &image.faces[n];
+    let laid = |texture: u16, order: u8| -> Result<knife::Laying, String> {
+        if texture == 0 {
+            return Ok(knife::Laying::None);
+        }
+        let at = usize::from(texture);
+        let record = table
+            .record(at)
+            .ok_or_else(|| format!("the record of texture {texture} is not known"))?;
+        let kind = table.kinds.get(at).copied().unwrap_or(0);
+        knife::Laying::of_record(record, order, kind)
+            .ok_or_else(|| format!("the record of texture {texture} is cut short"))
+    };
+    let key = n as u32;
+    let own = image.pictures.get(&key).copied();
+    let own_over = image.pictures.get(&(key | OVER_PICTURE)).copied();
+    let first = match own {
+        Some(corners) => knife::Laying::Corners(corners),
+        None => laid(texture_of(face), face[0] & 7)?,
+    };
+    let over = if second_texture_of(face) == 0 {
+        knife::Laying::None
+    } else {
+        match (own_over, own) {
+            (Some(corners), _) | (None, Some(corners)) => knife::Laying::Corners(corners),
+            (None, None) => laid(second_texture_of(face), face[0x20] & 7)?,
+        }
+    };
+    Ok((first, over))
+}
+
+/// The faces `keys` cut along the plane through `at` square to `across` (metres): each is laid
+/// again as its pieces at the end of the course (the face itself taken away), and so is each face
+/// beside one, sharing the edge the cut crosses (with the new corner on that edge). Refused: a name
+/// that finds no face, a line that crosses none of them, a face the knife cannot cut.
+#[allow(clippy::too_many_arguments)] // The apply's own state, as each kind of edit is given it.
+fn cut(
+    image: &mut CourseImage,
+    finder: &mut Finder,
+    hidden: &mut Vec<usize>,
+    table: &TextureTable,
+    keys: &[FaceKey],
+    at: [f64; 3],
+    across: [f64; 3],
+    find: &dyn Fn(&CourseImage, &Finder, &FaceKey) -> Result<usize, String>,
+) -> Result<(), String> {
+    let found = find_all(image, finder, keys, find)?;
+    let shape = |image: &CourseImage, n: usize| knife::Face {
+        number: n as u32,
+        corners: corner_numbers(image, &image.faces[n])
+            .into_iter()
+            .map(|p| image.points[p as usize])
+            .collect(),
+    };
+    let faces: Vec<knife::Face> = found
+        .iter()
+        .filter(|n| !hidden.contains(n))
+        .map(|&n| shape(image, n))
+        .collect();
+    // The faces with a corner where a face cut has one: those that may share an edge it crosses.
+    let reach = knife::SAME_PLACE.max(1);
+    let key = |p: [i32; 3]| p.map(|v| i64::from(v).div_euclid(reach));
+    let mut places: std::collections::HashSet<[i64; 3]> = std::collections::HashSet::new();
+    for face in &faces {
+        for &p in &face.corners {
+            let c = key(p);
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        places.insert([c[0] + dx, c[1] + dy, c[2] + dz]);
+                    }
+                }
+            }
+        }
+    }
+    let beside: Vec<knife::Face> = (0..image.faces.len())
+        .filter(|&n| is_geometry(&image.faces[n]) && !hidden.contains(&n))
+        .filter(|&n| {
+            corner_numbers(image, &image.faces[n])
+                .iter()
+                .any(|&p| places.contains(&key(image.points[p as usize])))
+        })
+        .map(|n| shape(image, n))
+        .collect();
+    let plane = knife::Plane {
+        at: at.map(|v| v * f64::from(UNIT)),
+        across,
+    };
+    let plan = knife::plan(&faces, &beside, plane)?;
+    if !plan.faces.iter().any(|f| f.cut) {
+        return Err("the cut's line crosses none of its faces".to_owned());
+    }
+    // Each face's picture worked out before anything changes: one that cannot be cut refuses the
+    // entry whole.
+    let pictures = plan
+        .faces
+        .iter()
+        .map(|f| pictures_of(image, table, f.face as usize))
+        .collect::<Result<Vec<_>, _>>()?;
+    let first_point = image.points.len() as u32;
+    image.points.extend_from_slice(&plan.points);
+    image.origin.resize(image.faces.len(), None);
+    for (cut, (first, over)) in plan.faces.iter().zip(pictures) {
+        let n = cut.face as usize;
+        let old = image.faces[n];
+        hidden.push(n);
+        for piece in &cut.pieces {
+            let mut record = old;
+            let count = piece.corners.len();
+            for k in 0..4 {
+                // A triangle's fourth corner is its third.
+                let corner = &piece.corners[k.min(count - 1)];
+                let point = match *corner {
+                    knife::PieceCorner::Own(c) => dword(&old, 4 + 4 * c),
+                    knife::PieceCorner::Edge { point, .. } => first_point + point as u32,
+                };
+                set_dword(&mut record, 4 + 4 * k, point);
+                for at in CORNER_BYTES {
+                    let values = [old[at], old[at + 1], old[at + 2], old[at + 3]];
+                    record[at + k] = knife::mixed(values, corner);
+                }
+            }
+            let places: Vec<[i32; 3]> = (0..count)
+                .map(|k| image.points[dword(&record, 4 + 4 * k) as usize])
+                .collect();
+            let (own, own_over) = knife::piece_pictures(&first, &over, &piece.corners, &places);
+            let made = image.faces.len() as u32;
+            image.faces.push(record);
+            image.origin.push(None);
+            if let Some(corners) = own {
+                image.pictures.insert(made, corners);
+            }
+            if let Some(corners) = own_over {
+                image.pictures.insert(made | OVER_PICTURE, corners);
+            }
+            let made = made as usize;
+            finder.add(image, made);
+        }
+    }
+    Ok(())
+}
+
 /// The object `n` moved by `by` metres and turned to `turn` degrees: its record stands on a point
 /// of its own at the new place (the old point is left, unused), on the ground under it (the ground
 /// it stood on when there is none). The object keeps its face number, so the editor shows the move
@@ -2296,6 +2640,123 @@ mod tests {
         );
         // The route is still one chain.
         assert!(image.chain().is_ok());
+    }
+
+    #[test]
+    fn a_knife_cut_lays_a_face_again_as_pieces_that_show_their_parts_of_its_picture() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        let before = image.faces.len();
+        // The texture's record lays the page's first quarter on the corners.
+        let mut record = [0u8; RECORD_BYTES];
+        for c in 0..4usize {
+            let (u, v) = (0x3F00 * (c as u16 & 1), 0x3F00 * (c as u16 >> 1));
+            record[4 * c..4 * c + 2].copy_from_slice(&u.to_le_bytes());
+            record[4 * c + 2..4 * c + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let mut table = TextureTable::of(&TABLE);
+        table.game = vec![(32193, Box::new(record))];
+        // Stage face 2 spans x 16 to 24 m: cut across x at 18 m.
+        let cut = edit(Edit::Cut {
+            faces: vec![stage_face(2)],
+            at: [18.0, 0.0, 0.0],
+            across: [1.0, 0.0, 0.0],
+        });
+        let done = apply_with(&mut image, &[cut], &frame, &table);
+        assert_eq!((done.applied, done.skipped.len()), (1, 0));
+        // The face is gone and its pieces (each of its two triangles in two) are at the end, each
+        // with its part of the picture.
+        assert_eq!(image.faces.len(), before + 3);
+        assert_eq!(image.pictures.len(), 4);
+        let quarter = (0x3F00u32 << 8) / 4;
+        for (&face, corners) in &image.pictures {
+            let face = &image.faces[face as usize];
+            for k in 0..4 {
+                let p = image.points[dword(face, 4 + 4 * k) as usize];
+                if p[0] == 18 * UNIT {
+                    assert_eq!(corners[k][0], quarter);
+                }
+            }
+        }
+        // The course's bit for the picture over a face's own is the interface's.
+        assert_eq!(OVER_PICTURE, rc2k_program::built::OVER_PICTURE);
+        // A cut whose line crosses none of its faces is left out.
+        let mut image = tagged(8);
+        let missed = edit(Edit::Cut {
+            faces: vec![stage_face(2)],
+            at: [100.0, 0.0, 0.0],
+            across: [1.0, 0.0, 0.0],
+        });
+        let done = apply_with(&mut image, &[missed], &frame, &table);
+        assert_eq!(done.skipped.len(), 1);
+        // A face whose texture's record is not known is not cut.
+        let unknown = edit(Edit::Cut {
+            faces: vec![stage_face(2)],
+            at: [18.0, 0.0, 0.0],
+            across: [1.0, 0.0, 0.0],
+        });
+        let done = apply(&mut image, &[unknown], &frame, &TABLE);
+        assert!(
+            done.skipped[0].reason.contains("record"),
+            "{:?}",
+            done.skipped
+        );
+        // The entry's text reads back as it was written.
+        let text = CutText {
+            faces: vec![FaceRef::of(&stage_face(2))],
+            runs: Vec::new(),
+            at: [18.0, 1.5, -2.0],
+            across: [0.0, 0.0, 1.0],
+        };
+        assert_eq!(
+            toml::from_str::<CutText>(&toml::to_string(&text).unwrap()).unwrap(),
+            text
+        );
+        assert!(text.edit().is_ok());
+        let flat = CutText {
+            across: [0.0; 3],
+            ..text
+        };
+        assert!(flat.edit().is_err());
+    }
+
+    #[test]
+    fn faces_split_off_get_points_of_their_own_where_they_met_others() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        // Stage face 2 shares its corners' places with faces 1 and 3 (`straight` gives every face
+        // points of its own); its corner 0 is welded to face 1's corner 1 as well.
+        let f1 = image
+            .origin
+            .iter()
+            .position(|o| o.is_some_and(|o| (o.stage, o.face) == (41, 1)))
+            .unwrap();
+        let f2 = image
+            .origin
+            .iter()
+            .position(|o| o.is_some_and(|o| (o.stage, o.face) == (41, 2)))
+            .unwrap();
+        let shared = dword(&image.faces[f1], 8);
+        set_dword(&mut image.faces[f2], 4, shared);
+        let points = image.points.len();
+        let n = applied(
+            &mut image,
+            &[edit(Edit::Split(vec![stage_face(2)]))],
+            &frame,
+        );
+        assert_eq!(n, 1);
+        // Every corner of face 2 met another face (the welded one by its point, the rest by their
+        // places): four copies, which face 2 uses; face 1 keeps the point.
+        assert_eq!(image.points.len(), points + 4);
+        assert_eq!(dword(&image.faces[f2], 4) as usize, points);
+        assert_eq!(dword(&image.faces[f1], 8), shared);
+        // The copy is the least step toward the face's middle: no gap shows, and the places differ.
+        let (copy, was) = (image.points[points], image.points[shared as usize]);
+        assert_ne!(copy, was);
+        assert!((0..3).all(|k| (copy[k] - was[k]).abs() <= 1));
+        // Split again: its corners now stand apart from the others': left out.
+        let (why, _) = refused(&mut image, edit(Edit::Split(vec![stage_face(2)])), &frame);
+        assert!(why.contains("share no corner"), "{why}");
     }
 
     #[test]

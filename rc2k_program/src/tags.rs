@@ -105,6 +105,9 @@ pub mod course_builder {
     /// entries are those of the target's documents of the mod's stage editor modes on a built
     /// course, which the game reads from the mod's files as the editor does. Empty.
     pub const OUT_PLAN_MODE_DOCUMENTS: u16 = 0x0193;
+    /// Output, optional, once: the faces that carry picture corners of their own
+    /// (`built::FacePicture`).
+    pub const OUT_FACE_PICTURES: u16 = 0x0194;
 
     /// An `OUT_PLACES` role: the start line.
     pub const ROLE_START: u8 = 0;
@@ -370,6 +373,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(course_builder::OUT_PLAN_ENTRY),
     named!(course_builder::OUT_TEXTURE_RECORDS),
     named!(course_builder::OUT_PLAN_MODE_DOCUMENTS),
+    named!(course_builder::OUT_FACE_PICTURES),
     named!(interface::IN_INIT),
     named!(interface::IN_PLACE),
     named!(interface::IN_BASE_ENTRY),
@@ -530,6 +534,7 @@ mod tests {
             OUT_PLAN_ENTRY,
             OUT_TEXTURE_RECORDS,
             OUT_PLAN_MODE_DOCUMENTS,
+            OUT_FACE_PICTURES,
         ];
         for (n, tag) in outputs.into_iter().enumerate() {
             assert_eq!(tag >> 8, kind);

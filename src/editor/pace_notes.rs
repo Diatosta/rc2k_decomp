@@ -4,15 +4,17 @@
 //! is a step of the editor's one undo timeline; the notes' following their road at an Apply is
 //! tied to the Apply's step. Calls can be suggested from the road (`suggest`, a list with the
 //! reason for each, kept until the road is applied again) and taken in whole or in part
-//! (`take`, one step). (The window that shows and edits them comes later; the test driver
-//! reaches them through `remote`.)
+//! (`take`, one step). The "Pace notes" window and the marks in the view are `pace_notes_ui`'s;
+//! the test driver reaches the notes through `remote`.
 //!
 //! A save checks the notes against the course being saved, as the game's load will: notes the
 //! course cannot take refuse the save (and so the test drive), naming the note, rather than make a
 //! mod the game refuses.
 
 use super::state::{Editor, Target};
-use rc2k_core::race::pace_file::{Anchor, Corner, Direction, FILE, Note, Phrase, Route};
+#[cfg(feature = "remote")]
+use rc2k_core::race::pace_file::{Anchor, Corner, Phrase};
+use rc2k_core::race::pace_file::{Direction, FILE, Note, Route};
 use rc2k_core::race::pace_suggest::Suggested;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::pace_doc::{MainRoad, PaceDoc};
@@ -24,6 +26,8 @@ pub struct State {
     /// The stage's file could not be read (the reason): it is left as it is, and nothing is saved
     /// over it.
     pub unread: Option<String>,
+    /// The window that lists and edits them.
+    pub window: super::pace_notes_ui::Window,
     /// The calls last suggested from the road, for review: each direction's, in the order driven.
     pub suggested: Vec<(Direction, Suggested)>,
 }
@@ -102,8 +106,8 @@ pub(super) fn undo_step(editor: &mut Editor, redo: bool) -> bool {
 }
 
 /// A change of the notes made by `change`, one step of the timeline; the line to tell (the
-/// reason when it is refused).
-fn change(
+/// reason when it is refused, which the status line rings).
+pub(super) fn change(
     editor: &mut Editor,
     what: &str,
     change: impl FnOnce(&mut PaceDoc) -> Result<(), String>,
@@ -117,7 +121,12 @@ fn change(
     let line = match change(&mut editor.pace.doc) {
         Ok(()) if editor.pace.doc.steps() == before => format!("pace notes: {what}: no change"),
         Ok(()) => format!("pace notes: {what}"),
-        Err(why) => format!("pace notes: not done: {why}"),
+        Err(why) => {
+            let line = format!("pace notes: not done: {why}");
+            super::panel::sync_timeline(editor);
+            editor.refuse(line.clone());
+            return line;
+        }
     };
     super::panel::sync_timeline(editor);
     editor.message = line.clone();
@@ -318,6 +327,8 @@ pub(super) fn suggest(editor: &mut Editor) -> String {
             .suggested
             .extend(found.notes.into_iter().map(|s| (direction, s)));
     }
+    // Every suggestion starts ticked in the window's list.
+    editor.pace.window.ticked = vec![true; editor.pace.suggested.len()];
     told.dedup();
     let line = if editor.pace.suggested.is_empty() {
         "pace notes: nothing to suggest (the course has no start line, or no bend, crest or finish after it)".to_owned()
@@ -414,6 +425,7 @@ pub(super) fn take(
 }
 
 /// The suggestions in a line (the test driver's `editorpace suggest`).
+#[cfg(feature = "remote")]
 fn describe_suggested(editor: &Editor) -> String {
     let mut out = String::new();
     for direction in Direction::ALL {
@@ -444,6 +456,7 @@ fn describe_suggested(editor: &Editor) -> String {
     out
 }
 
+#[cfg(feature = "remote")]
 /// The notes in a line (the test driver's `editorpace`).
 pub(super) fn describe(editor: &Editor) -> String {
     let doc = &editor.pace.doc;
@@ -497,6 +510,7 @@ pub(super) fn describe(editor: &Editor) -> String {
     out.replace("\n  ", " ; ").replace('\n', " | ")
 }
 
+#[cfg(feature = "remote")]
 /// A note's first phrase as the co-driver says it ("long" before a long graded corner).
 fn call_name(call: Phrase) -> String {
     match call {
@@ -505,6 +519,7 @@ fn call_name(call: Phrase) -> String {
     }
 }
 
+#[cfg(feature = "remote")]
 fn direction_of(word: Option<&str>) -> Result<Direction, String> {
     match word {
         Some("forward") => Ok(Direction::Forward),
@@ -513,6 +528,7 @@ fn direction_of(word: Option<&str>) -> Result<Direction, String> {
     }
 }
 
+#[cfg(feature = "remote")]
 fn number(word: Option<&str>) -> Result<usize, String> {
     word.and_then(|w| w.parse::<usize>().ok())
         .filter(|&n| n >= 1)
@@ -520,6 +536,7 @@ fn number(word: Option<&str>) -> Result<usize, String> {
         .ok_or_else(|| "a note's number (from 1) expected".to_owned())
 }
 
+#[cfg(feature = "remote")]
 /// A key of note `n` set from words: `at M`, `to M|none`, `call PHRASE`, `then P, P|none`, `apart
 /// true|false`, `anchor POINT FROM|none`.
 fn set_key(note: &mut Note, key: &str, value: &str) -> Result<(), String> {
@@ -569,10 +586,19 @@ fn set_key(note: &mut Note, key: &str, value: &str) -> Result<(), String> {
 }
 
 /// The test driver's `editorpace` command: the notes listed (no words), or changed as the editor's
-/// window will change them, or undone and done again on the editor's timeline: `set DIR N KEY
-/// VALUE`, `add DIR AT CALL`, `remove DIR N`, `list DIR on|off`, `swap`, `import`, `suggest`
-/// (the suggestions listed), `take DIR all|N,N.. [replace]`, `undo`, `redo`.
-pub(super) fn remote(editor: &mut Editor, words: &[&str]) -> String {
+/// window changes them, or undone and done again on the editor's timeline: `set DIR N KEY VALUE`,
+/// `add DIR AT CALL`, `remove DIR N`, `list DIR on|off`, `swap`, `import`, `suggest` (the
+/// suggestions listed), `take DIR all|N,N.. [replace]`, `undo`, `redo`; and the window's own
+/// (`pace_notes_ui::remote`).
+#[cfg(feature = "remote")]
+pub(super) fn remote(
+    editor: &mut Editor,
+    screen: Option<&super::panel::Screen>,
+    words: &[&str],
+) -> String {
+    if let Some(done) = super::pace_notes_ui::remote(editor, screen, words) {
+        return done.unwrap_or_else(|why| format!("error: {why}"));
+    }
     let result = (|| -> Result<String, String> {
         Ok(match words.first().copied() {
             None => return Ok(describe(editor)),
@@ -659,7 +685,7 @@ pub(super) fn remote(editor: &mut Editor, words: &[&str]) -> String {
             }
             Some(other) => {
                 return Err(format!(
-                    "{other}: set, add, remove, list, swap, import, suggest, take, undo or redo expected"
+                    "{other}: set, add, remove, list, swap, import, suggest, take, undo, redo, window, select, show, play, said or here expected"
                 ));
             }
         })

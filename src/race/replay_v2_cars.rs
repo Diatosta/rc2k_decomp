@@ -97,6 +97,8 @@ pub(super) fn cars_of_race(
         rivals,
         league: Some(league),
         play: crate::programs::race_setup::play_record(),
+        // The way the race drives its stage, which the viewer loads it in.
+        direction: Some(race.shared.vars().direction),
     }
 }
 

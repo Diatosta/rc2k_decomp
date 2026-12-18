@@ -11,9 +11,9 @@ use serde::Serialize;
 use super::BuildError;
 use super::course_joins::{Ends, ends_word};
 use super::join_edit::{
-    AnchorText, CornerLightText, CornerRefText, CornerText, FaceKey, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, HideFacesText, LayText, MergeAt, MergeText,
-    MoveCornersText, QuadText, SculptText, TextureAddText, TextureText,
+    AnchorText, CornerLightText, CornerRefText, CornerText, CutText, FaceKey, FaceRef,
+    FacesOverText, FacesSwitchesText, FacesTextureText, HideFacesText, LayText, MergeAt, MergeText,
+    MoveCornersText, QuadText, SculptText, SplitText, TextureAddText, TextureText,
 };
 use super::joins::{GroundText, LightText, ObjectText, RunText, TreeWallText};
 
@@ -49,6 +49,8 @@ pub enum Entry {
     TextureAdd(TextureAddText),
     HideFaces(HideFacesText),
     MoveCorners(MoveCornersText),
+    Cut(CutText),
+    Split(SplitText),
 }
 
 impl Entry {
@@ -104,6 +106,14 @@ impl Entry {
         match self {
             Entry::Hide(f) => format!("delete {}", name(f)),
             Entry::HideFaces(h) => format!("delete {}", faces(&h.faces, &h.runs)),
+            Entry::Split(f) => format!("split off {}", faces(&f.faces, &f.runs)),
+            Entry::Cut(c) => format!(
+                "cut at {:.2}, {:.2}, {:.2}: {}",
+                c.at[0],
+                c.at[1],
+                c.at[2],
+                faces(&c.faces, &c.runs)
+            ),
             Entry::MoveCorners(m) => format!(
                 "move by {:.2}, {:.2}, {:.2}: {}",
                 m.by[0],
@@ -269,6 +279,25 @@ impl Entry {
                 let mut out = format!("[[join.hide_faces]]\n{}", runs(&h.runs));
                 for face in &h.faces {
                     out.push_str(&format!("[[join.hide_faces.face]]\n{}", body(face)));
+                }
+                out
+            }
+            Entry::Split(f) => {
+                let mut out = format!("[[join.split]]\n{}", runs(&f.runs));
+                for face in &f.faces {
+                    out.push_str(&format!("[[join.split.face]]\n{}", body(face)));
+                }
+                out
+            }
+            Entry::Cut(c) => {
+                let mut out = format!(
+                    "[[join.knife]]\nat = {}\nacross = {}\n{}",
+                    array(c.at),
+                    array(c.across),
+                    runs(&c.runs)
+                );
+                for face in &c.faces {
+                    out.push_str(&format!("[[join.knife.face]]\n{}", body(face)));
                 }
                 out
             }

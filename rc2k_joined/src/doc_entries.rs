@@ -12,9 +12,10 @@ use crate::course_joins::{self, ALL_ENDS, Ends, REPEAT_STEP, ends_word};
 use crate::face_runs;
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
-    ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, HideFacesText, LayText, MOST_FACES, MOST_RUNS, MergeAt,
-    MergeText, MoveCornersText, QuadText, SculptText, Side, TextureAddText, TextureText,
+    ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, CutText, FaceRef,
+    FacesOverText, FacesSwitchesText, FacesTextureText, HideFacesText, LayText, MOST_FACES,
+    MOST_RUNS, MergeAt, MergeText, MoveCornersText, QuadText, SculptText, Side, SplitText,
+    TextureAddText, TextureText,
 };
 use crate::joins::{
     GroundText, LightText, ObjectText, PictureText, RunText, SideText, TreeWallText,
@@ -51,6 +52,8 @@ pub const KIND_SCULPT: u16 = 17;
 pub const KIND_TEXTURE_ADD: u16 = 18;
 pub const KIND_HIDE_FACES: u16 = 19;
 pub const KIND_MOVE_CORNERS: u16 = 20;
+pub const KIND_CUT: u16 = 21;
+pub const KIND_SPLIT: u16 = 22;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -121,6 +124,12 @@ pub const F_JOIN_ENDS: u16 = 55;
 pub const F_JOIN_ID: u16 = 56;
 pub const F_JOIN_TO_ID: u16 = 57;
 pub const F_STAGE_ID: u16 = 58;
+/// A cut's direction square to its plane, in millionths (x, up, z; of length about a million).
+pub const F_ACROSS_X: u16 = 59;
+pub const F_ACROSS_Y: u16 = 60;
+pub const F_ACROSS_Z: u16 = 61;
+/// What a cut's direction is told in: millionths.
+const ACROSS_UNIT: f64 = 1_000_000.0;
 /// The highest stage number a document names a stage of the game by (a stage of a mod is named by
 /// its id).
 const MOST_STAGE_NUMBER: i32 = 99;
@@ -854,6 +863,48 @@ fn build_kinds() -> Vec<EntryKind> {
             face_fields(MOST_FACES),
         ),
         kind(
+            KIND_SPLIT,
+            "Split faces off",
+            after,
+            face_fields(MOST_FACES),
+        ),
+        kind(
+            KIND_CUT,
+            "Cut faces",
+            after,
+            [
+                (F_AT_X, "x", "Place on the cut x (m)"),
+                (F_AT_Y, "y", "Place on the cut height (m)"),
+                (F_AT_Z, "z", "Place on the cut z (m)"),
+            ]
+            .into_iter()
+            .map(|(tag, key, label)| {
+                field(tag, key, label, metres(-MOST_PLACE_MM, MOST_PLACE_MM), true)
+            })
+            .chain(
+                [
+                    (F_ACROSS_X, "across_x", "Square to the cut x (millionths)"),
+                    (F_ACROSS_Y, "across_y", "Square to the cut up (millionths)"),
+                    (F_ACROSS_Z, "across_z", "Square to the cut z (millionths)"),
+                ]
+                .into_iter()
+                .map(|(tag, key, label)| {
+                    field(
+                        tag,
+                        key,
+                        label,
+                        FieldType::Int {
+                            min: -(ACROSS_UNIT as i32),
+                            max: ACROSS_UNIT as i32,
+                        },
+                        true,
+                    )
+                }),
+            )
+            .chain(face_fields(MOST_FACES))
+            .collect(),
+        ),
+        kind(
             KIND_MOVE_CORNERS,
             "Move corners",
             after,
@@ -911,6 +962,8 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::TextureAdd(_) => KIND_TEXTURE_ADD,
         Entry::HideFaces(_) => KIND_HIDE_FACES,
         Entry::MoveCorners(_) => KIND_MOVE_CORNERS,
+        Entry::Cut(_) => KIND_CUT,
+        Entry::Split(_) => KIND_SPLIT,
     }
 }
 
@@ -934,6 +987,8 @@ pub fn is_after_build(kind: u16) -> bool {
             | KIND_TEXTURE_ADD
             | KIND_HIDE_FACES
             | KIND_MOVE_CORNERS
+            | KIND_CUT
+            | KIND_SPLIT
     )
 }
 
@@ -947,6 +1002,16 @@ fn milli(v: f64) -> Result<i32, String> {
 }
 
 /// Thousandths of a metre as the metres the joins file holds (the nearest number to the decimal).
+/// A cut's direction as the document tells it: scaled to a length of `ACROSS_UNIT`, each part in
+/// whole millionths. Refused: no direction.
+pub fn across_millionths(across: [f64; 3]) -> Result<[i32; 3], String> {
+    let length = across.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if !(length.is_finite() && length > 0.0) {
+        return Err("a cut's direction is no direction".to_owned());
+    }
+    Ok(across.map(|v| (v / length * ACROSS_UNIT).round() as i32))
+}
+
 fn metres_of(milli: i32) -> f64 {
     f64::from(milli) / 1000.0
 }
@@ -1310,6 +1375,19 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
     match &doc.entry {
         Entry::Hide(f) => v.push((F_FACE, Value::Text(face_text(f)?))),
         Entry::HideFaces(h) => push_faces(&mut v, &h.faces, &h.runs)?,
+        Entry::Split(f) => push_faces(&mut v, &f.faces, &f.runs)?,
+        Entry::Cut(c) => {
+            v.push(m(F_AT_X, c.at[0])?);
+            v.push(m(F_AT_Y, c.at[1])?);
+            v.push(m(F_AT_Z, c.at[2])?);
+            for (tag, value) in [F_ACROSS_X, F_ACROSS_Y, F_ACROSS_Z]
+                .into_iter()
+                .zip(across_millionths(c.across)?)
+            {
+                v.push((tag, Value::Int(value)));
+            }
+            push_faces(&mut v, &c.faces, &c.runs)?;
+        }
         Entry::MoveCorners(c) => {
             v.push(m(F_DX, c.by[0])?);
             v.push(m(F_DY, c.by[1])?);
@@ -1621,6 +1699,32 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             let entry = HideFacesText { faces, runs };
             entry.edit()?;
             Entry::HideFaces(entry)
+        }
+        KIND_SPLIT => {
+            let (faces, runs) = faces_of(v)?;
+            let entry = SplitText { faces, runs };
+            entry.edit()?;
+            Entry::Split(entry)
+        }
+        KIND_CUT => {
+            let (faces, runs) = faces_of(v)?;
+            let across = |tag, what| int_of(v, tag, what).map(|n| f64::from(n) / ACROSS_UNIT);
+            let entry = CutText {
+                faces,
+                runs,
+                at: [
+                    len_of(v, F_AT_X, "the cut's place x")?,
+                    len_of(v, F_AT_Y, "the cut's place height")?,
+                    len_of(v, F_AT_Z, "the cut's place z")?,
+                ],
+                across: [
+                    across(F_ACROSS_X, "the cut's direction x")?,
+                    across(F_ACROSS_Y, "the cut's direction up")?,
+                    across(F_ACROSS_Z, "the cut's direction z")?,
+                ],
+            };
+            entry.edit()?;
+            Entry::Cut(entry)
         }
         KIND_MOVE_CORNERS => {
             let (corners, runs) = corners_of(v)?;
@@ -2431,6 +2535,16 @@ mod tests {
                 faces: Vec::new(),
                 runs: many_faces(),
             })),
+            e(Entry::Split(SplitText {
+                faces: vec![b.clone()],
+                runs: many_faces(),
+            })),
+            e(Entry::Cut(CutText {
+                faces: vec![a.clone(), b.clone()],
+                runs: many_faces(),
+                at: [12.345, -1.5, 300.0],
+                across: [0.0, 0.6, 0.8],
+            })),
             e(Entry::FacesSwitches(FacesSwitchesText {
                 faces: Vec::new(),
                 set: 0x80,
@@ -2647,9 +2761,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_twenty_with_unique_numbers_and_tags() {
+    fn the_kinds_are_twenty_two_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 20);
+        assert_eq!(kinds.len(), 22);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -2660,7 +2774,7 @@ mod tests {
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 20);
+        assert_eq!(ids.len(), 22);
     }
 
     #[test]

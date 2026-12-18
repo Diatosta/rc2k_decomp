@@ -107,7 +107,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             );
         }
         Some(change @ (Changed::Structure | Changed::Reshaped(_))) => {
-            // Faces were added or deleted: their numbers may have changed, so what was picked is let go.
+            // Faces were added or deleted: what is picked follows its face to its new number.
             if let Changed::Reshaped(points) = &change {
                 editor.touched.extend(points.iter().copied());
             }
@@ -116,10 +116,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.course_changed();
             editor.points_stale = true;
             editor.course_changed();
-            editor.hits.clear();
-            editor.picked = 0;
-            editor.selected.clear();
-            editor.drop_picks();
+            editor.follow_renumbered();
             editor.message = format!(
                 "{} face(s) and {} point(s) added so far",
                 editor.session.list().added_faces.len(),
@@ -344,13 +341,28 @@ fn settle_timeline(editor: &mut Editor) {
 
 /// The stage's newest edit taken back (or done again), said in a line. False: there was none.
 fn step_stage(editor: &mut Editor, redo: bool) -> bool {
+    // What is picked, named before the step: faces the step takes off are found again by their
+    // places (a cut taken back picks the face it was cut from, a cut done again its pieces).
+    let names = editor.pick_names().made_from(editor.image.faces.len());
     let did = if redo {
         editor.session.redo(&mut editor.image)
     } else {
         editor.session.undo(&mut editor.image)
     };
     let did_any = did.is_some();
+    let renumbered = matches!(did, Some(Changed::Structure | Changed::Reshaped(_)));
     said(editor, did, "nothing to undo");
+    if renumbered {
+        let session = &editor.session;
+        let count = editor.image.faces.len();
+        let follow = |face: u32| session.follow_face(face).filter(|&n| (n as usize) < count);
+        // A face the step deleted or took off is looked for by its places.
+        let kept: std::collections::BTreeMap<u32, u32> = names
+            .numbers()
+            .filter_map(|f| Some((f, follow(f)?)))
+            .collect();
+        editor.refind_picks(&names, &|face| kept.get(&face).copied());
+    }
     if did_any {
         editor.message = format!(
             "{}: {}",
@@ -1372,6 +1384,12 @@ pub(super) fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if let Some(kind) = asks.merge {
         ask_merge(editor, kind);
     }
+    if asks.extrude {
+        super::face_copy_ui::begin_extrude(editor, screen, ui.mouse_pos());
+    }
+    if asks.duplicate {
+        super::face_copy_ui::begin_duplicate(editor, screen, ui.mouse_pos());
+    }
 }
 
 /// The merge menu asked for: refused, with the reason, when what it merges is not there to merge.
@@ -1586,6 +1604,20 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         // The mouse drives: the pad's cursor goes until the pad is used again.
         editor.pad_driving = false;
     }
+    if super::knife_ui::active(editor) {
+        super::knife_ui::mouse(ui, screen, editor, at);
+        return;
+    }
+    if super::face_copy_ui::active(editor) {
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            super::face_copy_ui::lay(editor, true);
+        } else if ui.is_mouse_clicked(MouseButton::Left) {
+            super::face_copy_ui::lay(editor, false);
+        } else {
+            super::face_copy_ui::follow(editor, screen, at);
+        }
+        return;
+    }
     if super::line_grab::active(editor) {
         if ui.is_mouse_clicked(MouseButton::Right) {
             super::line_grab::cancel(editor);
@@ -1647,6 +1679,10 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         } else {
             end_drag(editor);
         }
+        return;
+    }
+    if super::pace_notes_ui::dragging(editor) {
+        super::pace_notes_ui::follow(ui, screen, editor);
         return;
     }
     if let Some(begun) = editor.boxing {
@@ -1716,6 +1752,9 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         return;
     }
     if super::sections_ui::pick_click(ui, screen, editor) {
+        return;
+    }
+    if super::pace_notes_ui::click(ui, screen, editor) {
         return;
     }
     let sculpting = editor.tool == Tool::Sculpt;

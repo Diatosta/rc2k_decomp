@@ -577,6 +577,11 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 &bytes[0x14..0x18],
                 corners.join("; ")
             ) + &marker
+                + &editor
+                    .image
+                    .pictures
+                    .get(n)
+                    .map_or_else(String::new, |c| format!(" picture corners {c:?}"))
         }
         Request::Choose(kind) => {
             super::browser::choose_game_texture(editor, *kind);
@@ -670,7 +675,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
         Request::Sections => super::sections_ui::describe(editor),
         Request::Pace(words) => {
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            super::pace_notes::remote(editor, &words)
+            super::pace_notes::remote(editor, Some(screen), &words)
         }
         Request::Slot(slot) => {
             let slot = *slot as usize;

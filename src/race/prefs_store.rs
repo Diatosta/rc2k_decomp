@@ -171,6 +171,17 @@ impl StagePrefs {
             .ok()?;
         Some(self.face_pictures[at].corners)
     }
+
+    /// The picture corners of the picture over the course face `face`'s own: its own corners for
+    /// that picture, else the face's own picture corners.
+    pub fn face_over_picture(
+        &self,
+        face: u32,
+    ) -> Option<rc2k_core::race::extended_course::PictureCorners> {
+        use rc2k_core::race::extended_course::OVER_PICTURE;
+        self.face_picture(face | OVER_PICTURE)
+            .or_else(|| self.face_picture(face))
+    }
 }
 
 /// The prefs as the stage's `localdat` file lays them out: the fields in order, each dword

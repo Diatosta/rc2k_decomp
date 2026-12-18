@@ -60,7 +60,7 @@ pub const COMPACT_SPACING: f32 = 0.6;
 pub const COMPACT_PADDING: f32 = 0.7;
 
 /// The editor's windows by the name the file gives them, and whether each is open on a first run.
-pub const WINDOWS: [(&str, bool); 14] = [
+pub const WINDOWS: [(&str, bool); 15] = [
     ("item", true),
     ("browser", true),
     ("shelf", true),
@@ -73,6 +73,7 @@ pub const WINDOWS: [(&str, bool); 14] = [
     ("junctions", true),
     ("rallies", false),
     ("objects", true),
+    ("pacenotes", false),
     // The next-step strip is shown and unfolded unless these are on.
     ("steps_hidden", false),
     ("steps_folded", false),

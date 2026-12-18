@@ -62,7 +62,7 @@
     remote.py editorgaps X Z R   the gaps in red within R metres of a place (x, z): the face and the ends of each stretch
     remote.py editoroverlaps X Z R|all   the pairs of faces lying on each other within R metres of a place (x, z), or over the whole course: how many, the time, the first few (upper face, lower face, area, place)
     remote.py editornear X Z R                 the drawn faces with a corner within R metres of a place (x, z): how many, the first few with class and heights
-    remote.py editorface N / editorsound   a face's textures, the picture over's opacity at its corners, switches and corners (points, metres, window) / the first car's engine sound (distance, volume factor)
+    remote.py editorface N / editorsound   a face's textures, the picture over's opacity at its corners, switches and corners (points, metres, window), its own picture corners when it has them / the first car's engine sound (distance, volume factor)
     remote.py editorfades                how many faces have a fade sheet's texture or a second picture blended along the face, and where some are (metres)
     remote.py editorcar                  the first car's place (metres), heading, pitch and roll (degrees)
     remote.py editorcheckpoint N         the camera put behind checkpoint N of the route, looking along it (the sections' preview follows); the checkpoint's place
@@ -71,7 +71,7 @@
                                          the pace notes the editor holds, or a change of them (DIR forward|backward, N from 1)
     remote.py editorobject KIND          the New object tool up with the object of that kind chosen (as a click on its picture)
     remote.py editorline N               the Lines tool up with line N the one being edited (Return then applies it)
-    remote.py editorline point N [M] | button section | button sidewalks-both | button reverse | pick TARGET | give N | attach start|end [ROAD] | detach start|end | height M|clear|M slope   a point of the line (or points N to M) chosen / the chosen point's section started / a Pick... button pressed (line-road, section-verge, ...)
+    remote.py editorline point N [M] | button section | button sidewalks-both | button reverse | button patch-on|patch-off | button relay|relay-yes | button junction t|fork|crossroads|square-corner|bend [left|right] | pick TARGET | give N | attach start|end [ROAD] | detach start|end | height M|clear|M slope   a point of the line (or points N to M) chosen / the chosen point's section started / a junction of the palette placed on the chosen point / a Pick... button pressed (line-road, section-verge, ...)
     remote.py editorobjects [KIND|all [COUNT]]     the objects on the course (face, kind, turn, place, window pixels), the nearest the camera first
     remote.py editorslot N               the scene's object slot N: the kind loaded into it and how many faces its model has
     remote.py editornewscene on|off      the next second phases of a mod's program shown by a new scene whatever they did (the fallback path), or not

@@ -20,6 +20,38 @@ pub const MAX_LEVEL: u8 = 3;
 /// The game's damage gauges (the 51 of a race's results).
 pub const GAUGES: usize = 51;
 
+/// The weather of an event: the stages' own, or one the career gives every stage of the rally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weather {
+    /// As the game's rally has it.
+    Own,
+    Rain,
+    Night,
+    Snow,
+}
+
+/// The weather of event `n` (from 0): the first in the stages' own, then one of each kind the
+/// career shows (rain, night, snow), the last in the stages' own again.
+pub fn weather(n: usize) -> Weather {
+    match n {
+        1 => Weather::Rain,
+        2 => Weather::Night,
+        3 => Weather::Snow,
+        _ => Weather::Own,
+    }
+}
+
+/// The key of the events page's text that puts the weather before an event's name (`{0}` the
+/// name), so that it shows however much of the name is cut; none for the stages' own weather.
+pub fn weather_key(weather: Weather) -> Option<&'static str> {
+    match weather {
+        Weather::Own => None,
+        Weather::Rain => Some("event_rain"),
+        Weather::Night => Some("event_night"),
+        Weather::Snow => Some("event_snow"),
+    }
+}
+
 /// What a car costs: a base and more for its engine's bhp.
 pub fn car_price(power_hp: u32) -> i64 {
     2000 + i64::from(power_hp) * 70
@@ -274,6 +306,23 @@ mod tests {
         assert_eq!(upgrade_price(0), Some(1000));
         assert_eq!(upgrade_price(2), Some(3000));
         assert_eq!(upgrade_price(MAX_LEVEL), None);
+    }
+
+    #[test]
+    fn the_calendar_shows_each_weather_once_and_each_says_it() {
+        let all: Vec<Weather> = (0..EVENTS).map(weather).collect();
+        for kind in [Weather::Rain, Weather::Night, Weather::Snow] {
+            assert_eq!(all.iter().filter(|w| **w == kind).count(), 1, "{kind:?}");
+        }
+        assert_eq!(all[0], Weather::Own);
+        let keys = [Weather::Rain, Weather::Night, Weather::Snow].map(weather_key);
+        assert!(keys.iter().all(Option::is_some));
+        assert!(
+            keys.iter()
+                .enumerate()
+                .all(|(n, k)| !keys[n + 1..].contains(k))
+        );
+        assert_eq!(weather_key(Weather::Own), None);
     }
 
     #[test]

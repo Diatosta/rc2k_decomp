@@ -15,35 +15,18 @@
 
 use super::EditError;
 use super::image::{CourseImage, FACE, FaceBytes, Point, dword, is_drawn, set_dword};
-use super::lines_cut::PICTURE_CORNER;
 use super::placement::FaceAxis;
 use crate::race::extended_course::PictureCorners;
 
-/// The pictures (a texture kind's upper bits are its picture's number, which the game keeps as the
-/// texture's size word) whose coordinates run twice as far (`race::faces::texture_coordinates`).
-const DOUBLED: std::ops::Range<u32> = 0x190..0x320;
-/// How far a coordinate is from a record's u16 (8.8 pixels of a 256-pixel page) in the unit of
-/// `PAGE`.
-const RECORD_SHIFT: u32 = 8;
 /// The per-corner bytes of a face: the lights, the second texture's blends, and the back's two.
-const CORNER_BYTES: [usize; 4] = [0x14, 0x22, 0x28, 0x2C];
+pub const CORNER_BYTES: [usize; 4] = [0x14, 0x22, 0x28, 0x2C];
 
 /// The corners of a whole tile's picture: what a face of the type byte's order `order` laid by
 /// the texture record `record` (the picture's four corners as u16 pairs first) of a texture of kind
 /// `kind` shows at each of its four corners.
 pub fn tile_corners(record: &[u8], order: u8, kind: u32) -> Result<PictureCorners, EditError> {
-    if record.len() < 16 {
-        return Err(EditError::new("a texture record cut short"));
-    }
-    let double = u32::from(DOUBLED.contains(&(kind >> 4)));
-    let word = |at: usize| u32::from(u16::from_le_bytes([record[at], record[at + 1]]));
-    Ok(std::array::from_fn(|k| {
-        let corner = usize::from(PICTURE_CORNER[usize::from(order & 7) * 4 + k]);
-        [
-            (word(4 * corner) << RECORD_SHIFT) << double,
-            (word(4 * corner + 2) << RECORD_SHIFT) << double,
-        ]
-    }))
+    rc2k_program::knife::tile_corners(record, order, kind)
+        .ok_or_else(|| EditError::new("a texture record cut short"))
 }
 
 /// The picture corners of a part of a tile: `part` gives where each of the part's four corners lies
@@ -297,6 +280,9 @@ mod tests {
         let plain = image.to_file(&Extras::default()).unwrap();
         assert!(!extended_course::is_extended(&plain));
         let new = cut_in_two(&mut image, 1, FaceAxis::Down, 0.5, whole).unwrap();
+        // The picture over a face's own may have corners of its own (a key with the bit).
+        let over_key = new as u32 | extended_course::OVER_PICTURE;
+        image.pictures.insert(over_key, [[9, 9]; 4]);
         let file = image.to_file(&Extras::default()).unwrap();
         assert!(extended_course::is_extended(&file));
         // The same image gives the same bytes, and reading it back gives the same pictures on the
@@ -311,7 +297,12 @@ mod tests {
                 image.pictures[&old]
             );
         }
-        assert_eq!(back.pictures.len(), 2);
+        assert_eq!(
+            back.pictures[&(packed.faces[new] | extended_course::OVER_PICTURE)],
+            [[9, 9]; 4]
+        );
+        assert_eq!(back.pictures.len(), 3);
+        image.pictures.remove(&over_key);
         // Written again, the bytes are those that were read.
         assert_eq!(back.to_file(&extras).unwrap(), file);
         // A face taken away takes its corners away, and the format with them.
@@ -319,6 +310,18 @@ mod tests {
             .pack_keeping_file(|n, _| n != 1 && n != new, &Extras::default(), false)
             .unwrap();
         assert!(!extended_course::is_extended(&kept.file));
+        // Extras read from a file that had picture corners do not bring them back: the image's own
+        // (none here) are the course's.
+        let stale = Extras {
+            face_pictures: vec![FacePicture {
+                face: 1,
+                corners: [[5, 5]; 4],
+            }],
+            ..Extras::default()
+        };
+        let plain = straight(3, 0, 0);
+        let file = plain.to_file(&stale).unwrap();
+        assert!(!extended_course::is_extended(&file));
         let one = image
             .pack_keeping_file(|n, _| n != 1, &Extras::default(), false)
             .unwrap();
@@ -332,6 +335,25 @@ mod tests {
         image.set_picture(1, None).unwrap();
         image.set_picture(new, None).unwrap();
         assert_eq!(image.to_file(&Extras::default()).unwrap(), image.pack());
+    }
+
+    #[test]
+    fn picture_corners_the_extras_were_read_with_are_not_written_with_another_course() {
+        // A course with cut faces is read (its extras hold its faces' corners, as a race's do);
+        // another course with none of its own, written with those extras (a stage laid again by a
+        // builder that cuts nothing), has none: they would name faces it does not have.
+        let whole = tile_corners(&quarter_record(), 0, 0x10).unwrap();
+        let mut cut = straight(3, 0, 0);
+        cut_in_two(&mut cut, 1, FaceAxis::Down, 0.5, whole).unwrap();
+        let file = cut.to_file(&Extras::default()).unwrap();
+        let read = extended_course::split(&file).unwrap().extras;
+        assert_eq!(read.face_pictures.len(), 2);
+        let other = straight(1, 0, 0);
+        let written = other.to_file(&read).unwrap();
+        assert!(!extended_course::is_extended(&written));
+        let kept = other.pack_keeping_file(|_, _| true, &read, false).unwrap();
+        assert_eq!(kept.file, written);
+        CourseImage::parse_file(&written).unwrap();
     }
 
     #[test]

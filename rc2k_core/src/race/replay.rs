@@ -119,6 +119,80 @@ pub fn chained(block: [u32; 2], before: [u32; 2]) -> [u32; 2] {
     [block[0] ^ before[0], block[1] ^ before[1]]
 }
 
+/// Where the sealed part keeps its version byte, the front end's chosen stage and the way it is
+/// driven (bytes of the part).
+pub const SEALED_VERSION_AT: usize = 4;
+pub const SEALED_STAGE_AT: usize = 0x33;
+pub const SEALED_DIRECTION_AT: usize = 0x34;
+
+/// The sealed part opened: each block of two dwords opened by `open` (the cipher run backwards
+/// with the part's key) and xored with the sealed block before it (0, 0 first), undoing
+/// `chained`.
+pub fn opened(sealed: &[u32; 64], mut open: impl FnMut([u32; 2]) -> [u32; 2]) -> [u32; 64] {
+    let mut plain = [0u32; 64];
+    let mut before = [0u32; 2];
+    for (&block, to) in sealed
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(plain.as_chunks_mut::<2>().0)
+    {
+        *to = chained(open(block), before);
+        before = block;
+    }
+    plain
+}
+
+/// The stage the front end had chosen and the way it was to be driven (0 forward, 1 reverse), as
+/// the sealed part keeps them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SealedChoice {
+    pub stage: u8,
+    pub direction: u8,
+}
+
+/// The choice an opened sealed part keeps; none when it is not one the game sealed: its
+/// checksum or its version differs, or the way is neither forward nor reverse.
+pub fn sealed_choice(plain: &[u32; 64]) -> Option<SealedChoice> {
+    let byte = |at: usize| plain[at / 4].to_le_bytes()[at % 4];
+    let choice = SealedChoice {
+        stage: byte(SEALED_STAGE_AT),
+        direction: byte(SEALED_DIRECTION_AT),
+    };
+    (plain[0] == seal_checksum(&plain[1..])
+        && byte(SEALED_VERSION_AT) == SEAL_VERSION
+        && choice.direction <= 1)
+        .then_some(choice)
+}
+
+/// Which way a replay's stage is driven (0 forward, 1 reverse; the race's `direction`, before a
+/// stage's own turn): the way the file records (a file written since it was kept), else the way
+/// of the front end's choice its sealed part keeps when that choice is the stage the replay was
+/// driven on (`header_stage`). A network race's stage is the host's: a player who joined had
+/// chosen some other stage, whose way says nothing of this one. Refused with the reason when the
+/// way is not known.
+pub fn replay_direction(
+    recorded: Option<u32>,
+    sealed: Option<SealedChoice>,
+    header_stage: u32,
+) -> Result<u32, &'static str> {
+    match (recorded, sealed) {
+        (Some(direction @ 0..=1), _) => Ok(direction),
+        (Some(_), _) => Err(
+            "This replay records a way of driving its stage that is neither forward nor reverse.",
+        ),
+        (None, Some(choice)) if u32::from(choice.stage) == header_stage & 0xFF => {
+            Ok(u32::from(choice.direction))
+        }
+        (None, Some(_)) => Err(
+            "This replay does not say which way its stage was driven (a network race's, recorded before the way was kept).",
+        ),
+        (None, None) => Err(
+            "This replay does not say which way its stage was driven: its sealed header is damaged.",
+        ),
+    }
+}
+
 /// A race setting the replay's car header keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
@@ -198,6 +272,70 @@ mod tests {
 
     const PLAIN_PACKED_LEN: usize = 6107;
     const PLAIN_PACKED_HASH: u64 = 13_287_960_318_591_659_994;
+
+    /// A sealed part made of `bytes` (version, stage, way set) with its checksum.
+    fn plain_part(stage: u8, direction: u8) -> [u32; 64] {
+        let mut bytes = [0u8; 0x100];
+        bytes[SEALED_VERSION_AT] = SEAL_VERSION;
+        bytes[SEALED_STAGE_AT] = stage;
+        bytes[SEALED_DIRECTION_AT] = direction;
+        bytes[0x40] = 9;
+        let mut plain: [u32; 64] = std::array::from_fn(|n| {
+            u32::from_le_bytes(bytes[4 * n..4 * n + 4].try_into().unwrap())
+        });
+        plain[0] = seal_checksum(&plain[1..]);
+        plain
+    }
+
+    #[test]
+    fn an_opened_sealed_part_is_the_plain_one() {
+        let plain = plain_part(22, 1);
+        // A stand-in cipher: any block function with its inverse.
+        let seal = |b: [u32; 2]| [b[1].rotate_left(3) ^ 0x5A5A, b[0].wrapping_add(7)];
+        let open = |b: [u32; 2]| [b[1].wrapping_sub(7), (b[0] ^ 0x5A5A).rotate_right(3)];
+        let mut sealed = [0u32; 64];
+        let mut before = [0u32; 2];
+        for n in 0..32 {
+            let block = seal(chained([plain[2 * n], plain[2 * n + 1]], before));
+            sealed[2 * n..2 * n + 2].copy_from_slice(&block);
+            before = block;
+        }
+        assert_eq!(opened(&sealed, open), plain);
+        assert_eq!(
+            sealed_choice(&plain),
+            Some(SealedChoice {
+                stage: 22,
+                direction: 1
+            })
+        );
+    }
+
+    #[test]
+    fn a_sealed_choice_is_refused_when_damaged() {
+        let mut bad_sum = plain_part(5, 0);
+        bad_sum[0] ^= 1;
+        assert_eq!(sealed_choice(&bad_sum), None);
+        assert_eq!(sealed_choice(&plain_part(5, 2)), None);
+        let mut old_version = plain_part(5, 0);
+        old_version[1] ^= 1;
+        old_version[0] = seal_checksum(&old_version[1..]);
+        assert_eq!(sealed_choice(&old_version), None);
+    }
+
+    #[test]
+    fn a_replays_way_is_the_recorded_one_else_the_sealed_choice_of_its_stage() {
+        let choice = |stage, direction| Some(SealedChoice { stage, direction });
+        assert_eq!(replay_direction(Some(1), choice(3, 0), 3), Ok(1));
+        assert_eq!(replay_direction(Some(0), None, 3), Ok(0));
+        assert!(replay_direction(Some(2), None, 3).is_err());
+        assert_eq!(replay_direction(None, choice(22, 1), 22), Ok(1));
+        assert_eq!(replay_direction(None, choice(22, 0), 22), Ok(0));
+        // The stage is compared by its byte, as the sealed part keeps it.
+        assert_eq!(replay_direction(None, choice(4, 1), 0x104), Ok(1));
+        // A network race's joiner had chosen another stage.
+        assert!(replay_direction(None, choice(7, 0), 22).is_err());
+        assert!(replay_direction(None, None, 22).is_err());
+    }
 
     #[test]
     fn a_viewing_seed_follows_the_header_and_is_never_zero() {

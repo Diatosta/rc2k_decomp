@@ -132,6 +132,21 @@ pub enum NewLine {
     Stream,
 }
 
+/// Laying the stage again from its lines alone (`apply::ask_bare`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Bare {
+    #[default]
+    Off,
+    /// The question is up for road line `line`: what the stage would lose (`None`: it cannot be
+    /// told, the stage has no record of what its lines laid).
+    Asked {
+        line: u32,
+        lost: Option<Vec<String>>,
+    },
+    /// Road line N's Apply lays the stage from its lines alone.
+    Laying(u32),
+}
+
 /// The tool's state.
 #[derive(Default)]
 pub struct LineTool {
@@ -166,6 +181,9 @@ pub struct LineTool {
     pub preview: super::road_preview::Preview,
     /// The road builds that run on a thread of their own.
     pub jobs: super::road_job::RoadJobs,
+    /// Laying the stage again from its lines alone: asked (the question shows what it leaves out),
+    /// or under way for the road line named (its build runs as an Apply's).
+    pub bare: Bare,
     /// The info records of the road line's three textures, by texture number, read where the
     /// course is at hand (`note_records`).
     records: Vec<(u16, [u8; 0x80])>,
@@ -319,6 +337,7 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         .or_else(|| super::stream_looks::probe(editor, what))
         .or_else(|| super::wall_presets::probe(editor, what))
         .or_else(|| super::lines_attach_ui::probe(editor, what))
+        .or_else(|| super::point_box::probe(editor, what))
     {
         return done;
     }
@@ -391,6 +410,52 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
             }
         });
         return format!("sides differ: {differ}");
+    }
+    // "Lay the stage again from the lines" pressed (`relay`), and its question answered Lay again
+    // (`relay-yes`): what it leaves out, or the Apply's message.
+    if what == "relay" {
+        let Some(id) = current(editor).map(|l| l.id) else {
+            return "choose a road line first".to_owned();
+        };
+        apply::ask_bare(editor, id);
+        return match &editor.lines.bare {
+            Bare::Asked { lost: None, .. } => {
+                "asked: no record of what the lines laid, hand work cannot be told".to_owned()
+            }
+            Bare::Asked {
+                lost: Some(list), ..
+            } => format!("asked: leaves out {}", list.join("; ")),
+            _ => editor.message.clone(),
+        };
+    }
+    if what == "relay-yes" {
+        let Bare::Asked { line, .. } = editor.lines.bare.clone() else {
+            return "no question is up".to_owned();
+        };
+        apply::lay_bare(editor, line);
+        return editor.message.clone();
+    }
+    // The main road's "Patch junctions" checkbox ticked or not.
+    if let Some(on) = match what {
+        "patch-on" => Some(true),
+        "patch-off" => Some(false),
+        _ => None,
+    } {
+        let Some(Spec::Road(road)) = current(editor).map(|l| l.spec) else {
+            return "choose a road line first".to_owned();
+        };
+        if !road.main {
+            return "the junction builder is the main road's setting".to_owned();
+        }
+        let junctions = if on {
+            road_line::JunctionBuild::Patch
+        } else {
+            road_line::JunctionBuild::Hubs
+        };
+        edit(editor, |l, _| {
+            l.spec = Spec::Road(Road { junctions, ..road });
+        });
+        return format!("junctions: {junctions:?}");
     }
     if what == "sidewalks-both" {
         let (Some(line), Some(&k)) = (current(editor), editor.lines.selected.iter().next()) else {
@@ -2140,6 +2205,15 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             super::hint::tip(
                 ui,
                 "Lays every junction of the stage with the patch builder: where roads meet, the road that comes first (the main road, then a road that goes on through, then the older line) keeps its faces whole, the others are cut to what is left of them and every corner has one height, so there is no crack or step at any angle. The pictures of the cut faces run on through the junction. Corners are sharp for now (the kerb radius waits for the rounded corners), square corners and a ford in a junction are not laid yet. Off: hubs and claims, as before.",
+            );
+        }
+        if ui.button("Lay the stage again from the lines##roadbare") {
+            apply::ask_bare(editor, line.id);
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Lays the whole stage again from its road lines alone, as a first Apply lays it, and builds its other lines again on it: nothing done by hand since (sculpted ground, faces and objects put, looks changed, faces taken away) is kept, and the record of what the lines laid last is made afresh. It asks first when there is hand work it would leave out, and lists it. One step: Ctrl+Z takes it back.",
             );
         }
     }

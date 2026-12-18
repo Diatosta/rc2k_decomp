@@ -94,6 +94,8 @@ Refusals, quoted:
 | `stage` | a stage of a mod: `"name"` or `"othermod:name"` |
 | `direction` | `"forward"` (when left out) or `"reverse"`: the way the stage goes in the first stage set and the simulation; the second stage set and the arcade drive it the other way |
 | `reversed` | `true` for a stage driven backwards, `false` (when left out) for forwards; the same as `direction = "reverse"` / `"forward"`, and the way a stage of a drive is said (below) |
+| `look` | optional: the look the stage is run in, in place of its own (below): a number of one of the game's 36 stages, or `"programs/<name>.look"`, a look file of the mod |
+| `rain`, `snow` | optional, one or the other: rain or snow, 0 (none: a dry road, whatever the look holds) to 255 (the heaviest), the same all along the stage |
 
 A stage has `course` or `stage`, not both and not neither; a direction that is none of the two is refused, and so is a
 stage that says both `direction` and `reversed`:
@@ -124,6 +126,57 @@ stage, the mod with the rally is left out, with
 `rallies/tour.toml: stage N: the stage othermod:flat is not in a mod in force`.
 Put the other mod in `depends` of the manifest ([Mod manifest](Mod-manifest)): the game then loads it first
 and does not switch the rally's mod on without it. A stage of a mod is driven as its base stage, with its own course.
+
+### A stage in another look, in rain or in snow
+
+A rally may run a stage in another stage's light, or at night, in fog, in rain or in snow. The game has no list of
+weathers or hours: every stage has its own **look** (its light and colours, fog, sun, lamps, whether the cars drive with
+their lights on, the turn of its sky, and its rain or snow), and a stage of a rally may take another's.
+
+- `look = 31` takes the look of the game's stage 31 (a dark stage: night). The road, the scenery and the picture of the
+  sky stay the stage's own; only the look's figures change.
+- `look = "programs/night.look"` takes a look file of the mod: a stage's settings file (8300 bytes, the form of a
+  stage's `localdat` and of the look files of [Course sections](Course-sections), which lists the figures), kept in the
+  mod's `programs/` folder, as the looks a program gives its race are ([Program race examples](Program-race-examples)).
+- `rain = 150` or `snow = 80` makes it rain or snow the same all along the stage, over the look's own; `rain = 0` dries
+  a wet look. Light below 80, heavy from 170 (the game's wet stages run from about 5 to the heaviest).
+
+None of it changes how a car drives: the road grips the same in any look, rain and snow included; they are drawn and
+heard. The stage page says what the stage will look like in place of its own weather line ("Night. Heavy rain.",
+"Dusk. Thick fog. Light snow."), read from the look's own figures. The look and the rain or snow are the rally's own, the
+same for every driver of it, so a race of such a stage counts in the rally's records (the mod's best times, apart from
+the game's own stages' records, [Mods in play](Mods-in-play#records)); changing them in the file changes the rally's
+race fingerprint and so starts its records afresh. A look or a rain or snow a *program* gives its race keeps that race
+out of every best times, as before. The replay keeps the look and the rain or snow and plays in them. Only a rally of its own stages (the first form) gives them; on a stage of a
+`[course]` or of a `[[drive]]` they are refused. A rally's look and fall are for the menus' races of it: a network race
+of the rally's stage is run in the stage's own look.
+
+<!-- example: rally mod=my_rallies id=weather -->
+
+```toml
+name = "Weather Tour"
+
+[[stage]]
+course = 63
+rain = 150          # rain on the stage's own grey day
+
+[[stage]]
+course = 22
+look = 31           # night: stage 31's dark, the cars' lights on
+
+[[stage]]
+course = 56
+look = 44           # stage 44's white fog
+snow = 110
+```
+
+Refusals, quoted:
+
+- ``stage N: `look` 40 is not one of the game's 36 stages``
+- ``stage N: `look` "night.look" is neither a stage of the game (its number, as `course`) nor a .look file of the mod's programs/ folder ("programs/dusk.look")``
+- ``stage N: it has `rain` or `snow`, not both``, ``stage N: `rain` is 300: an amount is 0 (none) to 255 (the heaviest)``
+- ``stage N: `look`, `rain` and `snow` are for the stages of a rally of its own stages, not for the stages a program builds a course from``
+- `rallies/tour.toml: stage N: the look programs/night.look: the mod has no such file` (or ``it is 5 bytes, not the 8300 of a stage's settings``)
 
 ### `[course]`: a course a program builds
 

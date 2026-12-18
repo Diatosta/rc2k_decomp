@@ -338,6 +338,17 @@ impl FallRecord {
     }
 }
 
+/// Whether a race's times are kept out of the best times. `asked` is what a program asked of the
+/// race, if a program started it: a race the game's menus could not have started (not
+/// `RaceSetup::is_plain`: changed cars, a field, a look or a rain or snow of the program's) is kept
+/// out of every best times. The look and the rain or snow a mod's rally file gives one of its
+/// stages (`mods::rally::Stage::conditions`) are not asked of the race: they are the rally's own,
+/// the same for every driver of it, so the race counts in that rally's records. Only a stage of a
+/// mod's rally has them, and its records are the rally's, never the game's own stages'.
+pub fn kept_out_of_records(asked: Option<&RaceSetup>) -> bool {
+    asked.is_some_and(|setup| !setup.is_plain())
+}
+
 /// A rally made in memory for one run from a program's list of stages: a table of the mods'
 /// rallies' kind, after theirs, that no menu lists and whose times enter no records. It is there
 /// from the pick to the end of the run.
@@ -478,14 +489,14 @@ pub fn made_rally(
                 track,
             }),
         };
-        Ok(Stage {
-            place: place.ok_or_else(|| format!("the stage {} is not there", listed.place))?,
-            direction: if listed.backwards {
+        Ok(Stage::new(
+            place.ok_or_else(|| format!("the stage {} is not there", listed.place))?,
+            if listed.backwards {
                 Direction::Reverse
             } else {
                 Direction::Forward
             },
-        })
+        ))
     };
     Ok(Rally {
         id: MADE_RALLY_ID.to_owned(),
@@ -936,6 +947,33 @@ mod tests {
             assert!(!race(durability).is_plain());
             assert!(race(durability).play_record(None).changes_play());
         }
+    }
+
+    #[test]
+    fn a_programs_look_keeps_a_race_out_of_the_records_and_a_rally_files_does_not() {
+        let plain = RaceSetup {
+            token: 0,
+            cars: Vec::new(),
+            field: None,
+            rally: None,
+            time_trial: false,
+            conditions: Conditions::default(),
+            made: None,
+        };
+        // The game's own race, with or without a look its rally's file gives the stage: counted.
+        assert!(!kept_out_of_records(None));
+        // A program's race the menus could have started: counted.
+        assert!(!kept_out_of_records(Some(&plain)));
+        // A program's race in a look or a rain of its own: kept out.
+        let mut night = plain.clone();
+        night.conditions.look = Some(Look::OfStage(31));
+        assert!(kept_out_of_records(Some(&night)));
+        let mut wet = plain;
+        wet.conditions.fall = Some(FallRecord {
+            kind: FallKind::Rain,
+            amount: 150,
+        });
+        assert!(kept_out_of_records(Some(&wet)));
     }
 
     #[test]
