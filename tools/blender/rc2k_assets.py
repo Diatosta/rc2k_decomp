@@ -10,8 +10,11 @@ without Blender (`python3 rc2k_assets.py --self-test`) it checks the file writer
 Blender extension `build_extension.py` builds, with `rc2k_car.py`.
 
 How a mesh becomes a model:
-- Metres, Blender's z up becomes the game's y up (x, z, -y); faces keep their winding (counter-clockwise from
-  outside). Faces of more than 64 corners, or models of more than 4096 points or faces, are refused.
+- Metres; the model stands in Blender as the game shows it (`game_to_blender`): Z up, the model's front (the side an
+  eye looking along the game's z sees of the object with no turn) facing -Y, as Blender's Front view shows it, its
+  right as you face it at +X; the ground is z = 0. Faces are counter-clockwise seen from their front (Blender's
+  normals point out); the game draws a face from that side only. Faces of more than 64 corners, or models of more
+  than 4096 points or faces, are refused.
 - A face's picture is the Image Texture node of its material (the node linked to Base Color, else the first
   one). A face without one is drawn with no picture, or with the picture its `rc2k_texture` face attribute names
   (an imported model's own texture word: a picture of the game); a material whose custom property
@@ -43,8 +46,10 @@ without its picture), a picture that is not 256 x 256 24-bit, and texture coordi
 The game's own files: a model of the game (`files/a`, `files/b`, `files/g/frnt`, `files/s/extr`, `OBJnnnn.RO3`) is
 imported with the game's pictures, the faces of its ordinary look only; File > Import > Rally Championship stage reads
 a stage's table (`files/levels/LEVELnn/LOCALDAT`): every object kind it names drawn with the stage's pictures, every
-object on the course an instance of it, and the course's shape (no pictures). See the wiki on shipping such models.
-"""
+object on the course an instance of it (in the same axes), and, when asked, the
+course drawn as the game draws it: each face's two triangles wound as the game sees them, the stage's pictures laid by
+its texture records, the picture over a face, the corners' light (`course_look`, `import_course`). See the wiki on
+shipping such models."""
 
 import math
 import os
@@ -151,6 +156,43 @@ def kept_normal(stored, computed):
     if a == 0 or b == 0:
         return computed
     return stored if sum(s * c for s, c in zip(stored, computed)) / (a * b) >= SAME_NORMAL else computed
+
+
+# ---- the axes: one rule for every model, stage and car ----
+# The game's space is x right, y up, z ahead (with no turn its eye looks along +z): a left-handed space. Blender's is
+# right-handed with Z up. Everything stands in Blender as the game shows it, not as its mirror image: the game's x is
+# Blender's X, its y Blender's Z, its z Blender's Y. So a model's front (the side an eye looking along the game's z
+# sees of the object with no turn) faces -Y, where Blender's Front view looks from; facing it, its right is +X (a car,
+# whose front is its nose, has its own left at +X). The mapping is a mirror (one axis swapped), so a face's corners go
+# the other way round under it, once each way (`mirrored_corners`), for the side Blender shows as the face's front to
+# be the side the game draws.
+
+
+def game_to_blender(p):
+    """A point or direction of the game's axes (x right, y up, z ahead) in Blender's: (x, z, y)."""
+    return (p[0], p[2], p[1])
+
+
+def blender_to_game(v):
+    """A point or direction of Blender's axes in the game's: the inverse of `game_to_blender`, also (x, z, y)."""
+    return (v[0], v[2], v[1])
+
+
+def car_file_to_blender(p):
+    """A car file's axes (x back, y up, z to the car's right) in Blender's: a car's front towards -Y, its left at
+    +X, like any model's front and its right as you face it."""
+    return (-p[2], p[0], p[1])
+
+
+def blender_to_car_file(v):
+    """Blender's axes in a car file's: the inverse of `car_file_to_blender`."""
+    return (v[1], v[2], -v[0])
+
+
+def mirrored_corners(corners):
+    """A face's corners taken the other way round: what each of the mappings above (mirrors, all of them) needs for
+    a face to keep the side it is drawn from. Doing it twice gives the corners back."""
+    return corners[::-1]
 
 
 def pcx_bytes(width, height, rgb):
@@ -533,8 +575,372 @@ def read_course(data):
     return {"points": out_points, "faces": out_faces, "objects": objects}
 
 
+# ---- the course's look: what the game draws each face with ----
+
+# A course file of a mod's stage may be the extended container: "RC2X", a section count, then each section a tag,
+# its length and its bytes. Its sections read here: the course ("COUR", the game's layout), the kinds of the
+# textures past the first 256 ("TKND"), their own texture records ("TINF"), their tints and animations ("TANI")
+# and the faces' own picture corners ("FPIC"; a face number with `OVER_PICTURE` set gives the corners of the
+# picture over the face's own).
+CONTAINER_MAGIC = b"RC2X"
+OVER_PICTURE = 0x80000000
+# A drawn face keeps the high four bits of its two texture numbers in this byte (only in the container).
+HIGH_TEXTURES_AT = 0x26
+# The texture info the game builds when a stage loads: `files/a/textinfo`, `files/m/markinfo` and
+# `files/b/textinfo` laid at their places of a 4 MB block (each cut to its room), three line feeds put in, then a
+# run of 0x800 bytes copied (quirks of the data files, kept: the stages that swap a texture take records from the
+# copy). A texture kind's record is its 0x80 bytes at kind x 0x80.
+INFO_SIZE = 0x400000
+INFO_FILES = (("a/textinfo", 0, 0x1F4000), ("m/markinfo", 0x1C2000, 0x8000), ("b/textinfo", 0x1F4000, 0x1F4000))
+INFO_LINE_FEEDS_AT = 0x5BD21
+INFO_TAIL = (0x17E800, 0x17F000, 0x800)
+KIND_RECORD = 0x80
+# A stage's table (`LOCALDAT`): the 256 textures' kinds (a kind is a picture's number x 16 + its place on the
+# picture), their animations (eight frames a texture, a byte each, and a speed byte: 0 for none), their tints, and
+# the stage's dark and lit colours (red, green, blue dwords) that the corner lights run between.
+TABLE_SIZE = 0x206C
+TEXTURE_KINDS_AT = 0x100
+FRAMES_AT = 0x6D0
+SPEEDS_AT = 0xF98
+TINTS_AT = 0x1BCC
+DARK_COLOUR_AT, LIT_COLOUR_AT = 0x600, 0x60C
+# The stages (their folders' numbers) on which the game swaps one texture kind for another after loading the table:
+# the first of the first 0xFF textures that has the old kind takes the new.
+TEXTURE_SWAPS = (((0x20, 0x22, 0x24), 0x2F82, 0x2FD0), ((0x34, 0x36, 0x38), 0x2F91, 0x2FE0),
+                 ((0x3D, 0x3F, 0x41), 0x2F72, 0x2FD2), ((0x3E, 0x40, 0x42), 0x2F71, 0x2FD1))
+SWAP_KINDS = 0xFF
+# A texture record's parts: the four corner pairs (u, v as u16 in 1/256 of a pixel of a 256-pixel page) at 0, 4, 8
+# and 0xC; how the picture is drawn when it is laid over another (0x24: 0 blended, 1 shadow, 2 added, 3 not drawn);
+# the mapping (0x25, signed: above 0 the picture is laid from the world's x and z); the picture's own place (0x30:
+# least u, least v, then 0x34: most u, most v, u16 each, 8.8 pixels) and its mirrored repeat (0x38: bit 0 across,
+# bit 1 up and down).
+OVER_BLEND_AT, MAPPING_AT, PLACE_AT, MIRROR_AT = 0x24, 0x25, 0x30, 0x38
+BLENDED, SHADOW, ADDED, NOT_DRAWN = 0, 1, 2, 3
+MIRROR_ACROSS, MIRROR_UP_DOWN = 1, 2
+# A face's corner order (its kind's low three bits) picks which corner pair of the record each corner takes.
+CORNER_UV_OFFSETS = (0, 4, 8, 0xC, 4, 0, 0xC, 8, 8, 0xC, 0, 4, 0xC, 8, 4, 0, 8, 0, 0xC, 4, 0xC, 4, 8, 0, 0, 8, 4,
+                     0xC, 4, 0xC, 0, 8)
+# A face's back (drawn when its kind has bit 3) is drawn with its corners turned over (0 with 1, 2 with 3) and the
+# first picture's order turned by this table (so each point keeps its place on the picture); the second picture's
+# order is not turned.
+TWO_SIDED = 8
+TURNED_ORDER = (1, 0, 3, 2, 6, 7, 4, 5)
+# The pictures whose corner pairs run twice as far (their texture is half the page).
+DOUBLED_PICTURES = range(400, 800)
+# A face record's parts: the kind (order, two-sided), the texture, the corners, the corner lights, the second
+# picture's kind and texture, how strongly the second picture shows at each corner, and the back's lights and
+# strengths.
+LIGHTS_AT, SECOND_KIND_AT, SECOND_TEXTURE_AT, OVER_AT, BACK_LIGHTS_AT, BACK_OVER_AT = 0x14, 0x20, 0x21, 0x22, 0x28, 0x2C
+# A face's two triangles: corners 0, 1, 2 and corners 3, 2, 1 (a face whose fourth corner is its third has the
+# first only). The game draws a triangle only when the eye is on the side of (b - a) x (c - a), in its own axes
+# (x right, y up, z ahead: a left-handed space); `game_to_blender` puts that side where Blender's front of the
+# triangle taken the other way round (`mirrored_corners`) is.
+TRIANGLES = ((0, 1, 2), (3, 2, 1))
+# Coordinates of the picture: 2^24 is one whole page.
+PAGE = float(1 << 24)
+
+
+def signed(value):
+    value &= 0xFFFFFFFF
+    return value - (1 << 32) if value & 0x80000000 else value
+
+
+def container_sections(data):
+    """The sections of an extended course ({tag: bytes}), or None for a course file of the game's own layout."""
+    if data[:4] != CONTAINER_MAGIC:
+        return None
+    count = struct.unpack_from("<I", data, 4)[0]
+    at, found = 8, {}
+    for _ in range(count):
+        if at + 8 > len(data):
+            raise ValueError("an extended course cut short in its sections")
+        tag, length = data[at:at + 4], struct.unpack_from("<I", data, at + 4)[0]
+        if at + 8 + length > len(data):
+            raise ValueError("an extended course's section %r runs past its end" % tag)
+        found[tag.decode("latin-1")] = data[at + 8:at + 8 + length]
+        at += 8 + length
+    if "COUR" not in found:
+        raise ValueError("an extended course without its course section")
+    return found
+
+
+def counted(body, size, what):
+    """The entries of a section that starts with its count: a list of `size`-byte entries."""
+    if len(body) < 4:
+        raise ValueError("%s: no count" % what)
+    n = struct.unpack_from("<I", body, 0)[0]
+    if 4 + n * size > len(body):
+        raise ValueError("%s: fewer bytes than its count" % what)
+    return [body[4 + k * size:4 + (k + 1) * size] for k in range(n)]
+
+
+def course_parts(data):
+    """A course file (unpacked) as (the course in the game's layout, extras): the extras hold the kinds of the
+    textures past 255 (`kinds`), their own records ({place in kinds: 0x80 bytes}), their traits ({place: (tint,
+    speed, frames)}), and the faces' own picture corners (`pictures`, `over`: {face: four (u, v)}). A plain file has
+    none, and its faces' high texture bits (which it does not have) are read as 0."""
+    extras = {"kinds": [], "records": {}, "traits": {}, "pictures": {}, "over": {}, "extended": False}
+    sections = container_sections(data)
+    if sections is None:
+        return data, extras
+    extras["extended"] = True
+    if "TKND" in sections:
+        extras["kinds"] = [struct.unpack("<I", e)[0] for e in counted(sections["TKND"], 4, "TKND")]
+    if "TINF" in sections:
+        for e in counted(sections["TINF"], 4 + KIND_RECORD, "TINF"):
+            extras["records"][struct.unpack_from("<I", e)[0]] = e[4:]
+    if "TANI" in sections:
+        for n, e in enumerate(counted(sections["TANI"], 4 + 2 + 16, "TANI")):
+            tint, speed = struct.unpack_from("<IH", e)
+            extras["traits"][n] = (tint, speed, struct.unpack_from("<8H", e, 6))
+    if "FPIC" in sections:
+        for e in counted(sections["FPIC"], 4 + 32, "FPIC"):
+            face, *uv = struct.unpack("<9I", e)
+            corners = [(uv[2 * k], uv[2 * k + 1]) for k in range(4)]
+            (extras["over"] if face & OVER_PICTURE else extras["pictures"])[face & ~OVER_PICTURE] = corners
+    return sections["COUR"], extras
+
+
+def course_info(read):
+    """The texture info as the game builds it, from `read(name)` (the bytes of a file under `files`, or None)."""
+    info = bytearray(INFO_SIZE)
+    for name, at, room in INFO_FILES:
+        data = read(name)
+        if data:
+            n = min(len(data), room)
+            info[at:at + n] = data[:n]
+    info[INFO_LINE_FEEDS_AT:INFO_LINE_FEEDS_AT + 3] = b"\n\n\n"
+    source, to, length = INFO_TAIL
+    info[to:to + length] = info[source:source + length]
+    return bytes(info)
+
+
+def stage_number_of(folder):
+    """The stage's number by its folder's name (`LEVELnn`), or None."""
+    name = os.path.basename(os.path.normpath(folder)).lower()
+    return int(name[5:]) if name.startswith("level") and name[5:].isdigit() else None
+
+
+def stage_textures(table, extras, info, stage=None):
+    """Every texture of a stage, by its number: (kind, its record (0x80 bytes), tint, the texture its animation
+    shows first or None). The first 256 from the stage's table (`LOCALDAT`, with the game's swap on the stages
+    that have one), the rest from the extended course's kinds, records and traits."""
+    kinds = list(struct.unpack_from("<256I", table, TEXTURE_KINDS_AT))
+    for stages, old, new in TEXTURE_SWAPS:
+        if stage in stages and old in kinds[:SWAP_KINDS]:
+            kinds[kinds.index(old)] = new
+    tints = struct.unpack_from("<256I", table, TINTS_AT)
+
+    def record_of(kind):
+        at = kind * KIND_RECORD
+        return info[at:at + KIND_RECORD] if at + KIND_RECORD <= len(info) else bytes(KIND_RECORD)
+
+    out = []
+    for n, kind in enumerate(kinds):
+        frame = table[FRAMES_AT + 8 * n] if table[SPEEDS_AT + n] else None
+        out.append((kind, record_of(kind), tints[n], frame))
+    for n, kind in enumerate(extras["kinds"]):
+        tint, speed, frames = extras["traits"].get(n, (0, 0, (0,) * 8))
+        out.append((kind, extras["records"].get(n) or record_of(kind), tint, frames[0] if speed else None))
+    return out
+
+
+def shown_texture(textures, number):
+    """The texture a face's texture number shows (an animated texture its first frame); None for no texture."""
+    if number == 0 or number >= len(textures):
+        return None
+    frame = textures[number][3]
+    return number if frame is None or frame >= len(textures) else frame
+
+
+def picture_of_kind(kind):
+    """The picture (`TXnnnn.PCX`) a texture kind is a place of."""
+    return kind >> 4
+
+
+def window_of(record, picture, from_world):
+    """The window a texture's picture repeats in, as page coordinates (least u, least v, first u past, first v
+    past, mirrored across, mirrored up and down), or None: the whole page repeats (all of the game's records)."""
+    u0, v0, u1, v1 = struct.unpack_from("<4H", record, PLACE_AT)
+    if u1 <= u0 or v1 <= v0:
+        return None
+    scale = (2.0 if picture in DOUBLED_PICTURES and not from_world else 1.0) / 65536.0
+    mirror = struct.unpack_from("<I", record, MIRROR_AT)[0]
+    return (u0 * scale, v0 * scale, (u1 + 1) * scale, (v1 + 1) * scale,
+            bool(mirror & MIRROR_ACROSS), bool(mirror & MIRROR_UP_DOWN))
+
+
+def corner_uvs(record, picture, order, corner_xz, own=None):
+    """The four corners' (u, v) on the picture's page (1.0 a page, v down from the top) as the game lays a
+    texture on a face: the record's corner pairs in the order's arrangement, doubled for the pictures of half a
+    page; with a mapping above 0 the corners' x and z (16.16, `corner_xz(k)`) shifted by (mapping & 3) + 2 instead,
+    less the first corner's whole pages (by 256); with corners of the face's own (`own`, 2^-24 pages) those."""
+    if own is not None:
+        words = [w for pair in own for w in pair]
+    else:
+        words = []
+        for k in range(4):
+            u, v = struct.unpack_from("<2H", record, CORNER_UV_OFFSETS[(order & 7) * 4 + k])
+            words += [u << 8, v << 8]
+        if picture in DOUBLED_PICTURES:
+            words = [w << 1 for w in words]
+        mapping = struct.unpack_from("<b", record, MAPPING_AT)[0]
+        if mapping > 0:
+            shift = (mapping & 3) + 2
+            for k in range(4):
+                x, z = corner_xz(k)
+                words[2 * k], words[2 * k + 1] = (x << shift) & 0xFFFFFFFF, (z << shift) & 0xFFFFFFFF
+            du, dv = words[0] & 0xFF000000, words[1] & 0xFF000000
+            words = [(w - (dv if i & 1 else du)) & 0xFFFFFFFF for i, w in enumerate(words)]
+    return [(signed(words[2 * k]) / PAGE, signed(words[2 * k + 1]) / PAGE) for k in range(4)]
+
+
+def light_colours(table):
+    """The 256 corner light colours (red, green, blue bytes): from the stage's dark colour (light 0) to its lit
+    colour (255), each part moved n/255 of the way (towards zero), as the game's light table."""
+    dark = struct.unpack_from("<3i", table, DARK_COLOUR_AT)
+    lit = struct.unpack_from("<3i", table, LIT_COLOUR_AT)
+
+    def part(p, n):
+        step = (lit[p] - dark[p]) * n
+        return (abs(step) // 255 * (1 if step >= 0 else -1) + dark[p]) & 0xFF
+
+    return [tuple(part(p, n) for p in range(3)) for n in range(256)]
+
+
+def shaded(light, tint):
+    """A corner's colour as the game draws it: the light times the face's colour (white, or the texture's tint
+    when it has one), byte by byte (a x b) >> 8. The tint's bytes are blue, green, red from the lowest."""
+    colour = (0xFF, 0xFF, 0xFF)
+    if tint:
+        colour = tuple(((tint >> (16 - 8 * p)) & 0xFF) * 0xFF >> 8 for p in range(3))
+    return tuple(light[p] * colour[p] >> 8 for p in range(3))
+
+
+def course_look(data, table, info, stage=None):
+    """A course's drawn faces as the game draws them, from the course file (unpacked; plain or the container), the
+    stage's table and the texture info: `points` (the game's 16.16 whole numbers), `textures` (as
+    `stage_textures`), and `triangles`, each a dict: `face` (its number), `back` (a two-sided face's back),
+    `points` (three point numbers), `first` and `over` (the texture shown and the picture over it laid over the
+    face, or None), `blend` (how the picture over is drawn), and per corner `uv`, `over_uv` (page coordinates),
+    `light` (the light byte), `strength` (how strongly the picture over shows, 0 to 255) and `colour`."""
+    course, extras = course_parts(data)
+    records, faces, points = struct.unpack_from("<3I", course, 4)
+    faces_at = COURSE_HEADER + records * COURSE_RECORD
+    points_at = faces_at + faces * COURSE_FACE
+    if points_at + points * COURSE_POINT > len(course):
+        raise ValueError("a course file holds fewer than its counts")
+    raw = [struct.unpack_from("<3i", course, points_at + COURSE_POINT * i) for i in range(points)]
+    # A table shorter than the game's reads as zeros past its end.
+    table = bytes(table).ljust(TABLE_SIZE, b"\0")
+    textures = stage_textures(table, extras, info, stage)
+    lights = light_colours(table)
+    triangles = []
+    for n in range(faces):
+        face = course[faces_at + COURSE_FACE * n:faces_at + COURSE_FACE * (n + 1)]
+        if face[0] >= DRAWN_BELOW:
+            continue
+        high = face[HIGH_TEXTURES_AT] if extras["extended"] else 0
+        first = face[1] | (high & 0xF) << 8
+        second = face[SECOND_TEXTURE_AT] | (high >> 4) << 8
+        if first == 0 and second == 0:
+            continue  # the game draws a face only with a texture on it
+        corners = list(struct.unpack_from("<4I", face, 4))
+        quad = corners[3] != corners[2] and corners[3] < points
+        if any(c >= points for c in corners[:3]):
+            continue
+        sides = [False, True] if face[0] & TWO_SIDED else [False]
+        for back in sides:
+            triangles += face_triangles(n, face, back, corners, quad, raw, textures, lights, first, second, extras)
+    return {"points": raw, "textures": textures, "triangles": triangles}
+
+
+def face_triangles(n, face, back, corners, quad, raw, textures, lights, first, second, extras):
+    """The triangles of one side of a drawn face (`course_look`)."""
+    order_a, order_b = face[0] & 7, face[SECOND_KIND_AT] & 7
+    light_at, over_at = (BACK_LIGHTS_AT, BACK_OVER_AT) if back else (LIGHTS_AT, OVER_AT)
+    corner_light = list(face[light_at:light_at + 4])
+    strength = list(face[over_at:over_at + 4])
+    slots = list(corners)
+    if back:
+        # Turned over: corners 0 and 1 swap places, and 2 and 3 on a quad; the lights stay with their slots.
+        slots[0], slots[1] = slots[1], slots[0]
+        if quad:
+            slots[2], slots[3] = slots[3], slots[2]
+        order_a = TURNED_ORDER[order_a]
+
+    def xz(k):
+        p = raw[slots[k]] if slots[k] < len(raw) else (0, 0, 0)
+        return p[0] & 0xFFFFFFFF, p[2] & 0xFFFFFFFF
+
+    shown_a, shown_b = shown_texture(textures, first), shown_texture(textures, second)
+    blend = BLENDED
+    uv_a = uv_b = [(0.0, 0.0)] * 4
+    if shown_a is not None:
+        kind, record = textures[shown_a][:2]
+        world = struct.unpack_from("<b", record, MAPPING_AT)[0] > 0
+        uv_a = corner_uvs(record, picture_of_kind(kind), order_a, xz, extras["pictures"].get(n))
+        look_a = (picture_of_kind(kind), window_of(record, picture_of_kind(kind), world))
+    else:
+        look_a = None
+    if shown_b is not None:
+        kind, record = textures[shown_b][:2]
+        world = struct.unpack_from("<b", record, MAPPING_AT)[0] > 0
+        own = extras["over"].get(n, extras["pictures"].get(n))
+        uv_b = corner_uvs(record, picture_of_kind(kind), order_b, xz, own)
+        blend = record[OVER_BLEND_AT]
+        look_b = (picture_of_kind(kind), window_of(record, picture_of_kind(kind), world))
+    else:
+        look_b = None
+    tint = textures[first][2] if first < len(textures) else 0
+    out = []
+    for triangle in TRIANGLES[:2 if quad else 1]:
+        points = [slots[k] for k in triangle]
+        if len(set(points)) < 3:
+            continue  # two corners at one point: nothing to draw
+        out.append({
+            "face": n, "back": back, "points": points, "first": look_a, "over": look_b, "blend": blend,
+            "uv": [uv_a[k] for k in triangle], "over_uv": [uv_b[k] for k in triangle],
+            "light": [corner_light[k] for k in triangle], "strength": [strength[k] for k in triangle],
+            "colour": [shaded(lights[corner_light[k]], tint) for k in triangle],
+        })
+    return out
+
+
+def keyed_alpha(rgb):
+    """The see-through mask of a picture of the game (a byte a pixel, 0 clear): its magenta (red and blue's top
+    five bits full, green's none) is drawn clear, every other colour solid."""
+    return bytes(0 if (rgb[i] & 0xF8, rgb[i + 1] & 0xF8, rgb[i + 2] & 0xF8) == (0xF8, 0, 0xF8) else 255
+                 for i in range(0, len(rgb), 3))
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _self_test_axes():
+    """The axis rule: each mapping and its inverse give a point back; each is a mirror, and with the corners the
+    other way round the side Blender shows as a triangle's front is the side the game draws (the eye on the side of
+    (b - a) x (c - a), the game's arithmetic in its own axes); the game's right is Blender's +X, its ahead +Y."""
+    p = (1.0, 2.0, 3.0)
+    assert blender_to_game(game_to_blender(p)) == p and car_file_to_blender(blender_to_car_file(p)) == p
+    assert game_to_blender((1, 0, 0)) == (1, 0, 0) and game_to_blender((0, 0, 1)) == (0, 1, 0)
+    assert car_file_to_blender((-1, 0, 0)) == (0, -1, 0) and car_file_to_blender((0, 0, -1)) == (1, 0, 0)
+    triangle = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]  # the game draws it seen from -z
+    for to_blender in (game_to_blender, car_file_to_blender):
+        a, b, c = triangle
+        drawn = _cross([b[k] - a[k] for k in range(3)], [c[k] - a[k] for k in range(3)])
+        a, b, c = mirrored_corners([to_blender(q) for q in triangle])
+        front = _cross([b[k] - a[k] for k in range(3)], [c[k] - a[k] for k in range(3)])
+        assert front == to_blender(drawn), (front, drawn)
+        x, y, z = (to_blender(v) for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
+        assert sum(m * n for m, n in zip(_cross(x, y), z)) == -1  # a mirror
+    assert mirrored_corners(mirrored_corners([1, 2, 3])) == [1, 2, 3]
+
+
 def _self_test():
     assert game_folder_of("/nonexistent/x.ro3") is None
+    _self_test_axes()
     data = build_ro3(
         [(0, 0, 0), (1, 0, 0), (0, 1, 0)],
         [{"corners": [(0, 0, 0), (1, 256, 0), (2, 0, 256)], "place": 0, "normal": (0, 0, 1)}],
@@ -588,7 +994,104 @@ def _self_test():
         pack = os.path.join(mods, "rc2k_test_pack")
         if os.path.isdir(pack):
             _self_test_pack(pack)
+    _self_test_course()
     print("self-test ok")
+
+
+def _self_test_course():
+    """The course's look on made-up files: a stage table, a texture info and a course of one two-sided quad with a
+    picture over it, then the extended container's own corners."""
+    table = bytearray(TABLE_SIZE)
+    struct.pack_into("<2I", table, TEXTURE_KINDS_AT + 4, 210 * 16 + 3, 420 * 16)  # textures 1 and 2
+    struct.pack_into("<3I", table, DARK_COLOUR_AT, 10, 20, 30)
+    struct.pack_into("<3I", table, LIT_COLOUR_AT, 210, 20, 0)
+    struct.pack_into("<I", table, TINTS_AT + 4, 0x00FF8000)  # texture 1: red full, green half, blue none
+    info = bytearray(INFO_SIZE)
+    first = (210 * 16 + 3) * KIND_RECORD
+    struct.pack_into("<8H", info, first, 0, 0, 0x7F00, 0, 0, 0x7F00, 0x7F00, 0x7F00)
+    over = 420 * 16 * KIND_RECORD
+    struct.pack_into("<8H", info, over, 0, 0, 0x4000, 0, 0, 0x4000, 0x4000, 0x4000)
+    info[over + OVER_BLEND_AT] = SHADOW
+    struct.pack_into("<2H2H", info, over + PLACE_AT, 0, 0, 0x3FFF, 0x3FFF)
+    info[over + MIRROR_AT] = MIRROR_ACROSS
+    textures = stage_textures(bytes(table), {"kinds": [], "records": {}, "traits": {}}, bytes(info))
+    assert textures[1][0] == 210 * 16 + 3 and textures[1][2] == 0x00FF8000 and textures[0][0] == 0
+    # The record's corners in order 0, turned by order 1 (corners 0 and 1 swap their pairs), doubled for 400 .. 799.
+    rec = textures[1][1]
+    assert corner_uvs(rec, 210, 0, None)[1] == (0x7F00 / 65536.0, 0.0)
+    assert corner_uvs(rec, 210, 1, None)[0] == (0x7F00 / 65536.0, 0.0)
+    assert corner_uvs(textures[2][1], 420, 0, None)[3] == (0.5, 0.5)
+    assert window_of(textures[2][1], 420, False) == (0.0, 0.0, 0.5, 0.5, True, False)
+    assert window_of(rec, 210, False) is None
+    # Laid from the world: x and z (16.16) shifted by (mapping & 3) + 2, less the first corner's whole pages.
+    world = bytearray(KIND_RECORD)
+    world[MAPPING_AT] = 1
+    uv = corner_uvs(bytes(world), 5, 0, lambda k: ((70 + k) << 16, 3 << 16))
+    assert uv[0] == ((70 << 19) % (1 << 24) / PAGE, (3 << 19) / PAGE) and uv[1][0] - uv[0][0] == 8 / 256.0
+    lights = light_colours(bytes(table))
+    assert lights[0] == (10, 20, 30) and lights[255] == (210, 20, 0) and lights[128] == (110, 20, 15)
+    assert shaded((255, 255, 255), 0) == (254, 254, 254) and shaded((255, 255, 255), 0x00FF8000) == (253, 126, 0)
+    # A course: header, no cell records, one quad of texture 1 with texture 2 over it (two-sided), four points.
+    course = bytearray(COURSE_HEADER)
+    struct.pack_into("<3I", course, 4, 0, 1, 4)
+    face = bytearray(COURSE_FACE)
+    face[0], face[1], face[SECOND_TEXTURE_AT], face[SECOND_KIND_AT] = TWO_SIDED | 0, 1, 2, 0
+    struct.pack_into("<4I", face, 4, 0, 1, 2, 3)
+    face[LIGHTS_AT:LIGHTS_AT + 4] = bytes([0, 255, 128, 255])
+    face[OVER_AT:OVER_AT + 4] = bytes([0, 64, 128, 255])
+    face[BACK_LIGHTS_AT:BACK_LIGHTS_AT + 4] = bytes([1, 2, 3, 4])
+    course += face
+    for x, z in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        course += struct.pack("<3i", x << 16, 0, z << 16)
+    look = course_look(bytes(course), bytes(table), bytes(info))
+    front = [t for t in look["triangles"] if not t["back"]]
+    back = [t for t in look["triangles"] if t["back"]]
+    assert [t["points"] for t in front] == [[0, 1, 2], [3, 2, 1]]
+    # The back: corners turned over (0 with 1, 2 with 3), each point keeping its place on the first picture; the
+    # lights by slot from the back's row.
+    assert [t["points"] for t in back] == [[1, 0, 3], [2, 3, 0]]
+    assert back[0]["uv"][0] == front[0]["uv"][1] and back[0]["light"] == [1, 2, 3]
+    assert front[0]["first"] == (210, None) and front[0]["over"] == (420, window_of(textures[2][1], 420, False))
+    assert front[0]["blend"] == SHADOW and front[1]["strength"] == [255, 128, 64]
+    assert front[0]["colour"][1] == shaded(lights[255], 0x00FF8000)
+    # The extended container: the course in "COUR", a texture past 255 and the face's own corners (the picture
+    # over its own with `OVER_PICTURE`).
+    course[COURSE_HEADER + 1], course[COURSE_HEADER + HIGH_TEXTURES_AT] = 0, 0x01  # the first texture: 256
+    sections = [(b"COUR", bytes(course)), (b"TKND", struct.pack("<2I", 1, 210 * 16 + 3)),
+                (b"FPIC", struct.pack("<I9I9I", 2, 0, *([1 << 24] * 8), OVER_PICTURE, *([2 << 24] * 8)))]
+    container = CONTAINER_MAGIC + struct.pack("<I", len(sections))
+    for tag, body in sections:
+        container += tag + struct.pack("<I", len(body)) + body
+    look = course_look(container, bytes(table), bytes(info))
+    assert look["triangles"][0]["uv"] == [(1.0, 1.0)] * 3 and look["triangles"][0]["over_uv"] == [(2.0, 2.0)] * 3
+    assert len(look["textures"]) == 257 and look["triangles"][0]["first"] == (210, None)
+    assert keyed_alpha(bytes([255, 3, 250, 255, 8, 255, 0, 0, 0])) == bytes([0, 255, 255])
+    info = course_info(lambda name: {"a/textinfo": b"\x01" * 0x1F4000}.get(name))
+    assert info[INFO_LINE_FEEDS_AT] == 0x0A and info[INFO_TAIL[1]] == 1 and info[0x1F4000] == 0
+
+
+def _check_game_stages(game):
+    """Every stage of the game's folder `game` read as the course import reads it (no file of the game is kept)."""
+    files = game_files(game)
+    if files is None:
+        raise SystemExit("%s is not the game's folder" % game)
+
+    def read(name):
+        path = find_path(files, name)
+        return open(path, "rb").read() if path else None
+
+    info = course_info(read)
+    levels = find_path(files, "levels")
+    for name in sorted(os.listdir(levels)):
+        folder = os.path.join(levels, name)
+        table = find_path(folder, "localdat")
+        data = find_path(folder, "cdat00c.sq")
+        if not (table and data):
+            continue
+        look = course_look(unpack(open(data, "rb").read()), open(table, "rb").read(), info, stage_number_of(folder))
+        pictures = {t[part][0] for t in look["triangles"] for part in ("first", "over") if t[part]}
+        missing = sorted(n for n in pictures if picture_path(files, n) is None)
+        print("%s: %d triangles, pictures missing: %s" % (name, len(look["triangles"]), missing or "none"))
 
 
 def _self_test_pack(pack):
@@ -650,7 +1153,7 @@ if bpy:
     def mesh_model(obj, depsgraph, images):
         mesh = obj.evaluated_get(depsgraph).to_mesh()
         uv = mesh.uv_layers.active
-        points = [(v.co.x, v.co.z, -v.co.y) for v in mesh.vertices]
+        points = [blender_to_game(v.co) for v in mesh.vertices]
         faces = []
         for poly in mesh.polygons:
             material = obj.material_slots[poly.material_index].material if obj.material_slots else None
@@ -664,8 +1167,8 @@ if bpy:
             for loop in poly.loop_indices:
                 u, v = (uv.data[loop].uv if uv else (0.0, 0.0))
                 corners.append((mesh.loops[loop].vertex_index, u * PICTURE_SIDE, (1.0 - v) * PICTURE_SIDE))
-            n = poly.normal
-            normal = kept_normal(face_attribute(mesh, NORMAL_ATTRIBUTE, poly.index), (n.x, n.z, -n.y))
+            corners = mirrored_corners(corners)
+            normal = kept_normal(face_attribute(mesh, NORMAL_ATTRIBUTE, poly.index), blender_to_game(poly.normal))
             word = kept if kept is not None else face_attribute(mesh, TEXTURE_ATTRIBUTE, poly.index)
             faces.append({"corners": corners, "place": None, "word": (word or 0) & 0xFFFFFFFF, "normal": normal,
                           "image": image})
@@ -839,25 +1342,23 @@ if bpy:
         else:
             mat.blend_method = "HASHED"
 
-    def model_mesh(name, points, faces, images, to_blender, origin=(0.0, 0.0, 0.0), extra_normals=None, edges=(),
-                   reverse=False):
+    def model_mesh(name, points, faces, images, to_blender, origin=(0.0, 0.0, 0.0), extra_normals=None, edges=()):
         """A mesh of a read model's faces: `points` in the file's axes, `to_blender` turning a point into Blender's;
         `images[i]` the image of face i, or (image, value) for a picture of the game whose value the exporter writes
         (`game_picture_material`), or None (no picture: its texture word kept in `rc2k_texture`); `origin` taken
         off every point (the object stands there). `extra_normals` (name, list) adds a second normal attribute;
-        `edges` are lines (a game file's faces of two corners); `reverse` takes each face's corners the other way
-        round (when `to_blender` mirrors the model, as a car's does)."""
+        `edges` are lines (a game file's faces of two corners). `to_blender` is one of the axis rule's mappings (all
+        mirrors), so each face's corners are taken the other way round (`mirrored_corners`)."""
         mesh = bpy.data.meshes.new(name)
         verts = []
         for p in points:
             b = to_blender(p)
             verts.append((b[0] - origin[0], b[1] - origin[1], b[2] - origin[2]))
-        order = (lambda corners: corners[::-1]) if reverse else (lambda corners: corners)
-        mesh.from_pydata(verts, list(edges), [[c[0] for c in order(f["corners"])] for f in faces])
+        mesh.from_pydata(verts, list(edges), [[c[0] for c in mirrored_corners(f["corners"])] for f in faces])
         uv = mesh.uv_layers.new(name="UVMap")
         loop = 0
         for f in faces:
-            for _, u, v in order(f["corners"]):
+            for _, u, v in mirrored_corners(f["corners"]):
                 uv.data[loop].uv = (u / PICTURE_SIDE, 1.0 - v / PICTURE_SIDE)
                 loop += 1
         slots = {}
@@ -886,10 +1387,6 @@ if bpy:
         mesh.update()
         return mesh
 
-    def pack_axes(p):
-        """The game's (x, y up, z) as Blender's (x, y, z up): the inverse of the exporter's (x, z, -y)."""
-        return (p[0], -p[2], p[1])
-
     def mod_images(mod, names, images):
         """The images of a model's picture list (None where the picture is not found); `images` caches by name."""
         out = []
@@ -912,7 +1409,7 @@ if bpy:
             local = word & (PICTURE_FLAG | LOCAL_FLAG) == PICTURE_FLAG | LOCAL_FLAG
             faces_images.append(listed[place] if local and place < len(listed) else None)
         name = entry["name"] if entry else os.path.splitext(os.path.basename(path))[0]
-        mesh = model_mesh(name, model["points"], model["faces"], faces_images, pack_axes)
+        mesh = model_mesh(name, model["points"], model["faces"], faces_images, game_to_blender)
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
         if entry:
@@ -1049,10 +1546,6 @@ if bpy:
 
     # ---- the game's own files ----
 
-    def game_axes(kind):
-        """How a game model's points turn into Blender's: a car's kinds as a car's files, the rest as scenery."""
-        return (lambda p: (-p[2], p[0], p[1])) if kind in CAR_KINDS else pack_axes
-
     def game_model_parts(model):
         """A game model's faces drawn in its ordinary look (variants 0 and 1), and its faces of two corners as
         lines; the faces of the other looks are left out."""
@@ -1069,7 +1562,8 @@ if bpy:
         return cache[number]
 
     def import_game_model(files, path, collection, skins=None, cache=None):
-        """A model of the game's files as a mesh, with the game's pictures (`skins`: a stage's lists)."""
+        """A model of the game's files as a mesh, with the game's pictures (`skins`: a stage's lists); a car's
+        kinds in a car's axes, the rest as any model (as it stands on a stage, and as the exporter writes back)."""
         with open(path, "rb") as f:
             model = read_ro3(f.read())
         cache = {} if cache is None else cache
@@ -1077,15 +1571,326 @@ if bpy:
         faces, edges = game_model_parts(model)
         images = [game_image(files, game_picture(f["word"], skins or {}), cache) for f in faces]
         name = "obj%04d" % kind if kind is not None else os.path.splitext(os.path.basename(path))[0].lower()
-        mesh = model_mesh(name, model["points"], faces, images, game_axes(kind), edges=edges,
-                         reverse=kind in CAR_KINDS)
+        axes = car_file_to_blender if kind in CAR_KINDS else game_to_blender
+        mesh = model_mesh(name, model["points"], faces, images, axes, edges=edges)
+        obj = bpy.data.objects.new(name, mesh)
+        collection.objects.link(obj)
+        return obj
+
+    # ---- a stage's course ----
+
+    # The course mesh's layers: the first picture's and the picture over's coordinates, the corners' light (the
+    # game's lit look, a colour), how strongly the picture over shows at each corner, and each triangle's face
+    # number in the course file and whether it is a two-sided face's back.
+    COURSE_UV, OVER_UV, LIGHT_LAYER, STRENGTH_LAYER = "UVMap", "UVOver", "Light", "rc2k_over_strength"
+    FACE_LAYER, BACK_LAYER = "rc2k_face", "rc2k_back"
+
+    def course_image(number, places, cache):
+        """The image of picture `number` for the course, its magenta clear and black (as the game keys it, so that a
+        smooth filter darkens the edge rather than tinting it), packed into the .blend: the
+        first of `places` (folders searched: the stage's own, then the game's) that has it, or None."""
+        if number not in cache:
+            cache[number] = None
+            for find in places:
+                path = find(number)
+                if not path:
+                    continue
+                with open(path, "rb") as f:
+                    width, height, rgb = read_pcx(f.read())
+                alpha = keyed_alpha(rgb)
+                image = bpy.data.images.new("rc2k course tx%04d" % number, width, height, alpha=True)
+                pixels = [0.0] * (width * height * 4)
+                for y in range(height):
+                    row = (height - 1 - y) * width  # Blender keeps the bottom row first
+                    for x in range(width):
+                        at = y * width + x
+                        to = (row + x) * 4
+                        if alpha[at]:
+                            pixels[to:to + 4] = (rgb[3 * at] / 255.0, rgb[3 * at + 1] / 255.0,
+                                                 rgb[3 * at + 2] / 255.0, 1.0)
+                image.pixels.foreach_set(pixels)
+                image.pack()
+                cache[number] = image
+                break
+        return cache[number]
+
+    def windowed_uv(nodes, links, uv, window, texels, x):
+        """The coordinates `uv` (a socket) wrapped into the picture's own place (`window_of`), mirrored on the axes
+        it says, held half a texel inside it: in the game's coordinates (v from the top), so v is turned over
+        before and after."""
+        split = nodes.new("ShaderNodeSeparateXYZ")
+        split.location = (x, 0)
+        links.new(uv, split.inputs[0])
+        parts = []
+        for axis in range(2):
+            at = split.outputs[axis]
+            if axis == 1:
+                flip = nodes.new("ShaderNodeMath")
+                flip.operation = "SUBTRACT"
+                flip.inputs[0].default_value = 1.0
+                links.new(at, flip.inputs[1])
+                at = flip.outputs[0]
+            least, past = window[axis], window[axis + 2]
+            size = past - least
+            shifted = nodes.new("ShaderNodeMath")
+            shifted.operation = "SUBTRACT"
+            links.new(at, shifted.inputs[0])
+            shifted.inputs[1].default_value = least
+            wrap = nodes.new("ShaderNodeMath")
+            if window[4 + axis]:
+                wrap.operation = "PINGPONG"  # turns round at each end: a period of two places
+                wrap.inputs[1].default_value = size
+            else:
+                wrap.operation = "WRAP"
+                wrap.inputs[1].default_value = size
+                wrap.inputs[2].default_value = 0.0
+            links.new(shifted.outputs[0], wrap.inputs[0])
+            back = nodes.new("ShaderNodeMath")
+            back.operation = "ADD"
+            links.new(wrap.outputs[0], back.inputs[0])
+            back.inputs[1].default_value = least
+            margin = min(0.5 / max(texels[axis], 1.0), size * 0.5)
+            clamp = nodes.new("ShaderNodeClamp")
+            clamp.inputs["Min"].default_value = least + margin
+            clamp.inputs["Max"].default_value = past - margin
+            links.new(back.outputs[0], clamp.inputs["Value"])
+            at = clamp.outputs[0]
+            if axis == 1:
+                flip = nodes.new("ShaderNodeMath")
+                flip.operation = "SUBTRACT"
+                flip.inputs[0].default_value = 1.0
+                links.new(at, flip.inputs[1])
+                at = flip.outputs[0]
+            parts.append(at)
+        join = nodes.new("ShaderNodeCombineXYZ")
+        join.location = (x + 400, 0)
+        links.new(parts[0], join.inputs[0])
+        links.new(parts[1], join.inputs[1])
+        return join.outputs[0]
+
+    def course_layer(nodes, links, layer, image, window, y):
+        """A picture of the course read at its coordinates layer: (colour, alpha) sockets, or (None, None) for a
+        picture the game folder does not have (the corners' light alone is drawn)."""
+        if image is None:
+            return None, None
+        uv = nodes.new("ShaderNodeUVMap")
+        uv.uv_map = layer
+        uv.location = (-1400, y)
+        at = uv.outputs[0]
+        if window is not None:
+            at = windowed_uv(nodes, links, at, window, image.size, -1200)
+        texture = nodes.new("ShaderNodeTexImage")
+        texture.image = image
+        texture.interpolation = "Linear"
+        texture.extension = "REPEAT"
+        texture.location = (-700, y)
+        links.new(at, texture.inputs["Vector"])
+        return texture.outputs["Color"], texture.outputs["Alpha"]
+
+    def course_material(key, images):
+        """The material of the course's triangles that `key` (first look, look over, how the over is drawn) names,
+        drawn as the game draws them: unlit (an emission), the picture times the corners' light, its magenta clear;
+        the picture over laid by its own coordinates, shown by the corners' strength times its own alpha: blended
+        over the first, added to it, or darkening it (times one less its colour)."""
+        first, over, blend = key
+        name = "rc2k course %s" % "+".join(
+            ["tx%04d" % look[0] + ("w" if look[1] else "") if look else "none" for look in (first, over)]
+            + ["blended", "shadow", "added", "plain"][blend:blend + 1])
+        mat = bpy.data.materials.get(name)
+        if mat is not None and mat.get("rc2k_course_key") == repr(key):
+            return mat
+        mat = bpy.data.materials.new(name)
+        mat["rc2k_course_key"] = repr(key)
+        if bpy.app.version < (5, 0, 0):
+            mat.use_nodes = True
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        nodes.clear()
+        out = nodes.new("ShaderNodeOutputMaterial")
+        out.location = (900, 0)
+        light = nodes.new("ShaderNodeVertexColor")
+        light.layer_name = LIGHT_LAYER
+        light.location = (-700, -500)
+
+        def node(kind, x, y, **inputs):
+            made = nodes.new(kind)
+            made.location = (x, y)
+            for socket, value in inputs.items():
+                if isinstance(value, bpy.types.NodeSocket):
+                    links.new(value, made.inputs[socket])
+                else:
+                    made.inputs[socket].default_value = value
+            return made
+
+        def times(a, b, x, y):
+            """Two colours multiplied (a missing one is white)."""
+            if a is None or b is None:
+                return a if b is None else b
+            made = node("ShaderNodeMix", x, y)
+            made.data_type, made.blend_type = "RGBA", "MULTIPLY"
+            made.inputs["Factor"].default_value = 1.0
+            links.new(a, made.inputs["A"])
+            links.new(b, made.inputs["B"])
+            return made.outputs["Result"]
+
+        def emission(colour, x, y, strength=None):
+            made = node("ShaderNodeEmission", x, y)
+            if colour is None:
+                made.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+            else:
+                links.new(colour, made.inputs["Color"])
+            if strength is not None:
+                links.new(strength, made.inputs["Strength"])
+            return made.outputs[0]
+
+        def see_through(alpha, shader, x, y, clear=None):
+            """`shader` where `alpha` is 1, what is behind (times `clear`, a colour) where it is 0."""
+            through = node("ShaderNodeBsdfTransparent", x - 200, y - 150)
+            if clear is not None:
+                links.new(clear, through.inputs["Color"])
+            if alpha is None and first is not None:
+                return shader
+            mix = node("ShaderNodeMixShader", x, y)
+            if alpha is None:
+                mix.inputs["Fac"].default_value = 0.0  # no first picture: only what is behind
+            else:
+                links.new(alpha, mix.inputs["Fac"])
+            links.new(through.outputs[0], mix.inputs[1])
+            links.new(shader, mix.inputs[2])
+            return mix.outputs[0]
+
+        colour_a = alpha_a = None
+        if first is not None:
+            colour_a, alpha_a = course_layer(nodes, links, COURSE_UV, images.get(first[0]), first[1], 300)
+        lit_a = times(colour_a, light.outputs["Color"], -300, 300) if blend != NOT_DRAWN else colour_a
+        shown = None
+        if over is not None and blend != NOT_DRAWN:
+            colour_b, alpha_b = course_layer(nodes, links, OVER_UV, images.get(over[0]), over[1], -200)
+            strength = nodes.new("ShaderNodeAttribute")
+            strength.attribute_name = STRENGTH_LAYER
+            strength.location = (-700, -700)
+            shows = strength.outputs["Fac"]
+            if blend == SHADOW:
+                # What lies beneath times one less the picture's colour times the strength (its alpha unused).
+                darker = node("ShaderNodeMix", -300, -400)
+                darker.data_type, darker.blend_type = "RGBA", "MIX"
+                links.new(shows, darker.inputs["Factor"])
+                darker.inputs["A"].default_value = (0.0, 0.0, 0.0, 1.0)
+                if colour_b is None:
+                    darker.inputs["B"].default_value = (1.0, 1.0, 1.0, 1.0)
+                else:
+                    links.new(colour_b, darker.inputs["B"])
+                keep = node("ShaderNodeInvert", -100, -400)
+                links.new(darker.outputs["Result"], keep.inputs["Color"])
+                factor = keep.outputs["Color"]
+                shown = see_through(alpha_a, emission(times(lit_a, factor, 100, 300), 300, 300), 600, 100, factor)
+            else:
+                if alpha_b is not None:
+                    product = node("ShaderNodeMath", -300, -700)
+                    product.operation = "MULTIPLY"
+                    links.new(alpha_b, product.inputs[0])
+                    links.new(shows, product.inputs[1])
+                    shows = product.outputs[0]
+                lit_b = times(colour_b, light.outputs["Color"], -300, -200)
+                base = see_through(alpha_a, emission(lit_a, 300, 300), 600, 300)
+                if blend == ADDED:
+                    add = node("ShaderNodeAddShader", 700, 0)
+                    links.new(base, add.inputs[0])
+                    links.new(emission(lit_b, 300, -200, shows), add.inputs[1])
+                    shown = add.outputs[0]
+                else:
+                    mix = node("ShaderNodeMixShader", 700, 0)
+                    links.new(shows, mix.inputs["Fac"])
+                    links.new(base, mix.inputs[1])
+                    links.new(emission(lit_b, 300, -200), mix.inputs[2])
+                    shown = mix.outputs[0]
+        if shown is None:
+            shown = see_through(alpha_a, emission(lit_a, 300, 300), 600, 300)
+        links.new(shown, out.inputs["Surface"])
+        mat.use_backface_culling = True
+        if hasattr(mat, "surface_render_method"):
+            mat.surface_render_method = "DITHERED"
+        else:
+            mat.blend_method = "HASHED"
+        return mat
+
+    def read_course_file(folder):
+        """The bytes of a stage folder's course file (`cdat00c.sq`, packed, or a mod stage's `cdat00c`), unpacked;
+        None when the folder has none."""
+        for name in ("cdat00c.sq", "cdat00c"):
+            path = find_path(folder, name)
+            if path:
+                with open(path, "rb") as f:
+                    data = f.read()
+                return unpack(data) if data[:4] == PACKED_MAGIC else data
+        return None
+
+    def import_course(name, data, table, files, folder, collection):
+        """The course's drawn faces as one mesh object `name` in `collection`, with the stage's pictures: each
+        face's two triangles wound as the game sees them (Blender's backface culling then shows what the game
+        shows), a two-sided face's back as triangles of its own, materials by picture (`course_material`), the
+        corners' light as the colour attribute `Light`. Returns the object."""
+
+        def read(relative):
+            path = find_path(files, relative)
+            if not path:
+                return None
+            with open(path, "rb") as f:
+                return f.read()
+
+        look = course_look(data, table, course_info(read), stage_number_of(folder))
+        cache = {}
+        places = (lambda n: find_path(folder, "tx%04d.pcx" % n), lambda n: picture_path(files, n))
+        verts, faces, keys, vertex_of = [], [], {}, {}
+        for triangle in look["triangles"]:
+            corners = []
+            for p in triangle["points"]:
+                # A back has vertices of its own: Blender keeps no two faces on the same three vertices.
+                at = vertex_of.setdefault((p, triangle["back"]), len(verts))
+                if at == len(verts):
+                    verts.append(game_to_blender([v / UNIT for v in look["points"][p]]))
+                corners.append(at)
+            faces.append(mirrored_corners(corners))
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(verts, [], faces)
+        images = {}
+        for triangle in look["triangles"]:
+            for part in (triangle["first"], triangle["over"]):
+                if part is not None and part[0] not in images:
+                    images[part[0]] = course_image(part[0], places, cache)
+        indices = []
+        for triangle in look["triangles"]:
+            key = (triangle["first"], triangle["over"] if triangle["blend"] != NOT_DRAWN else None,
+                   triangle["blend"] if triangle["over"] else BLENDED)
+            if key not in keys:
+                keys[key] = len(mesh.materials)
+                mesh.materials.append(course_material(key, images))
+            indices.append(keys[key])
+        mesh.polygons.foreach_set("material_index", indices)
+        for layer, part in ((COURSE_UV, "uv"), (OVER_UV, "over_uv")):
+            uv = mesh.uv_layers.new(name=layer)
+            uv.data.foreach_set("uv", [c for t in look["triangles"] for u, v in mirrored_corners(t[part])
+                                       for c in (u, 1.0 - v)])
+        mesh.uv_layers.active = mesh.uv_layers[COURSE_UV]
+        light = mesh.color_attributes.new(LIGHT_LAYER, "BYTE_COLOR", "CORNER")
+        light.data.foreach_set("color_srgb", [c for t in look["triangles"] for rgb in mirrored_corners(t["colour"])
+                                              for c in (rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, 1.0)])
+        mesh.color_attributes.active_color = light
+        mesh.color_attributes.render_color_index = mesh.color_attributes.active_color_index
+        strength = mesh.attributes.new(STRENGTH_LAYER, "FLOAT", "CORNER")
+        strength.data.foreach_set("value", [s / 255.0 for t in look["triangles"]
+                                            for s in mirrored_corners(t["strength"])])
+        number = mesh.attributes.new(FACE_LAYER, "INT", "FACE")
+        number.data.foreach_set("value", [t["face"] for t in look["triangles"]])
+        back = mesh.attributes.new(BACK_LAYER, "BOOLEAN", "FACE")
+        back.data.foreach_set("value", [t["back"] for t in look["triangles"]])
+        mesh.update()
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
         return obj
 
     class ImportStage(bpy.types.Operator, ImportHelper):
-        """A stage of the game: its course's shape (no pictures) and its objects, each placed and turned as the
-        course has it, from the stage's table (levels/LEVELnn/LOCALDAT)"""
+        """A stage of the game: its objects, each placed and turned as the course has it, from the stage's table
+        (levels/LEVELnn/LOCALDAT), and (when asked) its course with the stage's pictures and the corners' light"""
         bl_idname = "import_scene.rc2k_stage"
         bl_label = "Rally Championship stage"
         filename_ext = ""
@@ -1131,15 +1936,12 @@ if bpy:
             import_game_model(files, path_of, holder, skins, cache)
             kinds[kind] = holder
         count = 0
-        course_path = find_path(folder, "cdat00c.sq")
-        if course_path:
-            with open(course_path, "rb") as f:
-                course = read_course(unpack(f.read()))
+        data = read_course_file(folder)
+        if data is not None:
+            course = read_course(course_parts(data)[0])
             if with_course:
-                mesh = bpy.data.meshes.new(stage + " course")
-                mesh.from_pydata([pack_axes(p) for p in course["points"]], [], course["faces"])
-                mesh.update()
-                top.objects.link(bpy.data.objects.new(stage + " course", mesh))
+                with open(path, "rb") as f:
+                    import_course(stage + " course", data, f.read(), files, folder, top)
             for slot, point, turns in course["objects"]:
                 holder = kinds.get(slots.get(slot))
                 if holder is None:
@@ -1147,10 +1949,10 @@ if bpy:
                 empty = bpy.data.objects.new("%s slot %d" % (holder.name, slot), None)
                 empty.instance_type = "COLLECTION"
                 empty.instance_collection = holder
-                empty.location = pack_axes(course["points"][point])
-                # The game turns an object by `turns` about its up axis from x towards z; Blender's y is the
-                # game's -z, so in Blender the turn is the other way round.
-                empty.rotation_euler = (0.0, 0.0, -turns * 2 * math.pi)
+                empty.location = game_to_blender(course["points"][point])
+                # The game turns an object by `turns` about its up axis from x towards z: from Blender's x towards
+                # its y under `game_to_blender`.
+                empty.rotation_euler = (0.0, 0.0, turns * 2 * math.pi)
                 top.objects.link(empty)
                 count += 1
         layer = context.view_layer.layer_collection.children.get(top.name)
@@ -1182,3 +1984,6 @@ if bpy:
 
 if __name__ == "__main__" and "--self-test" in sys.argv:
     _self_test()
+    # `--self-test <game folder>` reads every stage of an installed game as well.
+    if sys.argv.index("--self-test") + 1 < len(sys.argv):
+        _check_game_stages(sys.argv[sys.argv.index("--self-test") + 1])
