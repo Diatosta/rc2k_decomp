@@ -14,6 +14,7 @@ the game; both are listed.
 | course | A stage's ground: the faces driven on, the scenery's places, the checkpoints ([Course files](Course-files)). |
 | rally (section) | A group of stages; the championship is a row of them. Saved games call a rally a section. |
 | stage set | One of the stage screen's two lists, simulation and arcade. The arcade set runs each stage the other way. |
+| cheat | A secret name typed as the fourth player's name (Options, player details, player 4); a sound says it was taken, and it lasts until the game is closed. *Captain reversi* (the reversed stages) drives every championship stage the other way, as the arcade set does, and opens the A8 championship; in the arcade it does the opposite (its stages the simulation set's way). In a single rally and a time trial it changes nothing: there the stage screen's stage set chooses the way, as in the original. |
 | event | A whole competition chosen in the menus: a championship, a single rally, a time trial, an arcade game. |
 | event flow | The function that walks an event's screens and races in order ([The front end](The-front-end)). |
 | front end | The menus, as opposed to a race. |

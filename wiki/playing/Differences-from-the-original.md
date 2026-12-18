@@ -435,6 +435,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 
 ## Replays
 
+- **The replay viewer greys its "another replay" button while it shows the last race's replay.** Opening another replay copies it over the last race's (`var/tmprpl`), so while the replay just driven is shown (the viewer opened after a race) the button cannot be chosen, as in the original: the arrow keys and the pad pass over it. The original left it out of the panel then; the button is now drawn in grey, as the other buttons that cannot be used are, so the gap in the row is explained. Save the replay first, then open another from the replays menu.
 - **The car's messages are shown in a replay.** The original drew none while a replay played. The replay's physics runs as the race's did, so the damage and wear warnings (and the other notices a car raises) come at the same moments, and the banner shows them when the viewer's HUD pieces include the message bar (the player's own settings, or those the last race took in). Damage a car already carried into the stage raises its warnings at the stage's start, in the replay as in the race. Replays are unchanged and still compatible both ways.
 - **A replay has no length limit.** The own format held 90 minutes (5400 blocks); the index of a longer
   replay is made as long as the race, with a trailer that says so (a replay of 90 minutes or less is
