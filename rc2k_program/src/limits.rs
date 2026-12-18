@@ -47,6 +47,12 @@ pub const MAX_MESSAGE_CHARS: usize = 512;
 /// action's. An answer over it is refused, and the program is stopped ([When a handler
 /// fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_NAME_BYTES: usize = 48;
+/// The most settings a mod's manifest declares (its `[[settings]]`): the most records of
+/// [`Settings`](crate::query::Settings).
+pub const MAX_MOD_SETTINGS: usize = 5;
+/// The room [`guest::settings`](crate::guest::settings) gives its answer: enough for
+/// [`MAX_MOD_SETTINGS`] settings with names of [`MAX_NAME_BYTES`].
+pub const MAX_SETTINGS_ANSWER_BYTES: usize = 1024;
 /// The most bytes of a HUD piece's id (1 or more of lower-case letters, digits and
 /// `_ . : / -`), as the manifest's `[[hud_pieces]]` and the program's registration give it. A
 /// manifest with a longer one is refused; a registration with one stops the program at its

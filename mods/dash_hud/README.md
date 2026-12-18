@@ -11,7 +11,9 @@ cut to a circle.
   orange needle turns over it.
 - **Gear** (bottom left): the game's own gear frame, with the gear written in the mod's font.
 - **Map** (bottom right): the road round the car as a white line, turned so that the car points up, the other
-  cars as blue dots, inside the game's own map ring. The road runs on under the ring.
+  cars as dots, inside the game's own map ring. The road runs on under the ring. The other players' cars (a
+  split screen, a network race) have the colours the game's own map and progress bar give them; the
+  computer's cars are blue.
 - The game's own three pieces are not drawn while the mod's are on.
 
 ## How to try it
@@ -21,7 +23,10 @@ cut to a circle.
 2. Start the game, go to options, mods, and switch "Dash HUD" on.
 3. Start any race. The three pieces are at the bottom of the screen.
 4. Race again with another car: the dial has that car's scale and red zone.
-5. To switch one piece off: options, mods, Enter on "Dash HUD", HUD. Each piece has one row: who sees it.
+5. To hide the computer's cars on the map: options, mods, Enter on "Dash HUD", and turn "Show the computer's
+   cars on the map" off. The players' cars still show. The switch only changes the drawing: records, replays
+   and network races are the same either way.
+6. To switch one piece off: options, mods, Enter on "Dash HUD", HUD. Each piece has one row: who sees it.
    Switched off there, the game's own piece is back. The game's own switch for the rev counter, the car info or
    the map (the player's HUD options) switches the mod's piece too.
 
@@ -29,7 +34,7 @@ cut to a circle.
 
 ```
 mods/dash_hud/              the mod: what the game loads
-  mod.toml                  the manifest: the program and the three HUD pieces
+  mod.toml                  the manifest: a setting, the program and the three HUD pieces
   programs/dial.png         the dial's face with no scale on it
   programs/needle.png       the needle
   programs/digits.ttf       a small font: the digits and a few letters
@@ -45,4 +50,5 @@ font are made and how to start a mod like it.
 - [Interface programs, HUD pieces](../../wiki/modding/Program-interface.md): the inputs, the drawing commands, the
   pictures, the pieces of the game's HUD
 - [The manifest](../../wiki/modding/Mod-manifest.md): `[[hud_pieces]]`
+- [Settings and variants](../../wiki/modding/Mod-settings.md): `[[settings]]`, and reading one from a program
 - [`damage_hud`](../damage_hud/README.md): a piece that adds to the HUD instead of replacing

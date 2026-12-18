@@ -5,6 +5,14 @@ author = "Sample"
 description = "A sample: its own rev counter (a dial painted for the car in use, with a turning needle), gear and map in place of the game's."
 game = ">= 0.1"
 
+# A switch on the mod's page (Mods page > Dash HUD). The map piece reads it in its frame input;
+# it only changes what the map draws, so it never splits records or replays.
+[[settings]]
+id = "show_computer_cars"
+label = "Show the computer's cars on the map"
+kind = "switch"
+default = true
+
 [[programs]]
 file = "programs/dash_hud.wasm"
 api = 1

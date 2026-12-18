@@ -209,8 +209,10 @@ pub enum ParamKind {
 /// ([`guest::query`](crate::guest::query), at most
 /// [`MAX_QUERIES_PER_CALL`](crate::limits::MAX_QUERIES_PER_CALL) times in one call), read and
 /// write the mod's own store ([`guest::store_get`](crate::guest::store_get),
-/// [`guest::store_put`](crate::guest::store_put)), read the files of its own mod's `programs`
-/// folder, and write to the game's log ([`guest::log`](crate::guest::log)).
+/// [`guest::store_put`](crate::guest::store_put)), read its mod's settings
+/// ([`guest::settings`](crate::guest::settings); a HUD piece has them in its input), read the
+/// files of its own mod's `programs` folder, and write to the game's log
+/// ([`guest::log`](crate::guest::log)).
 ///
 /// # When a handler fails
 ///
@@ -777,7 +779,9 @@ pub enum Event {
     ///   `view.delta_ms` is the time since the piece was last asked for, in milliseconds.
     /// - `viewed`: the slot of the car the view follows.
     /// - `cars`: the cars of the race, at most [`MAX_HUD_CARS`], each a [`CarState`] with its
-    ///   `slot`. The game fills in only the inputs the piece asked for; the fields of the
+    ///   `slot`, who drives it (`driver`: a player of this computer, a player of a network
+    ///   race, or the computer) and the colour the game's own HUD marks it in (`marker_color`).
+    ///   The game fills in only the inputs the piece asked for; the fields of the
     ///   others are 0, empty or `None`. The [`hud`](crate::hud) module has the table of the
     ///   inputs: which fields each fills in, and when they change.
     /// - `course`: the timed places of the course and where the cars are along it, filled in
@@ -785,6 +789,8 @@ pub enum Event {
     /// - `map`: the route and the cars on the map, only with [`HudInput::Map`].
     /// - `screen`, `bar`: where the whole screen and the game's progress bar are, in the view's
     ///   units.
+    /// - `settings`: the settings of the piece's own mod, with the values the player chose
+    ///   ([`Settings`](crate::query::Settings), read by a setting's id).
     ///
     /// # What it must return
     ///

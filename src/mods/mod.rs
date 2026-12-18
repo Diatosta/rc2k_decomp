@@ -3314,8 +3314,8 @@ pub(crate) mod tests {
         assert!(chosen.left_out[0].1.contains("256"));
     }
 
-    /// A mod `id` with a switch `night` (and, with `play`, a slider `grip` that changes play),
-    /// whose pictures `files/x.pcx` has a variant in `v/night/`.
+    /// A mod `id` with a switch `night` (and, with `play`, a slider `grip` that changes play: a
+    /// rally of the mod reads it), whose pictures `files/x.pcx` has a variant in `v/night/`.
     fn with_settings(id: &str, play: bool) -> Folder {
         let play_setting = if play {
             "[[settings]]\nid = \"grip\"\nlabel = \"Grip\"\nkind = \"slider\"\nmin = 0\nmax = 10\ndefault = 5\n"
@@ -3327,7 +3327,12 @@ pub(crate) mod tests {
              [[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\n{play_setting}\
              [[files_if]]\nsetting = \"night\"\nvalue = true\nfolder = \"v/night\"\n"
         );
-        let files = vec!["files/x.pcx".to_owned(), "v/night/files/x.pcx".to_owned()];
+        let mut files = vec!["files/x.pcx".to_owned(), "v/night/files/x.pcx".to_owned()];
+        let rally = "name = \"R\"\n[course]\nprogram = \"other:course_builder\"\n\
+                     [course.args]\ngrip = \"@grip\"\n[[stage]]\ncourse = 41\n[[stage]]\ncourse = 42\n";
+        if play {
+            files.push("rallies/r.toml".to_owned());
+        }
         let result = assess(
             &Found {
                 folder: id,
@@ -3336,7 +3341,10 @@ pub(crate) mod tests {
                 files: &files,
             },
             0,
-            &mut |_, _| {
+            &mut |path, _| {
+                if path == "rallies/r.toml" {
+                    return Ok(rally.as_bytes().to_vec());
+                }
                 let mut head = vec![0u8; 0x80];
                 (head[0], head[3], head[0x41]) = (0x0A, 8, 1);
                 Ok(head)

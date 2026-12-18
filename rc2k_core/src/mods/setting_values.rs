@@ -237,8 +237,10 @@ mod tests {
     use super::*;
     use crate::mods::manifest::Manifest;
 
+    /// `night` brings a looks-only variant; `grip` and `sky` change play, as a rally of the mod
+    /// reads them (`assess` marks them so).
     fn defs() -> Vec<Def> {
-        Manifest::parse(
+        let mut defs = Manifest::parse(
             "id = \"m\"\nname = \"M\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
              [[settings]]\nid = \"night\"\nlabel = \"Night\"\nkind = \"switch\"\ndefault = false\n\
              [[settings]]\nid = \"grip\"\nlabel = \"Grip\"\nkind = \"slider\"\nmin = 0\nmax = 10\ndefault = 5\n\
@@ -246,7 +248,9 @@ mod tests {
              [[files_if]]\nsetting = \"night\"\nvalue = true\nfolder = \"v/night\"\n",
         )
         .unwrap()
-        .settings
+        .settings;
+        crate::mods::setting_def::mark_bound_as_play(&mut defs, ["grip", "sky"]);
+        defs
     }
 
     #[test]

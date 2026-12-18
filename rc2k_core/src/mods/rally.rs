@@ -268,6 +268,13 @@ pub struct ResolvedRules {
 }
 
 impl CourseRules {
+    /// The ids of the settings the rules read.
+    pub fn bound_settings(&self) -> impl Iterator<Item = &str> {
+        self.bound()
+            .into_iter()
+            .filter_map(|(_, id)| id.map(String::as_str))
+    }
+
     /// The settings the rules are bound to, by the rules' names.
     fn bound(&self) -> [(&'static str, Option<&String>); 2] {
         [
@@ -375,6 +382,15 @@ pub struct CourseProgram {
 }
 
 impl CourseProgram {
+    /// The ids of the settings the course reads: its rules' and its arguments'.
+    pub fn bound_settings(&self) -> impl Iterator<Item = &str> {
+        let args = self.args.iter().filter_map(|(_, arg)| match arg {
+            Arg::Setting { id, .. } => Some(id.as_str()),
+            Arg::Fixed(_) => None,
+        });
+        self.rules.bound_settings().chain(args)
+    }
+
     /// Checks the settings the arguments are bound to against the mod's, and keeps what reading
     /// them needs (a choice's ids). Refused, in words: a setting the mod does not declare.
     pub fn bind_args(&mut self, defs: &[Def]) -> Result<(), String> {

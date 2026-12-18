@@ -7,7 +7,7 @@ use crate::race::owner::Race;
 use rc2k_core::race::map::{BLITTED, PIXELS_PER_METRE, TILE, heading_radians, pixels, thinned};
 use rc2k_program::draw::{Point, RectF};
 use rc2k_program::hud::{MapCar, RaceMap};
-use rc2k_program::limits::{MAX_HUD_CARS, MAX_MAP_ROUTE_POINTS};
+use rc2k_program::limits::MAX_MAP_ROUTE_POINTS;
 
 /// The side of a view's map picture, in map pixels.
 const WINDOW_SIDE: f32 = (BLITTED * TILE) as f32;
@@ -24,27 +24,25 @@ fn route(race: &Race, checkpoints: usize) -> Vec<Point> {
         .collect()
 }
 
-/// The cars of the race that are on the course, each where it lies on the map.
+/// The cars of the race that are on the course, each where it lies on the map, with who drives it
+/// and the colour the game's map marks it in. Empty when the cars cannot be read.
 fn cars(race: &Race) -> Vec<MapCar> {
-    let count = (race.shared.view().race_cars as usize).clamp(1, MAX_HUD_CARS);
-    (0..count)
-        .filter_map(|n| {
-            let work = race.shared.work();
-            if !work.has_car_block(n) {
-                return None;
-            }
-            let slot = work.block_number(n).ok()?;
-            drop(work);
-            let car = race.shared.race_car(n).ok()?;
-            if !car.driver_kind.is_car() {
-                return None;
-            }
-            let [x, y] = crate::race::map_scroll::map_position(race, &car).ok()?;
+    let Ok(blocks) = crate::race::snapshot::blocks_in_race(race) else {
+        return Vec::new();
+    };
+    blocks
+        .into_iter()
+        .filter_map(|(block, seat)| {
+            let blocks = race.car_blocks();
+            let car = blocks.cars.get(block)?;
+            let [x, y] = crate::race::map_scroll::map_position(race, car).ok()?;
             Some(MapCar {
-                slot: slot as u8,
+                slot: block as u8,
                 x: pixels(x),
                 y: pixels(y),
                 heading: heading_radians(car.car_heading),
+                driver: seat.driver,
+                marker_color: seat.marker,
             })
         })
         .collect()

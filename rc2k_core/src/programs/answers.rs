@@ -21,8 +21,7 @@ use rc2k_program::limits::{
     MAX_NAME_BYTES, MAX_QUERIES_PER_CALL, MAX_QUERIES_PER_INIT, MAX_QUERY_BYTES_PER_CALL,
     MAX_QUERY_BYTES_PER_INIT,
 };
-use rc2k_program::query::{QueryArgs, SettingRecord, TextWidthRecord, Topic};
-use rc2k_program::tags::course_builder::{SETTING_BOOL, SETTING_CHOICE, SETTING_INT};
+use rc2k_program::query::{QueryArgs, SettingKind, SettingRecord, TextWidthRecord, Topic};
 use rc2k_program::wire::Out;
 use std::fmt;
 use std::sync::Arc;
@@ -44,10 +43,10 @@ pub fn own_setting_records(defs: &[Def], values: &Resolved) -> Result<Vec<Settin
                 ));
             }
             let (kind, number) = match (&def.kind, value) {
-                (Kind::Switch, Value::Switch(on)) => (SETTING_BOOL, i64::from(*on)),
-                (Kind::Slider { .. }, Value::Number(n)) => (SETTING_INT, *n),
+                (Kind::Switch, Value::Switch(on)) => (SettingKind::Switch, i64::from(*on)),
+                (Kind::Slider { .. }, Value::Number(n)) => (SettingKind::Slider, *n),
                 (Kind::Choice(choices), Value::Choice(id)) => (
-                    SETTING_CHOICE,
+                    SettingKind::Choice,
                     choices
                         .iter()
                         .position(|(c, _)| c == id)
@@ -56,12 +55,7 @@ pub fn own_setting_records(defs: &[Def], values: &Resolved) -> Result<Vec<Settin
                 ),
                 _ => return Err(format!("the setting {} has a value of another kind", def.id)),
             };
-            Ok(SettingRecord {
-                own: true,
-                name: def.id.clone(),
-                kind,
-                value: number,
-            })
+            Ok(SettingRecord::new(&def.id, kind, number))
         })
         .collect()
 }
@@ -642,12 +636,7 @@ mod tests {
     #[test]
     fn the_settings_topic_answers_from_what_is_given() {
         let registry = registry();
-        let settings = [SettingRecord {
-            own: false,
-            name: "damage".into(),
-            kind: 0,
-            value: 2,
-        }];
+        let settings = [SettingRecord::new("damage", SettingKind::Switch, 1)];
         let content = Content {
             registry: &registry,
             settings: &settings,
@@ -740,14 +729,14 @@ mod tests {
         let told = own_setting_records(&defs, &values).unwrap();
         let held: Vec<_> = told
             .iter()
-            .map(|s| (s.name.as_str(), s.kind, s.value, s.own))
+            .map(|s| (s.name.as_str(), s.kind, s.value))
             .collect();
         assert_eq!(
             held,
             [
-                ("night", SETTING_BOOL, 1, true),
-                ("length", SETTING_INT, 5, true),
-                ("season", SETTING_CHOICE, 1, true)
+                ("night", SettingKind::Switch, 1),
+                ("length", SettingKind::Slider, 5),
+                ("season", SettingKind::Choice, 1)
             ]
         );
         let wrong: Resolved = vec![

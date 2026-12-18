@@ -7,6 +7,7 @@
 //! splits. A part of it is handed to a program only when the program asked for it
 //! (`rc2k_program::hud::HudInput`, `CarSnapshot::state`).
 
+use crate::hud::drivers::Seat;
 use rc2k_program::hud::{CarState, Engine, HudInput, HudInputs, Rival};
 use rc2k_program::limits::{
     DAMAGE_GAUGES, MAX_COURSE_PLACES, MAX_HUD_CARS, MAX_HUD_MESSAGE_CHARS, MAX_PACE_NOTES,
@@ -192,6 +193,8 @@ pub fn gauge_value(bits: u32) -> u32 {
 pub struct RawCar {
     /// The race's number of the car.
     pub slot: u8,
+    /// Who drives it, and the colour the HUD marks it in (`hud::drivers`).
+    pub seat: Seat,
     /// The car's place in the race.
     pub place: u32,
     pub checkpoint: u32,
@@ -290,6 +293,8 @@ impl fmt::Display for Unreadable {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarSnapshot {
     pub slot: u8,
+    /// Who drives it, and the colour the HUD marks it in.
+    pub seat: Seat,
     /// 1 for the first, 0 when the race has none to give.
     pub position: u8,
     /// A stage has no laps: 0.
@@ -349,6 +354,7 @@ impl CarSnapshot {
         let ms = |ticks: u32| ticks.saturating_mul(MS_PER_TICK);
         Ok(CarSnapshot {
             slot: raw.slot,
+            seat: raw.seat,
             position,
             lap: 0,
             checkpoint: u16::try_from(raw.checkpoint).unwrap_or(u16::MAX),
@@ -389,6 +395,8 @@ impl CarSnapshot {
         let position = inputs.has(HudInput::Position);
         CarState {
             slot: self.slot,
+            driver: self.seat.driver,
+            marker_color: self.seat.marker,
             position: if position { self.position } else { 0 },
             lap: if position { self.lap } else { 0 },
             checkpoint: if position || inputs.has(HudInput::Course) {
@@ -515,6 +523,10 @@ mod tests {
     fn raw() -> RawCar {
         RawCar {
             slot: 2,
+            seat: Seat {
+                driver: rc2k_program::hud::Driver::Player(0),
+                marker: Some([255, 255, 255, 255]),
+            },
             place: 3,
             checkpoint: 40,
             speed_digits: 98,
@@ -716,7 +728,16 @@ mod tests {
         assert_eq!((all.speed, all.rpm, all.gear), (98.0, 6100.0, 4));
         assert_eq!((all.position, all.checkpoint), (3, 40));
         let none = car.state(HudInputs::NONE);
-        assert_eq!(none, CarState::new(2));
+        // Who drives and the marker's colour are always told.
+        assert_eq!(
+            none,
+            CarState {
+                driver: car.seat.driver,
+                marker_color: car.seat.marker,
+                ..CarState::new(2)
+            }
+        );
+        assert_eq!(none.driver, rc2k_program::hud::Driver::Player(0));
         assert_eq!(none.slot, 2);
         assert!(none.damage.is_empty() && none.splits.is_empty());
         assert_eq!(

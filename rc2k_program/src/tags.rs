@@ -139,6 +139,8 @@ pub mod interface {
     pub const IN_HUD_CAR: u16 = 0x0209;
     /// Input of `hud.frame`, at most once: the map, its route and the cars on it.
     pub const IN_HUD_MAP: u16 = 0x021B;
+    /// Input of `hud.frame`, once per setting of the mod (`query::SettingRecord`).
+    pub const IN_HUD_SETTING: u16 = 0x021E;
     /// Input of `editor.overlay`, once: which overlay and what the drawing depends on.
     pub const IN_EDITOR_OVERLAY: u16 = 0x020C;
     /// Input of `editor.open`, `editor.tool`, `editor.command`, `editor.menu_pick`, `editor.panel`
@@ -383,6 +385,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(interface::IN_HUD_VIEW),
     named!(interface::IN_HUD_CAR),
     named!(interface::IN_HUD_MAP),
+    named!(interface::IN_HUD_SETTING),
     named!(interface::IN_EDITOR_OVERLAY),
     named!(interface::IN_EDITOR_OPEN),
     named!(interface::IN_EDITOR_TOOL),
@@ -558,6 +561,7 @@ mod tests {
             IN_HUD_VIEW,
             IN_HUD_CAR,
             IN_HUD_MAP,
+            IN_HUD_SETTING,
             IN_COURSE_PLACE,
             IN_COURSE_CAR,
             IN_RESULTS,

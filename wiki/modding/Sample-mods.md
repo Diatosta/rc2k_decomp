@@ -21,7 +21,7 @@ fingerprint ([What goes in a mod folder](Mod-folder#the-tree)). Keep one in your
 | `sample_car` | A new car that borrows a game car's model, and more power for one of the game's. | `mods/sample_car/README.md` |
 | `hires_sample` | One 2048 x 2048 picture in place of a texture. | `mods/hires_sample/README.md` |
 | `damage_hud` | A piece of HUD drawn by an interface program (WebAssembly). | `mods/damage_hud/README.md` |
-| `dash_hud` | Pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod. | `mods/dash_hud/README.md` |
+| `dash_hud` | Pieces that replace the game's rev counter, gear and map: pictures, a picture the program paints, a font of the mod; the map's cars in the game's colours, and a setting that hides the computer's cars. | `mods/dash_hud/README.md` |
 | `widgets_gallery` | One page with every widget a program's page can draw. | `mods/widgets_gallery/README.md` |
 | `career_test` | A small career on the programs' API: a store, pages, races with upgrades, prizes. | `mods/career_test/README.md` |
 | `race_probe` | Five entries that start races set up by the program (rivals, a set-up, a fragile car, a rally of a list of stages, dusk and rain), and the race's events told back. | `mods/race_probe/README.md` |
@@ -50,6 +50,7 @@ To use them, install the Blender extension that holds both add-ons: `python3 too
 | Add models and pictures for stage makers | `rc2k_test_pack` (open `tools/blender/samples/rc2k_test_pack.blend`) |
 | Draw on the HUD | `damage_hud` |
 | Replace a piece of the game's HUD, draw pictures | `dash_hud` |
+| Read a setting of the mod from a program | `dash_hud` (`show_computer_cars`) |
 | Make a page of your own | `widgets_gallery`, then `career_test` |
 | Start a race from a program | `race_probe`, then `career_test` |
 | Build a course by program, or add an editor mode | `rebuild_test` and `markers`, then `connected` |
