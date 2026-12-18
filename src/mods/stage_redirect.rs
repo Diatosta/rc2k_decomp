@@ -31,6 +31,8 @@ pub struct Selected {
     has_menu_picture: bool,
     /// Whether the stage is cut into sections (`sections.toml`).
     has_sections: bool,
+    /// Whether the stage has pace notes of its own (`pacenotes.toml`).
+    has_pace_notes: bool,
     /// Where the mod's files are, as a path from the game's folder: `mods\<id>\stages\<name>\`.
     folder: String,
     /// The pictures a variant in force stands in for: each picture's file name and the folder it
@@ -74,6 +76,7 @@ impl Selected {
                 .then(|| format!("files/maps/map{:02}.sq", stage.def.base_course)),
             has_menu_picture: stage.has_menu_picture,
             has_sections: stage.has_sections,
+            has_pace_notes: stage.has_pace_notes,
             folder: format!(
                 "{home}{}\\{}\\",
                 stage::FOLDER.trim_end_matches('/'),
@@ -114,8 +117,13 @@ impl Selected {
         self.has_sections
     }
 
-    /// The whole of a file of the stage's folder (its sections' file, a look), from the mod's
-    /// folder or archive.
+    /// Whether the stage has pace notes of its own.
+    pub fn has_pace_notes(&self) -> bool {
+        self.has_pace_notes
+    }
+
+    /// The whole of a file of the stage's folder (its sections' file, a look, its pace notes),
+    /// from the mod's folder or archive.
     pub fn read_file(&self, file: &str) -> Result<Vec<u8>, String> {
         let path = crate::files::resolve_path::resolve_unmodded(
             format!("{}{file}", self.folder).as_bytes(),
@@ -202,6 +210,7 @@ mod tests {
             has_map: false,
             has_menu_picture: false,
             has_sections: false,
+            has_pace_notes: false,
             pictures: Vec::new(),
         }
     }

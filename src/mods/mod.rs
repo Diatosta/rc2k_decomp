@@ -1529,6 +1529,8 @@ pub struct ModStage {
     pub has_menu_picture: bool,
     /// Whether the stage is cut into sections (`sections.toml`).
     pub has_sections: bool,
+    /// Whether the stage has pace notes of its own (`pacenotes.toml`).
+    pub has_pace_notes: bool,
     /// The pictures of the stage that a variant in force stands in for: the picture's file name
     /// and the folder it is in instead of the stage's own, as a path from the mod's folder
     /// (`variants/night/stages/flat/`).
@@ -1588,6 +1590,10 @@ fn stages_in(folders: &[Folder], in_force: &[String], values: &Values) -> Vec<Mo
                 has_sections: accepted.keys.contains(&rc2k_core::mods::stage::key(
                     &def.id,
                     rc2k_core::mods::sections::FILE,
+                )),
+                has_pace_notes: accepted.keys.contains(&rc2k_core::mods::stage::key(
+                    &def.id,
+                    rc2k_core::race::pace_file::FILE,
                 )),
                 pictures: stage_pictures(accepted, def, values),
             })

@@ -6,6 +6,7 @@
 //! stages/<id>/localdat     (optional) the stage's settings laid over the base stage's
 //! stages/<id>/sections.toml  (optional) the stage cut into sections (`mods::sections`)
 //! stages/<id>/<name>.look  (optional) a section's look, in the settings' format
+//! stages/<id>/pacenotes.toml (optional) the co-driver's calls (`race::pace_file`)
 //! ```
 //!
 //! `description`, `length_m`, `surfaces`, `temperature` and `start` are optional: what the stage's page
@@ -14,9 +15,10 @@
 //! `base` is one of the game's 36 stages: the new stage is driven with that stage's number, so its
 //! texts, map, pictures, settings (`localdat`: textures, objects, light, fog and sky) and class
 //! times are the base stage's, and only the course (and, when the mod has one, the settings laid
-//! over the base's) are the mod's. The co-driver's calls are the course's own: the pace-note codes
-//! of its route markers (none on a road the editor laid, so its co-driver is silent; a copy of a
-//! game stage keeps the copy's). The files are the mod's data files, so they are
+//! over the base's) are the mod's. The co-driver's calls are the stage's own: those its
+//! `pacenotes.toml` gives a direction it lists, otherwise the pace-note codes of the course's route
+//! markers (none on a road the editor laid, so its co-driver is silent; a copy of a game stage
+//! keeps the copy's). The files are the mod's data files, so they are
 //! part of its fingerprint: a replay or a saved game made on the stage is played back only with
 //! the same stage.
 
@@ -50,13 +52,14 @@ pub const VIEWS: &str = "views.toml";
 
 /// The files a stage's folder may hold besides its pictures (`picture_number`) and its sections'
 /// looks (`super::sections::is_look_file`).
-const FILES: [&str; 6] = [
+const FILES: [&str; 7] = [
     MANIFEST,
     COURSE,
     PREFS,
     MAP,
     MENU_PICTURE,
     super::sections::FILE,
+    crate::race::pace_file::FILE,
 ];
 
 /// The first and the last picture number a stage's own pictures may have: numbers of the game's
