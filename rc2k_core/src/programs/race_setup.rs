@@ -11,10 +11,13 @@
 //! reason.
 
 use crate::menu::player::{Player, SetupField};
+use crate::mods::id::ContentId;
+use crate::mods::rally::Rally;
 use crate::race::snapshot::{GAUGES, TYRE_GAUGES};
-use rc2k_program::action::{Modifiers, Opponents, StartState};
+use rc2k_program::action::{Modifiers, Opponents, StageRef, StartState};
 use rc2k_program::limits::{
-    DAMAGE_GAUGES, MAX_OPPONENTS, MAX_SKILL, MODIFIER_MAX, MODIFIER_MIN, MODIFIER_NEUTRAL, WHEELS,
+    DAMAGE_GAUGES, FIRST_MOD_STAGE_PLACE, MAX_OPPONENTS, MAX_SKILL, MODIFIER_MAX, MODIFIER_MIN,
+    MODIFIER_NEUTRAL, WHEELS,
 };
 use rc2k_program::service::{SETUP_MOST, SETUPS};
 use std::ops::RangeInclusive;
@@ -296,6 +299,20 @@ pub struct RaceSetup {
     /// Whether the race is a time trial, whose cars' set-up is the player's to choose in its
     /// service area (every other event's menus give each car the standard set-up).
     pub time_trial: bool,
+    /// Set for a race on a rally made for it from the program's own list of stages.
+    pub made: Option<MadeRally>,
+}
+
+/// A rally made in memory for one run from a program's list of stages: a table of the mods'
+/// rallies' kind, after theirs, that no menu lists and whose times enter no records. It is there
+/// from the pick to the end of the run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeRally {
+    /// The stages in the order they are driven, each with its way: one to `MOST_MOD_STAGES`.
+    pub stages: Vec<StageRef>,
+    /// The table's place among the mods' rallies' tables, from 0: the one after the rallies of
+    /// the mods in force.
+    pub table: u32,
 }
 
 /// A whole rally a program asked for: which of the championship's sections is its rally.
@@ -307,7 +324,8 @@ pub struct RallyPlan {
     pub stages: u32,
     /// The rally of the mods in force (counted from 0 among them) whose stages the section is made
     /// of for the run: the first section's records are put aside and a section of that rally's
-    /// stages stands in their place until the rally is over. None for the game's own rallies.
+    /// stages stands in their place until the rally is over. A rally made of a program's list
+    /// (`RaceSetup::made`) is the one after the mods' own. None for the game's own rallies.
     pub mod_rally: Option<u32>,
 }
 
@@ -327,6 +345,67 @@ pub fn rally_plan(place: usize, stages: usize) -> Option<RallyPlan> {
         section: MOD_SECTION,
         stages: stages as u32,
         mod_rally: Some((place - CHAMPIONSHIP_RALLIES) as u32),
+    })
+}
+
+/// The name, inside the mod of the program that asked for it, of the rally made of a program's
+/// list of stages (no file has it: the rally is in memory alone).
+pub const MADE_RALLY_ID: &str = "made_rally";
+
+/// The rally that `made` describes, named `name`: its stages in the list's order, each one of
+/// the game's (by its course number) or the stage of a mod at that place past
+/// `FIRST_MOD_STAGE_PLACE` in `mod_stages` (the stages of the mods in force, in the registry's
+/// order), each driven the way the list says. It has no course program, no drives and the
+/// standard arcade rivals. Refused, in words: a list of no stage or of more than a rally holds,
+/// and a number no stage has.
+pub fn made_rally(name: &str, made: &MadeRally, mod_stages: &[ContentId]) -> Result<Rally, String> {
+    use crate::mods::rally::{Direction, Place, Stage, track_of_course};
+    if !(1..=MOD_RALLY_STAGES).contains(&made.stages.len()) {
+        return Err(format!(
+            "a list of {} stages: a rally made of a list has one to {MOD_RALLY_STAGES}",
+            made.stages.len()
+        ));
+    }
+    let stage = |listed: &StageRef| {
+        let place = match listed.place.checked_sub(FIRST_MOD_STAGE_PLACE) {
+            Some(n) => mod_stages.get(n as usize).cloned().map(Place::Mod),
+            None => track_of_course(listed.place).map(|track| Place::Game {
+                course: listed.place,
+                track,
+            }),
+        };
+        Ok(Stage {
+            place: place.ok_or_else(|| format!("the stage {} is not there", listed.place))?,
+            direction: if listed.backwards {
+                Direction::Reverse
+            } else {
+                Direction::Forward
+            },
+        })
+    };
+    Ok(Rally {
+        id: MADE_RALLY_ID.to_owned(),
+        name: name.to_owned(),
+        stages: made
+            .stages
+            .iter()
+            .map(stage)
+            .collect::<Result<_, String>>()?,
+        course: None,
+        description: None,
+        drives: Vec::new(),
+        arcade: Default::default(),
+    })
+}
+
+/// The plan for a rally made of a program's list of `stages` stages, whose table is at `table`
+/// among the mods' rallies' tables: a section made of its stages, as a mod's rally has. None for
+/// a list of no stage or of more than a section holds.
+pub fn made_rally_plan(table: u32, stages: usize) -> Option<RallyPlan> {
+    (1..=MOD_RALLY_STAGES).contains(&stages).then(|| RallyPlan {
+        section: MOD_SECTION,
+        stages: stages as u32,
+        mod_rally: Some(table),
     })
 }
 
@@ -409,10 +488,12 @@ impl RaceSetup {
     /// Whether the race is one the game's own menus could have started: nothing about the cars
     /// or the field is changed that the menus do not let the player change, so its times are the
     /// game's records' times. Any other race's are not kept there (the program has them in the
-    /// results). A set-up is the menus' in a time trial alone.
+    /// results). A set-up is the menus' in a time trial alone, and a rally made of a program's
+    /// list is no rally of the menus.
     pub fn is_plain(&self) -> bool {
         self.field.is_none()
             && self.rally.is_none()
+            && self.made.is_none()
             && self.cars.iter().all(|c| {
                 c.boosts.is_neutral()
                     && c.start.is_empty()
@@ -593,6 +674,87 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_stages_makes_a_rally_of_them_in_order_each_its_own_way() {
+        use crate::mods::rally::{Direction, Place};
+        let mod_stage: ContentId = "wales:hill".parse().unwrap();
+        let made = |stages: &[(u32, bool)]| MadeRally {
+            stages: stages.iter().map(|&(p, b)| StageRef::new(p, b)).collect(),
+            table: 2,
+        };
+        let rally = made_rally(
+            "Probe",
+            &made(&[(41, false), (FIRST_MOD_STAGE_PLACE, true), (26, true)]),
+            std::slice::from_ref(&mod_stage),
+        )
+        .unwrap();
+        assert_eq!(
+            (rally.id.as_str(), rally.name.as_str()),
+            ("made_rally", "Probe")
+        );
+        // The stage choice would show its three stages, and none is a drive.
+        assert_eq!(rally.menu_stages(), 3);
+        assert!(!rally.follows_set() && rally.drive(0).is_none());
+        let stages: Vec<(Place, Direction)> = rally
+            .stages
+            .iter()
+            .map(|s| (s.place.clone(), s.direction))
+            .collect();
+        assert_eq!(
+            stages,
+            [
+                (
+                    Place::Game {
+                        course: 41,
+                        track: 0
+                    },
+                    Direction::Forward
+                ),
+                (Place::Mod(mod_stage), Direction::Reverse),
+                (
+                    Place::Game {
+                        course: 26,
+                        track: 35
+                    },
+                    Direction::Reverse
+                ),
+            ]
+        );
+        // Its section is a mod rally's, in the table after the mods' own.
+        let plan = made_rally_plan(2, 3).unwrap();
+        assert_eq!(
+            (plan.section, plan.stages, plan.mod_rally),
+            (MOD_SECTION, 3, Some(2))
+        );
+        assert!(made_rally_plan(2, 0).is_none() && made_rally_plan(2, 7).is_none());
+        // What is not there is refused by its number, and so is a list too long or empty.
+        let refused = |stages: &[(u32, bool)]| made_rally("P", &made(stages), &[]).unwrap_err();
+        assert!(refused(&[(41, false), (47, false)]).contains("the stage 47 is not there"));
+        assert!(refused(&[(FIRST_MOD_STAGE_PLACE, false)]).contains("is not there"));
+        assert!(refused(&[]).contains("one to 6"));
+        assert!(refused(&[(41, false); 7]).contains("one to 6"));
+    }
+
+    #[test]
+    fn a_made_rally_keeps_a_race_out_of_the_records() {
+        let race = |made: Option<MadeRally>| RaceSetup {
+            token: 0,
+            cars: Vec::new(),
+            field: None,
+            rally: None,
+            time_trial: true,
+            made,
+        };
+        assert!(race(None).is_plain());
+        assert!(
+            !race(Some(MadeRally {
+                stages: vec![StageRef::new(41, false)],
+                table: 0
+            }))
+            .is_plain()
+        );
+    }
+
+    #[test]
     fn a_set_up_keeps_a_time_trial_in_the_records_and_any_other_race_out_of_them() {
         let race = |time_trial: bool, items: &[(u8, u32)]| RaceSetup {
             token: 0,
@@ -604,6 +766,7 @@ mod tests {
             field: None,
             rally: None,
             time_trial,
+            made: None,
         };
         assert!(race(false, &[]).is_plain());
         assert!(race(true, &[]).is_plain());

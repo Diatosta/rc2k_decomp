@@ -28,6 +28,7 @@ pub(crate) mod interface;
 #[cfg(test)]
 mod interface_tests;
 pub(crate) mod interpreter;
+pub(crate) mod made_rally;
 pub(crate) mod menus;
 #[cfg(test)]
 #[path = "../../tools/programs/connected_goldens/mod.rs"]

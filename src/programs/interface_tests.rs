@@ -2510,11 +2510,12 @@ mod race_probe {
             panic!("no race: {result:?} {:?}", host.status("probe"));
         };
         assert_eq!(spec.token, 4243);
-        // The game's stage 41 is the first of its first rally; backwards is the second set.
+        // The game's stage 41 is the first of its first rally; backwards is the second set, which
+        // lists the game's rallies in the reverse order (the first is its sixth).
         let (launch, setup) =
             rc2k_core::programs::interface::start::launch_of(&spec, &registry()).unwrap();
         assert_eq!(launch.mode, Mode::TimeTrial);
-        assert_eq!(launch.stage, Some(Stage::Place { rally: 1, stage: 1 }));
+        assert_eq!(launch.stage, Some(Stage::Place { rally: 6, stage: 1 }));
         assert_eq!(launch.stage_set, Some(Choice::Number(2)));
         // The automatic gearbox is the car choice's third.
         assert_eq!(launch.gearboxes[0], Some(Choice::Number(3)));
