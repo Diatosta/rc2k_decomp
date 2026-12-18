@@ -1,6 +1,7 @@
 //! The course builder of the sample mod `rebuild_test`: the course of the mod's rally
-//! (`rallies/sample.toml`), with the edits of the mode's document, in the stage editor and in a
-//! race alike.
+//! (the file mods/rebuild_test/rallies/sample.toml, whose `[course]` names this builder as
+//! `program = "rebuild_test:course_builder"`), with the edits of the mode's document, in the stage
+//! editor and in a race alike.
 //!
 //! The game asks for the course in two phases:
 //!
@@ -96,7 +97,8 @@ fn build_course(job: BuildIn) -> Result<Course, Failure> {
 fn stage_course(job: &BuildIn) -> Result<Course, Failure> {
     let stage = job.stages.first().ok_or("the job names no stage")?;
 
-    // The stage's course file (its faces, objects and checkpoints).
+    // The stage's course file (its faces, objects and checkpoints): a file of the game's, not
+    // of the mod's.
     let mut course_file = guest::read_file(&stage.course_file())?;
     let faces = read_number(&course_file, FACES_AT)?;
     // The second stage set and the arcade drive a rally's stages the other way round.
@@ -106,8 +108,8 @@ fn stage_course(job: &BuildIn) -> Result<Course, Failure> {
     // The checkpoints along the road, and which of them are timed.
     let route = route_of(&course_file)?;
 
-    // The stage's preferences (its light, its fog, its sounds), in a block of the size the
-    // game wants whatever the file's length.
+    // The stage's preferences (its light, its fog, its sounds; a file of the game's), in a
+    // block of the size the game wants whatever the file's length.
     let stage_preferences = guest::read_file(&stage.preferences_file())?;
     let mut preferences = vec![0u8; PREFERENCES_BYTES];
     let length = stage_preferences.len().min(PREFERENCES_BYTES);

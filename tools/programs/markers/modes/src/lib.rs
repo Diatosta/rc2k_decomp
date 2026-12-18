@@ -44,8 +44,9 @@ use std::cell::Cell;
 
 /// The ids of the two modes: the mod's id, a colon, a name. `markers:place` is offered in the
 /// stage editor on a stage of the mod itself; `markers:course` is opened from the mod's entry on
-/// the mods page, on the course of the mod's rally (`rallies/sample.toml`), which the mod's
-/// course builder makes.
+/// the mods page, on the course of the mod's rally (the file mods/markers/rallies/sample.toml),
+/// which the mod's course builder makes. The words the editor shows ("Markers", the help, the
+/// tool's and commands' names) are plain words in this file: the mod has no language files.
 const PLACE_MODE: &str = "markers:place";
 const COURSE_MODE: &str = "markers:course";
 
@@ -93,7 +94,9 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
                Ctrl+K renames the chosen marker, the panel lists them and sets the height and colour of new ones."
         .into();
     // The document the markers are kept in: a file of the mod's store for each stage
-    // (`{target}` is the stage's key), and the one kind of entry it holds.
+    // (`{target}` is the stage's key), and the one kind of entry it holds. The editor writes
+    // the file when the player saves: in the mod's folder, mods/markers/markers/<stage>.toml,
+    // for a mod installed as a folder. The mod ships none.
     place_mode.documents = vec![DocumentSpec::new(
         DOCUMENT,
         "markers/{target}.toml",
@@ -129,13 +132,15 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     place_mode.overlays = vec![pins];
 
     // The same mode on the course of the mod's rally, which the mod's course builder makes
-    // (`markers_builder.wasm`, the second program of `mod.toml`: the course of a stage of the
-    // game). It is built in two phases: after each change of the markers the builder's second
-    // phase stands the poles again, and a race on the rally is built the same way.
+    // (`programs/markers_builder.wasm`, the second program of the manifest mods/markers/mod.toml:
+    // the course of a stage of the game). It is built in two phases: after each change of the
+    // markers the builder's second phase stands the poles again, and a race on the rally is
+    // built the same way.
     let mut course_mode = place_mode.clone();
     course_mode.id = COURSE_MODE.into();
     course_mode.label = "Markers (built course)".into();
     course_mode.course = ModeCourse::BuiltInTwoPhases;
+    // Its markers go to a file of their own, mods/markers/markers/course-<target>.toml.
     course_mode.documents[0].template = "markers/course-{target}.toml".into();
 
     // Both modes have the same handlers: the function the editor calls for each thing the
@@ -165,7 +170,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
 /// The handler of `Event::MenuEntries` for the mods page: one entry for each course the mod's
 /// course builder makes for a rally. The game lists them in `menu.drive_documents`: a rally whose
 /// `[course]` names this mod's builder is one drive, and a drive has one document, the file the
-/// markers put on its course are kept in. This mod's rally gives one: "Markers sample, forwards".
+/// markers put on its course are kept in. This mod's rally, mods/markers/rallies/sample.toml
+/// (`name = "Markers sample"`), gives one: "Markers sample, forwards".
 fn mods_page_entries(menu: EntriesIn) -> Result<EntriesOut, Failure> {
     let mut entries = EntriesOut::new();
     for document in menu.drive_documents {

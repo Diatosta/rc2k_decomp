@@ -7,6 +7,12 @@
 //!
 //! The program never holds the document. It is called with an event, asks the game what it needs
 //! (queries) and answers with ops, which the game checks and applies.
+//!
+//! The mod's files this program works with, in mods/connected/: `mod.toml` names it and its HUD
+//! piece `route_bar`; a drive's document is `programs/joins/<target>.toml` (`wales_fwd.toml`,
+//! `wales_back.toml`, ...), whose name `rallies/connected.toml` gives (`document = "wales"`, the
+//! way added). The words the editor and the mods page show are plain words in the code: the mod
+//! has no language files.
 #![deny(unsafe_code)]
 
 mod cheap_hash;

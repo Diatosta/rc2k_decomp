@@ -9,15 +9,19 @@ walks through the mod's files and the code.
 
 ## The files
 
-```
-mods/markers/                       the mod: what the game loads
-  mod.toml                          the manifest: the two programs
-  rallies/sample.toml               the rally: one drive, on a course the course builder makes
-tools/programs/markers/
-  kinds/src/lib.rs                  what the two programs share: the kind of entry "marker" and its colours
-  modes/src/lib.rs                  the interface program: the mods page's entry and the editor modes
-  builder/src/lib.rs                the course builder: the stage's course, and a pole at each marker
-```
+The mod has two halves: what the game loads, in `mods/markers/`, and the programs' source, here in
+`tools/programs/markers/`. The words the editor shows are plain words in the code: the mod has no language files.
+
+| File | What it is for |
+| --- | --- |
+| `mods/markers/mod.toml` | the manifest: the interface program, and the course builder `programs/markers_builder.wasm` the course mode opens on |
+| `mods/markers/rallies/sample.toml` | the rally "Markers sample": one drive, on a course the course builder makes; the mods page's entry is its document |
+| `mods/markers/programs/markers.wasm`, `mods/markers/programs/markers_builder.wasm` | the built programs (made by the build, not kept in git) |
+| `mods/markers/markers/<target>.toml`, `mods/markers/markers/course-<target>.toml` | the markers of a stage, and of the rally's course: the documents the editor writes when the player saves (the templates `markers/{target}.toml` and `markers/course-{target}.toml`; the mod ships none) |
+| `mods/markers/README.md` | what the player sees and how to try it |
+| `tools/programs/markers/kinds/src/lib.rs` | what the two programs share: the kind of entry "marker" and its colours |
+| `tools/programs/markers/modes/src/lib.rs` | the interface program: the mods page's entry and the editor modes |
+| `tools/programs/markers/builder/src/lib.rs` | the course builder: the stage's course, and a pole at each marker |
 
 Each folder is a crate (`Cargo.toml`): `markers_kinds` a plain library, `markers` and `markers_builder` the two
 programs (`programs/markers.wasm`, `programs/markers_builder.wasm`), each with the kinds built in.

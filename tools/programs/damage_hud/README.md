@@ -6,16 +6,20 @@ walks through the mod's files and the program's code.
 
 ## The files
 
-```
-mods/damage_hud/                    the mod: what the game loads
-  mod.toml                          the manifest: the program and the piece of HUD
-  lang/en.toml                      the labels (also de, es, fr, it, pt)
-tools/programs/damage_hud/          the program's source
-  Cargo.toml                        the crate: its name, its one dependency (the API crate rc2k_program) and the
-                                    features `demo`, `demo_zero`, `demo_full`
-  src/lib.rs                        the program: `init` and the function that draws the piece
-  src/layout.rs                     where the labels' backing plate goes: arithmetic, with tests
-```
+The mod has two halves: what the game loads, in `mods/damage_hud/`, and the program's source, here in
+`tools/programs/damage_hud/`. The code names the files of the first half: the piece's id of `mod.toml` and the labels'
+keys of `lang/`.
+
+| File | What it is for |
+| --- | --- |
+| `mods/damage_hud/mod.toml` | the manifest: the program, and the piece of HUD `id = "damage"` that `DAMAGE_PIECE` names |
+| `mods/damage_hud/lang/en.toml` | the English words of the three labels the code names as `text:engine`, `text:gearbox`, `text:body` (`engine = "ENG"`, ...) |
+| `mods/damage_hud/lang/de.toml`, `es.toml`, `fr.toml`, `it.toml`, `pt.toml` | the same three keys in German, Spanish, French, Italian and Portuguese, for a player who plays the game in that language |
+| `mods/damage_hud/programs/damage_hud.wasm` | the built program (made by the build, not kept in git) |
+| `mods/damage_hud/README.md` | what the player sees and how to turn the piece on and off |
+| `tools/programs/damage_hud/Cargo.toml` | the crate: its name, its one dependency (the API crate `rc2k_program`) and the features `demo`, `demo_zero`, `demo_full` |
+| `tools/programs/damage_hud/src/lib.rs` | the program: `init` and the function that draws the piece |
+| `tools/programs/damage_hud/src/layout.rs` | where the labels' backing plate goes: arithmetic, with tests |
 
 ## How it works
 
