@@ -25,6 +25,8 @@ pub enum Font {
     Cell,
     /// The player's own row (a program's table row it marked).
     Marked,
+    /// A list row a program marked: the list's own size, in the own row's red.
+    ListMarked,
     /// A question's text (the game's own questions' font).
     Question,
     /// The caption button's text, in its two looks and the one blended from them by the time since
@@ -164,7 +166,7 @@ pub enum PageLine {
         left: Vec<u8>,
         right: Vec<u8>,
         grey: Option<(i32, i32)>,
-        /// In the player's own row's font.
+        /// In the list's size and the player's own row's colour.
         marked: bool,
         /// A switch's state drawn as the checklist's tick (true) or cross in place of the right text.
         tick: Option<bool>,
@@ -247,7 +249,7 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
             } => {
                 let (font, left_x, right_x) = match (grey, marked) {
                     (Some((l, r)), _) => (Font::Grey, spot.left + l, spot.value + r),
-                    (None, true) => (Font::Marked, spot.left, spot.value),
+                    (None, true) => (Font::ListMarked, spot.left, spot.value),
                     (None, false) => (Font::Value, spot.left, spot.value),
                 };
                 last = s.line(font, left, left_x, y)?;
@@ -267,7 +269,7 @@ pub fn program_page_lines<S: Screen<Font = Font, Work = Work>>(
             } => {
                 let font = match (grey, marked) {
                     (Some(_), _) => Font::Grey,
-                    (None, true) => Font::Marked,
+                    (None, true) => Font::ListMarked,
                     (None, false) => Font::Value,
                 };
                 let (left_shift, number_shift) = grey.unwrap_or((0, 0));

@@ -6,13 +6,17 @@ try it; this one walks through the mod's files and the program's code.
 
 ## The files
 
-```
-tools/programs/race_probe/
-  mod/mod.toml                the manifest: the mod's name and its one program
-  mod/programs/race_probe.wasm    the program (built; not kept in git)
-  Cargo.toml                  the crate: its name and its one dependency, the API crate rc2k_program
-  src/lib.rs                  the whole program
-```
+The mod has two halves: what the game loads, in `tools/programs/race_probe/mod/` (a test mod, beside its source), and
+the program's source, in `tools/programs/race_probe/`. The labels and messages are plain words in the code: the mod has
+no language files.
+
+| File | What it is for |
+| --- | --- |
+| `tools/programs/race_probe/mod/mod.toml` | the manifest: the mod's name and its one program |
+| `tools/programs/race_probe/mod/programs/race_probe.wasm` | the built program (made by the build, not kept in git) |
+| `tools/programs/race_probe/mod/README.md` | what the player sees and how the game's tests use it |
+| `tools/programs/race_probe/Cargo.toml` | the crate: its name and its one dependency, the API crate `rc2k_program` |
+| `tools/programs/race_probe/src/lib.rs` | the whole program |
 
 ## How it works
 

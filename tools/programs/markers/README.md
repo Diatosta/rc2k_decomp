@@ -6,14 +6,19 @@ and the program's code.
 
 ## The files
 
-```
-mods/markers/                       the mod: what the game loads
-  mod.toml                          the manifest: the program, and the course builder
-  rallies/sample.toml               the rally: one drive, on a course the course builder makes
-tools/programs/markers/             the program's source
-  Cargo.toml                        the crate: its name and its one dependency, the API crate rc2k_program
-  src/lib.rs                        the whole program
-```
+The mod has two halves: what the game loads, in `mods/markers/`, and the program's source, here in
+`tools/programs/markers/`. The words the editor shows are plain words in the code: the mod has no language files.
+
+| File | What it is for |
+| --- | --- |
+| `mods/markers/mod.toml` | the manifest: the program, and the course builder `programs/rebuild_builder.wasm` the course mode opens on |
+| `mods/markers/rallies/sample.toml` | the rally "Markers sample": one drive, on a course the course builder makes; the mods page's entry is its document |
+| `mods/markers/programs/markers.wasm` | the built program (made by the build, not kept in git) |
+| `mods/markers/programs/rebuild_builder.wasm` | the course builder of the sample [rebuild_test](../rebuild_test/README.md), built from its source and copied here |
+| `mods/markers/markers/<target>.toml`, `mods/markers/markers/course-<target>.toml` | the markers of a stage, and of the rally's course: the documents the editor writes when the player saves (the templates `markers/{target}.toml` and `markers/course-{target}.toml`; the mod ships none) |
+| `mods/markers/README.md` | what the player sees and how to try it |
+| `tools/programs/markers/Cargo.toml` | the crate: its name and its one dependency, the API crate `rc2k_program` |
+| `tools/programs/markers/src/lib.rs` | the whole program |
 
 ## How it works
 
