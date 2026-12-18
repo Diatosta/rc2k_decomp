@@ -2,7 +2,8 @@
 //! the description waits here from the pick until the race that is made of it starts, then it
 //! is the race's own: the boosts the physics reads for each car, the field the race ranks against,
 //! the token the events carry. A replay brings its boosts with it (`replay_opened`), so a replay
-//! plays as the race did whether or not any program is there.
+//! plays as the race did whether or not any program is there. A car's durability is one of its
+//! boosts, read by the damage step (`durability`).
 //!
 //! The set-ups are written on the players' records once the event has set its own
 //! (`install_race_setups` just before a single race, `event_begun` each time a rally's event is
@@ -183,6 +184,8 @@ impl State {
     fn play_record(&self) -> Option<PlayRecord> {
         let record = PlayRecord {
             boosts: self.active.as_ref()?.boosts.clone(),
+            look: None,
+            fall: None,
         };
         record.changes_play().then_some(record)
     }
@@ -191,6 +194,13 @@ impl State {
         if let Some(rally) = self.rally.as_ref().filter(|rally| rally.stage == 0) {
             install_setups(&rally.setup, slots);
         }
+    }
+
+    fn durability(&self, slot: usize) -> u16 {
+        self.active
+            .as_ref()
+            .and_then(|a| a.boosts.get(slot))
+            .map_or(Boosts::NEUTRAL.durability, |b| b.durability)
     }
 
     fn any_boost(&self) -> bool {
@@ -415,6 +425,16 @@ pub(crate) fn rival_rows(field: &Field, classes: [u32; 4]) -> Vec<Rival> {
         .collect()
 }
 
+/// How well car `slot` stands wear and hits in the race that runs, in thousandths of the car's
+/// own (`MODIFIER_NEUTRAL` for a car nothing changed). A race with no boost never gets past the
+/// first line.
+pub(crate) fn durability(slot: usize) -> u16 {
+    if !BOOSTED.load(Ordering::Relaxed) {
+        return Boosts::NEUTRAL.durability;
+    }
+    state().durability(slot)
+}
+
 /// The boosts of car `slot` put into the physics tables, after its spec was loaded this step. A
 /// race with no boost never gets past the first line.
 pub(crate) fn boost_car(slot: usize, tables: &mut PhysicsTables) {
@@ -514,10 +534,39 @@ mod tests {
         // A replay's boosts are the race's, and a replay without any clears them.
         state.replay_opened(Some(&PlayRecord {
             boosts: vec![boosted],
+            look: None,
+            fall: None,
         }));
         assert_eq!(state.play_record().unwrap().boosts, [boosted]);
         state.replay_opened(None);
         assert!(state.play_record().is_none());
+    }
+
+    #[test]
+    fn a_cars_durability_is_the_races_then_its_replays_and_no_other_cars() {
+        let durable = Boosts {
+            durability: 250,
+            ..Boosts::NEUTRAL
+        };
+        let mut state = State::default();
+        assert_eq!(state.durability(0), 1000);
+        waiting(&mut state, durable, 4);
+        state.race_starting(|_| Ok(Vec::new())).unwrap();
+        // The race is not the game's own, its replay keeps the durability, and a car the
+        // description does not name (a rival's slot) is as it is.
+        assert!(state.apart && state.any_boost());
+        assert_eq!((state.durability(0), state.durability(1)), (250, 1000));
+        let record = state.play_record().expect("a record");
+        assert_eq!(record.boosts, [durable]);
+        // The next race is the game's; the replay opened after it plays as the race did.
+        state.race_starting(|_| Ok(Vec::new())).unwrap();
+        assert_eq!(state.durability(0), 1000);
+        let read = PlayRecord::from_bytes(&record.to_bytes()).unwrap();
+        state.replay_opened(Some(&read));
+        assert!(state.any_boost());
+        assert_eq!((state.durability(0), state.durability(1)), (250, 1000));
+        state.replay_opened(None);
+        assert_eq!(state.durability(0), 1000);
     }
 
     #[test]
@@ -558,6 +607,8 @@ mod tests {
             power: 1100,
             grip: 800,
             brakes: 1250,
+            // The durability is the damage step's: no figure of the tables is its.
+            durability: 250,
         };
         let before = loaded();
         let mut tables = loaded();
@@ -579,6 +630,25 @@ mod tests {
     }
 
     #[test]
+    fn a_durability_alone_leaves_the_loaded_spec_as_it_is() {
+        let mut tables = loaded();
+        boost_tables(
+            Boosts {
+                durability: 250,
+                ..Boosts::NEUTRAL
+            },
+            &mut tables,
+        );
+        let before = loaded();
+        assert_eq!(tables.spec_torque, before.spec_torque);
+        assert_eq!(tables.spec_drive, before.spec_drive);
+        assert_eq!(
+            (tables.grip_scale, tables.side_grip_scale),
+            (before.grip_scale, before.side_grip_scale)
+        );
+    }
+
+    #[test]
     fn a_boost_at_either_end_of_the_range_leaves_every_figure_finite() {
         use rc2k_core::programs::race_setup::MODIFIER_RANGE;
         for end in [*MODIFIER_RANGE.start(), *MODIFIER_RANGE.end()] {
@@ -588,6 +658,7 @@ mod tests {
                     power: end,
                     grip: end,
                     brakes: end,
+                    ..Boosts::NEUTRAL
                 },
                 &mut tables,
             );

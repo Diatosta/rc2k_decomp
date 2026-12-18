@@ -6,6 +6,7 @@
 use crate::mods::rally::Damage;
 use crate::race::cars::set_up_pick;
 use crate::race::sections::Sections;
+use rc2k_program::limits::MODIFIER_NEUTRAL;
 
 /// The tyre kinds the game has (0 ..= 5).
 const KINDS: u32 = 6;
@@ -44,6 +45,38 @@ pub fn wear_divisor(stages: usize, damage: Damage) -> Option<f32> {
 /// or fall counted at `1 / divisor`.
 pub fn gauge_after(before: f32, after: f32, divisor: f32) -> f32 {
     before + (after - before) / divisor
+}
+
+/// The number a step's rise in the gauges of one car is divided by: the course's own divisor
+/// (`wear_divisor`) times the car's durability, which is in thousandths (`MODIFIER_NEUTRAL`: the
+/// car as it is; twice it: the car wears and breaks half as fast). `None` where nothing is
+/// scaled, so that a car as it is on a course of one stage runs the step's own arithmetic and
+/// nothing more. A durability of 0 has no divisor (`DURABILITY_MIN` is the least a race is
+/// started with).
+pub fn car_divisor(course: Option<f32>, durability: u16) -> Option<f32> {
+    if durability == MODIFIER_NEUTRAL {
+        return course;
+    }
+    // In double precision and rounded once to a float: the same on every machine.
+    let course = course.map_or(1.0, f64::from);
+    Some((course * f64::from(durability) / f64::from(MODIFIER_NEUTRAL)) as f32)
+}
+
+/// `gauge_after` for a divisor that may be below 1 (a car less durable than it is): a rise made
+/// larger than the step's own could pass the ends the step holds every gauge between, so the
+/// gauge is held `low ..= top` again. A divisor of 1 or more leaves the gauge between its values
+/// before and after the step, which the step held already: nothing is held twice.
+pub fn gauge_after_held(before: f32, after: f32, divisor: f32, low: f32, top: f32) -> f32 {
+    let gauge = gauge_after(before, after, divisor);
+    if divisor >= 1.0 {
+        gauge
+    } else if gauge < low {
+        low
+    } else if gauge > top {
+        top
+    } else {
+        gauge
+    }
 }
 
 /// Whether the stand-still rule counts the steps a car stands still in a row (the original adds
@@ -118,6 +151,50 @@ mod tests {
         assert_eq!(wear_divisor(1, Damage::AsStage), None);
         assert_eq!(wear_divisor(1, Damage::Half), None);
         assert!(stand_still_in_a_row(2) && !stand_still_in_a_row(1));
+    }
+
+    #[test]
+    fn a_cars_durability_scales_the_courses_divisor_and_a_car_as_it_is_adds_nothing() {
+        // The car as it is: the course's divisor to the bit, and none on a course of one stage.
+        assert_eq!(car_divisor(None, 1000), None);
+        assert_eq!(car_divisor(Some(6.0), 1000), Some(6.0));
+        // Twice as durable: half the rise; half as durable: twice it.
+        assert_eq!(car_divisor(None, 2000), Some(2.0));
+        assert_eq!(car_divisor(None, 500), Some(0.5));
+        assert_eq!(car_divisor(Some(3.0), 2000), Some(6.0));
+        assert_eq!(car_divisor(Some(3.0), 250), Some(0.75));
+        // The ends of what a race is started with stay finite and above nothing.
+        assert_eq!(car_divisor(None, 1), Some(0.001));
+        assert_eq!(car_divisor(None, u16::MAX), Some(65.535));
+        // A rise of 1.2 counted at 1000 / durability.
+        let after = |durability| gauge_after(10.0, 11.2, car_divisor(None, durability).unwrap());
+        assert!((after(2000) - 10.6).abs() < 1e-5);
+        assert!((after(500) - 12.4).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_rise_made_larger_is_held_at_the_gauges_ends_and_a_smaller_one_is_left_alone() {
+        // Half as durable: the last of the gauge goes at once and stays at the top.
+        assert_eq!(gauge_after_held(99.0, 100.0, 0.5, 0.0, 100.0), 100.0);
+        assert_eq!(gauge_after_held(40.0, 41.0, 0.5, 0.0, 100.0), 42.0);
+        assert_eq!(gauge_after_held(1.0, 0.0, 0.5, 0.0, 100.0), 0.0);
+        // The least durability: one step's rise fills the gauge, and no further.
+        assert_eq!(gauge_after_held(0.0, 0.5, 0.001, 0.0, 100.0), 100.0);
+        // A divisor of 1 or more gives `gauge_after`'s own bits, whatever the ends.
+        for (before, after, divisor) in [
+            (0.0f32, 0.6f32, 6.0f32),
+            (99.9, 100.0, 1.5),
+            (7.0, 7.0, 1.0),
+        ] {
+            assert_eq!(
+                gauge_after_held(before, after, divisor, 0.0, 100.0).to_bits(),
+                gauge_after(before, after, divisor).to_bits()
+            );
+            assert_eq!(
+                gauge_after_held(before, after, divisor, 50.0, 60.0).to_bits(),
+                gauge_after(before, after, divisor).to_bits()
+            );
+        }
     }
 
     #[test]

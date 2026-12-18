@@ -381,7 +381,7 @@ is the race the program described; anything else is refused with its reason, nev
 | A player's car | a car id, or none (empty): the player's own car, the one chosen in the game (the car screen's `PickCar` lets the player choose) | "the car ... is not there" |
 | Set-up | `setup`: any of the car's six set-up values, set after the event's own ([below](#set-up-and-gearbox)); not in the arcade | "the arcade sets every car up itself: it takes no set-up"; a place past 5, a place twice or a value past its most stops the program when the answer is taken ("sets a car up with a tyre of 6: it runs 0 to 5") |
 | Gearbox | `gearbox`: `Manual`, `SemiAutomatic` or `Automatic`, or none (the player's own choice) | |
-| Modifiers | `power`, `grip`, `brakes`: any figure from 0 to 65535 (thousandths of the car's own figure, 1000 is as it is; [behaviour at each end](#what-the-modifiers-do-from-low-to-high)); `durability` stays 1000 | "player 1: a durability modifier of N: the game does not scale a car's damage yet, leave it at 1000" |
+| Modifiers | `power`, `grip`, `brakes`: any figure from 0 to 65535 (thousandths of the car's own figure, 1000 is as it is; [behaviour at each end](#what-the-modifiers-do-from-low-to-high)); `durability`: 1 to 65535 (how well the car stands wear and hits, [below](#start-state-modifiers-and-opponents)) | "player 1: a durability modifier of 0: it may be 1 to 65535 thousandths of the car's own (a thousand is the car as it is); a car cannot stand nothing at all" |
 | Start state | the gauges and the tyres' wear the car starts with (below) | "the gauge G at N: a gauge runs 0 to 100", "tyre 1 is 5 in the damage list and 6 in the tyre wear: say it once" |
 | Opponents | 1 to 7 of the game's own cars and a skill 0 to 100 (below) | "N opponents, not 1 to 7", "an opponents' skill of N", "the opponent's car ... is a mod's: ..." |
 | Conditions | `environment` left as `StartSpec::new` sets it (no look, no rain or snow: the stage's own) | a `look` or a `fall`: "a look and a rain or snow of the race's own are not applied yet: a stage is run in its own" |
@@ -573,11 +573,36 @@ set after the game's own repair, so a start state is what the car begins with wh
 
 **Modifiers.** Each of `power` (the engine's torque), `grip` (driving and sideways grip) and `brakes` (the brakes'
 force and the handbrake's) is a multiplier in thousandths, 0 to 65535 (nothing to about 65 times the car's figure), applied to the car's figures every physics
-step of that player's car. `durability` (how well the car stands damage and wear) is not applied yet: anything but
-1000 is refused. The game's cars have no mass to change: what a lighter car would do is what more `power` and
-stronger `brakes` do. The multipliers are kept in the race's replay (a `PLAY` section; a file that has one has the
-modded version number, so a program that does not know it refuses it) and a replay plays with them whether or not
-the program is there.
+step of that player's car. The game's cars have no mass to change: what a lighter car would do is what more `power` and
+stronger `brakes` do.
+
+`durability` is how well that player's car stands wear and hits, 1 to 65535 (0 is refused). A car's state is its
+gauges (engine, gearbox, suspension, each tyre's wear and the rest, each 0 whole to 100 gone); driving raises them a
+little every physics step and a knock raises some at once. With a durability of `d`, every such rise counts
+`1000 / d` times what it would for the car as it is:
+
+| `durability` | A rise of 6 in a gauge becomes | The car |
+| --- | --- | --- |
+| 2000 | 3 | lasts twice as long |
+| 1000 | 6 | as it is |
+| 500 | 12 | lasts half as long |
+| 1 | the whole gauge (a gauge is held at 100 as always) | loses what the first knock touches |
+
+It changes how fast the gauges rise, not what a gauge at a given height does to the car, and not the gauges of a
+start state. It is one car's: a race that is harder or kinder to everyone gives every player the same figure. On a
+course a program builds from several stages, where the game already shares the wear out over the stages
+([Course builders](Program-course-builders)), the two count together (a third of the wear, at a durability of 500,
+is two thirds).
+
+```rust
+let mut player = PlayerSpec::new("game:4");
+player.modifiers.durability = 500; // wear and hits count twice
+```
+
+A race with any modifier away from 1000 is out of the game's records (its times are the program's, in the results).
+The modifiers are kept in the race's replay (the [`PLAY` section](Replay-files#the-play-section); a file that has
+one has the modded version number, so a program that does not know it refuses it) and a replay plays with them
+whether or not the program is there.
 
 ### What the modifiers do from low to high
 
@@ -651,9 +676,9 @@ did not start is not shown, and a new race forgets one still waiting. Events are
 input to a race or a replay: what a program says here cannot change a race, and a replay never calls one. A program
 that returns something the checks refuse is stopped as for any event.
 
-`tools/programs/race_probe` is a small program with two entries on the mods page: one starts a race with a start
-state, modifiers and two rivals, the other a stage by its number with a set-up and a gearbox; each shows the results
-message. [Sample: career test](Sample-career-test) uses all of it, with the
+`tools/programs/race_probe` is a small program with three entries on the mods page: one starts a race with a start
+state, modifiers and two rivals, another a stage by its number with a set-up and a gearbox, the third a stage in a
+car a quarter as durable as it is; each shows the results message. [Sample: career test](Sample-career-test) uses all of it, with the
 store, with pages of its own opened from an entry in the rally modes menu.
 
 ## The program's own store
