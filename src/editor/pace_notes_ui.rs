@@ -89,6 +89,9 @@ struct RouteView {
     /// What the co-driver says of each note, or the note the course cannot take (`None`: the
     /// direction is not listed).
     said: Option<Result<Vec<Said>, PlaceError>>,
+    /// Why the route cannot take each note on its own, by note (`pace_file::alone_problems`): a
+    /// note a moved start or finish left outside the route.
+    alone: Vec<Option<String>>,
 }
 
 impl RouteView {
@@ -111,10 +114,14 @@ impl RouteView {
         let said = file
             .notes(direction)
             .map(|notes| pace_said::said(image, direction, notes, heading));
+        let alone = file.notes(direction).map_or_else(Vec::new, |notes| {
+            rc2k_core::race::pace_file::alone_problems(notes, &route)
+        });
         RouteView {
             places,
             metres,
             said,
+            alone,
         }
     }
 
@@ -722,7 +729,8 @@ fn problems(ui: &Ui, editor: &Editor) {
     }
 }
 
-/// The note's red: lost (its road point is gone) or the one the load would refuse.
+/// The note's red: lost (its road point is gone), outside the route on its own, or the one the load
+/// would refuse.
 fn wrong_note(editor: &Editor, direction: Direction, n: usize) -> Option<String> {
     let held = editor.pace.doc.notes(direction)?.get(n)?;
     if held.lost {
@@ -730,9 +738,18 @@ fn wrong_note(editor: &Editor, direction: Direction, n: usize) -> Option<String>
             "its road point was taken away: it stays at its metres until it is moved".to_owned(),
         );
     }
+    let view = editor.pace.window.view.as_ref();
+    if let Some(why) = view.and_then(|v| v.route(direction).alone.get(n).cloned().flatten()) {
+        return Some(why);
+    }
     let problem = editor.pace.doc.problem(direction).or_else(|| {
-        let view = editor.pace.window.view.as_ref()?;
-        view.route(direction).said.as_ref()?.as_ref().err().cloned()
+        view?
+            .route(direction)
+            .said
+            .as_ref()?
+            .as_ref()
+            .err()
+            .cloned()
     })?;
     (problem.note == Some(n)).then_some(problem.why)
 }

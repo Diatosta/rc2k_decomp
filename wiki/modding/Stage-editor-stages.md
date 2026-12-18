@@ -202,6 +202,11 @@ What the editor does with the notes besides:
   renumbers its anchor, a point moved takes the note with it, and each `at` becomes the metres of the same place along the
   new route (`to` keeps its length). The notes' moving is one step with the Apply: Ctrl+Z takes both back. A note whose
   point was taken away is kept at its metres and marked lost (red in the window), never moved or dropped on its own.
+  A note whose end, after moving, runs into the next note's start (a few millimetres, as the route's metres change a
+  little) ends at the next note's start; an overlap that was there before the Apply is left for you. A note the new
+  route cannot take on its own (the start or the finish moved past it: before the first place a note can start, or
+  past the route's end) stays where its road took it, red in the window with the reason, and the Apply's message says
+  how many; the stage is not saved until it is moved or taken away.
 - **Reverse the race direction**: at the Apply after it, the forward notes become the backward ones and the backward
   notes the forward ones, at the same places of the road.
 - **A test drive or a save checks the notes against the course being saved**, as the game's load will: a note the course
