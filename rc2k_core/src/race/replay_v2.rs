@@ -628,6 +628,9 @@ pub struct Extension {
     /// What a program that started the race changed of its cars' play (`PLAY`): none for a race
     /// whose cars are the game's.
     pub play: Option<PlayRecord>,
+    /// Which way the race's stage was driven (`DIRN`: 0 forward, 1 reverse, before a stage's own
+    /// turn); none in a file written before it was kept.
+    pub direction: Option<u32>,
 }
 
 /// The ten drivers a car's time at a split is compared against (a time trial's or a
@@ -670,6 +673,7 @@ const ADDED_ID_LEN: usize = 96;
 const TAG_RIVL: [u8; 4] = *b"RIVL";
 const TAG_LEAG: [u8; 4] = *b"LEAG";
 const TAG_PLAY: [u8; 4] = *b"PLAY";
+const TAG_DIRECTION: [u8; 4] = *b"DIRN";
 
 /// What the sound for more than two cars and the split-screen replay use, in words: kept in the
 /// file as the `NEXT` section so that a reader sees it. Every car's engine, gear and speed
@@ -731,6 +735,9 @@ impl Extension {
             put_section(&mut out, TAG_LEAG, &body);
         }
         put_section(&mut out, TAG_NEXT, NEXT_TEXT);
+        if let Some(direction) = self.direction {
+            put_section(&mut out, TAG_DIRECTION, &direction.to_le_bytes());
+        }
         if let Some(play) = self.play.as_ref().filter(|p| p.changes_play()) {
             put_section(&mut out, TAG_PLAY, &play.to_bytes());
         }
@@ -788,6 +795,7 @@ impl Extension {
         let mut program = None;
         let (mut rivals, mut league) = (None, None);
         let mut play = None;
+        let mut direction = None;
         let mut added = Vec::new();
         while at + 8 <= bytes.len() {
             let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
@@ -820,6 +828,8 @@ impl Extension {
                 // Changed figures this game cannot read are not skipped: the race would play
                 // with the car's own.
                 TAG_PLAY => play = Some(PlayRecord::from_bytes(body).ok()?),
+                // A damaged way is left out: the viewer then takes the sealed header's.
+                TAG_DIRECTION => direction = body.try_into().ok().map(u32::from_le_bytes),
                 _ => {}
             }
         }
@@ -836,6 +846,7 @@ impl Extension {
             rivals,
             league,
             play,
+            direction,
         };
         layout_ok.then_some(ext)
     }
@@ -1348,6 +1359,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1392,6 +1404,7 @@ mod tests {
                 rows: std::array::from_fn(|n| 1000 + n as u32),
             }),
             play: None,
+            direction: None,
         };
         let bytes = ext.to_bytes();
         assert_eq!(Extension::parse(&bytes), Some(ext.clone()));
@@ -1400,6 +1413,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
             ..ext.clone()
         };
         assert_eq!(Extension::parse(&without.to_bytes()), Some(without.clone()));
@@ -1424,6 +1438,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
             cars: vec![
                 entry(1, flag::COMPUTER | flag::LOCAL, "C"),
                 entry(2, flag::PLAYER | flag::LOCAL, "A"),
@@ -1449,6 +1464,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
             cars: vec![
                 entry(1, flag::PLAYER, "a"),
                 entry(1, flag::COMPUTER, "x"),
@@ -1482,6 +1498,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
             cars: (0..players)
                 .map(|n| entry(n as u32, flag::PLAYER | flag::LOCAL, "p"))
                 .chain((0..computers).map(|n| entry(n as u32, flag::COMPUTER | flag::LOCAL, "c")))
@@ -1543,6 +1560,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
             cars: (0..n)
                 .map(|k| entry(k as u32, flag::PLAYER | flag::STATES, "p"))
                 .collect(),
@@ -1631,6 +1649,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1671,6 +1690,7 @@ mod tests {
                 rivals: None,
                 league: None,
                 play: None,
+                direction: None,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],
@@ -1711,6 +1731,7 @@ mod tests {
                 rivals: None,
                 league: None,
                 play: None,
+                direction: None,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],
@@ -1782,6 +1803,7 @@ mod tests {
                 rivals: None,
                 league: None,
                 play: None,
+                direction: None,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![],
@@ -1856,6 +1878,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
         };
         let bytes = ext.to_bytes();
         assert!(!bytes.windows(4).any(|w| w == b"MODS"));
@@ -1875,6 +1898,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
         };
         assert!(!ext.to_bytes().windows(4).any(|w| w == b"RALY"));
         ext.rally = Some("wales:tour".parse().unwrap());
@@ -1903,6 +1927,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
         };
         // Nothing but the game's cars: no section, so the file is as it always was.
         assert!(!ext.to_bytes().windows(4).any(|w| w == b"CARX"));
@@ -1936,6 +1961,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
         };
         // Looks only: the first version stays, so an older program still plays it.
         assert_eq!(ext.version(), VERSION);
@@ -1981,6 +2007,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
         };
         assert_eq!(ext.version(), VERSION_MODDED);
         assert!(!ext.fits_old_format());
@@ -2007,6 +2034,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
         };
         assert_eq!(ext.version(), VERSION_MODDED);
         assert!(!ext.fits_old_format());
@@ -2036,6 +2064,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
         };
         let file = ReplayFile {
             format: FileFormat::Own,
@@ -2060,6 +2089,7 @@ mod tests {
                 rivals: None,
                 league: None,
                 play: None,
+                direction: None,
                 mods: vec![],
                 stage: None,
                 rally: None,
@@ -2102,6 +2132,7 @@ mod tests {
             rivals: None,
             league: None,
             play: None,
+            direction: None,
         };
         let record = |boosts: Boosts| PlayRecord {
             boosts: vec![boosts],
@@ -2143,6 +2174,34 @@ mod tests {
         assert_eq!(Extension::play_problem(&plain.to_bytes()), None);
     }
 
+    /// The way the stage was driven comes back as written; a file without it, or with a damaged
+    /// one, has none.
+    #[test]
+    fn the_stages_way_comes_back() {
+        let ext = |direction| Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
+            mods: vec![],
+            stage: None,
+            rally: None,
+            program: None,
+            rivals: None,
+            league: None,
+            play: None,
+            direction,
+        };
+        for way in [Some(0), Some(1), None] {
+            let read = Extension::parse(&ext(way).to_bytes()).expect("reads");
+            assert_eq!(read.direction, way);
+            assert_eq!(ext(way).version(), VERSION);
+        }
+        let mut damaged = ext(Some(1)).to_bytes();
+        let at = damaged.windows(4).position(|w| w == b"DIRN").expect("DIRN") + 4;
+        // A body of two bytes (still padded to the dword the value took).
+        damaged[at..at + 4].copy_from_slice(&2u32.to_le_bytes());
+        let read = Extension::parse(&damaged).expect("reads");
+        assert_eq!(read.direction, None);
+    }
+
     #[test]
     fn a_durable_car_alone_makes_the_replay_a_changed_one_and_comes_back() {
         use crate::programs::race_setup::Boosts;
@@ -2162,6 +2221,7 @@ mod tests {
                 look: None,
                 fall: None,
             }),
+            direction: None,
         };
         assert_eq!(durable.version(), VERSION_MODDED);
         let read = Extension::parse(&durable.to_bytes()).expect("reads");
@@ -2190,6 +2250,7 @@ mod tests {
                 look: None,
                 fall: None,
             }),
+            direction: None,
         };
         // The same extension as a game before the durability wrote it: the section's body is the
         // version 1, one car, three boosts.

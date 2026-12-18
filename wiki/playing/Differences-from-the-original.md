@@ -435,6 +435,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 
 ## Replays
 
+- **A replay of a reversed stage plays reversed.** The original's viewer loaded a stage the way the last race had run (its replays kept the way only in their enciphered part); a replay now records it and the viewer loads the stage the way it was driven. Older replays are read from their enciphered part; an old network replay whose player had chosen another stage is refused with the reason. [Replay files](Replay-files#the-sealed-part), [Fixed bugs](Fixed-bugs#a-replay-of-a-reversed-stage-played-the-stage-forwards).
 - **The car's messages are shown in a replay.** The original drew none while a replay played. The replay's physics runs as the race's did, so the damage and wear warnings (and the other notices a car raises) come at the same moments, and the banner shows them when the viewer's HUD pieces include the message bar (the player's own settings, or those the last race took in). Damage a car already carried into the stage raises its warnings at the stage's start, in the replay as in the race. Replays are unchanged and still compatible both ways.
 - **A replay has no length limit.** The own format held 90 minutes (5400 blocks); the index of a longer
   replay is made as long as the race, with a trailer that says so (a replay of 90 minutes or less is

@@ -64,14 +64,9 @@ pub struct Sealed {
     pub block: [u32; 2],
 }
 
-/// `block` enciphered with `key`: PC1 halves, sixteen subkeys, initial permutation, sixteen
-/// rounds, final permutation. `sbox(k, six)` is S-box k's entry `six`.
-pub fn seal_block(
-    key: [u32; 2],
-    block: [u32; 2],
-    t: &Cipher,
-    sbox: impl Fn(usize, u32) -> u8,
-) -> Sealed {
+/// The sixteen subkeys (high, low) of `key`: its PC1 halves turned once or twice a round, each
+/// chosen by PC2.
+fn subkeys(key: [u32; 2], t: &Cipher) -> [[u32; 2]; 16] {
     let (_, mut c) = halves(permute_bits(t.pc1[0], key[0], key[1]));
     let (_, mut d) = halves(permute_bits(t.pc1[1], key[0], key[1]));
     let mut subkeys = [[0u32; 2]; 16];
@@ -85,8 +80,19 @@ pub fn seal_block(
         let (hi, lo) = halves(permute_bits(t.pc2, c, d));
         *subkey = [hi, lo];
     }
+    subkeys
+}
+
+/// `block` through the initial permutation, a round for each subkey in the order given, and the
+/// final permutation of the halves swapped.
+fn rounds<'k>(
+    subkeys: impl Iterator<Item = &'k [u32; 2]>,
+    block: [u32; 2],
+    t: &Cipher,
+    sbox: &impl Fn(usize, u32) -> u8,
+) -> [u32; 2] {
     let (mut l, mut r) = halves(permute_bits(t.initial, block[0], block[1]));
-    for subkey in &subkeys {
+    for subkey in subkeys {
         let e = permute_bits(t.expansion, r, r);
         let mut high = (e >> 32) as u32 ^ subkey[0];
         let mut low = e as u32 ^ subkey[1];
@@ -101,10 +107,33 @@ pub fn seal_block(
         (l, r) = (r, l ^ f);
     }
     let (a, b) = halves(permute_bits(t.last, r, l));
+    [a, b]
+}
+
+/// `block` enciphered with `key`: PC1 halves, sixteen subkeys, initial permutation, sixteen
+/// rounds, final permutation. `sbox(k, six)` is S-box k's entry `six`.
+pub fn seal_block(
+    key: [u32; 2],
+    block: [u32; 2],
+    t: &Cipher,
+    sbox: impl Fn(usize, u32) -> u8,
+) -> Sealed {
+    let subkeys = subkeys(key, t);
     Sealed {
         subkeys,
-        block: [a, b],
+        block: rounds(subkeys.iter(), block, t, &sbox),
     }
+}
+
+/// A block `seal_block` made with `key`, opened: the same rounds with the subkeys taken last
+/// first (the final permutation undoes the initial one).
+pub fn open_block(
+    key: [u32; 2],
+    block: [u32; 2],
+    t: &Cipher,
+    sbox: impl Fn(usize, u32) -> u8,
+) -> [u32; 2] {
+    rounds(subkeys(key, t).iter().rev(), block, t, &sbox)
 }
 
 /// `from` packed: runs of 2 ..= 0x80 equal bytes as (length - 1, byte), other stretches of up
@@ -215,6 +244,42 @@ mod tests {
         assert_eq!(permute_bits(&[0x20, 0x1F, 0x3F], 1, 0x8000_0000), 0b110);
         assert_eq!(halves(0x1_0000_0002), (1, 2));
         assert_eq!(turn28(0x0800_0001), 3);
+    }
+
+    /// Picks that keep a word pair's bits in their places: the first word's from bit 31 down,
+    /// then the second's.
+    fn in_place() -> Vec<u8> {
+        (0..64u8).map(|n| 0x3F - n).collect()
+    }
+
+    /// A sealed block opens to what was sealed, under any key, with any round function.
+    #[test]
+    fn a_sealed_block_opens() {
+        let same = in_place();
+        let pc1_a: Vec<u8> = (0..28u8).map(|n| (n * 7 + 3) % 64).collect();
+        let pc1_b: Vec<u8> = (0..28u8).map(|n| (n * 5 + 11) % 64).collect();
+        let pc2: Vec<u8> = (0..48u8).map(|n| (n * 11 + 1) % 56 % 64).collect();
+        let expansion: Vec<u8> = (0..48u8).map(|n| (n * 3) % 32).collect();
+        let permutation: Vec<u8> = (0..32u8).map(|n| (n * 13) % 32).collect();
+        let cipher = Cipher {
+            pc1: [&pc1_a, &pc1_b],
+            pc2: &pc2,
+            shifts: [0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0],
+            initial: &same,
+            expansion: &expansion,
+            permutation: &permutation,
+            last: &same,
+        };
+        let sbox = |k: usize, six: u32| ((six as usize * 37 + k * 11) % 16) as u8;
+        for (key, block) in [
+            ([0x666C_6168, 0x6E6F_6F6D], [0, 0]),
+            ([1, 2], [0xDEAD_BEEF, 0x0123_4567]),
+            ([u32::MAX, 0x8000_0001], [0x0000_0034, 0xFFFF_FFFF]),
+        ] {
+            let sealed = seal_block(key, block, &cipher, sbox).block;
+            assert_ne!(sealed, block);
+            assert_eq!(open_block(key, sealed, &cipher, sbox), block);
+        }
     }
 
     #[test]

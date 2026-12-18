@@ -15,6 +15,16 @@ Each entry says:
 
 ---
 
+## A replay of a reversed stage played the stage forwards
+
+**What it is:** the way a stage is driven (forwards or reversed) is a setting of the race, which the race takes from the front end when it starts. The replay keeps it only inside the enciphered part of its header, which the original never read back, so the viewer loaded the stage the way whatever race had run last (or forwards, after a start of the game). In the original only the reverse cheat drove a stage backwards; here the arcade's second set, the rallies' second stage set and a mod's rally (a stage listed with `direction = "reverse"`) do too.
+
+**In game:** a replay of a reversed stage opened from the replay menu or the command line (not straight after its race) showed the car at the far end of the course from its first second on, driving through the scenery; the replay check reported its state apart from then on. Seen on a mod rally's reversed stage (Sample Mix, stage 3); the arcade set's stages and the second stage set were the same.
+
+**Seen:** in a headless test of a mod rally's replays; the cause found by reading the viewer's stage loading and the original's (only the front end's settings copy, the credits, the developers' front end and the network set-up write the race's direction).
+
+**Fix:** a replay now records the way its stage was driven (the `DIRN` section of the own format) and the viewer loads the stage that way. A replay written before keeps the way in its sealed header part: the viewer deciphers it and takes the way when the stage there is the replay's stage; a network replay of a player who had chosen another stage cannot say, and is refused with the reason rather than played the wrong way. Code: `rc2k_core::race::replay::replay_direction`, `rc2k_core::race::seal::open_block`, `menu::replay_viewer::load_stage`. See [Replay files](Replay-files#the-sealed-part).
+
 ## A time trial on a mod's stage ended the whole game at its finish
 
 **What it is:** this is a bug of this program, not of the original. After a time trial the game keeps the player's top speed in the stage's record row (the time trial's holder). A mod's rally has no such row: its times and records are made from the mods in force and kept in `var/mods/records.toml`. The step that writes the stage's row did not know that and asked to write the mod's table, which is refused.
