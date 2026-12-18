@@ -45,14 +45,23 @@ What the program writes with `guest::log` is in `rc2k.log` in the game's folder,
 
 ## The files
 
-| File | What it is |
+The mod has two halves: what the game loads, in `mods/{{id}}/` in the game's folder, and the program's source, in this
+folder.
+
+| File | What it is for |
 | --- | --- |
+| `mods/{{id}}/mod.toml` | the manifest: the mod's name, its program, and the piece of HUD `id = "speed_line"` that `SPEED_LINE_PIECE` in `src/lib.rs` names |
+| `mods/{{id}}/programs/{{program}}.wasm` | the built program: the build script copies it there |
+| `mods/{{id}}/README.md` | the mod's notes for the people who read it; the game does not look at it |
 | `src/lib.rs` | the program: its handlers (`init`) and the function that draws the piece (`draw_speed_line`) |
 | `Cargo.toml` | the project: its name and its one dependency, the game's API crate `rc2k_program` |
 | `rust-toolchain.toml` | the Rust version and the WebAssembly target; rustup installs them by itself |
 | `.cargo/config.toml` | builds for WebAssembly by default, so editors check the code as the game runs it |
 | `build.cmd`, `build.sh` | the build script |
 | `rc2k_mods_folder.txt` | where this machine's game keeps its mods (one line; git ignores it) |
+
+The program's texts are plain words. A text that begins with `text:` would be a key of the mod's language files,
+`mods/{{id}}/lang/<language>.toml` (the wiki's page "Mod texts").
 
 The API's pages: `cargo doc --open` in this folder. The wiki's pages "Mod programs" and
 "Interface programs" describe what a program can do, and "Why a mod is refused" every message.

@@ -6,15 +6,18 @@ files and the program's code.
 
 ## The files
 
-```
-mods/widgets_gallery/               the mod: what the game loads
-  mod.toml                          the manifest: the mod's name and its one program
-  lang/en.toml                      every text of the pages, by key
-  programs/gallery.png              a picture of the mod's own, shown in the carousel
-tools/programs/widgets_gallery/     the program's source
-  Cargo.toml                        the crate: its name and its one dependency, the API crate rc2k_program
-  src/lib.rs                        the whole program
-```
+The mod has two halves: what the game loads, in `mods/widgets_gallery/`, and the program's source, here in
+`tools/programs/widgets_gallery/`. The code names the files of the first half by their place in the mod's folder.
+
+| File | What it is for |
+| --- | --- |
+| `mods/widgets_gallery/mod.toml` | the manifest: the mod's id, its name and description (keys of `lang/en.toml`), and its one program |
+| `mods/widgets_gallery/lang/en.toml` | the words of every `text:` key the code names: the menu entry (`entry`), the pages' titles, labels, column heads, help lines and captions |
+| `mods/widgets_gallery/programs/gallery.png` | the picture `PictureSource::Own("programs/gallery.png")` shows first in the carousel of page 4 |
+| `mods/widgets_gallery/programs/widgets_gallery.wasm` | the built program (made by the build, not kept in git) |
+| `mods/widgets_gallery/README.md` | what the player sees and how to try it |
+| `tools/programs/widgets_gallery/Cargo.toml` | the crate: its name and its one dependency, the API crate `rc2k_program` |
+| `tools/programs/widgets_gallery/src/lib.rs` | the whole program |
 
 ## How it works
 
@@ -72,8 +75,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
 The last line of the file, `rc2k_program::interface_program!(init);`, connects `init` to the game.
 
 **2. `rally_modes_entries`: the menu entry.** The game calls it each time it builds the rally modes menu. The
-answer adds one entry: its key (`gallery`, the program's own name for it) and its label (`text:entry`, a key of
-`lang/en.toml`).
+answer adds one entry: its key (`gallery`, the program's own name for it) and its label (`text:entry`, the key
+`entry` of `mods/widgets_gallery/lang/en.toml`, whose line `entry = "Widgets"` gives the words the menu shows).
 
 ```rust
 fn rally_modes_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {

@@ -6,18 +6,21 @@ one walks through the mod's files and the programs' code.
 
 ## The files
 
-```
-mods/rebuild_test/            the mod: what the game loads
-  mod.toml                    the manifest: the two programs
-  rallies/sample.toml         the rally: one drive, on a course the course builder makes
-tools/programs/rebuild_test/  the programs' source
-  kinds/                      a library both programs use: the kinds of entry of the document
-    src/lib.rs
-  modes/                      the interface program, rebuild_modes.wasm: the mode and its commands
-    src/lib.rs
-  builder/                    the course builder, rebuild_builder.wasm: the course, and the entries applied
-    src/lib.rs
-```
+The mod has two halves: what the game loads, in `mods/rebuild_test/`, and the programs' source, here in
+`tools/programs/rebuild_test/`. The words the editor shows are plain words in the code: the mod has no language files.
+
+| File | What it is for |
+| --- | --- |
+| `mods/rebuild_test/mod.toml` | the manifest: the two programs; its `id` begins the mode's id `rebuild_test:course` |
+| `mods/rebuild_test/rallies/sample.toml` | the rally "Rebuild test": one drive, on a course the course builder makes (`program = "rebuild_test:course_builder"`); the mods page's entry is its document |
+| `mods/rebuild_test/programs/rebuild_modes.wasm` | the built interface program (made by the build, not kept in git) |
+| `mods/rebuild_test/programs/rebuild_builder.wasm` | the built course builder (made by the build, not kept in git) |
+| `mods/rebuild_test/edits/<target>.toml` | the edits of a drive: the document the editor writes when the player saves (the template `edits/{target}.toml`; the mod ships none) |
+| `mods/rebuild_test/README.md` | what the player sees and how to try it |
+| `tools/programs/rebuild_test/kinds/src/lib.rs` | a library both programs use: the document's name and the kinds of entry it holds |
+| `tools/programs/rebuild_test/modes/src/lib.rs` | the interface program, `rebuild_modes.wasm`: the mods page's entry, the mode and its commands |
+| `tools/programs/rebuild_test/builder/src/lib.rs` | the course builder, `rebuild_builder.wasm`: the course (from the game's own stage files), and the entries applied |
+| `tools/programs/rebuild_test/*/Cargo.toml` | the three crates: each program's name as its `.wasm` file, and the library each names |
 
 A mod with two programs is two crates, each named as its `.wasm` file; what they share is a third crate, a
 plain library, which each names in its `Cargo.toml` (`rebuild_kinds = { path = "../kinds" }`).

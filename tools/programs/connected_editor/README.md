@@ -16,20 +16,26 @@ the points of some corners). A **place** is a point of the course where the corn
 
 ## The files
 
-```
-mods/connected/                     the mod: what the game loads
-  mod.toml                          the manifest: a setting, two programs, a HUD piece
-  programs/joins/<drive>_fwd.toml   the join editor's document of a drive, driven forwards
-  programs/joins/<drive>_back.toml  and driven backwards
-tools/programs/connected_editor/    the program's source
-  Cargo.toml                        the crate: its name and its two dependencies, the API crate rc2k_program and
-                                    the road builder rc2k_joined
-  src/lib.rs                        the modules
-  src/program.rs                    `init`, the mods page's entries, the join editor's mode
-  src/route.rs                      the HUD piece (the route bar) and the debug window's section
-  src/merge.rs                      which corners a merge of places joins
-  src/cheap_hash.rs                 a fast hash table for the overlay
-```
+The mod has two halves: what the game loads, in `mods/connected/`, and the programs' source, here in
+`tools/programs/connected_editor/` and in `tools/programs/connected_builder/`. The words the editor and the mods page
+show are plain words in the code: the mod has no language files.
+
+| File | What it is for |
+| --- | --- |
+| `mods/connected/mod.toml` | the manifest: the setting `damage`, the two programs, and the HUD piece `id = "route_bar"` that `ROUTE_BAR_PIECE` names |
+| `mods/connected/rallies/connected.toml` | the rally: six drives, each with the name of its document (`document = "wales"`); the mods page has an entry for each document |
+| `mods/connected/programs/joins/<drive>_fwd.toml` | the join editor's document of a drive, driven forwards: what an entry's key names, and what the editor reads and saves |
+| `mods/connected/programs/joins/<drive>_back.toml` | the same, driven backwards |
+| `mods/connected/programs/joins.toml` | the builder's file of hand-fixed joins (only the format, in comments); not this program's |
+| `mods/connected/programs/connected_editor.wasm` | this program, built (made by the build, not kept in git) |
+| `mods/connected/programs/connected_builder.wasm` | the course builder, built from [connected_builder](../connected_builder/README.md) |
+| `mods/connected/README.md` | what the player sees and how to use the join editor |
+| `tools/programs/connected_editor/Cargo.toml` | the crate: its name and its two dependencies, the API crate `rc2k_program` and the road builder `rc2k_joined` |
+| `tools/programs/connected_editor/src/lib.rs` | the modules, and the mod's files the program works with |
+| `tools/programs/connected_editor/src/program.rs` | `init`, the mods page's entries, the join editor's mode |
+| `tools/programs/connected_editor/src/route.rs` | the HUD piece (the route bar) and the debug window's section |
+| `tools/programs/connected_editor/src/merge.rs` | which corners a merge of places joins |
+| `tools/programs/connected_editor/src/cheap_hash.rs` | a fast hash table for the overlay |
 
 ## How it works
 
