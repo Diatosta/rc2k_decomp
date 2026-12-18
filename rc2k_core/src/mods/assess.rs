@@ -9,7 +9,7 @@ use super::fingerprint::{Area, Fingerprint, combined, fingerprint, race_fingerpr
 use super::looks;
 use super::manifest::Manifest;
 use super::overlay::{ARCHIVE_ENDING, FOLDER, checked_key};
-use super::rally::{Place, Rally, id_of_key};
+use super::rally::{CourseProgram, Place, Rally, id_of_key};
 use super::stage::{self, StageDef};
 use super::texts::{self, Texts};
 use crate::programs::key::{Digest, ModuleHash};
@@ -384,6 +384,26 @@ pub fn assess_in(
             .filter(|(k, _)| !interface(k))
             .map(|(k, b)| (k.as_str(), b.as_slice())),
     );
+    let rallies = rallies_of(
+        &manifest.id,
+        &behaviour,
+        &stages,
+        &manifest.settings,
+        &resolve,
+    )?;
+    // A setting a rally reads reaches its races: it changes play (the variants' files may mark
+    // more below).
+    let bound: Vec<&str> = rallies
+        .iter()
+        .flat_map(|rally| {
+            rally
+                .course
+                .iter()
+                .chain(rally.drives.iter().map(|d| &d.course))
+        })
+        .flat_map(CourseProgram::bound_settings)
+        .collect();
+    super::setting_def::mark_bound_as_play(&mut manifest.settings, bound);
     let (fingerprint, race_fingerprint) = with_variants(
         &mut manifest,
         &stages,
@@ -393,13 +413,6 @@ pub fn assess_in(
         &mut budget,
     )?;
     let variant_files: Vec<VariantFile> = in_variants.into_iter().map(|(_, _, f)| f).collect();
-    let rallies = rallies_of(
-        &manifest.id,
-        &behaviour,
-        &stages,
-        &manifest.settings,
-        &resolve,
-    )?;
     let (cars, new_cars) = cars_of(&behaviour, &resolve)?;
     let programs = programs_of(&manifest, &behaviour)?;
     let added = added_of(&manifest.id, &behaviour, &own)?;
@@ -1317,16 +1330,61 @@ mod tests {
     }
 
     #[test]
-    fn a_setting_no_variant_uses_changes_play_and_the_declaration_is_in_the_fingerprint() {
+    fn a_setting_only_programs_may_read_leaves_play_and_the_fingerprint_alone() {
         let names = ["srclvls/level05/cdat00c"];
         let plain = run("night", MANIFEST, &names).unwrap();
-        let looks = run("night", &with(&format!("{NIGHT}{NIGHT_FILES}")), &names).unwrap();
-        let play = run("night", &with(NIGHT), &names).unwrap();
-        let other = run("night", &with(&NIGHT.replace("false", "true")), &names).unwrap();
-        assert!(play.manifest.settings[0].changes_play);
-        assert_eq!(plain.fingerprint, looks.fingerprint);
-        assert_ne!(plain.fingerprint, play.fingerprint);
-        assert_ne!(play.fingerprint, other.fingerprint);
+        let read = run("night", &with(NIGHT), &names).unwrap();
+        // No variant's files and no rally reads it: only a program may, and nothing a program
+        // does with it reaches a race but through the race's own record.
+        assert!(!read.manifest.settings[0].changes_play);
+        assert_eq!(plain.fingerprint, read.fingerprint);
+    }
+
+    /// The mod `night` with the setting `setting` (`night`) and a rally whose course has `bound`
+    /// (rules or arguments that may read `@night`).
+    fn bound_rally(setting: &str, bound: &str) -> Result<Accepted, String> {
+        let manifest = with(setting);
+        let rally = format!(
+            "name = \"R\"\n[course]\nprogram = \"other:course_builder\"\n{bound}\n{}",
+            RALLY.trim_start_matches("name = \"Tour\"\n")
+        );
+        let names = ["srclvls/level05/cdat00c", "rallies/r.toml"];
+        let list = files(&names);
+        let found = Found {
+            folder: "night",
+            archive: false,
+            manifest: Ok(&manifest),
+            files: &list,
+        };
+        assess(&found, 0, &mut |path, _| {
+            Ok(if path == "rallies/r.toml" {
+                rally.as_bytes().to_vec()
+            } else {
+                body(path)
+            })
+        })
+    }
+
+    #[test]
+    fn a_setting_a_rally_reads_changes_play_and_its_declaration_is_in_the_fingerprint() {
+        // Another default: the same mod but for the declaration.
+        let other = NIGHT.replace("false", "true");
+        let fixed = "[course.rules]\ntyres = true";
+        let m = bound_rally(NIGHT, fixed).unwrap();
+        assert!(!m.manifest.settings[0].changes_play);
+        assert_eq!(
+            m.fingerprint,
+            bound_rally(&other, fixed).unwrap().fingerprint
+        );
+        for bound in [
+            "[course.rules]\ntyres = \"@night\"",
+            "[course.args]\nlit = \"@night\"",
+        ] {
+            let m = bound_rally(NIGHT, bound).unwrap();
+            assert!(m.manifest.settings[0].changes_play, "{bound}");
+            let declared_otherwise = bound_rally(&other, bound).unwrap();
+            assert_ne!(m.fingerprint, declared_otherwise.fingerprint, "{bound}");
+        }
     }
 
     #[test]

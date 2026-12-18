@@ -136,16 +136,26 @@ sky = "cloud"
 
 ## Settings that change play
 
-A setting **changes play** when:
+A setting **changes play** when its value reaches a race. That is worked out from the mod's files; the
+manifest does not say it. A setting changes play when:
 
 - a folder of its `[[files_if]]` holds a file that counts as behaviour
   ([looks and behaviour](Mod-folder#looks-and-behaviour)): a course, a table, a picture of a stage of the
   mod; or
-- **no `[[files_if]]` uses it at all**. A setting with no files to switch is taken to be read by a rule or
-  a program, so it is taken to decide play.
+- a rally of the mod reads it: `"@id"` in the rally's `[course.rules]` or `[course.args]`
+  ([below](#a-rally-rule-bound-to-a-setting)).
 
-It is worked out from the files; the manifest does not say it. A setting whose folders hold only textures,
-sounds and films is a look.
+Any other setting is a look: one whose folders hold only textures, sounds and films, and one that only the
+mod's programs read. A program may read every setting of its mod ([below](#reading-a-setting-from-a-program))
+and the reading never counts, because whatever a program does to a race is kept with the race itself:
+
+| What a program can do with a value | Where it is kept |
+| --- | --- |
+| Draw a HUD piece, fill a page or a menu entry | Nothing of the race: only the drawing changes. |
+| Start a race (`StartRace`): its stage, car, field, look, rain or snow, set-up | In the race. A race whose cars or field differ from what the game's menus could start, or with a look or a rain or snow of its own, enters no records; a replay keeps its look, rain or snow and each car's modifiers. |
+| Repair or set up the car at a rally's service | In the car, as the player's own service would leave it, within the same time; a replay keeps each car's state. |
+| Set one of the game's options (`SetGameOption`) | The option is the player's, as if set on the game's options pages. |
+| Give a course builder a value | Only through a rally's `"@id"`, which makes the setting one that changes play. |
 
 A setting that changes play counts four ways:
 
@@ -156,8 +166,10 @@ A setting that changes play counts four ways:
 | Records | The mod's rallies and stages keep their records for each combination of values. |
 | Network games | The host's values are every player's for the session. |
 
-In the example above `grip` changes play (nothing uses it), `moon` and `sky` do not (their folders hold
-textures).
+A look counts in none of them: each player has their own value, in a replay and in a network game too.
+
+In the example above no setting changes play: `moon` and `sky` bring only textures, and nothing reads `grip`
+but a program. In the next example `wear` and `fresh_tyres` change play, as a rally reads them.
 
 ## A rally rule bound to a setting
 
@@ -218,8 +230,8 @@ course = 46
 ```
 
 The player's choice is read when the stage is chosen. The mod must declare the setting, of the right kind;
-a rally that names one it does not have refuses the mod with the reason. Neither setting has a
-`[[files_if]]`, so both change play.
+a rally that names one it does not have refuses the mod with the reason. The rally reads both settings, so
+both change play.
 
 The builder's own arguments may be bound the same way. A value of `[course.args]` may be a whole number, a switch or
 `"@id"`: a setting of the rally's own mod. The value the builder is given is the setting's value when the rally is
@@ -234,7 +246,79 @@ raced with. A setting the mod does not declare refuses the rally file:
 stage = "@which"            # a choice setting: the builder is given 0, 1, ... for the choice picked
 ```
 
-## A program and its mod's settings
+## Reading a setting from a program
 
-An interface program can ask for its mod's settings (the `Settings` topic of `query`) and can set one
-when the player picks a menu entry (`SetOwnSetting`): [Interface programs](Program-interface).
+Every interface program of a mod can read the mod's own settings, with the values the player chose (or the
+defaults), and never another mod's. All its handlers read them the same way, as a `Settings`
+(`rc2k_program::query::Settings`), by the setting's `id`:
+
+| Handler | Where the settings are |
+| --- | --- |
+| A HUD piece | in its input: `frame.settings` |
+| Any other (menus, pages, races, the editor's modes) | `guest::settings()` |
+
+| Read | Gives |
+| --- | --- |
+| `settings.switch("id")` | `Some(true)` or `Some(false)` for a switch |
+| `settings.number("id")` | the number of a slider |
+| `settings.choice("id")` | the place of the chosen choice in `choices`, from 0 |
+
+Each gives `None` when the mod has no setting of that id and kind. A value does not change while a handler
+runs: when the player changes a setting, the game starts the mod's program again.
+
+A course builder is not told the settings: a rally gives it a value as an argument (`"@id"` in
+`[course.args]`, above).
+
+A mod with a switch that hides the computer's cars on its map:
+
+<!-- example: manifest -->
+```toml
+id = "my_map"
+name = "My map"
+version = "1.0.0"
+author = "A. Driver"
+
+[[settings]]
+id = "show_computer_cars"
+label = "Show the computer's cars on the map"
+kind = "switch"
+default = true
+
+[[programs]]
+file = "programs/my_map.wasm"
+api = 1
+kind = "interface"
+
+[[hud_pieces]]
+id = "map"
+name = "Map"
+per_player = true
+replaces = "minimap"
+```
+
+and its piece:
+
+```rust
+fn draw_map(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
+    let Some(map) = &frame.map else {
+        return Ok(Vec::new());
+    };
+    // The player's choice; the manifest's default (on) if the switch cannot be read.
+    let show_computer_cars = frame.settings.switch("show_computer_cars").unwrap_or(true);
+    let mut drawing = Vec::new();
+    for car in &map.cars {
+        // The players' cars always show; the computer's only while the switch is on.
+        if !car.driver.is_human() && !show_computer_cars {
+            continue;
+        }
+        // ... a dot where the car is, in `car.marker_color` (the game's colour for a player's car)
+    }
+    Ok(drawing)
+}
+```
+
+Nothing reads `show_computer_cars` but the program, so it is a look: it splits no records and no replays. The
+sample [`dash_hud`](Sample-mods) does this on its map.
+
+An interface program can also set one of its mod's settings when the player picks a menu entry
+(`SetOwnSetting`): [Interface programs](Program-interface).

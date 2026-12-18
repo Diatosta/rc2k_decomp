@@ -150,6 +150,14 @@
 //! [`MAX_STORE_TOTAL_BYTES`](crate::limits::MAX_STORE_TOTAL_BYTES) bytes. What a call writes is
 //! kept only when the call ends well.
 //!
+//! # Setting
+//!
+//! An option a mod offers the player on its page of the Mods list: a switch, a slider or a
+//! choice, declared in the mod's manifest (`[[settings]]`). An interface program reads its own
+//! mod's settings with the values the player chose ([`Settings`](crate::query::Settings)): a
+//! HUD piece in its input, any other handler with
+//! [`guest::settings`](crate::guest::settings). A program never reads another mod's.
+//!
 //! # Session
 //!
 //! The life of one running copy of an interface program, from the call of its `init` to the

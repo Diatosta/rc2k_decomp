@@ -6,6 +6,8 @@ use crate::errors::BadInput;
 use crate::physics::car_store::Car;
 use crate::physics::reset_car_grades::gauge_bits;
 use crate::race::owner::Race;
+use rc2k_core::hud::drivers::{Seat, Seats, seats};
+use rc2k_core::race::cars::DriverKind;
 use rc2k_core::race::snapshot::{
     BLOCK_SPLITS, CarSnapshot, RaceSnapshot, RawCar, RawEngine, ViewSnapshot, Weather,
 };
@@ -65,7 +67,12 @@ fn message(car: &Car, strings: Option<Strings>) -> Option<String> {
 }
 
 /// The figures of block `block`'s car, as the HUD reads them.
-fn raw_car(race: &Race, block: usize, strings: Option<Strings>) -> Result<RawCar, BadInput> {
+fn raw_car(
+    race: &Race,
+    block: usize,
+    seat: Seat,
+    strings: Option<Strings>,
+) -> Result<RawCar, BadInput> {
     let blocks = race.car_blocks();
     let car: &Car = blocks
         .cars
@@ -94,6 +101,7 @@ fn raw_car(race: &Race, block: usize, strings: Option<Strings>) -> Result<RawCar
         .marks;
     Ok(RawCar {
         slot: block as u8,
+        seat,
         place,
         checkpoint: car.checkpoint,
         speed_digits: car.engine_sound_speed_int,
@@ -121,17 +129,36 @@ pub(crate) fn weather(effects: &crate::effects::owner::Effects) -> Result<Weathe
     Ok(Weather::of_effects(marks.rain_drops, marks.snow_flakes))
 }
 
-/// The cars of the race, by block number: every car that has a block, at most `MAX_HUD_CARS`.
-fn blocks_in_race(race: &Race) -> Result<Vec<usize>, BadInput> {
-    let work = race.shared.work();
-    let count = (race.shared.view().race_cars as usize).max(1);
+/// The cars of the race, by block number, each with who drives it and the colour the HUD marks
+/// it in: every car that has a block, at most `MAX_HUD_CARS`.
+pub(crate) fn blocks_in_race(race: &Race) -> Result<Vec<(usize, Seat)>, BadInput> {
+    let count = (race.shared.view().race_cars as usize).clamp(1, MAX_HUD_CARS);
     let mut blocks = Vec::new();
-    for n in 0..count.min(MAX_HUD_CARS) {
-        if work.has_car_block(n) {
-            blocks.push(work.block_number(n)?);
-        }
+    let mut kinds = Vec::new();
+    for n in 0..count {
+        let block = {
+            let work = race.shared.work();
+            if work.has_car_block(n) {
+                Some(work.block_number(n)?)
+            } else {
+                None
+            }
+        };
+        kinds.push(match block {
+            Some(_) => race.shared.race_car(n)?.driver_kind,
+            None => DriverKind::Empty,
+        });
+        blocks.push(block);
     }
-    Ok(blocks)
+    let race_seats = Seats {
+        network_players: race.frame.panel.borrow().network_cars as usize,
+        local_car: race.shared.view().local_car as usize,
+    };
+    Ok(blocks
+        .into_iter()
+        .zip(seats(&kinds, race_seats))
+        .filter_map(|(block, seat)| Some((block?, seat?)))
+        .collect())
 }
 
 /// The race as player `player`'s view has it; `strings` are the game's texts, for the words of
@@ -146,8 +173,8 @@ pub(crate) fn take(
     let viewed = race.shared.view().view_number(player)?;
     let cars = blocks_in_race(race)?
         .into_iter()
-        .map(|block| {
-            let raw = raw_car(race, block, strings)?;
+        .map(|(block, seat)| {
+            let raw = raw_car(race, block, seat, strings)?;
             CarSnapshot::from_raw(&raw)
                 .map_err(|_| BadInput("a car's figures the snapshot cannot hold"))
         })
@@ -205,7 +232,12 @@ pub(crate) fn check_against_panel(race: &Race) {
         let Ok(block) = race.shared.view().view_number(view) else {
             continue;
         };
-        let car = raw_car(race, block, None).map(|raw| CarSnapshot::from_raw(&raw));
+        // Who drives does not count here: any seat will do for the figures.
+        let seat = Seat {
+            driver: rc2k_program::hud::Driver::Computer,
+            marker: None,
+        };
+        let car = raw_car(race, block, seat, None).map(|raw| CarSnapshot::from_raw(&raw));
         let car = match car {
             Ok(Ok(car)) => car,
             Ok(Err(e)) => {

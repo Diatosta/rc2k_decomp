@@ -364,12 +364,8 @@ mod tests {
             )
         };
         let before = on_map(&map);
-        map.cars.push(rc2k_program::hud::MapCar {
-            slot: 0,
-            x: 5.0,
-            y: 6.0,
-            heading: 0.0,
-        });
+        map.cars
+            .push(rc2k_program::hud::MapCar::new(0, 5.0, 6.0, 0.0));
         assert_ne!(before, on_map(&map));
     }
 

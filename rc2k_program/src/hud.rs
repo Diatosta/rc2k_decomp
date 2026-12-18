@@ -9,7 +9,8 @@
 //!
 //! The game copies the race into the program's memory for every call, so a piece names the
 //! parts it draws from and gets those alone. The view ([`HudFrameIn::view`], `viewed`,
-//! `screen`, `bar`) and each car's `slot` are always given. Everything else belongs to one
+//! `screen`, `bar`), the mod's settings ([`HudFrameIn::settings`]) and each car's `slot`,
+//! `driver` ([`Driver`]) and `marker_color` are always given. Everything else belongs to one
 //! [`HudInput`]; a field whose input was not asked for is 0, empty or `None`, as its
 //! documentation says.
 //!
@@ -92,9 +93,10 @@
 use crate::block::{BlockError, BlockWriter, Fields};
 use crate::draw::{Point, RectF};
 use crate::limits::{
-    DAMAGE_GAUGES, MAX_HUD_CARS, MAX_HUD_MESSAGE_CHARS, MAX_MAP_ROUTE_POINTS, MAX_PACE_NOTES,
-    MAX_SPLITS,
+    DAMAGE_GAUGES, MAX_HUD_CARS, MAX_HUD_MESSAGE_CHARS, MAX_MAP_ROUTE_POINTS, MAX_MOD_SETTINGS,
+    MAX_PACE_NOTES, MAX_SPLITS,
 };
+use crate::query::{SettingRecord, Settings};
 use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
 use alloc::string::String;
@@ -363,6 +365,8 @@ const VIEW_VERSION: u16 = 1;
 const CAR_VERSION: u16 = 1;
 /// The version of the map's record.
 const MAP_VERSION: u16 = 1;
+/// The version of a setting's record.
+const SETTING_VERSION: u16 = 1;
 /// Where the game's progress bar's parts begin, in units from the view's left edge, and how far
 /// from the view's right edge they end, in a view of the layout's own shape (800 across).
 const BAR_FROM_LEFT: f32 = 137.0;
@@ -670,16 +674,82 @@ impl Rival {
     }
 }
 
+/// Who drives a car of the race ([`CarState::driver`], [`MapCar::driver`]). Always given, whatever
+/// inputs the piece asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum Driver {
+    /// A player at this computer. The number is the player's, from 0: in a split screen the
+    /// player whose view follows the car ([`HudView::player`]), else 0. In a replay, the car a
+    /// player of this computer drove when the race was recorded.
+    Player(u8),
+    /// A player at another computer of a network race.
+    Network,
+    /// The computer: an opponent of the field, or a car the game drives for no player.
+    Computer,
+}
+
+impl Driver {
+    /// Whether a person drives the car: a player at this computer or at another one of a network
+    /// race. `false` for the computer's cars.
+    pub const fn is_human(self) -> bool {
+        matches!(self, Driver::Player(_) | Driver::Network)
+    }
+
+    fn write(self, out: &mut Out) {
+        match self {
+            Driver::Player(player) => out.u8(0).u8(player),
+            Driver::Network => out.u8(1),
+            Driver::Computer => out.u8(2),
+        };
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<Driver> {
+        match f.u8()? {
+            0 => Some(Driver::Player(f.u8()?)),
+            1 => Some(Driver::Network),
+            2 => Some(Driver::Computer),
+            _ => None,
+        }
+    }
+}
+
+/// A colour as a drawing gives one ([`DrawCmd`](crate::draw::DrawCmd)'s `color`): red, green, blue
+/// and alpha, 0 to 255 each.
+fn write_color(color: Option<[u8; 4]>, out: &mut Out) {
+    match color {
+        None => out.bool(false),
+        Some([r, g, b, a]) => out.bool(true).u8(r).u8(g).u8(b).u8(a),
+    };
+}
+
+fn read_color(f: &mut Fields<'_>) -> Option<Option<[u8; 4]>> {
+    if !f.bool()? {
+        return Some(None);
+    }
+    Some(Some([f.u8()?, f.u8()?, f.u8()?, f.u8()?]))
+}
+
 /// A car of the race, as the game's HUD has it in this frame.
 ///
-/// `slot` is always given. Each other field belongs to one [`HudInput`] and is 0, empty or
-/// `None` when the piece did not ask for that input (each field says which).
+/// `slot`, `driver` and `marker_color` are always given. Each other field belongs to one
+/// [`HudInput`] and is 0, empty or `None` when the piece did not ask for that input (each field
+/// says which).
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct CarState {
     /// The car's number in the race, 0 to [`MAX_HUD_CARS`] - 1. [`HudFrameIn::viewed`] is the
     /// slot of the car the view follows.
     pub slot: u8,
+    /// Who drives the car: a player at this computer, a player of a network race, or the
+    /// computer. Always given.
+    pub driver: Driver,
+    /// The colour the game's own HUD marks the car in, on its map and on its progress bar:
+    /// in a split screen each player's own (white for the first player, then red, orange and
+    /// yellow), in a network race white for this computer's player and a colour of each other
+    /// player's, white for the one player of a race driven alone. `None` for a car of the
+    /// computer, which the game's HUD does not mark. Always given.
+    pub marker_color: Option<[u8; 4]>,
     /// The car's place in the race, 1 for the first; 0 when the race has no places (a stage
     /// driven alone). With [`HudInput::Position`].
     pub position: u8,
@@ -741,11 +811,13 @@ pub struct CarState {
 }
 
 impl CarState {
-    /// A car with only its slot: every other field as a piece that asked for no input gets it.
-    /// For a program's own tests.
+    /// A car of the computer with only its slot: every other field as a piece that asked for no
+    /// input gets it. For a program's own tests.
     pub fn new(slot: u8) -> CarState {
         CarState {
             slot,
+            driver: Driver::Computer,
+            marker_color: None,
             position: 0,
             lap: 0,
             checkpoint: 0,
@@ -770,8 +842,10 @@ impl CarState {
 
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
-        out.u8(self.slot)
-            .u8(self.position)
+        out.u8(self.slot);
+        self.driver.write(out);
+        write_color(self.marker_color, out);
+        out.u8(self.position)
             .u16(self.lap)
             .u16(self.checkpoint)
             .f32(self.speed)
@@ -817,6 +891,8 @@ impl CarState {
     #[doc(hidden)]
     pub fn read(f: &mut Fields<'_>) -> Option<CarState> {
         let mut car = CarState::new(f.u8()?);
+        car.driver = Driver::read(f)?;
+        car.marker_color = read_color(f)?;
         car.position = f.u8()?;
         car.lap = f.u16()?;
         car.checkpoint = f.u16()?;
@@ -879,17 +955,24 @@ pub struct MapCar {
     /// Which way the car points, in radians: 0 up the map, growing clockwise (a quarter turn,
     /// about 1.571, is to the map's right).
     pub heading: f32,
+    /// Who drives the car, as [`CarState::driver`].
+    pub driver: Driver,
+    /// The colour the game's own map marks the car in, as [`CarState::marker_color`]; `None`
+    /// for a car of the computer.
+    pub marker_color: Option<[u8; 4]>,
 }
 
 impl MapCar {
-    /// The car of slot `slot` at the map place (`x`, `y`), pointing `heading`. The game makes
-    /// the ones a piece is told of; this is for a program's own tests.
+    /// The computer's car of slot `slot` at the map place (`x`, `y`), pointing `heading`. The
+    /// game makes the ones a piece is told of; this is for a program's own tests.
     pub fn new(slot: u8, x: f32, y: f32, heading: f32) -> MapCar {
         MapCar {
             slot,
             x,
             y,
             heading,
+            driver: Driver::Computer,
+            marker_color: None,
         }
     }
 }
@@ -922,7 +1005,8 @@ pub struct RaceMap {
     /// pixels, in the order they are driven; at most [`MAX_MAP_ROUTE_POINTS`] (a long course is
     /// thinned evenly). Empty when the course has no checkpoints.
     pub route: Vec<Point>,
-    /// Every car of the race that is on the course, by slot.
+    /// Every car of the race that is on the course, by slot, with who drives it and the colour
+    /// the game's own map marks it in.
     pub cars: Vec<MapCar>,
 }
 
@@ -959,6 +1043,8 @@ impl RaceMap {
         out.count(self.cars.len());
         for car in &self.cars {
             out.u8(car.slot).f32(car.x).f32(car.y).f32(car.heading);
+            car.driver.write(out);
+            write_color(car.marker_color, out);
         }
     }
 
@@ -990,6 +1076,8 @@ impl RaceMap {
                 x: f.f32()?,
                 y: f.f32()?,
                 heading: f.f32()?,
+                driver: Driver::read(f)?,
+                marker_color: read_color(f)?,
             });
         }
         Some(map)
@@ -1019,12 +1107,21 @@ pub struct HudFrameIn {
     pub course: crate::course::CourseIn,
     /// The map. `None` without [`HudInput::Map`], and when the stage has no map.
     pub map: Option<RaceMap>,
+    /// The settings of the piece's own mod, with the values the player chose on the mod's page
+    /// of the Mods list (or their defaults). Always given; empty for a mod that declares none.
+    /// [`Settings`] says how to read one.
+    pub settings: Settings,
 }
 
 impl HudFrameIn {
     /// The car the view follows: the one of `cars` whose slot is `viewed`.
     pub fn viewed_car(&self) -> Option<&CarState> {
-        self.cars.iter().find(|car| car.slot == self.viewed)
+        self.car(self.viewed)
+    }
+
+    /// The car of slot `slot` among `cars`; `None` when the race has no car of that slot.
+    pub fn car(&self, slot: u8) -> Option<&CarState> {
+        self.cars.iter().find(|car| car.slot == slot)
     }
 
     /// The input block. Refused: more cars than a view may show.
@@ -1057,6 +1154,14 @@ impl HudFrameIn {
             map.write(&mut out);
             block.record(tag::IN_HUD_MAP, &out.finish()?)?;
         }
+        if self.settings.records().len() > MAX_MOD_SETTINGS {
+            return Err(BlockError::TooLong);
+        }
+        for setting in self.settings.records() {
+            let mut out = Out::new(SETTING_VERSION);
+            setting.write(&mut out);
+            block.record(tag::IN_HUD_SETTING, &out.finish()?)?;
+        }
         Ok(block.finish())
     }
 
@@ -1088,6 +1193,13 @@ impl HudFrameIn {
             Some(record) => Some(RaceMap::read(&mut Rec::open(record)?.fields)?),
             None => None,
         };
+        let mut settings = Vec::new();
+        for record in block.all(tag::IN_HUD_SETTING) {
+            if settings.len() == MAX_MOD_SETTINGS {
+                return None;
+            }
+            settings.push(SettingRecord::read(&mut Rec::open(record)?.fields)?);
+        }
         Some(HudFrameIn {
             view,
             viewed,
@@ -1096,6 +1208,7 @@ impl HudFrameIn {
             cars,
             course,
             map,
+            settings: Settings::new(settings),
         })
     }
 }
@@ -1149,6 +1262,8 @@ mod tests {
 
     pub(crate) fn sample_car() -> CarState {
         CarState {
+            driver: Driver::Player(2),
+            marker_color: Some([240, 255, 0, 255]),
             position: 3,
             lap: 1,
             checkpoint: 40,
@@ -1318,12 +1433,21 @@ mod tests {
         };
         let mut map = RaceMap::new(0.096, 2048.0, 2048.0);
         map.route = alloc::vec![Point { x: 1.0, y: 2.0 }, Point { x: 3.0, y: 4.0 }];
-        map.cars = alloc::vec![MapCar {
-            slot: 2,
-            x: 1.5,
-            y: 2.5,
-            heading: 0.5,
-        }];
+        map.cars = alloc::vec![
+            MapCar {
+                slot: 2,
+                x: 1.5,
+                y: 2.5,
+                heading: 0.5,
+                driver: Driver::Player(1),
+                marker_color: Some([255, 3, 0, 255]),
+            },
+            MapCar::new(3, 4.0, 5.0, 0.0),
+            MapCar {
+                driver: Driver::Network,
+                ..MapCar::new(4, 6.0, 7.0, 1.0)
+            },
+        ];
         let input = HudFrameIn {
             view,
             viewed: 2,
@@ -1348,10 +1472,18 @@ mod tests {
                 cars: alloc::vec![],
             },
             map: Some(map),
+            settings: Settings::new(alloc::vec![
+                SettingRecord::new("bots", crate::query::SettingKind::Switch, 0),
+                SettingRecord::new("size", crate::query::SettingKind::Slider, -3),
+            ]),
         };
         let bytes = input.block().unwrap();
         let block = Block::parse(&bytes).unwrap();
-        assert_eq!(block.len(), 5);
+        assert_eq!(block.len(), 7);
+        assert_eq!(input.settings.switch("bots"), Some(false));
+        assert_eq!(input.settings.number("size"), Some(-3));
+        assert_eq!(input.settings.switch("size"), None);
+        assert_eq!(input.settings.choice("none"), None);
         let mut rec = Rec::open(block.required(tag::IN_HUD_VIEW).unwrap()).unwrap();
         assert_eq!(HudView::read(&mut rec.fields), Some(view));
         assert_eq!(rec.fields.u8(), Some(2));
