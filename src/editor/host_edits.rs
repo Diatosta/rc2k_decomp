@@ -267,6 +267,27 @@ pub(super) fn laid(editor: &mut Editor, plan: &Plan, what: &str) {
     }
 }
 
+/// Edits asked of the mode as one step of its document: all of them, or none when the mode refuses
+/// one (its reason is said, and the edits after it are not asked). False, with the reason, when
+/// they cannot be asked now (a line is being laid) or there are none.
+pub(super) fn ask_as_one_step(editor: &mut Editor, label: &str, edits: Vec<HostEditIn>) -> bool {
+    if edits.is_empty() {
+        editor.refuse("not changed: nothing to give");
+        return false;
+    }
+    if editor.laying.is_some() {
+        editor.refuse("not changed: a line is being laid, wait for the course to show it");
+        return false;
+    }
+    begin(editor, None, label);
+    editor.refusal = None;
+    for edit in edits {
+        editor.ask_mode(edit);
+    }
+    editor.modes.requests.push(super::mode::Request::LaidDone);
+    true
+}
+
 /// A job begun: the document's steps from now on are its own.
 fn begin(editor: &mut Editor, line: Option<u32>, label: &str) {
     let mark = editor
@@ -368,6 +389,9 @@ pub(super) fn done(editor: &mut Editor) {
                 open.document.undo();
             }
             editor.modes.timeline.undo();
+            // The refusal said stays the message, with what became of the rest.
+            let why = editor.refusal.clone().unwrap_or_default();
+            editor.refuse(format!("{why} (nothing of \"{}\" was kept)", job.label));
         }
         return;
     }
