@@ -27,19 +27,23 @@ pub fn compare_split_times(
         return Err(BadInput("a split past 27").into());
     }
     // A replay compares against the table its race had; one written before it was kept, against
-    // the table the game holds.
-    if plays_inputs(o.race.course.replay_mode())
-        && let Some(kept) = o
+    // the table the game holds. A race compares a car with the drives of its own car class only;
+    // a replay written before that compares with all ten, as its race did.
+    let mut by_class = true;
+    if plays_inputs(o.race.course.replay_mode()) {
+        let kept = o
             .race
             .replay
             .v2()
             .lock()
             .ext
             .as_ref()
-            .and_then(|e| e.league.clone())
-    {
-        league.names = kept.names;
-        league.rows = kept.rows;
+            .and_then(|e| e.league.clone());
+        by_class = kept.as_ref().is_some_and(|k| k.by_class);
+        if let Some(kept) = kept {
+            league.names = kept.names;
+            league.rows = kept.rows;
+        }
     }
     let time = car.stage_time;
     league.car_time = time;
@@ -61,6 +65,24 @@ pub fn compare_split_times(
         for (k, part) in kept.iter_mut().enumerate() {
             *part = Some(league.kept_time(first + k)?);
         }
+    }
+    if by_class && !course {
+        let class_of = |car: u32| {
+            crate::game_data::cars_store::description(
+                &o.data.cars.table,
+                crate::game_data::cars_store::car_handle(car as usize),
+            )
+            .ok()
+            .map(|d| d.class)
+        };
+        let own = class_of(car.car_kind)
+            .ok_or(BadInput("a racing car with no description of its class"))?;
+        rc2k_core::physics::splits::keep_class(&mut kept, own, |k| class_of(league.names[k]));
+        crate::program_log::log(&format!(
+            "physics::compare_split_times: split {} at {time} against the class {own} drives {:?}",
+            car.splits_recorded + 1,
+            kept.iter().flatten().collect::<Vec<_>>()
+        ));
     }
     let c = compare_known(time, &kept, |c| nations[c]);
     let f = c.figures;

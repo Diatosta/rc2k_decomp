@@ -640,6 +640,9 @@ pub struct Extension {
 pub struct LeagueTable {
     pub names: [u32; LEAGUE_DRIVERS],
     pub rows: [u32; LEAGUE_DRIVERS * LEAGUE_SPLITS],
+    /// Whether a car was compared with the drives of its own car class only (`LGCL`); not in a
+    /// file written before the race did so, whose cars were compared with all ten.
+    pub by_class: bool,
 }
 
 /// The league table's drivers.
@@ -672,6 +675,8 @@ const TAG_ADDED: [u8; 4] = *b"CARX";
 const ADDED_ID_LEN: usize = 96;
 const TAG_RIVL: [u8; 4] = *b"RIVL";
 const TAG_LEAG: [u8; 4] = *b"LEAG";
+/// The league table was compared by car class: present or not, no body.
+const TAG_LEAGUE_BY_CLASS: [u8; 4] = *b"LGCL";
 const TAG_PLAY: [u8; 4] = *b"PLAY";
 const TAG_DIRECTION: [u8; 4] = *b"DIRN";
 
@@ -733,6 +738,9 @@ impl Extension {
                 .flat_map(|v| v.to_le_bytes())
                 .collect();
             put_section(&mut out, TAG_LEAG, &body);
+            if league.by_class {
+                put_section(&mut out, TAG_LEAGUE_BY_CLASS, &[]);
+            }
         }
         put_section(&mut out, TAG_NEXT, NEXT_TEXT);
         if let Some(direction) = self.direction {
@@ -796,6 +804,7 @@ impl Extension {
         let (mut rivals, mut league) = (None, None);
         let mut play = None;
         let mut direction = None;
+        let mut league_by_class = false;
         let mut added = Vec::new();
         while at + 8 <= bytes.len() {
             let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
@@ -825,6 +834,7 @@ impl Extension {
                 // A damaged table is left out: the race's own rivals are used, as for an older file.
                 TAG_RIVL => rivals = parse_rivals(body),
                 TAG_LEAG => league = parse_league(body),
+                TAG_LEAGUE_BY_CLASS => league_by_class = true,
                 // Changed figures this game cannot read are not skipped: the race would play
                 // with the car's own.
                 TAG_PLAY => play = Some(PlayRecord::from_bytes(body).ok()?),
@@ -834,6 +844,9 @@ impl Extension {
             }
         }
         let mut cars: Vec<CarEntry> = cars?;
+        if let Some(league) = league.as_mut() {
+            league.by_class = league_by_class;
+        }
         for (n, id) in added {
             cars.get_mut(n)?.added = Some(id);
         }
@@ -1012,6 +1025,7 @@ fn parse_league(body: &[u8]) -> Option<LeagueTable> {
     Some(LeagueTable {
         names: words[..LEAGUE_DRIVERS].try_into().ok()?,
         rows: words[LEAGUE_DRIVERS..].try_into().ok()?,
+        by_class: false,
     })
 }
 
@@ -1402,12 +1416,17 @@ mod tests {
             league: Some(LeagueTable {
                 names: std::array::from_fn(|n| 0x5A5 + n as u32),
                 rows: std::array::from_fn(|n| 1000 + n as u32),
+                by_class: true,
             }),
             play: None,
             direction: None,
         };
         let bytes = ext.to_bytes();
         assert_eq!(Extension::parse(&bytes), Some(ext.clone()));
+        // A file written before the cars were compared by class: its table compared all ten.
+        let mut all_ten = ext.clone();
+        all_ten.league.as_mut().unwrap().by_class = false;
+        assert_eq!(Extension::parse(&all_ten.to_bytes()), Some(all_ten));
         // A file without the table (written before it was kept) has none.
         let without = Extension {
             rivals: None,

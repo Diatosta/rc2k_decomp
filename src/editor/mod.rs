@@ -113,6 +113,8 @@ mod overview_map;
 mod pace_notes;
 #[cfg(debug_ui)]
 mod pace_notes_ui;
+#[cfg(all(test, debug_ui))]
+mod pace_survey;
 #[cfg(debug_ui)]
 mod paint;
 #[cfg(debug_ui)]

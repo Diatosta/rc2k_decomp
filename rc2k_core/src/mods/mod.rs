@@ -36,6 +36,7 @@ pub mod settings;
 pub mod stage;
 pub mod stage_arcade;
 pub mod stage_measure;
+pub mod stage_pace;
 pub mod stage_times;
 pub mod stage_timing;
 pub mod switch;

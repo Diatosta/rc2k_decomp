@@ -120,23 +120,33 @@ pub fn of_stage(stage: &ModStage) -> Option<[u32; 4]> {
     shares
 }
 
-/// The routes' lengths kept: a stage's key and its route's length in metres (none: no route, or
-/// the files do not read).
-static LENGTHS: Mutex<Kept<Option<u32>>> = Mutex::new(Kept::new());
+/// What a stage's route tells of its times (`route_of`): its length from the start line to the
+/// finish in metres, and how much slower a metre of it is than a metre of the base stage
+/// (`stage_pace::against_base`, ten-thousandths; none when the base has no pace in the table).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RouteFacts {
+    pub length_m: u32,
+    pub pace: Option<u32>,
+}
 
-/// The length of the route of the stage `stage` as its folder holds it, from the start line to the
-/// finish, in metres: what a stage that sets no `length_m` is (rounded, at least the shortest
-/// length a stage may have). Kept while the mod is as it was; none when the stage has no course
-/// in a file (a program builds it) or the course has no timed route.
-pub fn route_length_of(stage: &ModStage) -> Option<u32> {
+/// The routes kept: a stage's key and what its route tells (none: no route, or the files do not
+/// read).
+static ROUTES: Mutex<Kept<Option<RouteFacts>>> = Mutex::new(Kept::new());
+
+/// What the route of the stage `stage` as its folder holds it tells: its length (what a stage that
+/// sets no `length_m` is: rounded, at least the shortest length a stage may have) and its pace
+/// against the base stage's (what its class times follow when it sets none). Kept while the mod is
+/// as it was; none when the stage has no course in a file (a program builds it) or the course has
+/// no timed route.
+pub fn route_of(stage: &ModStage) -> Option<RouteFacts> {
     let key = format!("{}#{:?}", stage.content_id, stage.fingerprint);
-    let mut known = LENGTHS
+    let mut known = ROUTES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(length) = known.get(&key) {
-        return length;
+    if let Some(facts) = known.get(&key) {
+        return facts;
     }
-    let length = super::stage_redirect::Selected::of(stage)
+    let facts = super::stage_redirect::Selected::of(stage)
         .read_file(rc2k_core::mods::stage::COURSE)
         .and_then(|course| CourseImage::parse_file(&course).map_err(|e| e.0))
         .inspect_err(|why| {
@@ -148,11 +158,19 @@ pub fn route_length_of(stage: &ModStage) -> Option<u32> {
             ));
         })
         .ok()
-        .and_then(|(image, _)| rc2k_core::stage_edit::check::timing(&image))
-        .and_then(|ways| ways.last().copied())
-        .map(rc2k_core::mods::stage::route_length_m);
-    known.keep(key, length);
-    length
+        .and_then(|(image, _)| rc2k_core::mods::stage_pace::Route::of_course(&image))
+        .map(|route| RouteFacts {
+            length_m: rc2k_core::mods::stage::route_length_m(route.length()),
+            pace: rc2k_core::mods::stage_pace::against_base(&route, stage.def.base_course),
+        });
+    if let Some(f) = facts {
+        crate::program_log::log(&format!(
+            "mods: the route of {} is {} m, its pace against the base's (ten-thousandths) {:?}",
+            stage.content_id, f.length_m, f.pace
+        ));
+    }
+    known.keep(key, facts);
+    facts
 }
 
 #[cfg(test)]

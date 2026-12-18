@@ -226,7 +226,7 @@ fn made_words(
     {
         words[START_WORD] = start;
     }
-    // The class times a stage of a mod sets, or the base's fitted to the stage's length
+    // The class times a stage of a mod sets, or the base's fitted to the stage's length and road
     // (`rc2k_core::mods::stage_times`).
     if let Some(made) = &stage.mod_stage {
         let base_length = stages.track_length(stage.track);
@@ -235,6 +235,7 @@ fn made_words(
             original.class_times(),
             base_length,
             made.def.details.length_m,
+            made.route_pace,
         );
         words[CLASS_TIMES_WORDS].copy_from_slice(&times);
     }
@@ -1174,6 +1175,7 @@ mod tests {
         let mut rally = table([Direction::Forward; STAGES]).rally;
         rally.stages[0].mod_stage = Some(ModStage {
             length_from_route: false,
+            route_pace: None,
             content_id: def.content_id(&mod_id),
             def,
             fingerprint: Fingerprint(1),
@@ -1210,6 +1212,7 @@ mod tests {
         let mut rally = table([Direction::Forward; STAGES]).rally;
         rally.stages[1].mod_stage = Some(ModStage {
             length_from_route: false,
+            route_pace: None,
             content_id: def.content_id(&mod_id),
             def,
             fingerprint: Fingerprint(1),
