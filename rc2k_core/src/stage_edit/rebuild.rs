@@ -7,9 +7,12 @@
 //! that does not keep the numbers is not an edit list: the editor then begins again from its course.
 
 use super::EditError;
-use super::edits::{Base, EditList, LightChange, LookChange, PointMove, removal_key};
+use super::edits::{
+    Base, EditList, LightChange, LookChange, OpacityChange, PointMove, removal_key,
+};
 use super::image::{CourseImage, DRAWN_BELOW, FaceBytes, MARKER, dword, is_drawn, set_dword};
 use super::look::{AddedFace, Look, OBJECT_GROUND, OBJECT_YAW, is_object, lights_of, put_lights};
+use super::over::{opacity_of, put_opacity};
 
 /// What the second phase did to the first phase's course, as an edit list and the faces it pointed
 /// at other points.
@@ -130,6 +133,18 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
                 },
             );
             put_lights(&mut from, lights_of(to));
+        }
+        // So is the opacity of the picture over the face's own (a face whose second picture the
+        // second phase took away or gave has its corners' opacities changed with the look).
+        if is_drawn(&from) && is_drawn(to) && opacity_of(&from) != opacity_of(to) {
+            list.opacity.insert(
+                n,
+                OpacityChange {
+                    from: opacity_of(&from),
+                    to: opacity_of(to),
+                },
+            );
+            put_opacity(&mut from, opacity_of(to));
         }
         let from = &from;
         if from == to {
@@ -328,6 +343,46 @@ mod tests {
                 .0
                 .contains("more than its look")
         );
+    }
+
+    #[test]
+    fn a_second_picture_taken_away_with_its_opacity_is_a_look_and_an_opacity_change() {
+        // The first phase's face has a picture over its own, shown whole at three corners.
+        let mut base = course();
+        let over = Look::of(&base.faces[1]).with_second(0x83);
+        over.put(&mut base.faces[1]);
+        put_opacity(&mut base.faces[1], [0xFF, 0xFF, 0xFF, 0xF9]);
+        // The second phase takes the picture away: no second picture, no opacity.
+        let mut edited = base.clone();
+        Look::of(&edited.faces[1])
+            .without_second()
+            .put(&mut edited.faces[1]);
+        put_opacity(&mut edited.faces[1], [0; 4]);
+        let rebuilt = rebuild_between(&base, &edited).unwrap();
+        assert_eq!(
+            rebuilt.list.changed.keys().copied().collect::<Vec<_>>(),
+            [1]
+        );
+        assert_eq!(
+            rebuilt.list.opacity[&1],
+            OpacityChange {
+                from: [0xFF, 0xFF, 0xFF, 0xF9],
+                to: [0; 4],
+            }
+        );
+        let mut applied = base.clone();
+        rebuilt.list.apply_keeping_removed(&mut applied).unwrap();
+        assert_eq!(applied.faces, edited.faces);
+        // The opacity alone is an edit too.
+        let mut fainter = base.clone();
+        put_opacity(&mut fainter.faces[1], [0x40, 0xFF, 0xFF, 0xF9]);
+        let rebuilt = rebuild_between(&base, &fainter).unwrap();
+        assert!(rebuilt.list.changed.is_empty());
+        assert_eq!(rebuilt.list.opacity[&1].to, [0x40, 0xFF, 0xFF, 0xF9]);
+        // The bits beside the fourth opacity that say which way the face is for are not opacity.
+        let mut other_way = base.clone();
+        other_way.faces[1][0x25] ^= super::super::over::WAY_BITS;
+        assert!(rebuild_between(&base, &other_way).is_err());
     }
 
     #[test]

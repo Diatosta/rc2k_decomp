@@ -591,7 +591,7 @@ fn describe(junction: Junction) -> String {
 /// point, to drag.
 pub(super) fn place(editor: &mut Editor, id: u32, k: usize, junction: Junction, side: Side) {
     let kerb = line_tool::typed_kerb(editor.lines.point_box.kerb);
-    let first_new = line_tool::next_id(editor.session.lines());
+    let first_new = editor.next_line_id();
     let placed = match junction_place::place(
         editor.session.lines(),
         id,

@@ -566,16 +566,19 @@ fn show_list(editor: &mut Editor, rebuilt: Rebuilt) -> Result<(), String> {
                 .chain(list.changed.keys())
                 .chain(old.lit.keys())
                 .chain(list.lit.keys())
+                .chain(old.opacity.keys())
+                .chain(list.opacity.keys())
                 .copied(),
         );
     } else {
         editor.touched.extend(0..base.points.len() as u32);
         editor.looks_dirty.extend(0..base.faces.len() as u32);
     }
-    // The lines are the editor's own (the document holds what they made): they stay, and the steps
-    // of the session that held their edits are gone with its history.
+    // The lines and the roads told through junctions are the editor's own (the document holds what
+    // the lines made): they stay, and the steps of the session that held their edits are gone with
+    // its history.
     let mut list = list;
-    list.lines.clone_from(&old.lines);
+    list.carry_lines(&old);
     editor.session = Session::new(list, Base::of(&base));
     editor.modes.timeline.forget(Owner::Stage);
     editor.users = image.point_users();

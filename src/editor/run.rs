@@ -1773,7 +1773,14 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         None => match CourseImage::parse_file(&file) {
             Ok((image, extras)) => {
                 let base = Base::of(&image);
-                Ok((image, base, EditList::new(editor.stage), extras))
+                let mut list = EditList::new(editor.stage);
+                if unpacked {
+                    // A program's course made again whole: the lines and the roads told through
+                    // junctions are the editor's own (the mode's document holds what the lines
+                    // made, under their numbers), so the editor goes on with them.
+                    list.carry_lines(editor.session.list());
+                }
+                Ok((image, base, list, extras))
             }
             Err(e) => Err(e.0),
         },
@@ -1844,13 +1851,16 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.lines = super::lines::LineTool::default();
     editor.lines.old_shape = old_shape;
     super::wall_presets::give_waiting(editor, waiting);
-    if lines.is_some() {
-        // The line being edited stays the one (the road line's Apply rebuilds the stage under it).
+    if lines.is_some() || unpacked {
+        // The line being edited stays the one (the road line's Apply rebuilds the stage under it, a
+        // line laid in a mode has the mode's program build the course again).
         (editor.lines.current, editor.lines.next) = tool;
         editor.lines.current = editor
             .lines
             .current
             .filter(|&id| editor.session.line(id).is_some());
+    }
+    if lines.is_some() {
         // The scene is made from the course the editor holds, whose faces the lines' are among.
         prepare_reload(editor);
         return RELOAD.load(Ordering::Relaxed);
