@@ -25,6 +25,16 @@ fn car_id(o: Owners<'static>, ids: &mut Option<Vec<String>>, number: u32) -> Str
     ids.get(number as usize).cloned().unwrap_or_default()
 }
 
+/// The number of the car the queries name `id`, while such a car is in force.
+pub(crate) fn car_number(o: Owners<'static>, id: &str) -> Option<u32> {
+    if let Some(n) = id.strip_prefix("game:").and_then(|n| n.parse::<u32>().ok()) {
+        return (n < GAME_CARS).then_some(n);
+    }
+    let registry = super::content::registry(o).ok()?;
+    let at = registry.cars().iter().position(|c| c.id == id)?;
+    u32::try_from(at).ok().filter(|&n| n >= GAME_CARS)
+}
+
 fn mods() -> Vec<ModRecord> {
     crate::mods::rows()
         .into_iter()

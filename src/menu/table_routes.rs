@@ -278,14 +278,16 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::NextScoresPage => {
             player_actions::next_scores_page(
                 &menus.tables,
-                o.system.records().stage_tables().mod_rally_count(),
+                o.system.records().stage_tables().mod_rally_count()
+                    + crate::programs::series_scores::count(),
             );
             Ok(())
         }
         ItemFn::PreviousScoresPage => {
             player_actions::previous_scores_page(
                 &menus.tables,
-                o.system.records().stage_tables().mod_rally_count(),
+                o.system.records().stage_tables().mod_rally_count()
+                    + crate::programs::series_scores::count(),
             );
             Ok(())
         }

@@ -185,6 +185,16 @@ pub(crate) fn rally_has_picture(section: u32) -> Option<bool> {
     )
 }
 
+/// The mod of the series that runs and the table of best scores it keeps; none: no series runs,
+/// or it keeps none. With it, whether the series races more than one class.
+pub(crate) fn best_scores() -> Option<(String, rc2k_program::action::SeriesScores, bool)> {
+    let guard = running();
+    let series = guard.as_ref()?;
+    let scores = series.plan.best_scores.clone()?;
+    let classes = (0..4).filter(|&c| series.plan.classes.has(c)).count();
+    Some((series.owner.clone(), scores, classes > 1))
+}
+
 /// The stream key of the series' welcome speech; none: no series runs, or its welcome is silent.
 pub(crate) fn welcome_speech() -> Option<u32> {
     running().as_ref()?.welcome_speech
@@ -421,7 +431,7 @@ fn overall_place(o: Owners<'static>, classes: ClassMask, points: u32, others: &[
 
 /// The game's own name of player `n` (its letters, ended by a nought), and the length before the
 /// nought.
-fn name_bytes_of(
+pub(crate) fn name_bytes_of(
     o: Owners<'static>,
     n: u32,
 ) -> ([u8; crate::game_data::player_names::NAME_LEN], usize) {

@@ -22,6 +22,7 @@ use rc2k_core::mods::manifest::Manifest;
 use rc2k_core::mods::rally::Rally;
 use rc2k_core::mods::rally_records::RecordsFile;
 use rc2k_core::mods::sections::SectionsDef;
+use rc2k_core::mods::series_scores::ScoresFile;
 use rc2k_core::mods::setting_values::ModValues;
 use rc2k_core::mods::stage::StageDef;
 use rc2k_core::race::car_def::CarFile;
@@ -236,6 +237,7 @@ fn check(example: &Example, assets_of_page: &BTreeMap<String, Assets>) -> Result
         "hud_choices" => rc2k_core::programs::hud::options::ModPieces::parse(text).map(drop),
         "own_mods" => rc2k_core::mods::own_list::OwnMods::parse(text).map(drop),
         "records" => RecordsFile::parse(text).map(drop),
+        "series_scores" => ScoresFile::parse(text).map(drop),
         "wall_presets" => PresetFile::parse(text).map(drop).map_err(|e| e.to_string()),
         "road_presets" => RoadPresetFile::parse(text)
             .map(drop)

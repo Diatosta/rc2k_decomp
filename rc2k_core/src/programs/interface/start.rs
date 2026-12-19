@@ -109,6 +109,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
                 classes,
                 welcome: asked.welcome.clone(),
                 welcome_speech: asked.welcome_speech.clone(),
+                best_scores: asked.best_scores.clone(),
                 resume: asked.resume.clone(),
             };
             // The first rally's stages make the rally the flow starts with; each next rally's

@@ -84,7 +84,8 @@ struct Course {
     rally: Option<u32>,
     /// A program's series: every section of the championship's flow, each made of a rally of
     /// the series when it begins; no saving into the game's slots (the program keeps the state),
-    /// the host decides the best times, and no best scores at the end (a series keeps no records).
+    /// the host decides the best times, and none of the game's best scores at the end (the mod's
+    /// own instead).
     series: bool,
 }
 
@@ -501,8 +502,10 @@ fn finish<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
         if screens(e, &[Call::ChampionshipFinish])? {
             return Ok(At::End);
         }
-        // A series keeps no records: the game's best scores are its own championship's.
+        // A series keeps none of the game's records (its best scores are its own
+        // championship's): its points go into the mod's own best scores.
         if course.series {
+            e.run(Call::SeriesBestScores)?;
             e.run(Call::ChampionshipEndReview)?;
             return Ok(At::End);
         }
@@ -643,8 +646,8 @@ mod tests {
 
     /// A program's series: the welcome, every section's rally made as the section begins, the
     /// series told of each rally's end before its standings, the save before a service, the
-    /// season's pages and the finish, but none of the game's best scores; the series told at the
-    /// end.
+    /// season's pages and the finish, but none of the game's best scores (the mod's own after the
+    /// finish); the series told at the end.
     #[test]
     fn a_series_runs_the_whole_flow_with_its_own_sections_and_no_best_scores() {
         let mut log = Log::default()
@@ -675,6 +678,7 @@ mod tests {
             "AwardStagePoints",
             "ShowChampionshipStandings",
             "ChampionshipFinish",
+            "SeriesBestScores",
             "ChampionshipEndReview",
             "RallyOver",
         ] {
@@ -686,6 +690,8 @@ mod tests {
         assert!(at("SeriesSection") < at("FindRecord"));
         assert!(at("SeriesRallyOver") < at("AwardStagePoints"));
         assert!(at("RallyOver") < at("ShowInGameOptions"));
+        assert!(at("ChampionshipFinish") < at("SeriesBestScores"));
+        assert!(at("SeriesBestScores") < at("ChampionshipEndReview"));
     }
 
     #[test]

@@ -94,7 +94,8 @@ player is shown the class place and points; a championship the players left stay
 (`guest::query` of `StageRecord` with `QueryArgs::ids`), which answers a record for each id in the order asked;
 `StageRecord::place` is the number a `StageRef` takes. Each leg becomes `Leg::Stage(StageRef)` or
 `Leg::Service { minutes }`. The points, the classes, the pictures and the speeches (`Series::welcome_speech`,
-`SeriesRally::speech`) are copied over.
+`SeriesRally::speech`) are copied over, and the file's `best_scores` table becomes `Series::best_scores`
+(`SeriesScores::new(key, title)`): the game enters the players' points into it at the end.
 
 ### `saved.rs`
 

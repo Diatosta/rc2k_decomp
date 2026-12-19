@@ -329,6 +329,9 @@ pub struct SeriesPlan {
     pub welcome: Option<String>,
     /// The speech played on the welcome, a path in the program's mod.
     pub welcome_speech: Option<String>,
+    /// The table of the mod's best scores the players' points go into at the end (its key and
+    /// its title, the mod's text resolved).
+    pub best_scores: Option<rc2k_program::action::SeriesScores>,
     /// The kept state to go on from.
     pub resume: Option<Vec<u8>>,
 }

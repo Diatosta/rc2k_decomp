@@ -9,6 +9,12 @@ welcome = "programs/welcome.png"
 # of this folder, mono, 16 bits (these were spoken by espeak-ng).
 welcome_speech = "programs/welcome_speech.wav"
 
+# The table of the mod's own best scores the players' points go into at the championship's end
+# (shown on the game's best scores page after its own pages, titled with the text key; kept in
+# var/mods/championship_sample/best_scores.toml, never in the game's files). Left out: no best
+# scores.
+best_scores = { key = "sample", title = "text:entry_new" }
+
 # The class of the cars the player chooses from: "class3" is the A5 class (class0 A8, class1 A7,
 # class2 A6, class3 A5).
 player_class = "class3"

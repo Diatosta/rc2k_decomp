@@ -321,6 +321,7 @@ impl flow::Game for Game<'_> {
             }
             C::SeriesSection => crate::programs::series::section(self.owners)?,
             C::SeriesRallyOver => crate::programs::series::rally_over(self.owners),
+            C::SeriesBestScores => crate::programs::series_scores::enter_end(self.owners)?,
             C::ClearHudBits => m::clear_hud_bits::clear_hud_bits(self.owners.data)?,
             C::TakePlayer1Units => {
                 m::take_player1_units::take_player1_units(self.owners.strings, self.owners.data)?;

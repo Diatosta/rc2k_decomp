@@ -292,6 +292,20 @@ fn check_series(series: &rc2k_program::action::Series) -> Result<(), Refusal> {
     };
     picture("series' welcome picture", &series.welcome)?;
     check_speech_of("series' welcome", &series.welcome, &series.welcome_speech)?;
+    if let Some(scores) = &series.best_scores {
+        check_id(
+            "the series' best scores key",
+            &scores.key,
+            MAX_RECORDS_KEY_BYTES,
+        )?;
+        check_text(
+            "the title of the series' best scores",
+            &scores.title,
+            MAX_SERIES_NAME_BYTES,
+            false,
+            false,
+        )?;
+    }
     for (n, rally) in series.rallies.iter().enumerate() {
         let n = n + 1;
         check_text(
@@ -495,6 +509,20 @@ mod tests {
                 s.rallies[0].speech = Some("programs/forest.wav".into());
             })
             .is_ok()
+        );
+        assert!(
+            spec(&|s| {
+                s.best_scores = Some(rc2k_program::action::SeriesScores::new("cup", "text:cup"));
+            })
+            .is_ok()
+        );
+        assert!(
+            spec(&|s| s.best_scores = Some(rc2k_program::action::SeriesScores::new("", "Cup")))
+                .is_err()
+        );
+        assert!(
+            spec(&|s| s.best_scores = Some(rc2k_program::action::SeriesScores::new("cup", "")))
+                .is_err()
         );
         let refused = spec(&|s| s.welcome_speech = Some("programs/welcome.wav".into()));
         assert!(refused.unwrap_err().0.contains("no picture"));

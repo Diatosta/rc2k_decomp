@@ -506,6 +506,7 @@ race.token = 7;
 | `classes` | the classes of the game's drivers that race, 0 to 3 as `CarRecord::class` names them (`class0` A8, `class1` A7, `class2` A6, `class3` A5), each once. `Series::new` sets all four. Each player's car must be of one of them. |
 | `welcome` | the series' welcome picture, shown before its first rally as the game shows its championship's. None: no welcome. |
 | `welcome_speech` | the speech played on the series' welcome, as `SeriesRally::speech` (it needs `welcome`). None: a silent welcome. |
+| `best_scores` | `SeriesScores { key, title }`: the table of the mod's own best scores the players' points go into at the series' end ([below](#series-best-scores)). None: the series keeps no best scores. |
 | `resume` | a state `series.progress` gave for this series, to go on from there; none: from the start. |
 
 What the player sees, in order, all of it the game's own screens:
@@ -582,6 +583,44 @@ player's place among every driver of the series' classes over the rally; with se
 `outcome` (`Finished` when every rally was run, `Quit` when the players left from a review) and each player's
 `StandingRow` of the final standings, in the standings' order (class place, each rally's class and overall points
 and their totals).
+
+#### Series best scores
+
+A series with `best_scores` keeps best scores as the game's championship does, in the mod's own file
+`var/mods/<mod id>/best_scores.toml` (the game's own best scores are never touched): when the series ends (after the
+last rally's finish, before the end review) each player's stage points over the series go into the group of the
+player's class, and the overall points into the overall group when the series races more than one class, as the
+game enters its own; a group keeps ten rows, best first, and a score enters a full group when it is at least the
+tenth's, above the rows of the same score. The marks of the last series' entries are cleared first. `key` names the
+table among the mod's (1 to 64 bytes of `a-z 0-9 _ - . /`, as a records key; two series of one key share it), and
+`title` (a `text:` key or the words, 1 to 64 bytes) is kept in the player's language at the series' end.
+
+The info menu's Best scores screen shows, after the game's pages and the mods' rallies', a page for each group of a
+table that has rows, for every mod in force (in the Mods page's order): captioned with the table's title and the
+game's name of the group's page ("Sample championship: best scores A5"). A row's car is drawn as the car of its id
+while a car of that id is in force, else as the game's car model the row keeps.
+
+```rust
+series.best_scores = Some(SeriesScores::new("cup", "text:cup_title"));
+```
+
+The file (made when the first series ends; a file the game cannot read is left as it is, and the series' scores are
+not entered, the reason in `rc2k.log`):
+
+<!-- example: series_scores -->
+```toml
+format = 1
+
+[[table]]
+key = "cup"
+title = "Forest cup"
+rows = [
+    # group: 0 to 3 the classes A8 to A5, 4 the overall; name: the game's letters; car: the car's id; model: the
+    # game's car (0 to 33) drawn for it when no car of that id is in force; new: entered by the last series.
+    { group = 3, name = "Diatosta", score = 54, nation = 21, car = "game:11", model = 11, new = true },
+    { group = 4, name = "Diatosta", score = 49, nation = 21, car = "game:11", model = 11, new = true },
+]
+```
 
 Refused (`race.refused`, the reason in words): a mode other than the single rally, opponents, no player or more than
 four, a records key, a stage that is not there, a car of a class the series does not race, a picture the mod has not or

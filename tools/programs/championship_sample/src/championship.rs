@@ -4,7 +4,7 @@
 //! The file names stages by their ids (`game:0`, `sample_track:flat`); the game races stages by
 //! their numbers, which a query of the stages gives for the ids.
 
-use rc2k_program::action::{Leg, Series, SeriesRally, StageRef};
+use rc2k_program::action::{Leg, Series, SeriesRally, SeriesScores, StageRef};
 use rc2k_program::guest::{self, Failure};
 use rc2k_program::query::{QueryArgs, StageRecord};
 use serde::Deserialize;
@@ -23,6 +23,8 @@ pub struct Championship {
     pub welcome: Option<String>,
     /// The speech played on that picture's screen (a WAVE file).
     pub welcome_speech: Option<String>,
+    /// The table of the mod's best scores the championship enters its players' points into.
+    pub best_scores: Option<FileScores>,
     /// The class of the cars the player chooses from (`class0` to `class3`).
     pub player_class: String,
     /// The classes of the game's drivers that race, 0 to 3.
@@ -32,6 +34,14 @@ pub struct Championship {
     /// The rallies, in the order they are run.
     #[serde(rename = "rally")]
     pub rallies: Vec<Rally>,
+}
+
+/// The best scores table as the file writes it: `{ key = "sample", title = "text:..." }`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileScores {
+    pub key: String,
+    pub title: String,
 }
 
 /// One rally of the file.
@@ -127,6 +137,10 @@ pub fn series(championship: &Championship, resume: Option<Vec<u8>>) -> Result<Se
     series.classes = championship.classes.clone();
     series.welcome = championship.welcome.clone();
     series.welcome_speech = championship.welcome_speech.clone();
+    series.best_scores = championship
+        .best_scores
+        .as_ref()
+        .map(|scores| SeriesScores::new(scores.key.clone(), scores.title.clone()));
     series.resume = resume;
     Ok(series)
 }

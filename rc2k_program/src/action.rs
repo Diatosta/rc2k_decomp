@@ -364,6 +364,13 @@ pub struct Series {
     /// [`SeriesRally::speech`]. It needs the welcome: a speech with no `welcome` is refused.
     /// `None`: the welcome is silent.
     pub welcome_speech: Option<String>,
+    /// The series' own best scores: at its end the game enters each player's points into the
+    /// table [`SeriesScores::key`] of the mod, as its championship enters the best scores (each
+    /// class's stage points, and the overall points), and the game's best scores page shows the
+    /// table beside the game's own pages. The table is kept in the mod's own file
+    /// (`var/mods/<id>/best_scores.toml`), never in the game's. `None`: the series keeps no
+    /// best scores.
+    pub best_scores: Option<SeriesScores>,
     /// Where to go on from: the state a [`SeriesProgressIn`](crate::results::SeriesProgressIn)
     /// gave for this same series (the same rallies and legs), as it was given. `None`: the series
     /// starts at its first rally. A state that is not one the game made, or not of this series, is
@@ -388,7 +395,33 @@ impl Series {
             classes: alloc::vec![0, 1, 2, 3],
             welcome: None,
             welcome_speech: None,
+            best_scores: None,
             resume: None,
+        }
+    }
+}
+
+/// The table of best scores a series enters its players' points into ([`Series::best_scores`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct SeriesScores {
+    /// The table's name among the mod's tables: 1 to
+    /// [`MAX_RECORDS_KEY_BYTES`](crate::limits::MAX_RECORDS_KEY_BYTES) bytes of letters, digits
+    /// and `_ - . /`, as a records key. Two series of one key share their table.
+    pub key: String,
+    /// The table's title on the best scores page, before the game's name of each page (the
+    /// class, or the overall): a `text:` key of the mod's language files or the words, 1 to
+    /// [`MAX_SERIES_NAME_BYTES`](crate::limits::MAX_SERIES_NAME_BYTES) bytes. The words of the
+    /// player's language at the series' end are kept.
+    pub title: String,
+}
+
+impl SeriesScores {
+    /// The table `key`, titled `title`.
+    pub fn new(key: impl Into<String>, title: impl Into<String>) -> SeriesScores {
+        SeriesScores {
+            key: key.into(),
+            title: title.into(),
         }
     }
 }
@@ -428,6 +461,14 @@ impl Series {
         }
         write_option_text(out, self.welcome.as_deref());
         write_option_text(out, self.welcome_speech.as_deref());
+        match &self.best_scores {
+            None => {
+                out.bool(false);
+            }
+            Some(scores) => {
+                out.bool(true).text(&scores.key).text(&scores.title);
+            }
+        }
         match &self.resume {
             None => {
                 out.bool(false);
@@ -477,6 +518,14 @@ impl Series {
         }
         let welcome = read_option_text(f)?;
         let welcome_speech = read_option_text(f)?;
+        let best_scores = if f.bool()? {
+            Some(SeriesScores {
+                key: String::from(f.text()?),
+                title: String::from(f.text()?),
+            })
+        } else {
+            None
+        };
         let resume = if f.bool()? {
             Some(f.blob()?.to_vec())
         } else {
@@ -488,6 +537,7 @@ impl Series {
             classes,
             welcome,
             welcome_speech,
+            best_scores,
             resume,
         })
     }
@@ -1918,6 +1968,7 @@ pub(crate) mod tests {
                 series.classes = alloc::vec![3, 2];
                 series.welcome = Some("programs/welcome.png".into());
                 series.welcome_speech = Some("programs/welcome.wav".into());
+                series.best_scores = Some(SeriesScores::new("cup", "text:cup"));
                 series.resume = Some(alloc::vec![9, 8, 7]);
                 series
             })),
