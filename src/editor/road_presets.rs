@@ -6,11 +6,13 @@
 //! A preset names its pictures by what they are, not by the stage's texture numbers
 //! (`rc2k_core::stage_edit::road_preset`); `preset_pictures` finds or adds the stage's textures.
 
+use super::game_road_looks::Shown;
 use super::lines::{current, edit};
 use super::preset_pictures::{Added, add_missing, picture_of, slot_table};
 use super::state::Editor;
 use super::wall_presets::{Laying, picked, wait_for};
 use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
+use rc2k_core::stage_edit::game_road_looks::Listed;
 use rc2k_core::stage_edit::line_tool;
 use rc2k_core::stage_edit::road_picked::run_of_faces;
 use rc2k_core::stage_edit::road_preset::{MOST_BYTES, RoadPreset, RoadPresetFile, built_in};
@@ -33,6 +35,8 @@ pub struct RoadPanel {
     deleting: Option<usize>,
     /// What the last thing done said.
     note: String,
+    /// The ready-made looks of the game's own stages.
+    pub(super) game: super::game_road_looks::GameLooks,
 }
 
 struct Loaded {
@@ -295,6 +299,12 @@ const EMPTY_CELL: [f32; 4] = [0.2, 0.2, 0.2, 1.0];
 /// The looks as rows: a strip of the look's pictures in order, its whole name beside it, wrapped to
 /// the panel's width. The one clicked, if any.
 pub(super) fn picture_grid(ui: &Ui, presets: &[&RoadPreset]) -> Option<usize> {
+    noted_grid(ui, presets, &[])
+}
+
+/// `picture_grid` with what each look's hover says under its name (`notes`, by place; a look past
+/// them says what its pictures are).
+fn noted_grid(ui: &Ui, presets: &[&RoadPreset], notes: &[String]) -> Option<usize> {
     let size = ui.current_font_size();
     let side = size * CELL_EMS;
     let gap = size * GAP_EMS;
@@ -356,7 +366,8 @@ pub(super) fn picture_grid(ui: &Ui, presets: &[&RoadPreset]) -> Option<usize> {
             );
         }
         if hovered {
-            super::hint::tip(ui, format!("{}\n{}", preset.name, preset.describe()));
+            let note = notes.get(n).cloned().unwrap_or_else(|| preset.describe());
+            super::hint::tip(ui, format!("{}\n{note}", preset.name));
         }
         if pressed {
             clicked = Some(n);
@@ -367,15 +378,12 @@ pub(super) fn picture_grid(ui: &Ui, presets: &[&RoadPreset]) -> Option<usize> {
     clicked
 }
 
-/// The ready-made, the player's and the mods' road looks as lists of pictures (a run is a run along a
-/// stream as well as along a road); the one clicked, if any. `id` keeps the lists apart from others
-/// on the panel.
-pub(super) fn looks_to_choose(ui: &Ui, editor: &mut Editor, id: &str) -> Option<RoadPreset> {
-    let _id = ui.push_id(id);
-    let mut panel = std::mem::take(&mut editor.lines.road_presets);
-    let mut chosen: Option<RoadPreset> = None;
+/// The ready-made road looks: the hand-picked favourites, then the game's own stages' looks by
+/// region (read from the install the first time, a note while they are). The one clicked, if any.
+fn ready_made(ui: &Ui, panel: &mut RoadPanel) -> Option<RoadPreset> {
+    let mut chosen = None;
+    ui.text_disabled("Favourites");
     let made = built_in();
-    ui.text_disabled("Ready-made");
     {
         let members: Vec<&RoadPreset> = made.iter().map(|b| &b.preset).collect();
         let _id = ui.push_id("ready");
@@ -383,6 +391,64 @@ pub(super) fn looks_to_choose(ui: &Ui, editor: &mut Editor, id: &str) -> Option<
             chosen = Some(members[at].clone());
         }
     }
+    ui.text_disabled("From the game's stages");
+    match panel.game.shown() {
+        Shown::Reading => ui.text_disabled("reading the game's stages..."),
+        Shown::Failed(why) => ui.text_colored(NOTICE, format!("not read: {why}")),
+        Shown::Ready(groups) => {
+            if groups.is_empty() {
+                ui.text_disabled("none found");
+            }
+            for group in groups.iter().filter(|g| !g.looks.is_empty()) {
+                let _id = ui.push_id(group.region);
+                if !ui.collapsing_header(
+                    format!("{} ({})", group.region, group.looks.len()),
+                    TreeNodeFlags::empty(),
+                ) {
+                    continue;
+                }
+                let members: Vec<&RoadPreset> = group.looks.iter().map(|l| &l.preset).collect();
+                let notes: Vec<String> = group.looks.iter().map(Listed::describe).collect();
+                if let Some(at) = noted_grid(ui, &members, &notes) {
+                    chosen = Some(members[at].clone());
+                }
+            }
+        }
+    }
+    chosen
+}
+
+/// Every road look by its name: the ready-made ones (favourites, then the game's stages' as far
+/// as they are read), the player's and the mods'.
+#[cfg(feature = "remote")]
+fn every_look(editor: &mut Editor) -> Vec<RoadPreset> {
+    let mut all: Vec<RoadPreset> = built_in().into_iter().map(|b| b.preset).collect();
+    let mut panel = std::mem::take(&mut editor.lines.road_presets);
+    for group in panel.game.groups() {
+        all.extend(group.looks.iter().map(|l| l.preset.clone()));
+    }
+    all.extend(panel.loaded().file.presets.clone());
+    editor.lines.road_presets = panel;
+    let shipped = editor
+        .lines
+        .presets
+        .shipped
+        .get_or_insert_with(super::mod_presets::read_all);
+    for s in shipped.iter() {
+        if let Ok(p) = &s.result {
+            all.extend(p.roads.clone());
+        }
+    }
+    all
+}
+
+/// The ready-made, the player's and the mods' road looks as lists of pictures (a run is a run along a
+/// stream as well as along a road); the one clicked, if any. `id` keeps the lists apart from others
+/// on the panel.
+pub(super) fn looks_to_choose(ui: &Ui, editor: &mut Editor, id: &str) -> Option<RoadPreset> {
+    let _id = ui.push_id(id);
+    let mut panel = std::mem::take(&mut editor.lines.road_presets);
+    let mut chosen: Option<RoadPreset> = ready_made(ui, &mut panel);
     let mine: Vec<RoadPreset> = panel.loaded().file.presets.clone();
     if !mine.is_empty() {
         ui.text_disabled("Yours");
@@ -442,16 +508,7 @@ fn presets(ui: &Ui, editor: &mut Editor, section: &RoadSection, point: usize) {
          way the game's dirt roads are laid. A picture the stage lacks is added to the stage (in a \
          stage of a mod).",
     );
-    let mut chosen: Option<RoadPreset> = None;
-    ui.text_disabled("Ready-made");
-    let made = built_in();
-    {
-        let members: Vec<&RoadPreset> = made.iter().map(|b| &b.preset).collect();
-        let _id = ui.push_id("ready");
-        if let Some(at) = picture_grid(ui, &members) {
-            chosen = Some(members[at].clone());
-        }
-    }
+    let mut chosen: Option<RoadPreset> = ready_made(ui, &mut panel);
     ui.separator();
     ui.text("Yours:");
     if let Some(why) = panel.loaded().refused.clone() {
@@ -609,12 +666,34 @@ fn presets(ui: &Ui, editor: &mut Editor, section: &RoadSection, point: usize) {
     }
 }
 
+/// The game's stages' looks as the list has them (asked for when they were not yet): how many in
+/// each region and their names, or that they are being read.
+#[cfg(feature = "remote")]
+fn game_looks_said(editor: &mut Editor) -> String {
+    match editor.lines.road_presets.game.shown() {
+        Shown::Reading => "reading the game's stages".to_owned(),
+        Shown::Failed(why) => format!("not read: {why}"),
+        Shown::Ready(groups) => groups
+            .iter()
+            .map(|g| {
+                let names: Vec<&str> = g.looks.iter().map(|l| l.preset.name.as_str()).collect();
+                format!("{} ({}): {}", g.region, g.looks.len(), names.join("; "))
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
 /// The remote test driver's buttons for the road runs: `road-run T1 T2 ..` sets the chosen point's
-/// section's run, `road-preset NAME` lays a preset (ready-made, yours or a mod's) on it, `road-save
-/// NAME` keeps the section's run as one of yours.
+/// section's run, `road-preset NAME` lays a preset (ready-made, the game's stages', yours or a
+/// mod's) on it, `road-save NAME` keeps the section's run as one of yours, `road-looks` says the
+/// game's stages' looks.
 #[cfg(feature = "remote")]
 pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
     let (command, rest) = what.split_once(' ').unwrap_or((what, ""));
+    if command == "road-looks" {
+        return Some(game_looks_said(editor));
+    }
     if !matches!(command, "road-run" | "road-preset" | "road-save") {
         return None;
     }
@@ -647,20 +726,7 @@ pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
             note
         }
         _ => {
-            let mut panel = std::mem::take(&mut editor.lines.road_presets);
-            let mut all: Vec<RoadPreset> = built_in().into_iter().map(|b| b.preset).collect();
-            all.extend(panel.loaded().file.presets.clone());
-            editor.lines.road_presets = panel;
-            let shipped = editor
-                .lines
-                .presets
-                .shipped
-                .get_or_insert_with(super::mod_presets::read_all);
-            for s in shipped.iter() {
-                if let Ok(p) = &s.result {
-                    all.extend(p.roads.clone());
-                }
-            }
+            let all = every_look(editor);
             match all.into_iter().find(|p| p.name == rest.trim()) {
                 Some(preset) => match lay(editor, &preset, point) {
                     Ok(done) => done,

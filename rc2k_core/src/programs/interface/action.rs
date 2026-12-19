@@ -84,6 +84,7 @@ fn check_action(action: &Action) -> Result<(), Refusal> {
         Action::SetOwnSetting { name, .. } => check_name("a setting name", name)?,
         Action::StartRace(spec) => check_spec(spec)?,
         Action::PickCar(picker) => super::picker::check_picker(picker)?,
+        Action::ShowScreen(spec) => super::screen::check_screen(spec)?,
         Action::SetGameOption { name, .. } => check_name("a game option's name", name)?,
         Action::CaptureKey { action } => check_name("a key action's name", action)?,
         Action::LoadSlot { slot } => {
@@ -524,6 +525,38 @@ mod tests {
             offers: Vec::new(),
         }));
         assert!(decode_action(&bytes(&empty), Event::PageEvent).is_err());
+    }
+
+    #[test]
+    fn a_game_screen_comes_from_a_choice_of_the_players_and_never_after_a_race() {
+        use rc2k_program::screen::{GameScreen, Question, ScreenSpec};
+        let show = Action::ShowScreen(Box::new(ScreenSpec::new(
+            4,
+            GameScreen::Question(Question::new("Sure?")),
+        )));
+        for event in [
+            Event::MenuPick,
+            Event::PageEvent,
+            Event::CarPicked,
+            Event::RaceRefused,
+            Event::ScreenClosed,
+        ] {
+            assert_eq!(decode_action(&bytes(&show), event), Ok(show.clone()));
+        }
+        for event in [
+            Event::StageFinished,
+            Event::RaceFinished,
+            Event::RallyFinished,
+            Event::RallyService,
+            Event::SeriesProgress,
+        ] {
+            assert!(decode_action(&bytes(&show), event).is_err(), "{event:?}");
+        }
+        let wordless = Action::ShowScreen(Box::new(ScreenSpec::new(
+            4,
+            GameScreen::Question(Question::new("")),
+        )));
+        assert!(decode_action(&bytes(&wordless), Event::MenuPick).is_err());
     }
 
     #[test]

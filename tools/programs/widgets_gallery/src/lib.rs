@@ -1,6 +1,7 @@
 //! The program of the mod `widgets_gallery`: an entry "Widgets" in the rally modes menu that
-//! opens a page with every widget a program's page can show, and three more pages for the
-//! results layout, the two-column layout and a carousel of pictures.
+//! opens a page with every widget a program's page can show, three more pages for the results
+//! layout, the two-column layout and a carousel of pictures, and a fifth page whose buttons show
+//! the game's own screens (its question, its welcome picture) with the mod's words and picture.
 //!
 //! How the game and this program work together:
 //!
@@ -10,6 +11,8 @@
 //! 4. Each time a page is to be shown, the game calls [`build_page`] with the page's number.
 //! 5. When the player changes a widget or presses a button, the game calls [`page_changed`]
 //!    with the widget's token, then [`build_page`] again, so the page shows the new state.
+//! 6. When a game screen the program showed is closed, the game calls [`screen_closed`] with
+//!    the player's answer, then [`build_page`] again for the page the screen was shown from.
 //!
 //! A text that begins with `text:` is a key of the mod's language file,
 //! `mods/widgets_gallery/lang/en.toml`: the game shows the words the key has there, in the
@@ -25,6 +28,9 @@ use rc2k_program::page::{
     PageValue, PictureSource, TableRow, Widget,
 };
 use rc2k_program::registration::InitIn;
+use rc2k_program::screen::{
+    GameScreen, PictureScreen, Question, ScreenAnswer, ScreenClosedIn, ScreenSpec,
+};
 use std::cell::{Cell, RefCell};
 
 /// The pages' numbers: the program chooses them. `Action::OpenPage` names one, and `build_page`
@@ -33,6 +39,7 @@ const WIDGETS_PAGE: u32 = 1;
 const RESULTS_PAGE: u32 = 2;
 const COLUMNS_PAGE: u32 = 3;
 const PICTURES_PAGE: u32 = 4;
+const SCREENS_PAGE: u32 = 5;
 
 /// The widgets' tokens: the program chooses them too. `page_changed` is told the token of the
 /// widget the player changed.
@@ -47,11 +54,19 @@ const OPEN_RESULTS: u32 = 8;
 const OPEN_COLUMNS: u32 = 9;
 const OPEN_PICTURES: u32 = 10;
 const CAROUSEL: u32 = 11;
+const OPEN_SCREENS: u32 = 12;
+const ASK_QUESTION: u32 = 13;
+const SHOW_PICTURE: u32 = 14;
 const LIST_ROW_ON: u32 = 21;
 const LIST_ROW_OFF: u32 = 22;
 const TABLE_ROW_1: u32 = 101;
 const TABLE_ROW_2: u32 = 102;
 const TABLE_ROW_3: u32 = 103;
+
+/// The game screens' tokens: the program chooses them too, and `screen_closed` is told the token
+/// of the screen that closed.
+const QUESTION_SCREEN: u64 = 1;
+const PICTURE_SCREEN: u64 = 2;
 
 // What the widgets show. The program runs for as long as the mod is on, so its statics keep
 // their values from one call to the next (they start again when the game starts).
@@ -70,6 +85,8 @@ thread_local! {
     static PRESSES: Cell<u32> = const { Cell::new(0) };
     /// The carousel's picture in front, counted from 0.
     static SHOWN: Cell<u32> = const { Cell::new(0) };
+    /// How the last game screen was closed: the key of the words for it in the language file.
+    static LAST_ANSWER: Cell<&'static str> = const { Cell::new("text:answer_none") };
 }
 
 /// Called once, when the game starts the program. The answer is the list of what the program
@@ -84,6 +101,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     handlers.page_build(build_page);
     // "When the player changes a widget of one of my pages, call `page_changed`."
     handlers.page_event(page_changed);
+    // "When a game screen I showed is closed, call `screen_closed`."
+    handlers.screen_closed(screen_closed);
     Ok(handlers)
 }
 
@@ -111,6 +130,7 @@ fn build_page(asked: PageBuildIn) -> Result<Page, Failure> {
         RESULTS_PAGE => Ok(results_page()),
         COLUMNS_PAGE => Ok(columns_page()),
         PICTURES_PAGE => Ok(pictures_page()),
+        SCREENS_PAGE => Ok(screens_page()),
         other => Err(Failure(format!("the gallery has no page {other}"))),
     }
 }
@@ -137,6 +157,10 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
         (OPEN_RESULTS, PageValue::None) => return Ok(Action::OpenPage(RESULTS_PAGE)),
         (OPEN_COLUMNS, PageValue::None) => return Ok(Action::OpenPage(COLUMNS_PAGE)),
         (OPEN_PICTURES, PageValue::None) => return Ok(Action::OpenPage(PICTURES_PAGE)),
+        (OPEN_SCREENS, PageValue::None) => return Ok(Action::OpenPage(SCREENS_PAGE)),
+        // The two buttons of page 5 show a game screen each.
+        (ASK_QUESTION, PageValue::None) => return Ok(question_screen()),
+        (SHOW_PICTURE, PageValue::None) => return Ok(picture_screen()),
         // Anything else (a list or table row picked, a question answered no) changes nothing.
         _ => {}
     }
@@ -282,6 +306,10 @@ fn widgets_page() -> Page {
             Widget::Button {
                 token: OPEN_PICTURES,
                 label: "text:pictures".into(),
+            },
+            Widget::Button {
+                token: OPEN_SCREENS,
+                label: "text:screens".into(),
             },
             // A `State` is not a row: it changes how the row with its token is shown. The
             // switch is drawn as the game's tick or cross, with a line of help under the rows
@@ -500,6 +528,70 @@ fn pictures_page() -> Page {
             rows: 8,
         }],
     )
+}
+
+/// Page 5: two buttons that show the game's own screens with the mod's words and picture, and
+/// the answer the last one was closed with.
+///
+/// A page is the program's own: the game lays out its widgets. A game screen is the game's: it
+/// looks and works as it does in the game, with what the program gives it in place of the
+/// game's words or picture, and a line "mod: Widgets gallery" in its top right corner.
+fn screens_page() -> Page {
+    Page::new(
+        "text:screens",
+        vec![
+            Widget::Button {
+                token: ASK_QUESTION,
+                label: "text:ask_question".into(),
+            },
+            Widget::Button {
+                token: SHOW_PICTURE,
+                label: "text:show_picture".into(),
+            },
+            Widget::Fact {
+                label: "text:last_answer".into(),
+                value: LAST_ANSWER.get().into(),
+            },
+        ],
+    )
+}
+
+/// The game's yes or no question screen, with the mod's title and question. The answer comes to
+/// `screen_closed` with the token `QUESTION_SCREEN`.
+fn question_screen() -> Action {
+    // `q_text` is "Is this the game's own question screen?", `q_title` "A question".
+    let mut question = Question::new("text:q_text");
+    question.title = "text:q_title".into();
+    let spec = ScreenSpec::new(QUESTION_SCREEN, GameScreen::Question(question));
+    Action::ShowScreen(Box::new(spec))
+}
+
+/// The game's welcome picture screen, with the mod's own picture over the whole screen: the file
+/// mods/widgets_gallery/programs/welcome.png, 800 by 600 pixels, the size of the screen.
+fn picture_screen() -> Action {
+    let mut picture = PictureScreen::new(PictureSource::Own("programs/welcome.png".into()));
+    // `p_title` is "A picture".
+    picture.title = "text:p_title".into();
+    let spec = ScreenSpec::new(PICTURE_SCREEN, GameScreen::Picture(picture));
+    Action::ShowScreen(Box::new(spec))
+}
+
+/// The handler of `Event::ScreenClosed`: a game screen the program showed was closed. The
+/// program keeps how, for the line "Last answer" of page 5. `Action::Nothing` takes the player
+/// back to page 5, which the game builds again.
+fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
+    let words = match (closed.token, closed.answer) {
+        // The question gives a yes or a no; Escape on any screen gives `Back`.
+        (QUESTION_SCREEN, ScreenAnswer::Yes) => "text:answer_yes",
+        (QUESTION_SCREEN, ScreenAnswer::No) => "text:answer_no",
+        // The picture gives `Continue` when the player goes on with Enter.
+        (PICTURE_SCREEN, ScreenAnswer::Continue) => "text:answer_continue",
+        (_, ScreenAnswer::Back) => "text:answer_back",
+        // A later version of the game may add answers: this program has no words for them.
+        _ => "text:answer_other",
+    };
+    LAST_ANSWER.set(words);
+    Ok(Action::Nothing)
 }
 
 // Connects `init` to the game.

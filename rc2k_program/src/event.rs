@@ -78,7 +78,8 @@ pub enum ActionRights {
     /// of the events that follow a race, which the player did not ask the program for.
     Notices,
     /// Every verb but the page-only ones. The rights of the events that follow a choice of the
-    /// player's outside a page: a menu entry picked, a car chosen, a race that could not start.
+    /// player's outside a page: a menu entry picked, a car chosen, a race that could not start,
+    /// a game screen closed.
     Pick,
     /// Every verb. The rights of [`Event::PageEvent`]: the player worked a widget of one of the
     /// program's own pages.
@@ -236,8 +237,8 @@ pub enum ParamKind {
 /// have (it never gave one, or took it away): the player picks one of its menu entries and it
 /// has none for [`Event::MenuPick`]; one of its pages is shown and it has none for
 /// [`Event::PageBuild`], or a widget of the page is used and it has none for
-/// [`Event::PageEvent`]; it opened a car choice and has none for [`Event::CarPicked`]. The
-/// other handlers are the program's choice: without one, the game does what it does for a mod
+/// [`Event::PageEvent`]; it opened a car choice and has none for [`Event::CarPicked`]; it
+/// showed a game screen and has none for [`Event::ScreenClosed`]. The other handlers are the program's choice: without one, the game does what it does for a mod
 /// with no program.
 ///
 /// # The codes
@@ -1863,6 +1864,122 @@ pub enum Event {
     /// [`INTERFACE_MILLIS_PER_CALL`]: crate::limits::INTERFACE_MILLIS_PER_CALL
     /// [`MAX_INTERFACE_OUTPUT_BYTES`]: crate::limits::MAX_INTERFACE_OUTPUT_BYTES
     SeriesProgress = 26,
+    /// A game screen the program showed was closed, and the game tells the program how.
+    ///
+    /// # When
+    ///
+    /// Once for each [`Action::ShowScreen`] the program answered with: when the player answers
+    /// the screen or leaves it with Esc. A screen the game could not show (it stopped the
+    /// program, or told the player why not now) is not closed and raises nothing.
+    ///
+    /// # Who gets it
+    ///
+    /// The program that showed the screen, when it gave [`Handlers::screen_closed`] a function.
+    /// A program that answers with [`Action::ShowScreen`] and gave no function for this event
+    /// is stopped when the screen closes.
+    ///
+    /// # What the handler receives
+    ///
+    /// A [`ScreenClosedIn`]:
+    ///
+    /// - `token`: the token the program wrote in its [`ScreenSpec`], so it knows which of its
+    ///   screens is closed.
+    /// - `answer`: what the player did, a [`ScreenAnswer`]. Each screen of [`GameScreen`] says
+    ///   which answers it gives: a question gives [`ScreenAnswer::Yes`] or
+    ///   [`ScreenAnswer::No`], a picture [`ScreenAnswer::Continue`], and every screen
+    ///   [`ScreenAnswer::Back`] when the player leaves it with Esc.
+    ///
+    /// # What it must return
+    ///
+    /// One [`Action`]. The verb is required: to do nothing, return `Ok(Action::Nothing)`
+    /// ([`Action::Nothing`]). The player is then back where the screen was opened from (the
+    /// menu, or the program's page, which is built again).
+    ///
+    /// # What it may do
+    ///
+    /// Every verb but the page-only ones ([`ActionRights::Pick`]), as for [`Event::MenuPick`]:
+    /// show a message, open a page, start a race, show another screen. Screens shown one after
+    /// another are the program's own flow: each one's answer decides the next.
+    ///
+    /// # Limits and failures
+    ///
+    /// The call may run [`INTERFACE_FUEL_PER_CALL`] instructions and
+    /// [`INTERFACE_MILLIS_PER_CALL`] milliseconds, and its answer is at most
+    /// [`MAX_INTERFACE_OUTPUT_BYTES`] bytes. The program is stopped when the handler fails, and
+    /// when the verb is one the event does not allow.
+    ///
+    /// # Example
+    ///
+    /// A button of a page shows a picture on the game's picture screen, and this event takes
+    /// the player back to the page or on to another page:
+    ///
+    /// ```
+    /// # #[cfg(feature = "guest")] {
+    /// use rc2k_program::action::Action;
+    /// use rc2k_program::guest::Failure;
+    /// use rc2k_program::handlers::Handlers;
+    /// use rc2k_program::page::{PageEventIn, PictureSource};
+    /// use rc2k_program::registration::InitIn;
+    /// use rc2k_program::screen::{GameScreen, PictureScreen, ScreenAnswer, ScreenClosedIn, ScreenSpec};
+    ///
+    /// /// This program's number for the button "Show the poster" on its page.
+    /// const POSTER_BUTTON: u32 = 12;
+    /// /// This program's number for the poster's screen, told back in `screen.closed`.
+    /// const POSTER: u64 = 1;
+    /// /// The program's page that comes after the poster.
+    /// const ENTRY_LIST_PAGE: u32 = 2;
+    ///
+    /// fn init(_game: InitIn) -> Result<Handlers, Failure> {
+    ///     let mut handlers = Handlers::new();
+    ///     // "Call `widget_worked` when the player works a widget of one of my pages."
+    ///     handlers.page_event(widget_worked);
+    ///     // "Call `screen_closed` when a game screen I showed is closed."
+    ///     handlers.screen_closed(screen_closed);
+    ///     Ok(handlers)
+    /// }
+    ///
+    /// /// The handler of `Event::PageEvent`: the button shows the poster, a PNG of the mod's
+    /// /// own `programs/` folder.
+    /// fn widget_worked(worked: PageEventIn) -> Result<Action, Failure> {
+    ///     if worked.token != POSTER_BUTTON {
+    ///         return Ok(Action::Nothing);
+    ///     }
+    ///     let mut poster = PictureScreen::new(PictureSource::Own("programs/poster.png".into()));
+    ///     poster.title = "Welcome".into();
+    ///     let spec = ScreenSpec::new(POSTER, GameScreen::Picture(poster));
+    ///     Ok(Action::ShowScreen(Box::new(spec)))
+    /// }
+    ///
+    /// /// The handler of `Event::ScreenClosed`.
+    /// fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
+    ///     match (closed.token, closed.answer) {
+    ///         // Enter on the poster: on to the entry list.
+    ///         (POSTER, ScreenAnswer::Continue) => Ok(Action::OpenPage(ENTRY_LIST_PAGE)),
+    ///         // Esc: back to the page the button is on.
+    ///         _ => Ok(Action::Nothing),
+    ///     }
+    /// }
+    ///
+    /// rc2k_program::interface_program!(init);
+    /// # }
+    /// ```
+    ///
+    /// [`Handlers::screen_closed`]: crate::handlers::Handlers::screen_closed
+    /// [`ScreenClosedIn`]: crate::screen::ScreenClosedIn
+    /// [`ScreenSpec`]: crate::screen::ScreenSpec
+    /// [`ScreenAnswer`]: crate::screen::ScreenAnswer
+    /// [`ScreenAnswer::Yes`]: crate::screen::ScreenAnswer::Yes
+    /// [`ScreenAnswer::No`]: crate::screen::ScreenAnswer::No
+    /// [`ScreenAnswer::Continue`]: crate::screen::ScreenAnswer::Continue
+    /// [`ScreenAnswer::Back`]: crate::screen::ScreenAnswer::Back
+    /// [`GameScreen`]: crate::screen::GameScreen
+    /// [`Action`]: crate::action::Action
+    /// [`Action::Nothing`]: crate::action::Action::Nothing
+    /// [`Action::ShowScreen`]: crate::action::Action::ShowScreen
+    /// [`INTERFACE_FUEL_PER_CALL`]: crate::limits::INTERFACE_FUEL_PER_CALL
+    /// [`INTERFACE_MILLIS_PER_CALL`]: crate::limits::INTERFACE_MILLIS_PER_CALL
+    /// [`MAX_INTERFACE_OUTPUT_BYTES`]: crate::limits::MAX_INTERFACE_OUTPUT_BYTES
+    ScreenClosed = 27,
     /// The game needs a course that a program builds, and asks the course builder for it.
     ///
     /// This is the one event of the other kind of program, the course builder
@@ -1960,7 +2077,7 @@ pub enum Event {
 
 impl Event {
     /// Every event of this version of the crate, in the order of their codes.
-    pub const ALL: [Event; 15] = [
+    pub const ALL: [Event; 16] = [
         Event::MenuEntries,
         Event::MenuPick,
         Event::PageBuild,
@@ -1975,6 +2092,7 @@ impl Event {
         Event::CarPicked,
         Event::RaceRefused,
         Event::SeriesProgress,
+        Event::ScreenClosed,
         Event::CourseBuild,
     ];
 
@@ -2007,6 +2125,7 @@ impl Event {
             Event::CarPicked => "car.picked",
             Event::RaceRefused => "race.refused",
             Event::SeriesProgress => "series.progress",
+            Event::ScreenClosed => "screen.closed",
             Event::CourseBuild => "course.build",
         }
     }
@@ -2034,7 +2153,9 @@ impl Event {
     pub const fn rights(self) -> ActionRights {
         match self {
             Event::PageEvent => ActionRights::Page,
-            Event::MenuPick | Event::CarPicked | Event::RaceRefused => ActionRights::Pick,
+            Event::MenuPick | Event::CarPicked | Event::RaceRefused | Event::ScreenClosed => {
+                ActionRights::Pick
+            }
             Event::StageFinished
             | Event::RaceFinished
             | Event::RallyFinished
@@ -2048,9 +2169,11 @@ impl Event {
     pub const fn reply(self) -> Reply {
         match self {
             Event::MenuEntries => Reply::Entries,
-            Event::MenuPick | Event::PageEvent | Event::CarPicked | Event::RaceRefused => {
-                Reply::Action { required: true }
-            }
+            Event::MenuPick
+            | Event::PageEvent
+            | Event::CarPicked
+            | Event::RaceRefused
+            | Event::ScreenClosed => Reply::Action { required: true },
             Event::PageBuild => Reply::Page,
             Event::HudFrame => Reply::Draw,
             Event::DebugSection => Reply::Debug,

@@ -41,14 +41,28 @@ static KNOWN: Mutex<Kept<Option<[u32; 4]>>> = Mutex::new(Kept::new());
 
 /// The game's texture records, by kind, when its files can be read.
 pub fn texture_info() -> Option<Vec<u8>> {
-    let mut info = CourseInfo::new();
-    for (path, part) in [
-        (&b"files\\a\\textinfo"[..], TEXTURE_INFO_A),
-        (&b"files\\b\\textinfo"[..], TEXTURE_INFO_B),
-    ] {
+    let mut files = Vec::with_capacity(TEXTURE_INFO_FILES.len());
+    for (path, part) in TEXTURE_INFO_FILES {
         let mut file = vec![0u8; part.1];
         let read = crate::files::read_whole_file::read_whole_file_len(path, &mut file).ok()?;
-        info.lay_file(part, &file[..read]).ok()?;
+        file.truncate(read);
+        files.push(file);
+    }
+    texture_info_of(&files[0], &files[1])
+}
+
+/// The game's two texture info files, and the part of the records each fills.
+pub const TEXTURE_INFO_FILES: [(&[u8], (usize, usize)); 2] = [
+    (b"files\\a\\textinfo", TEXTURE_INFO_A),
+    (b"files\\b\\textinfo", TEXTURE_INFO_B),
+];
+
+/// The game's texture records, by kind, from the texture info files' bytes (`TEXTURE_INFO_FILES`'
+/// order); none when one does not fit its part.
+pub fn texture_info_of(a: &[u8], b: &[u8]) -> Option<Vec<u8>> {
+    let mut info = CourseInfo::new();
+    for (file, (_, part)) in [a, b].into_iter().zip(TEXTURE_INFO_FILES) {
+        info.lay_file(part, &file[..part.1.min(file.len())]).ok()?;
     }
     info.finish_texture_info();
     Some(info.bytes().to_vec())

@@ -369,7 +369,7 @@ pub(super) fn check_own_picture(file: &str) -> Result<(), Refusal> {
 
 /// A picture's source: a PNG of the mod's own `programs/` folder under a path the overlay takes,
 /// or a car and a picture number the slideshow has.
-fn check_picture(source: &PictureSource) -> Result<(), Refusal> {
+pub(super) fn check_picture(source: &PictureSource) -> Result<(), Refusal> {
     match source {
         // Any car number is one; the game finds the car in force when the page is built.
         PictureSource::Car(_) => {}

@@ -13,6 +13,7 @@ use rc2k_program::event::{Event, Reply};
 use rc2k_program::menu::EntriesOut;
 use rc2k_program::page::{Page, Widget};
 use rc2k_program::registration::Param;
+use rc2k_program::screen::GameScreen;
 
 /// A checked reply.
 #[derive(Clone, Debug, PartialEq)]
@@ -70,6 +71,13 @@ pub fn resolve_texts(
                 each(&mut offer.reason)?;
             }
         }
+        Decoded::Action(Action::ShowScreen(spec)) => match &mut spec.screen {
+            GameScreen::Question(question) => {
+                each(&mut question.title)?;
+                each(&mut question.text)?;
+            }
+            GameScreen::Picture(picture) => each(&mut picture.title)?,
+        },
         Decoded::Page(page) => {
             each(&mut page.title)?;
             for widget in &mut page.widgets {

@@ -129,9 +129,13 @@ mod tests {
     // button took `ChooseCar` (Enter takes the car, as `GoBack` does, unless a mod's picker is open
     // and the car may not be chosen) and its draw list `DrawCarNote` (nothing unless a picker is open). The advanced screen got a scene list of its own
     // (`DrawPageRing`, the ring of a mod's page carousel). Its "apply" item then became a mod page's
-    // page selector too (left and right asked of `AdvancedScreen`). Its turn button then became the mods' list's selector (left and right asked of `AdvancedPart`).
+    // page selector too (left and right asked of `AdvancedScreen`). The lists' hash changed with
+    // `DrawProgramScreen` at the end of the "leave?" question's draw list and as the welcome
+    // screen's (empty before): a mod's program's question and picture screens (nothing unless
+    // one is open). The advanced screen's turn button then became the mods' list's selector
+    // (left and right asked of `AdvancedPart`).
     const FROZEN_MENUS: u64 = 0xf59d_1af3_7d93_52d7;
-    const FROZEN_LISTS: u64 = 0x1ad2_40d9_c953_b183;
+    const FROZEN_LISTS: u64 = 0x6ab9_abd4_8990_2415;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
     /// step by saving, the others by loading.

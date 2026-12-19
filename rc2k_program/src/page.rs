@@ -647,7 +647,7 @@ pub enum PictureSource {
 
 impl PictureSource {
     /// Adds the source to a record: its kind, then what names the picture.
-    fn write(&self, out: &mut Out) {
+    pub(crate) fn write(&self, out: &mut Out) {
         match self {
             PictureSource::Own(file) => {
                 out.u8(0).text(file);
@@ -664,7 +664,7 @@ impl PictureSource {
         }
     }
 
-    fn read(f: &mut Fields<'_>) -> Option<PictureSource> {
+    pub(crate) fn read(f: &mut Fields<'_>) -> Option<PictureSource> {
         Some(match f.u8()? {
             0 => PictureSource::Own(String::from(f.text()?)),
             1 => PictureSource::Slide {

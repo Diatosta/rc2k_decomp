@@ -434,6 +434,7 @@ pub(super) fn run(
             Ok(Picked::Done)
         }
         Action::PickCar(picker) => super::car_picker::run(o, mod_id, mod_name, &picker),
+        Action::ShowScreen(spec) => super::screens::run(o, mod_id, mod_name, &spec),
         Action::SetGameOption { name, value } => {
             let done = super::game_options::set(o, &name, value);
             asked_or_refused(mod_id, mod_name, done)

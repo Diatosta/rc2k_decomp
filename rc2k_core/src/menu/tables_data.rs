@@ -808,6 +808,9 @@ pub enum ScreenFn {
     /// The carousel of a mod's program page turning on the game's ring (nothing unless the
     /// advanced screen shows such a page).
     DrawPageRing,
+    /// The title, the words and the mod's line of a game screen a mod's program shows
+    /// (`ShowScreen`; nothing unless such a screen is open).
+    DrawProgramScreen,
 }
 
 impl ScreenFn {
@@ -905,6 +908,7 @@ impl ScreenFn {
         ScreenFn::NoteLockedItem3,
         ScreenFn::DrawCarNote,
         ScreenFn::DrawPageRing,
+        ScreenFn::DrawProgramScreen,
     ];
 }
 
@@ -17386,7 +17390,11 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::YesNoCaption, ScreenFn::DrawLeaveQuestion],
+        functions: &[
+            ScreenFn::YesNoCaption,
+            ScreenFn::DrawLeaveQuestion,
+            ScreenFn::DrawProgramScreen,
+        ],
     },
     DrawList {
         referenced: true,
@@ -17466,7 +17474,7 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[],
+        functions: &[ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,

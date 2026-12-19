@@ -746,6 +746,9 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
         )
         .map(|_| ()),
         ScreenFn::DrawPageRing => crate::menu::page_ring::draw(o),
+        ScreenFn::DrawProgramScreen => {
+            crate::screens::program_screen::draw(o, &mut GameCanvas::new(o.gfx))
+        }
         ScreenFn::DrawCarNote => crate::menu::car_picker::draw(o, &mut GameCanvas::new(o.gfx)),
         ScreenFn::DrawCarFigures => {
             draw_car_figures::draw_car_figures(o, &mut GameCanvas::new(o.gfx)).map(|_| ())
