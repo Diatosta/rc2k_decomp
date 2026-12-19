@@ -4,10 +4,12 @@
 //! An interface program never runs in a race's own step: the game calls it for an event it
 //! registered, each call with its own allowance of instructions, clock and output
 //! (`rc2k_core::programs::interface::calls`). What it answers is checked whole before the game
-//! looks at it (`interface::reply`). A program that traps, runs out of memory, gives an answer the
-//! checks refuse for any event but a HUD frame (a frame is forgiven twice in a hundred and twenty
-//! calls), registers something wrong or does not start is *stopped*: its mod's programs are off
-//! until the mods are read again, and a notice names the mod. Nothing takes its place.
+//! looks at it (`interface::reply`). A program whose menu, page or race call fails in any way,
+//! that registers something wrong or does not start is *stopped*: its mod's programs are off until
+//! the mods are read again, and a notice names the mod. Nothing takes its place. A call of a piece
+//! (a HUD piece, a handler of an editor mode) that fails counts against that piece alone, which is
+//! *switched off* when it fails too often or traps (`rc2k_core::programs::pieces`); the rest of
+//! the program goes on.
 //!
 //! A developer can have the program files watched (`Watch`): a changed file drops the instance
 //! (its memory is lost, its store is not), and the next call makes it again from the new file, so
@@ -18,15 +20,11 @@ use super::store_file::StoreFile;
 use rc2k_core::content::registry::CONTENT_VERSION;
 use rc2k_core::programs::answers::{QueryService, Sources};
 use rc2k_core::programs::control::Control;
-use rc2k_core::programs::editor::health::FailureWindow;
 use rc2k_core::programs::editor::overlay3::{Overlay3, decode_overlay};
 use rc2k_core::programs::editor::queries::{EditorQueries, EditorQueryHandle, EditorSnapshot};
 use rc2k_core::programs::editor::registration::decode_modes;
 use rc2k_core::programs::host::{Files, Host, LogLine};
-use rc2k_core::programs::hud::timing::FuelReserve;
-use rc2k_core::programs::interface::calls::{
-    Health, INIT_LIMITS, MEMORY_BYTES, Outcome, Verdict, limits_of,
-};
+use rc2k_core::programs::interface::calls::{INIT_LIMITS, MEMORY_BYTES, Outcome, limits_of};
 use rc2k_core::programs::interface::hud_words::HudWords;
 use rc2k_core::programs::interface::registration::{
     Registered, decode_changed_registrations, decode_registrations,
@@ -35,6 +33,7 @@ use rc2k_core::programs::interface::reply::{Decoded, ReplyContext, decode_reply,
 use rc2k_core::programs::key::{Digest, ModuleHash};
 use rc2k_core::programs::limits::{MAX_LOG_LINE_BYTES, MAX_LOG_LINES};
 use rc2k_core::programs::pictures::SharedPictures;
+use rc2k_core::programs::pieces::{FailureWindow, HudPiece, PieceVerdict, Ran};
 use rc2k_core::programs::save_pace::SavePace;
 use rc2k_core::programs::store::{Claim, SharedStore};
 use rc2k_program::api::{API_VERSION, log_level};
@@ -110,7 +109,10 @@ struct Live {
     /// The program's own store (what its `store_*` calls reach).
     store: Option<SharedStore>,
     registered: Registered,
-    health: Health,
+    /// How each HUD piece has done lately, by its id.
+    hud_pieces: Vec<(String, HudPiece)>,
+    /// The pieces switched off, until the mods are read again.
+    off: Vec<OffPiece>,
     /// The editor modes the program registered.
     modes: Vec<ModeSpec>,
     /// What the editor's queries are answered from during an editor call.
@@ -131,14 +133,6 @@ struct Live {
         )
     )]
     editor_health: Vec<(u32, FailureWindow)>,
-    #[cfg_attr(
-        not(debug_ui),
-        allow(
-            dead_code,
-            reason = "only the editor, which builds with the debug UI, uses it"
-        )
-    )]
-    editor_off: Vec<u32>,
     /// Log lines kept so far, for the session's cap.
     log_lines: u32,
     calls: u64,
@@ -146,10 +140,8 @@ struct Live {
     words: HudWords,
     /// The pictures the program made (`picture_put`), shared with its host and with the drawing.
     pictures: SharedPictures,
-    /// What is left of the program's reserve of instructions for its HUD calls.
-    hud_fuel: FuelReserve,
-    /// Whether the program's last HUD call ran on into the reserve: a larger job done once in a
-    /// while, which the average of the mod's HUD time does not count.
+    /// Whether the program's last HUD call ran on into its piece's reserve: a larger job done once
+    /// in a while, which the average of the mod's HUD time does not count.
     hud_call_was_long: bool,
     /// How many of the program's long HUD calls the log has been told of.
     long_calls_said: u8,
@@ -189,13 +181,35 @@ struct Program {
     save_pace: SavePace,
 }
 
+/// A piece of a program the game calls on its own, which it switches off by itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PieceId {
+    /// A HUD piece, by its id.
+    Hud(String),
+    /// A handler of an editor mode, by its number.
+    #[cfg_attr(
+        not(debug_ui),
+        allow(
+            dead_code,
+            reason = "only the editor, which builds with the debug UI, uses it"
+        )
+    )]
+    Editor(u32),
+}
+
+/// A piece switched off.
+struct OffPiece {
+    piece: PieceId,
+    /// What the piece is, in words: "HUD piece `map`", "editor.overlay handler".
+    what: String,
+    why: String,
+}
+
 /// The bookkeeping that outlives an instance thrown away after an abandoned call.
 struct Carry {
-    health: Health,
-    /// What the thrown-away instance left of its reserve of HUD instructions.
-    hud_fuel: FuelReserve,
+    hud_pieces: Vec<(String, HudPiece)>,
+    off: Vec<OffPiece>,
     editor_health: Vec<(u32, FailureWindow)>,
-    editor_off: Vec<u32>,
     log_lines: u32,
     calls: u64,
 }
@@ -274,10 +288,13 @@ pub(crate) struct InterfaceHost {
     epoch: Instant,
     /// The programs (mod id and file) whose restart the player was told of in this run.
     restart_told: HashSet<(String, String)>,
-    /// Tests only: the shortest time an editor call may have, so a loaded machine does not run a
-    /// quick call out of its few milliseconds (the instruction allowance still applies).
+    /// Tests only: the shortest time an editor or HUD call may have, so a loaded machine does not
+    /// run a quick call out of its few milliseconds (the instruction allowance still applies).
     #[cfg(test)]
     editor_time_floor: Duration,
+    /// Tests only: the warnings for the mods' authors the log was given.
+    #[cfg(test)]
+    warnings: Vec<String>,
 }
 
 impl InterfaceHost {
@@ -291,10 +308,18 @@ impl InterfaceHost {
             restart_told: HashSet::new(),
             #[cfg(test)]
             editor_time_floor: Duration::ZERO,
+            #[cfg(test)]
+            warnings: Vec::new(),
         }
     }
 
-    /// Tests only: editor calls get at least `floor` of time.
+    /// Tests only: the warnings for the mods' authors so far.
+    #[cfg(test)]
+    pub(crate) fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    /// Tests only: editor and HUD calls get at least `floor` of time.
     #[cfg(test)]
     pub(crate) fn set_editor_time_floor(&mut self, floor: Duration) {
         self.editor_time_floor = floor;
@@ -434,9 +459,9 @@ impl InterfaceHost {
         let (counts, id) = match &program.state {
             State::Running(live) => (
                 format!(
-                    " after {} calls, {} frames refused lately",
+                    " after {} calls, {} pieces switched off",
                     live.calls,
-                    live.health.bad_frames()
+                    live.off.len()
                 ),
                 program.spec.mod_id.clone(),
             ),
@@ -517,9 +542,10 @@ impl InterfaceHost {
 
     /// Throws away the instance of the program `n` after a call was abandoned in the middle of a
     /// function (its allowance of instructions or time ran out): what the program held in memory
-    /// is half-changed and cannot be trusted, so the next call makes a fresh instance. The player
-    /// is told once per program per run; the log every time.
-    fn restart_after_abandoned(&mut self, n: usize, what: &str, why: &str) {
+    /// is half-changed and cannot be trusted, so the next call makes a fresh instance. Also after a
+    /// piece trapped. The player is told once per program per run when `tell` (a piece switched off
+    /// has its own notice); the log every time.
+    fn restart_after_abandoned(&mut self, n: usize, what: &str, why: &str, tell: bool) {
         // The next instance reads the store from its file.
         self.save_store(n, true);
         let program = &mut self.programs[n];
@@ -528,10 +554,9 @@ impl InterfaceHost {
         };
         let live = *live;
         program.carry = Some(Carry {
-            health: live.health,
-            hud_fuel: live.hud_fuel,
+            hud_pieces: live.hud_pieces,
+            off: live.off,
             editor_health: live.editor_health,
-            editor_off: live.editor_off,
             log_lines: live.log_lines,
             calls: live.calls,
         });
@@ -542,9 +567,33 @@ impl InterfaceHost {
             "{}: its {what} call was abandoned ({why}); the program is made again at its next call",
             key.0
         ));
-        if self.restart_told.insert(key) {
+        if tell && self.restart_told.insert(key) {
             self.notify(notice);
         }
+    }
+
+    /// Switches off the piece `piece` of the program `n` (`what` names it in words), until the
+    /// mods are read again: it is not called any more, and the rest of the program goes on. The
+    /// player is told.
+    fn switch_off(&mut self, n: usize, piece: PieceId, what: String, why: &str) {
+        let program = &mut self.programs[n];
+        let State::Running(live) = &mut program.state else {
+            return;
+        };
+        log(&format!(
+            "{}: its {what} was switched off after {} calls of the program: {why}",
+            program.spec.mod_id, live.calls
+        ));
+        let text = format!(
+            "The mod {}'s {what} was switched off: {why}. It stays off until the mods are read again; the rest of the mod goes on.",
+            program.spec.mod_name
+        );
+        live.off.push(OffPiece {
+            piece,
+            what,
+            why: why.to_owned(),
+        });
+        self.notify(text);
     }
 
     /// Makes the instance of the program `n` if it is waiting: the module read and checked, the
@@ -556,10 +605,14 @@ impl InterfaceHost {
         match self.make(n, sources) {
             Ok(mut live) => {
                 if let Some(carry) = self.programs[n].carry.take() {
-                    live.health = carry.health;
-                    live.hud_fuel = carry.hud_fuel;
+                    live.hud_pieces = carry.hud_pieces;
+                    // The fresh instance lost what it held: its pieces do their once-only work
+                    // again.
+                    for (_, piece) in &mut live.hud_pieces {
+                        piece.restarted();
+                    }
+                    live.off = carry.off;
                     live.editor_health = carry.editor_health;
-                    live.editor_off = carry.editor_off;
                     live.log_lines = carry.log_lines;
                     live.calls = carry.calls;
                 }
@@ -666,16 +719,15 @@ impl InterfaceHost {
             instance,
             store,
             registered,
-            health: Health::new(),
+            hud_pieces: Vec::new(),
+            off: Vec::new(),
             modes,
             editor,
             editor_health: Vec::new(),
-            editor_off: Vec::new(),
             log_lines: kept,
             calls: 0,
             words: HudWords::default(),
             pictures,
-            hud_fuel: FuelReserve::full(),
             hud_call_was_long: false,
             long_calls_said: 0,
             #[cfg(test)]
@@ -734,7 +786,8 @@ impl InterfaceHost {
 
     /// Calls the editor handler `handler` of the mod for the overlay `overlay`, its queries
     /// answered from `snapshot`. A drawing that is refused, or a call over its allowance, counts
-    /// against the handler (three in twenty switch it off); a trap stops the program.
+    /// against the handler (three in twenty switch it off); a trap switches the handler off at
+    /// once and has the program made again at its next call.
     #[cfg_attr(
         not(debug_ui),
         allow(
@@ -770,7 +823,8 @@ impl InterfaceHost {
     /// Calls the editor handler `handler` of the mod with `call` (an event of `event`'s kind), its
     /// queries answered from `snapshot`, and checks the reply with `decode`. A reply that is
     /// refused, a call over its allowance or a query refused counts against the handler (three in
-    /// twenty switch it off for the session, and the player is told); a trap stops the program.
+    /// twenty switch it off for the session, and the player is told); a trap switches the
+    /// handler off at once and has the program made again at its next call.
     #[allow(
         clippy::too_many_arguments,
         reason = "one call carries the mod, the handler, the event, its input, the editor's state, the sources and the reply's check"
@@ -799,7 +853,7 @@ impl InterfaceHost {
         let State::Running(live) = &mut self.programs[n].state else {
             return EditorCall::Off;
         };
-        if live.editor_off.contains(&handler) {
+        if is_off(live, &PieceId::Editor(handler)) {
             return EditorCall::Off;
         }
         let Ok(block) = call.block() else {
@@ -859,12 +913,20 @@ impl InterfaceHost {
                 }
                 let lines = live.instance.host().take_log();
                 if is_fatal(&e) && !gives_up_on_one_call(&e) {
+                    // A trap or a fault: the handler is switched off at once, and the instance,
+                    // whose memory cannot be trusted now, is made again for the next call.
                     self.settle_store(n, false);
                     let id = self.programs[n].spec.mod_id.clone();
                     if let State::Running(live) = &mut self.programs[n].state {
                         write_log(&id, &mut live.log_lines, &lines);
                     }
-                    self.stop(n, &format!("its {} {e}", event.name()));
+                    self.switch_off(
+                        n,
+                        PieceId::Editor(handler),
+                        format!("{} handler", event.name()),
+                        &format!("it {e}"),
+                    );
+                    self.restart_after_abandoned(n, event.name(), &e.to_string(), false);
                     return EditorCall::Off;
                 }
                 (Err(e.to_string()), lines)
@@ -887,14 +949,14 @@ impl InterfaceHost {
         let window = match live.editor_health.iter().position(|(h, _)| *h == handler) {
             Some(k) => &mut live.editor_health[k].1,
             None => {
-                live.editor_health.push((handler, FailureWindow::default()));
+                live.editor_health.push((handler, FailureWindow::editor()));
                 &mut live.editor_health.last_mut().expect("just pushed").1
             }
         };
         if let Some(why) = late {
             // Not counted against the handler: only the call is skipped.
             if let Some(e) = abandoned {
-                self.restart_after_abandoned(n, event.name(), &e);
+                self.restart_after_abandoned(n, event.name(), &e, true);
             }
             return EditorCall::Skipped(why);
         }
@@ -903,15 +965,15 @@ impl InterfaceHost {
             Ok(reply) => EditorCall::Done(reply),
             Err(why) => {
                 if off {
-                    live.editor_off.push(handler);
-                    let name = self.programs[n].spec.mod_name.clone();
-                    self.notify(format!(
-                        "The mod {name}'s {} handler was switched off: it failed too often ({why}). It stays off until the mods are read again.",
-                        event.name()
-                    ));
+                    self.switch_off(
+                        n,
+                        PieceId::Editor(handler),
+                        format!("{} handler", event.name()),
+                        &format!("it failed too often ({why})"),
+                    );
                 }
                 if let Some(e) = abandoned {
-                    self.restart_after_abandoned(n, event.name(), &e);
+                    self.restart_after_abandoned(n, event.name(), &e, !off);
                 }
                 EditorCall::Refused(why)
             }
@@ -983,15 +1045,32 @@ impl InterfaceHost {
         else {
             return CallResult::NoHandler;
         };
+        // A HUD piece's call is held to the piece's own reserve and record.
+        let piece = match (&call.event, &call.param) {
+            (Event::HudFrame, Param::Piece(id)) => Some(id.clone()),
+            _ => None,
+        };
+        if let Some(id) = &piece
+            && is_off(live, &PieceId::Hud(id.clone()))
+        {
+            return CallResult::Off;
+        }
         let allowance = limits_of(call.event);
-        let hud = call.event == Event::HudFrame;
-        live.instance.set_limits(Limits {
-            // A HUD call may run on into the program's reserve (`FuelReserve`).
-            fuel: if hud {
-                live.hud_fuel.allowance()
+        let fuel = match &piece {
+            Some(id) => hud_piece(live, id).allowance(),
+            None => allowance.fuel,
+        };
+        #[cfg(test)]
+        let allowance = rc2k_core::programs::interface::calls::CallLimits {
+            time: if piece.is_some() {
+                allowance.time.max(self.editor_time_floor)
             } else {
-                allowance.fuel
+                allowance.time
             },
+            ..allowance
+        };
+        live.instance.set_limits(Limits {
+            fuel,
             time: allowance.time,
             memory: MEMORY_BYTES,
             output: allowance.output,
@@ -1000,22 +1079,11 @@ impl InterfaceHost {
         let run = live.instance.call_raw(Kind::Interface, handler, call.input);
         let mut abandoned = None;
         let context = call.context;
-        let (outcome, reply, lines) = match run {
+        let (outcome, reply, lines, ran) = match run {
             Ok(output) => {
-                if hud {
-                    #[cfg(test)]
-                    {
-                        live.last_hud_fuel = output.stats.fuel;
-                    }
-                    live.hud_call_was_long = live.hud_fuel.spent(output.stats.fuel);
-                    if live.hud_call_was_long && live.long_calls_said < MOST_LONG_CALLS_SAID {
-                        live.long_calls_said += 1;
-                        log(&format!(
-                            "{mod_id}: a hud.frame call ran {} instructions, past a call's own {HUD_FUEL_PER_CALL}: the rest came from the program's reserve, which now lets a call run {}",
-                            output.stats.fuel,
-                            live.hud_fuel.allowance()
-                        ));
-                    }
+                #[cfg(test)]
+                if piece.is_some() {
+                    live.last_hud_fuel = output.stats.fuel;
                 }
                 let reply = decode_reply(call.event, &call.param, &output.bytes, &context)
                     .and_then(|mut reply| {
@@ -1028,31 +1096,29 @@ impl InterfaceHost {
                         }
                         Ok(reply)
                     });
+                let ran = Ran::Finished(output.stats.fuel);
                 match reply {
-                    Ok(reply) => (Outcome::Fine, Some(reply), output.log),
+                    Ok(reply) => (Outcome::Fine, Some(reply), output.log, ran),
                     Err(why) => (
                         Outcome::Bad(format!("returned a reply that {why}")),
                         None,
                         output.log,
+                        ran,
                     ),
                 }
             }
             Err(e) => {
-                if hud {
-                    // A call cut off ran its whole allowance, the reserve with it.
-                    let used = if matches!(e, ProgramError::OutOfFuel) {
-                        u64::MAX
-                    } else {
-                        HUD_FUEL_PER_CALL
-                    };
-                    live.hud_call_was_long = live.hud_fuel.spent(used);
-                }
-                abandoned = abandons_instance(&e).then(|| e.to_string());
-                (
-                    outcome_of(call.event, &e),
-                    None,
-                    live.instance.host().take_log(),
-                )
+                let outcome = outcome_of(call.event, &e);
+                // A piece's trap or fault leaves the instance's memory as untrusted as a call cut
+                // off does: the piece is switched off and the program made again.
+                let piece_fault = piece.is_some() && matches!(outcome, Outcome::Fatal(_));
+                abandoned = (abandons_instance(&e) || piece_fault).then(|| e.to_string());
+                let ran = if matches!(e, ProgramError::OutOfFuel) {
+                    Ran::OutOfFuel
+                } else {
+                    Ran::Unmeasured
+                };
+                (outcome, None, live.instance.host().take_log(), ran)
             }
         };
         let id = self.programs[n].spec.mod_id.clone();
@@ -1061,7 +1127,36 @@ impl InterfaceHost {
         };
         write_log(&id, &mut live.log_lines, &lines);
         let fine = matches!(outcome, Outcome::Fine) && reply.is_some();
-        let verdict = live.health.record(call.event, outcome);
+        let verdict = match &piece {
+            Some(piece) => {
+                let recorded = hud_piece(live, piece).record(ran, outcome);
+                live.hud_call_was_long = recorded.long;
+                if let Some(warning) = &recorded.warning {
+                    let line = format!("{id}: its HUD piece `{piece}` {warning}");
+                    log(&line);
+                    #[cfg(test)]
+                    self.warnings.push(line);
+                }
+                if let (true, Ran::Finished(used)) = (recorded.long, ran)
+                    && live.long_calls_said < MOST_LONG_CALLS_SAID
+                {
+                    live.long_calls_said += 1;
+                    log(&format!(
+                        "{id}: a hud.frame call of the piece `{piece}` ran {used} instructions, past a call's own {HUD_FUEL_PER_CALL}: the rest came from the piece's reserve, which now holds {}",
+                        hud_piece(live, piece).reserve_left()
+                    ));
+                }
+                match recorded.verdict {
+                    PieceVerdict::Keep => Verdict::Keep,
+                    PieceVerdict::Skip => Verdict::Skip,
+                    PieceVerdict::Off(why) => Verdict::PieceOff(why),
+                }
+            }
+            None => match outcome {
+                Outcome::Fine => Verdict::Keep,
+                Outcome::Bad(why) | Outcome::Fatal(why) => Verdict::Stop(why),
+            },
+        };
         self.settle_store(n, fine && matches!(verdict, Verdict::Keep));
         // The list holds whatever the call came to, a skipped frame too (the program has changed
         // it on its side); a program whose instance was thrown away starts again with the
@@ -1078,9 +1173,18 @@ impl InterfaceHost {
                 self.stop(n, &format!("its {} {why}", call.event.name()));
                 CallResult::Off
             }
+            (Verdict::PieceOff(why), _) => {
+                let piece = piece.unwrap_or_default();
+                let what = format!("HUD piece `{piece}`");
+                self.switch_off(n, PieceId::Hud(piece), what, &why);
+                if let Some(e) = abandoned {
+                    self.restart_after_abandoned(n, call.event.name(), &e, false);
+                }
+                CallResult::Off
+            }
             _ => {
                 if let Some(e) = abandoned {
-                    self.restart_after_abandoned(n, call.event.name(), &e);
+                    self.restart_after_abandoned(n, call.event.name(), &e, true);
                 }
                 CallResult::Skipped
             }
@@ -1088,7 +1192,8 @@ impl InterfaceHost {
     }
 
     /// What the handler of the mod's HUD piece `piece` asked to be told of, the program made first
-    /// if it was waiting; none when the program is not running or draws no such piece.
+    /// if it was waiting; none when the program is not running, draws no such piece or the piece
+    /// is switched off.
     pub(crate) fn piece_inputs(
         &mut self,
         mod_id: &str,
@@ -1100,6 +1205,9 @@ impl InterfaceHost {
         let State::Running(live) = &self.programs[n].state else {
             return None;
         };
+        if is_off(live, &PieceId::Hud(piece.to_owned())) {
+            return None;
+        }
         live.registered
             .registrations
             .iter()
@@ -1109,8 +1217,35 @@ impl InterfaceHost {
             .map(|r| r.inputs)
     }
 
+    /// The mod's pieces switched off: those of its running instance, or those the next one is
+    /// made with. None for a stopped program (it says its own reason).
+    fn off_list(&self, mod_id: &str) -> &[OffPiece] {
+        let Some(program) = self.programs.iter().find(|p| p.spec.mod_id == mod_id) else {
+            return &[];
+        };
+        match (&program.state, &program.carry) {
+            (State::Running(live), _) => &live.off,
+            (State::Waiting, Some(carry)) => &carry.off,
+            _ => &[],
+        }
+    }
+
+    /// Whether the mod's HUD piece `piece` is switched off.
+    pub(crate) fn piece_is_off(&self, mod_id: &str, piece: &str) -> bool {
+        let piece = PieceId::Hud(piece.to_owned());
+        self.off_list(mod_id).iter().any(|off| off.piece == piece)
+    }
+
+    /// The mod's pieces switched off, each in words with its reason.
+    pub(crate) fn pieces_off(&self, mod_id: &str) -> Vec<String> {
+        self.off_list(mod_id)
+            .iter()
+            .map(|off| format!("{} off: {}", off.what, off.why))
+            .collect()
+    }
+
     /// Whether the mod's program's last HUD call ran longer than a call's own allowance, on its
-    /// reserve.
+    /// piece's reserve.
     pub(crate) fn hud_call_was_long(&self, mod_id: &str) -> bool {
         self.programs
             .iter()
@@ -1220,6 +1355,34 @@ fn outcome_of(event: Event, e: &ProgramError) -> Outcome {
     } else {
         Outcome::Bad(e.to_string())
     }
+}
+
+/// What the game does after a call.
+enum Verdict {
+    Keep,
+    /// A piece's call that drew nothing; the piece goes on.
+    Skip,
+    /// The piece is switched off, for this reason.
+    PieceOff(String),
+    /// The program is stopped, for this reason.
+    Stop(String),
+}
+
+/// Whether the piece is switched off.
+fn is_off(live: &Live, piece: &PieceId) -> bool {
+    live.off.iter().any(|off| off.piece == *piece)
+}
+
+/// The record of the HUD piece `id`, made when it is first called.
+fn hud_piece<'a>(live: &'a mut Live, id: &str) -> &'a mut HudPiece {
+    let k = match live.hud_pieces.iter().position(|(p, _)| p == id) {
+        Some(k) => k,
+        None => {
+            live.hud_pieces.push((id.to_owned(), HudPiece::new()));
+            live.hud_pieces.len() - 1
+        }
+    };
+    &mut live.hud_pieces[k].1
 }
 
 /// Whether a failed call of an editor event is only skipped: an overlay that ran out of time (the

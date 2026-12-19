@@ -578,12 +578,29 @@ fn a_hud_handler_that_gives_up_on_a_frame_is_forgiven_as_a_frame_over_its_allowa
         );
         assert_eq!(host.status("gives_up"), Some(Status::Running));
     }
+    // The third switches the piece off; the program runs on.
     assert_eq!(
         host.call("gives_up", &hud_call(), &mut sources),
         CallResult::Off
     );
-    let why = stopped(&host, "gives_up");
-    assert!(why.contains("3 of its last 120 HUD calls"), "{why}");
+    assert_eq!(host.status("gives_up"), Some(Status::Running));
+    let off = host.pieces_off("gives_up");
+    assert!(
+        off.len() == 1
+            && off[0].contains("HUD piece `damage` off: it failed 3 of its last 120 calls"),
+        "{off:?}"
+    );
+    assert!(host.piece_is_off("gives_up", "damage"));
+    assert_eq!(host.piece_inputs("gives_up", "damage", &mut sources), None);
+    assert_eq!(
+        host.call("gives_up", &hud_call(), &mut sources),
+        CallResult::Off
+    );
+    let notices = host.take_notices();
+    assert!(
+        notices.len() == 1 && notices[0].contains("HUD piece `damage` was switched off"),
+        "{notices:?}"
+    );
     // Any other event's handler that gives up stops the program at once.
     let wasm = module(
         &registrations(&[(Event::MenuPick, 1, Param::None)]),
@@ -598,31 +615,59 @@ fn a_hud_handler_that_gives_up_on_a_frame_is_forgiven_as_a_frame_over_its_allowa
     );
 }
 
+/// A program with the HUD piece `damage` (handler 7) whose call is `hud`, and a `race.started`
+/// handler (3) that answers nothing.
+fn hud_and_race_module(hud: &str) -> Vec<u8> {
+    let regs = registrations(&[
+        (Event::HudFrame, 7, Param::Piece("damage".into())),
+        (Event::RaceStarted, 3, Param::None),
+    ]);
+    module(
+        &regs,
+        &empty_block(),
+        "",
+        &format!(
+            "(if (i32.eq (local.get $handler) (i32.const 7)) (then {hud}))
+             {}",
+            gives(&empty_block())
+        ),
+    )
+}
+
 #[test]
-fn a_trap_stops_even_a_hud_piece_at_once() {
-    let wasm = module(&hud_registered(), &draw_list(), "", "unreachable");
-    let mut host = host("trap", wasm);
+fn a_trap_switches_a_hud_piece_off_at_once_and_the_rest_of_the_program_goes_on() {
+    let mut host = host("trap", hud_and_race_module("unreachable"));
     assert_eq!(
         host.call("trap", &hud_call(), &mut sources),
         CallResult::Off
     );
-    assert!(stopped(&host, "trap").contains("hud.frame"));
-    assert_eq!(host.take_notices().len(), 1);
+    // The instance is made again (its memory cannot be trusted); the piece stays off.
+    assert_eq!(host.status("trap"), Some(Status::Waiting));
+    assert_eq!(
+        host.call("trap", &closing_call(), &mut sources),
+        CallResult::Reply(Decoded::Nothing)
+    );
+    assert_eq!(host.status("trap"), Some(Status::Running));
+    assert_eq!(
+        host.call("trap", &hud_call(), &mut sources),
+        CallResult::Off
+    );
+    let off = host.pieces_off("trap");
+    assert!(off[0].contains("it stopped"), "{off:?}");
+    // One notice, the piece's: no word of a restart.
+    let notices = host.take_notices();
+    assert!(
+        notices.len() == 1 && notices[0].contains("the rest of the mod goes on"),
+        "{notices:?}"
+    );
 }
 
 #[test]
-fn a_hud_frame_over_its_allowance_is_skipped_and_the_third_in_a_window_stops_the_program() {
-    let wasm = module(
-        &hud_registered(),
-        &draw_list(),
-        "",
-        "(loop $l (br $l)) (i32.const 0)",
-    );
-    let mut host = host("slow", wasm);
-    assert_eq!(
-        host.call("slow", &hud_call(), &mut sources),
-        CallResult::Skipped
-    );
+fn a_hud_frame_that_never_ends_is_skipped_then_its_piece_is_switched_off_and_the_program_goes_on() {
+    let mut host = host("slow", hud_and_race_module("(loop $l (br $l))"));
+    host.set_editor_time_floor(EDITOR_TEST_TIME);
+    // The first call runs the reserve dry and is skipped; the program is made again with the
+    // reserve after a restart, which the second call runs dry too: the piece is off.
     assert_eq!(
         host.call("slow", &hud_call(), &mut sources),
         CallResult::Skipped
@@ -633,12 +678,18 @@ fn a_hud_frame_over_its_allowance_is_skipped_and_the_third_in_a_window_stops_the
         host.call("slow", &hud_call(), &mut sources),
         CallResult::Off
     );
-    let why = stopped(&host, "slow");
-    assert!(why.contains("3 of its last 120 HUD calls"), "{why}");
-    // The restart after the first abandoned call (told once) and the stop.
+    let off = host.pieces_off("slow");
+    assert!(off[0].contains("dry 2 times"), "{off:?}");
+    assert_eq!(
+        host.call("slow", &closing_call(), &mut sources),
+        CallResult::Reply(Decoded::Nothing)
+    );
+    assert_eq!(host.status("slow"), Some(Status::Running));
+    // The restart after the first abandoned call (told once) and the piece switched off.
     let notices = host.take_notices();
     assert_eq!(notices.len(), 2, "{notices:?}");
     assert!(notices[0].contains("restarted"), "{notices:?}");
+    assert!(notices[1].contains("switched off"), "{notices:?}");
 }
 
 #[test]
@@ -663,39 +714,45 @@ fn a_call_abandoned_mid_function_gets_a_fresh_instance_and_the_player_is_told_on
         ),
     );
     let mut host = host("fresh", wasm);
-    for _ in 0..2 {
-        assert_eq!(
-            host.call("fresh", &hud_call(), &mut sources),
-            CallResult::Skipped
-        );
-        assert_eq!(host.status("fresh"), Some(Status::Waiting));
-    }
+    host.set_editor_time_floor(EDITOR_TEST_TIME);
+    assert_eq!(
+        host.call("fresh", &hud_call(), &mut sources),
+        CallResult::Skipped
+    );
+    assert_eq!(host.status("fresh"), Some(Status::Waiting));
+    // The fresh instance finds no mark and runs away again (an instance used again would answer):
+    // the reserve runs dry a second time and the piece is switched off.
+    assert_eq!(
+        host.call("fresh", &hud_call(), &mut sources),
+        CallResult::Off
+    );
     let notices = host.take_notices();
-    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices.len(), 2, "{notices:?}");
     assert!(notices[0].contains("restarted") && notices[0].contains("lost what it held"));
 }
 
 #[test]
-fn the_restart_after_an_abandoned_call_keeps_the_policys_count() {
-    let wasm = module(
-        &hud_registered(),
-        &draw_list(),
-        "",
-        "(loop $l (br $l)) (i32.const 0)",
+fn a_piece_switched_off_stays_off_through_the_restarts_of_its_program() {
+    let mut host = host("slow", hud_and_race_module("(loop $l (br $l))"));
+    host.set_editor_time_floor(EDITOR_TEST_TIME);
+    assert_eq!(
+        host.call("slow", &hud_call(), &mut sources),
+        CallResult::Skipped
     );
-    let mut host = host("slow", wasm);
-    // The third bad frame in a window stops the program though every call had a new instance.
-    for _ in 0..2 {
-        assert_eq!(
-            host.call("slow", &hud_call(), &mut sources),
-            CallResult::Skipped
-        );
-    }
     assert_eq!(
         host.call("slow", &hud_call(), &mut sources),
         CallResult::Off
     );
-    assert!(stopped(&host, "slow").contains("3 of its last 120"));
+    // Thrown away again after the second call: the instance to come keeps the piece off.
+    assert_eq!(host.status("slow"), Some(Status::Waiting));
+    assert!(host.piece_is_off("slow", "damage"));
+    assert_eq!(host.piece_inputs("slow", "damage", &mut sources), None);
+    assert_eq!(host.status("slow"), Some(Status::Running));
+    assert!(host.piece_is_off("slow", "damage"));
+    assert_eq!(
+        host.call("slow", &hud_call(), &mut sources),
+        CallResult::Off
+    );
 }
 
 #[test]
@@ -1698,7 +1755,7 @@ mod editor_overlay {
     }
 
     #[test]
-    fn a_program_that_traps_is_stopped_like_any_other() {
+    fn a_handler_that_traps_is_switched_off_at_once_and_the_program_is_made_again() {
         let m = mode(OverlayValidity::Every);
         let template = overlay_reply(&[]).unwrap();
         let mut host = host_of(module_with(
@@ -1709,8 +1766,192 @@ mod editor_overlay {
             "unreachable",
         ));
         assert_eq!(call(&mut host, snapshot([0; 3])), OverlayResult::Off);
-        assert!(matches!(host.status("ovl"), Some(Status::Stopped(_))));
+        // Not stopped: the instance is made again, the handler stays off.
+        assert_eq!(host.status("ovl"), Some(Status::Waiting));
+        assert_eq!(call(&mut host, snapshot([0; 3])), OverlayResult::Off);
+        let off = host.pieces_off("ovl");
+        assert!(
+            off.len() == 1 && off[0].contains("editor.overlay handler off: it stopped"),
+            "{off:?}"
+        );
         assert_eq!(host.take_notices().len(), 1);
+    }
+
+    /// The HUD piece `damage`'s handler.
+    const HUD_HANDLER: u32 = 7;
+
+    /// A program with the editor mode `mode` and the HUD piece `damage`: the mode's handler
+    /// draws nothing; the piece's turns `burn` times round a loop (and `once` times more on the
+    /// first call of an instance, its once-only work), runs on forever when its input is not
+    /// empty, and draws a rectangle.
+    fn mode_and_piece(mode: &ModeSpec, burn: u32, once: u32) -> Vec<u8> {
+        let mut block = BlockWriter::new();
+        InitOut::new()
+            .on(Event::HudFrame, HUD_HANDLER, Param::Piece("damage".into()))
+            .write(&mut block)
+            .unwrap();
+        let mut out = Out::new(1);
+        mode.write(&mut out);
+        block.record_out(tag::OUT_EDITOR_MODE, out).unwrap();
+        let init = block.finish();
+        let draw = draw_list();
+        let turns = |n: &str| {
+            format!(
+                "(local.set $i {n})
+                 (block $done (loop $b
+                   (br_if $done (i32.eqz (local.get $i)))
+                   (local.set $i (i32.sub (local.get $i) (i32.const 1)))
+                   (br $b)))"
+            )
+        };
+        let body = format!(
+            "(local $i i32)
+             (if (i32.eq (local.get $handler) (i32.const {HUD_HANDLER})) (then
+               (if (local.get $len) (then (loop $forever (br $forever))))
+               (if (i32.eqz (i32.load (i32.const 60000))) (then
+                 (i32.store (i32.const 60000) (i32.const 1))
+                 {}))
+               {}
+               (return {})))
+             {}",
+            turns(&format!("(i32.const {once})")),
+            turns(&format!("(i32.const {burn})")),
+            gives_at(SECOND_REPLY_AT, &draw),
+            gives(&overlay_reply(&[]).unwrap()),
+        );
+        module_with(&init, &overlay_reply(&[]).unwrap(), Some(&draw), "", &body)
+    }
+
+    fn hud(host: &mut InterfaceHost) -> CallResult {
+        host.call("ovl", &hud_call(), &mut sources)
+    }
+
+    /// A HUD call whose input is not empty: the piece's handler runs on forever.
+    fn runaway(host: &mut InterfaceHost) -> CallResult {
+        let call = EventCall {
+            input: b"x",
+            ..hud_call()
+        };
+        host.call("ovl", &call, &mut sources)
+    }
+
+    /// The loop turns that make a call of the piece run `fuel` instructions, as measured.
+    fn turns_for(fuel: u64) -> u32 {
+        let m = mode(OverlayValidity::Every);
+        let measure = |turns: u32| {
+            let mut host = host_of(mode_and_piece(&m, turns, 0));
+            // The first call of an instance does its once-only work (none here) and marks it.
+            assert!(matches!(hud(&mut host), CallResult::Reply(_)));
+            assert!(matches!(hud(&mut host), CallResult::Reply(_)));
+            host.last_hud_fuel("ovl").unwrap()
+        };
+        let (a, b) = (1000, 11_000);
+        let (fa, fb) = (measure(a), measure(b));
+        let per_turn = (fb - fa) / u64::from(b - a);
+        let base = fa - per_turn * u64::from(a);
+        u32::try_from((fuel - base).div_ceil(per_turn)).unwrap()
+    }
+
+    #[test]
+    fn a_piece_steadily_a_little_over_is_warned_then_switched_off_and_the_mode_runs_on() {
+        use rc2k_program::limits::{HUD_FUEL_PER_CALL, HUD_FUEL_RESERVE};
+        let m = mode(OverlayValidity::Every);
+        // About a tenth over a call's allowance, every call.
+        let turns = turns_for(HUD_FUEL_PER_CALL + 40_000);
+        let mut host = host_of(mode_and_piece(&m, turns, 0));
+        let over = {
+            assert!(matches!(hud(&mut host), CallResult::Reply(_)));
+            host.last_hud_fuel("ovl").unwrap() - HUD_FUEL_PER_CALL
+        };
+        assert!((39_000..42_000).contains(&over), "{over}");
+        let mut calls = 1u64;
+        let mut warned_at = None;
+        let mut skipped = 0;
+        loop {
+            calls += 1;
+            match hud(&mut host) {
+                CallResult::Reply(_) => {}
+                CallResult::Skipped => skipped += 1,
+                CallResult::Off => break,
+                other => panic!("{other:?}"),
+            }
+            if warned_at.is_none() && !host.warnings().is_empty() {
+                warned_at = Some(calls);
+            }
+            assert!(calls < 1000, "never switched off");
+        }
+        // Warned long before it ran dry: the reserve lasts some 200 calls of 40 000 over.
+        let warned_at = warned_at.expect("warned");
+        assert!(warned_at < 60, "{warned_at}");
+        let warning = &host.warnings()[0];
+        assert!(
+            warning.contains(
+                "ovl: its HUD piece `damage` is steadily over a call's allowance of 400000"
+            ) && warning.contains("runs dry in about"),
+            "{warning}"
+        );
+        // Off at the second time it ran dry: once from the full reserve, once from the restart's.
+        assert_eq!(skipped, 1);
+        let bound = (HUD_FUEL_RESERVE + 2_000_000) / over + 3;
+        assert!(calls <= bound, "{calls} > {bound}");
+        assert!(host.piece_is_off("ovl", "damage"));
+        // The program's editor mode goes on.
+        assert!(matches!(
+            call(&mut host, snapshot([0; 3])),
+            OverlayResult::Drawing(_)
+        ));
+        assert_eq!(host.status("ovl"), Some(Status::Running));
+        assert!(!host.editor_modes("ovl", &mut sources).is_empty());
+        let notices = host.take_notices();
+        assert!(
+            notices
+                .last()
+                .is_some_and(|n| n.contains("HUD piece `damage` was switched off")),
+            "{notices:?}"
+        );
+    }
+
+    #[test]
+    fn a_piece_that_spikes_once_carries_on() {
+        let m = mode(OverlayValidity::Every);
+        // The first call paints for five million instructions, the others take a few hundred.
+        let mut host = host_of(mode_and_piece(&m, 10, turns_for(5_000_000)));
+        for _ in 0..500 {
+            assert!(matches!(hud(&mut host), CallResult::Reply(_)));
+        }
+        assert!(host.warnings().is_empty(), "{:?}", host.warnings());
+        assert!(host.pieces_off("ovl").is_empty());
+        assert!(host.take_notices().is_empty());
+    }
+
+    #[test]
+    fn a_program_made_again_has_a_reserve_for_its_once_only_work_and_a_full_one_forgets() {
+        let m = mode(OverlayValidity::Every);
+        // Each instance's first call needs about 1.5 million instructions: more than a call's own
+        // allowance, less than the reserve after a restart.
+        let once = turns_for(1_500_000);
+        let mut host = host_of(mode_and_piece(&m, 10, once));
+        assert!(matches!(hud(&mut host), CallResult::Reply(_)));
+        // A call that runs away runs the reserve dry: skipped, and the program made again.
+        assert_eq!(runaway(&mut host), CallResult::Skipped);
+        assert_eq!(host.status("ovl"), Some(Status::Waiting));
+        // The fresh instance does its once-only work again, on the reserve it was given.
+        assert!(matches!(hud(&mut host), CallResult::Reply(_)));
+        assert!(host.last_hud_fuel("ovl").unwrap() > 1_000_000);
+        // Short calls fill the reserve again, and a full reserve forgets it ran dry: the next
+        // runaway is skipped as the first was, not the second time.
+        for _ in 0..40 {
+            assert!(matches!(hud(&mut host), CallResult::Reply(_)));
+        }
+        assert_eq!(runaway(&mut host), CallResult::Skipped);
+        assert!(matches!(hud(&mut host), CallResult::Reply(_)));
+        // But a runaway before the reserve is full again is the second: the piece is off.
+        assert_eq!(runaway(&mut host), CallResult::Off);
+        assert!(host.piece_is_off("ovl", "damage"));
+        assert!(matches!(
+            call(&mut host, snapshot([0; 3])),
+            OverlayResult::Drawing(_)
+        ));
     }
 
     #[test]

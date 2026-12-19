@@ -231,7 +231,9 @@ pub enum ParamKind {
 /// - The program is started again when the mods are read again: at the next start of the game,
 ///   or when the player chooses "look in the mods folder again" on the Mods page.
 ///
-/// A HUD frame is forgiven twice; see [`Event::HudFrame`].
+/// A HUD piece's failures count against that piece alone: it is forgiven a few, then switched
+/// off while the rest of the program goes on; see [`Event::HudFrame`]. So is a handler of an editor
+/// mode ([`EDITOR_FAILURES_TO_STOP`](crate::limits::EDITOR_FAILURES_TO_STOP)).
 ///
 /// A program is stopped in the same way when the game needs a handler the program does not
 /// have (it never gave one, or took it away): the player picks one of its menu entries and it
@@ -819,17 +821,26 @@ pub enum Event {
     /// Measure texts ([`guest::text_widths`]) and do other slow work once, and keep the result.
     ///
     /// For the frame that has more to do (painting a picture for a new car, see
-    /// [`picture`](crate::picture)), the program has a reserve of [`HUD_FUEL_RESERVE`]
+    /// [`picture`](crate::picture)), each piece has a reserve of [`HUD_FUEL_RESERVE`]
     /// instructions: a call may run past [`HUD_FUEL_PER_CALL`] by what the reserve holds, and
-    /// each shorter call puts back what it left.
+    /// each shorter call puts back what it left, so the reserve fills again while the piece's
+    /// calls stay under the allowance.
     ///
     /// A call that runs too long, a handler that returns `Err`, or a list the game refuses
-    /// costs the frame: the piece is not drawn in it. The third such frame among the program's last 120 HUD calls stops the
-    /// program ([When a handler fails](Event#when-a-handler-fails)). A call that ran too long
-    /// also loses the program its memory: the game starts it again for the next call, and tells
-    /// the player once.
+    /// costs the frame: the piece is not drawn in it. A call that ran too long also loses the
+    /// program its memory: the game makes it again for the next call (each piece's reserve then
+    /// holds at least [`HUD_FUEL_RESERVE_AFTER_RESTART`], for its once-only work), and tells the
+    /// player once.
     ///
-    /// A handler that panics stops the program at once.
+    /// The piece is switched off, until the mods are read again, when it fails
+    /// [`HUD_FAILURES_TO_STOP`] of its last [`HUD_FAILURE_WINDOW`] calls, when its reserve runs dry
+    /// [`HUD_RESERVE_RUNS_DRY_TO_STOP`] times before it has filled again, or at once when its
+    /// handler panics or traps. The program and its other pieces, pages, menus and editor modes go
+    /// on; the player reads a notice that names the mod and the piece, and the game's own piece it
+    /// replaced comes back. A piece whose calls are steadily over [`HUD_FUEL_PER_CALL`] is told of
+    /// in the game's log before its reserve runs dry (a line with the mod's id, the piece's, "is
+    /// steadily over a call's allowance", what its calls cost and how long the reserve lasts),
+    /// once a minute at the most.
     ///
     /// # Example
     ///
@@ -917,6 +928,10 @@ pub enum Event {
     /// [`HUD_FUEL_PER_CALL`]: crate::limits::HUD_FUEL_PER_CALL
     /// [`HUD_MILLIS_PER_CALL`]: crate::limits::HUD_MILLIS_PER_CALL
     /// [`HUD_FUEL_RESERVE`]: crate::limits::HUD_FUEL_RESERVE
+    /// [`HUD_FUEL_RESERVE_AFTER_RESTART`]: crate::limits::HUD_FUEL_RESERVE_AFTER_RESTART
+    /// [`HUD_FAILURES_TO_STOP`]: crate::limits::HUD_FAILURES_TO_STOP
+    /// [`HUD_FAILURE_WINDOW`]: crate::limits::HUD_FAILURE_WINDOW
+    /// [`HUD_RESERVE_RUNS_DRY_TO_STOP`]: crate::limits::HUD_RESERVE_RUNS_DRY_TO_STOP
     /// [`HudInput`]: crate::hud::HudInput
     /// [`HudInput::Course`]: crate::hud::HudInput::Course
     /// [`HudInput::Map`]: crate::hud::HudInput::Map

@@ -5,7 +5,7 @@
 
 use rc2k_program::draw::Valid;
 use rc2k_program::hud::{CarState, HudInput, HudInputs, RaceMap};
-use rc2k_program::limits::{HUD_FUEL_PER_CALL, HUD_FUEL_RESERVE, MAX_RATE_DIVISOR};
+use rc2k_program::limits::MAX_RATE_DIVISOR;
 use std::collections::VecDeque;
 
 /// The most a mod's HUD calls take per frame, on average over `WINDOW_FRAMES`, before the game calls
@@ -74,47 +74,6 @@ impl Mix {
     fn word(&mut self, w: u32) {
         for byte in w.to_le_bytes() {
             self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3);
-        }
-    }
-}
-
-/// A program's reserve of instructions for its HUD calls (`HUD_FUEL_RESERVE`): a call may run its
-/// own allowance and what the reserve holds, and gives back what it leaves of its allowance. So
-/// the program's HUD calls average no more than `HUD_FUEL_PER_CALL` instructions, and one of them
-/// may do a larger job once in a while.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FuelReserve {
-    left: u64,
-}
-
-impl Default for FuelReserve {
-    fn default() -> Self {
-        Self::full()
-    }
-}
-
-impl FuelReserve {
-    /// The reserve of a program that starts: full.
-    pub const fn full() -> Self {
-        Self {
-            left: HUD_FUEL_RESERVE,
-        }
-    }
-
-    /// The instructions the next HUD call may run.
-    pub const fn allowance(&self) -> u64 {
-        HUD_FUEL_PER_CALL + self.left
-    }
-
-    /// A HUD call ran `used` instructions. Whether it took from the reserve (it ran more than a
-    /// call's own allowance).
-    pub fn spent(&mut self, used: u64) -> bool {
-        if used > HUD_FUEL_PER_CALL {
-            self.left = self.left.saturating_sub(used - HUD_FUEL_PER_CALL);
-            true
-        } else {
-            self.left = (self.left + (HUD_FUEL_PER_CALL - used)).min(HUD_FUEL_RESERVE);
-            false
         }
     }
 }
@@ -367,28 +326,6 @@ mod tests {
         map.cars
             .push(rc2k_program::hud::MapCar::new(0, 5.0, 6.0, 0.0));
         assert_ne!(before, on_map(&map));
-    }
-
-    #[test]
-    fn a_long_call_takes_from_the_reserve_and_short_ones_fill_it_again() {
-        let mut reserve = FuelReserve::full();
-        assert_eq!(reserve.allowance(), HUD_FUEL_PER_CALL + HUD_FUEL_RESERVE);
-        // A short call leaves a full reserve full.
-        assert!(!reserve.spent(1000));
-        assert_eq!(reserve, FuelReserve::full());
-        // A call of the whole allowance empties it: the next has a call's own alone.
-        assert!(reserve.spent(HUD_FUEL_PER_CALL + HUD_FUEL_RESERVE));
-        assert_eq!(reserve.allowance(), HUD_FUEL_PER_CALL);
-        // What a call leaves comes back, never above the cap.
-        assert!(!reserve.spent(HUD_FUEL_PER_CALL - 300));
-        assert_eq!(reserve.allowance(), HUD_FUEL_PER_CALL + 300);
-        for _ in 0..(HUD_FUEL_RESERVE / HUD_FUEL_PER_CALL + 2) {
-            reserve.spent(0);
-        }
-        assert_eq!(reserve, FuelReserve::full());
-        // More than there is (a call cut off past its allowance) leaves nothing, not less.
-        assert!(reserve.spent(u64::MAX));
-        assert_eq!(reserve.allowance(), HUD_FUEL_PER_CALL);
     }
 
     const DAMAGE: HudInputs = HudInputs::of(&[HudInput::Damage]);

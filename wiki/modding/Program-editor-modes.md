@@ -218,8 +218,11 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
   a call's 2048 ops), and the editor refuses a step of more; a `Laid` edit holds 64 faces of each of its lists, and a
   plan of more comes in several edits, one after the other.
 - A handler that fails 3 of its last 20 calls is switched off until the mods are read again, with a notice that names
-  the mod. Any failure counts: a trap, an answer the checks refuse, running out of instructions or time, and a call the program ends with an error (`Err(Failure)`): the call is
-  refused and the program stays on; only a trap, memory that runs out or a host fault stops it.
+  the mod. Any failure counts: an answer the checks refuse, running out of instructions or time, and a call the program
+  ends with an error (`Err(Failure)`): the call is refused and the program stays on. A trap, memory that runs out or a
+  host fault switches the handler off at once and the program is made again for its next call (it loses what it held
+  in memory); its other handlers, its HUD pieces and its pages go on. The same holds for a HUD piece ([HUD pieces at
+  the limit](Program-interface#hud-pieces-at-the-limit)).
 
 ### Ops
 
