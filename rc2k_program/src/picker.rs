@@ -190,6 +190,11 @@ pub struct CarPicker {
     /// [`MAX_PICKER_CARS`](crate::limits::MAX_PICKER_CARS) of them. None, or more, refuses the
     /// picker.
     pub offers: Vec<CarOffer>,
+    /// The player who chooses, 1 to [`MAX_PLAYERS`](crate::limits::MAX_PLAYERS): the screen's own
+    /// title names that player ("player two chooses car"), as the game's car choice does for
+    /// each player of a race of several. [`CarPicker::new`] sets 1. Another number refuses the
+    /// picker.
+    pub player: u8,
 }
 
 impl CarPicker {
@@ -202,6 +207,7 @@ impl CarPicker {
             title: String::new(),
             start: String::new(),
             offers,
+            player: 1,
         }
     }
 }
@@ -216,6 +222,7 @@ impl CarPicker {
         for offer in &self.offers {
             offer.write(out);
         }
+        out.u8(self.player);
     }
 
     #[doc(hidden)]
@@ -233,6 +240,7 @@ impl CarPicker {
             title,
             start,
             offers,
+            player: f.u8()?,
         })
     }
 }
@@ -315,6 +323,7 @@ mod tests {
                     reason: "not allowed".into(),
                 },
             ],
+            player: 2,
         }
     }
 

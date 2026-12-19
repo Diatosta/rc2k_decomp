@@ -5,7 +5,7 @@ use super::text::{check_id, check_text};
 use crate::programs::Refusal;
 use rc2k_program::limits::{
     MAX_ID_BYTES, MAX_PICKER_CARS, MAX_PICKER_NOTE_CHARS, MAX_PICKER_REASON_CHARS,
-    MAX_PICKER_TITLE_CHARS,
+    MAX_PICKER_TITLE_CHARS, MAX_PLAYERS,
 };
 use rc2k_program::picker::CarPicker;
 use std::collections::HashSet;
@@ -26,7 +26,7 @@ fn check_words(what: &str, text: &str, most: usize) -> Result<(), Refusal> {
 }
 
 /// Checks a picker: the cars (one or more, each once, each a plain id), the starting car among
-/// them, the texts within their lengths.
+/// them, the texts within their lengths, the player who chooses one of four.
 pub fn check_picker(picker: &CarPicker) -> Result<(), Refusal> {
     if picker.offers.is_empty() || picker.offers.len() > MAX_PICKER_CARS {
         return Err(Refusal::new(format!(
@@ -51,6 +51,12 @@ pub fn check_picker(picker: &CarPicker) -> Result<(), Refusal> {
         return Err(Refusal::new(format!(
             "starts the picker on {:?}, which is not one of its cars",
             picker.start
+        )));
+    }
+    if picker.player == 0 || usize::from(picker.player) > MAX_PLAYERS {
+        return Err(Refusal::new(format!(
+            "gives the picker to player {}, not 1 to {MAX_PLAYERS}",
+            picker.player
         )));
     }
     Ok(())
@@ -93,6 +99,7 @@ mod tests {
             title: "Cars".into(),
             start: String::new(),
             offers: cars.iter().map(|c| offer(c)).collect(),
+            player: 1,
         }
     }
 
@@ -129,6 +136,19 @@ mod tests {
         assert_eq!(chosen(true, 1, 3), None);
         assert_eq!(chosen(false, 3, 3), None);
         assert_eq!(chosen(false, u32::MAX, 3), None);
+    }
+
+    #[test]
+    fn the_player_who_chooses_is_one_of_four() {
+        let mut p = picker(&["game:1"]);
+        for player in 1..=4 {
+            p.player = player;
+            assert!(check_picker(&p).is_ok());
+        }
+        for player in [0, 5] {
+            p.player = player;
+            assert!(check_picker(&p).is_err());
+        }
     }
 
     #[test]

@@ -1796,9 +1796,9 @@ pub enum Event {
     ///   how many of its stages are behind the player.
     /// - `asked`: whether the player picked the review menu's save item (else the game saved on
     ///   its own).
-    /// - `player`, `car`: the player's name (to keep a state for each player) and car.
-    /// - `overall_place`, `class_place`, `overall_points`, `class_points`: how the player stands
-    ///   in the series' tables so far, to show beside a saved state.
+    /// - `players`: each player's name (to keep a state for each group of players) and car, and
+    ///   how the player stands in the series' tables so far (`overall_place`, `class_place`,
+    ///   `overall_points`, `class_points`), to show beside a saved state.
     /// - `state`: the game's own record of the series so far. Keep it as it is, and give it back
     ///   in [`Series::resume`] with the same series to go on from this point.
     ///
@@ -1838,9 +1838,10 @@ pub enum Event {
     ///     Ok(handlers)
     /// }
     ///
-    /// /// The handler of `Event::SeriesProgress`: one saved state for each player.
+    /// /// The handler of `Event::SeriesProgress`: one saved state for each group of players.
     /// fn series_progress(progress: SeriesProgressIn) -> Result<Action, Failure> {
-    ///     let key = format!("series/{}", progress.player);
+    ///     let names: Vec<&str> = progress.players.iter().map(|p| p.name.as_str()).collect();
+    ///     let key = format!("series/{}", names.join("+"));
     ///     guest::store_put(&key, &progress.state)?;
     ///     Ok(Action::Nothing)
     /// }

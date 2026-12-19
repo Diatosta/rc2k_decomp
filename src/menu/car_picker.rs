@@ -63,13 +63,15 @@ impl Drop for Closing {
     }
 }
 
-/// The screen with `offers` (at least one), starting on offer `start`: the offer the player chose,
-/// none when the player left with Escape.
+/// The screen with `offers` (at least one), starting on offer `start`, for the player `player` (0
+/// for the first, whom its title names): the offer the player chose, none when the player left
+/// with Escape.
 pub fn pick(
     o: Owners<'static>,
     title: String,
     offers: Vec<Offer>,
     start: usize,
+    player: u32,
 ) -> Result<Option<usize>, Refused> {
     use crate::game_data::cars_store::car_handle;
     let menus = o.menus;
@@ -89,10 +91,11 @@ pub fn pick(
     let _closing = Closing;
     // The page the picker was asked from is still open under the screen: the screen has the keys.
     let _handed_over = crate::menu::advanced_items::HandedOver::begin();
-    // The screen runs for the first player and sets the carousel's last car; both are put back.
-    let player = menus.screens.event.read().current_player;
+    // The screen runs for the player who chooses (its title names the player) and sets the
+    // carousel's last car; both are put back.
+    let current = menus.screens.event.read().current_player;
     let last_car = o.data.cars.table.read().last_car;
-    menus.screens.event.write().current_player = 0;
+    menus.screens.event.write().current_player = player;
     menus.tables.captions.write().left_by_key = false;
     let ran = run_screen(
         ScreenId::SelectCar,
@@ -100,7 +103,7 @@ pub fn pick(
     );
     let left_by_key = std::mem::take(&mut menus.tables.captions.write().left_by_key);
     let position = menus.screens.event.read().shown.car;
-    menus.screens.event.write().current_player = player;
+    menus.screens.event.write().current_player = current;
     o.data.cars.table.write().last_car = last_car;
     ran?;
     Ok(chosen(left_by_key, position, count))

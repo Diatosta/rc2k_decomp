@@ -149,7 +149,8 @@ impl MessageKind {
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Mode {
     /// The single rally: one stage as a race of its own ([`CourseRef::RallyStage`]) for 1 to 4
-    /// players, or a whole rally ([`CourseRef::Rally`]) for one player.
+    /// players, a whole rally ([`CourseRef::Rally`]) for one player, or a series of rallies
+    /// ([`CourseRef::Series`]) for 1 to 4 players taking turns.
     SingleRally = 1,
     /// The time trial: one stage ([`CourseRef::RallyStage`]) for 1 or 2 players.
     TimeTrial = 2,
@@ -696,13 +697,20 @@ pub enum CourseRef {
     /// menu; after the last rally the finish of a player who leads the series and the end review.
     /// The game's screens show the series' names, pictures and points.
     ///
-    /// Only in [`Mode::SingleRally`], for one player, with no [`StartSpec::opponents`] (the
-    /// field is the game's own drivers of [`Series::classes`]) and an empty
+    /// Only in [`Mode::SingleRally`], with no [`StartSpec::opponents`] (the field is the game's
+    /// own drivers of [`Series::classes`]) and an empty
     /// [`StartSpec::records_key`] (a series keeps no records: its stages' best times and record
     /// holders are made up anew, as for [a rally made for the race](CourseRef#a-rally-made-for-the-race)).
-    /// The player's car is the one of [`PlayerSpec::car`], whose class must be one of
+    /// Each player's car is the one of its [`PlayerSpec::car`], whose class must be one of
     /// [`Series::classes`]; between two rallies it is repaired, as the game's championship
     /// repairs it.
+    ///
+    /// **Players.** One to [`MAX_PLAYERS`](crate::limits::MAX_PLAYERS), as in the game's own
+    /// championship: with more than one, the players drive each stage in turn, each alone on
+    /// the screen, in the order of [`StartSpec::players`]; each player has a row in the
+    /// standings and the tables, and is scored as the game scores its championship's players.
+    /// A series that goes on from a kept state ([`Series::resume`]) takes the players the state
+    /// was kept with: the same number of players is given again, or the race is refused.
     ///
     /// **What the program is told.** [`Event::RaceStarted`](crate::event::Event::RaceStarted) and
     /// [`Event::StageFinished`](crate::event::Event::StageFinished) for each stage;
@@ -718,8 +726,9 @@ pub enum CourseRef {
     /// [`Event::RallyService`](crate::event::Event::RallyService) is not raised in a series.
     ///
     /// Refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)): a stage that is not
-    /// there, a mode other than [`Mode::SingleRally`], opponents, more than one player, a records
-    /// key, a car of a class the series does not have, a picture file the mod does not have, and a
+    /// there, a mode other than [`Mode::SingleRally`], opponents, no player or more than
+    /// [`MAX_PLAYERS`](crate::limits::MAX_PLAYERS), a records key, a car of a class the series
+    /// does not have, a picture file the mod does not have, and a
     /// [`Series::resume`] that is not a state of this series. A series outside the limits of its
     /// fields' docs is refused when the game takes the answer, and the program is stopped
     /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
@@ -1099,8 +1108,9 @@ pub struct StartSpec {
     /// What the race is driven on. The rally of the course must be one that can be raced in
     /// the mode ([`RallyRecord::playable_in`](crate::query::RallyRecord::playable_in)).
     pub course: CourseRef,
-    /// The players, the first player first: as many as the mode has ([`Mode`]), and one for a
-    /// whole rally ([`CourseRef::Rally`], [`CourseRef::Stages`]).
+    /// The players, the first player first: as many as the mode has ([`Mode`]), one for a
+    /// whole rally ([`CourseRef::Rally`], [`CourseRef::Stages`]), and one to four taking turns
+    /// for a series ([`CourseRef::Series`]).
     pub players: Vec<PlayerSpec>,
     /// The conditions: the look and the rain or snow ([`Environment`]). [`StartSpec::new`]
     /// sets the stage's own.
@@ -1937,6 +1947,7 @@ pub(crate) mod tests {
                     choosable: true,
                     reason: String::new(),
                 }],
+                player: 1,
             })),
             Action::ShowScreen(Box::new(crate::screen::ScreenSpec::new(
                 9,

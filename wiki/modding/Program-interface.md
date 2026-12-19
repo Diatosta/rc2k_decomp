@@ -499,7 +499,7 @@ race.token = 7;
 | `SeriesRally::finish_scene` | which of the game's finish scenes (the car driven up a rally's finish ramp) ends the rally when the player wins it, and the series after its last rally when the player leads: `Some(n)` the game's rally `game:n`'s, n 0 to 5; none: the one of the game's rally at the same place (the series' first rally ends at `game:0`'s). The scenes are the game's, with its rallies' banners. |
 | `SeriesRally::legs` | `Leg::Stage(StageRef)` and `Leg::Service { minutes }` in order: 1 to 6 stages, a service only before a stage (not two in a row, not after the last stage), 1 to 99 minutes each. |
 | `points` | the points by place, the winner's first, at most 32 places of at most 99 points; a place past the list scores 0. The same table scores each class and the overall table. `Series::new` sets the game's (20 down to 1, `GAME_POINTS`). |
-| `classes` | the classes of the game's drivers that race, 0 to 3 as `CarRecord::class` names them (`class0` A8, `class1` A7, `class2` A6, `class3` A5), each once. `Series::new` sets all four. The player's car must be of one of them. |
+| `classes` | the classes of the game's drivers that race, 0 to 3 as `CarRecord::class` names them (`class0` A8, `class1` A7, `class2` A6, `class3` A5), each once. `Series::new` sets all four. Each player's car must be of one of them. |
 | `welcome` | the series' welcome picture, shown before its first rally as the game shows its championship's. None: no welcome. |
 | `resume` | a state `series.progress` gave for this series, to go on from there; none: from the start. |
 
@@ -514,18 +514,53 @@ What the player sees, in order, all of it the game's own screens:
    ramp when the player won the rally, and the review menu, whose "continue championship" goes on with the next.
 4. After the last rally: the finish ramp when the player leads the series, and the end review.
 
+**Players.** A series has one to four players, one `PlayerSpec` each in `StartSpec::players` (the first player
+first), as the game's own championship has: with more than one, the players drive each stage in turn, each alone on
+the screen, in their order, as the championship's "two / three / four players" items run it. Each player has a row in
+the results, the standings and the tables, and is scored and repaired as the game's championship does it; the names
+are the game's player names. To let the player choose, show the game's players screen (`GameScreen::Players`, see
+[Showing the game's screens](#showing-the-games-screens)) and then a car choice for each player (`CarPicker::player`
+names the player in the screen's title):
+
+```rust
+// The players screen closed with a number: the first player's car choice.
+fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
+    let ScreenAnswer::Count(players) = closed.answer else { return Ok(Action::Nothing) };
+    remember_players(players); // a static of the program: the instance lives for the session
+    let mut picker = CarPicker::new(CAR_TOKEN, a5_offers()?);
+    picker.player = 1;
+    Ok(Action::PickCar(Box::new(picker)))
+}
+
+// Each car chosen: the next player's choice, or, after the last, the series with every car.
+fn car_picked(picked: CarPickedIn) -> Result<Action, Failure> {
+    let Some(car) = picked.car else { return Ok(Action::Nothing) };
+    let cars = add_car(car); // the cars so far, the first player's first
+    if cars.len() < players() {
+        let mut picker = CarPicker::new(CAR_TOKEN, a5_offers()?);
+        picker.player = cars.len() as u8 + 1;
+        return Ok(Action::PickCar(Box::new(picker)));
+    }
+    let mut race = StartSpec::new(Mode::SingleRally, CourseRef::Series(Box::new(my_series()?)), PlayerSpec::new(&cars[0]));
+    race.players = cars.iter().map(PlayerSpec::new).collect();
+    Ok(Action::StartRace(Box::new(race)))
+}
+```
+
 The field is the game's championship drivers of `classes` (names, nationalities, cars, and the times the game gives
-them), so `StartSpec::opponents` must be `None`. The player races in the class of the car; its car is repaired at the
+them), so `StartSpec::opponents` must be `None`. Each player races in the class of the car; its car is repaired at the
 start of each rally and its damage stays from stage to stage within one; the service is always the game's own
 (`rally.service` is not raised in a series). A series keeps no records: `records_key` must be empty, the stages' record
 holders are made up for each rally, and the game's best scores are not shown at the end.
 
 **Saving and going on.** Where the game's championship saves (the review before a service, the end of each rally, and
 when the player picks "save rally" in a review), the program that started the series gets `series.progress` with
-`SeriesProgressIn`: where the series stands (`rally` from 1, `rallies`, `stages_done`), the player's name (`player`) and `car`,
-the player's `overall_place`, `class_place`, `overall_points` and `class_points` so far, and `state`, the game's own
-record of the series (at most 16 KiB, one store value). Keep `state` as it is, and give it back in `Series::resume`
-with the same series to go on from that point: the game puts it back as its load screen puts back a saved game.
+`SeriesProgressIn`: where the series stands (`rally` from 1, `rallies`, `stages_done`, which counts stages, not the
+players' races), `players` (for each player, the first player first, a `SeriesPlayer`: `name`, `car`,
+`overall_place`, `class_place`, `overall_points` and `class_points` so far; the places are 0 before the first rally's
+points), and `state`, the game's own record of the series (at most 16 KiB, one store value). Keep `state` as it is,
+and give it back in `Series::resume` with the same series and as many players to go on from that point: the game puts
+it back as its load screen puts back a saved game (a state kept with another number of players is refused).
 
 ```rust
 fn series_progress(progress: SeriesProgressIn) -> Result<Action, Failure> {
@@ -535,13 +570,15 @@ fn series_progress(progress: SeriesProgressIn) -> Result<Action, Failure> {
 }
 ```
 
-**The end.** `rally.finished` comes with `RallyFinishedIn::Rally` at the end of each rally (`position`: the player's
-place among every driver of the series' classes over the rally), and with `RallyFinishedIn::Championship` when the
-series is over: `token`, `outcome` (`Finished` when every rally was run, `Quit` when the player left from a review)
-and the player's `StandingRow` of the final standings (class place, each rally's class and overall points and their
-totals).
+**The end.** `rally.finished` comes with `RallyFinishedIn::Rally` at the end of each rally (`position`: the first
+player's place among every driver of the series' classes over the rally; with several players the others' are in the
+`series.progress` of the rally's end), and with `RallyFinishedIn::Championship` when the series is over: `token`,
+`outcome` (`Finished` when every rally was run, `Quit` when the players left from a review) and each player's
+`StandingRow` of the final standings, in the standings' order (class place, each rally's class and overall points
+and their totals).
 
-Refused (`race.refused`, the reason in words): a mode other than the single rally, opponents, more than one player, a
+Refused (`race.refused`, the reason in words): a mode other than the single rally, opponents, no player or more than
+four, a
 records key, a stage that is not there, a car of a class the series does not race, a picture the mod has not or that
 is not a PNG of a size the menus take, and a `resume` that is not a state the game made. A series outside the limits
 above stops the program when the answer is taken.
@@ -730,6 +767,7 @@ The program names, in the order it wants them shown:
 | `title` | A line shown under the screen's own title, right-aligned (empty: none). Up to 40 characters. |
 | `start` | The id of the car the carousel starts on (empty: the first). |
 | `offers` | 1 to 64 `CarOffer { car, note, choosable, reason }`, each car once, by the ids every query uses (`game:4`, `mymod:racer`); a mod's cars are as good as the game's. |
+| `player` | The player who chooses, 1 to 4 (`CarPicker::new` sets 1): the screen's own title names that player ("player two chooses car"), as for each player of the game's own races of several. A program asks each player of a series in turn. |
 
 For each car, `note` (up to 18 characters) is written under the cars, over the car's name, in the game's caption font: a
 a status, any words. A car with `choosable: false` is shown with its `reason` (up to 48 characters, or the game's own

@@ -73,6 +73,16 @@ fn standing_of(o: Owners<'static>, ids: &mut Option<Vec<String>>, e: &HistoryEnt
 /// standings' order, at most as many as a race has players; none when the standings cannot be
 /// walked.
 pub(crate) fn player_standings(o: Owners<'static>) -> Option<Vec<StandingRow>> {
+    Some(
+        numbered_player_standings(o)?
+            .into_iter()
+            .map(|(_, row)| row)
+            .collect(),
+    )
+}
+
+/// `player_standings`, each row with its player's number (1 for the first player).
+pub(crate) fn numbered_player_standings(o: Owners<'static>) -> Option<Vec<(u32, StandingRow)>> {
     let mut ids = None;
     let walked = crate::menu::standings::walked_entries_b(&o.saves.best_tables).ok()?;
     Some(
@@ -81,7 +91,7 @@ pub(crate) fn player_standings(o: Owners<'static>) -> Option<Vec<StandingRow>> {
             .take_while(|e| e.first != rc2k_core::saves::rankings::END)
             .filter(|e| e.player != 0)
             .take(rc2k_program::limits::MAX_PLAYERS)
-            .map(|e| standing_of(o, &mut ids, e))
+            .map(|e| (e.player, standing_of(o, &mut ids, e)))
             .collect(),
     )
 }

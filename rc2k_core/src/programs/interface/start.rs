@@ -81,15 +81,15 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
                 ));
             }
             let classes = ClassMask::of(&asked.classes);
-            if let Some(player) = spec.players.first()
-                && let Some(car) = registry.car(&player.car)
-            {
-                let class = class_number(&car.record.class);
-                if !class.is_some_and(|c| classes.has(c)) {
-                    return Err(format!(
-                        "the car {:?} is of the class {}, which the series does not race",
-                        player.car, car.record.class
-                    ));
+            for player in &spec.players {
+                if let Some(car) = registry.car(&player.car) {
+                    let class = class_number(&car.record.class);
+                    if !class.is_some_and(|c| classes.has(c)) {
+                        return Err(format!(
+                            "the car {:?} is of the class {}, which the series does not race",
+                            player.car, car.record.class
+                        ));
+                    }
                 }
             }
             let plan = SeriesPlan {
@@ -198,7 +198,8 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         }
     };
     let players = spec.players.len() as u32;
-    if plan.is_some() && players != 1 {
+    // A series' players take turns, as in the game's championship; a whole rally has one.
+    if plan.is_some() && series.is_none() && players != 1 {
         return Err(format!(
             "{players} players: a whole rally has one player so far"
         ));
@@ -233,6 +234,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         cars,
         gearboxes,
         players,
+        in_turn: series.is_some(),
         seed: None,
         then: Then::Page,
     };
@@ -491,6 +493,7 @@ fn arcade_launch(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         cars,
         gearboxes,
         players,
+        in_turn: false,
         seed: None,
         then: Then::Page,
     };
@@ -1370,5 +1373,44 @@ mod tests {
         let mut other = spec();
         other.course = CourseRef::ArcadeLevel(2);
         assert!(launch_of(&other, &registry).is_err());
+    }
+
+    #[test]
+    fn a_series_takes_one_to_four_players_in_turn_each_in_a_car_of_its_classes() {
+        use rc2k_program::action::{Leg, Series, SeriesRally, StageRef};
+        let registry = registry();
+        let mut rally = SeriesRally::new("Forest");
+        rally.legs.push(Leg::Stage(StageRef::new(41, false)));
+        let mut series = spec();
+        series.course = CourseRef::Series(Box::new(Series::new(vec![rally])));
+        series.players[0].car = id_of_car(&registry, 5);
+        let (launch, setup) = launch_of(&series, &registry).unwrap();
+        assert_eq!(launch.mode, LaunchMode::Championship);
+        assert_eq!((launch.players, launch.in_turn), (1, true));
+        assert!(setup.series.is_some());
+        let mut four = series.clone();
+        four.players = vec![series.players[0].clone(); 4];
+        four.players[3].car = id_of_car(&registry, 9);
+        let (launch, _) = launch_of(&four, &registry).unwrap();
+        assert_eq!((launch.players, launch.in_turn), (4, true));
+        assert_eq!(launch.cars[3], Some(Choice::Name("Car 9".into())));
+        let mut five = four.clone();
+        five.players.push(four.players[0].clone());
+        assert!(
+            launch_of(&five, &registry)
+                .unwrap_err()
+                .contains("5 players")
+        );
+        // Every player's car is of a class the series races (the test's cars are all class1).
+        let mut classes = four.clone();
+        if let CourseRef::Series(series) = &mut classes.course {
+            series.classes = vec![0, 2];
+        }
+        classes.players.truncate(2);
+        assert!(
+            launch_of(&classes, &registry)
+                .unwrap_err()
+                .contains("class1")
+        );
     }
 }

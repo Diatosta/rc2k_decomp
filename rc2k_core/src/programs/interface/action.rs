@@ -465,6 +465,7 @@ mod tests {
                 token: 3,
                 title: String::new(),
                 start: String::new(),
+                player: 1,
                 offers: vec![CarOffer {
                     car: "game:2".into(),
                     note: "owned".into(),
@@ -505,6 +506,7 @@ mod tests {
             token: 3,
             title: String::new(),
             start: String::new(),
+            player: 1,
             offers: vec![CarOffer {
                 car: "game:2".into(),
                 note: String::new(),
@@ -522,6 +524,7 @@ mod tests {
             token: 3,
             title: String::new(),
             start: String::new(),
+            player: 1,
             offers: Vec::new(),
         }));
         assert!(decode_action(&bytes(&empty), Event::PageEvent).is_err());
