@@ -61,7 +61,7 @@ mods page. A folder and a zip of one id in `mods` are both refused.
 
 ## Installing, for those who get it
 
-- **By the page:** options, mods, the last part, "add a mod": pick the zip. The game checks it, copies it
+- **By the page:** options, mods, the "add or remove" button, "add a mod": pick the zip. The game checks it, copies it
   to `mods/<id>.zip` and lists it, off ([Mods](Mods#adding-and-removing-a-mod-from-the-page)).
 - **By hand:** copy the zip, or the unzipped folder, into the game's `mods` folder, then start the game or
   choose "look in the mods folder again".

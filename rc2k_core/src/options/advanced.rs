@@ -187,20 +187,42 @@ pub fn mods_list_parts(mods: usize) -> usize {
     mods.div_ceil(MODS_PER_PAGE).max(1)
 }
 
-/// How many parts the mods' page has: those of the list and the actions'.
-pub fn mods_parts(mods: usize) -> usize {
-    mods_list_parts(mods) + 1
+/// The part the button after part `page` shows on the advanced page: the next of the two parts
+/// of settings, and after the last the first.
+pub fn next_part(page: usize) -> usize {
+    (page + 1) % SETTINGS_PARTS
 }
 
-/// The part the button after part `page` shows: the next of the same page, and after the last
-/// the first. The advanced page has the two parts of settings, the mods' page (`mods_page`,
-/// opened from the options menu) the parts of the list of `mods`.
-pub fn next_part(mods_page: bool, page: usize, mods: usize) -> usize {
-    if mods_page {
-        SETTINGS_PARTS + (page.saturating_sub(SETTINGS_PARTS) + 1) % mods_parts(mods)
+/// The part of the mods' list the page selector turns to from part `page`, one on (`up`) or back,
+/// round the ends of the `mods` listed; the actions' part (or any part past the list) turns to
+/// the first (on) or last part of the list.
+pub fn mods_step_part(page: usize, mods: usize, up: bool) -> usize {
+    let parts = mods_list_parts(mods);
+    let at = page.saturating_sub(SETTINGS_PARTS);
+    let next = if at >= parts {
+        if up { 0 } else { parts - 1 }
+    } else if up {
+        (at + 1) % parts
     } else {
-        (page + 1) % SETTINGS_PARTS
+        (at + parts - 1) % parts
+    };
+    SETTINGS_PARTS + next
+}
+
+/// The part of the actions of the mods' page, after the parts of the list of `mods`.
+pub fn mods_actions_part(mods: usize) -> usize {
+    SETTINGS_PARTS + mods_list_parts(mods)
+}
+
+/// What the page selector says of the list's part `n`: the first and last place shown (counted
+/// from 1) and how many mods there are. `None` while the list fits one part, which needs no
+/// selector.
+pub fn mods_range(n: usize, mods: usize) -> Option<(usize, usize, usize)> {
+    if mods_list_parts(mods) < 2 {
+        return None;
     }
+    let shown = mods_on_page(n, mods);
+    Some((shown.start + 1, shown.end, mods))
 }
 
 /// The number of the first part of the mods' page.
@@ -538,9 +560,6 @@ mod mods_part_tests {
         assert_eq!(mods_list_parts(1), 1);
         assert_eq!(mods_list_parts(MODS_PER_PAGE), 1);
         assert_eq!(mods_list_parts(MODS_PER_PAGE + 1), 2);
-        // The actions' part follows the list.
-        assert_eq!(mods_parts(0), 2);
-        assert_eq!(mods_parts(MODS_PER_PAGE + 1), 3);
         assert_eq!(mods_view(0, 3), ModsView::List(0..3));
         assert_eq!(mods_view(1, 3), ModsView::Actions);
         assert_eq!(
@@ -551,15 +570,37 @@ mod mods_part_tests {
     }
 
     #[test]
-    fn the_button_goes_round_in_its_own_page() {
-        // The advanced page: its two parts of settings.
-        assert_eq!(next_part(false, 0, 7), 1);
-        assert_eq!(next_part(false, 1, 7), 0);
-        // The mods' page: the parts of the list.
-        assert_eq!(next_part(true, FIRST_MODS_PART, 0), FIRST_MODS_PART + 1);
-        assert_eq!(next_part(true, FIRST_MODS_PART + 1, 0), FIRST_MODS_PART);
-        assert_eq!(next_part(true, FIRST_MODS_PART, 17), FIRST_MODS_PART + 1);
-        assert_eq!(next_part(true, FIRST_MODS_PART + 2, 17), FIRST_MODS_PART);
+    fn the_button_turns_the_settings_parts_round() {
+        assert_eq!(next_part(0), 1);
+        assert_eq!(next_part(1), 0);
+    }
+
+    #[test]
+    fn the_selector_goes_round_the_parts_of_the_list_only() {
+        let first = FIRST_MODS_PART;
+        // One part: the selector stays on it.
+        assert_eq!(mods_step_part(first, 0, true), first);
+        assert_eq!(mods_step_part(first, 5, false), first);
+        // Three parts (21 mods): on and back round the ends.
+        assert_eq!(mods_step_part(first, 21, true), first + 1);
+        assert_eq!(mods_step_part(first + 2, 21, true), first);
+        assert_eq!(mods_step_part(first, 21, false), first + 2);
+        assert_eq!(mods_step_part(first + 1, 21, false), first);
+        // From the actions' part it turns to an end of the list.
+        let actions = mods_actions_part(21);
+        assert_eq!(actions, first + 3);
+        assert_eq!(mods_step_part(actions, 21, true), first);
+        assert_eq!(mods_step_part(actions, 21, false), first + 2);
+        assert_eq!(mods_view(3, 21), ModsView::Actions);
+    }
+
+    #[test]
+    fn the_selector_says_the_places_shown_and_the_count() {
+        assert_eq!(mods_range(0, 0), None);
+        assert_eq!(mods_range(0, MODS_PER_PAGE), None);
+        assert_eq!(mods_range(0, 23), Some((1, 10, 23)));
+        assert_eq!(mods_range(1, 23), Some((11, 20, 23)));
+        assert_eq!(mods_range(2, 23), Some((21, 23, 23)));
     }
 
     #[test]
