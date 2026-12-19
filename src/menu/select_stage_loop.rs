@@ -48,7 +48,10 @@ pub const SCREEN: Screen = Screen {
     after_first_frame: &[Step::DoTablesFlow(after_first_frame)],
     after: &[Step::Sound(MenuSound::None)],
     asking: Some(Asking {
-        unless: Some(|owners| u32::from(owners.net.race_slot.is_on())),
+        // Nor is it on a program's stage choice: Escape leaves it.
+        unless: Some(|owners| {
+            u32::from(owners.net.race_slot.is_on() || crate::menu::program_screen::is_open())
+        }),
         unasked_skips_save: true,
         ..Asking::DEFAULT
     }),

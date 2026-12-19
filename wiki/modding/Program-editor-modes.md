@@ -212,7 +212,7 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
 - Only `open`, `tool`, `command`, `menu_pick`, `translate` and `panel_event` may return ops (`Vec<Op>`). Panel pages are the
   widgets of [Program interface](Program-interface#pages), under the same limits.
 - `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
-  `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `LightTo`, `LightStep`, `Hide`, `Merge`, `MergePairs`,
+  `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `OverCorners`, `LightTo`, `LightStep`, `LightCorners`, `Hide`, `Merge`, `MergePairs`,
   `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `Placed`, `TextureAdd`, `Sculpted`).
   An `ObjectsAway` or `ObjectsMoved` edit names up to 1024 objects (`MOST_OBJECTS`: an entry for each object fits half
   a call's 2048 ops), and the editor refuses a step of more; a `Laid` edit holds 64 faces of each of its lists, and a

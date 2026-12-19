@@ -86,12 +86,19 @@ pub fn begin_checks() {
 /// Whether the menu can show the model `named` (an entry of the mod `mod_id` named it), and if it
 /// can, keeps what loading it needs. Refused, in words: no mod in force adds the model, its file
 /// is not there or is not an object file, it lists more pictures than a menu holds, a face names
-/// a picture of the game's or of the model's list past its end, or it has no extent; or the models
-/// of the entries so far and this one need more of the objects' memory than the menu has left.
+/// a picture of the game's or of the model's list past its end, or it has no extent; or the
+/// entries so far show as many different models as the menu holds (`MODEL_ROOM`), or their models
+/// and this one need more of the objects' memory than the menu has left.
 pub fn check(mod_id: &str, named: &str) -> Result<(), String> {
     let id = full_id(mod_id, named);
     if lock(&CHECKED).iter().any(|c| c.id == id) {
         return Ok(());
+    }
+    if lock(&CHECKED).len() >= rc2k_program::menu::MODEL_ROOM {
+        return Err(format!(
+            "shows the model {id}, and the menu's entries show {} different models already, as many as it holds",
+            rc2k_program::menu::MODEL_ROOM
+        ));
     }
     let assets = crate::mods::assets();
     let model = assets
@@ -230,6 +237,37 @@ pub fn load(o: Owners<'static>, ids: &[String]) -> Result<(), Refused> {
         .map(|checked| Standing { checked })
         .collect();
     Ok(())
+}
+
+/// The models the rally modes menu's entries were checked for and stand in the scene, kept while a
+/// program's own ring shows its own (`menu::program_screen`).
+#[derive(Clone)]
+pub struct Kept {
+    checked: Vec<Checked>,
+    ids: Vec<String>,
+}
+
+/// The models of the menu now, kept to be put back.
+pub fn keep() -> Kept {
+    Kept {
+        checked: lock(&CHECKED).clone(),
+        ids: lock(&STANDING)
+            .iter()
+            .map(|s| s.checked.id.clone())
+            .collect(),
+    }
+}
+
+/// The models `kept` are the menu's again: their checks, and those that stood in the scene loaded
+/// again if another ring's took their places.
+pub fn put_back(o: Owners<'static>, kept: Kept) -> Result<(), Refused> {
+    put_back_checks(&kept);
+    load(o, &kept.ids)
+}
+
+/// The checks of the models `kept` are the menu's again (no other ring's models were loaded).
+pub fn put_back_checks(kept: &Kept) {
+    *lock(&CHECKED) = kept.checked.clone();
 }
 
 /// The carousel's pictures held in the video slots are let go: a place that holds a model's pictures

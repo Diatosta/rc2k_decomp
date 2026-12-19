@@ -303,7 +303,8 @@ pub fn set_up_carousel(
                     carousel.count += 1;
                 }
                 // The rally modes menu has an object for each entry of the mods' programs before
-                // the way back's.
+                // the way back's; a program's own ring has its items' objects in place of the
+                // game's.
                 if menu == CarouselMenu::StartRally {
                     let objects = crate::programs::menus::rally_mode_objects();
                     let shown = objects
@@ -313,12 +314,12 @@ pub fn set_up_carousel(
                         })
                         .collect::<Result<Vec<_>, BadInput>>()?;
                     let mut carousel = parts.carousel.write();
-                    let back = carousel.count as usize - 1;
-                    let way_back = carousel.kinds[back];
+                    let way_back = carousel.kinds[carousel.count as usize - 1];
+                    let first = crate::menu::program_screen::ring_game_objects() as usize;
                     for (k, shown) in shown.iter().enumerate() {
-                        carousel.kinds[back + k] = shown.kind.unwrap_or(RALLY_MODE_KIND);
+                        carousel.kinds[first + k] = shown.kind.unwrap_or(RALLY_MODE_KIND);
                         if let Some(look) = shown.look {
-                            carousel.looks.push(((back + k) as u32, look));
+                            carousel.looks.push(((first + k) as u32, look));
                         }
                         // The pictures the object needs go to the menu's free places.
                         for &picture in &shown.pictures {
@@ -333,8 +334,20 @@ pub fn set_up_carousel(
                             carousel.textures[free] = picture;
                         }
                     }
-                    carousel.kinds[back + shown.len()] = way_back;
-                    carousel.count += shown.len() as u32;
+                    carousel.kinds[first + shown.len()] = way_back;
+                    carousel.count = (first + shown.len() + 1) as u32;
+                }
+                // A program's choice of players has an object for each number it offers and the
+                // way back.
+                if menu == CarouselMenu::Players
+                    && let Some(items) = crate::menu::program_screen::players_items_shown()
+                {
+                    let mut carousel = parts.carousel.write();
+                    let kinds = carousel.kinds;
+                    for (entry, item) in items.iter().enumerate() {
+                        carousel.kinds[entry] = kinds[*item as usize - 1];
+                    }
+                    carousel.count = items.len() as u32;
                 }
                 // The arcade's level choice has an object for each of the mods' levels on its page, a
                 // number like the game's levels', before the way back's.

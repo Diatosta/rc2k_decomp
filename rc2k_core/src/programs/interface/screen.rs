@@ -5,9 +5,14 @@
 use super::page::check_picture;
 use super::text::check_text;
 use crate::programs::Refusal;
-use rc2k_program::limits::{MAX_QUESTION_CHARS, MAX_SCREEN_TEXT_KEY_CHARS, MAX_SCREEN_TITLE_CHARS};
+use rc2k_program::limits::{
+    MAX_ID_BYTES, MAX_LABEL_CHARS, MAX_PLAYERS, MAX_QUESTION_CHARS, MAX_REASON_CHARS,
+    MAX_RING_ITEMS, MAX_SCREEN_TEXT_KEY_CHARS, MAX_SCREEN_TITLE_CHARS, MAX_STAGE_CHOICE_RALLIES,
+};
 use rc2k_program::page::PictureSource;
-use rc2k_program::screen::{GameScreen, ScreenAnswer, ScreenSpec};
+use rc2k_program::screen::{
+    GameScreen, PlayersScreen, RingScreen, ScreenAnswer, ScreenSpec, StageChoice,
+};
 
 /// A text of a screen: at most `most` characters, or a text key (resolved later into the
 /// player's language, and cut to fit where it is drawn). One line.
@@ -42,18 +47,105 @@ pub fn check_screen(spec: &ScreenSpec) -> Result<(), Refusal> {
             }
             check_picture(&picture.picture)?;
         }
+        GameScreen::Players(players) => check_players(players)?,
+        GameScreen::Ring(ring) => check_ring(ring)?,
+        GameScreen::ChooseStage(choice) => check_stage_choice(choice)?,
+        // A screen of a later version of the API than this game's.
+        #[allow(unreachable_patterns, reason = "the list is closed for the game")]
+        _ => {
+            return Err(Refusal::new(
+                "shows a game screen this game does not know".to_owned(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The choice of players: one to four, the fewest no more than the most.
+fn check_players(players: &PlayersScreen) -> Result<(), Refusal> {
+    check_words("screen title", &players.title, MAX_SCREEN_TITLE_CHARS, true)?;
+    let (fewest, most) = (usize::from(players.fewest), usize::from(players.most));
+    if fewest == 0 || most > MAX_PLAYERS || fewest > most {
+        return Err(Refusal::new(format!(
+            "asks for {fewest} to {most} players, and a choice of players is of 1 to {MAX_PLAYERS}, the fewest first"
+        )));
+    }
+    Ok(())
+}
+
+/// A program's ring: one to `MAX_RING_ITEMS` items, each with its label, its reason when locked
+/// and an object a ring can show; the item in front at first one of them.
+fn check_ring(ring: &RingScreen) -> Result<(), Refusal> {
+    check_words("screen title", &ring.title, MAX_SCREEN_TITLE_CHARS, true)?;
+    if ring.items.is_empty() || ring.items.len() > MAX_RING_ITEMS {
+        return Err(Refusal::new(format!(
+            "shows a ring of {} items, and a ring has 1 to {MAX_RING_ITEMS}",
+            ring.items.len()
+        )));
+    }
+    if ring.start as usize >= ring.items.len() {
+        return Err(Refusal::new(format!(
+            "starts its ring at item {}, and the ring has {}",
+            ring.start,
+            ring.items.len()
+        )));
+    }
+    for (n, item) in ring.items.iter().enumerate() {
+        check_words("ring item's label", &item.label, MAX_LABEL_CHARS, false)?;
+        if let Some(reason) = &item.locked {
+            check_words("ring item's lock reason", reason, MAX_REASON_CHARS, false)?;
+        }
+        if let Some(object) = &item.object {
+            super::entries::check_ring_object(&format!("ring item {n}"), object)?;
+        }
+    }
+    Ok(())
+}
+
+/// A program's stage choice: one to `MAX_STAGE_CHOICE_RALLIES` rallies, each named once by an id
+/// of a rally's shape. Whether each is there, and a rally of stages, is for the game to find.
+fn check_stage_choice(choice: &StageChoice) -> Result<(), Refusal> {
+    check_words("screen title", &choice.title, MAX_SCREEN_TITLE_CHARS, true)?;
+    let count = choice.rallies.len();
+    if count == 0 || count > MAX_STAGE_CHOICE_RALLIES {
+        return Err(Refusal::new(format!(
+            "offers the stages of {count} rallies, and a stage choice offers 1 to {MAX_STAGE_CHOICE_RALLIES}"
+        )));
+    }
+    for (n, rally) in choice.rallies.iter().enumerate() {
+        if rally.is_empty() || rally.len() > MAX_ID_BYTES {
+            return Err(Refusal::new(format!(
+                "names the rally {rally:?} in its stage choice, and a rally's id is 1 to {MAX_ID_BYTES} bytes"
+            )));
+        }
+        if choice.rallies[..n].contains(rally) {
+            return Err(Refusal::new(format!(
+                "names the rally {rally} twice in its stage choice"
+            )));
+        }
     }
     Ok(())
 }
 
 /// How the player left the screen, as the program is told it: Escape is `Back` on every screen;
-/// otherwise a question's answer is the one chosen, and a screen that only shows is `Continue`.
-pub fn answer(screen: &GameScreen, left_by_escape: bool, said_yes: bool) -> ScreenAnswer {
-    match (screen, left_by_escape, said_yes) {
-        (_, true, _) => ScreenAnswer::Back,
-        (GameScreen::Question(_), false, true) => ScreenAnswer::Yes,
-        (GameScreen::Question(_), false, false) => ScreenAnswer::No,
-        (GameScreen::Picture(_), false, _) => ScreenAnswer::Continue,
+/// otherwise what the player took on a choice (`taken`: the number of players, the ring's item,
+/// the stage), a question's answer chosen, `Continue` for a screen that only shows; a choice left
+/// by its way back, with nothing taken, is `Back`.
+pub fn answer(
+    screen: &GameScreen,
+    left_by_escape: bool,
+    said_yes: bool,
+    taken: Option<ScreenAnswer>,
+) -> ScreenAnswer {
+    if left_by_escape {
+        return ScreenAnswer::Back;
+    }
+    match (screen, taken) {
+        (_, Some(taken)) => taken,
+        (GameScreen::Question(_), None) if said_yes => ScreenAnswer::Yes,
+        (GameScreen::Question(_), None) => ScreenAnswer::No,
+        (GameScreen::Picture(_), None) => ScreenAnswer::Continue,
+        (_, None) => ScreenAnswer::Back,
     }
 }
 
@@ -115,12 +207,83 @@ mod tests {
     fn escape_is_back_and_a_question_says_what_was_chosen() {
         let asked = question("Sure?");
         let shown = picture(PictureSource::Own("programs/a.png".into()));
-        assert_eq!(answer(&asked, true, true), ScreenAnswer::Back);
-        assert_eq!(answer(&asked, false, true), ScreenAnswer::Yes);
-        assert_eq!(answer(&asked, false, false), ScreenAnswer::No);
-        assert_eq!(answer(&shown, true, false), ScreenAnswer::Back);
-        assert_eq!(answer(&shown, false, false), ScreenAnswer::Continue);
-        assert_eq!(answer(&shown, false, true), ScreenAnswer::Continue);
+        assert_eq!(answer(&asked, true, true, None), ScreenAnswer::Back);
+        assert_eq!(answer(&asked, false, true, None), ScreenAnswer::Yes);
+        assert_eq!(answer(&asked, false, false, None), ScreenAnswer::No);
+        assert_eq!(answer(&shown, true, false, None), ScreenAnswer::Back);
+        assert_eq!(answer(&shown, false, false, None), ScreenAnswer::Continue);
+        assert_eq!(answer(&shown, false, true, None), ScreenAnswer::Continue);
+        // A choice gives what was taken, or Back when it was left by its way back.
+        let players = GameScreen::Players(PlayersScreen::new(1, 4));
+        let taken = Some(ScreenAnswer::Count(2));
+        assert_eq!(
+            answer(&players, false, false, taken),
+            ScreenAnswer::Count(2)
+        );
+        assert_eq!(answer(&players, true, false, taken), ScreenAnswer::Back);
+        assert_eq!(answer(&players, false, false, None), ScreenAnswer::Back);
+    }
+
+    #[test]
+    fn a_choice_of_players_is_of_one_to_four_the_fewest_first() {
+        assert!(check(GameScreen::Players(PlayersScreen::new(1, 4))).is_ok());
+        assert!(check(GameScreen::Players(PlayersScreen::new(2, 2))).is_ok());
+        for (fewest, most) in [(0, 2), (1, 5), (3, 2)] {
+            let why = check(GameScreen::Players(PlayersScreen::new(fewest, most))).unwrap_err();
+            assert!(why.0.contains("1 to 4"), "{why:?}");
+        }
+    }
+
+    #[test]
+    fn a_ring_has_items_with_words_and_objects_a_ring_shows() {
+        use rc2k_program::menu::{MENU_OBJECTS, MenuObject};
+        use rc2k_program::screen::RingItem;
+        let ring = |items: Vec<RingItem>, start: u32| {
+            let mut ring = RingScreen::new(items);
+            ring.start = start;
+            check(GameScreen::Ring(ring))
+        };
+        let mut locked = RingItem::new("Final");
+        locked.locked = Some("Win the cup first".into());
+        locked.object = Some(MenuObject::Picture("programs/cup.png".into()));
+        assert!(ring(vec![RingItem::new("Cup"), locked.clone()], 1).is_ok());
+        assert!(ring(Vec::new(), 0).is_err(), "no item");
+        assert!(ring(vec![RingItem::new("x"); MAX_RING_ITEMS + 1], 0).is_err());
+        assert!(ring(vec![RingItem::new("x"); MAX_RING_ITEMS], 0).is_ok());
+        assert!(
+            ring(vec![RingItem::new("Cup")], 1).is_err(),
+            "start past the items"
+        );
+        assert!(ring(vec![RingItem::new("")], 0).is_err(), "no label");
+        let mut no_reason = locked.clone();
+        no_reason.locked = Some(String::new());
+        assert!(ring(vec![no_reason], 0).is_err());
+        let mut far = RingItem::new("Far");
+        far.object = Some(MenuObject::Game(MENU_OBJECTS));
+        let why = ring(vec![far], 0).unwrap_err();
+        assert!(why.0.contains("ring item 0"), "{why:?}");
+        let mut outside = RingItem::new("Out");
+        outside.object = Some(MenuObject::Picture("cup.png".into()));
+        assert!(ring(vec![outside], 0).is_err());
+    }
+
+    #[test]
+    fn a_stage_choice_names_each_of_its_rallies_once() {
+        let choice = |rallies: &[&str]| {
+            check(GameScreen::ChooseStage(StageChoice::new(
+                rallies.iter().map(|r| (*r).to_owned()).collect(),
+            )))
+        };
+        assert!(choice(&["game:0", "sample:cup"]).is_ok());
+        assert!(choice(&[]).is_err());
+        assert!(choice(&["game:0", "game:0"]).is_err());
+        assert!(choice(&[""]).is_err());
+        let many: Vec<String> = (0..=MAX_STAGE_CHOICE_RALLIES)
+            .map(|n| format!("m:r{n}"))
+            .collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert!(choice(&many).is_err());
+        assert!(choice(&many[..MAX_STAGE_CHOICE_RALLIES]).is_ok());
     }
 
     #[test]

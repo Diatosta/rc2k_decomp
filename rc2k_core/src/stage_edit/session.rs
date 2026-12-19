@@ -289,6 +289,21 @@ fn validate_added(total: usize, faces: &[AddedFace]) -> Result<(), EditError> {
     Ok(())
 }
 
+/// What a look given to faces changes (`Session::give_look`), face by face; a face may be in some
+/// of the lists only.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GivenLook {
+    /// Faces with the looks they are to have.
+    pub looks: Vec<(u32, Look)>,
+    /// Faces with their four corner lights.
+    pub lights: Vec<(u32, [u8; 4])>,
+    /// Faces with the opacity of the picture over their own at their four corners.
+    pub opacities: Vec<(u32, [u8; 4])>,
+    /// Faces' own picture corners by their key (a face's number, with `OVER_PICTURE` for those of
+    /// the picture over it): the corners they are to have, none for none.
+    pub pictures: Vec<(u32, Option<PictureCorners>)>,
+}
+
 /// The editing of one stage.
 #[derive(Clone, Debug)]
 pub struct Session {
@@ -973,25 +988,47 @@ impl Session {
         ))
     }
 
-    /// Changes faces' looks and their corner lights in one step: `looks` each face with the look it
-    /// is to have, `lights` each face with its four lights (either may be empty, not both
-    /// unchanged). Refused, with nothing changed, as `change_looks` and `set_lights` are.
-    pub fn give_looks_and_lights(
+    /// Gives faces a look in one step (the eyedropper's gift): the looks, corner lights, opacities
+    /// of the pictures over and own picture corners `given` lists (any may be empty, not all
+    /// unchanged). Refused, with nothing changed, as `change_looks`, `set_lights` and
+    /// `set_opacities` are, or when nothing changes.
+    pub fn give_look(
         &mut self,
         image: &mut CourseImage,
-        looks: &[(u32, Look)],
-        lights: &[(u32, [u8; 4])],
+        given: &GivenLook,
     ) -> Result<Changed, EditError> {
-        let faces: Vec<u32> = looks.iter().map(|&(f, _)| f).collect();
-        let wanted: HashMap<u32, Look> = looks.iter().copied().collect();
+        let faces: Vec<u32> = given.looks.iter().map(|&(f, _)| f).collect();
+        let wanted: HashMap<u32, Look> = given.looks.iter().copied().collect();
         let look_steps = self.look_steps(image, &faces, |face, _, _| Ok(wanted[&face]))?;
-        let light_steps = self.light_steps(image, lights)?;
+        let light_steps = self.light_steps(image, &given.lights)?;
+        let opacity_steps = self.opacity_steps(image, &given.opacities)?;
+        let keyed: Vec<u32> = given
+            .pictures
+            .iter()
+            .map(|&(key, _)| key & !OVER_PICTURE)
+            .collect();
+        self.drawn_faces(image, &keyed)?;
+        let mut seen = HashSet::new();
+        let pictures: Vec<(u32, Option<PictureCorners>, Option<PictureCorners>)> = given
+            .pictures
+            .iter()
+            .filter_map(|&(key, after)| {
+                let before = image.pictures.get(&key).copied();
+                (before != after && seen.insert(key)).then_some((key, before, after))
+            })
+            .collect();
         let mut steps = Vec::new();
         if !look_steps.is_empty() {
             steps.push(Step::Looks(look_steps));
         }
+        if !pictures.is_empty() {
+            steps.push(Step::Pictures(pictures));
+        }
         if !light_steps.is_empty() {
             steps.push(Step::Lights(light_steps));
+        }
+        if !opacity_steps.is_empty() {
+            steps.push(Step::Opacities(opacity_steps));
         }
         match steps.len() {
             0 => Err(EditError::new("nothing changes")),
@@ -1975,8 +2012,13 @@ mod tests {
         let (look2, lights2) = (Look::of(&image.faces[2]), lights_of(&image.faces[2]));
         let new_look = look2.with_texture(look2.texture ^ 1);
         let dim = [1, 2, 3, 4];
-        assert!(s.give_looks_and_lights(&mut image, &[], &[]).is_err());
-        s.give_looks_and_lights(&mut image, &[(2, new_look)], &[(2, dim)])
+        let gift = |looks: &[(u32, Look)], lights: &[(u32, [u8; 4])]| GivenLook {
+            looks: looks.to_vec(),
+            lights: lights.to_vec(),
+            ..GivenLook::default()
+        };
+        assert!(s.give_look(&mut image, &gift(&[], &[])).is_err());
+        s.give_look(&mut image, &gift(&[(2, new_look)], &[(2, dim)]))
             .unwrap();
         assert_eq!(Look::of(&image.faces[2]), new_look);
         assert_eq!(lights_of(&image.faces[2]), dim);
@@ -1985,15 +2027,49 @@ mod tests {
         assert_eq!(Look::of(&image.faces[2]), look2);
         assert_eq!(lights_of(&image.faces[2]), lights2);
         // Either part alone is a step too; a face that is not drawn refuses the whole.
-        s.give_looks_and_lights(&mut image, &[], &[(2, dim)])
-            .unwrap();
+        s.give_look(&mut image, &gift(&[], &[(2, dim)])).unwrap();
         assert_eq!(s.steps(), 1);
         let marker = image.faces.iter().position(|f| !is_drawn(f)).unwrap() as u32;
         assert!(
-            s.give_looks_and_lights(&mut image, &[(marker, new_look)], &[(2, lights2)])
+            s.give_look(&mut image, &gift(&[(marker, new_look)], &[(2, lights2)]))
                 .is_err()
         );
         assert_eq!(lights_of(&image.faces[2]), dim);
+    }
+
+    #[test]
+    fn a_look_with_its_opacity_and_picture_corners_is_one_step() {
+        let (mut image, mut s) = session();
+        let look2 = Look::of(&image.faces[2]);
+        let mut new_look = look2;
+        new_look.second_texture = 7;
+        let (opacity2, corners) = (
+            opacity_of(&image.faces[2]),
+            [[1, 2], [3, 4], [5, 6], [7, 8]],
+        );
+        let given = GivenLook {
+            looks: vec![(2, new_look)],
+            opacities: vec![(2, [120, 255, 255, 120])],
+            pictures: vec![(2 | OVER_PICTURE, Some(corners)), (2, None)],
+            ..GivenLook::default()
+        };
+        s.give_look(&mut image, &given).unwrap();
+        assert_eq!(s.steps(), 1);
+        assert_eq!(Look::of(&image.faces[2]).second_texture, 7);
+        assert_eq!(opacity_of(&image.faces[2])[..3], [120, 255, 255]);
+        assert_eq!(image.pictures.get(&(2 | OVER_PICTURE)), Some(&corners));
+        s.undo(&mut image).unwrap();
+        assert_eq!(Look::of(&image.faces[2]), look2);
+        assert_eq!(opacity_of(&image.faces[2]), opacity2);
+        assert!(image.pictures.is_empty());
+        // Corners for a face that is not drawn refuse the whole.
+        let marker = image.faces.iter().position(|f| !is_drawn(f)).unwrap() as u32;
+        let bad = GivenLook {
+            pictures: vec![(marker, Some(corners))],
+            ..given
+        };
+        assert!(s.give_look(&mut image, &bad).is_err());
+        assert_eq!(Look::of(&image.faces[2]), look2);
     }
 
     #[test]

@@ -140,33 +140,36 @@ pub fn shown_as(parts: CarListParts, object: Option<&MenuObject>) -> Result<Show
     })
 }
 
-/// On the rally modes menu, the pictures of the cars its entries show are made the ones the
-/// carousel holds (the car choice does this for the cars it shows).
+/// On the rally modes menu, the pictures of the cars and models its entries show are made the ones
+/// the carousel holds: those of the entries in sight on the ring (the car choice does this for the
+/// cars it shows), however many entries the ring has.
 pub fn choose_car_pictures(
     menus: &Menus,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), BadInput> {
     let places: Vec<u32> = {
         let carousel = menus.screens.carousel.read();
-        if carousel.menu != CarouselMenu::StartRally {
+        if carousel.menu != CarouselMenu::StartRally || carousel.looks.is_empty() {
             return Ok(());
         }
-        carousel
-            .looks
-            .iter()
-            .filter_map(|(_, look)| match look {
-                EntryLook::Car { number } => {
-                    Some(crate::race::active_cars::front_place_of(*number))
-                }
-                EntryLook::Model { place, .. } => Some(*place),
-                EntryLook::Picture => None,
-            })
-            .collect()
+        let in_sight = rc2k_core::scene::carousel::visible_entries(carousel.front, carousel.count);
+        let mut places = Vec::new();
+        for entry in in_sight {
+            let place = match carousel.look_of(entry) {
+                Some(EntryLook::Car { number }) => crate::race::active_cars::front_place_of(number),
+                Some(EntryLook::Model { place, .. }) => place,
+                Some(EntryLook::Picture) | None => continue,
+            };
+            if !places.contains(&place) {
+                places.push(place);
+            }
+        }
+        places
     };
     let Some(&first) = places.first() else {
         return Ok(());
     };
-    // Four pictures are held; the menu has at most three entries of the programs.
+    // Four pictures are held, as many as the ring has entries in sight.
     let wanted = std::array::from_fn(|n| places.get(n).copied().unwrap_or(first));
     crate::scene::carousel_pictures::show(menus, scene, wanted)
 }
@@ -177,7 +180,7 @@ fn picture_of(menus: &Menus, entry: u32) -> Option<(String, PictureSource)> {
         return None;
     }
     // The programs' entries stand after the game's own, in their order.
-    let own = rc2k_core::menu::places::base_keys(rc2k_program::menu::Place::RallyModes).len();
+    let own = crate::menu::rally_modes::ring().game_objects as usize;
     let row = crate::programs::menus::rally_mode_row((entry as usize).checked_sub(own)?)?;
     let (rc2k_core::menu::places::Origin::Mod { mod_id, .. }, Some(MenuObject::Picture(file))) =
         (row.origin, row.object)

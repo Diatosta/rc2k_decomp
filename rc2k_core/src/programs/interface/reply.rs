@@ -77,6 +77,17 @@ pub fn resolve_texts(
                 each(&mut question.text)?;
             }
             GameScreen::Picture(picture) => each(&mut picture.title)?,
+            GameScreen::Players(players) => each(&mut players.title)?,
+            GameScreen::Ring(ring) => {
+                each(&mut ring.title)?;
+                for item in &mut ring.items {
+                    each(&mut item.label)?;
+                    if let Some(reason) = &mut item.locked {
+                        each(reason)?;
+                    }
+                }
+            }
+            GameScreen::ChooseStage(choice) => each(&mut choice.title)?,
         },
         Decoded::Page(page) => {
             each(&mut page.title)?;

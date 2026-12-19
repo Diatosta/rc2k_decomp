@@ -1,5 +1,5 @@
 //! A game screen a program shows (`ShowScreen`): what it names is read now (a picture of the mod's
-//! or of the game's), the game's own screen runs with it (`menu::program_screen`), and the program
+//! or of the game's, a ring's objects, a stage choice's rallies), the game's own screen runs with it (`menu::program_screen`), and the program
 //! is told how the player closed it (`screen.closed`); what it answers to that is run as the
 //! answer to any pick.
 //!
@@ -9,13 +9,15 @@
 use super::interface::{CallResult, EventCall};
 use super::menus::{Picked, context};
 use crate::errors::Refused;
-use crate::menu::program_screen::Shown;
+use crate::menu::program_screen::{Shown, StageOffer};
 use crate::owners::Owners;
+use rc2k_core::menu::places::{Origin, Row, entry_id};
+use rc2k_core::menu::program_choices::ChoiceRally;
 use rc2k_core::programs::interface::reply::Decoded;
 use rc2k_core::programs::interface::screen::answer;
 use rc2k_program::event::Event;
 use rc2k_program::registration::Param;
-use rc2k_program::screen::{GameScreen, ScreenClosedIn, ScreenSpec};
+use rc2k_program::screen::{GameScreen, RingScreen, ScreenClosedIn, ScreenSpec};
 
 fn log(text: &str) {
     crate::program_log::log(&format!("mods: screens: {text}"));
@@ -33,7 +35,12 @@ fn not_now(o: Owners<'static>) -> Option<&'static str> {
 }
 
 /// The game's side of the spec: the screen with what it shows, read; or why it cannot be shown.
-fn shown_of(mod_id: &str, screen: &GameScreen) -> Result<(String, Shown), String> {
+fn shown_of(
+    o: Owners<'static>,
+    mod_id: &str,
+    mod_name: &str,
+    screen: &GameScreen,
+) -> Result<(String, Shown), String> {
     match screen {
         GameScreen::Question(question) => Ok((
             question.title.clone(),
@@ -47,7 +54,75 @@ fn shown_of(mod_id: &str, screen: &GameScreen) -> Result<(String, Shown), String
                 .ok_or_else(|| "its picture was not kept".to_owned())?;
             Ok((picture.title.clone(), Shown::Picture(read)))
         }
+        GameScreen::Players(players) => Ok((
+            players.title.clone(),
+            Shown::Players {
+                fewest: players.fewest,
+                most: players.most,
+            },
+        )),
+        GameScreen::Ring(ring) => {
+            let rows = ring_rows(mod_id, mod_name, ring);
+            let models = crate::menu::ring_models::keep();
+            if let Some(why) = super::menus::ring_problem(o, &rows) {
+                crate::menu::ring_models::put_back_checks(&models);
+                return Err(why);
+            }
+            Ok((
+                ring.title.clone(),
+                Shown::Ring {
+                    rows,
+                    start: ring.start as usize,
+                    models,
+                },
+            ))
+        }
+        GameScreen::ChooseStage(choice) => {
+            let registry = super::content::registry(o)?;
+            let rallies = choice
+                .rallies
+                .iter()
+                .map(|id| {
+                    registry
+                        .choice_rally(id, rc2k_program::action::Mode::SingleRally)
+                        .map(|(at, stages)| ChoiceRally { at, stages })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            Ok((
+                choice.title.clone(),
+                Shown::Stage(StageOffer {
+                    rallies,
+                    backwards: choice.backwards,
+                }),
+            ))
+        }
+        // A screen of a later version of the API than this game's.
+        #[allow(unreachable_patterns, reason = "the list is closed for the game")]
+        _ => Err("a screen this game does not know".to_owned()),
     }
+}
+
+/// The items of a program's ring as rows of the rally modes menu, each the program's own.
+fn ring_rows(mod_id: &str, mod_name: &str, ring: &RingScreen) -> Vec<Row> {
+    ring.items
+        .iter()
+        .enumerate()
+        .map(|(n, item)| {
+            let key = format!("ring.{n}");
+            Row {
+                id: entry_id(mod_id, &key),
+                label: item.label.clone(),
+                origin: Origin::Mod {
+                    mod_id: mod_id.to_owned(),
+                    mod_name: mod_name.to_owned(),
+                    key,
+                },
+                enabled: true,
+                locked: item.locked.clone(),
+                object: item.object.clone(),
+            }
+        })
+        .collect()
 }
 
 /// The name of a screen, for the log.
@@ -55,6 +130,11 @@ fn name(screen: &GameScreen) -> &'static str {
     match screen {
         GameScreen::Question(_) => "question",
         GameScreen::Picture(_) => "picture",
+        GameScreen::Players(_) => "players",
+        GameScreen::Ring(_) => "ring",
+        GameScreen::ChooseStage(_) => "stage choice",
+        #[allow(unreachable_patterns, reason = "the list is closed for the game")]
+        _ => "unknown",
     }
 }
 
@@ -70,7 +150,7 @@ pub(super) fn run(
         crate::notices::notice(&format!("{mod_name}: {why}"));
         return Ok(Picked::Done);
     }
-    let (title, shown) = match shown_of(mod_id, &spec.screen) {
+    let (title, shown) = match shown_of(o, mod_id, mod_name, &spec.screen) {
         Ok(found) => found,
         Err(why) => {
             let why = format!("asked for a game screen the game cannot show: {why}");
@@ -85,7 +165,7 @@ pub(super) fn run(
         spec.token
     ));
     let left = crate::menu::program_screen::show(o, mod_name, &title, shown)?;
-    let answer = answer(&spec.screen, left.by_escape, left.said_yes);
+    let answer = answer(&spec.screen, left.by_escape, left.said_yes, left.taken);
     log(&format!(
         "{mod_id}: the {} screen ({}) closed with {answer:?}",
         name(&spec.screen),

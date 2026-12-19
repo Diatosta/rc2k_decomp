@@ -24,6 +24,7 @@ pub mod game_road_looks;
 pub mod gaps;
 pub mod handle;
 pub mod height_fix;
+pub mod help_search;
 pub mod image;
 pub mod inset;
 pub mod item_tabs;

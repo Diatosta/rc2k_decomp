@@ -176,10 +176,10 @@ slideshow of a car), `Car` (the 3D model of a car, turning) and `Stage` (the rou
 its country or without). Left and right go from one to the next; the caption of the one in front is on the button
 at the foot of the screen.
 
-**10. `screens_page`** is page 5: two buttons and a `Fact`. A page is the program's own (the game lays out its
-widgets); the buttons show **game screens** instead: the game's own screens, with the mod's words or picture in
-place of the game's, and a line "mod: Widgets gallery" under their title. The first button answers with
-`question_screen()`, the second with `picture_screen()`:
+**10. `screens_page`** is page 5: five buttons and a `Fact`. A page is the program's own (the game lays out its
+widgets); the buttons show **game screens** instead: the game's own screens, with the mod's words, picture or
+offer in place of the game's, and a line "mod: Widgets gallery" under their title. The buttons answer with
+`question_screen()`, `picture_screen()`, `players_screen()`, `ring_screen()` and `stage_screen()`:
 
 ```rust
 fn question_screen() -> Action {
@@ -191,13 +191,31 @@ fn question_screen() -> Action {
 ```
 
 `GameScreen::Question` is the game's "are you sure?" screen with the question `q_text`; `GameScreen::Picture` (in
-`picture_screen`) is the game's welcome screen with `programs/welcome.png` over the whole screen. `QUESTION_SCREEN`
-and `PICTURE_SCREEN` are the screens' tokens, numbers the program chooses.
+`picture_screen`) is the game's welcome screen with `programs/welcome.png` over the whole screen.
+`GameScreen::Players` (in `players_screen`) is the single rally's ring of helmets offering two to four players;
+`GameScreen::Ring` (in `ring_screen`) is the rally modes menu's ring with five `RingItem`s: a game object, a car, the
+mod's `programs/gallery.png`, the object a mod's entry has when it names none, and a stopwatch that is `locked`;
+`GameScreen::ChooseStage` (in `stage_screen`) is the stage choice with the rallies `game:0` and `game:3`:
+
+```rust
+fn stage_screen() -> Action {
+    let mut choice = StageChoice::new(vec!["game:0".into(), "game:3".into()]);
+    choice.title = "text:s_title".into();
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        STAGE_SCREEN,
+        GameScreen::ChooseStage(choice),
+    )))
+}
+```
+
+`QUESTION_SCREEN`, `PICTURE_SCREEN`, `PLAYERS_SCREEN`, `RING_SCREEN` and `STAGE_SCREEN` are the screens' tokens,
+numbers the program chooses.
 
 **11. `screen_closed`: a screen closed.** The game calls it when the player closes a game screen the program
 showed, with the screen's token and the player's answer (`ScreenAnswer`): `Yes` or `No` for the question,
-`Continue` for the picture, and `Back` when the player left either with Escape. The program keeps the words for it
-in `LAST_ANSWER`, for the line "Last answer" of page 5, and answers `Action::Nothing`: the player is back on page
+`Continue` for the picture, `Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
+(its number and way, as `CourseRef::Stage` takes it), and `Back` when the player left with Escape or a choice's way
+back. The program keeps the words for it in `LAST_ANSWER`, for the line "Last answer" of page 5, and answers `Action::Nothing`: the player is back on page
 5, which the game builds again. The `match` ends with `_ =>`, since a later version of the game may add answers.
 
 ### The texts
