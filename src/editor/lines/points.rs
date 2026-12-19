@@ -1,5 +1,5 @@
-//! The Item panel's parts for a road line's chosen points: bends, junction corners, kerbs, bumps, splits,
-//! sections, side roads and fords.
+//! The Item panel's parts for a line's chosen points: a wall's snapping per point, and a road's
+//! bends, junction corners, kerbs, bumps, splits, sections, side roads and fords.
 
 use super::*;
 
@@ -49,6 +49,9 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
             );
         }
         ui.same_line();
+    }
+    if matches!(line.spec, Spec::Wall(_)) {
+        snap_point_option(ui, editor, line, &chosen);
     }
     if let Spec::Road(settings) = line.spec {
         bend_radius_options(ui, editor, line, &settings, &chosen);
@@ -363,6 +366,43 @@ pub(super) fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
          meet the road runs smoothly from one to the other. A junction stands at any height; its \
          side road follows the road's surface there.",
     );
+}
+
+/// "Snap this point": whether the chosen points of a wall line that snaps to the ground's corners go
+/// to a corner, or stay free where they are put (the stretches to and from a free point are laid as
+/// a wall that does not snap).
+pub(super) fn snap_point_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
+    let snaps = line_tool::snapping(line).is_some();
+    let mut on = chosen
+        .first()
+        .and_then(|&k| line.points.get(k))
+        .is_some_and(|p| !p.free);
+    ui.new_line();
+    let why = (!snaps).then_some(if line.tie.is_some() {
+        "a wall tied to a road follows the road's edge: it does not snap"
+    } else {
+        "the wall does not snap to the ground's corners: turn its Snap on first"
+    });
+    let toggled = crate::editor::greyed::unless(ui, why, || {
+        ui.checkbox("Snap this point##pointsnap", &mut on)
+    });
+    if snaps && ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "Ticked, the point goes to the ground's nearest corner and the wall keeps to the ground's edges to and from it. Not ticked, the point stays where it is put, and the stretches to and from it are laid as a wall that does not snap: straight, cutting the faces they cross. Alt+click while drawing places a point that is not snapped.",
+        );
+    }
+    if toggled {
+        let graph = super::graph_of(editor, line);
+        let mut said = Ok(String::new());
+        edit(editor, |l, s| {
+            said = line_tool::snap_points(l, s, on, &graph);
+        });
+        match said {
+            Ok(message) => editor.message = message,
+            Err(why) => editor.refuse(why.0),
+        }
+    }
 }
 
 pub(super) fn split_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {

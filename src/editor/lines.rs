@@ -911,7 +911,9 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 continue;
             };
             let chosen = mine && editor.lines.selected.contains(&k);
-            let on_corner = follow.is_some_and(|f| f.points.get(k).is_some_and(Option::is_some));
+            // A free point is drawn in the line's own colour: it is not on a corner.
+            let on_corner =
+                !p.free && follow.is_some_and(|f| f.points.get(k).is_some_and(Option::is_some));
             let tone = if chosen {
                 CHOSEN
             } else if on_corner {
@@ -1268,7 +1270,10 @@ pub(super) fn cancel(editor: &mut Editor) {
 
 /// A click on the ground with the tool up: a point is put into the line's curve where it was
 /// clicked on it, or added at the line's end; with no line being edited it starts one.
-pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f32) {
+///
+/// With `free` (Alt held) a point of a wall that snaps to the ground's corners is left where it is
+/// put (`LinePoint::free`): the stretches to and from it are laid as a wall that does not snap.
+pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f32, free: bool) {
     let Some(place) = ground_click(editor, screen, at) else {
         editor.refuse("not put: no face there, click the ground");
         return;
@@ -1287,9 +1292,12 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
     let mut point = LinePoint::new(place[0], place[1]);
     if let Some(line) = current(editor).cloned()
         && let Some(fence) = snapping(&line)
-        && let Some([x, z]) = corner_of(&graph_of(editor, &line), &fence, place)
     {
-        point = LinePoint::new(x, z);
+        if free {
+            point.free = true;
+        } else if let Some([x, z]) = corner_of(&graph_of(editor, &line), &fence, place) {
+            point = LinePoint::new(x, z);
+        }
     }
     if let Some(line) = current(editor) {
         // Near the curve: the point goes into it, there.
@@ -1336,8 +1344,9 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
     };
     let mut line = Line::new(id, spec);
     if let Some(fence) = snapping(&line) {
-        let graph = graph_of(editor, &line);
-        if let Some([x, z]) = corner_of(&graph, &fence, place) {
+        if free {
+            point.free = true;
+        } else if let Some([x, z]) = corner_of(&graph_of(editor, &line), &fence, place) {
             point = LinePoint::new(x, z);
         }
     }

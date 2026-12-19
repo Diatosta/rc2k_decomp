@@ -1720,7 +1720,13 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                         modifiers: held,
                     });
                 } else if editor.tool == Tool::Line {
-                    super::lines::click(editor, screen, begun.from, ui.current_font_size());
+                    super::lines::click(
+                        editor,
+                        screen,
+                        begun.from,
+                        ui.current_font_size(),
+                        ui.io().key_alt(),
+                    );
                 } else if editor.tool != Tool::Move {
                     add_corner(editor, &screen.projection, game_place(screen, begun.from));
                 } else if begun.combine == Combine::Subtract {
