@@ -9,8 +9,8 @@ use super::modes::{ClassMode, EventMode};
 /// The records' kinds (their first dword).
 pub const STAGE: u32 = 0;
 pub const SERVICE: u32 = 1;
-pub(crate) const THE_END: u32 = 3;
-pub(crate) const SECTION_END: u32 = 4;
+pub const THE_END: u32 = 3;
+pub const SECTION_END: u32 = 4;
 pub const WELCOME: u32 = 5;
 
 /// An unknown record kind: fatal error 0x8070DBA0 "Invalid Level Type" (the A8's
@@ -82,6 +82,10 @@ struct Course {
     /// drivers): no welcome, no saving, the host decides the best times, the review without a save item, and the
     /// end after the rally's own results (none of the season's standings pages).
     rally: Option<u32>,
+    /// A program's series: every section of the championship's flow, each made of a rally of
+    /// the series when it begins; no saving into the game's slots (the program keeps the state),
+    /// the host decides the best times, and no best scores at the end (a series keeps no records).
+    series: bool,
 }
 
 /// The whole championship. Ends with the in-game options shown with the values the entry had.
@@ -96,9 +100,25 @@ pub fn run_rally<G: Game>(e: &mut G, section: u32) -> Result<(), G::Error> {
     run_course(e, false, Some(section))
 }
 
+/// A program's series: the first championship's flow from its welcome (or the saved point it goes
+/// on from) to its end, each section being a rally of the series, with the drivers of the game.
+pub fn run_series<G: Game>(e: &mut G) -> Result<(), G::Error> {
+    run_flow(
+        e,
+        Course {
+            rally: None,
+            series: true,
+            a8: false,
+            start_section: Var::StartSection { a8: false },
+            next_section: Call::BeginEvent,
+        },
+    )
+}
+
 fn run_course<G: Game>(e: &mut G, a8: bool, rally: Option<u32>) -> Result<(), G::Error> {
     let course = Course {
         rally,
+        series: false,
         a8,
         start_section: Var::StartSection { a8 },
         next_section: if a8 {
@@ -107,17 +127,22 @@ fn run_course<G: Game>(e: &mut G, a8: bool, rally: Option<u32>) -> Result<(), G:
             Call::BeginEvent
         },
     };
+    run_flow(e, course)
+}
+
+fn run_flow<G: Game>(e: &mut G, course: Course) -> Result<(), G::Error> {
+    let rally = course.rally;
     let mut at = begin(e, course)?;
     loop {
         at = match at {
-            At::Section => start_section(e, course),
+            At::Section => start_section(e, course)?,
             At::Record => next_record(e, course)?,
             At::Standings => standings(e, course)?,
             At::RallyResults => rally_results(e, course)?,
             At::Races => races(e, course)?,
             At::Finish => finish(e, course)?,
             At::End => {
-                if rally.is_some() {
+                if rally.is_some() || course.series {
                     e.run(Call::RallyOver)?;
                 }
                 return e.run(Call::ShowInGameOptions);
@@ -195,8 +220,9 @@ fn begin<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
     })
 }
 
-/// A section begins: its counters cleared, the section chosen from the saved game's.
-fn start_section<G: Game>(e: &mut G, course: Course) -> At {
+/// A section begins: its counters cleared, the section chosen from the saved game's; in a series
+/// its rally's records are made.
+fn start_section<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
     e.set_flag(Switch::EscapePressed, false);
     for v in [Var::ServiceTime, Var::ServiceDue, Var::TheEnd] {
         e.set(v, 0);
@@ -208,7 +234,10 @@ fn start_section<G: Game>(e: &mut G, course: Course) -> At {
         let section = e.get(course.start_section).wrapping_sub(1);
         e.set(Var::Section, section);
     }
-    At::Record
+    if course.series {
+        e.run(Call::SeriesSection)?;
+    }
+    Ok(At::Record)
 }
 
 /// The record at the section's index: a stage goes to its screens, a service is noted, a
@@ -273,6 +302,9 @@ fn stage_screens<G: Game>(e: &mut G) -> Result<At, G::Error> {
 fn standings<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
     if course.rally.is_some() {
         return Ok(At::End);
+    }
+    if course.series {
+        e.run(Call::SeriesRallyOver)?;
     }
     let Course {
         a8,
@@ -469,6 +501,11 @@ fn finish<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
         if screens(e, &[Call::ChampionshipFinish])? {
             return Ok(At::End);
         }
+        // A series keeps no records: the game's best scores are its own championship's.
+        if course.series {
+            e.run(Call::ChampionshipEndReview)?;
+            return Ok(At::End);
+        }
         if screens(e, &[Call::ClearScoreMarks, Call::BestClassScores])? {
             return Ok(At::End);
         }
@@ -602,6 +639,53 @@ mod tests {
         let mut own = Log::default().on("ChampionshipWelcome", vec![vec![(Var::Answer, 1)]]);
         run(&mut own, false).unwrap();
         assert!(!own.has("InstallField") && !own.has("RallyOver"));
+    }
+
+    /// A program's series: the welcome, every section's rally made as the section begins, the
+    /// series told of each rally's end before its standings, the save before a service, the
+    /// season's pages and the finish, but none of the game's best scores; the series told at the
+    /// end.
+    #[test]
+    fn a_series_runs_the_whole_flow_with_its_own_sections_and_no_best_scores() {
+        let mut log = Log::default()
+            .with(Var::StagesDone, 1)
+            .on(
+                "FindRecord",
+                vec![
+                    vec![(Var::Record(0), STAGE)],
+                    vec![(Var::Record(0), THE_END)],
+                ],
+            )
+            .reply(
+                "NextRecordKind",
+                vec![
+                    Said::Kind(SERVICE),
+                    Said::Kind(SERVICE),
+                    Said::Kind(THE_END),
+                ],
+            );
+        run_series(&mut log).unwrap();
+        let at = |step: &str| log.steps.iter().position(|s| s.starts_with(step));
+        for present in [
+            "ChampionshipWelcome",
+            "SeriesSection",
+            "AutoSaveProgress",
+            "ChampionshipServiceReview",
+            "SeriesRallyOver",
+            "AwardStagePoints",
+            "ShowChampionshipStandings",
+            "ChampionshipFinish",
+            "ChampionshipEndReview",
+            "RallyOver",
+        ] {
+            assert!(log.has(present), "{present}");
+        }
+        for absent in ["InstallField", "BestClassScores", "BestOverallScores"] {
+            assert!(!log.has(absent), "{absent}");
+        }
+        assert!(at("SeriesSection") < at("FindRecord"));
+        assert!(at("SeriesRallyOver") < at("AwardStagePoints"));
+        assert!(at("RallyOver") < at("ShowInGameOptions"));
     }
 
     #[test]

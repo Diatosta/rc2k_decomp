@@ -9,8 +9,10 @@ use rc2k_program::action::{Action, CourseRef, Environment, Look, Mode, PlayerSpe
 use rc2k_program::event::{Event, Reply};
 use rc2k_program::limits::{
     DAMAGE_GAUGES, MAX_ID_BYTES, MAX_INTERFACE_OUTPUT_BYTES, MAX_MESSAGE_CHARS, MAX_OPPONENTS,
-    MAX_PLAYERS, MAX_RECORDS_KEY_BYTES, MAX_SKILL, MAX_SOURCE_ARG_NAME_BYTES, MAX_SOURCE_ARGS,
-    MAX_SOURCE_STAGES, MAX_STAGE_LIST, MODIFIER_MAX, MODIFIER_MIN,
+    MAX_PLACE_POINTS, MAX_PLAYERS, MAX_RECORDS_KEY_BYTES, MAX_SERIES_LEGS, MAX_SERIES_NAME_BYTES,
+    MAX_SERIES_POINTS, MAX_SERIES_RALLIES, MAX_SERIES_STATE_BYTES, MAX_SERVICE_MINUTES, MAX_SKILL,
+    MAX_SOURCE_ARG_NAME_BYTES, MAX_SOURCE_ARGS, MAX_SOURCE_STAGES, MAX_STAGE_LIST, MODIFIER_MAX,
+    MODIFIER_MIN,
 };
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
@@ -155,6 +157,7 @@ pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
             }
         }
         CourseRef::Stage(_) => {}
+        CourseRef::Series(series) => check_series(series)?,
         CourseRef::Stages(stages) => {
             if stages.is_empty() || stages.len() > MAX_STAGE_LIST {
                 return Err(Refusal::new(format!(
@@ -241,6 +244,112 @@ pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
 }
 
 /// Checks the conditions: a look's file is a `.look` file of the mod's own programs folder.
+/// Checks a series' counts and numbers: 1 to `MAX_SERIES_RALLIES` rallies, each with a name, 1
+/// to `MAX_STAGE_LIST` stages, a service only before a stage and not two in a row, each service
+/// 1 to `MAX_SERVICE_MINUTES` minutes; the points table; the classes; the pictures' paths; the
+/// state's size.
+fn check_series(series: &rc2k_program::action::Series) -> Result<(), Refusal> {
+    use rc2k_program::action::Leg;
+    if series.rallies.is_empty() || series.rallies.len() > MAX_SERIES_RALLIES {
+        return Err(Refusal::new(format!(
+            "starts a series of {} rallies, not 1 to {MAX_SERIES_RALLIES}",
+            series.rallies.len()
+        )));
+    }
+    let picture = |what: &str, file: &Option<String>| match file {
+        Some(file) if !super::draw::is_own_file(file, super::draw::PICTURE_ENDINGS) => {
+            Err(Refusal::new(format!(
+                "names the {what} \"{}\", which is not a .png file of its programs/ folder",
+                crate::mods::clip(file)
+            )))
+        }
+        _ => Ok(()),
+    };
+    picture("series' welcome picture", &series.welcome)?;
+    for (n, rally) in series.rallies.iter().enumerate() {
+        let n = n + 1;
+        check_text(
+            &format!("the name of the series' rally {n}"),
+            &rally.name,
+            MAX_SERIES_NAME_BYTES,
+            false,
+            false,
+        )?;
+        picture("welcome picture of a series' rally", &rally.picture)?;
+        picture("logo of a series' rally", &rally.logo)?;
+        if let Some(scene) = rally.finish_scene
+            && scene > rc2k_program::limits::MAX_FINISH_SCENE
+        {
+            return Err(Refusal::new(format!(
+                "ends the series' rally {n} with the finish scene {scene}, not 0 to {}",
+                rc2k_program::limits::MAX_FINISH_SCENE
+            )));
+        }
+        let stages = rally.stages();
+        if stages == 0 || stages > MAX_STAGE_LIST || rally.legs.len() > MAX_SERIES_LEGS {
+            return Err(Refusal::new(format!(
+                "gives the series' rally {n} {stages} stages in {} legs, not 1 to {MAX_STAGE_LIST} stages in at most {MAX_SERIES_LEGS} legs",
+                rally.legs.len()
+            )));
+        }
+        let mut service_before = false;
+        for leg in &rally.legs {
+            match leg {
+                Leg::Service { minutes } => {
+                    if service_before {
+                        return Err(Refusal::new(format!(
+                            "puts two services in a row in the series' rally {n}"
+                        )));
+                    }
+                    if !(1..=MAX_SERVICE_MINUTES).contains(minutes) {
+                        return Err(Refusal::new(format!(
+                            "gives a service of the series' rally {n} {minutes} minutes, not 1 to {MAX_SERVICE_MINUTES}"
+                        )));
+                    }
+                    service_before = true;
+                }
+                _ => service_before = false,
+            }
+        }
+        if service_before {
+            return Err(Refusal::new(format!(
+                "ends the series' rally {n} with a service: a rally ends with its last stage"
+            )));
+        }
+    }
+    if series.points.is_empty() || series.points.len() > MAX_SERIES_POINTS {
+        return Err(Refusal::new(format!(
+            "scores a series with {} places, not 1 to {MAX_SERIES_POINTS}",
+            series.points.len()
+        )));
+    }
+    if let Some(points) = series.points.iter().find(|&&p| p > MAX_PLACE_POINTS) {
+        return Err(Refusal::new(format!(
+            "gives a place of a series {points} points, more than {MAX_PLACE_POINTS}"
+        )));
+    }
+    let mut seen = [false; 4];
+    if series.classes.is_empty() {
+        return Err(Refusal::new("races a series with no class of drivers"));
+    }
+    for &class in &series.classes {
+        if class > 3 || std::mem::replace(&mut seen[class as usize], true) {
+            return Err(Refusal::new(format!(
+                "names the class {class} of a series' drivers twice or past the classes 0 to 3"
+            )));
+        }
+    }
+    if let Some(state) = &series.resume
+        && (state.is_empty() || state.len() > MAX_SERIES_STATE_BYTES)
+    {
+        return Err(Refusal::new(format!(
+            "resumes a series from a state of {} bytes, not 1 to {MAX_SERIES_STATE_BYTES}",
+            state.len()
+        )));
+    }
+    Ok(())
+}
+
 fn check_environment(environment: &Environment) -> Result<(), Refusal> {
     match &environment.look {
         Some(Look::File(file)) if !super::draw::is_own_file(file, &[LOOK_ENDING]) => {

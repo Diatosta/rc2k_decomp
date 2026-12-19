@@ -74,8 +74,10 @@ impl Line {
     /// The highest texture the line's points (their sections) and its settings name, and where
     /// (`point` is the point's number from 1, none for the settings).
     pub fn highest_texture(&self) -> Option<(Option<usize>, Found)> {
-        let mut best: Option<(Option<usize>, Found)> = found_in(&self.spec).map(|f| (None, f));
-        for (k, point) in self.points.iter().enumerate() {
+        // As the file writes them: a road's first section is its first point's.
+        let (spec, points) = super::road_file::spec_text(&self.spec, &self.points);
+        let mut best: Option<(Option<usize>, Found)> = found_in(&spec).map(|f| (None, f));
+        for (k, point) in points.iter().enumerate() {
             if let Some(found) = found_in::<LinePoint>(point)
                 && best.as_ref().is_none_or(|(_, b)| found.texture > b.texture)
             {
@@ -132,7 +134,6 @@ mod tests {
     use crate::stage_edit::lines::{LinePoint, Spec, Wall};
     use crate::stage_edit::road_line::Road;
     use crate::stage_edit::road_preset::RoadPreset;
-    use crate::stage_edit::road_sections::RoadSection;
     use crate::stage_edit::wall_preset::{Picture, Slot};
 
     /// The kinds of a stage's own textures past the first 256, and the stage's table with them.
@@ -163,11 +164,13 @@ mod tests {
     fn a_road_run_and_a_wall_pattern_name_textures() {
         let mut road = Line::new(1, Spec::Road(Road::default()));
         let mut point = LinePoint::new(0, 0);
-        let mut section = RoadSection::of_road(&Road::default());
+        let mut section = Road::default().first;
         section.road.texture = 260;
         section.run = crate::stage_edit::road_sections::RoadRun::new(&[261]).unwrap();
         point.section = Some(section);
         road.points = vec![point, LinePoint::new(50_000, 0)];
+        // The section at the first point is the road's first.
+        road.settle_first_section();
         assert_eq!(road.textures_named(), 262);
         let (at, found) = road.texture_beyond(261).unwrap();
         assert_eq!((at, found.path.as_str()), (Some(1), "section.run"));
@@ -221,7 +224,7 @@ mod tests {
             traits: Default::default(),
         }));
         let laid = preset
-            .laid_on(RoadSection::of_road(&Road::default()), &slots(&extras))
+            .laid_on(Road::default().first, &slots(&extras))
             .unwrap();
         assert_eq!(laid.run.textures(laid.road.texture), [260, 259, 261]);
 
@@ -231,6 +234,7 @@ mod tests {
         let mut point = LinePoint::new(0, 0);
         point.section = Some(laid);
         road.points = vec![point, LinePoint::new(50_000, 0)];
+        road.settle_first_section();
         list.lines.push(road);
         assert_eq!(list.textures_named_by_lines(), 262);
 

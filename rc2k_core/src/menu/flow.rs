@@ -130,6 +130,11 @@ pub enum Call {
     InstallField,
     /// A program's rally is over: the programs are told, the drivers are the game's again.
     RallyOver,
+    /// A program's series: the section about to run gets its rally's records (`Var::Section`).
+    SeriesSection,
+    /// A program's series: a rally of it is over (its last stage run, or left), and the program
+    /// is told.
+    SeriesRallyOver,
     ClearHudBits,
     TakePlayer1Units,
     HideAllInGameOptions,

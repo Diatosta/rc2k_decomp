@@ -103,11 +103,12 @@ fn turned<'a>(
                     _ => return None,
                 },
             };
+            let (road, points) = textures.turned_road(road, points);
             let line = Line {
-                points: textures.turned_points(points),
+                points,
                 ..l.clone()
             };
-            Some((line, textures.turned_road(road)))
+            Some((line, road))
         })
         .collect()
 }
@@ -178,7 +179,7 @@ pub fn carry_sculpt(
     new_ground: &Look,
     new: &mut CourseImage,
 ) -> usize {
-    if road.ground == road.road {
+    if road.ground == road.first.road {
         return 0;
     }
     let ground_faces = match (&before.reference, before.ground) {
@@ -300,7 +301,7 @@ fn build_gated(
     if let (Some(kit), Some((_, main))) = (kit, roads.iter().find(|(_, r)| r.main))
         && main.gates
     {
-        road_gates::place(&mut built.image, kit, main.half_width)?;
+        road_gates::place(&mut built.image, kit, main.first.half_width)?;
     }
     Ok(built)
 }
@@ -726,6 +727,7 @@ mod tests {
     use super::*;
     use crate::race::extended_course::ExtraTexture;
     use crate::race::faces::BYTE_TEXTURES;
+    use crate::stage_edit::road_sections::RoadSection;
 
     const STAGE: u32 = 3;
 
@@ -739,8 +741,11 @@ mod tests {
 
     fn settings(main: bool) -> Road {
         Road {
-            road: look(0x44),
-            verge: look(0x50),
+            first: RoadSection {
+                road: look(0x44),
+                verge: look(0x50),
+                ..RoadSection::default()
+            },
             ground: look(0x57),
             main,
             ..Road::default()
@@ -1497,14 +1502,14 @@ mod tests {
                 .laid
                 .now
                 .iter()
-                .all(|(_, r)| r.road.texture == BYTE_TEXTURES as u16)
+                .all(|(_, r)| r.first.road.texture == BYTE_TEXTURES as u16)
         );
         // The lines keep the looks the player gave them.
         let (_, session) = go_on(&applied);
         let Spec::Road(kept) = session.line(1).unwrap().spec else {
             unreachable!()
         };
-        assert_eq!(kept.road, look(0x44));
+        assert_eq!(kept.first.road, look(0x44));
     }
 
     #[test]

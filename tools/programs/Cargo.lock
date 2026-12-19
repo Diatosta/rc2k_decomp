@@ -10,6 +10,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "championship_sample"
+version = "0.1.0"
+dependencies = [
+ "rc2k_program",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "connected_builder"
 version = "0.1.0"
 dependencies = [

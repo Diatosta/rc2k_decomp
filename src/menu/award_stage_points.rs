@@ -37,9 +37,11 @@ pub fn award_stage_points(
     for e in &all {
         owners.push(owner(e, data)?);
     }
-    use rc2k_core::menu::points::{Points, kept, total};
+    use rc2k_core::menu::points::{Scorer, kept, total};
+    // A program's series scores with its own table.
+    let table = crate::programs::series::points();
     for class in 0..classes {
-        let mut points = Points::default();
+        let mut points = Scorer::new(table.as_deref());
         for (e, o) in all.iter_mut().zip(&owners) {
             screens.event.write().shown.class = class;
             if e.group != class {

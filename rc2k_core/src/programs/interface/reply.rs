@@ -56,6 +56,13 @@ pub fn resolve_texts(
             }
         }
         Decoded::Action(Action::ShowMessage { text, .. }) => each(text)?,
+        Decoded::Action(Action::StartRace(spec)) => {
+            if let rc2k_program::action::CourseRef::Series(series) = &mut spec.course {
+                for rally in &mut series.rallies {
+                    each(&mut rally.name)?;
+                }
+            }
+        }
         Decoded::Action(Action::PickCar(picker)) => {
             each(&mut picker.title)?;
             for offer in &mut picker.offers {

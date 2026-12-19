@@ -111,7 +111,9 @@ use crate::menu::{EntriesIn, EntriesOut, PickIn, Place};
 use crate::page::{Page, PageBuildIn, PageEventIn};
 use crate::picker::CarPickedIn;
 use crate::registration::{InitOut, Param, Registration};
-use crate::results::{RaceRefusedIn, RallyFinishedIn, ResultsIn, ServiceIn, StartedIn};
+use crate::results::{
+    RaceRefusedIn, RallyFinishedIn, ResultsIn, SeriesProgressIn, ServiceIn, StartedIn,
+};
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -119,7 +121,8 @@ use std::vec::Vec;
 /// Which races a handler of a race event is called for.
 ///
 /// The race events are [`Event::RaceStarted`], [`Event::StageFinished`],
-/// [`Event::RaceFinished`], [`Event::RallyFinished`] and [`Event::RallyService`]. An event has
+/// [`Event::RaceFinished`], [`Event::RallyFinished`], [`Event::RallyService`] and
+/// [`Event::SeriesProgress`]. An event has
 /// one handler: for the program's own races or for all of them, not one for each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Races {
@@ -162,6 +165,7 @@ pub(crate) enum Function {
     RallyService(fn(ServiceIn) -> Result<Action, Failure>),
     CarPicked(fn(CarPickedIn) -> Result<Action, Failure>),
     RaceRefused(fn(RaceRefusedIn) -> Result<Action, Failure>),
+    SeriesProgress(fn(SeriesProgressIn) -> Result<Action, Failure>),
     Editor(EditorFunctions),
 }
 
@@ -257,6 +261,11 @@ impl Function {
                 let refused =
                     RaceRefusedIn::parse(input).ok_or_else(|| cannot_be_read("race.refused"))?;
                 action(function(refused)?)
+            }
+            Function::SeriesProgress(function) => {
+                let progress = SeriesProgressIn::parse(input)
+                    .ok_or_else(|| cannot_be_read("series.progress"))?;
+                action(function(progress)?)
             }
             Function::Editor(functions) => functions.call(input),
         }
@@ -719,6 +728,22 @@ impl Handlers {
             Event::RallyService,
             races.param(),
             Function::RallyService(function),
+        );
+    }
+
+    /// The function called where a series the program started would be saved by the game's
+    /// championship: it is given the state to keep and give back to go on another day, and may
+    /// return a notice for the player, or [`Action::Nothing`] ([`Event::SeriesProgress`]). With
+    /// [`Races::All`] as with [`Races::Own`] it hears of the program's own series alone.
+    pub fn series_progress(
+        &mut self,
+        races: Races,
+        function: fn(SeriesProgressIn) -> Result<Action, Failure>,
+    ) {
+        self.set(
+            Event::SeriesProgress,
+            races.param(),
+            Function::SeriesProgress(function),
         );
     }
 

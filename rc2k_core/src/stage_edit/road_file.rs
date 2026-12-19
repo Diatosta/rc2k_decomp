@@ -1,0 +1,692 @@
+//! A line's kind and settings as a lines file holds them, and the road line's two shapes there.
+//!
+//! A road line keeps its looks in sections, and always has a first one: in memory it is the road's
+//! `first`, in the file the first point's `section`. The line itself writes only what holds for the
+//! whole line (the ground's picture, the main road, the splits' spacing, the ends, the junctions,
+//! the kerb radius, the blends, the gates).
+//!
+//! A file written before had the looks on the line (`road`, `verge`, `half_width`, `verge_width`,
+//! `turns`, `fades`): they are read as the first section, which the road was made with when the first
+//! point started no section of its own, so such a line builds the same course. Where the first point
+//! did start a section, the road was made with that, and it stays the first section. Either way the
+//! reading is told (`Upgrade`), so that the editor says the file will be written in the new shape;
+//! the check number of what a built line was made from is carried over to the new shape when it
+//! matched the old one, so that a line read so is still built.
+
+use super::EditError;
+use super::lines::{LinePoint, Poles, Spec, Wall};
+use super::lines_tie::Tie;
+use super::look::Look;
+use super::road_blend::PictureBlend;
+use super::road_line::{DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, JunctionBuild, Road};
+use super::road_looks::PictureTurns;
+use super::road_over::Fades;
+use super::road_route::RoadEnds;
+use super::road_sections::RoadSection;
+use super::stream::Stream;
+use serde::{Deserialize, Serialize};
+
+/// What a line is, as the file writes it (`Spec`, with a road's settings as `RoadText`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum SpecText {
+    Wall(Wall),
+    Poles(Poles),
+    Road(RoadText),
+    Stream(Stream),
+}
+
+/// A road line's settings as the file writes them. The keys of the older shape (the looks on the
+/// line) are read and never written; the order of the keys is the one the older shape was written
+/// in, so that the check number of an older line can be taken again (`legacy_fingerprint`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoadText {
+    /// Older shape: the road's look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub road: Option<Look>,
+    /// Older shape: the verge's look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verge: Option<Look>,
+    pub ground: Look,
+    /// Older shape: the road's half width and the verge's width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub half_width: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verge_width: Option<i32>,
+    pub split_every: i32,
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub main: bool,
+    /// Older shape: the pictures' turns and fades.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<PictureTurns>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fades: Option<Fades>,
+    #[serde(default, skip_serializing_if = "PictureBlend::is_default")]
+    pub blend: PictureBlend,
+    #[serde(default = "yes")]
+    pub gates: bool,
+    #[serde(
+        default = "default_kerb_radius",
+        skip_serializing_if = "is_default_kerb_radius"
+    )]
+    pub kerb_radius: i32,
+    #[serde(
+        default = "default_blend_length",
+        skip_serializing_if = "is_default_blend_length"
+    )]
+    pub blend_length: i32,
+    #[serde(default, skip_serializing_if = "JunctionBuild::is_default")]
+    pub junctions: JunctionBuild,
+    #[serde(default, skip_serializing_if = "RoadEnds::is_default")]
+    pub ends: RoadEnds,
+    /// The first section of a line with no points (with points, the first point holds it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<RoadSection>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(value: &bool) -> bool {
+    *value
+}
+
+fn default_kerb_radius() -> i32 {
+    DEFAULT_KERB_RADIUS
+}
+
+fn is_default_kerb_radius(mm: &i32) -> bool {
+    *mm == DEFAULT_KERB_RADIUS
+}
+
+fn default_blend_length() -> i32 {
+    DEFAULT_BLEND_LENGTH
+}
+
+fn is_default_blend_length(mm: &i32) -> bool {
+    *mm == DEFAULT_BLEND_LENGTH
+}
+
+impl RoadText {
+    /// The line-wide settings of `road`, as the file writes them (its first section goes with the
+    /// first point; `section` is set apart for a line with none).
+    pub fn of(road: &Road) -> Self {
+        Self {
+            road: None,
+            verge: None,
+            ground: road.ground,
+            half_width: None,
+            verge_width: None,
+            split_every: road.split_every,
+            main: road.main,
+            turns: None,
+            fades: None,
+            blend: road.blend,
+            gates: road.gates,
+            kerb_radius: road.kerb_radius,
+            blend_length: road.blend_length,
+            junctions: road.junctions,
+            ends: road.ends,
+            section: None,
+        }
+    }
+
+    /// The looks of the older shape as the section they were, if the settings have them: the four
+    /// that were needed are all there or none is (`label` names the line in the refusal).
+    fn legacy_section(&self, label: &str) -> Result<Option<RoadSection>, EditError> {
+        match (self.road, self.verge, self.half_width, self.verge_width) {
+            (Some(road), Some(verge), Some(half_width), Some(verge_width)) => {
+                Ok(Some(RoadSection {
+                    road,
+                    verge,
+                    half_width,
+                    verge_width,
+                    turns: self.turns.unwrap_or_default(),
+                    fades: self.fades.unwrap_or_default(),
+                    ..RoadSection::default()
+                }))
+            }
+            (None, None, None, None) if self.turns.is_none() && self.fades.is_none() => Ok(None),
+            _ => Err(EditError::new(format!(
+                "{label} has some of the looks a road line held before its sections did (road, verge, half_width and verge_width go together, with turns and fades): put all four on the line, or none and the looks in the first point's section"
+            ))),
+        }
+    }
+
+    /// The road these settings and `first` make.
+    fn road(&self, first: RoadSection) -> Road {
+        Road {
+            first,
+            ground: self.ground,
+            split_every: self.split_every,
+            main: self.main,
+            blend: self.blend,
+            gates: self.gates,
+            kerb_radius: self.kerb_radius,
+            blend_length: self.blend_length,
+            junctions: self.junctions,
+            ends: self.ends,
+        }
+    }
+
+    /// The settings as the older shape wrote them, for its check number: a turn or fade left at
+    /// what it is unless set was not written.
+    fn as_written_before(&self) -> Self {
+        Self {
+            turns: self.turns.filter(|t| !t.is_default()),
+            fades: self.fades.filter(|f| !f.is_default()),
+            ..self.clone()
+        }
+    }
+}
+
+/// `spec` and `points` as the file writes them: a road's first section is its first point's.
+pub fn spec_text(spec: &Spec, points: &[LinePoint]) -> (SpecText, Vec<LinePoint>) {
+    let mut points = points.to_vec();
+    let text = match spec {
+        Spec::Wall(w) => SpecText::Wall(*w),
+        Spec::Poles(p) => SpecText::Poles(*p),
+        Spec::Stream(s) => SpecText::Stream(*s),
+        Spec::Road(road) => {
+            let mut text = RoadText::of(road);
+            // (A section left on the first point is what the road is built with: it is the
+            // first, as `Line::settle_first_section` makes it.)
+            match points.first_mut() {
+                Some(p) => p.section = Some(p.section.unwrap_or(road.first)),
+                None => text.section = Some(road.first),
+            }
+            SpecText::Road(text)
+        }
+    };
+    (text, points)
+}
+
+/// What reading a road line in the older shape found to tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Upgrade {
+    /// The looks on the line are its first section now.
+    LooksMoved,
+    /// The first point had a section of its own, which the road was made with: it is the first
+    /// section, and the looks on the line are let go. They laid no face (the section's did); their
+    /// turns and fades nothing at all.
+    LooksKept {
+        /// The line's road or verge picture was not the section's.
+        pictures: bool,
+        /// The line's widths were not the section's: they placed the gates and a junction's marks,
+        /// which go by the section's now.
+        widths: bool,
+    },
+}
+
+/// A line read in an older shape: its label and what there is to tell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadNote {
+    pub line: String,
+    pub upgrade: Upgrade,
+}
+
+impl ReadNote {
+    /// What the editor tells of it.
+    pub fn text(&self) -> String {
+        self.upgrade.note(&self.line)
+    }
+
+    /// Whether reading it let go of something that differed (else it reads as it was).
+    pub fn let_go(&self) -> bool {
+        matches!(self.upgrade, Upgrade::LooksKept { pictures, widths } if pictures || widths)
+    }
+}
+
+impl Upgrade {
+    /// What the editor tells of a line `label` read so.
+    pub fn note(self, label: &str) -> String {
+        match self {
+            Upgrade::LooksMoved => format!(
+                "{label} was saved before every road line had a first section: its looks are the section at point 1 now (the road is built the same)"
+            ),
+            Upgrade::LooksKept { pictures, widths } => {
+                let differed = match (pictures, widths) {
+                    (true, true) => {
+                        "; the line's own road or verge picture and widths, which differed from the section's, are let go (they laid no face; the gates and a junction's marks, which went by the line's widths, go by the section's now)"
+                    }
+                    (true, false) => {
+                        "; the line's own road or verge picture, which differed from the section's and laid no face, is let go"
+                    }
+                    (false, true) => {
+                        "; the line's own widths, which differed from the section's, are let go (the gates and a junction's marks, which went by them, go by the section's now)"
+                    }
+                    (false, false) => "",
+                };
+                format!(
+                    "{label} was saved before every road line had a first section: the section at point 1, which the road was made with, is its first section{differed}"
+                )
+            }
+        }
+    }
+}
+
+/// A line's kind and points as read from the file: the spec, the points (a road's first point with
+/// no section of its own), the check number carried over to the new shape, and what there is to
+/// tell of an older shape.
+pub struct Read {
+    pub spec: Spec,
+    pub points: Vec<LinePoint>,
+    pub made_for: Option<u32>,
+    pub upgrade: Option<Upgrade>,
+}
+
+/// The line `label` as the file has it: `spec`, `points`, its check number `made_for` and its `tie`.
+pub fn read(
+    label: &str,
+    spec: SpecText,
+    mut points: Vec<LinePoint>,
+    made_for: Option<u32>,
+    tie: &Option<Tie>,
+) -> Result<Read, EditError> {
+    let text = match spec {
+        SpecText::Wall(w) => return Ok(plain(Spec::Wall(w), points, made_for)),
+        SpecText::Poles(p) => return Ok(plain(Spec::Poles(p), points, made_for)),
+        SpecText::Stream(s) => return Ok(plain(Spec::Stream(s), points, made_for)),
+        SpecText::Road(text) => text,
+    };
+    let legacy = text.legacy_section(label)?;
+    let own = match (points.first_mut(), text.section) {
+        (Some(_), Some(_)) => {
+            return Err(EditError::new(format!(
+                "{label} has a `section` of its own and points: the first point holds the first section"
+            )));
+        }
+        (Some(p), None) => p.section.take(),
+        (None, section) => section,
+    };
+    let (first, upgrade) = match (own, legacy) {
+        (Some(own), None) => (own, None),
+        (None, None) => (RoadSection::default(), None),
+        (None, Some(legacy)) => (legacy, Some(Upgrade::LooksMoved)),
+        (Some(own), Some(legacy)) => {
+            let upgrade = Upgrade::LooksKept {
+                pictures: own.road != legacy.road || own.verge != legacy.verge,
+                widths: own.half_width != legacy.half_width
+                    || own.verge_width != legacy.verge_width,
+            };
+            (own, Some(upgrade))
+        }
+    };
+    let spec = Spec::Road(text.road(first));
+    // A line built in the older shape is built in the new: what it was made from is the same.
+    let made_for = match made_for {
+        Some(old) if upgrade.is_some() => {
+            let mut before = points.clone();
+            if let (Some(p), Some(_)) = (before.first_mut(), own) {
+                p.section = own;
+            }
+            let was = super::lines::fingerprint_of(
+                &before,
+                &SpecText::Road(text.as_written_before()),
+                tie,
+            );
+            if was == old {
+                let (now_spec, now_points) = spec_text(&spec, &points);
+                Some(super::lines::fingerprint_of(&now_points, &now_spec, tie))
+            } else {
+                Some(old)
+            }
+        }
+        other => other,
+    };
+    Ok(Read {
+        spec,
+        points,
+        made_for,
+        upgrade,
+    })
+}
+
+fn plain(spec: Spec, points: Vec<LinePoint>, made_for: Option<u32>) -> Read {
+    Read {
+        spec,
+        points,
+        made_for,
+        upgrade: None,
+    }
+}
+
+/// What a road line's stage was last made from, as the file writes it (`RoadMade`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoadMadeText {
+    pub points: Vec<LinePoint>,
+    pub road: RoadText,
+}
+
+impl RoadMadeText {
+    pub fn of(made: &super::lines::RoadMade) -> Self {
+        let (spec, points) = spec_text(&Spec::Road(made.road), &made.points);
+        let SpecText::Road(road) = spec else {
+            unreachable!("a road's settings are written as a road's")
+        };
+        Self { points, road }
+    }
+
+    /// What it was made from (an older shape read as `read` reads a line's).
+    pub fn into_made(self, label: &str) -> Result<super::lines::RoadMade, EditError> {
+        let mut points = self.points;
+        let legacy = self.road.legacy_section(label)?;
+        let own = match points.first_mut() {
+            Some(p) => p.section.take(),
+            None => self.road.section,
+        };
+        let first = own.or(legacy).unwrap_or_default();
+        Ok(super::lines::RoadMade {
+            points,
+            road: self.road.road(first),
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::super::lines::{Line, LinePoint, LineText, Spec};
+    use super::super::look::Look;
+    use super::super::road_line::{self, Road};
+    use super::super::road_sections::{RoadSection, Sides};
+    use super::*;
+
+    /// A main road and a secondary road as the editor wrote them before every road line had a
+    /// first section (taken from that editor's file, with the check numbers it gave them): the
+    /// main road's looks on the line and a town section at point 3; the secondary road's looks on
+    /// the line and, at its first point, a section of its own with another road and width.
+    const OLD_MAIN: &str = r#"
+id = 1
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+gates = true
+made_for = 974919494
+road = { kind = 4, texture = 68, switches = 0, second_kind = 0, second_texture = 0 }
+verge = { kind = 4, texture = 80, switches = 0, second_kind = 0, second_texture = 0 }
+ground = { kind = 4, texture = 87, switches = 0, second_kind = 0, second_texture = 0 }
+[[points]]
+x = 0
+z = 0
+smooth = true
+[[points]]
+x = 60000
+z = 10000
+smooth = true
+[[points]]
+x = 120000
+z = 0
+smooth = true
+[points.section]
+half_width = 5000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+road = { kind = 4, texture = 69, switches = 0, second_kind = 0, second_texture = 0 }
+verge = { kind = 4, texture = 80, switches = 0, second_kind = 0, second_texture = 0 }
+sidewalks = { sides = "both", kerb = 150, kerb_angle = 127, width = 2000, look = { kind = 4, texture = 96, switches = 0, second_kind = 0, second_texture = 0 } }
+[[points]]
+x = 180000
+z = -10000
+smooth = true
+[[points]]
+x = 240000
+z = 0
+smooth = true
+[[points]]
+x = 300000
+z = 20000
+smooth = true
+"#;
+
+    const OLD_SIDE: &str = r#"
+id = 2
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+made_for = 2145014764
+road = { kind = 4, texture = 68, switches = 0, second_kind = 0, second_texture = 0 }
+verge = { kind = 4, texture = 80, switches = 0, second_kind = 0, second_texture = 0 }
+ground = { kind = 4, texture = 87, switches = 0, second_kind = 0, second_texture = 0 }
+[[points]]
+x = 120000
+z = 0
+smooth = true
+[points.section]
+half_width = 3000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+road = { kind = 7, texture = 70, switches = 0, second_kind = 0, second_texture = 0 }
+verge = { kind = 4, texture = 80, switches = 0, second_kind = 0, second_texture = 0 }
+sidewalks = { sides = "none", kerb = 150, kerb_angle = 127, width = 2000, look = { kind = 0, texture = 0, switches = 0, second_kind = 0, second_texture = 0 } }
+[[points]]
+x = 125000
+z = 60000
+smooth = true
+[[points]]
+x = 130000
+z = 120000
+smooth = true
+"#;
+
+    /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines built
+    /// before every road line had a first section.
+    const OLD_COURSE: (u64, usize) = (0xfe2a_ae19_ece9_b742, 67052);
+
+    fn look(kind: u8, texture: u16) -> Look {
+        Look {
+            kind,
+            texture,
+            ..Look::default()
+        }
+    }
+
+    fn read(text: &str, notes: &mut Vec<ReadNote>) -> Line {
+        let text: LineText = toml::from_str(text).unwrap();
+        text.into_line_noting(0..0, notes).unwrap()
+    }
+
+    fn road_of(line: &Line) -> Road {
+        match line.spec {
+            Spec::Road(r) => r,
+            _ => panic!("not a road"),
+        }
+    }
+
+    fn course_of(lines: &[&Line]) -> (u64, usize) {
+        let roads: Vec<(&Line, Road)> = lines.iter().map(|l| (*l, road_of(l))).collect();
+        let built = road_line::build_stage(&roads).unwrap();
+        let file = built.image.pack();
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in file.iter().chain(built.map.iter()) {
+            h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+        }
+        (h, file.len())
+    }
+
+    fn straight(n: i32) -> Line {
+        let mut line = Line::new(
+            1,
+            Spec::Road(Road {
+                first: RoadSection {
+                    road: look(4, 1),
+                    verge: look(4, 2),
+                    ..RoadSection::default()
+                },
+                ground: look(4, 3),
+                ..Road::default()
+            }),
+        );
+        line.points = (0..n).map(|k| LinePoint::new(k * 50_000, 0)).collect();
+        line
+    }
+
+    #[test]
+    fn an_old_file_reads_as_first_sections_builds_the_same_course_and_stays_built() {
+        let mut notes = Vec::new();
+        let main = read(OLD_MAIN, &mut notes);
+        let side = read(OLD_SIDE, &mut notes);
+        // The main road's looks on the line are its first section; the town section stays at
+        // point 3, and the first point holds none of its own.
+        let first = road_of(&main).first;
+        assert_eq!((first.road, first.verge), (look(4, 68), look(4, 80)));
+        assert_eq!((first.half_width, first.verge_width), (4000, 4000));
+        assert_eq!(first.sidewalks.sides, Sides::None);
+        assert!(main.points[0].section.is_none());
+        assert_eq!(main.points[2].section.map(|s| s.half_width), Some(5000));
+        // The secondary road's own section at its first point is its first section.
+        let first = road_of(&side).first;
+        assert_eq!((first.road, first.half_width), (look(7, 70), 3000));
+        assert!(side.points[0].section.is_none());
+        assert_eq!(course_of(&[&main, &side]), OLD_COURSE);
+        // Both were built in the old shape and are in the new: nothing to apply again.
+        assert!(main.is_built() && side.is_built());
+        assert_eq!(
+            notes,
+            [
+                ReadNote {
+                    line: "Road line 1".to_owned(),
+                    upgrade: Upgrade::LooksMoved,
+                },
+                ReadNote {
+                    line: "Secondary road line 2".to_owned(),
+                    upgrade: Upgrade::LooksKept {
+                        pictures: true,
+                        widths: true,
+                    },
+                },
+            ]
+        );
+        assert!(!notes[0].let_go() && notes[1].let_go());
+    }
+
+    #[test]
+    fn an_old_file_is_written_in_the_new_shape_and_reads_back_with_nothing_to_tell() {
+        let mut notes = Vec::new();
+        let main = read(OLD_MAIN, &mut notes);
+        let text = toml::to_string(&LineText::of(&main)).unwrap();
+        let table: toml::Table = text.parse().unwrap();
+        for key in [
+            "road",
+            "verge",
+            "half_width",
+            "verge_width",
+            "turns",
+            "fades",
+        ] {
+            assert!(!table.contains_key(key), "{key} on the line: {text}");
+        }
+        assert!(table.contains_key("ground"), "{text}");
+        let first = &table["points"].as_array().unwrap()[0];
+        assert!(first.get("section").is_some(), "{text}");
+        let mut again = Vec::new();
+        let back = read(&text, &mut again);
+        assert_eq!(back, main);
+        assert!(again.is_empty(), "{again:?}");
+        assert!(back.is_built());
+        assert_eq!(course_of(&[&back, &read(OLD_SIDE, &mut notes)]), OLD_COURSE);
+    }
+
+    #[test]
+    fn an_old_line_that_was_not_built_still_is_not() {
+        let changed = OLD_MAIN.replace("made_for = 974919494", "made_for = 1");
+        let line = read(&changed, &mut Vec::new());
+        assert_eq!(line.made_for, Some(1));
+        assert!(!line.is_built());
+    }
+
+    #[test]
+    fn some_of_the_old_looks_without_the_others_are_refused() {
+        let partial = OLD_MAIN.replace("half_width = 4000\n", "");
+        let text: LineText = toml::from_str(&partial).unwrap();
+        let why = text.into_line(0..0).unwrap_err().0;
+        assert!(
+            why.contains("road, verge, half_width and verge_width"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn every_road_line_has_a_first_section_at_its_first_point() {
+        let mut line = straight(4);
+        let first = road_of(&line).first;
+        assert_eq!(line.section_from(0), Some(first));
+        assert_eq!(line.section_from(1), None);
+        assert_eq!(line.section_at(3), Some(first));
+        // A section at point 3 holds from there; the first point's is the road's first.
+        let town = RoadSection {
+            half_width: 6000,
+            ..first
+        };
+        line.points[2].section = Some(town);
+        assert_eq!(line.section_at(1), Some(first));
+        assert_eq!(line.section_at(3), Some(town));
+        if let Some(s) = line.section_from_mut(0) {
+            s.verge_width = 2000;
+        }
+        assert_eq!(road_of(&line).first.verge_width, 2000);
+        // A section left at the first point is the road's first.
+        line.points[0].section = Some(town);
+        line.settle_first_section();
+        assert_eq!(road_of(&line).first, town);
+        assert!(line.points[0].section.is_none());
+        // A wall has no sections.
+        let wall = Line::new(2, Spec::Wall(super::super::lines::Wall::default()));
+        assert_eq!(wall.section_from(0), None);
+        assert_eq!(wall.section_at(0), None);
+    }
+
+    #[test]
+    fn taking_the_first_point_away_keeps_a_first_section() {
+        use super::super::line_tool;
+        use std::collections::BTreeSet;
+        let mut line = straight(4);
+        let first = road_of(&line).first;
+        let town = RoadSection {
+            half_width: 6000,
+            ..first
+        };
+        line.points[1].section = Some(town);
+        line_tool::remove_points(&mut line, &mut BTreeSet::from([0]));
+        assert_eq!(road_of(&line).first, town);
+        assert!(line.points.iter().all(|p| p.section.is_none()));
+        // With no section at the new first point the road keeps its first section.
+        let mut plain = straight(4);
+        line_tool::remove_points(&mut plain, &mut BTreeSet::from([0]));
+        assert_eq!(road_of(&plain).first, first);
+    }
+
+    #[test]
+    fn a_road_line_with_no_points_keeps_its_first_section_in_the_file() {
+        let mut line = straight(0);
+        if let Spec::Road(r) = &mut line.spec {
+            r.split_every = 300_000;
+        }
+        assert!(line.problem().is_some_and(|why| why.contains("two")));
+        let text = toml::to_string(&LineText::of(&line)).unwrap();
+        let mut notes = Vec::new();
+        let back = read(&text, &mut notes);
+        assert!(notes.is_empty());
+        assert!(back.points.is_empty());
+        assert_eq!(back, line);
+        assert!(text.contains("[section"), "{text}");
+        // A first point given back holds it again.
+        let mut again = back.clone();
+        again.points.push(LinePoint::new(0, 0));
+        let text = toml::to_string(&LineText::of(&again)).unwrap();
+        assert!(!text.contains("\n[section"), "{text}");
+        assert_eq!(read(&text, &mut notes), again);
+        // Both a section of the line's own and points are refused.
+        let mut both = LineText::of(&again);
+        if let SpecText::Road(r) = &mut both.spec {
+            r.section = Some(RoadSection::default());
+        }
+        let why = both.into_line(0..0).unwrap_err().0;
+        assert!(why.contains("first point holds"), "{why}");
+    }
+}

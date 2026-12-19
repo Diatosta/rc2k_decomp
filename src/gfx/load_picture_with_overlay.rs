@@ -20,10 +20,24 @@ pub fn load_picture_with_overlay_in(
     system: &crate::system::owner::System,
     strings: &crate::strings::owner::Strings,
 ) -> Result<bool, Refused> {
+    load_picture_under_overlay_in(path, overlay_path, &|_| Ok(()), gfx, system, strings)
+}
+
+/// `load_picture_with_overlay_in` with `under` laying more over the picture before the overlay
+/// goes on (a mod's own picture of the screen, under the game's title bar).
+pub fn load_picture_under_overlay_in(
+    path: &dyn crate::memory::session::TextPlace,
+    overlay_path: &dyn crate::memory::session::TextPlace,
+    under: &dyn Fn(&crate::gfx::owner::Gfx) -> Result<(), Refused>,
+    gfx: &crate::gfx::owner::Gfx,
+    system: &crate::system::owner::System,
+    strings: &crate::strings::owner::Strings,
+) -> Result<bool, Refused> {
     let pictures = &gfx.pictures;
     if !load_picture_with(path, gfx, system)? {
         return Ok(true);
     }
+    under(gfx)?;
     let list = &strings.lexicon.memory.memory;
     // The overlay's buffer is Rust's (`gfx::picture`), counted on the list as the game's block was,
     // given back with it.

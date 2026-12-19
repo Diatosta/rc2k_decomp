@@ -310,6 +310,158 @@ pub struct RaceSetup {
     pub conditions: Conditions,
     /// Set for a race on a rally made for it from the program's own list of stages.
     pub made: Option<MadeRally>,
+    /// Set for a series of rallies (`CourseRef::Series`): `rally` and `made` are then its first
+    /// rally's, and each next rally's in turn as the series goes on.
+    pub series: Option<SeriesPlan>,
+}
+
+/// A series a program started (`CourseRef::Series`), checked: the game's championship flow runs
+/// its rallies one after another, each a rally made of its stages (`MadeRally`) in a section of
+/// its own, with the services where the series puts them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeriesPlan {
+    pub rallies: Vec<SeriesRallyPlan>,
+    /// The points by place, the winner's first.
+    pub points: Vec<u32>,
+    /// Which classes of the game's drivers race (bit `n` for class `n`).
+    pub classes: ClassMask,
+    /// The series' welcome picture, a path in the program's mod.
+    pub welcome: Option<String>,
+    /// The kept state to go on from.
+    pub resume: Option<Vec<u8>>,
+}
+
+/// One rally of a series.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeriesRallyPlan {
+    /// The rally's name, the mod's text resolved.
+    pub name: String,
+    /// Its welcome picture and its head in the tables: paths in the program's mod.
+    pub picture: Option<String>,
+    pub logo: Option<String>,
+    /// The game's finish scene the rally ends with (its rally's place, 0 to 5); none: the scene
+    /// of the rally's own place.
+    pub finish_scene: Option<u8>,
+    /// The stages and services in order.
+    pub legs: Vec<rc2k_program::action::Leg>,
+}
+
+impl SeriesRallyPlan {
+    /// The rally's stages, in order.
+    pub fn stages(&self) -> Vec<StageRef> {
+        self.legs
+            .iter()
+            .filter_map(|leg| match leg {
+                rc2k_program::action::Leg::Stage(stage) => Some(*stage),
+                rc2k_program::action::Leg::Service { .. } => None,
+            })
+            .collect()
+    }
+}
+
+/// A set of the four classes of the game's drivers: bit `n` is class `n`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct ClassMask(pub u8);
+
+impl ClassMask {
+    /// The classes the game's own championship ranks overall: all but class 0, whose drivers race
+    /// in the A8 championship.
+    pub const CHAMPIONSHIP: ClassMask = ClassMask(0b1110);
+    /// Every class.
+    pub const ALL: ClassMask = ClassMask(0b1111);
+
+    /// The mask of `classes` (each 0 to 3).
+    pub fn of(classes: &[u8]) -> ClassMask {
+        ClassMask(classes.iter().fold(0, |mask, &c| mask | (1 << (c & 3))))
+    }
+
+    /// Whether class `class` is in the set.
+    pub fn has(self, class: u32) -> bool {
+        class < 4 && self.0 & (1 << class) != 0
+    }
+
+    /// The first class in the set (0 for an empty set).
+    pub fn first(self) -> u32 {
+        (0..4).find(|&c| self.has(c)).unwrap_or(0)
+    }
+}
+
+/// One record of a section of a series' rally: its welcome, a service with its time allowed in
+/// seconds, the stage `n` of the rally (from 0), in order. The section's end follows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeriesSlot {
+    Welcome,
+    Service { seconds: u32 },
+    Stage(usize),
+}
+
+/// The records of a series rally's section: the welcome, then its legs in order.
+pub fn series_section(legs: &[rc2k_program::action::Leg]) -> Vec<SeriesSlot> {
+    use rc2k_program::action::Leg;
+    let mut stage = 0;
+    std::iter::once(SeriesSlot::Welcome)
+        .chain(legs.iter().map(|leg| match leg {
+            Leg::Stage(_) => {
+                stage += 1;
+                SeriesSlot::Stage(stage - 1)
+            }
+            Leg::Service { minutes } => SeriesSlot::Service {
+                seconds: minutes * 60,
+            },
+        }))
+        .collect()
+}
+
+/// The minutes from one stage's start to the next's in a series' rally, a service between them
+/// adding its own.
+pub const SERIES_STAGE_GAP: u32 = 55;
+/// How long before the stage after it a service of a series' rally opens, in minutes.
+pub const SERIES_SERVICE_LEAD: u32 = 15;
+
+/// The times of day (hours * 100 + minutes) of a series rally's records, in order: the first stage
+/// starts at `first`, each later stage `SERIES_STAGE_GAP` minutes after the one before plus the
+/// minutes of a service between them, and a service opens `SERIES_SERVICE_LEAD` minutes before the
+/// stage after it. None for the welcome, and for a service with no stage after it.
+pub fn series_times(slots: &[SeriesSlot], first: u32) -> Vec<Option<u32>> {
+    let minutes = |hhmm: u32| hhmm / 100 * 60 + hhmm % 100;
+    let hhmm = |minutes: u32| (minutes / 60 % 24) * 100 + minutes % 60;
+    let mut starts = vec![None; slots.len()];
+    let mut clock = minutes(first);
+    let mut any_stage = false;
+    for (at, slot) in slots.iter().enumerate() {
+        match *slot {
+            SeriesSlot::Stage(_) => {
+                starts[at] = Some(clock);
+                clock += SERIES_STAGE_GAP;
+                any_stage = true;
+            }
+            SeriesSlot::Service { seconds } if any_stage => clock += seconds / 60,
+            _ => {}
+        }
+    }
+    let mut times = vec![None; slots.len()];
+    for at in 0..slots.len() {
+        times[at] = match slots[at] {
+            SeriesSlot::Welcome => None,
+            SeriesSlot::Stage(_) => starts[at].map(hhmm),
+            SeriesSlot::Service { .. } => starts[at + 1..]
+                .iter()
+                .flatten()
+                .next()
+                .map(|&start| hhmm(start.saturating_sub(SERIES_SERVICE_LEAD))),
+        };
+    }
+    times
+}
+
+/// The points of place `place` (from 1) by the table `points` (the winner's first); a place
+/// past the table scores 0.
+pub fn place_points(points: &[u32], place: u32) -> u32 {
+    (place as usize)
+        .checked_sub(1)
+        .and_then(|n| points.get(n))
+        .copied()
+        .unwrap_or(0)
 }
 
 /// The conditions a program gives its race in place of the stage's own: a look (a stage's
@@ -847,6 +999,59 @@ impl Bytes<'_> {
 }
 
 #[cfg(test)]
+mod series_tests {
+    use super::*;
+    use rc2k_program::action::{Leg, StageRef};
+
+    #[test]
+    fn a_series_rally_is_its_welcome_and_its_legs_and_its_times_follow_on() {
+        let legs = [
+            Leg::Service { minutes: 30 },
+            Leg::Stage(StageRef::new(41, false)),
+            Leg::Stage(StageRef::new(1000, true)),
+            Leg::Service { minutes: 15 },
+            Leg::Stage(StageRef::new(42, false)),
+        ];
+        let slots = series_section(&legs);
+        assert_eq!(
+            slots,
+            [
+                SeriesSlot::Welcome,
+                SeriesSlot::Service { seconds: 1800 },
+                SeriesSlot::Stage(0),
+                SeriesSlot::Stage(1),
+                SeriesSlot::Service { seconds: 900 },
+                SeriesSlot::Stage(2),
+            ]
+        );
+        // 13:00, 13:55, then 14:50 and the service's quarter of an hour: 15:05.
+        assert_eq!(
+            series_times(&slots, 1300),
+            [
+                None,
+                Some(1245),
+                Some(1300),
+                Some(1355),
+                Some(1450),
+                Some(1505)
+            ]
+        );
+        assert_eq!(place_points(&[10, 8], 2), 8);
+        assert_eq!(place_points(&[10, 8], 3), 0);
+        assert_eq!(place_points(&[10, 8], 0), 0);
+    }
+
+    #[test]
+    fn a_class_mask_has_its_classes_and_its_first() {
+        let mask = ClassMask::of(&[3, 1]);
+        assert!(mask.has(1) && mask.has(3) && !mask.has(0) && !mask.has(4));
+        assert_eq!(mask.first(), 1);
+        assert_eq!(ClassMask::CHAMPIONSHIP.first(), 1);
+        assert!(ClassMask::ALL.has(0));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -940,6 +1145,7 @@ mod tests {
             time_trial: false,
             conditions: Conditions::default(),
             made: None,
+            series: None,
         };
         assert!(race(MODIFIER_NEUTRAL).is_plain());
         assert!(!race(MODIFIER_NEUTRAL).play_record(None).changes_play());
@@ -959,6 +1165,7 @@ mod tests {
             time_trial: false,
             conditions: Conditions::default(),
             made: None,
+            series: None,
         };
         // The game's own race, with or without a look its rally's file gives the stage: counted.
         assert!(!kept_out_of_records(None));
@@ -990,6 +1197,7 @@ mod tests {
             time_trial: true,
             conditions: Conditions::default(),
             made: None,
+            series: None,
         };
         assert!(plain.is_plain() && !plain.conditions.is_given());
         let rain = FallRecord {
@@ -1213,6 +1421,7 @@ mod tests {
             time_trial: true,
             conditions: Conditions::default(),
             made,
+            series: None,
         };
         assert!(race(None).is_plain());
         assert!(
@@ -1239,6 +1448,7 @@ mod tests {
             time_trial,
             conditions: Conditions::default(),
             made: None,
+            series: None,
         };
         assert!(race(false, &[]).is_plain());
         assert!(race(true, &[]).is_plain());

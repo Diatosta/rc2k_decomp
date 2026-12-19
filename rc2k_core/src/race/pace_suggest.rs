@@ -218,6 +218,7 @@ pub fn joinable(existing: &[Note], taken: &[Note], route: &Route) -> (Vec<Note>,
 mod tests {
     use super::*;
     use crate::race::pace_file::{Corner, Phrase, Side};
+    use crate::stage_edit::road_sections::RoadSection;
 
     /// The finder's grade is the game's (`race::pace::corner`), over lengths and turns of every
     /// size and sign.
@@ -258,8 +259,11 @@ mod tests {
             ..Look::default()
         };
         let road = Road {
-            road: look(0x44),
-            verge: look(0x50),
+            first: RoadSection {
+                road: look(0x44),
+                verge: look(0x50),
+                ..RoadSection::default()
+            },
             ground: look(0x57),
             ..Road::default()
         };

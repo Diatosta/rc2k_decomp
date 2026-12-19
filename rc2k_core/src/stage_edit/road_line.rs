@@ -45,9 +45,9 @@ use super::road_fork_ground;
 use super::road_height;
 use super::road_hub;
 use super::road_junction::{self, Plan};
-use super::road_looks::{self, PictureTurns};
+use super::road_looks;
 use super::road_network::PlaceOverride;
-use super::road_over::{self, Fade, Fades};
+use super::road_over::{self, Fade};
 use super::road_rivals::{Footprint, Rivals};
 use super::road_route::{self, Placed, RoadEnds, RouteEnd};
 use super::road_sections::{Along, Cross, EASE, RoadSection};
@@ -162,58 +162,40 @@ const LIFT_REACHED: f64 = 0.2;
 const POINTS: usize = 8;
 const BANDS: usize = POINTS - 1;
 
-/// What a road line makes: the looks of the road, the verge beside it and the ground beyond, the road's
-/// half width and the verge's width (millimetres), and the metres between two timed places.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// What a road line makes: its first section (the looks and widths the road has from its first
+/// point until another section says otherwise), the ground's picture, and the settings that hold for
+/// the whole line. The lines file writes the first section as the first point's `section`
+/// (`road_file`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Road {
-    pub road: Look,
-    pub verge: Look,
+    /// The section that starts at the line's first point: the road's and the verge's looks, the
+    /// widths, the sidewalks, the ground's widths, the pictures' turns and fades.
+    pub first: RoadSection,
+    /// The ground's picture beyond the verge, the whole line's: a section sets the ground's widths,
+    /// fade and turn but not its picture (Apply lays the stage's land round the main road with it).
     pub ground: Look,
-    pub half_width: i32,
-    pub verge_width: i32,
     /// The spacing of the splits, in millimetres.
     pub split_every: i32,
     /// Whether this is the stage's main road (one per stage: the route, the timed places, the
     /// cameras, the map and the computer drivers' line are its); a road that is not is a secondary
     /// road, laid with no route, which joins the roads it meets (`road_junction`).
-    #[serde(default = "is_main_by_default", skip_serializing_if = "is_main")]
     pub main: bool,
-    /// How the pictures of the verge, the sidewalks and the ground are turned against the road
-    /// (until a section says otherwise).
-    #[serde(default, skip_serializing_if = "PictureTurns::is_default")]
-    pub turns: PictureTurns,
-    /// How the pictures over the road, the verge, the sidewalk's top and the ground fade across
-    /// them (until a section says otherwise).
-    #[serde(default, skip_serializing_if = "Fades::is_default")]
-    pub fades: Fades,
     /// Whether the pictures blend where a section changes them, and over how far.
-    #[serde(default, skip_serializing_if = "PictureBlend::is_default")]
     pub blend: PictureBlend,
     /// Whether the stage's timed places are given the game's own posts (`road_gates`): this road's
     /// start line, splits and finish line, when it is the main road.
-    #[serde(default = "is_main_by_default")]
     pub gates: bool,
     /// The radius, in millimetres, of the kerbs round the corners where this road starts or ends on
     /// another (a point's own `corner` overrides it); 0 is a sharp corner.
-    #[serde(
-        default = "default_kerb_radius",
-        skip_serializing_if = "is_default_kerb_radius"
-    )]
     pub kerb_radius: i32,
     /// The metres, in millimetres, over which this road eases between a junction's straight run and
     /// its drawn curve.
-    #[serde(
-        default = "default_blend_length",
-        skip_serializing_if = "is_default_blend_length"
-    )]
     pub blend_length: i32,
     /// How the stage's junctions are built (the main road's setting is the stage's).
-    #[serde(default, skip_serializing_if = "JunctionBuild::is_default")]
     pub junctions: JunctionBuild,
     /// For the main road: whether the road ends at its line's first and last points with its
     /// run-up and run-out inside the line, or goes on straight past them (`road_route`). A file
     /// that does not say is a road past its points, as it was built.
-    #[serde(default, skip_serializing_if = "RoadEnds::is_default")]
     pub ends: RoadEnds,
 }
 
@@ -230,47 +212,18 @@ pub enum JunctionBuild {
 }
 
 impl JunctionBuild {
-    fn is_default(&self) -> bool {
+    pub fn is_default(&self) -> bool {
         *self == JunctionBuild::Hubs
     }
-}
-
-fn default_kerb_radius() -> i32 {
-    DEFAULT_KERB_RADIUS
-}
-
-fn is_default_kerb_radius(mm: &i32) -> bool {
-    *mm == DEFAULT_KERB_RADIUS
-}
-
-fn default_blend_length() -> i32 {
-    DEFAULT_BLEND_LENGTH
-}
-
-fn is_default_blend_length(mm: &i32) -> bool {
-    *mm == DEFAULT_BLEND_LENGTH
-}
-
-fn is_main_by_default() -> bool {
-    true
-}
-
-fn is_main(main: &bool) -> bool {
-    *main
 }
 
 impl Default for Road {
     fn default() -> Self {
         Self {
-            road: Look::default(),
-            verge: Look::default(),
+            first: RoadSection::default(),
             ground: Look::default(),
-            half_width: 4000,
-            verge_width: 4000,
             split_every: 240_000,
             main: true,
-            turns: PictureTurns::default(),
-            fades: Fades::default(),
             blend: PictureBlend::default(),
             gates: true,
             kerb_radius: DEFAULT_KERB_RADIUS,
@@ -283,34 +236,30 @@ impl Default for Road {
 
 impl Road {
     /// Why the settings cannot make a road, if they cannot.
+    /// (The first section is checked with the line's other sections, by point.)
     pub fn problem(&self, label: &str) -> Option<String> {
-        for (name, look) in [
-            ("road", self.road),
-            ("verge", self.verge),
-            ("ground", self.ground),
-        ] {
-            if look.texture == 0 {
-                return Some(format!("{label}: choose the {name}'s picture first"));
-            }
+        if self.ground.texture == 0 {
+            return Some(format!("{label}: choose the ground's picture first"));
         }
         self.limit_problem(label)
     }
 
-    /// Why a number of the settings is past its limits, if it is (what a file is held to when it is
-    /// read: a road not yet given its pictures is still read).
+    /// Why a number of the line's own settings (and its first section's widths) is past its limits,
+    /// if it is (what a file is held to when it is read: a road not yet given its pictures is still
+    /// read).
     pub fn limit_problem(&self, label: &str) -> Option<String> {
-        if !HALF_WIDTHS.contains(&self.half_width) {
+        if !HALF_WIDTHS.contains(&self.first.half_width) {
             return Some(format!(
                 "{label}: the road's half width is {} mm, it must be {} to {}",
-                self.half_width,
+                self.first.half_width,
                 HALF_WIDTHS.start(),
                 HALF_WIDTHS.end()
             ));
         }
-        if !VERGES.contains(&self.verge_width) {
+        if !VERGES.contains(&self.first.verge_width) {
             return Some(format!(
                 "{label}: the verge is {} mm wide, it must be {} to {}",
-                self.verge_width,
+                self.first.verge_width,
                 VERGES.start(),
                 VERGES.end()
             ));
@@ -388,7 +337,7 @@ pub(super) fn verge_bend_radius(inner: f64) -> f64 {
 /// A bend tighter than the verge and the ground need has them end where the ground of the two legs
 /// meets, as at a street corner of the game's stages.
 pub fn least_radius(road: &Road) -> f64 {
-    f64::from(road.half_width) / MM + CORNER_EDGE
+    f64::from(road.first.half_width) / MM + CORNER_EDGE
 }
 
 pub(super) type V2 = [f64; 2];
@@ -4360,8 +4309,11 @@ mod tests {
             ..Look::default()
         };
         Road {
-            road: look(0x44),
-            verge: look(0x50),
+            first: RoadSection {
+                road: look(0x44),
+                verge: look(0x50),
+                ..RoadSection::default()
+            },
             ground: look(0x57),
             ..Road::default()
         }
@@ -4594,7 +4546,8 @@ mod tests {
 
     #[test]
     fn a_road_file_from_before_the_choice_is_a_road_past_its_points() {
-        let old: Road = toml::from_str(
+        use super::super::road_file::RoadText;
+        let old: RoadText = toml::from_str(
             "road = { kind = 4, texture = 1, switches = 0, second_kind = 0, second_texture = 0 }\n\
              verge = { kind = 4, texture = 1, switches = 0, second_kind = 0, second_texture = 0 }\n\
              ground = { kind = 4, texture = 1, switches = 0, second_kind = 0, second_texture = 0 }\n\
@@ -4602,15 +4555,22 @@ mod tests {
         )
         .unwrap();
         assert_eq!(old.ends, RoadEnds::PastPoints);
-        let text = toml::to_string(&old).unwrap();
+        let road = Road {
+            ground: old.ground,
+            ..Road::default()
+        };
+        let text = toml::to_string(&RoadText::of(&road)).unwrap();
         assert!(!text.contains("ends"), "{text}");
         let new = Road {
             ends: RoadEnds::AtPoints,
-            ..old
+            ..road
         };
-        let text = toml::to_string(&new).unwrap();
+        let text = toml::to_string(&RoadText::of(&new)).unwrap();
         assert!(text.contains("ends = \"at_points\""), "{text}");
-        assert_eq!(toml::from_str::<Road>(&text).unwrap(), new);
+        assert_eq!(
+            toml::from_str::<RoadText>(&text).unwrap(),
+            RoadText::of(&new)
+        );
     }
 
     #[test]
@@ -4968,8 +4928,8 @@ mod tests {
         let corner = line(&[(0, 0), (100, 0), (100, 100)]);
         assert!(build(&corner, &settings()).unwrap().warnings.is_empty());
         let mut wide = settings();
-        wide.half_width = 10_000;
-        wide.verge_width = 10_000;
+        wide.first.half_width = 10_000;
+        wide.first.verge_width = 10_000;
         let made = build(&corner, &wide).unwrap_or_else(|e| panic!("{e}"));
         loads(&made, "wide corner");
         let why = &told(&made, "radius").first().expect("a warning").message;
@@ -5066,8 +5026,8 @@ mod tests {
         // Wide verges need more room: the same hairpin with 10 m of verge each side is built,
         // and its parts that come within their own width are told.
         let mut wide = settings();
-        wide.verge_width = 10_000;
-        wide.half_width = 10_000;
+        wide.first.verge_width = 10_000;
+        wide.first.half_width = 10_000;
         let made = build(&hairpin(), &wide).unwrap_or_else(|e| panic!("{e}"));
         loads(&made, "wide hairpin");
         assert!(
@@ -5211,10 +5171,12 @@ mod tests {
         many.split_every = 100_000;
         assert!(build(&l, &many).unwrap_err().0.contains("timed places"));
         let mut none = settings();
-        none.verge.texture = 0;
-        assert!(none.problem("x").unwrap().contains("verge"));
+        none.first.verge.texture = 0;
+        assert!(none.first.problem("x").unwrap().contains("verge"));
+        none.ground.texture = 0;
+        assert!(none.problem("x").unwrap().contains("ground"));
         let mut wide = settings();
-        wide.half_width = 12_000;
+        wide.first.half_width = 12_000;
         assert!(wide.problem("x").unwrap().contains("half width"));
     }
 
@@ -5639,7 +5601,7 @@ mod tests {
     fn gravel_town_gravel() -> Line {
         let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
         l.points[1].section = Some(town());
-        l.points[2].section = Some(RoadSection::of_road(&settings()));
+        l.points[2].section = Some(settings().first);
         l
     }
 
@@ -5725,7 +5687,7 @@ mod tests {
         }
         let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
         l.points[1].section = Some(section);
-        l.points[2].section = Some(RoadSection::of_road(&settings()));
+        l.points[2].section = Some(settings().first);
         l
     }
 
@@ -5781,7 +5743,7 @@ mod tests {
         section.set_walk(1, left);
         let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
         l.points[1].section = Some(section);
-        l.points[2].section = Some(RoadSection::of_road(&settings()));
+        l.points[2].section = Some(settings().first);
         let made = built(&l);
         assert_eq!(course_problem(&made.image.pack()), None);
         // In the town, the right side (z > 0) has the shared pictures and the left side its own.
@@ -5815,7 +5777,7 @@ mod tests {
     /// A line whose road changes from the picture 0x44 to 0x45 (and its verge from 0x50 to 0x51) at
     /// 400 m, with the blend of `blend` metres (none: off).
     fn switching(blend: Option<i32>) -> (Line, Road) {
-        let mut section = RoadSection::of_road(&settings());
+        let mut section = settings().first;
         section.road = section_look(0x45);
         section.verge = section_look(0x51);
         let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
@@ -5906,7 +5868,7 @@ mod tests {
     #[test]
     fn a_face_with_a_picture_over_its_own_keeps_it_in_a_blend() {
         let (l, mut road) = switching(Some(8));
-        road.road.second_texture = 0x60;
+        road.first.road.second_texture = 0x60;
         let made = build(&l, &road).unwrap_or_else(|e| panic!("{e}"));
         for (_, over, _) in blended(&made, Band::Road) {
             assert!(over == 0 || over == 0x60);
@@ -6125,7 +6087,7 @@ mod tests {
         // A section equal to the line's own settings with no sidewalks makes the road the same as
         // having none, but for the cuts at its start.
         let mut l = line(&[(0, 0), (200, 0), (400, 0)]);
-        l.points[1].section = Some(RoadSection::of_road(&settings()));
+        l.points[1].section = Some(settings().first);
         let with = built(&l);
         let without = built(&line(&[(0, 0), (200, 0), (400, 0)]));
         let drawn = |b: &Built| {
@@ -6152,16 +6114,18 @@ mod tests {
         assert!(text.contains("sidewalks"), "{text}");
         let back: super::super::lines::LineText = toml::from_str(&text).unwrap();
         assert_eq!(back.into_line(0..0).unwrap(), l);
-        // A line with no section writes none.
+        // A line with no section of its own writes its first, on its first point, and only that.
         let plain = line(&[(0, 0), (200, 0)]);
         let text = toml::to_string(&super::super::lines::LineText::of(&plain)).unwrap();
-        assert!(!text.contains("section"), "{text}");
-        // Its check number does not change with the section code.
+        assert_eq!(text.matches("[points.section]").count(), 1, "{text}");
+        // Its check number changes with the first section.
         let mut with = plain.clone();
-        with.points[0].section = Some(town());
+        if let Some(s) = with.section_from_mut(0) {
+            *s = town();
+        }
         assert_ne!(plain.fingerprint(), with.fingerprint());
         let mut kerbed = with.clone();
-        if let Some(s) = kerbed.points[0].section.as_mut() {
+        if let Some(s) = kerbed.section_from_mut(0) {
             s.sidewalks.kerb = 160;
         }
         assert_ne!(with.fingerprint(), kerbed.fingerprint());
@@ -6174,7 +6138,7 @@ mod tests {
         l.points[1].section = Some(RoadSection {
             road: section_look(first),
             run: more,
-            ..RoadSection::of_road(&settings())
+            ..settings().first
         });
         l
     }
@@ -6216,7 +6180,7 @@ mod tests {
         let mut plain = line(&[(0, 0), (200, 0), (400, 0)]);
         plain.points[1].section = Some(RoadSection {
             road: section_look(0x45),
-            ..RoadSection::of_road(&settings())
+            ..settings().first
         });
         assert_eq!(one.image.pack(), built(&plain).image.pack());
     }
@@ -6228,7 +6192,7 @@ mod tests {
         l.points[2].section = Some(RoadSection {
             road: section_look(first),
             run: more,
-            ..RoadSection::of_road(&settings())
+            ..settings().first
         });
         let made = built(&l);
         let tail = road_run_of(&made, 400.0 - 1.0e-3);
@@ -6533,8 +6497,8 @@ mod tests {
         // Verge faces: turn 0 on the side whose road edge is corners 2 and 3 (after the road's band),
         // turn 2 on the other; ground faces turn 0 on both, so the ground is one look.
         let mut road = settings();
-        road.road.kind = 0x25;
-        road.verge.kind = 0x31;
+        road.first.road.kind = 0x25;
+        road.first.verge.kind = 0x31;
         road.ground.kind = 0x32;
         let made = build(&s_bend(), &road).unwrap_or_else(|e| panic!("{e}"));
         let verge: Vec<u8> = faces_of(&made, Band::Verge)
@@ -6783,8 +6747,8 @@ mod tests {
     #[test]
     fn a_wide_ford_has_water_side_by_side_none_wider_than_a_face_may_be() {
         let mut road = settings();
-        road.half_width = 10_000;
-        road.verge_width = 10_000;
+        road.first.half_width = 10_000;
+        road.first.verge_width = 10_000;
         let mut l = line(&[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)]);
         l.points[2].ford = Some(water_ford());
         if let Spec::Road(r) = &mut l.spec {
@@ -7341,7 +7305,7 @@ mod tests {
                 // The nearest the road's inside edge comes to the corner is the arc's middle: a kerb
                 // radius from the arc's centre.
                 let a = turn.to_radians();
-                let half = f64::from(settings().half_width) / MM;
+                let half = f64::from(settings().first.half_width) / MM;
                 let (tin, tout) = ([1.0, 0.0], [portable::cos(a), portable::sin(a)]);
                 let bisector = unit([tin[0] + tout[0], tin[1] + tout[1]]);
                 let inward = [-bisector[1], bisector[0]];
@@ -7604,8 +7568,8 @@ mod tests {
         use super::road_looks::PictureTurn;
         let world = |mut roads: Vec<(Line, Road)>, turn: PictureTurn| {
             for (_, road) in &mut roads {
-                road.turns.verge = turn;
-                road.turns.ground = turn;
+                road.first.turns.verge = turn;
+                road.first.turns.ground = turn;
             }
             roads
         };
@@ -7643,7 +7607,7 @@ mod tests {
         let mut roads = crossroads(&[270.0], 3000);
         let along = stage_of(&roads).unwrap();
         // The main road's first section sets the verge across: the stretch has the junction.
-        let mut section = RoadSection::of_road(&roads[0].1);
+        let mut section = roads[0].1.first;
         section.turns.verge = PictureTurn::Across;
         roads[0].0.points[0].section = Some(section);
         let across = stage_of(&roads).unwrap();
@@ -7662,7 +7626,7 @@ mod tests {
     fn a_stretch_set_across_turns_a_straight_roads_verge_and_ground_faces() {
         use super::road_looks::PictureTurn;
         let mut l = line(&[(0, 0), (100, 0), (200, 0), (300, 0)]);
-        let mut section = RoadSection::of_road(&settings());
+        let mut section = settings().first;
         section.turns.verge = PictureTurn::Across;
         section.turns.ground = PictureTurn::AlongMirrored;
         l.points[1].section = Some(section);
@@ -7697,7 +7661,7 @@ mod tests {
         assert!(ground_first.iter().all(|o| *o == 0), "{ground_first:?}");
         assert!(ground_second.iter().all(|o| *o == 1), "{ground_second:?}");
         // The default is what the line alone made.
-        plain.turns = Default::default();
+        plain.first.turns = Default::default();
         let alone = build(&line(&[(0, 0), (100, 0), (200, 0), (300, 0)]), &plain).unwrap();
         assert!(
             orders(&alone, Band::Verge, 0.0, 300.0)
@@ -8133,9 +8097,9 @@ mod tests {
     /// the half width `half` (in millimetres).
     fn with_another_look(mut roads: Vec<(Line, Road)>, half: i32) -> Vec<(Line, Road)> {
         let (arm, road) = &mut roads[1];
-        road.road.texture = 0x45;
-        road.verge.texture = 0x51;
-        road.half_width = half;
+        road.first.road.texture = 0x45;
+        road.first.verge.texture = 0x51;
+        road.first.half_width = half;
         arm.spec = Spec::Road(*road);
         roads
     }
@@ -8299,8 +8263,8 @@ mod tests {
             .collect();
         let mut road = settings();
         road.main = main;
-        road.half_width = 4000;
-        road.verge_width = 4000;
+        road.first.half_width = 4000;
+        road.first.verge_width = 4000;
         line.spec = Spec::Road(road);
         (line, road)
     }
@@ -8805,7 +8769,7 @@ mod tests {
             );
             // The road's outer edge turns at a sharp mitre: its corner is a point of the road.
             let a = turn.to_radians();
-            let half = f64::from(settings().half_width) / MM;
+            let half = f64::from(settings().first.half_width) / MM;
             let (tin, tout) = ([1.0, 0.0], [portable::cos(a), portable::sin(a)]);
             let bisector = unit([tin[0] + tout[0], tin[1] + tout[1]]);
             let reach = half / portable::cos(a / 2.0);
@@ -9138,7 +9102,7 @@ mod tests {
     #[test]
     fn a_section_can_narrow_the_ground_to_none_without_doubled_faces() {
         let mut l = line(&[(0, 0), (400, 0)]);
-        let mut narrow = RoadSection::of_road(&settings());
+        let mut narrow = settings().first;
         narrow.ground_right = 0;
         narrow.ground_left = 8_000;
         l.points[0].section = None;

@@ -43,7 +43,11 @@ pub(super) fn number_all(
     tables: &crate::saves::best_times::BestTables,
 ) -> Result<Numbered, Refused> {
     let grouped = screens.state.read().menus.class_mode == ClassMode::Championship;
-    let numbering = Numbering::All { grouped };
+    // A program's series numbers the drivers of its own classes.
+    let numbering = match crate::programs::series::classes() {
+        Some(classes) => Numbering::Classes(classes.0),
+        None => Numbering::All { grouped },
+    };
     let numbered = match table {
         Which::A => number_table(slots, tables, table, numbering, |p| &mut p.number_all_a)?,
         Which::B => number_table(slots, tables, table, numbering, |p| &mut p.number_all_b)?,

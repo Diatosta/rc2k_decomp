@@ -30,10 +30,14 @@ pub fn award_overall_points(
         for e in &all {
             owners.push(owner(e, data)?);
         }
-        use rc2k_core::menu::points::{Points, total};
-        let mut points = Points::default();
+        use rc2k_core::menu::points::{Scorer, total};
+        // A program's series scores with its own table, the drivers of its own classes.
+        let table = crate::programs::series::points();
+        let classes = crate::programs::series::classes();
+        let mut points = Scorer::new(table.as_deref());
         for (e, &o) in all.iter_mut().zip(&owners) {
-            if e.group == 0 {
+            let ranked = classes.map_or(e.group != 0, |classes| classes.has(e.group));
+            if !ranked {
                 continue;
             }
             let given = points.take();

@@ -1,0 +1,63 @@
+# The sample championship: its rallies in the order they are run, each rally's stages and service
+# areas in order, the points by place, the classes that race and the pictures. The program reads
+# this file (tools/programs/championship_sample/src/championship.rs) and asks the game to run it.
+
+# The picture shown before the first rally, as the game shows its championship's welcome:
+# 800 by 600 pixels, a PNG of this folder.
+welcome = "programs/welcome.png"
+
+# The class of the cars the player chooses from: "class3" is the A5 class (class0 A8, class1 A7,
+# class2 A6, class3 A5).
+player_class = "class3"
+
+# The classes of the game's drivers that race, by number: all four, A8 to A5.
+classes = [0, 1, 2, 3]
+
+# The points by place, the winner's first: the game's own table, 20 down to 1. The same table
+# scores each class and the overall standings.
+points = [20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+
+# Each rally: its name (a key of lang/en.toml), its welcome picture (800 by 600), its logo in the
+# championship tables (drawn 48 by 96 pixels), the game's finish scene it ends with when the
+# player wins it (finish_scene = N: the finish ramp of the game's rally game:N, 0 Wales, 1 Pirelli,
+# 2 Scotland, 3 Jim Clark, 4 Ulster, 5 Isle of Man; left out: the scene of the rally's own place),
+# and its legs in order. A leg is a service area
+# with the minutes it allows, or a stage by its id: "game:N" is the game's stage N (0 to 35, six
+# for each of the game's rallies), "sample_track:flat" the sample track's stage. A stage may be
+# driven backwards. A rally has 1 to 6 stages and ends with a stage.
+
+[[rally]]
+name = "text:rally_moor"
+picture = "programs/moor_welcome.png"
+logo = "programs/moor_logo.png"
+legs = [
+    { service = 30 },
+    { stage = "game:0" },
+    { stage = "sample_track:flat" },
+    { service = 15 },
+    { stage = "game:1" },
+]
+
+[[rally]]
+name = "text:rally_coast"
+picture = "programs/coast_welcome.png"
+logo = "programs/coast_logo.png"
+finish_scene = 5
+legs = [
+    { service = 25 },
+    { stage = "game:22" },
+    { stage = "sample_track:flat", backwards = true },
+]
+
+[[rally]]
+name = "text:rally_highland"
+picture = "programs/highland_welcome.png"
+logo = "programs/highland_logo.png"
+finish_scene = 2
+legs = [
+    { service = 40 },
+    { stage = "game:13" },
+    { service = 20 },
+    { stage = "game:14" },
+    { stage = "sample_track:flat" },
+]
