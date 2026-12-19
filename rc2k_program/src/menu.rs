@@ -88,18 +88,18 @@ pub enum Place {
     ModsPages = 6,
     /// The rally modes menu: the menu that lists the single rally, the two simulations, the
     /// arcade and the time trial. A program's entries stand after the game's own on the menu's
-    /// ring, each with an object that turns ([`MenuObject`]). All the mods together may have
-    /// [`RALLY_MODES_ROOM`] entries there. The game asks for the entries each time the menu
-    /// opens.
+    /// ring, each with an object that turns ([`MenuObject`]). The ring takes the entries of every
+    /// mod, as many as they give (each program up to
+    /// [`MAX_ENTRIES_PER_CALL`](crate::limits::MAX_ENTRIES_PER_CALL)), and turns through them one
+    /// at a time with Left and Right, as it turns through the game's own objects; the player reads
+    /// the label of the entry in front. The game asks for the entries each time the menu opens.
+    ///
+    /// The ring has 256 places: past the game's five objects and the way back, the mods together
+    /// may have 250 entries. A program whose entries would make more is refused, and stopped
+    /// ([When a handler fails](crate::event::Event#when-a-handler-fails)); the entries of the
+    /// mods that come earlier in the mods' order stay.
     RallyModes = 7,
 }
-
-/// How many entries the programs of all the mods together may have in the rally modes menu
-/// ([`Place::RallyModes`]). An answer to [`Event::MenuEntries`](crate::event::Event::MenuEntries)
-/// that would make more is refused, and its program stopped
-/// ([When a handler fails](crate::event::Event#when-a-handler-fails)); the entries of the mods
-/// that come earlier in the mods' order stay.
-pub const RALLY_MODES_ROOM: usize = 3;
 
 impl Place {
     /// Every place, in the order of the codes.
@@ -191,7 +191,8 @@ pub enum Visibility {
 ///   [`MAX_MENU_PICTURE_FILE_BYTES`](crate::limits::MAX_MENU_PICTURE_FILE_BYTES) bytes;
 /// - the id of [`MenuObject::Model`] is not the id of a model a mod in force adds, the model lists
 ///   more than [`MODEL_PICTURES`] pictures, a face of it names a picture of the game's, or it has
-///   no extent to show; or the models of the entries need more object memory than the menu has left;
+///   no extent to show; or the entries name more than [`MODEL_ROOM`] different models, or their
+///   models need more object memory than the menu has left;
 /// - the entry is for a menu that has no ring ([`Place::ModsPages`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
@@ -220,8 +221,8 @@ pub enum MenuObject {
     /// (of the game's 800 by 600 screen) from the middle when the entry is in front: it fills a
     /// circle as wide as the square a [`MenuObject::Picture`] is fitted into.
     ///
-    /// The game keeps room for [`MODEL_ROOM`] different models on the menu, as many as the menu has
-    /// entries of the programs. Two entries that name the same model share it. A model lists at
+    /// The game keeps room for [`MODEL_ROOM`] different models on the menu, however many entries
+    /// it has. Two entries that name the same model share it. A model lists at
     /// most [`MODEL_PICTURES`] pictures (`pictures` of its `[[model]]`), and a face of it may be a
     /// plain colour or name one of those pictures by its place in the list (the way a car's model
     /// does); a face that names a picture of the game's is refused, as the menu has no room to
@@ -229,9 +230,11 @@ pub enum MenuObject {
     Model(String),
 }
 
-/// How many different [`MenuObject::Model`] models the rally modes menu holds at once: one for each
-/// entry the programs may have there.
-pub const MODEL_ROOM: usize = RALLY_MODES_ROOM;
+/// How many different [`MenuObject::Model`] models the rally modes menu holds at once. Any number
+/// of entries may show them: entries that name the same model share it. The entries of the menu
+/// that name a model past this many different ones are refused with their program
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MODEL_ROOM: usize = 3;
 
 /// The most pictures a [`MenuObject::Model`] may list: as many as a car's model has.
 pub const MODEL_PICTURES: usize = 8;
@@ -246,7 +249,7 @@ const OBJECT_PICTURE: u8 = 3;
 const OBJECT_MODEL: u8 = 4;
 
 impl MenuObject {
-    fn write(object: &Option<MenuObject>, out: &mut Out) {
+    pub(crate) fn write(object: &Option<MenuObject>, out: &mut Out) {
         match object {
             None => out.u8(OBJECT_NONE),
             Some(MenuObject::Game(number)) => out.u8(OBJECT_GAME).u8(*number),
@@ -256,7 +259,7 @@ impl MenuObject {
         };
     }
 
-    fn read(f: &mut Fields<'_>) -> Option<Option<MenuObject>> {
+    pub(crate) fn read(f: &mut Fields<'_>) -> Option<Option<MenuObject>> {
         Some(match f.u8()? {
             OBJECT_NONE => None,
             OBJECT_GAME => Some(MenuObject::Game(f.u8()?)),

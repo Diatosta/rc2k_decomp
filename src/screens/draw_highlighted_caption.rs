@@ -52,6 +52,12 @@ pub fn draw_highlighted_caption(
             bytes
         }
         None => {
+            // The rally modes menu's way back shows the caption it had before the programs' item.
+            let item = if menu == CarouselMenu::StartRally {
+                rc2k_core::menu::mode_ring::caption_item(item)
+            } else {
+                item
+            };
             let id: u32 = menus.tables.captions.read().caption_lists[list + item as usize - 1];
             string_text(o.string_owners(), id)?
         }

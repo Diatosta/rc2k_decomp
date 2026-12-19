@@ -16,6 +16,9 @@ use rc2k_core::strings::own::id;
 /// The most pixels a question's words take: the screen less a margin at each side.
 const QUESTION_ROOM: i32 = 720;
 
+/// Where the mod's line starts when it stands at the top left (the stage choice).
+const MOD_LINE_LEFT: i32 = 24;
+
 fn latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| char::from(b)).collect()
 }
@@ -44,7 +47,15 @@ pub fn draw(o: crate::owners::Owners<'static>, canvas: &mut dyn Canvas) -> Resul
     page_head(
         &mut screen,
         (&title, PAGE_HEAD_RIGHT),
-        (&by, PAGE_HEAD_RIGHT - by_width),
+        (
+            &by,
+            // The small font centres its text on the x it is given.
+            if view.mod_line_left {
+                MOD_LINE_LEFT + by_width / 2
+            } else {
+                PAGE_HEAD_RIGHT - by_width
+            },
+        ),
         PAGE_MOD_Y,
     )?;
     // The title font centres its text on the x it is given, as the game's own question is.

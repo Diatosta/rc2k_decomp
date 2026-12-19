@@ -431,6 +431,7 @@ stops the program with `its menu.entries for rally.modes ... its entry <key> <wh
 | `shows the model <id>, and a face names its picture <n>, and the model lists <m>` | A face names a place past the model's list. |
 | `shows the model <id>, and the model lists <n> pictures, and a menu holds 8 for each` | A model lists more than 8 pictures. |
 | `shows the model <id>, and the models of the menu's entries need more of <what> than the menu has room for` | The models together need more object memory (points, faces) than the menu has left: make them smaller. |
+| `shows the model <id>, and the menu's entries show 3 different models already, as many as it holds` | The entries of the menu (every mod's together, or the items of a program's ring) name more than 3 different models. Let entries share a model, or show a picture or a game object instead. |
 
 A HUD frame that runs over, draws wrongly (a drawing the checks refuse, including a `Valid::UntilChange` of an input
 the piece did not ask for: "which its piece did not ask for", or a picture or font file that is not there) or whose

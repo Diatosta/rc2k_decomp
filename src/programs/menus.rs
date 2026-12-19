@@ -219,6 +219,16 @@ fn object_problem(o: Owners<'static>, row: &Row, taken: &mut Vec<u32>) -> Option
     }
 }
 
+/// Why the ring cannot show the objects of a program's own ring (`rows`, the items of one mod's
+/// `GameScreen::Ring`), if it cannot: the first object that cannot be shown, checked as an entry's
+/// of the rally modes menu is.
+pub(crate) fn ring_problem(o: Owners<'static>, rows: &[Row]) -> Option<String> {
+    let mut taken = crate::menu::rally_mode_ring::own_pictures();
+    crate::menu::ring_models::begin_checks();
+    rows.iter()
+        .find_map(|row| object_problem(o, row, &mut taken))
+}
+
 /// The rows whose objects the ring can show: a program whose entry names an object that cannot be
 /// shown is stopped with the reason, as one whose page names a missing picture or car is, and
 /// its rows are left out.
@@ -258,6 +268,11 @@ fn kept_rally_mode_rows() -> std::sync::MutexGuard<'static, Vec<Row>> {
 pub(crate) fn ask_rally_modes(o: Owners<'static>, labels: &[String]) {
     let rows = rally_mode_rows(o, labels);
     *kept_rally_mode_rows() = rows;
+}
+
+/// The rally modes menu's rows made `rows` (a program's own ring, and back); the rows it had.
+pub(crate) fn swap_rally_mode_rows(rows: Vec<Row>) -> Vec<Row> {
+    std::mem::replace(&mut *kept_rally_mode_rows(), rows)
 }
 
 /// How many entries the programs have in the rally modes menu.

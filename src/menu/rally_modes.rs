@@ -1,25 +1,27 @@
 //! The entries of the mods' programs in the rally modes menu (the one titled "START RALLY", with
 //! the simple rally, the simulations, the arcade and the time trial): asked when the menu opens,
-//! each shown as one more entry of the carousel after the game's own, and picked like them. A
+//! each shown as one more entry of the carousel after the game's own, all on one item of the menu
+//! that stands for the entry in front (`rc2k_core::menu::mode_ring`), and picked like them. A
 //! program answers the pick of its entry with the page to open (`OpenPage`), which is shown on the
 //! pages' screen (`menu::program_page`); any other verb is done as it is for any menu entry.
 
 use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::programs::menus::{Picked, ask_rally_modes, pick, rally_mode_count, rally_mode_row};
-use rc2k_core::menu::places::{MOST_RALLY_MODE_ENTRIES, RALLY_MODES, Row};
+use rc2k_core::menu::mode_ring::{ENTRY_ITEM, Ring};
+use rc2k_core::menu::places::{RALLY_MODES, Row};
+use rc2k_core::menu::tables_data::ItemFn;
 use rc2k_program::menu::Place;
-
-/// The menu's item of the first entry of a program (the items 1 to 5 are the game's own, the way
-/// back follows the entries).
-pub const FIRST_ITEM: u32 = RALLY_MODES.len() as u32 + 1;
-
-/// The menu's way-back item.
-pub const BACK_ITEM: u32 = FIRST_ITEM + MOST_RALLY_MODE_ENTRIES as u32;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The first of the caption lists' numbers that belong to this menu: the game's captions of its
 /// five items, in order.
 const CAPTIONS_FROM: usize = 6;
+
+/// The entry (from 0, among the programs') that the menu's entries' item stands for: the one in
+/// front on the ring while the item is highlighted. Kept from one opening of the menu to the next,
+/// as the highlighted item is.
+static FRONT: AtomicUsize = AtomicUsize::new(0);
 
 /// A caption's bytes (Windows-1252, a NUL at the end) as text.
 fn text_of(bytes: &[u8]) -> String {
@@ -52,34 +54,60 @@ pub fn count() -> usize {
     rally_mode_count()
 }
 
-/// Whether the entry item `n` (1 to `MOST_RALLY_MODE_ENTRIES`) stands for is not there: the item is
-/// left out of the menu.
-pub fn hidden(n: u8) -> bool {
-    usize::from(n) > count()
-}
-
-/// The entry of the menu's item `item`, if it is one of the programs'.
-pub fn entry_of(item: u32) -> Option<Row> {
-    let at = usize::try_from(item.checked_sub(FIRST_ITEM)?).ok()?;
-    rally_mode_row(at)
-}
-
-/// The carousel's entry of the menu's item `item`: the items are in order, but the way back's
-/// follows only the entries there are.
-pub fn carousel_entry(item: u32) -> u32 {
-    if item == BACK_ITEM {
-        FIRST_ITEM - 1 + count() as u32
-    } else {
-        item.wrapping_sub(1)
+/// The ring the menu turns: the game's objects (none on a program's own ring) and the entries.
+pub fn ring() -> Ring {
+    Ring {
+        game_objects: crate::menu::program_screen::ring_game_objects(),
+        entries: count(),
     }
 }
 
-/// The item a saved item stands for now: an entry that is not there any more is the first item.
+/// The entry the entries' item stands for now.
+pub fn front() -> usize {
+    FRONT.load(Ordering::Relaxed)
+}
+
+/// Whether the entries' item is left out of the menu: there is no entry.
+pub fn hidden() -> bool {
+    count() == 0
+}
+
+/// The entry of the menu's item `item`, if it is the programs' item and there is an entry.
+pub fn entry_of(item: u32) -> Option<Row> {
+    (item == ENTRY_ITEM)
+        .then(|| rally_mode_row(front()))
+        .flatten()
+}
+
+/// The carousel's entry of the menu's item `item` (`mode_ring::Ring::carousel_entry`).
+pub fn carousel_entry(item: u32) -> u32 {
+    ring().carousel_entry(item, front())
+}
+
+/// The item a saved item stands for now (`mode_ring::Ring::kept_item`).
 pub fn kept_item(item: u32) -> u32 {
-    if (FIRST_ITEM..BACK_ITEM).contains(&item) && entry_of(item).is_none() {
-        1
-    } else {
-        item
+    ring().kept_item(item, front())
+}
+
+/// A sideways move (`right`) from an item of action `action`: the entry the entries' item stands
+/// for after it, when the move stays on the item (from one entry to the next); none when the move
+/// leaves the item, or the item is not the entries'.
+pub fn step_on_item(action: ItemFn, right: bool) -> Option<usize> {
+    (action == ItemFn::ModRallyMode)
+        .then(|| ring().step(front(), right))
+        .flatten()
+}
+
+/// The move stays on the entries' item, which stands for the entry `entry` now.
+pub fn stand_for(entry: usize) {
+    FRONT.store(entry, Ordering::Relaxed);
+}
+
+/// A sideways move (`right`) landed on an item of action `action`: on the entries' item it stands
+/// for the first entry (from the left) or the last (from the right).
+pub fn arrived(action: ItemFn, right: bool) {
+    if action == ItemFn::ModRallyMode {
+        stand_for(ring().arrival(right));
     }
 }
 
@@ -98,10 +126,11 @@ pub fn caption(row: &Row) -> String {
 /// The most characters of a caption's label, and of the reason after it.
 const CAPTION_CHARS: usize = 28;
 
-/// Enter on the item of entry `n` (1 to `MOST_RALLY_MODE_ENTRIES`): a locked or switched off entry
-/// plays the closed sound; any other is picked, and the page its program opens is shown.
-pub(super) fn pick_entry(o: Owners<'static>, n: u32) -> Result<(), Refused> {
-    let Some(row) = entry_of(FIRST_ITEM - 1 + n) else {
+/// Enter on the entries' item: a locked or switched off entry plays the closed sound; any other is
+/// picked (on a program's own ring, the ring's answer is the entry), and the page its program opens
+/// is shown.
+pub(super) fn pick_entry(o: Owners<'static>) -> Result<(), Refused> {
+    let Some(row) = entry_of(ENTRY_ITEM) else {
         return Ok(());
     };
     if !row.pickable() {
@@ -112,6 +141,10 @@ pub(super) fn pick_entry(o: Owners<'static>, n: u32) -> Result<(), Refused> {
             &o.system.session.picture_clock,
             rc2k_core::menu::arcade::CLOSED_SOUND,
         );
+        return Ok(());
+    }
+    if crate::menu::program_screen::ring_open() {
+        crate::menu::program_screen::ring_picked(o, front());
         return Ok(());
     }
     let picked = pick(o, Place::RallyModes, &row, 0)?;
