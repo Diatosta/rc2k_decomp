@@ -6,7 +6,9 @@
 
 use super::commands::{Entry, palette_entries, run_action};
 use super::state::Editor;
-use crate::platform::ffi::imgui::ui::{Condition, Key, SelectableFlags, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{
+    Condition, FocusedFlags, Key, SelectableFlags, Ui, WindowFlags,
+};
 use rc2k_core::stage_edit::commands::{Candidate, PALETTE_KEY, filter, step_choice};
 use rc2k_core::stage_edit::favourites::Favourite;
 
@@ -237,7 +239,10 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
             if ui.is_key_pressed(Key::Escape) {
                 close = true;
             }
-            if ui.io().key_ctrl()
+            // Ctrl+F is the palette's only while it has the keyboard (the help window's search
+            // takes it when that window has).
+            if ui.is_window_focused_with_flags(FocusedFlags::ROOT_AND_CHILD_WINDOWS)
+                && ui.io().key_ctrl()
                 && ui.is_key_pressed(Key::F)
                 && let Some(entry) = chosen
             {

@@ -117,6 +117,60 @@ pub fn advanced<S: Screen<Font = Font, Work = Work>>(
 pub const SPLIT_LEFT_X: i32 = 0x28;
 pub const SPLIT_LEFT_CHARS: usize = 30;
 
+/// The x of the right texts of `advanced_split` (the names' column) and the pixels the arrows of the
+/// highlighted row take before it.
+pub const SPLIT_VALUE_X: i32 = 0x1D1;
+pub const SPLIT_ARROWS_SPAN: i32 = 0x2C;
+/// The pixels kept clear between a label and the arrows, and between a value and the page's right
+/// margin.
+pub const SPLIT_GAP: i32 = 12;
+/// The x the right texts of `advanced_split` may reach (the page's right margin less the gap).
+const SPLIT_RIGHT_END: i32 = crate::options::advanced::MENU_CARET_X as i32 - SPLIT_GAP;
+
+/// How a settings page with long labels lays out its two columns: the value column (and the
+/// arrows before it) moves right by `shift` pixels, as far as the widest value still fits, and the
+/// texts get the room that is left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitColumns {
+    /// How far the value column and the arrows are moved from the names' column.
+    pub shift: i32,
+    /// The pixels a label may take, from `SPLIT_LEFT_X`, clear of the arrows.
+    pub label_room: i32,
+    /// The pixels a value may take, from its column.
+    pub value_room: i32,
+}
+
+/// The columns for labels up to `widest_label` pixels wide and values up to `widest_value`: the
+/// names' column while the labels fit before the arrows, else moved right just enough for the widest
+/// label (never so far that the widest value would not fit).
+pub fn split_columns(widest_label: i32, widest_value: i32) -> SplitColumns {
+    let label_room =
+        |shift: i32| SPLIT_VALUE_X + shift - SPLIT_ARROWS_SPAN - SPLIT_GAP - SPLIT_LEFT_X;
+    let most = (SPLIT_RIGHT_END - SPLIT_VALUE_X - widest_value).max(0);
+    let wanted = (widest_label - label_room(0)).max(0);
+    let shift = wanted.min(most);
+    SplitColumns {
+        shift,
+        label_room: label_room(shift),
+        value_room: SPLIT_RIGHT_END - SPLIT_VALUE_X - shift,
+    }
+}
+
+/// `advanced_split` with the value column moved `shift` pixels to the right.
+pub fn advanced_split_shifted<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    rows: &[(Vec<u8>, Vec<u8>)],
+    shift: i32,
+) -> Result<Drawn, S::Error> {
+    let mut last = Drawn::default();
+    for (row, (left, right)) in rows.iter().enumerate() {
+        let y = 0xBE + 0x1B * row as i32;
+        s.line(Font::Value, left, SPLIT_LEFT_X, y)?;
+        last = s.line(Font::Value, right, SPLIT_VALUE_X + shift, y)?;
+    }
+    Ok(last)
+}
+
 /// The advanced page's rows with a text on each side of the arrows: `rows[n].0` (no NUL) from
 /// `SPLIT_LEFT_X` and `rows[n].1` in the names' column, on row `n`. The mods' rows use it, so a
 /// long name has the room the names' column alone does not give.
@@ -485,17 +539,12 @@ pub fn caption_button_with<S: Screen<Font = Font, Work = Work>>(
     s.line(Font::Caption, text, CAPTION_TEXT_X, CAPTION_TEXT_Y)
 }
 
-/// The question's text and the x it starts at, and the text of the answer chosen with its width.
+/// The question's text, and the text of the answer chosen with its width.
 pub struct PageQuestion<'a> {
-    pub question: (&'a [u8], i32),
+    pub question: &'a [u8],
     pub answer: (&'a [u8], i32),
     /// The time since the last key.
     pub since_key: u32,
-}
-
-/// Where the question starts, given its width: centred.
-pub fn question_place(question: i32) -> i32 {
-    QUESTION_CENTRE - question / 2
 }
 
 /// A program's page asking a yes or no question.
@@ -503,7 +552,8 @@ pub fn program_page_question<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     q: &PageQuestion<'_>,
 ) -> Result<Drawn, S::Error> {
-    s.line(Font::Question, q.question.0, q.question.1, QUESTION_Y)?;
+    // The title font centres its text on the x it is given, as on the game's own question.
+    s.line(Font::Question, q.question, QUESTION_CENTRE, QUESTION_Y)?;
     caption_button_with(s, q.answer.0, q.answer.1, q.since_key)
 }
 
@@ -667,6 +717,33 @@ mod tests {
     use super::*;
     use crate::Invalid;
 
+    #[test]
+    fn short_labels_keep_the_names_column() {
+        let c = split_columns(200, 120);
+        assert_eq!(c.shift, 0);
+        assert_eq!(c.value_room, SPLIT_RIGHT_END - SPLIT_VALUE_X);
+    }
+
+    #[test]
+    fn a_long_label_moves_the_values_and_the_arrows_right() {
+        let c = split_columns(480, 150);
+        assert!(c.shift > 0);
+        assert!(c.label_room >= 480, "the label fits whole");
+        assert!(c.value_room >= 150, "so does the value");
+        // The arrows still end before the value column.
+        assert!(
+            SPLIT_LEFT_X + c.label_room + SPLIT_GAP + SPLIT_ARROWS_SPAN <= SPLIT_VALUE_X + c.shift
+        );
+    }
+
+    #[test]
+    fn the_widest_value_is_never_pushed_off_the_page() {
+        let c = split_columns(900, 200);
+        assert_eq!(c.value_room, 200);
+        assert!(c.label_room < 900);
+        assert_eq!(split_columns(900, 2000).shift, 0);
+    }
+
     #[derive(Default)]
     struct Record(Vec<String>, Vec<u8>);
 
@@ -790,11 +867,6 @@ mod tests {
         assert_eq!(picture_room(0, 0), None);
         let (x, y, ..) = picture_box(2, 6, (1000, 1000)).unwrap();
         assert_eq!((x, y), picture_room(2, 6).map(|r| (r.0, r.1)).unwrap());
-    }
-
-    #[test]
-    fn a_question_is_centred() {
-        assert_eq!(question_place(200), QUESTION_CENTRE - 100);
     }
 
     #[test]

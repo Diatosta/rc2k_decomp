@@ -17,6 +17,7 @@ A program of this kind is presentation only. It cannot change a race, and nothin
 | A mod's own entries | `menu.entries`, `menu.pick` | The mod's page of the Mods list (place `mods.pages`) and the rally modes menu (place `rally.modes`) |
 | A mod's own pages | `page.build`, `page.event` | The page screen, opened by `OpenPage` ([Pages](#pages)) |
 | The game's own car choice screen, with the cars and notes the program names | `PickCar`, then `car.picked` | The car choice screen ([The car choice](#the-car-choice)) |
+| The game's own question, welcome picture, choice of players, ring of objects and stage choice, with the program's words, picture and offer | `ShowScreen`, then `screen.closed` | The screens themselves ([Showing the game's screens](#showing-the-games-screens)) |
 | A piece of HUD | `hud.frame` | Each frame of a race or a replay, for each player's view |
 | A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
 | An editor mode | the editor events | The stage editor, in builds that have it |
@@ -223,6 +224,7 @@ in an output is refused.
 | `car.picked` | 24 | presentation | `car_picked(f)` | when the car choice screen a program opened with `PickCar` is left ([The car choice](#the-car-choice)) |
 | `race.refused` | 25 | presentation | `race_refused(f)` | when a `StartRace` the program gave cannot be started: it is told why and answers with one verb ([A refused start](#a-refused-start)) |
 | `series.progress` | 26 | presentation | `series_progress(races, f)` | where the game's championship would save a series the program started: before a service, at the end of each rally, and at the review's "save rally" ([A series of rallies](#a-series-of-rallies)) |
+| `screen.closed` | 27 | presentation | `screen_closed(f)` | when a game screen a program showed with `ShowScreen` is closed ([Showing the game's screens](#showing-the-games-screens)) |
 | `course.build` | 64 | play | `course_builder!` (the other kind of program) | when a race or the editor builds a course |
 
 What each is given and what it answers:
@@ -242,6 +244,7 @@ What each is given and what it answers:
 | `car.picked` | `CarPickedIn { token, car }`: the picker's token and the id of the car chosen, `None` when the player left with Escape | one verb, required (`Nothing` is a verb) |
 | `race.refused` | `RaceRefusedIn { token, reason }`: the refused start's token and why, as text | one verb, required (not `StartRace`) |
 | `series.progress` | `SeriesProgressIn { token, rally, rallies, stages_done, player, car, overall_place, class_place, overall_points, class_points, state }` | an optional verb (notices) |
+| `screen.closed` | `ScreenClosedIn { token, answer }`: the screen's token and the player's `ScreenAnswer` (`Yes`, `No`, `Continue`, `Count(n)`, `Index(i)`, `Stage(StageRef)`, or `Back` for Escape) | one verb, required (`Nothing` is a verb) |
 | `course.build` | the build's input | a course |
 
 `course.build` belongs to the other kind of program, the course builder
@@ -260,9 +263,11 @@ A place is a named list the game fills. The place names are the strings in the f
 The game asks `menu.entries` when a menu opens, not every frame. The rally modes menu (the "start rally" screen the main menu's first item opens) shows an entry of a program as one more
 object of its carousel after the game's own, named at the bottom by its label (with its reason when it is locked),
 and Enter on it picks it: the program usually answers with `OpenPage`, which shows its first page ([Pages](#pages)).
-The place has room for **3 entries in all** (every mod's together; the game's own rows stay as they are: a program only
-adds). A program whose entries would make a fourth is refused whole, with the
-reason, and the mods before it keep theirs. The entries are asked when the menu opens.
+The ring takes **any number of entries**: every mod's together, each program up to 64 an answer (the game's own rows
+stay as they are: a program only adds). Left and Right turn the ring one object at a time, through the game's five
+modes, every entry and the way back, as they turn through the game's own objects; the label of the entry in front is
+at the bottom. The ring has 256 places, so the mods together may have 250 entries; a program whose entries would make
+more is refused whole, with the reason, and the mods before it keep theirs. The entries are asked when the menu opens.
 
 A mod whose program adds entries at `mods.pages`
 has a row "menu entries" on its page of the Mods list (after its settings and its HUD row), with the number of entries
@@ -308,7 +313,7 @@ levels.object = Some(MenuObject::Game(2));
 | `MenuObject::Game(n)` | The game's menu object `n` (0 to 39), turning as on the game's own menus. 0 to 5 are the numbers 1 to 6 of the arcade's levels; 18 is the time trial's. | `n` is 40 or more; the objects of the menu's entries together need more pictures than the menu holds (8, of which the game's own objects take 5). |
 | `MenuObject::Car(n)` | Car `n` (the cars the mods in force add count) as its 3D model, at the size and tilt of the car choice. | The car is not one of the cars in force. |
 | `MenuObject::Picture(file)` | The picture, flat and facing the player, fitted into a square the size of an object. It does not turn. | The file is not a `.png` of the mod's `programs/` folder, is not there, does not read as a picture, or is more than 2048 pixels a side or 8 MB. |
-| `MenuObject::Model(id)` | A model the mod adds (see [Object files](Object-files) and `assets.toml`), turning as the game's objects do: `modid/name`, or just `name` for the program's own mod's. Its object file (`.ro3`, by default `models/<name>.ro3`) is read as a stage's added model is. It turns about its origin (0, 0, 0), so centre it there; whatever its size, its farthest point is scaled to 95 pixels (of 800 by 600) from its middle. The menu holds 3 different models at once (two entries naming the same one share it); a model lists up to 8 pictures, and each face is a plain colour or names one of those by its place in the list, as a car's model does. | No mod in force adds the model; its file is not there, is not an object file, has no faces, or has every point at the origin; it lists more than 8 pictures; a face names a picture of the game's or a place past the model's list; the models of the entries need more of the objects' memory (points, faces) than the menu has left. |
+| `MenuObject::Model(id)` | A model the mod adds (see [Object files](Object-files) and `assets.toml`), turning as the game's objects do: `modid/name`, or just `name` for the program's own mod's. Its object file (`.ro3`, by default `models/<name>.ro3`) is read as a stage's added model is. It turns about its origin (0, 0, 0), so centre it there; whatever its size, its farthest point is scaled to 95 pixels (of 800 by 600) from its middle. The menu holds 3 different models at once (two entries naming the same one share it); a model lists up to 8 pictures, and each face is a plain colour or names one of those by its place in the list, as a car's model does. | No mod in force adds the model; its file is not there, is not an object file, has no faces, or has every point at the origin; it lists more than 8 pictures; a face names a picture of the game's or a place past the model's list; the entries name a fourth different model; the models of the entries need more of the objects' memory (points, faces) than the menu has left. |
 
 The checks are those of a page's carousel items ([Pages](#pages)): the answer is refused and the program stopped with
 the reason (`its entry ring_demo:cup shows car 80, and the cars in force are 0 to 33`), and the menu shows no entry of
@@ -344,6 +349,7 @@ A pick (`menu.pick`, `page.event`) answers with one verb. The closed list:
 | `LoadSlot { slot }` | From `page.event` only: the saved game in the slot is loaded and played on, as the game's load screen does. |
 | `SaveSlot { kind, slot, name }` | From `page.event` only: the last race's replay is saved into one of the player's own replay slots, as the replay save screen does (a saved game is saved from the championship's own screens: refused). |
 | `PlayReplay { slot }` | From `page.event` only: the replay in the slot is played by the game's replay viewer. |
+| `ShowScreen(spec)` | From `menu.pick`, `page.event`, `car.picked`, `race.refused` or `screen.closed`: one of the game's own screens (its question, its welcome picture) with the program's words or picture ([Showing the game's screens](#showing-the-games-screens)); the program is told how it was closed with `screen.closed`. |
 | `RepairParts(mask)` | From `page.event`, on a page opened by `rally.service`: the parts of the car whose bit is set (bit `n` is part `n` of the 14, below) are repaired as the game's service repairs them (damage and wear gone, the state bits of the tyres or the body back). Anywhere else the program is stopped ("asked to repair parts, which only a page of its rally's service may"); a bit past the 14th is refused. |
 
 What the game refuses (the verb is not carried out, a line goes to the log and the program is stopped with a notice):
@@ -355,11 +361,14 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
   is a switch's 0 or 1, a slider's value or a choice's place in its list; it is kept like a step on the settings page.
 - `StartRace`: a description the game cannot start as described (below).
 - `PickCar`: a car id the game does not have, or a starting car that is not one of the cars ("asked for a car choice the game cannot show"); no cars, more than 64, a car twice, a note over 18 characters, a reason over 48, a title over 40 (a `text:` key may be up to 64 characters long, the words it stands for are cut to fit where they are drawn); a program with no `car.picked` handler is stopped when the screen is left ("opened a car choice but registered no car.picked handler").
+- `ShowScreen`: a text over its length (a title over 32 characters, a question over 64, a `text:` key over 64), a question with no words or of two lines, a car's model as the picture, a picture the game cannot read ("asked for a game screen the game cannot show"); a program with no `screen.closed` handler is stopped when the screen is closed ("showed a game screen but registered no screen.closed handler").
 - `OpenEditor`: see below.
 
 Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.finished`,
-`race.finished`, `rally.finished` and `rally.service` (notices) may return `Nothing`, `ShowMessage` or `OpenPage`;
-`menu.pick`, `page.event`, `car.picked` and `race.refused` may return any verb. A verb outside the rights is refused.
+`race.finished`, `rally.finished`, `rally.service` and `series.progress` (notices) may return `Nothing`, `ShowMessage` or
+`OpenPage`;
+`menu.pick`, `page.event`, `car.picked`, `race.refused` and `screen.closed` may return any verb (the five verbs of the
+player's own options, keys and saves only from `page.event`). A verb outside the rights is refused.
 
 `OpenEditor` opens the stage editor on a mode of the mod's own program and a target. It is allowed only from the pick
 of a menu entry. `mode` must be the id of a mode the mod's own program registered (`modid:name`); `target` is 1 to 48
@@ -1077,7 +1086,76 @@ ranked times, the records).
 
 `mods/widgets_gallery` (program: `tools/programs/widgets_gallery`) is a sample mod whose one
 page, picked as "Widgets" in the rally modes menu, shows every widget once, each labelled with what it is, with pages
-for the results layout, the two-column layout and a picture carousel, to be looked at beside the game's own pages.
+for the results layout, the two-column layout and a picture carousel, to be looked at beside the game's own pages,
+and a page "Game screens" whose buttons show the game's own question and welcome picture screens with the mod's words
+and picture ([Showing the game's screens](#showing-the-games-screens)).
+
+## Showing the game's screens
+
+A page is the program's own: the game lays out its widgets. A **game screen** is one of the game's own screens, shown
+with the program's words or picture in place of the game's. It looks and works as it does in the game, and a line in
+its top right corner, under the title, says whose it is ("mod: Widgets gallery"), as on a page: a mod's screen never
+passes for the game's.
+
+The verb is `ShowScreen(ScreenSpec { token, screen })`. `token` is any number of the program's; it comes back when the
+screen closes. `screen` is a `GameScreen`:
+
+| Screen | What the program gives | The game's screen it is | Answers |
+| --- | --- | --- | --- |
+| `GameScreen::Question(Question { title, text })` | the title (up to 32 characters, empty for none) and the question (1 to 64 characters, one line) | the "are you sure?" screen the game asks on before the player leaves a championship: the game's background, the question in the middle, the yes / no selector under it, starting on no | `Yes`, `No`; `Back` for Escape |
+| `GameScreen::Picture(PictureScreen { picture, title })` | the picture (a `PictureSource`, as a page's) and the title | the welcome screen of a championship's rally: the picture stretched over the whole screen (800 by 600 menu pixels; the game's title bar is drawn over its top 85 rows), no speech | `Continue` for Enter; `Back` for Escape |
+| `GameScreen::Players(PlayersScreen { title, fewest, most })` | the title and the fewest and most players (1 to 4, the fewest first) | the single rally's ring of helmets, with the numbers of players taking turns from `fewest` to `most` only (the split screens are left out: a program's race has none) | `Count(n)` for Enter; `Back` for Escape or the way back |
+| `GameScreen::Ring(RingScreen { title, items, start })` | the title, 1 to 64 `RingItem { label, object, locked }` (the label, the item's object as an entry's, `Some(reason)` for one that cannot be taken) and the item in front at first (from 0) | the rally modes menu's ring with the program's items in place of the game's objects, the label of the item in front at the bottom, and the way back | `Index(i)` for Enter on item `i` (a locked one plays the "closed" sound); `Back` for Escape or the way back |
+| `GameScreen::ChooseStage(StageChoice { title, rallies, backwards })` | the title, 1 to 64 rallies by their ids (`game:0`, `modid:name`), each once, and whether the stages may be driven backwards | the single rally's stage choice: the map, the length, the surface and the best times of the stage shown, its rally row turning through the program's rallies only; with `backwards` false the set row does not change | `Stage(StageRef { place, backwards })` for Enter, the stage as `CourseRef::Stage` takes it; `Back` for Escape, without the "leave?" question |
+
+Every text may be a `text:<key>` of the mod's texts, in the player's language, and is cut to fit its place. The title
+is drawn in capitals, as the game's own titles are. A `Picture`'s source is any `PictureSource` a page takes but
+`Car` (a car's model is only a carousel's): a PNG of the mod's `programs/` folder, a slide of the game's slideshow, a
+stage's route map. Its transparent parts show the game's menu background under it. The keys, the pad and the mouse
+are the screen's own; Escape on the picture leaves it at once (the game's own welcome asks whether to leave the
+championship).
+
+The ring's items are checked as the rally modes menu's entries are ([The object of an entry](#the-object-of-an-entry)):
+a car not in force, a picture that does not read, a model no mod adds stop the program. A ring turns as the rally
+modes menu does, one item at a time, however many items it has. The stage choice's rallies must be there, raced in
+the single rally, and rallies of stages: a rally of drives, or of a course a program builds, has no stages to choose
+and stops the program. A screen of a choice changes nothing of the game's own choices: the next time the player opens
+the game's own players, rally modes or stage choice, they are as they were.
+
+When the screen is closed the game calls `screen.closed` with `ScreenClosedIn { token, answer }`, and runs the verb
+the program answers, as for a pick: `Nothing` takes the player back where the verb came from (the menu, or the page,
+built again), and another `ShowScreen` shows the next screen of the program's own flow.
+
+```rust
+// In a page.event handler: the button "Reset" was pressed.
+let mut question = Question::new("text:reset_question");
+question.title = "text:reset_title".into();
+Action::ShowScreen(Box::new(ScreenSpec::new(RESET_TOKEN, GameScreen::Question(question))))
+```
+
+and the function given to `handlers.screen_closed(screen_closed)` is told the answer:
+
+```rust
+fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
+    if closed.token == RESET_TOKEN && closed.answer == ScreenAnswer::Yes {
+        /* reset */
+    }
+    Ok(Action::Nothing)
+}
+```
+
+What the game does not do:
+
+- **Not now**: while a network game is set up, or a race is being driven, no screen is shown. The player reads why
+  ("a game screen is not shown while a network game is set up"), the program is not called back, and it goes on.
+- **Not after a race**: the race events (`stage.finished`, `race.finished`, `rally.finished`, `rally.service`,
+  `series.progress`) answer notices only; `ShowScreen` from them is refused and stops the program.
+- **Nothing kept**: a screen changes nothing of the game's. It is not in a replay, and the game's records and saved
+  games are never written from it (a mod keeps its own state in its [store](#the-programs-own-store)).
+
+The list of screens grows with the game (the results tables, the stage pages, ...); a `match` over `GameScreen` or
+`ScreenAnswer` needs a `_ =>` arm. [Sample mods: widgets gallery](Sample-mods) shows every screen from its page
+"Game screens".
 
 ## Queries
 
@@ -1672,7 +1750,9 @@ cap of 1.5 ms.
 | HUD pieces of a mod | 3 |
 | Page widgets, list items, text bytes | 64, 512, 4096 |
 | Pages open at once | 16 |
-| Entries of all mods in the rally modes menu | 3 |
+| Entries of all mods in the rally modes menu | 250 (the ring's 256 places less the game's) |
+| Different models on the rally modes menu | 3 (entries that name the same model share it) |
+| Items of a program's ring, rallies of its stage choice | 64, 64 |
 | Options of a choice | 64 |
 | Query arguments, argument bytes | 8 of each kind, 1024 |
 | Queries a call, bytes a call | 8, 256 KB |
@@ -1690,6 +1770,7 @@ cap of 1.5 ms.
 | Debug title, label | 32 bytes, 40 bytes |
 | Race players, opponents, stages in a list | 4, 7, 32 |
 | Records key | 64 bytes |
+| Game screen title, question | 32 characters, 64 characters |
 | Memory of the instance | 64 MB |
 
 The sandbox's own limits (memory, tables, instructions, reads) are on [Program API](Program-API).

@@ -197,6 +197,15 @@ pub enum HostEditIn {
     /// faded along the picked corners, clear at the first picked and full at the last
     /// ([`fade::along`](super::fade::along) works the opacities out).
     OverFade,
+    /// [`OVER`](super::mode::HostEdits::OVER): the opacity of the picture over the faces' own at
+    /// their corners, one for each of a face's four corners in the face's order: an opacity taken
+    /// from another face and given to these.
+    OverCorners {
+        /// The opacities, 0 (clear) to 255 (full), for the corners 0 to 3.
+        opacity: [u8; 4],
+        /// The faces, by number.
+        faces: Vec<u32>,
+    },
     /// [`LIGHT`](super::mode::HostEdits::LIGHT): the light of the picked corners set, 0 (dark) to
     /// 255 (full).
     LightTo(u8),
@@ -480,6 +489,13 @@ impl TranslateIn {
             HostEditIn::OverFade => {
                 out.u8(7);
             }
+            HostEditIn::OverCorners { opacity, faces } => {
+                out.u8(25);
+                for &value in opacity {
+                    out.u8(value);
+                }
+                write_ids(out, faces);
+            }
             HostEditIn::LightTo(value) => {
                 out.u8(2).u8(*value);
             }
@@ -622,6 +638,10 @@ impl TranslateIn {
             },
             6 => HostEditIn::OverOpacity(f.u8()?),
             7 => HostEditIn::OverFade,
+            25 => HostEditIn::OverCorners {
+                opacity: [f.u8()?, f.u8()?, f.u8()?, f.u8()?],
+                faces: read_ids(f)?,
+            },
             2 => HostEditIn::LightTo(f.u8()?),
             3 => HostEditIn::LightStep(i16::try_from(f.i32()?).ok()?),
             22 => HostEditIn::LightCorners {
@@ -1116,6 +1136,12 @@ mod tests {
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::OverFade,
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::OverCorners {
+                    opacity: [120, 255, 255, 120],
+                    faces: vec![5, 8],
+                },
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::LightTo(200),

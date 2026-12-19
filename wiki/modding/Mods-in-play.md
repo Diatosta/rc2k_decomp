@@ -207,7 +207,8 @@ always were.
   in for it, even if they are off, in the order it has; the player's other mods are
   switched out. Afterwards the player's own list is back.
 - A replay is watched with the menus as they are; only the files of the race change. A saved game's
-  championship switches the menus too.
+  championship switches the menus too. A replay watched in a loaded championship gives the
+  championship's mods back when it is left; the player's own list comes back with the championship's end.
 - It is **refused**, with the mod named, only when a mod that changes play is not installed, or its
   behaviour files differ. A mod of looks only that is not installed is left out.
 - The values of a mod's settings that change play are the replay's own while it is played. A value the

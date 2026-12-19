@@ -8,8 +8,13 @@ page can show. Look at it beside the game's own pages to see what each widget is
 An entry "Widgets" in the rally modes menu (main menu, start rally). It opens a page with a switch, a choice, a
 number, a text entry, a question, a slider, a table, a list and buttons, each labelled with what it is. Three
 buttons open three more pages: a table laid out as the game's results, rows in two columns, and a carousel of
-pictures. A change made on one page is kept while the game runs: the same switch, number and slider are on the
-page with two columns.
+pictures. A fourth button opens a page whose buttons show the game's own screens with the mod's words, picture and
+offer: the game's yes or no question, the game's welcome screen with a picture of the mod's own, the single rally's
+choice of players offering two to four, the rally modes menu's ring with five objects of the mod's (one of them
+locked), and the stage choice with two of the game's rallies. Each says "mod: Widgets gallery" under its title, and
+the page then shows how it was closed ("Last answer": the answer, the number of players, the ring's item, or the
+stage by its number and way). A change made on
+one page is kept while the game runs: the same switch, number and slider are on the page with two columns.
 
 ## How to try it
 
@@ -18,7 +23,11 @@ page with two columns.
 2. Start the game, go to options, mods, and switch "Widgets gallery" on.
 3. Go to the rally modes menu (the main menu's start rally) and pick "Widgets".
 4. Change a widget and press the buttons. The line "Times it was pressed" counts the presses of the button.
-5. Press the three buttons that open the other pages, and go back with Escape.
+5. Press the four buttons that open the other pages, and go back with Escape.
+6. On the page "Game screens", press the buttons: answer the question (left and right turn the answer, Enter
+   gives it), leave the picture with Enter or Escape, take a number of players, an item of the ring (the locked
+   stopwatch plays the "closed" sound) and a stage (left and right on the rally row turn between the two rallies).
+   The line "Last answer" says what the program was told.
 
 ## The files
 
@@ -27,6 +36,7 @@ mods/widgets_gallery/               the mod: what the game loads
   mod.toml                          the manifest: the mod's name and its one program
   lang/en.toml                      every text of the pages, by key
   programs/gallery.png              a picture of the mod's own, shown in the carousel
+  programs/welcome.png              a picture of the mod's own, shown on the game's welcome screen
   programs/widgets_gallery.wasm     the program (built; not kept in git)
 ```
 

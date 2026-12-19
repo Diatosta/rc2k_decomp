@@ -83,6 +83,11 @@ fn game_text(o: Owners<'static>, string: u32) -> Result<Vec<u8>, BadInput> {
 
 /// The game's stage `course`: its number and name.
 pub(super) fn game_name(o: Owners<'static>, course: u32) -> Result<Vec<u8>, BadInput> {
+    Ok(game_label(course, &stage_name(o, course)?))
+}
+
+/// The name of the game's stage `course` as the game's text has it.
+pub(super) fn stage_name(o: Owners<'static>, course: u32) -> Result<Vec<u8>, BadInput> {
     use crate::records::stages_store::TrackField;
     let not_found =
         BadInput("a course of the editor's list that is in no track of the stage tables");
@@ -93,8 +98,7 @@ pub(super) fn game_name(o: Owners<'static>, course: u32) -> Result<Vec<u8>, BadI
         .tracks
         .get(track as usize)
         .ok_or(not_found)?;
-    let name = game_text(o, entry.get(TrackField::Name))?;
-    Ok(game_label(course, &name))
+    game_text(o, entry.get(TrackField::Name))
 }
 
 /// The list, in order: a new stage (the first row, one key press from the list's start), the

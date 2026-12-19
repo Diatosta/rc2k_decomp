@@ -266,6 +266,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::problem_spot::draw(ui, &screen, editor);
     }
     super::pace_notes_ui::tick(o, editor);
+    super::game_road_looks::tick(o, editor);
     super::details_ui::refresh_base(o, editor);
     super::overview_map::prepare(o, editor);
     super::status::track(editor);

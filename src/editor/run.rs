@@ -1014,6 +1014,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         test_drive: false,
         inset: super::inset::State::from_settings(super::interface::settings()),
         tour: super::tour::State::opened(super::interface::settings().tour_seen),
+        help_search: Default::default(),
     };
     super::interface::restore(&mut editor);
     if let Some(request) = &opening.program {

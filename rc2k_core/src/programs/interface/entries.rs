@@ -25,10 +25,15 @@ fn check_object(entry: &Entry, place: Place) -> Result<(), Refusal> {
             place.name()
         )));
     }
+    check_ring_object(&format!("entry {}", entry.key), object)
+}
+
+/// Checks an object of a ring of the rally modes menu's kind (`owner` names whose it is: an entry,
+/// an item of a program's ring), from the answer alone.
+pub(super) fn check_ring_object(owner: &str, object: &MenuObject) -> Result<(), Refusal> {
     match object {
         MenuObject::Game(number) if *number >= MENU_OBJECTS => Err(Refusal::new(format!(
-            "gives entry {} the game's menu object {number}, and the game has 0 to {}",
-            entry.key,
+            "gives {owner} the game's menu object {number}, and the game has 0 to {}",
             MENU_OBJECTS - 1
         ))),
         MenuObject::Game(_) | MenuObject::Car(_) => Ok(()),

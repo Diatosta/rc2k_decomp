@@ -15,7 +15,7 @@ use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui, WindowFlags};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
-use rc2k_core::stage_edit::dropper::{Parts, Taken};
+use rc2k_core::stage_edit::dropper::Parts;
 use rc2k_core::stage_edit::favourites::Clicked;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
@@ -2478,7 +2478,7 @@ pub(super) fn copy_picture(editor: &mut Editor) {
         .into_iter()
         .filter(|&f| f != source)
         .collect();
-    let Some(taken) = editor.image.faces.get(source as usize).and_then(Taken::of) else {
+    let Some(taken) = super::give::taken_of(editor, source) else {
         editor.refuse("not changed: the picked face is not a drawn face");
         return;
     };
@@ -2491,7 +2491,7 @@ pub(super) fn copy_picture(editor: &mut Editor) {
     super::give::give(
         editor,
         &faces,
-        super::give::Gift::Look(taken, Parts::PICTURE_ONLY),
+        super::give::Gift::Look(Box::new(taken), Parts::PICTURE_ONLY),
     );
 }
 

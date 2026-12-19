@@ -48,8 +48,7 @@ fn new_look_summary(ui: &Ui, editor: &Editor) {
 fn new_look_copy(ui: &Ui, editor: &mut Editor) {
     let picked = editor
         .picked_face()
-        .and_then(|f| editor.image.faces.get(f as usize))
-        .and_then(rc2k_core::stage_edit::dropper::Taken::of)
+        .and_then(|f| rc2k_core::stage_edit::dropper::Taken::of(&editor.image, f))
         .map(|taken| taken.look);
     let _off = ui.begin_disabled_with_cond(picked.is_none());
     if ui.button("Copy the picked face's look")

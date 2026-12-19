@@ -2,14 +2,15 @@
 //! number); it is not drawn, the moves along its links pass it by, and the carousel has no entry
 //! for it:
 //! - without network play (the web build) the main menu's network item;
-//! - the rally modes menu has three items for the entries of the mods' programs, and those past
-//!   the entries there are;
+//! - the rally modes menu's item for the entries of the mods' programs, when there is none; and
+//!   the game's five modes, when the menu shows a program's own ring;
+//! - the single rally's numbers of players a program's choice of players does not offer;
 //! - the arcade's level choice has six items for the mods' levels, a page at a time, and those past
 //!   the levels of the page shown.
 
 use crate::platform::caps;
 use rc2k_core::menu::arcade::{FIRST_MOD_LEVEL, LEVELS_PER_PAGE};
-use rc2k_core::menu::tables::MenuItem;
+use rc2k_core::menu::tables::{EventStart, MenuItem};
 use rc2k_core::menu::tables_data::ItemFn;
 
 /// The main menu's number for the network item.
@@ -22,7 +23,17 @@ pub fn hidden(item: &MenuItem) -> bool {
         ItemFn::ModArcade(n) => {
             crate::menu::arcade_levels::mod_level_hidden(FIRST_MOD_LEVEL + u32::from(n))
         }
-        ItemFn::ModRallyMode(n) => crate::menu::rally_modes::hidden(n),
+        ItemFn::ModRallyMode => crate::menu::rally_modes::hidden(),
+        // A program's own ring on the rally modes menu has none of the game's modes.
+        ItemFn::SimpleSelectPlayersLoop
+        | ItemFn::ChampionshipNewSimulationLoop
+        | ItemFn::NewSimulationIfUnlocked
+        | ItemFn::ArcadeSelectLevelLoop
+        | ItemFn::TimeTrialSelectPlayersLoop => crate::menu::program_screen::ring_open(),
+        // A program's choice of players offers its own numbers.
+        ItemFn::StartEvent(EventStart::SingleRally, seats) => {
+            crate::menu::program_screen::seats_hidden(seats)
+        }
         _ => false,
     }
 }

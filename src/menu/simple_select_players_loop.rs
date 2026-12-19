@@ -21,7 +21,11 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     set_up.carousel_with(None)?;
     let item = screens.items.current(slot::SIMPLE_SELECT_PLAYERS);
     screens.loop_flags.write().item = item;
-    screens.carousel.write().front = item.wrapping_sub(1);
+    // A program's choice of players has an entry for each number it offers.
+    screens.carousel.write().front = match crate::menu::program_screen::players_items_shown() {
+        Some(shown) => rc2k_core::menu::program_choices::players_entry(&shown, item),
+        None => item.wrapping_sub(1),
+    };
     set_up.set_view(7, 10, 0x100);
     set_up.prepare_scene();
     Ok(())

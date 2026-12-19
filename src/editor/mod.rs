@@ -144,6 +144,8 @@ mod stream_survey;
 #[cfg(debug_ui)]
 mod test_drive;
 // Only the remote test driver asks the editor questions.
+#[cfg(debug_ui)]
+mod game_road_looks;
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;
 #[cfg(debug_ui)]
