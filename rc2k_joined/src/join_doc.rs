@@ -362,6 +362,9 @@ impl Entry {
                         body(&c.face),
                         c.corner
                     ));
+                    if let Some([x, y, z]) = c.place {
+                        out.push_str(&format!("place = [{x}, {y}, {z}]\n"));
+                    }
                 }
                 out
             }
@@ -793,6 +796,7 @@ mod tests {
                     CornerRefText {
                         face: key(5),
                         corner: 1,
+                        place: None,
                     },
                     CornerRefText {
                         face: FaceRef::of(&FaceKey::Piece {
@@ -803,10 +807,12 @@ mod tests {
                             kind: 2,
                         }),
                         corner: 3,
+                        place: Some([12.0, 41.5, -3.25]),
                     },
                     CornerRefText {
                         face: key(6),
                         corner: 0,
+                        place: None,
                     },
                 ],
                 place: MergeAt::Last,
@@ -816,10 +822,12 @@ mod tests {
                     CornerRefText {
                         face: key(5),
                         corner: 2,
+                        place: None,
                     },
                     CornerRefText {
                         face: key(6),
                         corner: 0,
+                        place: None,
                     },
                 ],
                 to: None,
@@ -864,6 +872,7 @@ mod tests {
                 corners: vec![CornerRefText {
                     face: key(5),
                     corner: 2,
+                    place: None,
                 }],
                 to: Some(90),
                 step: None,

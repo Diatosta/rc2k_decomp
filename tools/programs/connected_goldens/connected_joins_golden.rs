@@ -214,6 +214,7 @@ fn after_entries(
     let corner = |face: &FaceRef, corner| CornerRefText {
         face: face.clone(),
         corner,
+        place: None,
     };
     vec![
         e(Entry::Hide(pieces[0].clone())),

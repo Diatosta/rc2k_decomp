@@ -115,6 +115,7 @@ fn corner_ref(n: u32, corner: usize) -> CornerRefText {
     CornerRefText {
         face: stage_face(n),
         corner,
+        place: None,
     }
 }
 

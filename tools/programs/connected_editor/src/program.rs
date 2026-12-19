@@ -1195,9 +1195,15 @@ fn merge_entries(
                 .ok_or("a corner of a merge is not there")?;
             at.push(place);
             let name = name_at(f, sources, current);
+            // A face the builder made is named by its centre, which faces lying on one another
+            // share: the corner's place tells the builder which of them is meant.
+            let corner_place = name.stage.is_none().then(|| {
+                place.map(|v| (f64::from(v) / UNITS * PLACE_MM).round() / PLACE_MM)
+            });
             corners.push(CornerRefText {
                 face: name.clone(),
                 corner,
+                place: corner_place,
             });
             names.push(name);
         }
@@ -1221,6 +1227,9 @@ fn merge_entries(
         Merged::Entries(ops)
     })
 }
+
+/// Millimetres in a metre: a merge's corner place is written to the millimetre.
+const PLACE_MM: f64 = 1000.0;
 
 /// Where the builder brings corners at `at` (course units) that are merged as `place` says.
 fn merged_units(place: MergeAt, at: &[[i32; 3]]) -> [i32; 3] {

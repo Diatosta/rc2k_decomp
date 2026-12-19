@@ -1224,27 +1224,14 @@ fn apply_merge(editor: &mut Editor, at: Place) {
     if editor.host_edits_refused() {
         return;
     }
-    use rc2k_core::stage_edit::selection::{COINCIDENT, coincident, with_coincident};
+    use rc2k_core::stage_edit::selection::with_coincident;
     use rc2k_core::stage_edit::weld::merge_places;
     if editor.merge_picks.len() < 2 {
         editor.refuse("not merged: pick two corners first (Tab for corners, click the first, then Shift+click the second)");
         return;
     }
-    let places: Vec<Point> = editor
-        .merge_picks
-        .iter()
-        .filter_map(|c| editor.image.points.get(c.point as usize).copied())
-        .collect();
-    // Corners that stand at one place already have nothing to merge.
-    if places.len() > 1
-        && places
-            .iter()
-            .all(|&p| !coincident(&[places[0]], p, COINCIDENT).is_empty())
-    {
-        editor.refuse("not merged: the corners are at one place already");
-        return;
-    }
-    // Points kept apart at one corner's place go with it: a place counts once.
+    // Points kept apart at one corner's place go with it: a place counts once. Corners exactly at
+    // one place already are refused by `merge_places`.
     let did = merge_places(&editor.image, &editor.merge_picks, at)
         .map(|moves| with_coincident(&editor.image.points, moves))
         .and_then(|moves| editor.session.move_points(&mut editor.image, &moves));
