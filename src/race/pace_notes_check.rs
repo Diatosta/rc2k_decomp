@@ -6,6 +6,7 @@
 //! walk reads.
 
 use crate::math::x87;
+use rc2k_core::race::pace_file::CourseRoute;
 use rc2k_core::race::pace_notes::{Course, IMAGE_LEN, NOTE_ROOM, Notes, ROOM, Room, Stage, Table};
 use rc2k_core::stage_edit::check::route;
 use rc2k_core::stage_edit::image::{CHAIN, CHAIN_BACK, CourseImage, dword};
@@ -487,4 +488,190 @@ fn imported_calls_placed_again_are_the_games() {
     );
     assert_eq!(routes, 72);
     assert!(differ.is_empty(), "the calls differ on {differ:?}");
+}
+
+/// Each connected rally of the game's stages, both ways (one rally a region): what the co-driver
+/// says along the joined course (`rc2k_core::race::pace_said`) is, within each stage's stretch,
+/// what the stage alone says, note for note in the same order at the same checkpoints (but the
+/// finish of a stage a road leads on from, which is taken out, and the distance word or "into"
+/// before a stage's first note, which follows the road's last call). The lists are written under
+/// `RC2K_PACE_LISTS` when it is set.
+#[test]
+#[ignore = "needs a game install (RC2K_GOLDEN_INSTALL)"]
+fn connected_rallies_say_each_stages_calls() {
+    use rc2k_core::race::pace_file::{Corner, CourseRoute, Direction, Route, corner_of};
+    use rc2k_core::race::pace_said::{Said, said_of_course};
+    use rc2k_joined::program::Source;
+    let heading = |dx, dz| x87::angle_scaled3_to_int(dx, dz, 0.5f32, 65536.0f32, 65536.0f32) as u32;
+    let lists = std::env::var_os("RC2K_PACE_LISTS").map(std::path::PathBuf::from);
+    let mut files = InstallFiles {
+        install: install(),
+        programs: std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("mods/connected/programs"),
+    };
+    let mut differ: Vec<String> = Vec::new();
+    for target in rc2k_joined::doc_entries::legacy_targets() {
+        let (places, way) = rc2k_joined::doc_entries::legacy_stages_of(&target).unwrap();
+        let request = rc2k_joined::program::Request::game(places.clone(), way);
+        let built = rc2k_joined::program::build(&mut files, &request, "").unwrap();
+        let joined = CourseImage::parse(&built.course.file()).unwrap();
+        let along = said_of_course(&joined, Direction::Forward, heading)
+            .unwrap_or_else(|e| panic!("{target}: {e}"));
+        let direction = match way {
+            rc2k_joined::Direction::Forward => Direction::Forward,
+            rc2k_joined::Direction::Backward => Direction::Backward,
+        };
+        let joined_route = Route::of_course(&joined, Direction::Forward);
+        let timed: Vec<usize> = route(&joined, CHAIN)
+            .iter()
+            .enumerate()
+            .filter(|&(_, &f)| joined.faces[f as usize][0x26] == 2)
+            .map(|(k, _)| k)
+            .collect();
+        let mut text = String::new();
+        let line = |s: &Said, route: &Route| {
+            format!(
+                "  {:>5} {:>8.1} m: {}\n",
+                s.start,
+                route.metres_at(s.start).unwrap_or(f64::NAN),
+                s.words()
+            )
+        };
+        let mut in_stages = 0;
+        for (n, stage) in built.report.stages.iter().enumerate() {
+            let last_stage = n + 1 == built.report.stages.len();
+            let file = files
+                .read(&format!("srclvls/level{:02}/cdat00c", stage.number))
+                .unwrap();
+            let own_image = CourseImage::parse(&file).unwrap();
+            let own_route = Route::of_course(&own_image, direction);
+            let own_start = own_route.start.unwrap();
+            let own_said = said_of_course(&own_image, direction, heading)
+                .unwrap_or_else(|e| panic!("{target} stage {}: {e}", stage.number));
+            let (first, last) = (stage.first_checkpoint, stage.last_checkpoint);
+            let joined_start = *timed.iter().find(|&&k| k >= first).unwrap();
+            let shift = |k: usize| k + joined_start - own_start;
+            // The stage alone: up to its finish line where a road leads on, its finish calls
+            // taken out there, else all.
+            let own_finish = (shift(own_route.distances.len() - 1)).min(last);
+            let own: Vec<Said> = own_said
+                .iter()
+                .filter(|s| shift(s.start) <= own_finish)
+                .map(|s| {
+                    let mut s = s.clone();
+                    if !last_stage {
+                        s.codes.retain(|&c| c != 0x2F);
+                    }
+                    s
+                })
+                .filter(|s| !s.codes.is_empty())
+                .collect();
+            let ours: Vec<&Said> = along
+                .iter()
+                .filter(|s| (first..=last).contains(&s.start))
+                .collect();
+            in_stages += ours.len();
+            // A note that ends at the finish line, or ended past it (in the run-out the joined
+            // course leaves out, where the stage alone leaves its `auto` corner ungraded), is
+            // measured to the road's first link instead: its corner may be graded otherwise.
+            let at_join = |s: &Said| !last_stage && shift(s.end) >= last;
+            let corner = |c: u8| matches!(corner_of(c), Some(Corner::Graded { .. } | Corner::Auto));
+            let same_note = |k: usize, a: &Said, b: &Said| {
+                let words = |s: &Said| {
+                    if k == 0 {
+                        (None, false)
+                    } else {
+                        (s.distance, s.into)
+                    }
+                };
+                if shift(a.start) != b.start || words(a) != words(b) {
+                    return false;
+                }
+                if at_join(a) {
+                    a.codes.len() == b.codes.len()
+                        && a.codes
+                            .iter()
+                            .zip(&b.codes)
+                            .all(|(x, y)| x == y || (corner(*x) && corner(*y)))
+                } else {
+                    shift(a.end) == b.end && a.codes == b.codes
+                }
+            };
+            let regraded = own
+                .iter()
+                .zip(&ours)
+                .filter(|(a, b)| at_join(a) && a.codes != b.codes)
+                .count();
+            let same = own.len() == ours.len()
+                && own
+                    .iter()
+                    .zip(&ours)
+                    .enumerate()
+                    .all(|(k, (a, b))| same_note(k, a, b));
+            let at = format!("{target} stage {}", stage.number);
+            println!(
+                "PACE {at}: the stage alone says {} notes, the joined course {} in its stretch (checkpoints {first} ..= {last}): {}{}",
+                own.len(),
+                ours.len(),
+                if same { "the same" } else { "DIFFER" },
+                if regraded > 0 {
+                    format!(" ({regraded} corner at the finish line graded otherwise)")
+                } else {
+                    String::new()
+                }
+            );
+            if !same {
+                let k = (0..own.len().max(ours.len()))
+                    .find(|&k| match (own.get(k), ours.get(k)) {
+                        (Some(a), Some(b)) => !same_note(k, a, b),
+                        _ => true,
+                    })
+                    .unwrap_or(0);
+                let show = |s: Option<&Said>, shifted: bool| {
+                    s.map(|s| {
+                        let (start, end) = if shifted {
+                            (shift(s.start), shift(s.end))
+                        } else {
+                            (s.start, s.end)
+                        };
+                        format!("{start}..{end} {:x?} {}", s.codes, s.words())
+                    })
+                };
+                println!(
+                    "  first difference, note {k}: alone {:?}, joined {:?}",
+                    show(own.get(k), true),
+                    show(ours.get(k).copied(), false)
+                );
+                differ.push(at.clone());
+            }
+            text.push_str(&format!(
+                "stage {} alone ({} notes, checkpoints shifted by {}):\n",
+                stage.number,
+                own.len(),
+                joined_start as i64 - own_start as i64
+            ));
+            for s in &own {
+                text.push_str(&line(s, &own_route));
+            }
+            text.push_str(&format!("stage {} in the joined course:\n", stage.number));
+            for s in &ours {
+                text.push_str(&line(s, &joined_route));
+            }
+        }
+        let on_roads = along.len() - in_stages;
+        println!(
+            "PACE {target}: {} notes along the joined course ({in_stages} in the stages, {on_roads} on the roads); the game's tables hold {}",
+            along.len(),
+            rc2k_core::race::pace_file::MOST_NOTES
+        );
+        assert!(along.len() <= rc2k_core::race::pace_file::MOST_NOTES);
+        text.push_str("the whole joined course:\n");
+        for s in &along {
+            text.push_str(&line(s, &joined_route));
+        }
+        if let Some(dir) = &lists {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join(format!("{target}.txt")), text).unwrap();
+        }
+    }
+    assert!(differ.is_empty(), "the calls differ in {differ:?}");
 }

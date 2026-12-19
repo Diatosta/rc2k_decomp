@@ -123,6 +123,9 @@ pub struct StageFiles {
     /// The stage's map picture, the packed map file (`stage_map`); empty where the player has
     /// none. The rally's map is made only when every stage has one.
     pub map: Vec<u8>,
+    /// A mod stage's pace notes file, placed on its routes before it is joined
+    /// (`calls::put_pace_file`); none for a stage whose course's own calls are said.
+    pub pace_notes: Option<calls::PaceText>,
 }
 
 /// What a timed place is.
@@ -201,8 +204,10 @@ pub struct Report {
     /// The solid walls (faces between which a car stops) taken from the turned stages.
     pub walls_cleared: usize,
     /// The co-driver's finish calls taken out of the stages that a road leads on from
-    /// (`calls::drop_finish_call`).
+    /// (`calls::drop_finish_call`; every one of their routes).
     pub finish_calls_dropped: usize,
+    /// The co-driver's calls along the drive (`calls`).
+    pub calls: CallsReport,
     /// The marks of the stages that are no place the route times: the engine times every flagged
     /// checkpoint but the first and the last, so a mark inside the route (a stage's own end
     /// mark, after its finish line) is cleared (`clear_inner_marks`).
@@ -249,6 +254,93 @@ pub struct Report {
     pub edit_notes: Vec<String>,
 }
 
+/// Whether the roads between the stages have calls of their own (the joins file's `road_calls`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoadCallsChoice {
+    /// The calls the road kit's finder suggests from each road's shape (`calls::road_calls`).
+    #[default]
+    Shape,
+    /// None: the co-driver is silent from a stage's finish to the next stage's start.
+    None,
+}
+
+/// What the builder did with the co-driver's calls.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CallsReport {
+    /// The stages of mods whose pace notes files were placed: the stage's number, and the notes
+    /// placed in each direction the file lists.
+    pub files: Vec<(u32, Vec<(rc2k_roadkit::pace_file::Direction, usize)>)>,
+    /// The codes cleared from the stages' start lines and the checkpoints after them
+    /// (`calls::clear_before_walk`).
+    pub cleared: usize,
+    /// The notes of stages a road leads on from that ended beyond the finish line, ended where
+    /// the road begins (`calls::end_open_note`).
+    pub ended_at_finish: usize,
+    /// The notes of the stages along the joined route.
+    pub stage_notes: usize,
+    /// The roads' calls, a road's each (empty when `choice` is `None`).
+    pub roads: Vec<calls::RoadCalls>,
+    pub choice: RoadCallsChoice,
+    /// The notes along the whole route, and the bytes of the game's text they can take.
+    pub total: calls::Count,
+}
+
+impl CallsReport {
+    /// The report's lines of the calls.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (stage, placed) in &self.files {
+            let each: Vec<String> = placed
+                .iter()
+                .map(|(direction, n)| format!("{n} {}", direction.key()))
+                .collect();
+            out.push(format!(
+                "  stage {stage}: its pace notes file placed ({} notes)",
+                each.join(", ")
+            ));
+        }
+        if self.cleared > 0 {
+            out.push(format!(
+                "  {} codes cleared from the stages' start lines and the checkpoints after them (a stage's own calls begin two checkpoints after its start line)",
+                self.cleared
+            ));
+        }
+        if self.ended_at_finish > 0 {
+            out.push(format!(
+                "  {} notes of stages that ended after the finish line ended where the road begins",
+                self.ended_at_finish
+            ));
+        }
+        let laid: usize = self.roads.iter().map(|r| r.laid.len()).sum();
+        out.push(format!(
+            "  co-driver: {} notes along the route ({} of the stages', {laid} on the roads), {} bytes of words at most; the game's tables hold {} notes and {} bytes",
+            self.total.notes,
+            self.stage_notes,
+            self.total.text,
+            rc2k_roadkit::pace_file::MOST_NOTES,
+            rc2k_roadkit::pace_file::TEXT_ROOM
+        ));
+        match self.choice {
+            RoadCallsChoice::None => out.push(
+                "  the roads have no calls of their own (`road_calls = \"none\"` in the joins file)".to_owned(),
+            ),
+            RoadCallsChoice::Shape => {
+                for (n, road) in self.roads.iter().enumerate() {
+                    out.push(format!(
+                        "  road {}: {} calls from its shape, {} left out",
+                        n + 1,
+                        road.laid.len(),
+                        road.left_out.len()
+                    ));
+                    out.extend(road.laid.iter().map(|l| format!("    {l}")));
+                    out.extend(road.left_out.iter().map(|l| format!("    left out: {l}")));
+                }
+            }
+        }
+        out
+    }
+}
+
 impl Report {
     /// The report in lines, for the log.
     pub fn lines(&self) -> Vec<String> {
@@ -272,6 +364,7 @@ impl Report {
             "  {} finish calls of the co-driver taken out (the last stage keeps its own)",
             self.finish_calls_dropped
         ));
+        // The edits' line is the third (a second phase's build puts its own count there).
         if self.edits > 0 {
             out.push(format!(
                 "  {} edits of faces from the joins file applied to the finished course",
@@ -279,6 +372,7 @@ impl Report {
             ));
         }
         out.extend(self.edit_notes.iter().map(|n| format!("    {n}")));
+        out.extend(self.calls.lines());
         if self.welded_points > 0 {
             out.push(format!(
                 "  {} points of the builder's a hair from another point of the course taken for it",
@@ -910,6 +1004,13 @@ pub fn build_course(
             Ok(image)
         })
         .collect::<Result<Vec<_>, BuildError>>()?;
+    // A mod stage's pace notes file gives its routes their calls, as it does the stage alone.
+    let mut pace_files = Vec::new();
+    for (image, f) in images.iter_mut().zip(files) {
+        if let Some(pace) = &f.pace_notes {
+            pace_files.push((f.number, calls::put_pace_file(image, pace)?));
+        }
+    }
     for (image, &way) in images.iter_mut().zip(ways) {
         if way == Direction::Backward {
             image.reverse_direction();
@@ -1268,6 +1369,8 @@ pub fn build_course(
             return Err(BuildError::new("two checkpoints at one place"));
         }
     }
+    report.calls = lay_calls(&mut combined, &whole, &ranges, by_hand.road_calls)?;
+    report.calls.files = pace_files;
     // A rally whose maps cannot be joined has no map of its own (the reason is in the report);
     // its checkpoints then have no places on a map.
     let map = match build_map(
@@ -1596,6 +1699,60 @@ type StageAnchors = (Vec<rally_map::Anchor>, [(f64, f64); 2]);
 
 /// The stage's checkpoints that its map places, along its route, with where they lie in the plan
 /// (the stage as it is placed in the rally).
+/// The co-driver's calls along the joined route `whole` (`ranges`: each stage's checkpoints on
+/// it): the stages' own, their start lines cleared as their own walks leave them; then each road's
+/// from its shape (`choice`), as many as the game's tables have room for. Refused: the stages'
+/// own calls alone more than the tables hold.
+fn lay_calls(
+    course: &mut CourseImage,
+    whole: &[usize],
+    ranges: &[(u32, std::ops::Range<usize>)],
+    choice: RoadCallsChoice,
+) -> Result<CallsReport, BuildError> {
+    let mut report = CallsReport {
+        choice,
+        ..CallsReport::default()
+    };
+    for (_, range) in ranges.iter().skip(1) {
+        report.cleared += calls::clear_before_walk(course, &whole[range.clone()]);
+    }
+    for (_, range) in ranges.iter().take(ranges.len().saturating_sub(1)) {
+        if let Some(&next) = whole.get(range.end) {
+            report.ended_at_finish +=
+                usize::from(calls::end_open_note(course, &whole[range.clone()], next));
+        }
+    }
+    let stages = calls::notes_along(course, whole);
+    if !stages.fits() {
+        return Err(BuildError::new(format!(
+            "the stages' co-driver calls are {} notes and up to {} bytes of words along the joined route; the game's tables hold {} notes and {} bytes",
+            stages.notes,
+            stages.text,
+            rc2k_roadkit::pace_file::MOST_NOTES,
+            rc2k_roadkit::pace_file::TEXT_ROOM
+        )));
+    }
+    report.stage_notes = stages.notes;
+    let mut total = stages;
+    if choice == RoadCallsChoice::Shape {
+        for pair in ranges.windows(2) {
+            let (before, after) = (&pair[0].1, &pair[1].1);
+            let road = &whole[before.end - 1..=after.start];
+            // Room in notes, and in text at the most a note's words take.
+            let room = (rc2k_roadkit::pace_file::MOST_NOTES - total.notes).min(
+                (rc2k_roadkit::pace_file::TEXT_ROOM as usize - total.text)
+                    / (rc2k_roadkit::pace_file::MOST_CODES + calls::TEXT_BEYOND_CODES),
+            );
+            let laid = calls::road_calls(course, road, room);
+            total.notes += laid.laid.len();
+            total.text += laid.text;
+            report.roads.push(laid);
+        }
+    }
+    report.total = calls::notes_along(course, whole);
+    Ok(report)
+}
+
 fn stage_anchors(image: &CourseImage, chain: &[usize]) -> StageAnchors {
     let ground = |face: Option<&usize>| {
         face.map_or((0.0, 0.0), |&f| {
@@ -1697,6 +1854,7 @@ pub(crate) mod tests {
             course: image.pack().file(),
             prefs,
             map: Vec::new(),
+            pace_notes: None,
         }
     }
 
@@ -1903,6 +2061,103 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(calls_left.len(), 1);
         assert_eq!(image.faces[calls_left[0]][0x26], 2);
+    }
+
+    #[test]
+    fn a_mod_stages_pace_notes_are_said_in_its_stretch_and_the_roads_bends_are_called() {
+        let mut files = [
+            stage(41, 6, -1200),
+            stage(42, 7, -1100),
+            stage(43, 6, -1300),
+        ];
+        files[1].pace_notes = Some(calls::PaceText {
+            stage: "hills".into(),
+            text: "[[forward]]\nat = 100.0\ncall = \"caution\"\n".into(),
+        });
+        let build = |joins: &str| {
+            build_rally(
+                &files,
+                Direction::Forward,
+                joins,
+                &flat(&files),
+                &land_pictures::KindRecords::none(),
+            )
+            .unwrap()
+        };
+        let built = build("");
+        assert_eq!(
+            built.report.calls.files,
+            [(42, vec![(rc2k_roadkit::pace_file::Direction::Forward, 1)])]
+        );
+        let image = CourseImage::parse(&built.course.file()).unwrap();
+        let chain = image.chain().unwrap();
+        // Stage 42's stretch begins at its start line; its checkpoints are 8 m apart, so the note
+        // at 100 m is at the 13th after it (104 m): its word, then its end.
+        let start = built.report.stages[1].first_checkpoint;
+        assert_eq!(image.faces[chain[start]][0x26], 2);
+        let note = &image.faces[chain[start + 13]];
+        assert_eq!((note[0x28], note[0x29]), (0x38, 0x64));
+        // The roads have calls of their own from their shape (`calls::road_calls`; these roads
+        // between stages in a row run straight, so they have none).
+        let calls = &built.report.calls;
+        assert_eq!(calls.choice, RoadCallsChoice::Shape);
+        assert_eq!(calls.roads.len(), 2);
+        assert_eq!(calls.stage_notes, 1);
+        let laid: usize = calls.roads.iter().map(|r| r.laid.len()).sum();
+        assert_eq!(calls.total.notes, 1 + laid);
+        assert!(
+            built
+                .report
+                .lines()
+                .iter()
+                .any(|l| l.contains("calls from its shape"))
+        );
+        let on_road = |image: &CourseImage, built: &Built| {
+            let chain = image.chain().unwrap();
+            let road =
+                built.report.stages[0].last_checkpoint + 1..built.report.stages[1].first_checkpoint;
+            road.filter(|&k| calls_of(image, chain[k]).iter().any(|&c| c != 0))
+                .count()
+        };
+        assert_eq!(on_road(&image, &built) > 0, !calls.roads[0].laid.is_empty());
+        // The joins file can leave the roads silent.
+        let silent = build("road_calls = \"none\"\n");
+        let image = CourseImage::parse(&silent.course.file()).unwrap();
+        assert_eq!(silent.report.calls.choice, RoadCallsChoice::None);
+        assert!(silent.report.calls.roads.is_empty());
+        assert_eq!(on_road(&image, &silent), 0);
+        assert_eq!(silent.report.calls.total.notes, 1);
+    }
+
+    #[test]
+    fn a_pace_notes_file_the_route_cannot_take_refuses_the_rally() {
+        let mut files = [stage(41, 6, -1200), stage(42, 7, -1100)];
+        files[0].pace_notes = Some(calls::PaceText {
+            stage: "hills".into(),
+            text: "[[forward]]\nat = 9000.0\ncall = \"caution\"\n".into(),
+        });
+        let refused = build_rally(
+            &files,
+            Direction::Forward,
+            "",
+            &flat(&files),
+            &land_pictures::KindRecords::none(),
+        )
+        .unwrap_err();
+        assert!(
+            refused
+                .0
+                .starts_with("stages/hills/pacenotes.toml: forward note 1:"),
+            "{refused}"
+        );
+    }
+
+    /// The codes of a checkpoint's slots.
+    fn calls_of(image: &CourseImage, face: usize) -> Vec<u8> {
+        rc2k_roadkit::pace_file::SLOT_BYTES
+            .iter()
+            .map(|&at| image.faces[face][at])
+            .collect()
     }
 
     /// Every object kind the files name reaching 2 m.
@@ -2208,6 +2463,7 @@ mod real {
                 number: n,
                 course: read(format!("{stages}/cdat_{n}.bin")),
                 map: read(format!("{game}/files/maps/MAP{n}.SQ")),
+                pace_notes: None,
                 prefs: {
                     let mut p = read(format!("{game}/files/levels/LEVEL{n}/LOCALDAT"));
                     p.resize(PREFS_SIZE, 0);
@@ -2442,6 +2698,7 @@ mod real {
                     number: n,
                     course: read(format!("{stages}/cdat_{n}.bin")),
                     map: read(format!("{game}/files/maps/MAP{n}.SQ")),
+                    pace_notes: None,
                     prefs: {
                         let mut p = read(format!("{game}/files/levels/LEVEL{n}/LOCALDAT"));
                         p.resize(PREFS_SIZE, 0);

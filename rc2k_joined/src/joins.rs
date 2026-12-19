@@ -38,7 +38,10 @@
 //!   by its place on the road (`at` metres from the first stage's end, `side`, `out` metres to
 //!   that side, `up` metres high), with the picture byte `kind`.
 //!
-//! The file may begin with `version = 1`, the one version there is (another is refused).
+//! The file may begin with `version = 1`, the one version there is (another is refused), and
+//! `road_calls`: whether the co-driver calls the roads' bends, `"shape"` (the default: the calls
+//! the road kit's finder suggests from each road's shape) or `"none"` (silent between a stage's
+//! finish and the next stage's start).
 //!
 //! `face` is the face's number in the stage's own course file. The text comes with the stages' files.
 //!
@@ -80,6 +83,8 @@ const START_OVER: f64 = 60.0;
 #[serde(deny_unknown_fields)]
 struct FileText {
     version: Option<u32>,
+    /// Whether the roads have calls of their own: `"shape"` (the default) or `"none"`.
+    road_calls: Option<RoadCallsText>,
     #[serde(default)]
     join: Vec<Spanned<JoinText>>,
 }
@@ -149,6 +154,13 @@ struct JoinText {
     sculpt: Vec<Spanned<join_edit::SculptText>>,
     #[serde(default)]
     texture_add: Vec<Spanned<join_edit::TextureAddText>>,
+}
+
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum RoadCallsText {
+    Shape,
+    None,
 }
 
 #[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -598,6 +610,8 @@ pub struct Plan {
     pub objects: Vec<ObjectText>,
     /// The line of the file each object is at.
     pub object_lines: Vec<usize>,
+    /// Whether the roads have calls of their own.
+    pub road_calls: super::RoadCallsChoice,
 }
 
 /// The entries of a block of the joins file that the join editor wrote (`join_doc`): per join, the
@@ -791,6 +805,10 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
     let course_joins = course_joins::joins_of(&ids, &course.ways);
     let mut out = Plan {
         roads: vec![JoinPlan::default(); numbers.len().saturating_sub(1)],
+        road_calls: match file.road_calls {
+            None | Some(RoadCallsText::Shape) => super::RoadCallsChoice::Shape,
+            Some(RoadCallsText::None) => super::RoadCallsChoice::None,
+        },
         ..Plan::default()
     };
     for join in &file.join {

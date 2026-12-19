@@ -12,6 +12,9 @@ it. How the mod works is in [Connected rally, internals](../../wiki/contributing
 - The simulation drives each one forwards, the arcade backwards.
 - A setting, "Damage", says how fast the car wears over the six stages: as one stage (a sixth, the default), a
   third, a half, or in full.
+- The co-driver calls the whole drive: each stage's calls where the stage alone says them, "finish" only at the
+  last stage's finish, and the bends of the roads between the stages (`road_calls` in `programs/joins.toml`:
+  `"shape"`, the default, or `"none"`).
 - A "Route bar" on the HUD instead of the game's progress bar: a window of the course with the car a third in,
   and a thin bar of the whole.
 - On the mods page, one entry for each drive and way ("Joins: Connected: Wales, forwards") opens the stage editor in
