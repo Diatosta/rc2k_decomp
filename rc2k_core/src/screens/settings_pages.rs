@@ -485,17 +485,12 @@ pub fn caption_button_with<S: Screen<Font = Font, Work = Work>>(
     s.line(Font::Caption, text, CAPTION_TEXT_X, CAPTION_TEXT_Y)
 }
 
-/// The question's text and the x it starts at, and the text of the answer chosen with its width.
+/// The question's text, and the text of the answer chosen with its width.
 pub struct PageQuestion<'a> {
-    pub question: (&'a [u8], i32),
+    pub question: &'a [u8],
     pub answer: (&'a [u8], i32),
     /// The time since the last key.
     pub since_key: u32,
-}
-
-/// Where the question starts, given its width: centred.
-pub fn question_place(question: i32) -> i32 {
-    QUESTION_CENTRE - question / 2
 }
 
 /// A program's page asking a yes or no question.
@@ -503,7 +498,8 @@ pub fn program_page_question<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     q: &PageQuestion<'_>,
 ) -> Result<Drawn, S::Error> {
-    s.line(Font::Question, q.question.0, q.question.1, QUESTION_Y)?;
+    // The title font centres its text on the x it is given, as on the game's own question.
+    s.line(Font::Question, q.question, QUESTION_CENTRE, QUESTION_Y)?;
     caption_button_with(s, q.answer.0, q.answer.1, q.since_key)
 }
 
@@ -790,11 +786,6 @@ mod tests {
         assert_eq!(picture_room(0, 0), None);
         let (x, y, ..) = picture_box(2, 6, (1000, 1000)).unwrap();
         assert_eq!((x, y), picture_room(2, 6).map(|r| (r.0, r.1)).unwrap());
-    }
-
-    #[test]
-    fn a_question_is_centred() {
-        assert_eq!(question_place(200), QUESTION_CENTRE - 100);
     }
 
     #[test]

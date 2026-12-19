@@ -688,17 +688,16 @@ fn draw_program_page(
         );
         (bytes, width)
     });
-    // The question's text and the answer chosen, with the width of each.
+    // The question's text, and the answer chosen with its width.
     let asked = view.asking.as_ref().map(|(question, yes)| {
         let question = crate::files::ansi_bytes(question);
         let answer = own(if *yes { id::YES } else { id::NO });
-        let mut wide =
-            |font, text: &[u8]| crate::text::measure_text::text_width(font, text, canvas);
-        let widths = (
-            wide(crate::gfx::typefaces::fonts::TITLE, &question),
-            wide(crate::gfx::typefaces::fonts::MEASURE, &answer),
+        let width = crate::text::measure_text::text_width(
+            crate::gfx::typefaces::fonts::MEASURE,
+            &answer,
+            canvas,
         );
-        (question, answer, widths)
+        (question, answer, width)
     });
     let mut screen = SettingsScreen::new(canvas, o);
     page_head(
@@ -708,14 +707,11 @@ fn draw_program_page(
         mod_line_y(view.layout),
     )?;
     program_page_lines(&mut screen, &lines, &spots)?;
-    if let Some((question, answer, (question_width, answer_width))) = &asked {
+    if let Some((question, answer, answer_width)) = &asked {
         rc2k_core::screens::settings_pages::program_page_question(
             &mut screen,
             &rc2k_core::screens::settings_pages::PageQuestion {
-                question: (
-                    question,
-                    rc2k_core::screens::settings_pages::question_place(*question_width),
-                ),
+                question,
                 answer: (answer, *answer_width),
                 since_key,
             },
