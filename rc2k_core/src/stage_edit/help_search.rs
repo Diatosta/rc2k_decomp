@@ -267,7 +267,7 @@ mod tests {
         assert!(!shown.starts_with(char::is_whitespace));
         assert!(!shown.ends_with(char::is_whitespace));
         let accents = "ção ".repeat(50);
-        let range = snippet(&accents, &[0..2], 33);
+        let range = snippet(&accents, std::slice::from_ref(&(0..2)), 33);
         assert!(accents.is_char_boundary(range.start) && accents.is_char_boundary(range.end));
     }
 }
