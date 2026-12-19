@@ -217,15 +217,16 @@ fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
     pick_car(1)
 }
 
-/// The game's car choice for player `player` (from 1), with the cars of the file's class only.
+/// The game's car choice for player `player` (from 1), with the cars of the file's class only,
+/// the game's secret cars left out.
 fn pick_car(player: usize) -> Result<Action, Failure> {
     let file = championship::read()?;
     // Every car of the game (`CarRecord` asks for the cars); the championship takes those of its
-    // class (`class3` is the A5 class).
+    // class (`class3` is the A5 class) but not the secret ones the game hides from its own choices.
     let cars: Vec<CarRecord> = guest::query(&QueryArgs::none(), ANSWER_BYTES)?;
     let mut offers = Vec::new();
     for car in cars {
-        if car.class == file.player_class {
+        if car.class == file.player_class && !car.secret {
             offers.push(CarOffer::new(car.id));
         }
     }

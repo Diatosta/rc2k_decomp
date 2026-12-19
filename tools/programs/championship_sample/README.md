@@ -53,7 +53,7 @@ and starts the series from that state at once. `forget.N` lets the championship 
 **4. `screen_closed`** is told the number of players the player chose (`ScreenAnswer::Count`). It keeps it in a
 `thread_local!` (the program's instance lives for the whole session) and calls `pick_car(1)`: the program asks the
 game for every car (`guest::query` of `CarRecord`), keeps those whose `class` is the file's `player_class`
-(`class3`, the A5 class), and answers `Action::PickCar` with `CarPicker::player` set, so that the screen's own title
+(`class3`, the A5 class) and that are not `secret` (the game's hidden cars), and answers `Action::PickCar` with `CarPicker::player` set, so that the screen's own title
 names the player who chooses.
 
 **5. `car_picked`** is told each car chosen. Until every player has one, it opens the next player's choice; with the
