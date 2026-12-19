@@ -540,10 +540,6 @@ pub fn step(o: Owners<'static>, row: u8, up: bool) -> Result<(), Refused> {
         }
         _ => {}
     }
-    if MODS_PAGE.load(Ordering::Relaxed) && open_mod().is_none() {
-        toggle_mods_actions(o);
-        return Ok(());
-    }
     shown(o);
     let mut guard = STATE
         .lock()
@@ -916,6 +912,10 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
         } else {
             Ok(())
         };
+    }
+    if MODS_PAGE.load(Ordering::Relaxed) && open_mod().is_none() {
+        toggle_mods_actions(o);
+        return Ok(());
     }
     shown(o);
     let mut guard = STATE
