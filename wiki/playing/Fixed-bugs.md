@@ -15,6 +15,15 @@ Each entry says:
 
 ---
 
+## A gap of ten minutes or more on the progress bar lost its tens of minutes
+
+*Fixed*: 2026-12-19.
+
+- **What**: the four clocks on the progress bar's end caps (the gaps to the cars ahead and behind) have a place for one digit of minutes (M:SS.hh), and the tens of minutes were left out.
+- **In game**: a gap of 10:30.00 showed as 0:30.00, and one of 12:00.00 as 2:00.00.
+- **Seen or read**: read in the clock panel's rectangles (`rc2k_core::hud::panels`).
+- **Fix**: from ten minutes the clock shows MM:SS, the hundredths left out, centred on the same places (`panels::clock_sprites`), as the lap panel does for an hour.
+
 ## A time trial timed a car against the best drives of faster classes
 
 **What it is:** at each split of a time trial the game compares the car's time with the stage's ten best drives (race mode 3, `0x48C997` copies them into the race, the split's comparison reads all ten). The ten are one list for every car class, and the made-up drives a new list starts with take a random driver among the first 170 (`0x47CB74`: A8, A7 and A6 drivers, with their cars) at the A8 class's pace. So a car of one class was placed and timed against drives of any class, an A7 car mostly against A8 times.
