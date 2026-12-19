@@ -180,6 +180,8 @@ pub mod id {
     pub const AUTO_SAVE_REPLAYS: u32 = FIRST + 0x1D0;
     pub const AUTO_SAVE_PROGRESS: u32 = FIRST + 0x1D1;
     pub const AUTO_PAGE: u32 = FIRST + 0x1D2;
+    /// The load screen's pages after the Auto page: the saved states of the mods' programs.
+    pub const MODS_SAVES_PAGE: u32 = FIRST + 0x194;
     /// The advanced page's row for saving after every stage.
     pub const SAVE_EVERY_STAGE: u32 = FIRST + 0x1B9;
     /// The advanced page's button to its second part, and the second part's to the first.
@@ -564,6 +566,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.auto_save_replays", id::AUTO_SAVE_REPLAYS),
     ("advanced.auto_save_progress", id::AUTO_SAVE_PROGRESS),
     ("saves.auto_page", id::AUTO_PAGE),
+    ("saves.mods_page", id::MODS_SAVES_PAGE),
     ("advanced.more", id::ADVANCED_MORE),
     ("advanced.first", id::ADVANCED_FIRST),
     ("split_screen.three", id::SPLIT_THREE),

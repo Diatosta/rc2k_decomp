@@ -68,7 +68,7 @@ pub(super) fn programs_in_force() -> Vec<(String, String)> {
 
 /// What the mod's program answers to `menu.entries` for `place`: nothing for a mod with no
 /// handler for it or none that runs.
-fn ask_entries(
+pub(super) fn ask_entries(
     o: Owners<'static>,
     mod_id: &str,
     mod_name: &str,
@@ -109,7 +109,7 @@ fn ask_entries(
 }
 
 /// Tells the programs whose answer was left out, and puts the list right.
-fn report(place: Place, resolved: &Resolved) {
+pub(super) fn report(place: Place, resolved: &Resolved) {
     for problem in &resolved.problems {
         let why = format!("its menu.entries for {} {}", place.name(), problem.reason);
         log(&format!("{}: {why}", problem.mod_id));
@@ -299,6 +299,15 @@ pub(crate) fn rally_mode_objects() -> Vec<Option<rc2k_program::menu::MenuObject>
             (object, _) => object.clone(),
         })
         .collect()
+}
+
+/// How many races the programs' answers have run: a caller tells by it whether an answer it ran
+/// started one.
+static RACES_RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// How many races the programs' answers have run so far.
+pub(crate) fn races_run() -> u32 {
+    RACES_RUN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// What picking a row came to.
@@ -565,6 +574,7 @@ pub(super) fn run(
                 } else {
                     super::race_setup::wait_for_start(setup, look, mod_id);
                 }
+                RACES_RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let ran = crate::menu::launch::run_asked(o, &launch);
                 super::race_setup::stop_waiting();
                 // A series that did not reach its end (refused on the way) leaves nothing.

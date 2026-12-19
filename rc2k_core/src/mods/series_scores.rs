@@ -47,6 +47,14 @@ pub struct ScoreRow {
     pub new: bool,
 }
 
+/// The pages a series' end shows of its table, as the game's championship shows its own best
+/// scores: the page of each class a player got into (`entered`, by group), in the classes' order,
+/// then whether the overall page is shown (a player got into it).
+pub fn end_pages(entered: &[bool; GROUPS]) -> (Vec<usize>, bool) {
+    let classes = (0..OVERALL).filter(|&g| entered[g]).collect();
+    (classes, entered[OVERALL])
+}
+
 /// A series' table: its key, its title and its five groups, best first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScoreTable {
@@ -370,5 +378,18 @@ mod tests {
             full.table(&format!("t{n}"), "t").unwrap();
         }
         assert!(full.table("one more", "t").is_err());
+    }
+
+    #[test]
+    fn a_series_end_shows_the_classes_a_player_got_into_then_the_overall() {
+        assert_eq!(end_pages(&[false; GROUPS]), (Vec::new(), false));
+        assert_eq!(
+            end_pages(&[false, true, false, true, true]),
+            (vec![1, 3], true)
+        );
+        assert_eq!(
+            end_pages(&[true, false, false, false, false]),
+            (vec![0], false)
+        );
     }
 }

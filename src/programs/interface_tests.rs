@@ -1159,6 +1159,7 @@ fn one_entry(key: &str) -> EntriesOut {
             enabled: true,
             visibility: Visibility::Shown,
             object: None,
+            saved: None,
         }],
     }
 }

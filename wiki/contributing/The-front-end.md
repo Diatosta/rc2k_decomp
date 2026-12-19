@@ -144,7 +144,12 @@ With the advanced page's auto-save switches on, a finished stage's replay and a 
 progress are also written to their own **auto** files (`src/saves/auto_save.rs`). The saved
 games' and replays' lists show them as their last page, the Auto page, newest first
 (`src/menu/auto_pages.rs`); the screens that save into a slot skip that page, so a slot the
-player saves into is never an auto file. See [Saved games](Saved-games).
+player saves into is never an auto file. See [Saved games](Saved-games). After the Auto page the
+load screen has the Mods pages when the mods' programs list saved states of their own
+(`Place::SavedGames`, asked as the screen opens: `src/programs/saved_games.rs`; the pages' rules
+are `rc2k_core::saves::mods_pages`): the page numbers, the names, the panel and the pick of
+`src/menu/load_savegame.rs` read the entry of the row on those pages, and its program goes on
+with it.
 
 ### The service area
 

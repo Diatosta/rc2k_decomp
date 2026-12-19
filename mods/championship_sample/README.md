@@ -25,7 +25,8 @@ group of players with a championship in progress.
 5. After the last rally: the finish ramp when the player leads the championship, and the end review. The
    players' points go into the mod's own best scores (`var/mods/championship_sample/best_scores.toml`, never the
    game's), which the info menu's Best scores screen shows after the game's pages: a page for the A5 class and one
-   for the overall.
+   for the overall. When a player got into the table, the championship's end shows those pages, the new entry
+   marked, as the game's championship end shows its own best scores.
 
 The field is the game's own championship drivers of every class, A8 to A5; the players race in A5. The car is
 repaired at the start of each rally; within a rally the damage stays from stage to stage, and the service
@@ -34,7 +35,9 @@ area's rules (the time allowed, the penalty for going over) are the game's.
 Where the game's championship saves (before a service, at the end of each rally, and the review's "save
 rally"), the program keeps the championship for its players (at most three championships). The rally modes
 menu's entry then reads "Continue (names) (n/3)" and goes on from that point; the Mods page goes on with any of
-them, or starts a new one. A championship that is finished is let go.
+them, or starts a new one; and the load screen (the main menu's floppy) gets a Mods page after its Auto page, a
+row for each championship kept ("Ana & Rui (2/3)"), whose panel shows the rally and stage, the date kept and the
+players' flags, names, cars and places, as the game's rows do; Enter goes on with it. A championship that is finished is let go.
 
 The stages are a mix: the game's own (Clocaenog, Penmachno, Langton, two Scottish stages) and the sample
 track's "Flat Sample", forwards and backwards. The mod depends on `sample_track`, which must be switched on.
@@ -47,7 +50,8 @@ track's "Flat Sample", forwards and backwards. The mod depends on `sample_track`
 3. Go to the rally modes menu (the main menu's start rally) and pick "Sample championship".
 4. Choose how many players, then a car for each. The championship starts.
 5. Leave from a review menu ("main menu", then "yes") after a service or a rally's end; the rally modes
-   menu's entry then reads "Continue ...".
+   menu's entry then reads "Continue ...". On the load screen, step the page past "Auto" to "Mods" and pick
+   the championship's row to go on with it.
 
 ## The files
 

@@ -25,6 +25,11 @@ fn car_id(o: Owners<'static>, ids: &mut Option<Vec<String>>, number: u32) -> Str
     ids.get(number as usize).cloned().unwrap_or_default()
 }
 
+/// Car number `number` as the queries name it (empty for a number no car in force has).
+pub(crate) fn car_id_of(o: Owners<'static>, number: u32) -> String {
+    car_id(o, &mut None, number)
+}
+
 /// The number of the car the queries name `id`, while such a car is in force.
 pub(crate) fn car_number(o: Owners<'static>, id: &str) -> Option<u32> {
     if let Some(n) = id.strip_prefix("game:").and_then(|n| n.parse::<u32>().ok()) {

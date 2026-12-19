@@ -249,11 +249,13 @@ fn series_of_page(
     crate::programs::series_scores::page(k)
 }
 
-/// A group of a mod's series' best scores, drawn as the game's best scores are. A row's car is
-/// drawn as the car of its id while one is in force, else as the game's model the row keeps.
+/// A group of a mod's series' best scores, drawn as the game's best scores are (`table`: with or
+/// without the new rows marked). A row's car is drawn as the car of its id while one is in force,
+/// else as the game's model the row keeps.
 fn draw_series_scores(
     o: crate::owners::Owners<'static>,
     page: &crate::programs::series_scores::Page,
+    table: &Table,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
     let ten: [HeldRow; 10] = std::array::from_fn(|n| match page.rows.get(n) {
@@ -276,7 +278,33 @@ fn draw_series_scores(
             ends: true,
         },
     });
-    draw_held_rows(o, &BEST_SCORES, &ten, canvas)
+    draw_held_rows(o, table, &ten, canvas)
+}
+
+/// The best scores of a series' end, its new rows marked: drawn in place of the game's own on
+/// the class (`event`) or the overall best scores screen while a series' end shows its mod's
+/// table, under the game's heading of the page with the table's title as its second line.
+/// Returns whether it was drawn (none is shown otherwise).
+pub(super) fn draw_series_end(
+    o: crate::owners::Owners<'static>,
+    event: bool,
+    canvas: &mut dyn Canvas,
+) -> Result<bool, Refused> {
+    let group = if event {
+        event_class(o.menus) as usize
+    } else {
+        rc2k_core::mods::series_scores::OVERALL
+    };
+    let Some(page) = crate::programs::series_scores::end_page(group) else {
+        return Ok(false);
+    };
+    let mut screen = ScoresScreen::new(canvas, o);
+    let id = rc2k_core::screens::best_scores::scores_heading(None, event.then_some(group as u32));
+    let title = rc2k_core::files::ansi::ansi_bytes(&page.title);
+    let line = || Ok(title.clone());
+    rc2k_core::screens::best_scores::heading(&mut screen, id, Some(&line))?;
+    draw_series_scores(o, &page, &EVENT_BEST_SCORES, screen.canvas)?;
+    Ok(true)
 }
 
 /// The best scores for pages up to 4, then the class times, then each rally of the mods' ten best
@@ -289,7 +317,7 @@ pub fn draw_best_scores_page(
     let pages = &o.menus.tables.pages;
     let series = series_of_page(pages, &o.system.records().stage_tables());
     if let Some(page) = series {
-        return draw_series_scores(o, &page, canvas);
+        return draw_series_scores(o, &page, &BEST_SCORES, canvas);
     }
     let (rally, level) = {
         let stages = o.system.records().stage_tables();

@@ -136,8 +136,12 @@ pub enum Call {
     /// is told.
     SeriesRallyOver,
     /// A program's series is over: its players' points go into the mod's own best scores, when
-    /// the series keeps them.
+    /// the series keeps them, and the table of each class a player got into is shown, as the
+    /// game shows its own class best scores (a yes to leaving stops them).
     SeriesBestScores,
+    /// A program's series is over: the overall table of its mod's best scores is shown when a
+    /// player got into it, as the game shows its own overall best scores.
+    SeriesOverallScores,
     ClearHudBits,
     TakePlayer1Units,
     HideAllInGameOptions,
