@@ -42,6 +42,7 @@ mod triangulate;
 mod tests;
 
 pub use arrangement::build;
+pub use exact::orient;
 pub use triangulate::Cell;
 
 /// Largest absolute value of a coordinate, in grid units (2^31, 32.8 km).

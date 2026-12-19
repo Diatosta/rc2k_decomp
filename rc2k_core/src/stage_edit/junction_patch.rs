@@ -24,7 +24,7 @@ use super::image::{Point, UNIT};
 use super::lines::Line;
 use super::look::Look;
 use super::new_stage::HEIGHT;
-use super::patch_corner::Corner;
+use super::patch_corner::{Corner, MOST_NOSE_REACH};
 use super::plan_map::{self, Cell, Pt, Segment};
 use super::road_junction::Resolved;
 use super::road_line::{Band, Laid, LaidFace, Mitre, Prep, Road, V2, dist, side_of, sub};
@@ -477,14 +477,30 @@ struct CornerTile {
     /// The leg whose road's picture the piece shows, and that road's tile the picture is laid by.
     leg: usize,
     source: Tile,
+    /// For a piece of the fill, a place on the leg's laid edge beside it and the edge's direction
+    /// there: the piece shows the road's picture as the road has it across that edge, turned over
+    /// the edge. (Its picture is then as large as the road's, and runs on from it at the edge; run
+    /// round the arc as the bands are, the fill's pieces by the corner point would show a strip of
+    /// the picture drawn out over them.)
+    mirror: Option<(V2, V2)>,
 }
 
 impl CornerTile {
-    /// The place of the leg's road that `p` of the piece shows the picture of: run round the arc.
+    /// The place of the leg's road that `p` of the piece shows the picture of: turned over the
+    /// road's edge (the fill), or run round the arc (the bands).
     fn stands_for(&self, p: V2) -> V2 {
-        self.corner
-            .shape
-            .unrolled(self.leg, p, self.corner.most_in[self.leg])
+        let Some((on, way)) = self.mirror else {
+            return self
+                .corner
+                .shape
+                .unrolled(self.leg, p, self.corner.most_in[self.leg]);
+        };
+        let g = sub(p, on);
+        let along = g[0] * way[0] + g[1] * way[1];
+        [
+            2.0 * (on[0] + way[0] * along) - p[0],
+            2.0 * (on[1] + way[1] * along) - p[1],
+        ]
     }
 }
 
@@ -516,9 +532,54 @@ impl CornerInfo {
         let run = r0 + (r1 - r0) * share;
         if out < run { kerb * out / run } else { kerb }
     }
+
+    /// How far above the roads' level the corner's sidewalk and verge are at `p`: the legs' kerb
+    /// heights, eased round the arc from one to the other.
+    fn top_lift(&self, p: V2) -> f64 {
+        let share = self.shape.share(p);
+        let kerb = |w: Option<Walk>| w.map_or(0.0, |w| w.kerb);
+        kerb(self.walks[0]) + (kerb(self.walks[1]) - kerb(self.walks[0])) * share
+    }
 }
 
+/// What meets at a corner of a patch's faces: the bands of the pieces that have it. The corner's
+/// height is the roads' level there and the lift of what it is a corner of, not of where it lies:
+/// a corner of a road's face is on the road however near a kerb's top a weld or a mitre put it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Standing {
+    /// A piece of a road's surface (or of a rounded corner's fill) has it: it is not lifted.
+    road: bool,
+    /// The lift of the strongest sidewalk's or verge's piece that has it.
+    top: Option<(Strength, f64)>,
+    /// The lift of the strongest kerb's piece that has it, where it lies across the kerb.
+    kerb: Option<(Strength, f64)>,
+}
+
+impl Standing {
+    /// How far above the roads' level the corner is; none for a corner only the ground has.
+    fn lift(&self) -> Option<f64> {
+        if self.road {
+            Some(0.0)
+        } else {
+            self.top.or(self.kerb).map(|(_, lift)| lift)
+        }
+    }
+}
+
+/// Two corners whose lifts differ by more than this are not one place of the surface (a kerb's foot
+/// and its top), in metres.
+const SAME_LIFT: f64 = 0.01;
+
 impl Tile {
+    /// The middle of the tile's corners.
+    fn middle(&self) -> V2 {
+        let c = self.pts.map(metres);
+        [
+            c.iter().map(|p| p[0]).sum::<f64>() / 4.0,
+            c.iter().map(|p| p[1]).sum::<f64>() / 4.0,
+        ]
+    }
+
     fn is_triangle(&self) -> bool {
         self.pts[2] == self.pts[3]
     }
@@ -1035,6 +1096,9 @@ const CORNER_LOOK: f64 = 60.0;
 /// in metres.
 const EDGE_HAIR: f64 = 0.01;
 const EDGE_OFF: f64 = 0.3;
+/// How far off the chord from the corner point to a fitted arc's tangent point its bent edge may
+/// lie, as a share of the chord.
+const FITTED_EDGE_OFF: f64 = 0.25;
 /// The most a leg's laid edge may turn within the corner's reach of the corner point (and
 /// `CORNER_BEND_LOOK` metres more) for the corner to be rounded, in radians; a turn of more than
 /// `CORNER_NOT_A_BEND` is a square corner's other leg, not a bend.
@@ -1145,11 +1209,21 @@ fn edges_meet(
                     u
                 }
             };
-            best = Some((
-                d,
-                at,
-                [along(p0, p1, towards[0]), along(q0, q1, towards[1])],
-            ));
+            // (One road's edge crosses itself with either stretch first: each leg takes the one
+            // that runs its way.)
+            let lies = |a: V2, b: V2, way: V2| {
+                let u = super::road_line::unit(sub(b, a));
+                (u[0] * way[0] + u[1] * way[1]).abs()
+            };
+            let swapped = same
+                && lies(p0, p1, towards[0]) + lies(q0, q1, towards[1])
+                    < lies(q0, q1, towards[0]) + lies(p0, p1, towards[1]);
+            let legs = if swapped {
+                [along(q0, q1, towards[0]), along(p0, p1, towards[1])]
+            } else {
+                [along(p0, p1, towards[0]), along(q0, q1, towards[1])]
+            };
+            best = Some((d, at, legs));
         }
     }
     best.map(|(_, at, dirs)| (at, dirs))
@@ -1284,9 +1358,10 @@ fn corner_specs(
             foot.cross[c].sides[sides[leg]].present
         });
         if let Some(mut shape) = Corner::new(v, legs, radius, [room(0), room(1)], kerbed) {
-            // A leg whose edge bends within the corner's reach is not rounded: an arc tangent to
-            // its straight start would leave the bent edge (the corner stays sharp, as the hubs
-            // leave a junction on a tight bend to claims).
+            // A leg whose edge bends within the corner's reach: an arc tangent to its straight
+            // start would leave the bent edge, so the arc is fitted to the edges as laid (as the
+            // hubs fit a mouth's kerb to a host's curved edge); where no arc of the radius touches
+            // both, the corner stays sharp.
             let bends = (0..2).any(|leg| {
                 // Every piece of the leg's laid edge within the corner's reach of the corner point,
                 // against the leg's direction there: one turned more than a bend may is the other
@@ -1305,7 +1380,16 @@ fn corner_specs(
                 })
             });
             if bends {
-                return;
+                let reach = MOST_NOSE_REACH.min(room(0)).min(room(1));
+                let lines = [
+                    edges[roads[0]][sides[0]].as_slice(),
+                    edges[roads[1]][sides[1]].as_slice(),
+                ];
+                let fitted = fitted_corner(lines, v, legs, shape.radius, reach);
+                match fitted {
+                    Some(fitted) => shape = fitted,
+                    None => return,
+                }
             }
             // Each tangent point on the leg's laid edge: a corner of its faces when one is near
             // (the road is cut there), else the nearest place of the edge.
@@ -1400,18 +1484,30 @@ fn corner_specs(
             );
         }
     }
-    // The insides of the square corners no other road meets at.
+    // The insides of the square corners: every one but where another road leaves the corner on its
+    // inside (there the corners are between that road and each leg, found above). A road that
+    // leaves on the outside leaves the inside a corner of the road's own two edges.
     for (k, list) in mitres.iter().enumerate() {
         for (m, _) in list {
-            let met = meetings.iter().any(|mt| {
-                mt.legs
-                    .iter()
-                    .any(|l| l.road == k && (l.way - m.way).abs() < 1.0)
-            });
-            if met {
+            let back = [-m.tin[0], -m.tin[1]];
+            let inside = super::road_line::unit([back[0] + m.tout[0], back[1] + m.tout[1]]);
+            let half_opening = back[0] * inside[0] + back[1] * inside[1];
+            let met_inside = meetings
+                .iter()
+                .filter(|mt| {
+                    mt.legs
+                        .iter()
+                        .any(|l| l.road == k && (l.way - m.way).abs() < 1.0)
+                })
+                .flat_map(|mt| mt.legs.iter())
+                .filter(|l| l.road != k)
+                .any(|l| {
+                    let (s, c) = crate::math::portable::sin_cos(l.angle);
+                    c * inside[0] + s * inside[1] > half_opening
+                });
+            if met_inside {
                 continue;
             }
-            let back = [-m.tin[0], -m.tin[1]];
             // The inside is counter-clockwise from the leg back along the road when the road turns
             // left: the first leg is then the one back, else the one on.
             let (dirs, sides) = if m.left {
@@ -1423,6 +1519,102 @@ fn corner_specs(
         }
     }
     out
+}
+
+/// How far a fitted arc's centre may be from either edge, as a share of the radius, and still touch
+/// it.
+const FIT_SLACK: f64 = 0.1;
+
+/// The rounded corner at `v` whose arc of `radius` touches the two edges `lines` as laid (each a
+/// road's edge, bending), between the legs that leave `v` along `legs`, its tangent points no
+/// further than `reach` from `v`: the arc's centre is where the two edges pushed in towards each
+/// other by the radius meet, nearest `v`. None where the pushed edges do not meet there.
+fn fitted_corner(
+    lines: [&[V2]; 2],
+    v: V2,
+    legs: [V2; 2],
+    radius: f64,
+    reach: f64,
+) -> Option<Corner> {
+    let look = reach + radius + CORNER_BEND_LOOK;
+    // Each edge pushed in by the radius, place by place (square to the edge there, towards the
+    // other leg).
+    let pushed: Vec<Vec<V2>> = (0..2)
+        .map(|k| {
+            let line = lines[k];
+            let other = legs[1 - k];
+            (0..line.len())
+                .map(|i| {
+                    let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+                    let u = super::road_line::unit(sub(b, a));
+                    let mut n = [-u[1], u[0]];
+                    if n[0] * other[0] + n[1] * other[1] < 0.0 {
+                        n = [-n[0], -n[1]];
+                    }
+                    [line[i][0] + n[0] * radius, line[i][1] + n[1] * radius]
+                })
+                .collect()
+        })
+        .collect();
+    let inside = |c: V2| {
+        let g = sub(c, v);
+        (0..2).all(|k| {
+            let other = legs[1 - k];
+            let n = [-legs[k][1], legs[k][0]];
+            let n = if n[0] * other[0] + n[1] * other[1] < 0.0 {
+                [-n[0], -n[1]]
+            } else {
+                n
+            };
+            g[0] * n[0] + g[1] * n[1] > 0.0
+        })
+    };
+    let mut best: Option<(f64, V2)> = None;
+    for i in 0..pushed[0].len().saturating_sub(1) {
+        let (p0, p1) = (pushed[0][i], pushed[0][i + 1]);
+        if dist(p0, v).min(dist(p1, v)) > look + dist(p0, p1) {
+            continue;
+        }
+        for j in 0..pushed[1].len().saturating_sub(1) {
+            let (q0, q1) = (pushed[1][j], pushed[1][j + 1]);
+            if dist(q0, v).min(dist(q1, v)) > look + dist(q0, q1) {
+                continue;
+            }
+            let Some((t, _)) = shares_of_crossing(p0, p1, q0, q1) else {
+                continue;
+            };
+            let c = [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t];
+            if inside(c) && best.is_none_or(|(d, _)| dist(c, v) < d) {
+                best = Some((dist(c, v), c));
+            }
+        }
+    }
+    let (_, centre) = best?;
+    // Where the arc touches each edge, and the way the edge runs on from there away from `v`.
+    let touch = |k: usize| -> Option<(V2, V2)> {
+        let line = lines[k];
+        let (_, foot, way) = line
+            .windows(2)
+            .map(|w| {
+                let f = super::road_line::segment_nearest(centre, w[0], w[1]);
+                (dist(f, centre), f, super::road_line::unit(sub(w[1], w[0])))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let off = dist(foot, centre);
+        let ahead = sub(foot, v);
+        let way = if way[0] * legs[k][0] + way[1] * legs[k][1] < 0.0 {
+            [-way[0], -way[1]]
+        } else {
+            way
+        };
+        ((off - radius).abs() <= FIT_SLACK * radius
+            && ahead[0] * legs[k][0] + ahead[1] * legs[k][1] > 0.0
+            && dist(foot, v) <= reach)
+            .then_some((foot, way))
+    };
+    let (t0, w0) = touch(0)?;
+    let (t1, w1) = touch(1)?;
+    Corner::fitted(v, [w0, w1], centre, radius, [t0, t1])
 }
 
 /// Where the rounded corners touch the roads' edges, as (road, way along it): its tangent points
@@ -1654,75 +1846,98 @@ fn corner_tiles(input: &Input, spec: &CornerSpec, tiles: &[Tile]) -> Vec<Tile> {
         ]
     };
     let mut out = Vec::new();
-    let mut lay = |ring: &[V2], leg: usize, band: Band, others: Option<usize>| {
-        let stands = |leg: usize| shape.unrolled(leg, middle(ring), info.most_in[leg]);
-        let source = source_tile(input, tiles, spec.roads[leg], band, stands(leg)).or_else(|| {
-            let other = others?;
-            source_tile(input, tiles, spec.roads[other], band, stands(other))
-        });
-        let Some(source) = source else {
-            return;
+    let mut lay =
+        |ring: &[V2], leg: usize, band: Band, others: Option<usize>, mirror: Option<(V2, V2)>| {
+            let stands = |leg: usize| match mirror {
+                Some((on, way)) => {
+                    let m = middle(ring);
+                    let g = sub(m, on);
+                    let along = g[0] * way[0] + g[1] * way[1];
+                    [
+                        2.0 * (on[0] + way[0] * along) - m[0],
+                        2.0 * (on[1] + way[1] * along) - m[1],
+                    ]
+                }
+                None => shape.unrolled(leg, middle(ring), info.most_in[leg]),
+            };
+            let source =
+                source_tile(input, tiles, spec.roads[leg], band, stands(leg)).or_else(|| {
+                    let other = others?;
+                    source_tile(input, tiles, spec.roads[other], band, stands(other))
+                });
+            let Some(source) = source else {
+                return;
+            };
+            let leg = if source.road == spec.roads[leg] {
+                leg
+            } else {
+                1 - leg
+            };
+            let y = source.pts[0][1];
+            let pt = |p: V2| -> Point {
+                [
+                    (p[0] * f64::from(UNIT)).round() as i32,
+                    y,
+                    (p[1] * f64::from(UNIT)).round() as i32,
+                ]
+            };
+            let (pts, fill) = match ring.len() {
+                3 => (
+                    [pt(ring[0]), pt(ring[1]), pt(ring[2]), pt(ring[2])],
+                    Vec::new(),
+                ),
+                4 => (
+                    [pt(ring[0]), pt(ring[1]), pt(ring[3]), pt(ring[2])],
+                    Vec::new(),
+                ),
+                _ => (
+                    [pt(ring[0]), pt(ring[1]), pt(ring[2]), pt(ring[2])],
+                    ring.iter().map(|&p| pt(p)).collect(),
+                ),
+            };
+            out.push(Tile {
+                road: source.road,
+                face: source.face,
+                corners: None,
+                pts,
+                proto: None,
+                rows: None,
+                fill,
+                cuts: Vec::new(),
+                band,
+                look: source.look,
+                opacity: source.opacity,
+                priority: if band == Band::Road { -1 } else { 1 },
+                corner: Some(Rc::new(CornerTile {
+                    corner: info.clone(),
+                    leg,
+                    source,
+                    mirror,
+                })),
+            });
         };
-        let leg = if source.road == spec.roads[leg] {
-            leg
-        } else {
-            1 - leg
-        };
-        let y = source.pts[0][1];
-        let pt = |p: V2| -> Point {
-            [
-                (p[0] * f64::from(UNIT)).round() as i32,
-                y,
-                (p[1] * f64::from(UNIT)).round() as i32,
-            ]
-        };
-        let (pts, fill) = match ring.len() {
-            3 => (
-                [pt(ring[0]), pt(ring[1]), pt(ring[2]), pt(ring[2])],
-                Vec::new(),
-            ),
-            4 => (
-                [pt(ring[0]), pt(ring[1]), pt(ring[3]), pt(ring[2])],
-                Vec::new(),
-            ),
-            _ => (
-                [pt(ring[0]), pt(ring[1]), pt(ring[2]), pt(ring[2])],
-                ring.iter().map(|&p| pt(p)).collect(),
-            ),
-        };
-        out.push(Tile {
-            road: source.road,
-            face: source.face,
-            corners: None,
-            pts,
-            proto: None,
-            rows: None,
-            fill,
-            cuts: Vec::new(),
-            band,
-            look: source.look,
-            opacity: source.opacity,
-            priority: if band == Band::Road { -1 } else { 1 },
-            corner: Some(Rc::new(CornerTile {
-                corner: info.clone(),
-                leg,
-                source,
-            })),
-        });
-    };
     // The fill: each piece's sides from the corner point to a tangent point follow the leg's laid
     // edge, through every corner of the road's faces on it.
     let edges = [0, 1].map(|leg| {
         let line = edge_line(&input.feet[spec.roads[leg]], spec.sides[leg]);
         let reach = dist(shape.v, shape.tangent(leg));
-        let way = shape.legs[leg];
+        // (Along the leg from the corner point; a fitted arc's leg bends, and its edge is looked
+        // for along the chord to the tangent point, as far off it as the edge may bend.)
+        let (way, off_most) = if shape.fitted {
+            (
+                super::road_line::unit(sub(shape.tangent(leg), shape.v)),
+                EDGE_OFF.max(FITTED_EDGE_OFF * reach),
+            )
+        } else {
+            (shape.legs[leg], EDGE_OFF)
+        };
         let mut on: Vec<(f64, V2)> = line
             .into_iter()
             .filter_map(|p| {
                 let g = sub(p, shape.v);
                 let along = g[0] * way[0] + g[1] * way[1];
                 let off = (g[0] * way[1] - g[1] * way[0]).abs();
-                (along > EDGE_HAIR && along < reach - EDGE_HAIR && off < EDGE_OFF)
+                (along > EDGE_HAIR && along < reach - EDGE_HAIR && off < off_most)
                     .then_some((along, p))
             })
             .collect();
@@ -1731,6 +1946,7 @@ fn corner_tiles(input: &Input, spec: &CornerSpec, tiles: &[Tile]) -> Vec<Tile> {
         on.into_iter().map(|(_, p)| p).collect::<Vec<V2>>()
     });
     let (first, last) = (shape.tangent(0), shape.tangent(1));
+    let narrow = shape.is_narrow();
     for piece in shape.fill() {
         // (The outline ends at the corner point: the piece that begins at the first tangent point
         // goes back to it along the first leg's edge, the one that ends at the second tangent point
@@ -1744,7 +1960,43 @@ fn corner_tiles(input: &Input, spec: &CornerSpec, tiles: &[Tile]) -> Vec<Tile> {
         if ring.first() == Some(&first) {
             ring.extend(edges[0].iter());
         }
-        lay(&ring, piece.leg.unwrap_or(stronger), Band::Road, None);
+        let leg = piece.leg.unwrap_or(stronger);
+        // The piece is cut where the leg's road is, at each corner of its laid edge between the
+        // corner point and the tangent point, and each part shows the picture of the road's tile
+        // beside it, turned over the edge between them.
+        let way = super::road_line::unit(sub(shape.tangent(leg), shape.v));
+        let along = |p: V2| {
+            let g = sub(p, shape.v);
+            g[0] * way[0] + g[1] * way[1]
+        };
+        // (A corner of the edge nearer than a weld's reach to the stop before it, or to the
+        // tangent point, cuts nothing: its part would be welded away.)
+        let reach = along(shape.tangent(leg));
+        let mut stops = vec![shape.v];
+        let mut last_stop = 0.0;
+        for &e in &edges[leg] {
+            let at = along(e);
+            if at - last_stop >= WELD && reach - at >= WELD {
+                stops.push(e);
+                last_stop = at;
+            }
+        }
+        stops.push(shape.tangent(leg));
+        for (k, pair) in stops.windows(2).enumerate() {
+            let mirror = Some((pair[0], super::road_line::unit(sub(pair[1], pair[0]))));
+            // (A narrow corner's one piece is not cut: it is no fan, and shows the stretch of the
+            // road by its corner point.)
+            if narrow {
+                lay(&ring, leg, Band::Road, None, mirror);
+                break;
+            }
+            let from = (k > 0).then(|| along(pair[0]));
+            let to = (k + 2 < stops.len()).then(|| along(pair[1]));
+            let part = between(&ring, &along, from, to);
+            if part.len() >= 3 {
+                lay(&part, leg, Band::Road, None, mirror);
+            }
+        }
     }
     // The bands beyond the road's edge, each from where the one before it ends: the kerb's
     // lean, the sidewalk, the verge.
@@ -1773,10 +2025,54 @@ fn corner_tiles(input: &Input, spec: &CornerSpec, tiles: &[Tile]) -> Vec<Tile> {
             } else {
                 leg
             };
-            lay(&piece.ring, leg, band, Some(1 - leg));
+            lay(&piece.ring, leg, band, Some(1 - leg), None);
         }
     }
     out
+}
+
+/// The part of the outline `ring` (convex but for corners in a line) whose measure `along` is from
+/// `from` to `to` (none: unbounded on that side). Corners within `EDGE_HAIR` of a bound lie on
+/// it, and are in the parts on both its sides.
+fn between(ring: &[V2], along: &impl Fn(V2) -> f64, from: Option<f64>, to: Option<f64>) -> Vec<V2> {
+    // The part of `ring` on the side `side` (1: beyond, -1: before) of the bound `bound`. (Where
+    // an edge crosses the bound is worked out from its ends in one order, whichever way round the
+    // edge is met: the parts on the two sides of a bound then have that corner at one place.)
+    let clip = |ring: Vec<V2>, bound: f64, side: f64| -> Vec<V2> {
+        let mut part: Vec<V2> = Vec::new();
+        for k in 0..ring.len() {
+            let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+            let (sa, sb) = (along(a), along(b));
+            let (da, db) = ((bound - sa) * side, (bound - sb) * side);
+            if da <= EDGE_HAIR {
+                part.push(a);
+            }
+            if (da > EDGE_HAIR && db < -EDGE_HAIR) || (da < -EDGE_HAIR && db > EDGE_HAIR) {
+                let ((p, sp), (q, sq)) = if sa < sb {
+                    ((a, sa), (b, sb))
+                } else {
+                    ((b, sb), (a, sa))
+                };
+                let t = (bound - sp) / (sq - sp);
+                part.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+            }
+        }
+        part
+    };
+    let mut part = ring.to_vec();
+    if let Some(from) = from {
+        part = clip(part, from, 1.0);
+    }
+    if let Some(to) = to {
+        part = clip(part, to, -1.0);
+    }
+    // (Only a corner twice over is taken away: one moved onto a near one would open a slit
+    // between this part and its neighbour.)
+    part.dedup();
+    if part.len() > 1 && part[0] == part[part.len() - 1] {
+        part.pop();
+    }
+    part
 }
 
 /// The patches' faces laid again, and the roads' other faces as they were, as one set of points
@@ -2338,6 +2634,91 @@ fn notch_tiles(
     out
 }
 
+/// The share of the way up a kerb's face that the place `p` of its tile is at: nothing along the
+/// edge nearer the road's middle, all along the other (`offset`: how far a place is from that
+/// middle).
+fn up_kerb(tile: &Tile, p: V2, offset: impl Fn(V2) -> f64) -> f64 {
+    let off = [0, 1, 2, 3].map(|k| offset(metres(tile.pts[k])));
+    let (s, t) = parameters(tile, p);
+    // Each end of the tile, from its corner nearer the road to the other.
+    let end = |a: usize, b: usize| -> Option<[f64; 2]> {
+        (tile.pts[a] != tile.pts[b]).then(|| {
+            if off[a] < off[b] {
+                [0.0, 1.0]
+            } else {
+                [1.0, 0.0]
+            }
+        })
+    };
+    let Some(first) = end(0, 1) else {
+        return end(2, 3).map_or(0.5, |e| e[0] + (e[1] - e[0]) * s.clamp(0.0, 1.0));
+    };
+    if tile.is_triangle() {
+        // (Its third corner is on the side of the corner whose distance it is nearer.)
+        let (low, high) = if first[0] == 0.0 { (0, 1) } else { (1, 0) };
+        let third = f64::from((off[2] - off[low]).abs() > (off[2] - off[high]).abs());
+        let (s, t) = (s.clamp(0.0, 1.0), t.clamp(0.0, 1.0));
+        let rest = (1.0 - s - t).max(0.0);
+        return (first[0] * rest + first[1] * s + third * t) / (rest + s + t).max(1.0e-9);
+    }
+    let (s, t) = (s.clamp(0.0, 1.0), t.clamp(0.0, 1.0));
+    let near = first[0] + (first[1] - first[0]) * s;
+    let far = end(2, 3).map_or(near, |e| e[0] + (e[1] - e[0]) * s);
+    near + (far - near) * t
+}
+
+/// How far above the roads' level a piece of `tile` (a sidewalk's, a verge's or a kerb's) is at
+/// `p`: what its own road (or its rounded corner) lays that band at.
+fn piece_lift(input: &Input, tile: &Tile, p: V2) -> f64 {
+    if let Some(c) = &tile.corner {
+        return match tile.band {
+            Band::Kerb => c.corner.lift(p),
+            _ => c.corner.top_lift(p),
+        };
+    }
+    let road = input.rank[tile.road];
+    let top = input.surface.walk_lift(road, tile.middle(), p);
+    if tile.band != Band::Kerb || top == 0.0 {
+        return top;
+    }
+    top * up_kerb(tile, p, |q| input.surface.offset_on(road, q))
+}
+
+/// What meets at each corner of the pieces `cells`, by the corner's place (`place` of its number).
+fn standings(
+    input: &Input,
+    tiles: &[Tile],
+    cells: &[(u32, Vec<Cell>)],
+    place: impl Fn(u32) -> Pt,
+    strength: impl Fn(u32) -> Strength,
+) -> BTreeMap<Pt, Standing> {
+    let mut out: BTreeMap<Pt, Standing> = BTreeMap::new();
+    for (r, list) in cells {
+        let tile = &tiles[*r as usize];
+        let own = strength(*r);
+        for cell in list {
+            for &v in cell_ids(cell) {
+                let p = place(v);
+                let standing = out.entry(p).or_default();
+                let slot = match tile.band {
+                    Band::Road => {
+                        standing.road = true;
+                        continue;
+                    }
+                    Band::Ground | Band::Water => continue,
+                    Band::Kerb => &mut standing.kerb,
+                    Band::Sidewalk | Band::Verge => &mut standing.top,
+                };
+                if slot.is_none_or(|(s, _)| s < own) {
+                    let at = [p.x as f64 / f64::from(UNIT), p.y as f64 / f64::from(UNIT)];
+                    *slot = Some((own, piece_lift(input, tile, at)));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// A face a patch lays: the face, the road's face it was cut from (road, face), and its own
 /// picture corners and those of its picture over its own, where it carries them.
 type Made = (
@@ -2557,12 +2938,27 @@ fn lay_patch(
         .map(|(r, _)| *r)
         .filter(|&r| tiles[r as usize].band == Band::Kerb && tiles[r as usize].corner.is_some())
         .collect();
+    // (Only corners of one lift are welded: a kerb's foot and its top stay two, however near.)
+    let lifts: Vec<Option<f64>> = {
+        let found = standings(
+            input,
+            tiles,
+            &cells,
+            |v| second.vertices[v as usize],
+            strength,
+        );
+        second
+            .vertices
+            .iter()
+            .map(|p| found.get(p).and_then(Standing::lift))
+            .collect()
+    };
     let backup = cells.clone();
     let mut joins: Vec<(Pt, Pt)> = Vec::new();
     let mut vertices = weld(
         &second.vertices,
         &mut cells,
-        fixed_at,
+        (fixed_at, &lifts),
         &open,
         &kerbs,
         (WELD, THIN),
@@ -2575,7 +2971,7 @@ fn lay_patch(
         vertices = weld(
             &second.vertices,
             &mut cells,
-            fixed_at,
+            (fixed_at, &lifts),
             &open,
             &kerbs,
             (WELD, WELD),
@@ -2587,42 +2983,25 @@ fn lay_patch(
             report.joins.push((offsets[a] + i, offsets[b] + j));
         }
     }
-    // Which corners are on a hard surface (a road, a verge, a sidewalk or a kerb): they have the
-    // height of the roads' surface; the rest hang in the ground's.
-    // (A corner only a rounded corner's pieces have has the roads' level lifted by the corner's own
-    // bands; one the roads' own faces have too keeps their height, so that no edge of theirs has a
-    // corner of another height on it: where a corner's fill meets a sidewalk the kerb comes down.)
-    let mut hard: BTreeMap<Pt, bool> = BTreeMap::new();
-    let mut rounded: BTreeMap<Pt, Rc<CornerInfo>> = BTreeMap::new();
-    for (r, list) in &cells {
-        let tile = &tiles[*r as usize];
-        let is_hard = tile.band != Band::Ground && tile.corner.is_none();
-        for cell in list {
-            for &v in cell_ids(cell) {
-                let p = vertices[v as usize];
-                *hard.entry(p).or_insert(false) |= is_hard;
-                if let Some(c) = &tile.corner {
-                    rounded.entry(p).or_insert_with(|| c.corner.clone());
-                }
-            }
-        }
-    }
+    give_slivers(&vertices, tiles, &mut cells);
+    // Every corner has the height of what it is a corner of: the roads' level there, lifted as the
+    // strongest band that has it is laid (a road's face not at all, so where a sidewalk's piece
+    // meets a road's with no kerb between them the sidewalk comes down); a corner only the ground
+    // has hangs in the ground's. A corner the roads' own faces outside the patch have keeps theirs.
+    let stand = standings(input, tiles, &cells, |v| vertices[v as usize], strength);
     let mut ids: BTreeMap<Pt, u32> = BTreeMap::new();
-    for (&p, &is_hard) in &hard {
+    for (&p, standing) in &stand {
         if let Some(&(road, id)) = fixed_at.get(&p) {
             ids.insert(p, offsets[road] + id);
             continue;
         }
         let at = [p.x as f64 / f64::from(UNIT), p.y as f64 / f64::from(UNIT)];
-        let up = if is_hard {
-            input.surface.hard_height(at)
-        } else if let Some(corner) = rounded.get(&p) {
-            input.surface.level_height(at) + corner.lift(at)
-        } else {
-            input
+        let up = match standing.lift() {
+            Some(lift) => input.surface.level_height(at) + lift,
+            None => input
                 .surface
                 .ground_at(at)
-                .unwrap_or_else(|| input.surface.hard_height(at))
+                .unwrap_or_else(|| input.surface.hard_height(at)),
         };
         ids.insert(p, points.len() as u32);
         points.push([
@@ -2900,13 +3279,14 @@ const THIN: f64 = 0.5;
 
 /// Welds the corners of `cells` that an edge shorter than `limit` metres joins into one, and those
 /// an edge under `thin` joins where no outline or kerb holds them (a corner of `fixed` stays where
-/// it is, and two of them are never joined); the cells that have fewer than three corners left are
-/// dropped. Returns the corners' places (those of the map's, with the welded
-/// ones at the place they were welded to).
+/// it is); two corners that are lifted differently above the roads' level (`lifts`, by the corner's
+/// number; none for a corner only the ground has) are never joined, so a weld moves no corner to
+/// another height. The cells that have fewer than three corners left are dropped. Returns the
+/// corners' places (those of the map's, with the welded ones at the place they were welded to).
 fn weld(
     vertices: &[Pt],
     cells: &mut [(u32, Vec<Cell>)],
-    fixed: &BTreeMap<Pt, (usize, u32)>,
+    (fixed, lifts): (&BTreeMap<Pt, (usize, u32)>, &[Option<f64>]),
     open: &BTreeSet<Pt>,
     kerbs: &BTreeSet<u32>,
     (limit, thin): (f64, f64),
@@ -2915,9 +3295,12 @@ fn weld(
     let limit = (limit * f64::from(UNIT)).round() as i128;
     let thin = (thin * f64::from(UNIT)).round() as i128;
     let mut into: Vec<u32> = (0..vertices.len() as u32).collect();
+    let mut lift = lifts.to_vec();
+    let mut held: Vec<bool> = vertices.iter().map(|p| open.contains(p)).collect();
+    // (The corner a corner was welded into is looked up with nothing changed: a weld that is tried
+    // and taken back must leave every corner welded into the one that went where it was.)
     fn root(into: &mut [u32], mut v: u32) -> u32 {
         while into[v as usize] != v {
-            into[v as usize] = into[into[v as usize] as usize];
             v = into[v as usize];
         }
         v
@@ -2988,6 +3371,23 @@ fn weld(
         if ra == rb {
             continue;
         }
+        // (The two are joined as they now are: a corner that another was welded into holds what
+        // that one held, and one that was welded away is where it went. A corner an outline or a
+        // kerb holds is so moved no further than `limit`, however many welds it is in.)
+        let (pa, pb) = (vertices[ra as usize], vertices[rb as usize]);
+        let d2 = i128::from(pa.x - pb.x).pow(2) + i128::from(pa.y - pb.y).pow(2);
+        let most = if held[ra as usize] || held[rb as usize] {
+            limit
+        } else {
+            thin
+        };
+        if d2 > most * most {
+            continue;
+        }
+        if matches!((lift[ra as usize], lift[rb as usize]), (Some(x), Some(y)) if (x - y).abs() > SAME_LIFT)
+        {
+            continue;
+        }
         let (fa, fb) = (
             fixed.contains_key(&vertices[ra as usize]),
             fixed.contains_key(&vertices[rb as usize]),
@@ -3014,7 +3414,9 @@ fn weld(
             while ring.len() > 1 && ring[0] == ring[ring.len() - 1] {
                 ring.pop();
             }
-            if ring.len() < 3 {
+            // (A cell left with two corners, or with its two opposite corners made one, has no
+            // area left and is dropped: the cells either side of it meet along its edges.)
+            if ring.len() < 3 || (ring.len() == 4 && (ring[0] == ring[2] || ring[1] == ring[3])) {
                 return false;
             }
             let at = |v: u32| vertices[v as usize];
@@ -3086,6 +3488,9 @@ fn weld(
         };
         if spoils || crosses || folds {
             into[gone as usize] = gone;
+        } else {
+            lift[stays as usize] = lift[stays as usize].or(lift[gone as usize]);
+            held[stays as usize] |= held[gone as usize];
         }
     }
     for &(gone, stays) in &fixed_pair {
@@ -3123,6 +3528,125 @@ fn weld(
         out[v] = *p;
     }
     out
+}
+
+/// A three-cornered cell lower than this over its longest edge is a sliver, in metres.
+const SLIVER: f64 = 0.05;
+/// The tangent of the least angle a three-cornered cell may have and not be a needle (three
+/// degrees).
+const NEEDLE: f64 = 0.0524;
+/// Most times the cells are looked through for slivers (a sliver given away may leave another).
+const MOST_SLIVER_ROUNDS: usize = 4;
+
+/// Gives every sliver and needle among `cells` (a three-cornered cell with one corner all but on
+/// the edge between the other two, or with a corner of under three degrees on it) to the cell of
+/// the same band on the other side of that edge, which is cut again from that corner: no corner
+/// moves, so nothing folds and no height changes, and the sliver's hair of the plan is laid as its
+/// neighbour is. A kerb's cells are left as they are.
+fn give_slivers(vertices: &[Pt], tiles: &[Tile], cells: &mut [(u32, Vec<Cell>)]) {
+    let limit = (SLIVER * f64::from(UNIT)).round() as i128;
+    let at = |v: u32| vertices[v as usize];
+    let turn = |a: u32, b: u32, c: u32| plan_map::orient(at(a), at(b), at(c));
+    for _ in 0..MOST_SLIVER_ROUNDS {
+        let mut beside: BTreeMap<(u32, u32), (usize, usize)> = BTreeMap::new();
+        for (l, (_, list)) in cells.iter().enumerate() {
+            for (c, cell) in list.iter().enumerate() {
+                let ids = cell_ids(cell);
+                for k in 0..ids.len() {
+                    beside.insert((ids[k], ids[(k + 1) % ids.len()]), (l, c));
+                }
+            }
+        }
+        let mut busy: BTreeSet<(usize, usize)> = BTreeSet::new();
+        let mut laid_again: BTreeMap<(usize, usize), Vec<Cell>> = BTreeMap::new();
+        for (l, (r, list)) in cells.iter().enumerate() {
+            let band = tiles[*r as usize].band;
+            if band == Band::Kerb {
+                continue;
+            }
+            for (c, cell) in list.iter().enumerate() {
+                let Cell::Triangle(ids) = cell else {
+                    continue;
+                };
+                if busy.contains(&(l, c)) {
+                    continue;
+                }
+                // Its longest edge runs from `u` to `v`; `m` is the corner off it.
+                let long2 = |k: usize| {
+                    let (p, q) = (at(ids[k]), at(ids[(k + 1) % 3]));
+                    i128::from(q.x - p.x).pow(2) + i128::from(q.y - p.y).pow(2)
+                };
+                let k = (0..3).max_by_key(|&k| (long2(k), Reverse(k))).unwrap_or(0);
+                let (u, v, m) = (ids[k], ids[(k + 1) % 3], ids[(k + 2) % 3]);
+                let twice = {
+                    let (p, q, o) = (at(u), at(v), at(m));
+                    i128::from(q.x - p.x) * i128::from(o.y - p.y)
+                        - i128::from(q.y - p.y) * i128::from(o.x - p.x)
+                };
+                // (A needle: the angle at an end of its longest edge is under `NEEDLE`'s.)
+                let needle = [(u, v), (v, u)].iter().any(|&(e, f)| {
+                    let (p, q, o) = (at(e), at(f), at(m));
+                    let along = i128::from(q.x - p.x) * i128::from(o.x - p.x)
+                        + i128::from(q.y - p.y) * i128::from(o.y - p.y);
+                    (twice.abs() as f64) < NEEDLE * along as f64
+                });
+                if twice * twice > limit * limit * long2(k) && !needle {
+                    continue;
+                }
+                let Some(&(nl, nc)) = beside.get(&(v, u)) else {
+                    continue;
+                };
+                if busy.contains(&(nl, nc)) || tiles[cells[nl].0 as usize].band != band {
+                    continue;
+                }
+                // The neighbour's corners from `u` round to `v`, and the fan from `m` over them.
+                let ring = cell_ids(&cells[nl].1[nc]);
+                let Some(start) = ring.iter().position(|&x| x == u) else {
+                    continue;
+                };
+                let round: Vec<u32> = (0..ring.len())
+                    .map(|i| ring[(start + i) % ring.len()])
+                    .collect();
+                if round.windows(2).any(|w| turn(m, w[0], w[1]) <= 0) {
+                    continue;
+                }
+                let convex =
+                    |q: [u32; 4]| (0..4).all(|i| turn(q[i], q[(i + 1) % 4], q[(i + 2) % 4]) > 0);
+                let fan: Vec<Cell> = match round[..] {
+                    [a, b, c] => vec![Cell::Triangle([m, a, b]), Cell::Triangle([m, b, c])],
+                    [a, b, c, d] if convex([m, a, b, c]) => {
+                        vec![Cell::Quad([m, a, b, c]), Cell::Triangle([m, c, d])]
+                    }
+                    [a, b, c, d] if convex([m, b, c, d]) => {
+                        vec![Cell::Triangle([m, a, b]), Cell::Quad([m, b, c, d])]
+                    }
+                    [a, b, c, d] => vec![
+                        Cell::Triangle([m, a, b]),
+                        Cell::Triangle([m, b, c]),
+                        Cell::Triangle([m, c, d]),
+                    ],
+                    _ => continue,
+                };
+                busy.insert((l, c));
+                busy.insert((nl, nc));
+                laid_again.insert((l, c), Vec::new());
+                laid_again.insert((nl, nc), fan);
+            }
+        }
+        if laid_again.is_empty() {
+            return;
+        }
+        for (l, (_, list)) in cells.iter_mut().enumerate() {
+            let mut kept: Vec<Cell> = Vec::with_capacity(list.len());
+            for (c, cell) in list.iter().enumerate() {
+                match laid_again.remove(&(l, c)) {
+                    Some(fan) => kept.extend(fan),
+                    None => kept.push(cell.clone()),
+                }
+            }
+            *list = kept;
+        }
+    }
 }
 
 /// Whether a corner of some cell lies inside another cell, or two cells lie over one another by
@@ -3468,7 +3992,6 @@ mod tests {
                 continue;
             }
             let mut worst = 180.0f64;
-            let mut twice_area = 0.0;
             let mut longest = 0.0f64;
             for k in 0..c.len() {
                 let (a, p, q) = (c[k], c[(k + 1) % c.len()], c[(k + c.len() - 1) % c.len()]);
@@ -3479,12 +4002,29 @@ mod tests {
                 )
                 .to_degrees();
                 worst = worst.min(angle);
-                twice_area += a[0] * p[2] - p[0] * a[2];
                 for o in &c {
-                    longest = longest.max(((o[0] - a[0]).powi(2) + (o[2] - a[2]).powi(2)).sqrt());
+                    longest =
+                        longest.max((0..3).map(|i| (o[i] - a[i]).powi(2)).sum::<f64>().sqrt());
                 }
             }
-            let width = twice_area.abs() / longest.max(1.0e-9);
+            // (How wide the face is as it stands, not as the plan shows it: a kerb's face, or the
+            // face that closes a sidewalk's end, is a hair wide in the plan and as tall as the
+            // kerb.)
+            let twice_area: f64 = (1..c.len() - 1)
+                .map(|k| {
+                    let (u, v) = (
+                        [0, 1, 2].map(|i| c[k][i] - c[0][i]),
+                        [0, 1, 2].map(|i| c[k + 1][i] - c[0][i]),
+                    );
+                    let n = [
+                        u[1] * v[2] - u[2] * v[1],
+                        u[2] * v[0] - u[0] * v[2],
+                        u[0] * v[1] - u[1] * v[0],
+                    ];
+                    (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt()
+                })
+                .sum();
+            let width = twice_area / longest.max(1.0e-9);
             least = least.min(worst);
             let tell = |what: &str| {
                 if std::env::var("P1_NEEDLES").is_ok() {
@@ -3498,7 +4038,9 @@ mod tests {
             if worst < 3.0 && width > 0.05 {
                 needles += 1;
                 tell("needle");
-            } else if width < 0.05 && longest > 0.5 {
+            } else if width < 0.05 && longest > 0.5 && b.bands.get(n) != Some(&Band::Kerb) {
+                // (A kerb is a hand tall and leans a finger's width: every part of one that
+                // another edge cuts off is narrow, and is no sliver of the junction's making.)
                 slivers += 1;
                 tell("sliver");
             }
@@ -3763,9 +4305,9 @@ mod tests {
             } else if what.contains("turning 60, side road at 60")
                 || what.contains("bend 1000 m turning 4, side road at 15")
             {
-                2
+                1
             } else if what.contains("degree turn") {
-                5
+                4
             } else {
                 0
             };
@@ -3773,7 +4315,7 @@ mod tests {
                 bad.push(format!("{what}: {slivers} slivers (at most {left})"));
             }
             eprintln!(
-                "{what}: faces {} (today {}), pictures {}, least angle {least:.1}, needles and slivers {count}, notes {}",
+                "{what}: faces {} (today {}), pictures {}, least angle {least:.1}, needles and slivers {count} (slivers {slivers}, at most {allow} and {left}), notes {}",
                 b.image.faces.len(),
                 t.image.faces.len(),
                 b.image.pictures.len(),
@@ -3870,7 +4412,7 @@ mod tests {
                 road(3, &[(300.0, 0.0), (500.0, -100.0)], false),
             ],
             [300.0, 0.0],
-            2,
+            0,
         ));
         let star = |k: usize| {
             let a = (72.0 * k as f64 + 20.0).to_radians();
@@ -3889,7 +4431,7 @@ mod tests {
                 road(5, &[(300.0, 0.0), star(4)], false),
             ],
             [300.0, 0.0],
-            15,
+            6,
         ));
         bad.extend(report(
             "two junctions 5 m apart",
@@ -3947,7 +4489,7 @@ mod tests {
                 let p = at(middle);
                 // (The needles left are thin faces between a cut across one road and the edge of
                 // the other where they are within a few decimetres of one another.)
-                let allow = if turn >= 60.0 { 6 } else { 3 };
+                let allow = 2;
                 bad.extend(report(
                     &format!("bend {radius} m turning {turn}, side road at {angle}"),
                     roads,
@@ -4014,7 +4556,7 @@ mod tests {
                     &format!("crossroads on a {degrees} degree turn, sidewalks {walks}"),
                     placed_on_a_turn(degrees, Junction::Crossroads, walks),
                     [160.0, 0.0],
-                    if walks { 25 } else { 10 },
+                    if walks { 10 } else { 4 },
                 ));
             }
         }
@@ -4023,24 +4565,87 @@ mod tests {
                 &format!("T on a {degrees} degree turn"),
                 placed_on_a_turn(degrees, Junction::T, false),
                 [160.0, 0.0],
-                3,
+                2,
             ));
         }
-        // Left as they are (told, not failed): on the tight bend with sidewalks a corner of the
-        // kerb's or the sidewalk's faces lies on another's edge in two places, and a thin face is
-        // turned over; on the 60 degree T one in the verge; on the 25 degree turn without
-        // sidewalks three corners of a verge face under 10 cm across and a verge face of 10 cm.
-        let known = |m: &String| {
-            (m.contains("sidewalks true")
-                || m.contains("T on a 60")
-                || m.contains("25 degree turn, sidewalks false"))
-                && (m.contains("T cracks") || m.contains("turned over") || m.contains("cracks in"))
-        };
+        // Left as they are (told, not failed): on the turns of 25 degrees and more with sidewalks
+        // a corner of a face by a kerb's end lies on another's edge in two places.
+        let known = |m: &String| m.contains("sidewalks true") && m.contains("T cracks");
         for m in bad.iter().filter(|m| known(m)) {
             eprintln!("left: {m}");
         }
         bad.retain(|m| !known(m));
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// A crossroads on a turning road with sidewalks: every corner of a road's face is at the
+    /// roads' level, however near a kerb's top a weld left it, and the kerbs stand.
+    #[test]
+    fn a_roads_faces_are_at_the_roads_level_beside_the_kerbs() {
+        use super::super::junction_place::Junction;
+        let b = build(&patched(placed_on_a_turn(35.0, Junction::Crossroads, true))).unwrap();
+        let (mut level, mut kerbs) = (None, 0);
+        for (n, f) in b.image.faces.iter().enumerate() {
+            if !is_drawn(f) {
+                continue;
+            }
+            let c: Vec<[f64; 3]> = b
+                .image
+                .corner_numbers(f)
+                .iter()
+                .map(|&q| b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT)))
+                .collect();
+            if !c
+                .iter()
+                .any(|p| (p[0] - 160.0).abs() < 40.0 && p[2].abs() < 40.0)
+            {
+                continue;
+            }
+            match b.bands.get(n) {
+                Some(Band::Road) => {
+                    for p in &c {
+                        let level = *level.get_or_insert(p[1]);
+                        assert!((p[1] - level).abs() < 0.002, "a road's corner at {p:?}");
+                    }
+                }
+                Some(Band::Kerb) => kerbs += 1,
+                _ => {}
+            }
+        }
+        assert!(kerbs > 20, "{kerbs} kerb faces");
+    }
+
+    #[test]
+    fn a_fills_piece_is_cut_at_its_bounds_with_one_corner_for_both_sides() {
+        let ring = [[0.0, 0.0], [4.0, 0.0], [1.0, 3.0]];
+        let along = |p: V2| p[0];
+        let before = between(&ring, &along, None, Some(1.5));
+        let after = between(&ring, &along, Some(1.5), None);
+        // The cut's two corners are in both parts, at the same places.
+        let on = |part: &[V2]| -> Vec<V2> {
+            let mut on: Vec<V2> = part.iter().copied().filter(|p| p[0] == 1.5).collect();
+            on.sort_by(|a, b| a[1].total_cmp(&b[1]));
+            on
+        };
+        assert_eq!(on(&before), on(&after));
+        assert_eq!(on(&before).len(), 2);
+        let area = |part: &[V2]| -> f64 {
+            (0..part.len())
+                .map(|k| {
+                    let (a, b) = (part[k], part[(k + 1) % part.len()]);
+                    a[0] * b[1] - b[0] * a[1]
+                })
+                .sum::<f64>()
+                .abs()
+                / 2.0
+        };
+        assert!((area(&before) + area(&after) - 6.0).abs() < 1.0e-9);
+        // A corner on a bound is in the parts on both its sides.
+        let (left, right) = (
+            between(&ring, &along, None, Some(1.0)),
+            between(&ring, &along, Some(1.0), None),
+        );
+        assert!(left.contains(&[1.0, 3.0]) && right.contains(&[1.0, 3.0]));
     }
 
     #[test]
@@ -4252,14 +4857,13 @@ mod tests {
             found[0]
         );
         assert_eq!(course_problem(&b.image.pack()), None);
-        // Left: corners of the road's faces a few millimetres from another's edge where a rounded
-        // corner's kerb comes down to the road by the corner point, 7 to 15 cm off (x -607, z 366;
-        // x -670, z 320; x -720, z 347; x -789, z 409), and one of 2 cm at x -260, z 505.
+        // Left: at one rounded corner (x -606, z 367) a kerb's end comes down to the road by the
+        // corner point, its top a few millimetres from the edges of the faces round it.
         let cracks = t_cracks(b);
         for c in &cracks {
             eprintln!("left: {c}");
         }
-        assert!(cracks.len() <= 11, "{} cracks: {cracks:?}", cracks.len());
+        assert!(cracks.len() <= 4, "{} cracks: {cracks:?}", cracks.len());
     }
 
     /// The owner's track of 19 December (roads raised up to 40 m over the flat ground, junctions of
@@ -4306,8 +4910,9 @@ mod tests {
                 b.notes
             );
             let air = ground_in_the_air(&b);
+            eprintln!("{junctions:?}: {} edges in the air", air.len());
             assert!(
-                air.len() <= 8,
+                air.len() <= 5,
                 "{junctions:?}: {} edges in the air: {air:?}",
                 air.len()
             );
@@ -4453,46 +5058,38 @@ mod tests {
             .map(|p| p.at)
             .collect();
         assert_eq!(places.len(), 15);
-        // (Still left: at the fork the side road's first tile, cut short at the main road's edge,
-        // shows twice as much road along it as its neighbours; at the T near the main road's
-        // tight bend four slivers between the cuts; at the square corner the side road leaves
-        // with a kerb at its mouth, the mouth's own faces in the corner.)
-        // What is left at each place: (squeezed pictures, gaps). The gaps are where the patches
-        // without rounded corners left them too. A rounded corner's fill shows its picture run
-        // round the arc, more of it to a square metre nearer the arc's centre and less nearer the
-        // corner point (up to 6 times either way, at the narrowest corners), which this counts too;
-        // at the fork (x -306) the nose's fill, one piece longer than the leg's tile, shows that
-        // tile's picture drawn out; next to the square corner at x -786 the rounded corner (with
-        // its kerb) runs past its leg's last tile, whose picture's end is drawn over the rest; at a
-        // square corner the wedge's picture past the tile's end shows its end drawn out. (Faces
-        // too small to see, under a hundredth of a square metre, are not counted.)
+        // What is left at each place: (squeezed pictures, gaps). The gaps are at the rim of the
+        // ground round the patch. A rounded corner's fill shows its road's picture turned over the
+        // road's edge, as large as the road shows it; the one squeezed face left at a place is a
+        // thin face of a road's own tile by a corner. (Faces too small to see, under a hundredth
+        // of a square metre, are not counted.)
         let allowed = |at: [f64; 2]| -> (usize, usize) {
             let near = |x: f64, z: f64| (at[0] - x).abs() < 1.0 && (at[1] - z).abs() < 1.0;
             let table = [
-                (-306.0, 518.3, 2, 0),
-                (-608.7, 360.9, 4, 0),
-                (-670.2, 315.3, 2, 2),
-                (-568.7, 130.7, 1, 0),
-                (-452.4, -175.0, 0, 7),
-                (-746.9, -650.4, 9, 4),
-                (-75.1, -660.2, 2, 0),
-                (-108.3, -337.4, 1, 0),
-                (-645.8, -627.3, 7, 0),
-                (-541.6, -589.7, 14, 0),
-                (45.3, -305.5, 4, 0),
-                (50.6, -72.6, 3, 2),
-                (-720.3, 352.2, 6, 3),
-                (-785.7, 406.3, 5, 3),
-                (-607.3, -469.4, 2, 5),
+                (-306.0, 518.3, 1, 0),
+                (-608.7, 360.9, 1, 0),
+                (-670.2, 315.3, 1, 2),
+                (-568.7, 130.7, 0, 0),
+                (-452.4, -175.0, 0, 6),
+                (-746.9, -650.4, 0, 4),
+                (-75.1, -660.2, 0, 0),
+                (-108.3, -337.4, 0, 0),
+                (-645.8, -627.3, 1, 0),
+                (-541.6, -589.7, 1, 0),
+                (45.3, -305.5, 0, 0),
+                (50.6, -72.6, 0, 2),
+                (-720.3, 352.2, 0, 3),
+                (-785.7, 406.3, 1, 3),
+                (-607.3, -469.4, 0, 5),
             ];
             table
                 .iter()
                 .find(|t| near(t.0, t.1))
                 .map_or((0, 0), |t| (t.2, t.3))
         };
-        // (Six thin faces, a hand's width across, are left turned over where a weld crossed them.)
+        // (One thin face, a hand's width across, is left turned over.)
         let turned = turned_over(&b);
-        if turned.len() > 6 {
+        if turned.len() > 1 {
             bad.push(format!("{} faces turned over: {turned:?}", turned.len()));
         }
         let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
@@ -4534,17 +5131,231 @@ mod tests {
                 ));
             }
         }
-        // No road lies on another (a crossroads is no crossing of two whole roads); one sliver of
-        // 0.14 m2 where the T's side road meets the main road's kerb is still left.
+        // No face lies on another.
         let found = j::all_overlaps(&b);
+        eprintln!(
+            "turned over {}, overlaps {:?}",
+            turned.len(),
+            found.iter().map(|o| o.area).collect::<Vec<_>>()
+        );
         bad.extend(
             found
                 .iter()
-                .filter(|o| o.area > 0.2)
                 .map(|o| format!("faces on one another at {:?} ({} m2)", o.at, o.area)),
         );
         assert!(bad.is_empty(), "{}", bad.join("\n"));
         assert_eq!(course_problem(&b.image.pack()), None);
+    }
+
+    /// The corners of drawn faces within `reach` of `near` that lie within 5 mm of another in the
+    /// plan and more than a centimetre above or below it: two points that are one place of the
+    /// surface at two heights (a step or a crack a hair wide).
+    fn steps(b: &Built, near: [f64; 2], reach: f64) -> Vec<([f64; 3], [f64; 3])> {
+        let mut used: BTreeSet<u32> = BTreeSet::new();
+        for f in b.image.faces.iter().filter(|f| is_drawn(f)) {
+            used.extend(b.image.corner_numbers(f));
+        }
+        let mut pts: Vec<[f64; 3]> = used
+            .iter()
+            .map(|&q| b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT)))
+            .filter(|p| (p[0] - near[0]).abs() <= reach && (p[2] - near[1]).abs() <= reach)
+            .collect();
+        pts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut found = Vec::new();
+        for (k, a) in pts.iter().enumerate() {
+            for c in &pts[k + 1..] {
+                if c[0] - a[0] > 0.005 {
+                    break;
+                }
+                if (c[2] - a[2]).abs() <= 0.005 && (c[1] - a[1]).abs() > 0.01 {
+                    found.push((*a, *c));
+                }
+            }
+        }
+        found
+    }
+
+    /// What each junction of the owner's track of 19 December is made of, with patches and with
+    /// hubs: a table for the eye (run with `--ignored --nocapture`; the lines begin with `JT`).
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn the_owners_junctions_measured() {
+        let list = crate::stage_edit::edits::EditList::parse(include_str!(
+            "testdata/owner_track_1219_lines.toml"
+        ))
+        .unwrap();
+        let roads_as = |junctions: JunctionBuild| -> Vec<(Line, Road)> {
+            list.lines
+                .iter()
+                .filter_map(|l| match &l.spec {
+                    Spec::Road(r) => {
+                        let road = Road { junctions, ..*r };
+                        Some((
+                            Line {
+                                spec: Spec::Road(road),
+                                ..l.clone()
+                            },
+                            road,
+                        ))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let roads = roads_as(JunctionBuild::Patch);
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        let net = super::super::road_network::of_lines(&refs, &[]).unwrap();
+        let places: Vec<[f64; 2]> = net
+            .places
+            .iter()
+            .filter(|p| p.is_meeting())
+            .map(|p| p.at)
+            .collect();
+        eprintln!(
+            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground"
+        );
+        for (name, junctions) in [
+            ("patch", JunctionBuild::Patch),
+            ("hubs", JunctionBuild::Hubs),
+        ] {
+            let b = build_all(&roads_as(junctions));
+            let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
+                .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+                .collect();
+            let overlaps = j::all_overlaps(&b);
+            let turned = turned_over(&b);
+            let cracks = t_cracks(&b);
+            if let Ok(dir) = std::env::var("P1_DRAW") {
+                let half = std::env::var("P1_DRAW_HALF")
+                    .ok()
+                    .and_then(|h| h.parse().ok())
+                    .unwrap_or(30.0);
+                for (k, at) in places.iter().enumerate() {
+                    draw(&b, &format!("{dir}/m_{k:02}_{name}.svg"), *at, half);
+                }
+            }
+            // (P1_FACES=x,z,reach tells the faces with a corner that near a place.)
+            if let Ok(told) = std::env::var("P1_FACES") {
+                let told: Vec<f64> = told.split(',').filter_map(|v| v.parse().ok()).collect();
+                for &n in &drawn {
+                    let c: Vec<[f64; 3]> = b
+                        .image
+                        .corner_numbers(&b.image.faces[n as usize])
+                        .iter()
+                        .map(|&q| {
+                            b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT))
+                        })
+                        .collect();
+                    if c.iter().any(|p| {
+                        (p[0] - told[0]).abs() <= told[2] && (p[2] - told[1]).abs() <= told[2]
+                    }) {
+                        eprintln!("  face {name} {n} {:?}: {c:?}", b.bands.get(n as usize));
+                    }
+                }
+            }
+            for at in &places {
+                let within = |x: f64, z: f64, reach: f64| {
+                    (x - at[0]).abs() <= reach && (z - at[1]).abs() <= reach
+                };
+                let faces = drawn
+                    .iter()
+                    .filter(|&&n| {
+                        b.image
+                            .corner_numbers(&b.image.faces[n as usize])
+                            .iter()
+                            .any(|&q| {
+                                let p = b.image.points[q as usize]
+                                    .map(|v| f64::from(v) / f64::from(UNIT));
+                                within(p[0], p[2], 40.0)
+                            })
+                    })
+                    .count();
+                let gaps = crate::stage_edit::gaps::gaps(&b.image, (at[0], at[1]), 40.0, &drawn);
+                let over: Vec<f64> = overlaps
+                    .iter()
+                    .filter(|o| within(o.at[0], o.at[2], 40.0))
+                    .map(|o| o.area)
+                    .collect();
+                let turned_near = turned.iter().filter(|t| within(t[0], t[1], 40.0)).count();
+                // (A T crack names its corner's place: "corner at x .., z ..".)
+                let cracked = cracks
+                    .iter()
+                    .filter(|c| {
+                        let tail = c.split("corner at x ").nth(1).unwrap_or("");
+                        let mut n = tail.split([',', ' ']).filter_map(|t| t.parse::<f64>().ok());
+                        matches!((n.next(), n.next()), (Some(x), Some(z)) if within(x, z, 40.0))
+                    })
+                    .count();
+                let stepped = steps(&b, *at, 40.0);
+                if std::env::var("P1_DETAIL").is_ok() {
+                    for (a, c) in &stepped {
+                        eprintln!("  step {name}: {a:?} {c:?}");
+                    }
+                    for g in &gaps {
+                        eprintln!(
+                            "  gap {name}: {:?} -> {:?} face {} {:?}",
+                            g.from,
+                            g.to,
+                            g.face,
+                            b.bands.get(g.face as usize)
+                        );
+                    }
+                    for o in overlaps.iter().filter(|o| within(o.at[0], o.at[2], 40.0)) {
+                        eprintln!("  overlap {name}: {:?} {} m2", o.at, o.area);
+                    }
+                    for t in turned.iter().filter(|t| within(t[0], t[1], 40.0)) {
+                        eprintln!("  turned {name}: {t:?}");
+                    }
+                    for c in cracks.iter().filter(|c| {
+                        let tail = c.split("corner at x ").nth(1).unwrap_or("");
+                        let mut n = tail.split([',', ' ']).filter_map(|t| t.parse::<f64>().ok());
+                        matches!((n.next(), n.next()), (Some(x), Some(z)) if within(x, z, 40.0))
+                    }) {
+                        eprintln!("  crack {name}: {c}");
+                    }
+                }
+                let (_, needle, sliver) = needles(&b, *at, 40.0);
+                // (The gaps at the edges of faces that are no ground's: in the roads themselves.)
+                let hard = gaps
+                    .iter()
+                    .filter(|g| b.bands.get(g.face as usize) != Some(&Band::Ground))
+                    .count();
+                // The length of the kerbs' faces (each by its longest edge).
+                let kerb: f64 = drawn
+                    .iter()
+                    .filter(|&&n| b.bands.get(n as usize) == Some(&Band::Kerb))
+                    .map(|&n| {
+                        let c: Vec<[f64; 3]> = b
+                            .image
+                            .corner_numbers(&b.image.faces[n as usize])
+                            .iter()
+                            .map(|&q| {
+                                b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT))
+                            })
+                            .collect();
+                        if !c.iter().any(|p| within(p[0], p[2], 40.0)) {
+                            return 0.0;
+                        }
+                        let mut longest = 0.0f64;
+                        for a in &c {
+                            for o in &c {
+                                longest = longest.max(dist([a[0], a[2]], [o[0], o[2]]));
+                            }
+                        }
+                        longest
+                    })
+                    .sum();
+                eprintln!(
+                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3}",
+                    at[0],
+                    at[1],
+                    gaps.len(),
+                    over.len(),
+                    over.iter().sum::<f64>(),
+                    stepped.len(),
+                );
+            }
+        }
     }
 
     /// The owner's track of 19 December, laid with patch junctions: a fan's tile of the ground (its

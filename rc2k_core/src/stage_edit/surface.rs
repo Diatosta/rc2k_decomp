@@ -344,6 +344,20 @@ impl Surface {
         self.blended(p, false)
     }
 
+    /// How far above its own level road `road` (in the order of strength) lays its sidewalk at `p`,
+    /// on the side of its middle that `beside` is on: its kerb's height there, nothing where that
+    /// side has no sidewalk.
+    pub(super) fn walk_lift(&self, road: usize, beside: V2, p: V2) -> f64 {
+        let laid = &self.roads[road];
+        let side = laid.place(beside).side;
+        laid.section(laid.place(p).way).walk[side].map_or(0.0, |w| w.kerb)
+    }
+
+    /// How far `p` is from the middle of road `road` (in the order of strength), in metres.
+    pub(super) fn offset_on(&self, road: usize, p: V2) -> f64 {
+        self.roads[road].place(p).offset
+    }
+
     /// The roads' heights at `p` blended as `hard_height` says, with each road's sidewalk lift
     /// (`lifted`) or without.
     fn blended(&self, p: V2, lifted: bool) -> f64 {
