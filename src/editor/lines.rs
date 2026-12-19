@@ -21,6 +21,7 @@ use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::item_tabs::{self, Chosen as TabChosen, Kind as TabKind, Tab, Tabs};
+use rc2k_core::stage_edit::land_ease::{self, EaseShape};
 use rc2k_core::stage_edit::line_tool::{self, Dragged, ReachSide, corner_of, snapping};
 use rc2k_core::stage_edit::lines::{
     Ground, Line, LinePoint, Made, Poles, Spec, Wall, WallPreset, in_world_box, resample, runs,
@@ -41,7 +42,7 @@ use rc2k_core::stage_edit::road_file::ReadNote;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_gates;
 use rc2k_core::stage_edit::road_height;
-use rc2k_core::stage_edit::road_line::{self, Road};
+use rc2k_core::stage_edit::road_line::{self, LandBuild, Road};
 use rc2k_core::stage_edit::road_looks::{self, PictureTurn, Textures};
 use rc2k_core::stage_edit::road_over::Band;
 use rc2k_core::stage_edit::road_route::{RoadEnds, RouteEnd};
@@ -411,6 +412,19 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         };
         super::commands::run(editor, cmd);
         return editor.message.clone();
+    }
+    // `land eased | banked`: the land beside the stage's roads, on the main road being edited.
+    if let Some(how) = what.strip_prefix("land ") {
+        let on = match how {
+            "eased" => true,
+            "banked" => false,
+            _ => return "land eased | banked".to_owned(),
+        };
+        if !current(editor).is_some_and(|l| matches!(l.spec, Spec::Road(r) if r.main)) {
+            return "edit the main road first".to_owned();
+        }
+        edit(editor, |l, _| line_tool::set_land_eased(l, on));
+        return format!("land {how}");
     }
     if what == "reverse" {
         super::commands::run(editor, Cmd::ReverseLine);
@@ -2097,6 +2111,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             }
         }
         ends_option(ui, editor, road);
+        land_option(ui, editor, road);
     } else {
         {
             let _wrap = ui.push_text_wrap_pos(0.0);
@@ -2327,6 +2342,25 @@ fn ends_option(ui: &Ui, editor: &mut Editor, road: Road) {
                 "On: the road ends exactly at its first and last points, so its ends curve as drawn. The run-up ({RUN_UP} checkpoints, about {:.0} m) and the run-out ({RUN_OUT}, about {:.0} m) are inside the line: the start line is that far after the first point and the finish line that far before the last, unless a point is marked \"Start line here\" or \"Finish line here\" (Point tab). A line too short for them is refused with the length it needs. Off: the start line is on the first point, the finish line on the last, and the road goes on straight past them for the run-up and run-out (a stage made before this choice is so until you tick it; Apply builds it the new way then). Turning it off takes the start and finish marks off.",
                 RUN_UP as f64 * f64::from(TILE),
                 RUN_OUT as f64 * f64::from(TILE)
+            ),
+        );
+    }
+}
+
+/// "Land follows the roads": the land beside the stage's roads eases from their heights to the flat
+/// ground as their points set (on), or is banked as a stage's land was before (off).
+fn land_option(ui: &Ui, editor: &mut Editor, road: Road) {
+    let mut eased = road.land == LandBuild::Eased;
+    if ui.checkbox("Land follows the roads##roadland", &mut eased) {
+        edit(editor, |l, _| line_tool::set_land_eased(l, eased));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            format!(
+                "On: the land beside every road of the stage takes the road's height at its edge and eases down (or up) to the flat ground over an ease distance, on a smooth curve; where the land of two roads meets it is one surface, with no step or ridge. By default the ease distance is {:.0} times the road's height over the flat ground (never less than the section's ground, at most {:.0} m), so a raised road stands on a broad hill, not on a steep bank; a chosen point's Land settings (Point tab) change the distance, the curve and the land's height at the edge from that point on. Off: the ground falls from the verge to the flat height at the ground's outer edge, as a stage's ground was before (a stage made before this choice is so until you tick it; Apply builds it the new way then).",
+                land_ease::AUTO_RUN,
+                land_ease::MOST_EASE
             ),
         );
     }

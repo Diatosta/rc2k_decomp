@@ -534,6 +534,8 @@ impl Patch {
             stations: Vec::new(),
             face_cut: Vec::new(),
             shape: Vec::new(),
+            land: Vec::new(),
+            kept: Vec::new(),
         }
     }
 }
@@ -7119,6 +7121,34 @@ pub(super) mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn the_owners_track_lays_its_land_following_the_roads() {
+        // Its roads raised up to 35 m over the flat ground and junctions of every kind: with the
+        // land following the roads it is laid (hubs and claims), with more ground than the banks.
+        let eased = |land| -> Vec<(Line, Road)> {
+            owner_track_roads()
+                .into_iter()
+                .map(|(l, r)| {
+                    let road = Road {
+                        land,
+                        junctions: crate::stage_edit::road_line::JunctionBuild::Hubs,
+                        ..r
+                    };
+                    (
+                        Line {
+                            spec: Spec::Road(road),
+                            ..l
+                        },
+                        road,
+                    )
+                })
+                .collect()
+        };
+        let banked = stage(&eased(crate::stage_edit::road_line::LandBuild::Banked)).unwrap();
+        let made = stage(&eased(crate::stage_edit::road_line::LandBuild::Eased)).unwrap();
+        assert!(made.image.faces.len() > banked.image.faces.len());
     }
 
     #[test]
