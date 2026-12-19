@@ -5,6 +5,7 @@
 //! the new size from its outlines, so no picture of the text is stretched.
 
 use crate::platform::ffi::imgui::ui::{StyleStackToken, StyleVar, Ui};
+use rc2k_core::stage_edit::favourites::{Favourite, Favourites};
 use rc2k_core::stage_edit::ui_scale::{
     BANDS, COMPACT_PADDING, COMPACT_SPACING, LEAST_SCALE, MOST_SCALE, SHELF_GROUPS, UiSettings,
     WINDOWS,
@@ -261,6 +262,21 @@ pub(super) fn set_window_open(name: &str, open: bool) {
             ..now.clone()
         });
     }
+}
+
+/// The commands starred in the palette.
+pub(super) fn favourites() -> Favourites {
+    with_settings(|s| s.favourites.clone())
+}
+
+/// `favourite` starred, or its star taken off, and kept so: whether it is a favourite now, or why
+/// the list is not changed.
+pub(super) fn toggle_favourite(favourite: &Favourite) -> Result<bool, String> {
+    let now = settings();
+    let favourites = now.favourites.toggled(favourite)?;
+    let on = favourites.has(favourite);
+    change(UiSettings { favourites, ..now });
+    Ok(on)
 }
 
 /// The mod the new-stage form last put a stage into.

@@ -630,8 +630,15 @@ mod tests {
                 }])
                 .unwrap();
                 let level = profile.at(s) - FLAT;
-                let layout =
-                    cross_section(&cross, Look::default(), sec.inner, sec.ground, level, None);
+                let layout = cross_section(
+                    &cross,
+                    Look::default(),
+                    sec.inner,
+                    sec.ground,
+                    level,
+                    None,
+                    None,
+                );
                 for pair in layout.points.windows(2) {
                     for k in 0..=6 {
                         let t = f64::from(k) / 6.0;

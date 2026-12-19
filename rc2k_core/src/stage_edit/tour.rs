@@ -44,7 +44,7 @@ impl Step {
                 "Hold the right mouse button and move the mouse to look round. W A S D fly, E and Q go up and down. The wheel moves along the view; keypad 7 looks from above (5 switches to orthographic)."
             }
             Step::Pick => {
-                "Click a face to see it and change it in the Item panel. Shift+click adds to the selection, a drag draws a box. Tab switches between faces and corners."
+                "Click a face to see it and change it in the Item panel. Shift+click adds to the selection, a drag draws a box. Tab switches between faces and corners. G moves what is picked; a right click opens a menu of what can be done to it (the arrows and Enter work it too)."
             }
             Step::Save => {
                 "Save puts your edits into the mod named at the foot of the shelf (Ctrl+S does the same). Nothing is written to the game's own files."

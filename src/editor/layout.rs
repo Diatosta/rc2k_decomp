@@ -1091,7 +1091,7 @@ fn tool_keys(editor: &Editor) -> String {
     }
     match editor.tool {
         Tool::Move | Tool::Mod => {
-            "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | arrows, Page Up / Down nudge (Shift: ten) | [ ] darken / lighten | L lay from above | , . turn the picture | F frame | Ctrl+J merge | F1 help"
+            "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | right click: menu (arrows, Enter) | [ ] darken / lighten | L lay from above | , . turn the picture | F frame | Ctrl+J merge | F1 help"
         }
         Tool::Face => {
             "Click the ground for each corner | click the first corner again or Enter closes the face | drag a box chooses faces | Ctrl+Z undo | F1 help"

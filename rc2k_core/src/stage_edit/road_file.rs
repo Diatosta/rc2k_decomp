@@ -3,7 +3,7 @@
 //! A road line keeps its looks in sections, and always has a first one: in memory it is the road's
 //! `first`, in the file the first point's `section`. The line itself writes only what holds for the
 //! whole line (the ground's picture, the main road, the splits' spacing, the ends, the junctions,
-//! the kerb radius, the blends, the gates).
+//! the land, the kerb radius, the blends, the gates).
 //!
 //! A file written before had the looks on the line (`road`, `verge`, `half_width`, `verge_width`,
 //! `turns`, `fades`): they are read as the first section, which the road was made with when the first
@@ -18,7 +18,7 @@ use super::lines::{LinePoint, Poles, Spec, Wall};
 use super::lines_tie::Tie;
 use super::look::Look;
 use super::road_blend::PictureBlend;
-use super::road_line::{DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, JunctionBuild, Road};
+use super::road_line::{DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, JunctionBuild, LandBuild, Road};
 use super::road_looks::PictureTurns;
 use super::road_over::Fades;
 use super::road_route::RoadEnds;
@@ -79,6 +79,8 @@ pub struct RoadText {
     pub junctions: JunctionBuild,
     #[serde(default, skip_serializing_if = "RoadEnds::is_default")]
     pub ends: RoadEnds,
+    #[serde(default, skip_serializing_if = "LandBuild::is_default")]
+    pub land: LandBuild,
     /// The first section of a line with no points (with points, the first point holds it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<RoadSection>,
@@ -128,6 +130,7 @@ impl RoadText {
             blend_length: road.blend_length,
             junctions: road.junctions,
             ends: road.ends,
+            land: road.land,
             section: None,
         }
     }
@@ -167,6 +170,7 @@ impl RoadText {
             blend_length: self.blend_length,
             junctions: self.junctions,
             ends: self.ends,
+            land: self.land,
         }
     }
 

@@ -6,6 +6,8 @@
 
 #[cfg(feature = "remote")]
 mod driver;
+#[cfg(feature = "remote")]
+mod follow;
 #[cfg(not(feature = "remote"))]
 mod off;
 

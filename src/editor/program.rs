@@ -347,11 +347,12 @@ fn finished(editor: &mut Editor, run: Running) {
             // course is the first phase's with a list of changes); the rest are found where they
             // stand. A course shown by a new scene is numbered by the second phase: the picks are
             // found by their places when the scene is made.
-            if editor.rebase.is_some() {
+            let lost = if editor.rebase.is_some() {
                 editor.rebase_picks = Some(names);
+                None
             } else {
-                editor.refind_picks(&names, &|n| (n < first_phase).then_some(n));
-            }
+                editor.refind_picks(&names, &|n| (n < first_phase).then_some(n))
+            };
             let skipped = note_skipped(editor, skipped);
             let timing = Timing {
                 total_ms: started.elapsed().as_millis(),
@@ -375,6 +376,9 @@ fn finished(editor: &mut Editor, run: Running) {
                     |note| format!("; {}", super::run::lower_first(&note))
                 )
             );
+            if let Some(note) = lost {
+                editor.message = format!("{}; {note}", editor.message);
+            }
             if let Some(program) = editor.program.as_mut() {
                 program.shown = revision;
                 program.refused = None;

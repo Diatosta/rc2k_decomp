@@ -31,6 +31,32 @@ pub const LOADED_PICTURES: [(usize, usize); 3] = [
     (PICTURE_LISTS_B_AT, 0x30),
     (PICTURE_LISTS_B_AT + 0x100, 8),
 ];
+/// The side of the textures the pictures of list A are drawn on (the stage's largest), and of
+/// list B's (half that).
+pub const LIST_A_SIDE: u32 = 256;
+pub const LIST_B_SIDE: u32 = 128;
+
+/// Which of the stage's lists a picture is to be in, by its size (`picture_list`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PictureList {
+    /// No larger than `LIST_B_SIDE` either way: list B's textures are its size. In a texture of
+    /// list A it would fill only a corner (a texture is never made larger than its picture).
+    Small,
+    /// Larger: list A's textures are its size, list B's half (the picture halved).
+    Large,
+}
+
+/// The list a picture of `size` (width, height) is drawn right in. A picture that cannot be read
+/// (`None`) is drawn as the game draws one, a `LIST_A_SIDE` square: large.
+pub fn picture_list(size: Option<(u32, u32)>) -> PictureList {
+    match size {
+        Some((width, height)) if width <= LIST_B_SIDE && height <= LIST_B_SIDE => {
+            PictureList::Small
+        }
+        _ => PictureList::Large,
+    }
+}
+
 /// The animation frames' table: eight bytes a texture, each a texture (0 .. 255).
 pub const FRAMES_AT: usize = 0x6D0;
 /// The speeds' table: a byte a texture.
@@ -107,18 +133,31 @@ impl StagePrefsFile {
             .collect()
     }
 
-    /// The pictures `wanted` listed in the first free places of lists A then B (those the stage loads
-    /// already are not listed again; list C is the cars'). Refused: no free place left.
-    pub fn add_pictures(&mut self, wanted: &[u32]) -> Result<(), Invalid> {
-        for &picture in wanted {
+    /// The pictures `wanted` (each with its size: `picture_list`) listed in free places of the
+    /// lists that draw them at their size: a small picture in list B, a large one in list A, else in
+    /// list B (drawn at half its size there, as the game's stages draw some). Those the stage loads
+    /// already are not listed again; list C is the cars'. Refused: no free place left in the lists
+    /// the picture can be in.
+    pub fn add_pictures(&mut self, wanted: &[(u32, Option<(u32, u32)>)]) -> Result<(), Invalid> {
+        for &(picture, size) in wanted {
             if self.pictures().contains(&picture) {
                 continue;
             }
-            let free = LOADED_PICTURES[..2]
+            let (lists, full) = match picture_list(size) {
+                PictureList::Small => (
+                    &LOADED_PICTURES[1..2],
+                    "the stage's list of 128 x 128 pictures has no free place",
+                ),
+                PictureList::Large => (
+                    &LOADED_PICTURES[..2],
+                    "the stage's picture lists have no free place",
+                ),
+            };
+            let free = lists
                 .iter()
                 .flat_map(|&(at, count)| (0..count).map(move |n| at + 4 * n))
                 .find(|&at| matches!(self.dword(at), 0 | u32::MAX))
-                .ok_or(Invalid("the stage's picture lists have no free place"))?;
+                .ok_or(Invalid(full))?;
             self.set_dword(free, picture);
         }
         Ok(())
@@ -359,11 +398,13 @@ mod tests {
 
     #[test]
     fn pictures_are_listed_in_free_places_once() {
+        let large = Some((LIST_A_SIDE, LIST_A_SIDE));
         let mut p = StagePrefsFile::from_held(&vec![0; PREFS_SIZE]).unwrap();
         p.set_dword(PICTURE_LISTS_A_AT, 0x49);
         p.set_dword(PICTURE_LISTS_A_AT + 4, u32::MAX);
         assert_eq!(p.pictures(), [0x49]);
-        p.add_pictures(&[0x49, 0x390, 0x391, 0x390]).unwrap();
+        p.add_pictures(&[(0x49, large), (0x390, large), (0x391, None), (0x390, large)])
+            .unwrap();
         assert_eq!(p.pictures(), [0x49, 0x390, 0x391]);
         // The place that held -1 is free; the place past the loaded ones is not looked at.
         assert_eq!(p.dword(PICTURE_LISTS_A_AT + 4), 0x390);
@@ -373,8 +414,47 @@ mod tests {
                 full.set_dword(at + 4 * n, 1 + n as u32);
             }
         }
-        assert!(full.add_pictures(&[0x500]).is_err());
-        assert!(full.add_pictures(&[1]).is_ok());
+        assert!(full.add_pictures(&[(0x500, large)]).is_err());
+        assert!(full.add_pictures(&[(1, large)]).is_ok());
+    }
+
+    /// A 128 x 128 picture goes in list B, whose textures are its size, even while list A has room
+    /// (in a 256 x 256 texture of list A it filled a corner, and the faces showed the rest); a large
+    /// one fills list A first, then list B.
+    #[test]
+    fn pictures_go_in_the_list_of_their_size() {
+        let small = Some((LIST_B_SIDE, LIST_B_SIDE));
+        let large = Some((LIST_A_SIDE, LIST_A_SIDE));
+        let mut p = StagePrefsFile::from_held(&vec![0; PREFS_SIZE]).unwrap();
+        p.add_pictures(&[(476, small), (174, large), (481, Some((64, 128)))])
+            .unwrap();
+        assert_eq!(p.dword(PICTURE_LISTS_B_AT), 476);
+        assert_eq!(p.dword(PICTURE_LISTS_A_AT), 174);
+        assert_eq!(p.dword(PICTURE_LISTS_B_AT + 4), 481);
+        assert_eq!(
+            picture_list(Some((LIST_A_SIDE, LIST_B_SIDE))),
+            PictureList::Large
+        );
+        assert_eq!(picture_list(None), PictureList::Large);
+        // With list B full, a small picture is refused (not put in list A, where it is drawn
+        // wrong); a large one still has list A.
+        let (b_at, b_count) = LOADED_PICTURES[1];
+        let mut b_full = StagePrefsFile::from_held(&vec![0; PREFS_SIZE]).unwrap();
+        for n in 0..b_count {
+            b_full.set_dword(b_at + 4 * n, 2000 + n as u32);
+        }
+        let refused = b_full.add_pictures(&[(476, small)]).unwrap_err();
+        assert!(refused.0.contains("128"), "{}", refused.0);
+        b_full.add_pictures(&[(174, large)]).unwrap();
+        assert_eq!(b_full.dword(PICTURE_LISTS_A_AT), 174);
+        // With list A full, a large picture goes in list B.
+        let (a_at, a_count) = LOADED_PICTURES[0];
+        let mut a_full = StagePrefsFile::from_held(&vec![0; PREFS_SIZE]).unwrap();
+        for n in 0..a_count {
+            a_full.set_dword(a_at + 4 * n, 100 + n as u32);
+        }
+        a_full.add_pictures(&[(174, large)]).unwrap();
+        assert_eq!(a_full.dword(PICTURE_LISTS_B_AT), 174);
     }
 
     #[test]

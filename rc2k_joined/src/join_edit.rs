@@ -229,7 +229,7 @@ pub enum Edit {
     /// A corner of each of two or more faces moved to one place (each face gets a point of its own
     /// there).
     Merge {
-        corners: Vec<CornerKey>,
+        corners: Vec<MergeCorner>,
         place: MergeAt,
     },
     /// The light of corners of faces (each face's own corner, not the faces that share its point)
@@ -314,8 +314,8 @@ impl Edit {
                 .chain(corners.iter().map(|a| &a.face))
                 .collect(),
             Edit::Texture { face, from } => vec![face, from],
-            Edit::Merge { corners, .. }
-            | Edit::MoveCorners { corners, .. }
+            Edit::Merge { corners, .. } => corners.iter().map(|c| &c.corner.face).collect(),
+            Edit::MoveCorners { corners, .. }
             | Edit::CornerLight { corners, .. }
             | Edit::CornerOpacity { corners, .. } => corners.iter().map(|c| &c.face).collect(),
             Edit::HideFaces(faces)
@@ -359,8 +359,17 @@ impl Edit {
                 key(face);
                 key(from);
             }
-            Edit::Merge { corners, .. }
-            | Edit::MoveCorners { corners, .. }
+            Edit::Merge { corners, .. } => {
+                for c in corners {
+                    key(&mut c.corner.face);
+                    if let Some(place) = &mut c.place {
+                        for k in 0..3 {
+                            place[k] += shift[k];
+                        }
+                    }
+                }
+            }
+            Edit::MoveCorners { corners, .. }
             | Edit::CornerLight { corners, .. }
             | Edit::CornerOpacity { corners, .. } => {
                 corners.iter_mut().for_each(|c| key(&mut c.face));
@@ -446,6 +455,16 @@ impl LightBy {
 pub struct CornerKey {
     pub face: FaceKey,
     pub corner: usize,
+}
+
+/// A corner a merge brings to the meeting place, and where the corner was when the entry was
+/// written (metres, to a millimetre) when the entry says. Faces the builder made can lie on one
+/// another (a face and its twin, two slivers between the same two places) and so have one name:
+/// the place tells which of them the entry means.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MergeCorner {
+    pub corner: CornerKey,
+    pub place: Option<[f64; 3]>,
 }
 
 /// Where merged corners meet.
@@ -534,6 +553,11 @@ fn corner_keys(
         .map(|c| {
             if c.corner > 3 {
                 return Err(format!("corner {} is not 0 to 3", c.corner));
+            }
+            if c.place.is_some() {
+                return Err(format!(
+                    "{what} names corners without their places: only a merge's corners have one"
+                ));
             }
             Ok(CornerKey {
                 face: c.face.key()?,
@@ -692,12 +716,15 @@ pub struct TextureText {
     pub from: FaceRef,
 }
 
-/// A corner of a face as the file spells it.
+/// A corner of a face as the file spells it. A merge's corner of a face the builder made may also
+/// say where the corner was when the entry was written (`place`, metres): see `MergeCorner`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CornerRefText {
     #[serde(flatten)]
     pub face: FaceRef,
     pub corner: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<[f64; 3]>,
 }
 
 /// A `merge` entry: the corners of two or more faces (a list of `corner` tables) and where they
@@ -995,9 +1022,24 @@ impl MergeText {
             .corners
             .iter()
             .map(|c| {
-                Ok(CornerKey {
-                    face: c.face.key()?,
-                    corner: c.corner,
+                let face = c.face.key()?;
+                if let Some(place) = c.place {
+                    if matches!(face, FaceKey::Stage { .. }) {
+                        return Err(
+                            "a stage's face is found by its number: its corner is named without a place"
+                                .to_owned(),
+                        );
+                    }
+                    if place.iter().any(|v| !v.is_finite()) {
+                        return Err("a corner's place is not a number".to_owned());
+                    }
+                }
+                Ok(MergeCorner {
+                    corner: CornerKey {
+                        face,
+                        corner: c.corner,
+                    },
+                    place: c.place,
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
@@ -1412,6 +1454,62 @@ impl<'a> Finder<'a> {
 
     /// The face a name means in the road of join `join`.
     fn find(&self, image: &CourseImage, key: &FaceKey, join: usize) -> Result<usize, String> {
+        self.find_choosing(image, key, join, |near| {
+            // The nearest; of faces as near, the first the cells hold.
+            let mut best: Option<(f64, usize)> = None;
+            for &(d, n) in near {
+                if best.is_none_or(|b| d < b.0) {
+                    best = Some((d, n));
+                }
+            }
+            best.map(|b| b.1)
+        })
+    }
+
+    /// The face a merge's corner names, its corner `k` having been at `place` (metres) when the
+    /// entry was written: of the faces the name finds (as `find` does), not one of `taken`, the one
+    /// whose corner `k` lies nearest `place` (to a millimetre), then the one nearest the name. Faces
+    /// that lie on one another have one name; their corners tell them apart.
+    fn find_corner(
+        &self,
+        image: &CourseImage,
+        key: &FaceKey,
+        join: usize,
+        k: usize,
+        place: [f64; 3],
+        taken: &[usize],
+    ) -> Result<usize, String> {
+        self.find_choosing(image, key, join, |near| {
+            let mut best: Option<(i64, f64, usize)> = None;
+            for &(d, n) in near {
+                if taken.contains(&n) {
+                    continue;
+                }
+                let Some(p) = corner_place(image, &image.faces[n], k) else {
+                    continue;
+                };
+                let off = (0..3)
+                    .map(|i| (p[i] - place[i]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                let off = (off * 1000.0).round() as i64;
+                if best.is_none_or(|b| off < b.0 || (off == b.0 && d < b.1)) {
+                    best = Some((off, d, n));
+                }
+            }
+            best.map(|b| b.2)
+        })
+    }
+
+    /// The face a name means in the road of join `join`, `choose` taking one of the faces the
+    /// builder made that lie near where the name says (each with how far its centre is, `near`).
+    fn find_choosing(
+        &self,
+        image: &CourseImage,
+        key: &FaceKey,
+        join: usize,
+        choose: impl Fn(&[(f64, usize)]) -> Option<usize>,
+    ) -> Result<usize, String> {
         match *key {
             FaceKey::Stage { stage, face, kind } => {
                 let n = *self.by_origin(image).get(&(stage, face)).ok_or_else(|| {
@@ -1442,7 +1540,7 @@ impl<'a> Finder<'a> {
                     up,
                     centre.1 + left.1 * sign * out,
                 ];
-                self.nearest(image, want, kind).ok_or_else(|| {
+                choose(&self.near(image, want, kind)).ok_or_else(|| {
                     format!(
                         "no face of picture {kind} made by the builder at {at} m, {out} m to the {} of the route, {up} m high (within {FIND_WITHIN} m)",
                         if side == Side::Left { "left" } else { "right" }
@@ -1458,7 +1556,7 @@ impl<'a> Finder<'a> {
                     at[0], at[1], at[2]
                 )
             }),
-            FaceKey::Centre { at, kind } => self.nearest(image, at, kind).ok_or_else(|| {
+            FaceKey::Centre { at, kind } => choose(&self.near(image, at, kind)).ok_or_else(|| {
                 format!(
                     "no face of picture {kind} made by the builder with its centre at ({}, {}, {}) m (within {FIND_WITHIN} m)",
                     at[0], at[1], at[2]
@@ -1467,13 +1565,14 @@ impl<'a> Finder<'a> {
         }
     }
 
-    /// The face the builder made whose centre is nearest `want` (metres) within `FIND_WITHIN`,
-    /// among those of picture `kind`; with none of that picture, the face with its centre where the
-    /// name says (within `SAME_CENTRE`): a face keeps its name when its texture is changed.
-    fn nearest(&self, image: &CourseImage, want: [f64; 3], kind: u16) -> Option<usize> {
+    /// The faces the builder made whose centres lie within `FIND_WITHIN` of `want` (metres), of
+    /// picture `kind`, each with how far its centre is; with none of that picture, the faces with
+    /// their centres where the name says (within `SAME_CENTRE`): a face keeps its name when its
+    /// texture is changed.
+    fn near(&self, image: &CourseImage, want: [f64; 3], kind: u16) -> Vec<(f64, usize)> {
         let (cx, cz) = cell(want[0], want[2]);
-        let mut best: Option<(f64, usize)> = None;
-        let mut any: Option<(f64, usize)> = None;
+        let mut of_kind = Vec::new();
+        let mut any = Vec::new();
         for x in cx - 1..=cx + 1 {
             for z in cz - 1..=cz + 1 {
                 for &(n, c) in self.made(image).get(&(x, z)).into_iter().flatten() {
@@ -1484,20 +1583,15 @@ impl<'a> Finder<'a> {
                     if d > FIND_WITHIN {
                         continue;
                     }
-                    let slot = if texture_of(&image.faces[n]) == kind {
-                        &mut best
+                    if texture_of(&image.faces[n]) == kind {
+                        of_kind.push((d, n));
                     } else if d <= SAME_CENTRE {
-                        &mut any
-                    } else {
-                        continue;
-                    };
-                    if slot.is_none_or(|b| d < b.0) {
-                        *slot = Some((d, n));
+                        any.push((d, n));
                     }
                 }
             }
         }
-        best.or(any).map(|b| b.1)
+        if of_kind.is_empty() { any } else { of_kind }
     }
 }
 
@@ -1876,7 +1970,31 @@ fn apply_one(
             let mut found: Vec<Option<(usize, usize)>> = Vec::with_capacity(corners.len());
             let mut why: Vec<Option<String>> = Vec::with_capacity(corners.len());
             for c in corners {
-                match find(image, finder, &c.face) {
+                // A corner named with its place is of the face, among those the name finds, whose
+                // corner lies there; a face the entry has found already is not found again.
+                let got = match c.place {
+                    Some(place) => {
+                        let taken: Vec<usize> = found.iter().flatten().map(|f| f.0).collect();
+                        finder
+                            .find_corner(
+                                image,
+                                &c.corner.face,
+                                e.road,
+                                c.corner.corner,
+                                place,
+                                &taken,
+                            )
+                            .and_then(|n| {
+                                if is_geometry(&image.faces[n]) {
+                                    Ok(n)
+                                } else {
+                                    Err("the face named is not a drawn face".to_owned())
+                                }
+                            })
+                    }
+                    None => find(image, finder, &c.corner.face),
+                };
+                match got {
                     Ok(n) if found.iter().flatten().any(|f| f.0 == n) => {
                         // Two names that find one face (it was made as two): the later corner
                         // is looked for by its place, as one whose face is gone.
@@ -1884,7 +2002,7 @@ fn apply_one(
                         why.push(Some("a merge joins corners of different faces".to_owned()));
                     }
                     Ok(n) => {
-                        found.push(Some((n, c.corner)));
+                        found.push(Some((n, c.corner.corner)));
                         why.push(None);
                     }
                     Err(w) => {
@@ -1910,14 +2028,15 @@ fn apply_one(
                     if found[i].is_some() {
                         continue;
                     }
-                    let kind = match c.face {
+                    let kind = match c.corner.face {
                         FaceKey::Centre { kind, .. } | FaceKey::Piece { kind, .. } => kind,
                         FaceKey::Stage { .. } => {
                             return Err(why[i].take().unwrap_or_default());
                         }
                     };
                     let taken: Vec<usize> = found.iter().flatten().map(|f| f.0).collect();
-                    let Some(at) = finder.corner_near(image, &anchors, kind, c.corner, &taken)
+                    let Some(at) =
+                        finder.corner_near(image, &anchors, kind, c.corner.corner, &taken)
                     else {
                         return Err(format!(
                             "{}; no corner of a face of picture {kind} lies within {CORNER_WITHIN} m of the other corners",
@@ -1934,18 +2053,27 @@ fn apply_one(
             }
             let found: Vec<(usize, usize)> = found.into_iter().flatten().collect();
             let mut faces = Vec::with_capacity(found.len());
-            let mut at = Vec::with_capacity(found.len());
+            let mut here = Vec::with_capacity(found.len());
             for &(n, k) in &found {
                 if faces.contains(&n) {
                     return Err("a merge joins corners of different faces".to_owned());
                 }
                 faces.push(n);
-                at.push(corner(image, n, k, [0.0; 3])?.map(metres));
+                here.push(corner(image, n, k, [0.0; 3])?);
             }
             if faces.len() < 2 {
                 return Err("a merge joins corners of two or more faces".to_owned());
             }
+            let at: Vec<[f64; 3]> = here.iter().map(|p| p.map(metres)).collect();
             let to = place.place(&at).map(units);
+            // A merge that moves nothing says so: the corners it found are not the ones meant
+            // (a name that two faces lying on one another share finds the other), or are met.
+            if here.iter().all(|p| *p == to) {
+                return Err(
+                    "the corners it finds are at one place already: the merge moves none of them"
+                        .to_owned(),
+                );
+            }
             for &(n, k) in &found {
                 move_corner(image, finder, n, k, to);
             }
@@ -2510,6 +2638,16 @@ fn quad_face(
 
 #[cfg(test)]
 mod tests {
+
+    /// Merge corners named without their places.
+    fn merging(keys: Vec<CornerKey>) -> Vec<MergeCorner> {
+        keys.into_iter()
+            .map(|corner| MergeCorner {
+                corner,
+                place: None,
+            })
+            .collect()
+    }
     use super::super::course::tests::straight;
     use super::super::join_frame::StageSpan;
     use super::*;
@@ -2535,7 +2673,7 @@ mod tests {
         assert_eq!(Edit::Hide(by_picture(42)).stages_by_picture(), [42]);
         // Every face the edit names is looked at: the corners of a merge, the faces of a texture.
         let merge = Edit::Merge {
-            corners: vec![
+            corners: merging(vec![
                 CornerKey {
                     face: any(41),
                     corner: 0,
@@ -2544,7 +2682,7 @@ mod tests {
                     face: by_picture(43),
                     corner: 1,
                 },
-            ],
+            ]),
             place: MergeAt::Middle,
         };
         assert_eq!(merge.stages_by_picture(), [43]);
@@ -2996,7 +3134,7 @@ mod tests {
             let before: Vec<f64> = (1..=n as u32).map(|f| at(&image, f)[0]).collect();
             let mid = before.iter().sum::<f64>() / n as f64;
             let merge = Edit::Merge {
-                corners: keys,
+                corners: merging(keys),
                 place: MergeAt::Middle,
             };
             applied(&mut image, &[edit(merge)], &frame);
@@ -3009,13 +3147,139 @@ mod tests {
         }
     }
 
+    /// The owner's fence at Clocaenog: two made faces lie on one another between the same two
+    /// places (slivers, each corner on one of the two), the second's corner 2 a centimetre and a
+    /// half off the first place. Their centres are under 4 mm apart, so they have one name.
+    /// Returns the course, the name, the faces' numbers, the first place and the corner's place.
+    fn slivers_on_one_another() -> (CourseImage, FaceKey, [usize; 2], [i32; 3], [i32; 3]) {
+        let mut image = straight(8, 0, 0);
+        // Face 2's corner 0 is the first place; the second is a metre up and 8 m to the side.
+        let first = image.points[dword(&image.faces[2], 4) as usize];
+        let second = [first[0], first[1] + UNIT, first[2] - 8 * UNIT];
+        let off = [first[0], first[1] - 832, first[2] - 334];
+        let mut faces = [0; 2];
+        for (i, corners) in [[first, second, first, second], [first, second, off, second]]
+            .into_iter()
+            .enumerate()
+        {
+            let mut face = image.faces[2];
+            for (k, p) in corners.into_iter().enumerate() {
+                set_dword(&mut face, 4 + 4 * k, image.points.len() as u32);
+                image.points.push(p);
+            }
+            image.faces.push(face);
+            faces[i] = image.faces.len() - 1;
+        }
+        // The editor names a made face by its centre to the centimetre.
+        let centre = centre_of(&image, &image.faces[faces[1]])
+            .unwrap()
+            .map(|v| (v * 100.0).round() / 100.0);
+        let named = FaceKey::Centre {
+            at: centre,
+            kind: texture_of(&image.faces[faces[1]]),
+        };
+        let units_of = |n: usize| centre_of(&image, &image.faces[n]).unwrap();
+        assert!((0..3).all(|k| (units_of(faces[0])[k] - units_of(faces[1])[k]).abs() < 0.004));
+        (image, named, faces, first, off)
+    }
+
+    /// The merge the editor writes for the owner's two places: face 2's corner 0 and the second
+    /// sliver's corner 2, which is off the place.
+    fn merge_of_the_slivers(image: &CourseImage, named: FaceKey, place: Option<[f64; 3]>) -> Edit {
+        let face_two = FaceKey::Centre {
+            at: centre_of(image, &image.faces[2]).unwrap(),
+            kind: texture_of(&image.faces[2]),
+        };
+        Edit::Merge {
+            corners: vec![
+                MergeCorner {
+                    corner: CornerKey {
+                        face: face_two,
+                        corner: 0,
+                    },
+                    place: None,
+                },
+                MergeCorner {
+                    corner: CornerKey {
+                        face: named,
+                        corner: 2,
+                    },
+                    place,
+                },
+            ],
+            place: MergeAt::First,
+        }
+    }
+
+    #[test]
+    fn a_merge_names_the_face_whose_corner_is_at_its_place_among_faces_of_one_name() {
+        let frame = frame(8);
+        let (mut image, named, [one, two], first, off) = slivers_on_one_another();
+        let place = Some(off.map(|v| (metres(v) * 1000.0).round() / 1000.0));
+        let merge = merge_of_the_slivers(&image, named, place);
+        applied(&mut image, &[edit(merge)], &frame);
+        let at = |n: usize, k: usize| image.points[dword(&image.faces[n], 4 + 4 * k) as usize];
+        // The corner off the place is the one moved: the two slivers meet at the first place.
+        assert_eq!(at(two, 2), first);
+        assert_eq!(at(one, 2), first);
+        assert_eq!(at(2, 0), first);
+    }
+
+    #[test]
+    fn a_merge_that_moves_no_corner_is_refused_with_its_reason() {
+        let frame = frame(8);
+        let (mut image, named, [_, two], _, off) = slivers_on_one_another();
+        // Named without the place (as older entries are), the name finds the first sliver, whose
+        // corner 2 is at the meeting place already: the entry says so instead of passing.
+        let merge = merge_of_the_slivers(&image, named, None);
+        let (why, line) = refused(&mut image, edit(merge), &frame);
+        assert!(why.contains("at one place already"), "{why}");
+        assert_eq!(line, 7);
+        assert_eq!(
+            image.points[dword(&image.faces[two], 12) as usize],
+            off,
+            "nothing moved"
+        );
+    }
+
+    #[test]
+    fn a_stage_face_is_named_without_its_corners_place() {
+        let text = MergeText {
+            corners: vec![
+                CornerRefText {
+                    face: FaceRef {
+                        stage: Some(41),
+                        face: Some(2),
+                        kind: ANY_KIND,
+                        ..FaceRef::default()
+                    },
+                    corner: 0,
+                    place: Some([1.0, 2.0, 3.0]),
+                },
+                CornerRefText {
+                    face: FaceRef {
+                        stage: Some(41),
+                        face: Some(3),
+                        kind: ANY_KIND,
+                        ..FaceRef::default()
+                    },
+                    corner: 0,
+                    place: None,
+                },
+            ],
+            place: MergeAt::First,
+        };
+        let why = text.edit().unwrap_err();
+        assert!(why.contains("without a place"), "{why}");
+    }
+
     #[test]
     fn merged_corners_meet_at_the_middle_the_first_or_the_second() {
         let frame = frame(8);
         for place in [MergeAt::Middle, MergeAt::First, MergeAt::Last] {
             let mut image = tagged(8);
             let merge = Edit::Merge {
-                corners: vec![
+                corners: merging(vec![
                     CornerKey {
                         face: stage_face(1),
                         corner: 0,
@@ -3024,7 +3288,7 @@ mod tests {
                         face: stage_face(2),
                         corner: 1,
                     },
-                ],
+                ]),
                 place,
             };
             applied(&mut image, &[edit(merge)], &frame);
@@ -3043,7 +3307,7 @@ mod tests {
             assert!((at(1, 1)[0] - 16.0).abs() < 1e-9);
         }
         let same = Edit::Merge {
-            corners: vec![
+            corners: merging(vec![
                 CornerKey {
                     face: stage_face(1),
                     corner: 0,
@@ -3052,7 +3316,7 @@ mod tests {
                     face: stage_face(1),
                     corner: 1,
                 },
-            ],
+            ]),
             place: MergeAt::Middle,
         };
         let done = apply(&mut tagged(8), &[edit(same)], &frame, &TABLE);
@@ -3079,7 +3343,7 @@ mod tests {
         };
         let (one, two) = (named(&image, 1), named(&image, 2));
         let merge = Edit::Merge {
-            corners: vec![
+            corners: merging(vec![
                 CornerKey {
                     face: one,
                     corner: 0,
@@ -3088,7 +3352,7 @@ mod tests {
                     face: two,
                     corner: 1,
                 },
-            ],
+            ]),
             place: MergeAt::First,
         };
         // Face 2, as the merge leaves it, is named as the editor shows it.
@@ -3133,7 +3397,7 @@ mod tests {
             );
         };
         let merge = Edit::Merge {
-            corners: vec![
+            corners: merging(vec![
                 CornerKey {
                     face: named(&shown, 1),
                     corner: 0,
@@ -3142,7 +3406,7 @@ mod tests {
                     face: named(&shown, 2),
                     corner: 1,
                 },
-            ],
+            ]),
             place: MergeAt::First,
         };
         make(&mut shown, merge);
@@ -3183,13 +3447,15 @@ mod tests {
         for place in [MergeAt::First, MergeAt::Last, MergeAt::Middle] {
             let mut image = tagged(8);
             let merge = Edit::Merge {
-                corners: corners
-                    .iter()
-                    .map(|&(face, corner)| CornerKey {
-                        face: stage_face(face),
-                        corner,
-                    })
-                    .collect(),
+                corners: merging(
+                    corners
+                        .iter()
+                        .map(|&(face, corner)| CornerKey {
+                            face: stage_face(face),
+                            corner,
+                        })
+                        .collect(),
+                ),
                 place,
             };
             applied(&mut image, &[edit(merge)], &frame);
@@ -3713,7 +3979,11 @@ mod tests {
     #[test]
     fn a_made_face_that_is_gone_is_found_by_the_places_the_merge_meets_at() {
         let frame = frame(8);
-        let image = straight(8, 0, 0);
+        let mut image = straight(8, 0, 0);
+        // Face 3's corner 0 a few centimetres off face 2's corner 1, so the merge has a move to make.
+        let off = dword(&image.faces[3], 4) as usize;
+        image.points[off][1] += UNIT / 20;
+        let image = image;
         let named = |image: &CourseImage, n: usize| {
             let face = &image.faces[n];
             FaceKey::Centre {
@@ -3733,7 +4003,7 @@ mod tests {
         };
         let merge = |second: FaceKey| {
             edit(Edit::Merge {
-                corners: vec![
+                corners: merging(vec![
                     CornerKey {
                         face: two,
                         corner: 1,
@@ -3742,7 +4012,7 @@ mod tests {
                         face: second,
                         corner: 0,
                     },
-                ],
+                ]),
                 place: MergeAt::First,
             })
         };
@@ -3767,7 +4037,7 @@ mod tests {
             other => other,
         };
         let both = edit(Edit::Merge {
-            corners: vec![
+            corners: merging(vec![
                 CornerKey {
                     face: nowhere(two),
                     corner: 1,
@@ -3776,7 +4046,7 @@ mod tests {
                     face: gone,
                     corner: 0,
                 },
-            ],
+            ]),
             place: MergeAt::First,
         });
         let (why, _) = refused(&mut image.clone(), both, &frame);

@@ -206,7 +206,11 @@ pub fn corner_lists(corners: Vec<(FaceRef, usize)>) -> Result<Vec<CornerList>, S
     if corners.len() <= MOST_MERGED {
         let named = corners
             .into_iter()
-            .map(|(face, corner)| CornerRefText { face, corner })
+            .map(|(face, corner)| CornerRefText {
+                face,
+                corner,
+                place: None,
+            })
             .collect();
         return Ok(vec![(named, Vec::new())]);
     }
@@ -1168,11 +1172,19 @@ fn corner_of(w: &mut Words<'_>) -> Result<CornerRefText, String> {
     if corner > 3 {
         return Err(format!("corner {corner} is not 0 to 3"));
     }
-    Ok(CornerRefText { face, corner })
+    Ok(CornerRefText {
+        face,
+        corner,
+        place: None,
+    })
 }
 
 fn corner_text(c: &CornerRefText) -> Result<String, String> {
-    Ok(format!("{} corner {}", face_text(&c.face)?, c.corner))
+    let mut text = format!("{} corner {}", face_text(&c.face)?, c.corner);
+    if let Some([x, y, z]) = c.place {
+        text.push_str(&format!(" at {x} {y} {z}"));
+    }
+    Ok(text)
 }
 
 fn anchor_text(a: &AnchorText) -> Result<String, String> {
@@ -1200,9 +1212,27 @@ fn anchor_of(text: &str) -> Result<AnchorText, String> {
     })
 }
 
-fn merged_of(text: &str) -> Result<CornerRefText, String> {
+/// A corner of a list of corners (a corner light's), named without its place.
+fn listed_of(text: &str) -> Result<CornerRefText, String> {
     let mut w = Words::new(text);
     let c = corner_of(&mut w)?;
+    w.done()?;
+    Ok(c)
+}
+
+/// A merge's corner: a corner, and for a face the builder made, where the corner was when the
+/// entry was written (`at x y z`, metres), when the entry says.
+fn merged_of(text: &str) -> Result<CornerRefText, String> {
+    let mut w = Words::new(text);
+    let mut c = corner_of(&mut w)?;
+    if w.peek_is("at") {
+        w.expect("at")?;
+        c.place = Some([
+            w.float("the corner's x")?,
+            w.float("the corner's height")?,
+            w.float("the corner's z")?,
+        ]);
+    }
     w.done()?;
     Ok(c)
 }
@@ -1264,7 +1294,7 @@ fn corners_of(v: &[(u16, Value)]) -> Result<(Vec<CornerRefText>, Vec<String>), S
     let (names, runs) = list_texts(v);
     let corners = names
         .into_iter()
-        .map(merged_of)
+        .map(listed_of)
         .collect::<Result<Vec<_>, _>>()?;
     Ok((corners, runs))
 }
@@ -2366,14 +2396,17 @@ mod tests {
                     CornerRefText {
                         face: a.clone(),
                         corner: 1,
+                        place: None,
                     },
                     CornerRefText {
                         face: b.clone(),
                         corner: 0,
+                        place: Some([-3149.694, 268.916, 1116.723]),
                     },
                     CornerRefText {
                         face: stage_face(42, 9, 1),
                         corner: 2,
+                        place: None,
                     },
                 ],
                 place: MergeAt::Last,
@@ -2383,10 +2416,12 @@ mod tests {
                     CornerRefText {
                         face: a.clone(),
                         corner: 2,
+                        place: None,
                     },
                     CornerRefText {
                         face: b.clone(),
                         corner: 1,
+                        place: None,
                     },
                 ],
                 to: None,
@@ -2397,6 +2432,7 @@ mod tests {
                 corners: vec![CornerRefText {
                     face: a.clone(),
                     corner: 0,
+                    place: None,
                 }],
                 to: Some(90),
                 step: None,
@@ -2440,6 +2476,7 @@ mod tests {
                 corners: vec![CornerRefText {
                     face: a.clone(),
                     corner: 2,
+                    place: None,
                 }],
                 to: Some(120),
                 step: None,
@@ -2555,6 +2592,7 @@ mod tests {
                 corners: vec![CornerRefText {
                     face: a.clone(),
                     corner: 3,
+                    place: None,
                 }],
                 to: None,
                 step: Some(16),
@@ -2564,6 +2602,7 @@ mod tests {
                 corners: vec![CornerRefText {
                     face: b.clone(),
                     corner: 1,
+                    place: None,
                 }],
                 runs: many_corners(),
                 by: [0.0, -1.25, 3.0],
@@ -2714,6 +2753,7 @@ mod tests {
                     .map(|i| CornerRefText {
                         face: stage_face(41 + (i % 2) as u32, 100 + i as u32, 3),
                         corner: i % 4,
+                        place: None,
                     })
                     .collect(),
                 place: MergeAt::Middle,

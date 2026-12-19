@@ -15,6 +15,7 @@
 use super::EditError;
 use super::build::TWO_SIDED;
 use super::image::{CourseImage, FACE, FaceBytes, Point, UNIT, dword, is_drawn};
+use super::land_ease::PointLand;
 use super::lines_follow::{CornerGraph, LEAST_REACH, MOST_REACH};
 use super::lines_tie::Tie;
 use super::look::{AddedFace, Look, NO_LIGHT, NOT_DRIVEN_ON};
@@ -128,6 +129,11 @@ pub struct LinePoint {
     /// (straight, cutting the faces they cross; `lines_follow`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub free: bool,
+    /// For a road line on a stage whose land follows its roads (`road_line::LandBuild::Eased`): how
+    /// the land beside the road looks from this point on (`land_ease`); none follows the points
+    /// around it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land: Option<PointLand>,
 }
 
 impl LinePoint {
@@ -149,6 +155,7 @@ impl LinePoint {
             route_end: None,
             attach: None,
             free: false,
+            land: None,
         }
     }
 
@@ -745,6 +752,9 @@ impl Line {
                     }
                 }
                 for (n, p) in self.points.iter().enumerate() {
+                    if let Some(why) = p.land.and_then(|land| land.problem()) {
+                        return Some(format!("{}, point {}: {why}", self.label(), n + 1));
+                    }
                     for (what, reach) in [("before", p.reach_before), ("after", p.reach_after)] {
                         if let Some(mm) = reach
                             && !road_height::REACHES.contains(&mm)

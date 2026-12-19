@@ -162,6 +162,8 @@ pub struct Asks {
     pub lock: Option<Axis>,
     /// Enter while grabbing: keep the move.
     pub keep: bool,
+    /// A digit, a minus, a point or Backspace typed while grabbing along an axis.
+    pub typed: bool,
     /// Ctrl+J (the corners), Ctrl+Shift+J (in pairs) or the collapse button: the merge menu.
     pub merge: Option<rc2k_core::stage_edit::weld::MergeKind>,
     /// Ctrl+E: extrude the picked edge; Ctrl+D: duplicate the picked faces (both from the mouse).
@@ -175,7 +177,8 @@ pub struct Asks {
 pub struct Grab {
     /// The points being moved, with the place each had when the grab began.
     pub points: Vec<(u32, Point)>,
-    /// The middle of the points, in units: the plane goes through it.
+    /// A place of the plane the mouse moves the points on: their middle, or a place ahead of the view
+    /// when the middle is behind it (`handle::grab_plane`), in units.
     pub origin: [f64; 3],
     /// The plane's normal (the way the camera looks).
     pub normal: [f64; 3],
@@ -184,6 +187,8 @@ pub struct Grab {
     pub lock: Option<Axis>,
     /// How far the points have been moved, in units.
     pub offset: [f64; 3],
+    /// The distance typed along the locked axis, in metres: the move, whatever the mouse does.
+    pub typed: rc2k_core::stage_edit::line_grab::Typed,
 }
 
 /// A move a mod's program is making entries of, shown where it will be until the course the program
@@ -593,6 +598,10 @@ pub struct Editor {
     pub merge_open: bool,
     /// What the open merge menu merges.
     pub merge_kind: rc2k_core::stage_edit::weld::MergeKind,
+    /// The merge menu's line the keyboard has highlighted.
+    pub merge_chosen: Option<usize>,
+    /// The merge menu was opened from the right-click menu: Left goes back to it.
+    pub merge_back: bool,
     /// The pairs of places a hovered merge button or menu entry would merge, drawn as lines.
     pub preview: Vec<[Point; 2]>,
     /// What the keys asked for.

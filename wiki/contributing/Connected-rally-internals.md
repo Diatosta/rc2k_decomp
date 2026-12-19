@@ -888,7 +888,7 @@ the entries after it bring the other corners, of different faces in each entry, 
 brings a corner of a face from each, 12 at most (fields `corner1` .. `corner12`; documents written when it held four
 read as they were); more picks are refused with that reason, and rows of places merge in pairs instead), **Ctrl+T** (the editor's own key: the face picked last gives its picture to the other selected faces) and the
 editor's own **Del** (take away: the picked faces are deleted from the built course, a *Delete a face* entry), the
-Item panel's coordinates and the arrow keys (move the picked places by a *Move a corner* entry) are the stage editor's
+Item panel's coordinates, G and the handle (move the picked places by a *Move a corner* entry) are the stage editor's
 own and the mode takes them over (host edit bits `HIDE` and `MOVE_CORNERS`, calls `Hide`, `Merge`, `MergePairs`,
 `Collapse` and `Move` of `editor.translate`; `MOVE_CORNERS` also takes the merge, Ctrl+J, with the menu's choice as
 its place). Ctrl+Shift+J (*Merge in pairs*: two rows of picked places, each place of the first row meeting its partner
@@ -990,7 +990,13 @@ when the builder's rules change back). A merge whose face (named by its centre) 
 already named, takes
 the corner of a face the builder made, of the same picture, that lies within 0.3 m of the place the merge's other
 corners are at (the
-report says which corners were found so: `entry N: corner1 of the merge found by the corners' places`). The entries
+report says which corners were found so: `entry N: corner1 of the merge found by the corners' places`). Faces the
+builder made can lie on one another (a face and its twin, two slivers between the same two places) and so have one
+name; a merge's corner of such a face is written with where the corner is (`centre x y z kind K corner 2 at x y z`,
+to the millimetre), and the builder takes, of the faces the name finds, the one whose corner lies nearest that
+place (a face the entry has found already is not found again). A merge whose corners are all at one place already
+moves nothing and does not apply: it shows red with the reason, as an older entry naming the wrong one of such faces
+does. The entries
 are applied in the order of the document, each finding its faces in the course the entries before it left: a face a
 later entry names by its centre is named as the editor shows it after the earlier merges and moves, so a second merge
 on faces an earlier one moved still finds them, and so does a move or a delete of a face that a merge or a move
