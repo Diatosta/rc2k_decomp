@@ -41,7 +41,8 @@ pub mod stage_times;
 pub mod stage_timing;
 pub mod switch;
 pub mod texts;
-pub mod toml_error;
+/// A TOML parser's complaint as one line of a refusal.
+pub use rc2k_roadkit::toml_error;
 pub mod var_files;
 pub mod zip;
 
@@ -49,7 +50,7 @@ pub mod zip;
 pub const MOST_MANIFEST_BYTES: usize = 64 << 10;
 /// The most bytes of any other text file of a mod (a rally, a stage, its sections, the added
 /// assets): a parser is not given more.
-pub const MOST_TEXT_BYTES: usize = 1 << 20;
+pub use rc2k_roadkit::mod_text::MOST_TEXT_BYTES;
 /// The most bytes of a stage's edit list or lines file, which hold many entries.
 pub const MOST_EDIT_TEXT_BYTES: usize = 32 << 20;
 /// How deep a mod's folders go (a mod's tree is a few levels), in a folder, an archive and a mod
@@ -58,31 +59,7 @@ pub const MOST_FOLDER_DEPTH: usize = 16;
 /// The longest path of a file from its mod's root that a host may send: longer than any the
 /// game's own path buffer takes.
 pub const MOST_SENT_PATH_BYTES: usize = 260;
-/// The most characters of a mod's own text a message quotes.
-const MOST_QUOTED: usize = 64;
-
-/// Refuses `text` longer than `most` bytes, with `what` it is.
-pub fn check_text_size(text: &str, most: usize, what: &str) -> Result<(), String> {
-    if text.len() > most {
-        return Err(format!("{what} is longer than {most} bytes"));
-    }
-    Ok(())
-}
-
-/// A text from a mod's file as a message may quote it: control characters escaped, long text
-/// cut. A mod's own words are never put in a message or a log raw.
-pub fn clip(text: &str) -> String {
-    clip_to(text, MOST_QUOTED)
-}
-
-fn clip_to(text: &str, most: usize) -> String {
-    let mut out: String = text
-        .chars()
-        .take(most)
-        .flat_map(char::escape_debug)
-        .collect();
-    if text.chars().count() > most {
-        out.push_str("...");
-    }
-    out
-}
+use rc2k_roadkit::mod_text::clip_to;
+/// The texts of a mod's files: their limit and how a message quotes them (shared with the
+/// builders of the road kit's users).
+pub use rc2k_roadkit::mod_text::{check_text_size, clip};

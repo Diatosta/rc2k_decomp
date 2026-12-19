@@ -7,8 +7,9 @@
 
 use crate::Invalid;
 use crate::race::pace::{
-    B, C, JOIN, SLOT_PLACES, corner, corner_start, distance_tens, replaces_join,
+    B, C, D, JOIN, SLOT_PLACES, corner, corner_start, distance_tens, replaces_join,
 };
+use crate::race::pace_file::CourseRoute;
 use crate::race::pace_file::{Corner, Direction, Note, PlaceError, Route, place};
 use crate::race::pace_notes::{Course, IMAGE_LEN, Notes, Stage, Table};
 use crate::stage_edit::check::route;
@@ -60,7 +61,7 @@ pub fn distance_name(code: u8) -> Option<&'static str> {
 /// What a code of a call says: a corner ("long left 3"), a word, a preposition, a distance word or
 /// "into".
 pub fn code_words(code: u8) -> String {
-    if let Some(corner) = crate::race::pace_import::corner_of(code) {
+    if let Some(corner) = crate::race::pace_file::corner_of(code) {
         return match corner {
             Corner::Graded { long: true, .. } => format!("long {}", corner.name()),
             _ => corner.name(),
@@ -288,11 +289,50 @@ pub fn said(
     if notes.is_empty() {
         return Ok(Vec::new());
     }
-    let ground = ground(image, direction);
+    let said = said_on(&codes, &route, &ground(image, direction), heading)?;
+    if said.len() != notes.len() {
+        return Err(PlaceError {
+            note: None,
+            why: format!(
+                "the game's walk finds {} notes where the file has {}",
+                said.len(),
+                notes.len()
+            ),
+        });
+    }
+    Ok(said)
+}
+
+/// What the co-driver says of the calls a course's route of `direction` holds in its own slots
+/// (`said_on`); `heading` as for `said`.
+pub fn said_of_course(
+    image: &CourseImage,
+    direction: Direction,
+    heading: impl Fn(i32, i32) -> u32,
+) -> Result<Vec<Said>, PlaceError> {
+    said_on(
+        &crate::race::pace_import::codes_of(image, direction),
+        &Route::of_course(image, direction),
+        &ground(image, direction),
+        heading,
+    )
+}
+
+/// What the co-driver says of the notes a direction's route holds in its slots, as a course holds
+/// them: the slots of each checkpoint (`pace_import::codes_of`), the route's distances and start
+/// line, and each checkpoint's place on the ground; `heading` as for `said`. Each note's words are
+/// its slots' codes from its start up to an empty slot or its end. A last note with no end (the
+/// game's stages leave their finish call so) is said all the same, as the game's walk says it.
+pub fn said_on(
+    codes: &[[u8; 8]],
+    route: &Route,
+    ground: &[[i32; 2]],
+    heading: impl Fn(i32, i32) -> u32,
+) -> Result<Vec<Said>, PlaceError> {
     let walked = Walked {
-        codes: &codes,
-        route: &route,
-        angles: angles(&ground, heading),
+        codes,
+        route,
+        angles: angles(ground, heading),
     };
     let count = codes.len() as u32;
     let course = Course {
@@ -304,20 +344,24 @@ pub fn said(
     walk.init().map_err(walk_error)?;
     let entry = |table, i: usize| walk.entry(table, i as u32).map_err(walk_error);
     let found = walk.count().map_err(walk_error)? as usize;
-    if found != notes.len() + 1 {
-        return Err(PlaceError {
-            note: None,
-            why: format!(
-                "the game's walk finds {} notes where the file has {}",
-                found.saturating_sub(1),
-                notes.len()
-            ),
-        });
-    }
-    let mut out = Vec::with_capacity(notes.len());
+    // The words from a place (a checkpoint's slot) to an empty slot, an end or `until`.
+    let words = |from: usize, until: usize| -> Vec<u8> {
+        (from..until.min(codes.len() * 8))
+            .map(|p| codes[p / 8][p % 8])
+            .take_while(|&c| c != 0 && c != B as u8 && c != D as u8)
+            .collect()
+    };
+    // The walk's entry 0 is where it starts; its notes are 1 .. found, and a note begun after the
+    // last one's end with no end of its own is at entry `found`.
+    let trailing = if found == 0 {
+        false
+    } else {
+        entry(Table::Starts, found)? > entry(Table::Ends, found - 1)?
+    };
+    let mut out = Vec::with_capacity(found);
     let mut heard_at = 0;
-    for (n, note) in notes.iter().enumerate() {
-        // The game's note n + 1 is the file's note n (its entry 0 is where the walk starts).
+    for n in 0..found.saturating_sub(1) + usize::from(trailing) {
+        // The game's note n + 1 (its entry 0 is where the walk starts).
         let (before, own) = (n, n + 1);
         let gap = entry(Table::Gaps, before)?;
         let opens_call = n == 0 || gap > JOINED_GAP || entry(Table::Kinds, before)? == B;
@@ -327,9 +371,14 @@ pub fn said(
         let distance =
             Some(DISTANCE_WORDS[distance_tens(gap) as usize]).filter(|&w| opens_call && w != 0);
         let start = entry(Table::Starts, own)?;
-        let end = entry(Table::Ends, own)?;
-        let mut codes = note.codes();
-        let auto = if codes.first() == Some(&(C as u8)) {
+        let ended = own < found;
+        let end = if ended {
+            entry(Table::Ends, own)?
+        } else {
+            (codes.len() * 8) as u32
+        };
+        let mut codes = words(start as usize, end as usize);
+        let auto = if ended && codes.first() == Some(&(C as u8)) {
             let length = walked
                 .distance(end >> 3)
                 .wrapping_sub(walked.distance(start >> 3));

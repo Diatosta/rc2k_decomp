@@ -9,11 +9,9 @@
 //! say (a code with no name in it, such as a distance word or one of the game's own comments, a
 //! corner after the first phrase, a preposition with no thing after it) is left out and told.
 
-use super::pace::{B, C, SLOT_PLACES, SLOTS};
-use super::pace_file::{
-    Corner, Direction, MOST_CODES, MOST_NOTES, NOUNS, Note, PREPOSITIONS, PaceFile, Phrase, Route,
-    Side, WORDS,
-};
+use super::pace::{B, SLOT_PLACES, SLOTS};
+use super::pace_file::{Direction, MOST_NOTES, Note, PaceFile, Route, phrases_of};
+use crate::race::pace_file::CourseRoute;
 use crate::stage_edit::check::route;
 use crate::stage_edit::image::CourseImage;
 
@@ -151,94 +149,12 @@ fn read_notes(
     (notes, left_out)
 }
 
-/// The corner a code is, if it is one.
-pub(crate) fn corner_of(code: u8) -> Option<Corner> {
-    if u32::from(code) == C {
-        return Some(Corner::Auto);
-    }
-    let (side, low) = match code {
-        0x01..=0x0D => (Side::Left, code),
-        0x11..=0x1D => (Side::Right, code - 0x10),
-        _ => return None,
-    };
-    Some(match low {
-        1..=5 => Corner::Graded {
-            side,
-            grade: low,
-            long: false,
-        },
-        9..=0x0D => Corner::Graded {
-            side,
-            grade: low - 8,
-            long: true,
-        },
-        6 => Corner::Square(side),
-        7 => Corner::Hairpin(side),
-        _ => Corner::TightHairpin(side),
-    })
-}
-
-/// What a code is when the file has no name for it.
-fn unnamed(code: u8) -> String {
-    let what = match code {
-        0x20..=0x28 => "a distance word, which the game makes itself",
-        0x29 => "\"into\", which the game makes itself",
-        0x50..=0x53 => "one of the co-driver's comments, not a call",
-        _ => "a code the file has no word for",
-    };
-    format!("code {code:02x} is {what}")
-}
-
-/// The phrases of a note's codes: the first, and those after it.
-pub(crate) fn phrases_of(codes: &[u8]) -> Result<(Phrase, Vec<Phrase>), String> {
-    let mut phrases = Vec::new();
-    let mut k = 0;
-    while k < codes.len() {
-        let c = codes[k];
-        k += 1;
-        if let Some(corner) = corner_of(c) {
-            phrases.push(Phrase::Corner(corner));
-        } else if PREPOSITIONS.iter().any(|(_, p)| *p == c) {
-            match codes.get(k) {
-                Some(&noun) if NOUNS.contains(&noun) => {
-                    phrases.push(Phrase::Before(c, noun));
-                    k += 1;
-                }
-                _ => {
-                    return Err(format!(
-                        "code {c:02x} is a preposition with no thing after it"
-                    ));
-                }
-            }
-        } else if WORDS.iter().any(|(_, w)| *w == c) {
-            phrases.push(Phrase::Word(c));
-        } else {
-            return Err(unnamed(c));
-        }
-    }
-    if codes.len() > MOST_CODES {
-        return Err(format!(
-            "it says {} words: a note of the file says at most {MOST_CODES}",
-            codes.len()
-        ));
-    }
-    let mut phrases = phrases.into_iter();
-    let call = phrases.next().ok_or_else(|| "it has no words".to_owned())?;
-    let then: Vec<Phrase> = phrases.collect();
-    if let Some(Phrase::Corner(corner)) = then.iter().find(|p| matches!(p, Phrase::Corner(_))) {
-        return Err(format!(
-            "\"{}\" is a corner after its first phrase: a note of the file has one corner, first",
-            corner.name()
-        ));
-    }
-    Ok((call, then))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::race::pace::C;
     use crate::race::pace::D;
-    use crate::race::pace_file::place;
+    use crate::race::pace_file::{Corner, Phrase, Side, corner_of, place};
 
     /// A straight route of `n` checkpoints 8 m apart, its start line at checkpoint 0.
     fn straight(n: usize) -> Route {

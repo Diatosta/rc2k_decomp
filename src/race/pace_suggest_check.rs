@@ -5,6 +5,7 @@
 //! table it prints is the one the finder's constants were tuned on.
 
 use super::pace_notes_check::{OnFile, install, unpacked};
+use rc2k_core::race::pace_file::CourseRoute;
 use rc2k_core::race::pace_file::{Corner, Direction, Note, Phrase, Route, Side};
 use rc2k_core::race::pace_import::notes_of;
 use rc2k_core::race::pace_suggest::suggest;
