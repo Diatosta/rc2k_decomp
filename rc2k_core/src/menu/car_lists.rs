@@ -7,6 +7,10 @@ use crate::Invalid;
 /// A list's end mark.
 pub const END: u32 = u32::MAX;
 
+/// The game's secret cars, by car number: the list its car choices are kept free of until a
+/// cheat or an arcade win opens one.
+pub const SECRET_CARS: [u32; 11] = [23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 6];
+
 /// A list's entries before its end (`word` its dwords, asked in order up to the end).
 /// Refused: no end within `room`.
 pub fn entries(room: usize, word: impl Fn(usize) -> u32) -> Result<Vec<u32>, Invalid> {

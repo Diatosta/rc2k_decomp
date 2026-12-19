@@ -44,8 +44,10 @@ mod rebuild_test;
 pub(crate) mod runtime;
 pub(crate) mod screens;
 pub(crate) mod series;
+pub(crate) mod series_scores;
 pub(crate) mod session;
 pub(crate) mod slots;
+pub(crate) mod speech;
 pub(crate) mod store_file;
 #[cfg(test)]
 mod template_tests;

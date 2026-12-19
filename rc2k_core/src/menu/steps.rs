@@ -186,9 +186,9 @@ pub fn previous_mode(mode: i32, count: i32) -> i32 {
 pub const GAME_SCORES_PAGES: u32 = 11;
 
 /// The best scores' page on (past the last back to 0) or back (below 0 to the last), signed, with
-/// a page after the game's for each of `mod_rallies` rallies of the mods in force.
-pub fn scores_page_among(page: u32, up: bool, mod_rallies: usize) -> u32 {
-    let pages = GAME_SCORES_PAGES + mod_rallies as u32;
+/// `mod_pages` pages after the game's (the mods' rallies', then their series' best scores).
+pub fn scores_page_among(page: u32, up: bool, mod_pages: usize) -> u32 {
+    let pages = GAME_SCORES_PAGES + mod_pages as u32;
     if up {
         let v = page.wrapping_add(1);
         if (v as i32) < pages as i32 { v } else { 0 }
@@ -205,10 +205,17 @@ pub fn mod_rally_of_scores_page(page: u32, mod_rallies: usize) -> Option<usize> 
     (k < mod_rallies).then_some(k)
 }
 
-/// A best scores page kept to the pages there are: a page of a rally of the mods that are no
-/// longer in force is the first page.
-pub fn kept_scores_page(page: u32, mod_rallies: usize) -> u32 {
-    if page < GAME_SCORES_PAGES + mod_rallies as u32 {
+/// The page of the mods' series' best scores a best scores page shows (its place among them),
+/// when it is one of the pages after the game's and the mods' rallies'.
+pub fn series_of_scores_page(page: u32, mod_rallies: usize, series_pages: usize) -> Option<usize> {
+    let k = page.checked_sub(GAME_SCORES_PAGES + mod_rallies as u32)? as usize;
+    (k < series_pages).then_some(k)
+}
+
+/// A best scores page kept to the pages there are (`mod_pages` after the game's): a page of the
+/// mods that are no longer in force is the first page.
+pub fn kept_scores_page(page: u32, mod_pages: usize) -> u32 {
+    if page < GAME_SCORES_PAGES + mod_pages as u32 {
         page
     } else {
         0
@@ -478,6 +485,12 @@ mod tests {
         assert_eq!(kept_scores_page(12, 2), 12);
         assert_eq!(kept_scores_page(12, 1), 0);
         assert_eq!(kept_scores_page(10, 0), 10);
+        // The series' pages follow the rallies'.
+        assert_eq!(series_of_scores_page(12, 2, 3), None);
+        assert_eq!(series_of_scores_page(13, 2, 3), Some(0));
+        assert_eq!(series_of_scores_page(15, 2, 3), Some(2));
+        assert_eq!(series_of_scores_page(16, 2, 3), None);
+        assert_eq!(series_of_scores_page(11, 0, 1), Some(0));
     }
 
     #[test]

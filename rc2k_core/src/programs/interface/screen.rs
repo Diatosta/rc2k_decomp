@@ -46,6 +46,14 @@ pub fn check_screen(spec: &ScreenSpec) -> Result<(), Refusal> {
                 ));
             }
             check_picture(&picture.picture)?;
+            if let Some(speech) = &picture.speech
+                && !super::draw::is_own_file(speech, super::draw::SPEECH_ENDINGS)
+            {
+                return Err(Refusal::new(format!(
+                    "plays the speech \"{}\" on a screen, which is not a .wav file of its programs/ folder",
+                    crate::mods::clip(speech)
+                )));
+            }
         }
         GameScreen::Players(players) => check_players(players)?,
         GameScreen::Ring(ring) => check_ring(ring)?,
@@ -199,6 +207,13 @@ mod tests {
             }))
             .is_ok()
         );
+        let mut spoken = PictureScreen::new(PictureSource::Own("programs/a.png".into()));
+        spoken.speech = Some("programs/a.wav".into());
+        assert!(check(GameScreen::Picture(spoken.clone())).is_ok());
+        spoken.speech = Some("programs/a.ogg".into());
+        assert!(check(GameScreen::Picture(spoken.clone())).is_err());
+        spoken.speech = Some("sounds/a.wav".into());
+        assert!(check(GameScreen::Picture(spoken)).is_err());
         let car = check(picture(PictureSource::Car(3))).unwrap_err();
         assert!(car.0.contains("car's model"), "{car:?}");
     }

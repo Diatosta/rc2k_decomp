@@ -9,6 +9,7 @@
 //!     settings.toml    the player's values of the mod's settings
 //!     hud.toml         the player's choices for the mod's HUD pieces
 //!     store.rc2m       what the mod's program keeps
+//!     best_scores.toml the best scores of the mod's series
 //!     documents/       what the editor saved for a mod that is an archive
 //! ```
 //!
@@ -47,10 +48,17 @@ pub enum ModFile {
     Hud,
     /// What the mod's program keeps.
     Store,
+    /// The best scores of the mod's series (`series_scores`).
+    BestScores,
 }
 
 impl ModFile {
-    pub const ALL: [ModFile; 3] = [ModFile::Settings, ModFile::Hud, ModFile::Store];
+    pub const ALL: [ModFile; 4] = [
+        ModFile::Settings,
+        ModFile::Hud,
+        ModFile::Store,
+        ModFile::BestScores,
+    ];
 
     /// The file's name in the mod's folder.
     pub const fn name(self) -> &'static str {
@@ -58,6 +66,7 @@ impl ModFile {
             ModFile::Settings => "settings.toml",
             ModFile::Hud => "hud.toml",
             ModFile::Store => "store.rc2m",
+            ModFile::BestScores => "best_scores.toml",
         }
     }
 }

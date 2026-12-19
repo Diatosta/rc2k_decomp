@@ -5,6 +5,15 @@
 # The picture shown before the first rally, as the game shows its championship's welcome:
 # 800 by 600 pixels, a PNG of this folder.
 welcome = "programs/welcome.png"
+# The speech played on that welcome, as the game's announcer opens its championship: a WAVE sound
+# of this folder, mono, 16 bits (these were spoken by espeak-ng).
+welcome_speech = "programs/welcome_speech.wav"
+
+# The table of the mod's own best scores the players' points go into at the championship's end
+# (shown on the game's best scores page after its own pages, titled with the text key; kept in
+# var/mods/championship_sample/best_scores.toml, never in the game's files). Left out: no best
+# scores.
+best_scores = { key = "sample", title = "text:entry_new" }
 
 # The class of the cars the player chooses from: "class3" is the A5 class (class0 A8, class1 A7,
 # class2 A6, class3 A5).
@@ -17,7 +26,8 @@ classes = [0, 1, 2, 3]
 # scores each class and the overall standings.
 points = [20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 
-# Each rally: its name (a key of lang/en.toml), its welcome picture (800 by 600), its logo in the
+# Each rally: its name (a key of lang/en.toml), its welcome picture (800 by 600), the speech played
+# on that welcome screen (a WAVE sound, as the welcome's above), its logo in the
 # championship tables (drawn 48 by 96 pixels), the game's finish scene it ends with when the
 # player wins it (finish_scene = N: the finish ramp of the game's rally game:N, 0 Wales, 1 Pirelli,
 # 2 Scotland, 3 Jim Clark, 4 Ulster, 5 Isle of Man; left out: the scene of the rally's own place),
@@ -29,6 +39,7 @@ points = [20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
 [[rally]]
 name = "text:rally_moor"
 picture = "programs/moor_welcome.png"
+speech = "programs/moor_speech.wav"
 logo = "programs/moor_logo.png"
 legs = [
     { service = 30 },
@@ -41,6 +52,7 @@ legs = [
 [[rally]]
 name = "text:rally_coast"
 picture = "programs/coast_welcome.png"
+speech = "programs/coast_speech.wav"
 logo = "programs/coast_logo.png"
 finish_scene = 5
 legs = [
@@ -52,6 +64,7 @@ legs = [
 [[rally]]
 name = "text:rally_highland"
 picture = "programs/highland_welcome.png"
+speech = "programs/highland_speech.wav"
 logo = "programs/highland_logo.png"
 finish_scene = 2
 legs = [

@@ -406,10 +406,12 @@ fn run_championship(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> 
         } else {
             Championship::First
         },
-        if launch.players == 1 {
-            Seats::One
-        } else {
-            Seats::Split
+        match (launch.players, launch.in_turn) {
+            (1, _) => Seats::One,
+            (2, true) => Seats::Two,
+            (3, true) => Seats::Three,
+            (4, true) => Seats::Four,
+            _ => Seats::Split,
         },
     );
     let answers = GameAnswers {

@@ -62,6 +62,9 @@ pub fn resolve_texts(
                 for rally in &mut series.rallies {
                     each(&mut rally.name)?;
                 }
+                if let Some(scores) = &mut series.best_scores {
+                    each(&mut scores.title)?;
+                }
             }
         }
         Decoded::Action(Action::PickCar(picker)) => {

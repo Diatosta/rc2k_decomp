@@ -299,7 +299,7 @@ legs = [
    query of `StageRecord` with the ids (`QueryArgs::ids(&["game:0", "sample_track:flat", ...])`): the game answers a
    record for each id in the order asked, and `place` is what `StageRef::new` takes.
 3. **Let the player choose a car.** `Action::PickCar` with the cars of the class (`CarRecord::class` of a query of
-   the cars); `car.picked` is told the car.
+   the cars, those with `secret` left out); `car.picked` is told the car.
 4. **Start the series.** `CourseRef::Series(Box::new(series))` in `Mode::SingleRally` with that car, no opponents,
    and a token of your own.
 5. **Keep the progress.** Give `series_progress` a function: it is called where the game would save, with the state

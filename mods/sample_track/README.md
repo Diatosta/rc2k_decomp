@@ -16,7 +16,7 @@ own. It also has a switch on the mods page that swaps that texture for a blue on
 sample_track/
   mod.toml                          the manifest: id, name, version, the switch
   stages/flat/
-    stage.toml                      the stage's name and which game stage it is driven as
+    stage.toml                      the stage's name, which game stage it is driven as, the page's text
     cdat00c                         the course, in the game's own format (made by the stage editor)
     tx0902.pcx                      the stage's own texture, 64 x 64
     pacenotes.toml                  the co-driver's calls, by name and place along the route
@@ -32,10 +32,14 @@ sample_track/
 ```toml
 name = "Flat Sample"
 base = 21
+# The stage page's text (without it, the page shows the text of the base stage).
+description = "A short flat road on open ground, made with the stage editor: the sample of a mod's own stage."
 ```
 
-`base = 21` means the stage is driven as the game's stage 21. Its texts, route map, weather and class times
-are stage 21's. Only the course (`cdat00c`) and the pictures are the mod's own.
+`base = 21` means the stage is driven as the game's stage 21. Its route map, weather and class times are
+stage 21's; its page's text is the `description` (left out, stage 21's text). Only the course (`cdat00c`), the
+pictures and the text are the mod's own. A stage gets its own page map with a `menu.png` (the stage editor's
+"Make the map" draws it); this one has none, so its page shows stage 21's map.
 
 **The texture.** `tx0902.pcx` is a picture of the stage. Pictures of a stage are numbered from 902, even
 numbers only, the numbers the game has no picture for. A face of the course picks it by that number.

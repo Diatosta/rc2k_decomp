@@ -155,7 +155,19 @@ pub(crate) fn put_back(o: Owners<'static>) -> Result<PutBack, Refused> {
 
 /// The section a saved game in the save-games buffer was saved in (its head's fourth word).
 pub(crate) fn saved_section(o: Owners<'static>) -> Result<u32, Refused> {
-    let at = PAYLOAD_OFFSET + 4 * crate::saves::gather_savegame::Head::Section.index();
+    saved_head_word(o, crate::saves::gather_savegame::Head::Section)
+}
+
+/// The number of players of the saved game in the slot's file, as its head has it.
+pub(crate) fn saved_player_count(o: Owners<'static>) -> Result<u32, Refused> {
+    saved_head_word(o, crate::saves::gather_savegame::Head::PlayerCount)
+}
+
+fn saved_head_word(
+    o: Owners<'static>,
+    which: crate::saves::gather_savegame::Head,
+) -> Result<u32, Refused> {
+    let at = PAYLOAD_OFFSET + 4 * which.index();
     let word = o
         .saves
         .save_games

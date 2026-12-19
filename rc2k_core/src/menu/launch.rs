@@ -400,6 +400,10 @@ pub struct Launch {
     /// Each player's gearbox (`--gearbox` gives every player the one).
     pub gearboxes: [Option<Choice>; MOST_PLAYERS as usize],
     pub players: u32,
+    /// The players of a championship drive each stage in turn, each alone on the screen, as its
+    /// "two / three / four players" items run it; `false`: two or more players share a split
+    /// screen. One player is alone either way.
+    pub in_turn: bool,
     pub seed: Option<u32>,
     pub then: Then,
 }
@@ -858,6 +862,7 @@ impl Launch {
             cars,
             gearboxes: std::array::from_fn(|_| gearbox.clone()),
             players,
+            in_turn: false,
             seed: all.last("seed").map(|v| number("seed", v)).transpose()?,
             then: then(all)?,
         };

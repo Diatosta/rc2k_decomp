@@ -290,7 +290,7 @@ impl Registry {
         for (n, car) in game.cars.iter().enumerate() {
             self.cars.push(CarRow {
                 id: game_id(n),
-                record: car_record(game_id(n), car.name.clone(), car),
+                record: car_record(game_id(n), car.name.clone(), car, is_secret_car(n)),
             });
         }
     }
@@ -392,7 +392,7 @@ impl Registry {
                 ))
             })?;
             self.cars.push(CarRow {
-                record: car_record(id.clone(), added.car.name.clone(), base),
+                record: car_record(id.clone(), added.car.name.clone(), base, false),
                 id,
             });
         }
@@ -506,7 +506,12 @@ impl Registry {
     }
 }
 
-fn car_record(id: String, name: String, figures: &GameCar) -> CarRecord {
+/// Whether the game's car `n` is one of its secret cars.
+fn is_secret_car(n: usize) -> bool {
+    u32::try_from(n).is_ok_and(|n| crate::menu::car_lists::SECRET_CARS.contains(&n))
+}
+
+fn car_record(id: String, name: String, figures: &GameCar, secret: bool) -> CarRecord {
     CarRecord {
         id,
         name,
@@ -515,6 +520,7 @@ fn car_record(id: String, name: String, figures: &GameCar) -> CarRecord {
         image: String::new(),
         power_hp: bhp_of(figures.power_tenths_bhp),
         mass_kg: kilograms_of(figures.weight_tenths_lb),
+        secret,
     }
 }
 
@@ -674,6 +680,11 @@ mod tests {
             registry.car("game:7").unwrap().record.power_hp
         );
         assert_eq!(registry.cars().len(), 35);
+        // The game's secret cars are marked; a mod's car made from one is not.
+        assert!(registry.car("game:6").unwrap().record.secret);
+        assert!(registry.car("game:23").unwrap().record.secret);
+        assert!(!registry.car("game:7").unwrap().record.secret);
+        assert!(!racer.record.secret);
         // A new car of the mod is the 35th.
         let _: &NewCar = &rows.cars[0].car;
     }

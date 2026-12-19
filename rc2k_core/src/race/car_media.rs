@@ -237,7 +237,7 @@ pub fn check_sound(slot: Slot, head: &[u8], bytes: u64) -> Result<(), String> {
 
 /// A WAVE head's facts: the frames, the rate, the channels and the bits of a sample; or why it is
 /// not a PCM WAVE the game plays.
-fn wave_facts(head: &[u8]) -> Result<(u32, u32, u16, u16), String> {
+pub(crate) fn wave_facts(head: &[u8]) -> Result<(u32, u32, u16, u16), String> {
     if head.len() < 12 || &head[..4] != b"RIFF" || &head[8..12] != b"WAVE" {
         return Err("it is not a WAVE sound".into());
     }

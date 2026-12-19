@@ -720,6 +720,9 @@ pub const MIN_PAGE_BODY_ROWS: usize = 3;
 /// The most bytes of a PNG file a page or a menu entry shows (8 MiB). A larger file stops the
 /// program when the page or the menu is opened.
 pub const MAX_MENU_PICTURE_FILE_BYTES: u64 = 8 << 20;
+/// The most bytes of a speech a series or a picture screen plays (a WAVE file, 8 MiB: about
+/// three minutes at the game's own 22050 samples a second).
+pub const MAX_SPEECH_FILE_BYTES: u64 = 8 << 20;
 /// The most pixels along a side of a picture a page or a menu entry shows. A larger picture
 /// stops the program when the page or the menu is opened.
 pub const MAX_MENU_PICTURE_SIDE: u32 = 2048;

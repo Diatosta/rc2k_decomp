@@ -131,7 +131,22 @@ pub fn stream_command(
         player: &audio.state.sound_stream,
         path,
     };
-    rc2k_core::audio::streams::stream_command(&mut p, name != 0, volume, action)
+    let done = rc2k_core::audio::streams::stream_command(&mut p, name != 0, volume, action);
+    // A mod's sound says whether it plays: a file the game cannot play is otherwise silent.
+    if action == StreamAction::Play
+        && let Some(file) = crate::audio::mod_names::path_of(name)
+    {
+        crate::program_log::log(&format!(
+            "audio: the mod's sound {} {}",
+            String::from_utf8_lossy(&file),
+            if playing(&audio.state.sound_stream) {
+                "plays"
+            } else {
+                "does not play"
+            }
+        ));
+    }
+    done
 }
 
 /// `audio::music_command`: `tune` with `next` to follow.

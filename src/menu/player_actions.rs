@@ -74,16 +74,16 @@ pub fn lower_strength(
     with_player(menus, |p| p.step_strength(false), data)
 }
 
-/// The best scores' page after this one: the game's, then a page for each rally of the mods
-/// (`mod_rallies`) in force.
-pub fn next_scores_page(tables: &Tables, mod_rallies: usize) {
-    let value = steps::scores_page_among(tables.pages.read().scores_page, true, mod_rallies);
+/// The best scores' page after this one: the game's, then the `mod_pages` of the mods in force
+/// (a page for each of their rallies, then for each group of their series' best scores).
+pub fn next_scores_page(tables: &Tables, mod_pages: usize) {
+    let value = steps::scores_page_among(tables.pages.read().scores_page, true, mod_pages);
     tables.pages.write().scores_page = value;
 }
 
 /// The best scores' page before this one.
-pub fn previous_scores_page(tables: &Tables, mod_rallies: usize) {
-    let value = steps::scores_page_among(tables.pages.read().scores_page, false, mod_rallies);
+pub fn previous_scores_page(tables: &Tables, mod_pages: usize) {
+    let value = steps::scores_page_among(tables.pages.read().scores_page, false, mod_pages);
     tables.pages.write().scores_page = value;
 }
 

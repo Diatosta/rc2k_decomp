@@ -33,8 +33,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 pub enum Shown {
     /// The question's screen: its words, in the middle.
     Question { text: String },
-    /// The welcome screen: the picture, over the whole screen.
-    Picture(Arc<BigPicture>),
+    /// The welcome screen: the picture, over the whole screen, and the stream key of the speech
+    /// it plays as it opens.
+    Picture {
+        picture: Arc<BigPicture>,
+        speech: Option<u32>,
+    },
     /// The single rally's players: the numbers of players in turn from `fewest` to `most`.
     Players { fewest: u8, most: u8 },
     /// The rally modes menu's ring with the program's items alone (`rows`, the objects checked),
@@ -100,8 +104,8 @@ pub fn view() -> Option<View> {
     })
 }
 
-/// Whether a program's screen is open: its screen then has no speech, and Escape leaves it with
-/// no question.
+/// Whether a program's screen is open: its screen then has none of the game's speech (only the
+/// program's, `speech`), and Escape leaves it with no question.
 pub fn is_open() -> bool {
     open_screen().is_some()
 }
@@ -109,7 +113,15 @@ pub fn is_open() -> bool {
 /// The program's picture, when a picture screen is open.
 pub fn picture() -> Option<Arc<BigPicture>> {
     match &open_screen().as_ref()?.shown {
-        Shown::Picture(picture) => Some(picture.clone()),
+        Shown::Picture { picture, .. } => Some(picture.clone()),
+        _ => None,
+    }
+}
+
+/// The stream key of the program's speech, when a picture screen that has one is open.
+pub fn speech() -> Option<u32> {
+    match &open_screen().as_ref()?.shown {
+        Shown::Picture { speech, .. } => *speech,
         _ => None,
     }
 }
@@ -347,7 +359,7 @@ impl KeptChoice {
     fn begin(o: Owners<'static>, shown: &Shown) -> KeptChoice {
         let screens = &o.menus.screens;
         match shown {
-            Shown::Question { .. } | Shown::Picture(_) => KeptChoice::None,
+            Shown::Question { .. } | Shown::Picture { .. } => KeptChoice::None,
             Shown::Players { fewest, most } => {
                 let item = screens.items.current(slot::SIMPLE_SELECT_PLAYERS);
                 let first = players_items(*fewest, *most)[0];
@@ -442,7 +454,7 @@ pub fn show(
     let labels = &menus.tables.menus.labels;
     let (id, label) = match shown {
         Shown::Question { .. } => (ScreenId::LeaveQuestion, &labels.leave_question_labels),
-        Shown::Picture(_) => (ScreenId::Welcome, &labels.welcome_labels),
+        Shown::Picture { .. } => (ScreenId::Welcome, &labels.welcome_labels),
         Shown::Players { .. } => (
             ScreenId::SimpleSelectPlayers,
             &labels.simple_select_players_labels,

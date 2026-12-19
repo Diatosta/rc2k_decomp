@@ -1,2 +1,4 @@
 name = "Flat Sample"
 base = 21
+# The stage page's text (without it, the page shows the text of the base stage).
+description = "A short flat road on open ground, made with the stage editor: the sample of a mod's own stage."

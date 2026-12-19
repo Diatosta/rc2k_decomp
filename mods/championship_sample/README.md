@@ -6,12 +6,15 @@ the pictures are the mod's; the screens, the drivers, the service, the results a
 
 ## What the player sees
 
-An entry "Sample championship" in the rally modes menu ("Continue (name) (n/3)" while a championship is in
+An entry "Sample championship" in the rally modes menu ("Continue (names) (n/3)" while a championship is in
 progress), and on the mod's own page of the Mods list "New championship", and "Continue" and "Forget" for each
-player with a championship in progress.
+group of players with a championship in progress.
 
-1. The game's car choice opens with the A5 cars only. The player chooses one.
-2. The championship's welcome picture (the mod's), then the first rally's welcome picture.
+1. The game's players screen asks how many race, one to four; then the game's car choice opens with the A5 cars
+   only, once for each player ("player two chooses car"). With more than one player, the players drive each stage
+   in turn, as in the game's own championship of two, three or four players.
+2. The championship's welcome picture (the mod's) with its speech, then the first rally's welcome picture with
+   the co-driver's words naming the rally (the mod's own sounds, spoken by espeak-ng, in English).
 3. For each rally, as in the game's championship: the rally's stage details (its stages and service areas,
    with the times of day), the next stage's page, the service area with the time the mod gives it, the stage,
    the class and overall results of the stage, from the second stage on the class and overall standings of
@@ -19,16 +22,19 @@ player with a championship in progress.
 4. After each rally: the class and overall championship tables, with the mod's rally logos over the columns
    and the game's points (20 for the winner down to 1), the finish ramp when the player won the rally, and the
    review menu, whose "continue championship" goes on with the next rally.
-5. After the last rally: the finish ramp when the player leads the championship, and the end review.
+5. After the last rally: the finish ramp when the player leads the championship, and the end review. The
+   players' points go into the mod's own best scores (`var/mods/championship_sample/best_scores.toml`, never the
+   game's), which the info menu's Best scores screen shows after the game's pages: a page for the A5 class and one
+   for the overall.
 
-The field is the game's own championship drivers of every class, A8 to A5; the player races in A5. The car is
+The field is the game's own championship drivers of every class, A8 to A5; the players race in A5. The car is
 repaired at the start of each rally; within a rally the damage stays from stage to stage, and the service
 area's rules (the time allowed, the penalty for going over) are the game's.
 
 Where the game's championship saves (before a service, at the end of each rally, and the review's "save
-rally"), the program keeps the championship for the player (at most three players). The rally modes menu's
-entry then reads "Continue (name) (n/3)" and goes on from that point; the Mods page goes on with any player's, or
-starts a new one. A championship that is finished is let go.
+rally"), the program keeps the championship for its players (at most three championships). The rally modes
+menu's entry then reads "Continue (names) (n/3)" and goes on from that point; the Mods page goes on with any of
+them, or starts a new one. A championship that is finished is let go.
 
 The stages are a mix: the game's own (Clocaenog, Penmachno, Langton, two Scottish stages) and the sample
 track's "Flat Sample", forwards and backwards. The mod depends on `sample_track`, which must be switched on.
@@ -39,7 +45,7 @@ track's "Flat Sample", forwards and backwards. The mod depends on `sample_track`
    `mods/sample_track` into the game's `mods` folder. A built game (`./build.sh <target>`) has them already.
 2. Start the game, go to options, mods, and switch "Sample track" and "Sample championship" on.
 3. Go to the rally modes menu (the main menu's start rally) and pick "Sample championship".
-4. Choose a car. The championship starts.
+4. Choose how many players, then a car for each. The championship starts.
 5. Leave from a review menu ("main menu", then "yes") after a service or a rally's end; the rally modes
    menu's entry then reads "Continue ...".
 
@@ -53,6 +59,8 @@ mods/championship_sample/                 the mod: what the game loads
   programs/welcome.png                    the championship's welcome picture (800 by 600)
   programs/<rally>_welcome.png            each rally's welcome picture (800 by 600)
   programs/<rally>_logo.png               each rally's logo in the championship tables (48 by 96)
+  programs/welcome_speech.wav             the speech on the championship's welcome (mono, 16 bits)
+  programs/<rally>_speech.wav             the speech on each rally's welcome
   programs/championship_sample.wasm       the program (built; not kept in git)
 ```
 

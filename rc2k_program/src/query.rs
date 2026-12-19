@@ -438,6 +438,9 @@ pub struct CarRecord {
     pub power_hp: u32,
     /// The car's mass, in kilograms.
     pub mass_kg: u32,
+    /// One of the game's secret cars: its own car choices keep these out until a cheat or an
+    /// arcade win opens them. A mod's car is never one.
+    pub secret: bool,
 }
 
 /// A mode a race may be started in, and the bounds of a [`StartSpec`](crate::action::StartSpec)
@@ -973,7 +976,8 @@ impl CarRecord {
             .u8(self.drive)
             .text(&self.image)
             .u32(self.power_hp)
-            .u32(self.mass_kg);
+            .u32(self.mass_kg)
+            .bool(self.secret);
     }
 
     #[doc(hidden)]
@@ -986,6 +990,7 @@ impl CarRecord {
             image: String::from(f.text()?),
             power_hp: f.u32()?,
             mass_kg: f.u32()?,
+            secret: f.bool()?,
         })
     }
 }
@@ -1366,6 +1371,7 @@ mod tests {
                 image: "cars\\1.pcx".into(),
                 power_hp: 300,
                 mass_kg: 1230,
+                secret: true,
             },
             CarRecord::write,
             CarRecord::read,
