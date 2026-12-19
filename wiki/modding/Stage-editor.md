@@ -562,7 +562,7 @@ away is not picked), and shows what is picked in green. Walls are made with the 
   the ground, the sky), once the first corner is picked, is not refused: it lands on a corner of the stage within 8
   pixels of the mouse, else on a face's edge within 8 pixels (a new point on the edge), else on the plane through the
   three corners picked (with one or two, or three in a line, on the level of the last one), as far as 2 km along the
-  line of sight. While corners are being picked, a ring under the mouse shows where such a click would land (yellow
+  line of sight; a place on the plane within a unit of a point of the stage joins that point, and the ring is yellow there. While corners are being picked, a ring under the mouse shows where such a click would land (yellow
   on a corner or an edge, blue with a cross on the plane). So the fourth corner of a quad over a hole is clicked
   where the hole's corner is. "Make the face" adds it. A flat face
   is turned to face up (the game's own ground faces wind that way). The first face selected lends its
