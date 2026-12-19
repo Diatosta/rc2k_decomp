@@ -8,8 +8,8 @@ use crate::menu::launch::{
     Choice, LAUNCH_LEVELS, Launch, MOST_PLAYERS, Mode as LaunchMode, Stage, Then, Tune,
 };
 use crate::programs::race_setup::{
-    CarSetup, Conditions, FallRecord, MadeCourse, MadeRally, RaceSetup, boosts_of, field_of,
-    made_rally_plan, rally_plan, setup_values, start_gauges,
+    CarSetup, ClassMask, Conditions, FallRecord, MadeCourse, MadeRally, RaceSetup, SeriesPlan,
+    SeriesRallyPlan, boosts_of, field_of, made_rally_plan, rally_plan, setup_values, start_gauges,
 };
 use rc2k_program::action::{CourseRef, Environment, Look, Mode, StageRef, StartSpec};
 
@@ -36,6 +36,8 @@ enum Course {
         /// stages: its one stage is then that course, raced alone.
         course: Option<MadeCourse>,
     },
+    /// A series of rallies, each made of its own stages, run on the championship's flow.
+    Series(rc2k_program::action::Series),
 }
 
 /// The launch that starts `spec`, and what the race asks of its cars and its field. Refused, in
@@ -59,9 +61,67 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         }
         Ok(())
     };
+    let mut series = None;
     // The place of the stage raced alone, as the launch names it (the rally from 1), the stage
     // choice's set, the whole rally's plan and the rally made for the race.
     let (stage, set, plan, made) = match course {
+        Course::Series(asked) => {
+            if spec.mode != Mode::SingleRally {
+                return Err("a series is run in the rally mode only".to_owned());
+            }
+            if spec.opponents.is_some() {
+                return Err(
+                    "a series races the game's own drivers: it takes no opponents".to_owned(),
+                );
+            }
+            if !spec.records_key.is_empty() {
+                return Err(format!(
+                    "the records key {:?}: a series has no records, so its key is the empty one",
+                    spec.records_key
+                ));
+            }
+            let classes = ClassMask::of(&asked.classes);
+            if let Some(player) = spec.players.first()
+                && let Some(car) = registry.car(&player.car)
+            {
+                let class = class_number(&car.record.class);
+                if !class.is_some_and(|c| classes.has(c)) {
+                    return Err(format!(
+                        "the car {:?} is of the class {}, which the series does not race",
+                        player.car, car.record.class
+                    ));
+                }
+            }
+            let plan = SeriesPlan {
+                rallies: asked
+                    .rallies
+                    .iter()
+                    .map(|rally| SeriesRallyPlan {
+                        name: rally.name.clone(),
+                        picture: rally.picture.clone(),
+                        logo: rally.logo.clone(),
+                        finish_scene: rally.finish_scene,
+                        legs: rally.legs.clone(),
+                    })
+                    .collect(),
+                points: asked.points.clone(),
+                classes,
+                welcome: asked.welcome.clone(),
+                resume: asked.resume.clone(),
+            };
+            // The first rally's stages make the rally the flow starts with; each next rally's
+            // take its place as the series goes on.
+            let first = plan.rallies[0].stages();
+            let made = MadeRally {
+                table: made_table(registry),
+                stages: first,
+                course: None,
+            };
+            let rally = made_rally_plan(made.table, made.stages.len())
+                .ok_or("a rally of a series has one to six stages")?;
+            series = Some(plan);
+            (None, 0, Some(rally), Some(made))
+        }
         Course::Listed { rally: at, stage } => {
             let rally = &registry.rallies()[at];
             let id = &rally.id;
@@ -186,8 +246,14 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             time_trial: spec.mode == Mode::TimeTrial,
             conditions,
             made,
+            series,
         },
     ))
+}
+
+/// The number of a car's class (`class0` to `class3`), none for any other text.
+fn class_number(class: &str) -> Option<u32> {
+    class.strip_prefix("class")?.parse().ok().filter(|&c| c < 4)
 }
 
 /// The number (from 1) the stage choice's set `set` (from 0) lists the registry's rally `at`
@@ -289,6 +355,20 @@ fn course_of(spec: &StartSpec, registry: &Registry) -> Result<Course, String> {
         }
         CourseRef::ArcadeLevel(_) => {
             Err("an arcade level is the arcade's course: no other mode starts one".into())
+        }
+        CourseRef::Series(series) => {
+            for rally in &series.rallies {
+                let stages: Vec<StageRef> = rally
+                    .legs
+                    .iter()
+                    .filter_map(|leg| match leg {
+                        rc2k_program::action::Leg::Stage(stage) => Some(*stage),
+                        rc2k_program::action::Leg::Service { .. } => None,
+                    })
+                    .collect();
+                all_there(&stages)?;
+            }
+            Ok(Course::Series((**series).clone()))
         }
     }
 }
@@ -424,6 +504,7 @@ fn arcade_launch(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             time_trial: false,
             conditions,
             made: None,
+            series: None,
         },
     ))
 }

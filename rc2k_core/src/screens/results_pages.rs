@@ -254,15 +254,17 @@ pub struct StandingRow<T> {
 pub fn championship_standings<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     first_row: u32,
-    mode_13: bool,
+    heads: &[crate::screens::championship_table::RoundHead; 6],
     rows: &[StandingRow<S::Text>],
 ) -> Result<(), S::Error> {
+    use crate::screens::championship_table::RoundHead;
     s.string(Font::Place, 0x484, 0x73, 0xDC)?;
     s.string(Font::Name, 0x485, 0x9C, 0xDC)?;
     s.string(Font::Name, 0x4F9, 0x2DE, 0xDC)?;
-    let first_round = if mode_13 { 0x90 } else { 0x8A };
-    for n in 0..6u32 {
-        s.sprite(first_round + n, 0x196 + 0x36 * n as i32, 0x8C)?;
+    for (n, head) in (0..6i32).zip(heads) {
+        if let RoundHead::Sprite(sprite) = *head {
+            s.sprite(sprite, 0x196 + 0x36 * n, 0x8C)?;
+        }
     }
     s.keep(Work::Row, first_row);
     s.keep(Work::RowEnd, first_row.wrapping_add(PAGE_ROWS));

@@ -195,34 +195,47 @@ pub fn lay(
         let Some((x, y, w, h)) = picture_box(placed.slot, placed.rows, size) else {
             continue;
         };
-        let row = gfx.pictures.picture.row_bytes.get() as usize;
-        let (screen_w, screen_h) = (
-            gfx.pictures.picture.width.get() as usize,
-            gfx.pictures.picture.height.get() as usize,
-        );
-        crate::gfx::picture::with_picture(&gfx.pictures, |to| {
-            for dy in 0..h as usize {
-                let py = y as usize + dy;
-                if py >= screen_h {
+        let at = |v: i32| u32::try_from(v).unwrap_or(0);
+        lay_box(gfx, &picture, (at(x), at(y), at(w), at(h)))?;
+    }
+    Ok(())
+}
+
+/// `picture` laid over the picture loaded into the picture buffer, fitted into the box at `x`, `y`
+/// (screen pixels from the top left) `w` wide and `h` high, by its pixels' alpha.
+pub fn lay_box(
+    gfx: &crate::gfx::owner::Gfx,
+    picture: &BigPicture,
+    (x, y, w, h): (u32, u32, u32, u32),
+) -> Result<(), Refused> {
+    let size = (picture.width as usize, picture.height as usize);
+    let row = gfx.pictures.picture.row_bytes.get() as usize;
+    let (screen_w, screen_h) = (
+        gfx.pictures.picture.width.get() as usize,
+        gfx.pictures.picture.height.get() as usize,
+    );
+    crate::gfx::picture::with_picture(&gfx.pictures, |to| {
+        for dy in 0..h as usize {
+            let py = y as usize + dy;
+            if py >= screen_h {
+                break;
+            }
+            for dx in 0..w as usize {
+                let px = x as usize + dx;
+                if px >= screen_w {
                     break;
                 }
-                for dx in 0..w as usize {
-                    let px = x as usize + dx;
-                    if px >= screen_w {
-                        break;
-                    }
-                    let at = py * row + px * 4;
-                    let Some(slot) = to.get_mut(at..at + 4) else {
-                        return;
-                    };
-                    let (r, g, b, a) = sample(&picture, size, (dx, dy), (w as usize, h as usize));
-                    let under = u32::from_le_bytes([slot[0], slot[1], slot[2], slot[3]]);
-                    let over = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
-                    slot.copy_from_slice(&mix(under, over, u32::from(a)).to_le_bytes());
-                }
+                let at = py * row + px * 4;
+                let Some(slot) = to.get_mut(at..at + 4) else {
+                    return;
+                };
+                let (r, g, b, a) = sample(picture, size, (dx, dy), (w as usize, h as usize));
+                let under = u32::from_le_bytes([slot[0], slot[1], slot[2], slot[3]]);
+                let over = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
+                slot.copy_from_slice(&mix(under, over, u32::from(a)).to_le_bytes());
             }
-        })?;
-    }
+        }
+    })?;
     Ok(())
 }
 

@@ -318,6 +318,43 @@ pub const MAX_OPPONENTS: usize = 7;
 /// what one rally of the game holds, which is what the game makes of the list. An answer over it is refused, and the program is stopped
 /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_STAGE_LIST: usize = 6;
+/// The most rallies of a series ([`Series::rallies`](crate::action::Series::rallies)): the
+/// game's championship tables have a column of points for each of six rallies. An answer over
+/// it is refused, and the program is stopped
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_SERIES_RALLIES: usize = 6;
+/// The most legs of one rally of a series ([`SeriesRally::legs`](crate::action::SeriesRally::legs)):
+/// at most [`MAX_STAGE_LIST`] stages, and a service before each of them. An answer over it is
+/// refused, and the program is stopped
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_SERIES_LEGS: usize = 2 * MAX_STAGE_LIST;
+/// The highest of the game's finish scenes a rally of a series may name
+/// ([`SeriesRally::finish_scene`](crate::action::SeriesRally::finish_scene)): the game has one for
+/// each of its six rallies, 0 to 5. An answer over it is refused, and the program is stopped
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_FINISH_SCENE: u8 = 5;
+/// The most minutes a service of a series allows ([`Leg::Service`](crate::action::Leg::Service)):
+/// the game's service area shows the time as minutes and seconds under 100 minutes. An answer
+/// over it is refused, and the program is stopped
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_SERVICE_MINUTES: u32 = 99;
+/// The most places of a series' points table ([`Series::points`](crate::action::Series::points)).
+/// An answer over it is refused, and the program is stopped
+/// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_SERIES_POINTS: usize = 32;
+/// The most points one place of a series scores ([`Series::points`](crate::action::Series::points)):
+/// the game's tables show at most three digits for a rally. An answer over it is refused, and the
+/// program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_PLACE_POINTS: u32 = 99;
+/// The most bytes of the kept state of a series
+/// ([`SeriesProgressIn::state`](crate::results::SeriesProgressIn::state),
+/// [`Series::resume`](crate::action::Series::resume)): one value of the program's store, so that
+/// a program keeps it under one key.
+pub const MAX_SERIES_STATE_BYTES: usize = MAX_STORE_VALUE_BYTES;
+/// The most bytes of a series rally's name ([`SeriesRally::name`](crate::action::SeriesRally::name)):
+/// a `text:` key of the mod's language files, or the words themselves. An answer over it is
+/// refused, and the program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_SERIES_NAME_BYTES: usize = 64;
 /// The most stages a course a program builds for a race is built from
 /// ([`CourseRef::Source`](crate::action::CourseRef::Source)). An answer over it is refused, and the program is stopped
 /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).

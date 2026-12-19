@@ -312,7 +312,15 @@ impl flow::Game for Game<'_> {
                 m::reset_driver_condition::reset_driver_condition(self.owners.data)?;
             }
             C::InstallField => crate::programs::rally::install(self.owners)?,
-            C::RallyOver => crate::programs::rally::over(self.owners),
+            C::RallyOver => {
+                if crate::programs::series::runs() {
+                    crate::programs::series::over(self.owners);
+                } else {
+                    crate::programs::rally::over(self.owners);
+                }
+            }
+            C::SeriesSection => crate::programs::series::section(self.owners)?,
+            C::SeriesRallyOver => crate::programs::series::rally_over(self.owners),
             C::ClearHudBits => m::clear_hud_bits::clear_hud_bits(self.owners.data)?,
             C::TakePlayer1Units => {
                 m::take_player1_units::take_player1_units(self.owners.strings, self.owners.data)?;
@@ -329,6 +337,10 @@ impl flow::Game for Game<'_> {
                     &menus.screens,
                 )?;
             }
+            // A series without a welcome picture has no welcome.
+            C::ChampionshipWelcome if crate::programs::series::has_welcome() == Some(false) => {
+                menus.tables.pages.write().said_yes = false;
+            }
             C::ChampionshipWelcome => m::championship_welcome::championship_welcome(self.owners)?,
             C::A8Welcome => m::a8_welcome::a8_welcome(self.owners)?,
             C::FindRecord { section, index } => {
@@ -342,7 +354,15 @@ impl flow::Game for Game<'_> {
                 self.record = Some(find_record_in(stages, table, index as i32, section)?);
             }
             C::WelcomeLoop => {
-                if crate::programs::race_setup::rally_of_mod().is_some() {
+                let section = menus.screens.event.read().section;
+                if let Some(has) = crate::programs::series::rally_has_picture(section) {
+                    // A rally of a series has its welcome when the series gives it a picture.
+                    if has {
+                        self.screen(ScreenId::Welcome)?;
+                    } else {
+                        menus.tables.pages.write().said_yes = false;
+                    }
+                } else if crate::programs::race_setup::rally_of_mod().is_some() {
                     // A mod's rally has no welcome picture, as the Single rally page shows none
                     // for it: the rally goes straight on.
                     menus.tables.pages.write().said_yes = false;
@@ -596,6 +616,8 @@ impl flow::Game for Game<'_> {
             }
             C::TimeTrialBestTimesLoop => self.screen(ScreenId::TimeTrialBestTimes)?,
             C::SingleRallyReview => self.screen(ScreenId::SingleRallyReview)?,
+            // A series' welcome has no speech: the game's names its own championship.
+            C::StartStream { .. } if crate::programs::series::runs() => {}
             C::StartStream { channel } => {
                 // ";3files\%speech\rally\rally0.wav"
                 let name = crate::audio::names_store::NameList::RallySpeech.first_key();
@@ -640,9 +662,11 @@ impl flow::Game for Game<'_> {
             Picture::Championship => &texts.mob_welc_png,
             Picture::A8 => &texts.a8_welc_png,
         };
-        let failed = crate::gfx::load_picture_with_overlay::load_picture_with_overlay_in(
+        let failed = crate::gfx::load_picture_with_overlay::load_picture_under_overlay_in(
             picture,
             &texts.titlebar_png,
+            // A series lays its own welcome picture over the game's.
+            &crate::programs::series::lay_welcome,
             self.owners.gfx,
             self.owners.system,
             self.owners.strings,

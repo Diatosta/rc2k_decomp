@@ -1,0 +1,533 @@
+//! A series of rallies a program started (`CourseRef::Series`), run on the game's own championship
+//! flow (`rc2k_core::menu::championship::run_series`): each section of the flow is a rally of the
+//! series, made of its stages (`made_rally`) when the section begins, with its services where the
+//! series puts them; the drivers are the game's own, of the series' classes; the points are the
+//! series' table; the welcomes show the mod's pictures; the championship tables head each rally's
+//! column with its logo. Where the game's championship would save, the program is given the
+//! state to keep (`series.progress`), which it gives back to go on another day.
+
+use crate::errors::{BadInput, Refused};
+use crate::game_data::drivers_store::IN_EVENT;
+use crate::menu::standings::player;
+use crate::owners::Owners;
+use rc2k_core::gfx::big_picture::{BigPicture, decode_png_unkeyed};
+use rc2k_core::programs::race_setup::{ClassMask, MadeRally, SeriesPlan, series_section};
+use rc2k_core::screens::championship_table::{RoundHead, round_head_box};
+use rc2k_program::event::Event;
+use rc2k_program::limits::{MAX_MENU_PICTURE_FILE_BYTES, MAX_SERIES_STATE_BYTES};
+use rc2k_program::results::{ChampionshipResults, Outcome, RallyFinishedIn, SeriesProgressIn};
+use std::sync::{Arc, Mutex};
+
+fn log(text: &str) {
+    crate::program_log::log(&format!("mods: series: {text}"));
+}
+
+/// The series that runs.
+struct Running {
+    /// The mod whose program started it, and the mod's name.
+    owner: String,
+    mod_name: String,
+    token: u64,
+    plan: SeriesPlan,
+    /// The section whose rally's end the program was told of last.
+    told: Option<u32>,
+    /// Whether the series reached the end of its last rally.
+    finished: bool,
+    /// The mod's pictures, read when the series began: the series' welcome, then each rally's
+    /// welcome picture and logo.
+    welcome: Option<Arc<BigPicture>>,
+    pictures: Vec<RallyPictures>,
+}
+
+/// A rally's welcome picture and its logo, read.
+type RallyPictures = (Option<Arc<BigPicture>>, Option<Arc<BigPicture>>);
+
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+
+fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
+    RUNNING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The mod `mod_id`'s picture `file`, read and decoded. Refused in words: no such file, or one
+/// that is no PNG of a size the menus take.
+fn read_picture(mod_id: &str, file: &str) -> Result<Arc<BigPicture>, String> {
+    let bytes = crate::mods::own_file(mod_id, file, MAX_MENU_PICTURE_FILE_BYTES)?
+        .ok_or_else(|| format!("the picture {file} is not in the mod"))?;
+    let picture = decode_png_unkeyed(&bytes).map_err(|e| format!("the picture {file}: {}", e.0))?;
+    let most = rc2k_program::limits::MAX_MENU_PICTURE_SIDE;
+    if picture.width == 0 || picture.height == 0 || picture.width > most || picture.height > most {
+        return Err(format!(
+            "the picture {file} is {} by {} pixels (at most {most} a side)",
+            picture.width, picture.height
+        ));
+    }
+    Ok(Arc::new(picture))
+}
+
+/// The pictures `plan` names, read: the welcome, and each rally's picture and logo. Refused in
+/// words with the first that cannot be read.
+type Pictures = (Option<Arc<BigPicture>>, Vec<RallyPictures>);
+
+fn read_pictures(mod_id: &str, plan: &SeriesPlan) -> Result<Pictures, String> {
+    let read = |file: &Option<String>| {
+        file.as_deref()
+            .map(|file| read_picture(mod_id, file))
+            .transpose()
+    };
+    let welcome = read(&plan.welcome)?;
+    let mut rallies = Vec::new();
+    for rally in &plan.rallies {
+        rallies.push((read(&rally.picture)?, read(&rally.logo)?));
+    }
+    Ok((welcome, rallies))
+}
+
+/// The game's own saved game the state `state` holds (its original's bytes), or why it is none.
+fn saved_game_of(state: &[u8]) -> Result<Vec<u8>, String> {
+    let own = miniz_oxide::inflate::decompress_to_vec_with_limit(state, 1 << 16)
+        .map_err(|_| "the series' state does not unpack: it is not one the game made".to_owned())?;
+    let save = rc2k_core::saves::own_savegame::OwnSave::parse(&own)
+        .ok_or("the series' state is not a saved game of the game's")?;
+    Ok(save.to_original())
+}
+
+/// The series of `plan` begins, started by the program of mod `owner` (named `mod_name`) with
+/// the token `token`: its pictures are read, and its state to go on from is checked. Refused in
+/// words (the program is told the race is refused): a picture that cannot be read, a state the
+/// game did not make.
+pub(crate) fn begin(
+    owner: &str,
+    mod_name: &str,
+    token: u64,
+    plan: &SeriesPlan,
+) -> Result<(), String> {
+    let (welcome, pictures) = read_pictures(owner, plan)?;
+    if let Some(state) = &plan.resume {
+        saved_game_of(state)?;
+    }
+    *running() = Some(Running {
+        owner: owner.to_owned(),
+        mod_name: mod_name.to_owned(),
+        token,
+        plan: plan.clone(),
+        told: None,
+        finished: false,
+        welcome,
+        pictures,
+    });
+    log(&format!(
+        "{owner}: a series of {} rallies begins ({})",
+        plan.rallies.len(),
+        if plan.resume.is_some() {
+            "going on from a kept state"
+        } else {
+            "from its start"
+        }
+    ));
+    Ok(())
+}
+
+/// The series is over: nothing of it stays.
+pub(crate) fn end() {
+    *running() = None;
+}
+
+/// Whether a series runs.
+pub(crate) fn runs() -> bool {
+    running().is_some()
+}
+
+/// The points by place of the series that runs.
+pub(crate) fn points() -> Option<Vec<u32>> {
+    Some(running().as_ref()?.plan.points.clone())
+}
+
+/// The classes of drivers the series that runs ranks.
+pub(crate) fn classes() -> Option<ClassMask> {
+    Some(running().as_ref()?.plan.classes)
+}
+
+/// Whether the series that runs has a welcome picture; none: no series runs.
+pub(crate) fn has_welcome() -> Option<bool> {
+    Some(running().as_ref()?.welcome.is_some())
+}
+
+/// Whether the rally of section `section` has a welcome picture; none: no series runs.
+pub(crate) fn rally_has_picture(section: u32) -> Option<bool> {
+    let guard = running();
+    let series = guard.as_ref()?;
+    Some(
+        series
+            .pictures
+            .get(section as usize)
+            .is_some_and(|(picture, _)| picture.is_some()),
+    )
+}
+
+/// The series' welcome picture laid over the whole screen of the picture loaded (under the
+/// title bar the overlay then puts on).
+pub(crate) fn lay_welcome(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
+    let picture = running().as_ref().and_then(|s| s.welcome.clone());
+    lay_screen(gfx, picture)
+}
+
+/// The welcome picture of the rally of section `section`, laid as `lay_welcome` lays the series'.
+pub(crate) fn lay_rally_picture(gfx: &crate::gfx::owner::Gfx, section: u32) -> Result<(), Refused> {
+    let picture = running()
+        .as_ref()
+        .and_then(|s| s.pictures.get(section as usize)?.0.clone());
+    lay_screen(gfx, picture)
+}
+
+/// The whole screen the menus draw on, 800 by 600.
+const SCREEN: (u32, u32, u32, u32) = (0, 0, 800, 600);
+
+fn lay_screen(
+    gfx: &crate::gfx::owner::Gfx,
+    picture: Option<Arc<BigPicture>>,
+) -> Result<(), Refused> {
+    match picture {
+        Some(picture) => crate::menu::page_pictures::lay_box(gfx, &picture, SCREEN),
+        None => Ok(()),
+    }
+}
+
+/// The game's finish scene (the place of the game's rally whose ramp it is) for the end of the
+/// series' rally of section `section`: the one the rally names, or the one of its own place. None:
+/// no series runs.
+pub(crate) fn finish_scene(section: u32) -> Option<u32> {
+    let guard = running();
+    let series = guard.as_ref()?;
+    let named = series
+        .plan
+        .rallies
+        .get(section as usize)
+        .and_then(|rally| rally.finish_scene);
+    Some(named.map_or(section, u32::from))
+}
+
+/// The heads of the championship tables' columns while a series runs: none drawn by the game
+/// (each rally's logo is laid in the background, `lay_round_heads`). None: no series runs.
+pub(crate) fn round_heads() -> Option<[RoundHead; 6]> {
+    runs().then_some([RoundHead::Laid; 6])
+}
+
+/// Each rally's logo laid in its column's head of the championship tables' background.
+pub(crate) fn lay_round_heads(gfx: &crate::gfx::owner::Gfx) -> Result<(), Refused> {
+    let logos: Vec<Option<Arc<BigPicture>>> = match running().as_ref() {
+        Some(series) => series
+            .pictures
+            .iter()
+            .map(|(_, logo)| logo.clone())
+            .collect(),
+        None => return Ok(()),
+    };
+    for (n, logo) in (0u32..).zip(logos) {
+        if let Some(logo) = logo {
+            crate::menu::page_pictures::lay_box(gfx, &logo, round_head_box(n))?;
+        }
+    }
+    Ok(())
+}
+
+/// The section about to run gets its rally of the series: the rally made of its stages takes the
+/// place of the one before, its run is the section's records (its welcome, its services with the
+/// series' times, its stages, and its end), and the whole rally's counts begin again.
+pub(crate) fn section(o: Owners<'static>) -> Result<(), Refused> {
+    let section = o.menus.screens.event.read().section;
+    let (owner, rally, last) = {
+        let guard = running();
+        let series = guard
+            .as_ref()
+            .ok_or(BadInput("a series' section with no series"))?;
+        let rally = series
+            .plan
+            .rallies
+            .get(section as usize)
+            .ok_or(BadInput("a series' section past its rallies"))?
+            .clone();
+        (
+            series.owner.clone(),
+            rally,
+            section as usize + 1 == series.plan.rallies.len(),
+        )
+    };
+    let table = super::race_setup::rally_of_mod()
+        .ok_or(BadInput("a series with no made rally's place"))? as u32;
+    let made = MadeRally {
+        table,
+        stages: rally.stages(),
+        course: None,
+    };
+    super::made_rally::remove(o);
+    if let Err(why) = super::made_rally::install(o, &owner, &rally.name, &made) {
+        log(&format!(
+            "{owner}: the rally {} cannot be made: {why}",
+            section + 1
+        ));
+        return Err(BadInput("a series' rally could not be made").into());
+    }
+    o.system.records().stage_tables().set_series_run(
+        section as usize,
+        &series_section(&rally.legs),
+        last,
+    )?;
+    super::race_setup::series_rally(made);
+    log(&format!(
+        "{owner}: rally {} of the series, {:?}",
+        section + 1,
+        rally.name
+    ));
+    Ok(())
+}
+
+/// The drivers the series ranks: the game's drivers of its classes that are still in the event.
+fn ranked_totals(o: Owners<'static>, classes: ClassMask) -> Vec<u32> {
+    o.data
+        .cars
+        .drivers
+        .read()
+        .drivers
+        .iter()
+        .take_while(|d| d.name_entry != crate::game_data::drivers_store::END)
+        .filter(|d| classes.has(d.class) && d.in_event == IN_EVENT)
+        .map(|d| d.total)
+        .collect()
+}
+
+/// A rally of the series is over (its last stage run, or left): the program is told how it went
+/// for the player (`rally.finished`, its place by the rally's total among the drivers the series
+/// ranks), once for each rally.
+pub(crate) fn rally_over(o: Owners<'static>) {
+    let section = o.menus.screens.event.read().section;
+    let (classes, last) = {
+        let mut guard = running();
+        let Some(series) = guard.as_mut() else {
+            return;
+        };
+        if series.told == Some(section) {
+            return;
+        }
+        series.told = Some(section);
+        (
+            series.plan.classes,
+            section as usize + 1 == series.plan.rallies.len(),
+        )
+    };
+    let total = player(&o.data.slots, 0).get().total;
+    let totals = ranked_totals(o, classes);
+    super::race_events::program_rally_ended(o, total, &totals);
+    if last && let Some(series) = running().as_mut() {
+        series.finished = true;
+    }
+}
+
+/// The series is over, finished or left: a rally that ran and was not told is told first, then
+/// the program is told the series' end (`rally.finished` with the players' rows of its final
+/// standings); then nothing of the series stays.
+pub(crate) fn over(o: Owners<'static>) {
+    let left_in_a_rally = {
+        let guard = running();
+        let Some(series) = guard.as_ref() else {
+            return;
+        };
+        let section = o.menus.screens.event.read().section;
+        series.told != Some(section) && super::race_setup::rally_stages_started() > 0
+    };
+    if left_in_a_rally {
+        rally_over(o);
+    }
+    let Some((owner, token, finished)) = running()
+        .as_ref()
+        .map(|s| (s.owner.clone(), s.token, s.finished))
+    else {
+        return;
+    };
+    let players = super::game_tables::player_standings(o).unwrap_or_default();
+    let outcome = if finished {
+        Outcome::Finished
+    } else {
+        Outcome::Quit
+    };
+    match RallyFinishedIn::Championship(ChampionshipResults::new(token, outcome, players)).block() {
+        Ok(input) => {
+            let answer = super::race_events::ask_owner(o, Event::RallyFinished, &owner, &input);
+            notice_of(&owner, Event::RallyFinished, answer);
+            super::race_events::tell_the_others(o, Event::RallyFinished, &owner, &input);
+        }
+        Err(e) => log(&format!("the series' end cannot be told: {e}")),
+    }
+    log(&format!("{owner}: the series is over ({outcome:?})"));
+    end();
+}
+
+/// The owner's answer to an event shown as a notice (a message, a page to show later).
+fn notice_of(owner: &str, event: Event, answer: super::interface::CallResult) {
+    use rc2k_core::programs::interface::reply::Decoded;
+    if let super::interface::CallResult::Reply(Decoded::Action(action)) = answer {
+        let name = running()
+            .as_ref()
+            .map_or_else(|| owner.to_owned(), |s| s.mod_name.clone());
+        super::race_events::show_notice(owner, &name, event, action);
+    }
+}
+
+/// The player's place in the overall table of the drivers the series ranks, by the overall points
+/// so far: one more than those with more points.
+fn overall_place(o: Owners<'static>, classes: ClassMask, points: u32) -> u32 {
+    let drivers = o.data.cars.drivers.read();
+    1 + drivers
+        .drivers
+        .iter()
+        .take_while(|d| d.name_entry != crate::game_data::drivers_store::END)
+        .filter(|d| classes.has(d.class) && d.results[6] > points && d.results[6] != u32::MAX)
+        .count() as u32
+}
+
+/// Where the game's championship would save: the state of the series now is made as the game
+/// makes a saved game, packed, and given to the program that started the series
+/// (`series.progress`), with where the series stands and whether the player `asked` for it (the
+/// review's save item). Nothing happens when no series runs.
+pub(crate) fn save_progress(o: Owners<'static>, asked: bool) -> Result<(), Refused> {
+    let Some((owner, token, rallies, classes)) = running().as_ref().map(|s| {
+        (
+            s.owner.clone(),
+            s.token,
+            s.plan.rallies.len(),
+            s.plan.classes,
+        )
+    }) else {
+        return Ok(());
+    };
+    let saves = o.saves;
+    let me = player(&o.data.slots, 0).get();
+    // The player's name as the game keeps it (the game's letters, ended by a nought).
+    let name_bytes = crate::game_data::player_names::name_of(&me)
+        .map(|n| crate::game_data::player_names::name_bytes(&o.data.slots, n))
+        .unwrap_or([0; crate::game_data::player_names::NAME_LEN]);
+    let length = name_bytes
+        .iter()
+        .position(|&b| b == 0)
+        .unwrap_or(name_bytes.len());
+    let name = rc2k_core::files::ansi::ansi_text(&name_bytes[..length]);
+    let mut slot_name = [0u8; crate::saves::owner::SLOT_NAME_LEN];
+    for (to, from) in slot_name.iter_mut().zip(&name_bytes[..length]) {
+        *to = *from;
+    }
+    let stamp = crate::clock::packed_local_time::packed_local_time();
+    crate::saves::write_savegame_slot::build_file(o.menus, saves, &slot_name, stamp, o.data)?;
+    // The load page's preview holds a slot's file in the buffer this has just used.
+    saves.savegame_preview.shown_slot.set(None);
+    let original =
+        saves.save_games.file.read()[..crate::saves::write_savegame_slot::FILE_LEN].to_vec();
+    let mut own = rc2k_core::saves::own_savegame::OwnSave::from_original(&original)
+        .ok_or(BadInput("a saved game without its head"))?;
+    own.mods = crate::mods::records();
+    let state = miniz_oxide::deflate::compress_to_vec(&own.to_bytes(), 9);
+    if state.len() > MAX_SERIES_STATE_BYTES {
+        log(&format!(
+            "{owner}: the state is {} bytes, more than a program keeps: not given",
+            state.len()
+        ));
+        return Ok(());
+    }
+    let section = o.menus.screens.event.read().section;
+    // At a rally's end (the next record is the next rally's welcome, or the series' end) the
+    // series goes on with the next one.
+    let at_end = matches!(
+        crate::menu::next_record_kind::next_record_kind(o.menus, o.system)?,
+        rc2k_core::menu::championship::SECTION_END
+            | rc2k_core::menu::championship::WELCOME
+            | rc2k_core::menu::championship::THE_END
+    );
+    let (rally, stages_done) = if at_end {
+        (section + 2, 0)
+    } else {
+        (section + 1, super::race_setup::rally_stages_started())
+    };
+    let standing = super::game_tables::player_standings(o).and_then(|rows| rows.into_iter().next());
+    let mut progress = SeriesProgressIn::new(
+        token,
+        u8::try_from(rally.min(rallies as u32)).unwrap_or(u8::MAX),
+        u8::try_from(rallies).unwrap_or(u8::MAX),
+    );
+    progress.stages_done = u8::try_from(stages_done).unwrap_or(u8::MAX);
+    progress.asked = asked;
+    progress.player = name;
+    if let Some(row) = standing {
+        let scored = |points: u32| if points == u32::MAX { 0 } else { points };
+        progress.car = row.car.clone();
+        progress.class_place = row.position;
+        progress.class_points = scored(row.stages[6]);
+        progress.overall_points = scored(row.overall[6]);
+        progress.overall_place = if progress.overall_points == 0 && section == 0 && !at_end {
+            0
+        } else {
+            overall_place(o, classes, progress.overall_points)
+        };
+        if progress.class_points == 0 && section == 0 && !at_end {
+            progress.class_place = 0;
+        }
+    }
+    progress.state = state;
+    match progress.block() {
+        Ok(input) => {
+            let answer = super::race_events::ask_owner(o, Event::SeriesProgress, &owner, &input);
+            notice_of(&owner, Event::SeriesProgress, answer);
+            log(&format!(
+                "{owner}: the state at rally {rally}, {stages_done} stages done, given ({} bytes)",
+                progress.state.len()
+            ));
+        }
+        Err(e) => log(&format!("the series' progress cannot be told: {e}")),
+    }
+    Ok(())
+}
+
+/// A series that goes on from a kept state: the state is put back as the load screen puts a saved
+/// game back (the section it was saved in made first, which the game reads as it is put back), and
+/// the flow then goes on from it. Nothing happens for a series from its start. Refused in words: a
+/// state the game cannot put back.
+pub(crate) fn resume(o: Owners<'static>) -> Result<Result<(), String>, Refused> {
+    let Some((state, rallies)) = running()
+        .as_ref()
+        .and_then(|s| Some((s.plan.resume.clone()?, s.plan.rallies.len())))
+    else {
+        return Ok(Ok(()));
+    };
+    let original = match saved_game_of(&state) {
+        Ok(original) => original,
+        Err(why) => return Ok(Err(why)),
+    };
+    let file = &o.saves.save_games.file;
+    file.write_at(0, &original, "a series' saved game")?;
+    let saved = crate::menu::load_savegame::saved_section(o)?;
+    if saved as usize >= rallies {
+        return Ok(Err(format!(
+            "the state was saved in rally {}, past the series' {rallies}",
+            saved + 1
+        )));
+    }
+    o.menus.screens.event.write().section = saved;
+    section(o)?;
+    use crate::menu::load_savegame::{PutBack, put_back};
+    Ok(match put_back(o)? {
+        PutBack::Runs => Ok(()),
+        PutBack::Over => Err("the state is of a series that is over".to_owned()),
+        PutBack::Damaged(why) => Err(format!("the state cannot be put back: {why}")),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_state_the_game_did_not_make_is_refused_in_words() {
+        assert!(saved_game_of(b"not a state").is_err());
+        let packed = miniz_oxide::deflate::compress_to_vec(b"RC2S but not a save", 9);
+        assert!(saved_game_of(&packed).is_err());
+    }
+}

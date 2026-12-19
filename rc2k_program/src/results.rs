@@ -9,6 +9,7 @@
 //! | [`Event::RallyFinished`] | [`RallyFinishedIn`]: the [`RallyResults`] of a rally a program started, or the [`ChampionshipResults`] of the game's own championship |
 //! | [`Event::RallyService`] | [`ServiceIn`] |
 //! | [`Event::RaceRefused`] | [`RaceRefusedIn`] |
+//! | [`Event::SeriesProgress`] | [`SeriesProgressIn`] |
 //!
 //! A program is told of the races it started itself
 //! ([`Action::StartRace`](crate::action::Action::StartRace)), or of every race
@@ -26,6 +27,7 @@
 //! [`Event::RallyFinished`]: crate::event::Event::RallyFinished
 //! [`Event::RallyService`]: crate::event::Event::RallyService
 //! [`Event::RaceRefused`]: crate::event::Event::RaceRefused
+//! [`Event::SeriesProgress`]: crate::event::Event::SeriesProgress
 
 use crate::block::{Block, BlockError, BlockWriter, Fields};
 use crate::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_PLAYERS, MAX_SPLITS, SERVICE_PARTS, WHEELS};
@@ -619,10 +621,19 @@ impl RallyResults {
     }
 }
 
-/// How the game's own championship ended ([`RallyFinishedIn::Championship`]).
+/// How the game's own championship, or a series a program started
+/// ([`CourseRef::Series`](crate::action::CourseRef::Series)), ended
+/// ([`RallyFinishedIn::Championship`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct ChampionshipResults {
+    /// The series' token: the one the program gave in its
+    /// [`StartSpec`](crate::action::StartSpec). 0 for the game's own championship.
+    pub token: u64,
+    /// [`Outcome::Finished`] when every rally was run to its end; [`Outcome::Quit`] when the
+    /// player left the series before (from a review menu or a leaving question). A player who
+    /// retires from a stage goes on with the next rally, as in the game's championship.
+    pub outcome: Outcome,
     /// The players' rows of the championship's final standings, in the standings' order: one
     /// for each player that took part, at most [`MAX_PLAYERS`]. A row has the player's place in
     /// its class and its points ([`StandingRow`]). The whole table, with the drivers the game
@@ -632,11 +643,125 @@ pub struct ChampionshipResults {
 }
 
 impl ChampionshipResults {
-    /// The end of a championship whose players' rows are `players`. For a program's own tests,
-    /// which call its handlers with inputs of their making: the game makes the ones a handler is
-    /// given.
-    pub fn new(players: Vec<StandingRow>) -> ChampionshipResults {
-        ChampionshipResults { players }
+    /// The end of the championship or series `token` that ended with `outcome`, whose players'
+    /// rows are `players`. For a program's own tests, which call its handlers with inputs of
+    /// their making: the game makes the ones a handler is given.
+    pub fn new(token: u64, outcome: Outcome, players: Vec<StandingRow>) -> ChampionshipResults {
+        ChampionshipResults {
+            token,
+            outcome,
+            players,
+        }
+    }
+}
+
+/// What the handler of [`Event::SeriesProgress`](crate::event::Event::SeriesProgress) is given:
+/// where a series the program started ([`CourseRef::Series`](crate::action::CourseRef::Series))
+/// stands, and the state that goes on from there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct SeriesProgressIn {
+    /// The series' token: the one the program gave in its
+    /// [`StartSpec`](crate::action::StartSpec).
+    pub token: u64,
+    /// The rally the series goes on with, from 1 (the rally that runs, or the next one at the end
+    /// of a rally).
+    pub rally: u8,
+    /// How many rallies the series has.
+    pub rallies: u8,
+    /// How many stages of that rally are behind the player (0 at the start of a rally).
+    pub stages_done: u8,
+    /// `true` when the player picked the review menu's save item; `false` where the game saves on
+    /// its own (before a service, at a rally's end). A program may tell the player the
+    /// championship was kept only when asked.
+    pub asked: bool,
+    /// The player's name, as the game's results show it: a program that keeps one state for each
+    /// player keys it by this.
+    pub player: alloc::string::String,
+    /// The player's car, by its id ([`CarRecord::id`](crate::query::CarRecord::id)).
+    pub car: alloc::string::String,
+    /// The player's place in the series' overall table so far, from 1; 0 before the first
+    /// rally's points.
+    pub overall_place: u32,
+    /// The player's place in the table of its class so far, from 1; 0 before the first rally's
+    /// points.
+    pub class_place: u32,
+    /// The player's points in the overall table so far.
+    pub overall_points: u32,
+    /// The player's points in the table of its class so far.
+    pub class_points: u32,
+    /// The game's own record of the series so far (the drivers' and the player's times and
+    /// points, the car, where the series stands), at most
+    /// [`MAX_SERIES_STATE_BYTES`](crate::limits::MAX_SERIES_STATE_BYTES). Its bytes are the
+    /// game's: keep them as they are (in the store, [`guest::store_put`](crate::guest)) and give
+    /// them back in [`Series::resume`](crate::action::Series::resume) with the same series to go
+    /// on from this point.
+    pub state: Vec<u8>,
+}
+
+impl SeriesProgressIn {
+    /// The progress of the series `token` at `rally` of `rallies`, with no stage done, no player's
+    /// name and no state. For a program's own tests, which call its handlers with inputs of their
+    /// making: the game makes the ones a handler is given.
+    pub fn new(token: u64, rally: u8, rallies: u8) -> SeriesProgressIn {
+        SeriesProgressIn {
+            token,
+            rally,
+            rallies,
+            stages_done: 0,
+            asked: false,
+            player: alloc::string::String::new(),
+            car: alloc::string::String::new(),
+            overall_place: 0,
+            class_place: 0,
+            overall_points: 0,
+            class_points: 0,
+            state: Vec::new(),
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        let mut out = Out::new(1);
+        out.u64(self.token)
+            .u8(self.rally)
+            .u8(self.rallies)
+            .u8(self.stages_done)
+            .bool(self.asked)
+            .text(&self.player)
+            .text(&self.car)
+            .u32(self.overall_place)
+            .u32(self.class_place)
+            .u32(self.overall_points)
+            .u32(self.class_points)
+            .blob(&self.state);
+        let mut block = BlockWriter::new();
+        block.record(tag::IN_SERIES_PROGRESS, &out.finish()?)?;
+        Ok(block.finish())
+    }
+
+    /// Reads the input of an [`Event::SeriesProgress`](crate::event::Event::SeriesProgress) call
+    /// from its bytes. A handler given to [`Handlers`](crate::handlers::Handlers) is given the
+    /// `SeriesProgressIn` itself and has no need of this. `None`: the bytes are not such an
+    /// input.
+    #[doc(hidden)]
+    pub fn parse(bytes: &[u8]) -> Option<SeriesProgressIn> {
+        let block = Block::parse(bytes).ok()?;
+        let mut rec = Rec::open(block.required(tag::IN_SERIES_PROGRESS).ok()?)?;
+        Some(SeriesProgressIn {
+            token: rec.fields.u64()?,
+            rally: rec.fields.u8()?,
+            rallies: rec.fields.u8()?,
+            stages_done: rec.fields.u8()?,
+            asked: rec.fields.bool()?,
+            player: alloc::string::String::from(rec.fields.text()?),
+            car: alloc::string::String::from(rec.fields.text()?),
+            overall_place: rec.fields.u32()?,
+            class_place: rec.fields.u32()?,
+            overall_points: rec.fields.u32()?,
+            class_points: rec.fields.u32()?,
+            state: rec.fields.blob()?.to_vec(),
+        })
     }
 }
 
@@ -691,7 +816,9 @@ impl RallyFinishedIn {
                 if championship.players.len() > MAX_PLAYERS {
                     return Err(BlockError::TooLong);
                 }
-                out.count(championship.players.len());
+                out.u64(championship.token)
+                    .u8(championship.outcome as u8)
+                    .count(championship.players.len());
                 for player in &championship.players {
                     player.write(&mut out);
                 }
@@ -716,6 +843,8 @@ impl RallyFinishedIn {
             )?)),
             (None, Some(data)) => {
                 let mut rec = Rec::open(data)?;
+                let token = rec.fields.u64()?;
+                let outcome = Outcome::from_code(rec.fields.u8()?)?;
                 let n = usize::from(rec.fields.u16()?);
                 if n > MAX_PLAYERS {
                     return None;
@@ -725,6 +854,8 @@ impl RallyFinishedIn {
                     players.push(StandingRow::read(&mut rec.fields)?);
                 }
                 Some(RallyFinishedIn::Championship(ChampionshipResults {
+                    token,
+                    outcome,
                     players,
                 }))
             }
@@ -872,13 +1003,36 @@ mod tests {
     }
 
     #[test]
+    fn a_series_progress_reads_back_and_a_cut_one_does_not() {
+        let mut progress = SeriesProgressIn::new(9, 2, 3);
+        progress.stages_done = 4;
+        progress.asked = true;
+        progress.player = "A driver".into();
+        progress.car = "game:11".into();
+        progress.overall_place = 4;
+        progress.class_points = 20;
+        progress.state = alloc::vec![1, 2, 3, 250];
+        let bytes = progress.block().unwrap();
+        assert_eq!(SeriesProgressIn::parse(&bytes), Some(progress));
+        for cut in 0..bytes.len() {
+            assert_eq!(SeriesProgressIn::parse(&bytes[..cut]), None);
+        }
+        assert_eq!(
+            SeriesProgressIn::parse(&RaceRefusedIn::new(1, "x").block().unwrap()),
+            None
+        );
+    }
+
+    #[test]
     fn a_rally_s_end_is_a_program_s_rally_or_the_championship_and_reads_back_as_which() {
         let own = RallyFinishedIn::Rally(rally());
         let bytes = own.block().unwrap();
         assert_eq!(RallyFinishedIn::parse(&bytes), Some(own.clone()));
-        let game = RallyFinishedIn::Championship(ChampionshipResults {
-            players: alloc::vec![standing(1), standing(4)],
-        });
+        let game = RallyFinishedIn::Championship(ChampionshipResults::new(
+            7,
+            Outcome::Quit,
+            alloc::vec![standing(1), standing(4)],
+        ));
         let bytes = game.block().unwrap();
         assert_eq!(RallyFinishedIn::parse(&bytes), Some(game));
         // A race's results are not a rally's, nor a rally's a race's.
@@ -887,9 +1041,11 @@ mod tests {
         assert_eq!(ResultsIn::parse(&own.block().unwrap()), None);
         assert_eq!(RallyFinishedIn::parse(&[]), None);
         // More players than a race has are not written, and a cut record is not read.
-        let many = RallyFinishedIn::Championship(ChampionshipResults {
-            players: alloc::vec![standing(1); MAX_PLAYERS + 1],
-        });
+        let many = RallyFinishedIn::Championship(ChampionshipResults::new(
+            0,
+            Outcome::Finished,
+            alloc::vec![standing(1); MAX_PLAYERS + 1],
+        ));
         assert!(many.block().is_err());
         let mut out = Out::new(1);
         rally().write(&mut out);

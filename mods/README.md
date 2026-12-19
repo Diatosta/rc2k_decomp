@@ -22,6 +22,7 @@ wiki's pages [Making a mod](../wiki/modding/Making-a-mod.md), [Mods](../wiki/mod
 | [`rebuild_test`](rebuild_test/README.md) | A course builder in two phases and the editor mode whose entries it applies: two programs that share a crate. Its rally "Rebuild test" is raced on the builder's course with the mode's edits. | [`tools/programs/rebuild_test`](../tools/programs/rebuild_test/README.md), with the walk through the code |
 | [`race_probe`](race_probe/README.md) | Two entries on the mods page that start races of the game's stages, set up by the program (car, tyres, set-up, gearbox, rivals), and the race's events told back. | [`tools/programs/race_probe`](../tools/programs/race_probe/README.md), with the walk through the code |
 | [`career_test`](career_test/README.md) | A small career on the programs' API: a Career entry in the rally modes, money, a car and upgrades kept in the program's store, events with prizes, repair costs from the damage carried over. | [`tools/programs/career_test`](../tools/programs/career_test/README.md), with the walk through the code |
+| [`championship_sample`](championship_sample/README.md) | A championship of three rallies of the mod's own (the game's stages and the sample track's, services with the mod's times) run on the game's championship screens, with the game's drivers of every class and its points; progress kept in the program's store and continued from the menu. | [`tools/programs/championship_sample`](../tools/programs/championship_sample/README.md), with the walk through the code |
 
 ## The programs
 
