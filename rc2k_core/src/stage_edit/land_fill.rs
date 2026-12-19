@@ -36,6 +36,9 @@ use std::collections::{BTreeMap, BTreeSet};
 const CELL: f64 = 16.0;
 /// How many times a square may be halved where the land bends (to a quarter of `CELL`).
 const HALVINGS: u32 = 2;
+/// The side, in steps of the finest square, a square where the land comes down to the flat ground
+/// is halved to at least (8 m).
+const EDGE_SIDE: i64 = 2;
 /// The most the land may stand off the two triangles of a square, in metres, before the square is
 /// halved.
 const BEND: f64 = 0.5;
@@ -59,25 +62,39 @@ pub(super) struct Filled {
     pub whole_picture: usize,
 }
 
-/// A square of the plan, by its least corner and its side, in steps of the finest square.
+/// A square of the plan, by its least corner and its side, in steps of the finest square, and the
+/// part of it laid: the whole, or one of the two triangles a diagonal cuts it into (the other lying
+/// at the flat height at all its corners, where the land has come down to the flat ground).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Square {
     x: i64,
     z: i64,
     side: i64,
+    /// The corners of the triangle laid (of the four counter-clockwise from the least); none for
+    /// the whole square.
+    triangle: Option<[usize; 3]>,
 }
 
+/// A square's corners in the order `Square::ring` takes them, as steps from its least corner.
+const CORNERS: [(i64, i64); 4] = [(0, 0), (1, 0), (1, 1), (0, 1)];
+
+/// The two ways a diagonal cuts a square into triangles (corners as `CORNERS` numbers them).
+const DIAGONALS: [[[usize; 3]; 2]; 2] = [[[0, 1, 2], [0, 2, 3]], [[0, 1, 3], [1, 2, 3]]];
+
 impl Square {
-    /// Its corners on the plan's grid, counter-clockwise from the least.
-    fn ring(&self) -> [Pt; 4] {
-        let at = |i: i64, j: i64| Pt::new(grid_of(i), grid_of(j));
-        let (x1, z1) = (self.x + self.side, self.z + self.side);
-        [
-            at(self.x, self.z),
-            at(x1, self.z),
-            at(x1, z1),
-            at(self.x, z1),
-        ]
+    /// Its outline on the plan's grid, counter-clockwise from the least corner.
+    fn ring(&self) -> Vec<Pt> {
+        let at = |k: usize| {
+            let (a, b) = CORNERS[k];
+            Pt::new(
+                grid_of(self.x + a * self.side),
+                grid_of(self.z + b * self.side),
+            )
+        };
+        match self.triangle {
+            None => (0..4).map(at).collect(),
+            Some(t) => t.iter().map(|&k| at(k)).collect(),
+        }
     }
 
     /// Whether it lies in or touches the rectangle of the plan between the steps `low` and `high`.
@@ -156,13 +173,42 @@ impl Heights<'_> {
     }
 
     fn halve(&mut self, x: i64, z: i64, side: i64, out: &mut Vec<Square>) {
-        if side > 1 && self.bend(x, z, side) > BEND {
+        let raised = CORNERS.map(|(a, b)| self.at(x + a * side, z + b * side) > 0.0);
+        // Where the land comes down to the flat ground the squares are halved once more than their
+        // bend asks, so that the land's edge follows it more closely.
+        let edge = raised.contains(&true) && raised.contains(&false);
+        if side > 1 && (self.bend(x, z, side) > BEND || (edge && side > EDGE_SIDE)) {
             let h = side / 2;
             for (a, b) in [(0, 0), (h, 0), (0, h), (h, h)] {
                 self.halve(x + a, z + b, h, out);
             }
-        } else {
-            out.push(Square { x, z, side });
+            return;
+        }
+        let square = Square {
+            x,
+            z,
+            side,
+            triangle: None,
+        };
+        if !raised.contains(&false) {
+            out.push(square);
+            return;
+        }
+        // A triangle whose corners are all at the flat height is left out (the land there is
+        // flat); of the two diagonals, the one that leaves out more.
+        let kept = |t: &[usize; 3]| t.iter().any(|&k| raised[k]);
+        let best = DIAGONALS
+            .iter()
+            .min_by_key(|d| d.iter().filter(|t| kept(t)).count())
+            .expect("two diagonals");
+        let laid: Vec<[usize; 3]> = best.iter().copied().filter(kept).collect();
+        match laid.as_slice() {
+            [] => {}
+            [one] => out.push(Square {
+                triangle: Some(*one),
+                ..square
+            }),
+            _ => out.push(square),
         }
     }
 }
