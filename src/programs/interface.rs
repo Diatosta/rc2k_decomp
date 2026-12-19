@@ -786,7 +786,8 @@ impl InterfaceHost {
 
     /// Calls the editor handler `handler` of the mod for the overlay `overlay`, its queries
     /// answered from `snapshot`. A drawing that is refused, or a call over its allowance, counts
-    /// against the handler (three in twenty switch it off); a trap stops the program.
+    /// against the handler (three in twenty switch it off); a trap switches the handler off at
+    /// once and has the program made again at its next call.
     #[cfg_attr(
         not(debug_ui),
         allow(
@@ -822,7 +823,8 @@ impl InterfaceHost {
     /// Calls the editor handler `handler` of the mod with `call` (an event of `event`'s kind), its
     /// queries answered from `snapshot`, and checks the reply with `decode`. A reply that is
     /// refused, a call over its allowance or a query refused counts against the handler (three in
-    /// twenty switch it off for the session, and the player is told); a trap stops the program.
+    /// twenty switch it off for the session, and the player is told); a trap switches the
+    /// handler off at once and has the program made again at its next call.
     #[allow(
         clippy::too_many_arguments,
         reason = "one call carries the mod, the handler, the event, its input, the editor's state, the sources and the reply's check"
