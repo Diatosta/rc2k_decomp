@@ -98,6 +98,8 @@ pub struct Popup {
     pub items: Vec<PopupItem>,
     /// The popup is to be opened by the next frame.
     pub fresh: bool,
+    /// The item the keyboard has highlighted.
+    pub chosen: Option<usize>,
 }
 
 /// What the player did that the program is to be told about; the next frame calls it.

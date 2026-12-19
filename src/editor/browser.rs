@@ -1034,7 +1034,7 @@ fn thumbnail(
 }
 
 /// A five-pointed star of radius `r` at `at`: filled for a favourite, an outline otherwise.
-fn draw_star(ui: &Ui, at: [f32; 2], r: f32, filled: bool, bright: bool) {
+pub(super) fn draw_star(ui: &Ui, at: [f32; 2], r: f32, filled: bool, bright: bool) {
     let list = ui.get_window_draw_list();
     let points: Vec<[f32; 2]> = (0..10)
         .map(|k| {

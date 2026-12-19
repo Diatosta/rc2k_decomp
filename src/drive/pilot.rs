@@ -34,6 +34,26 @@ pub fn force_steering(word: Option<i32>) {
     STEER.store(word.unwrap_or(NO_STEER), Ordering::Relaxed);
 }
 
+/// The throttle and brake words the test driver forces over the computer's own (`NO_PEDALS`:
+/// none), throttle in the high half.
+static PEDALS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(NO_PEDALS);
+const NO_PEDALS: u32 = u32::MAX;
+
+/// Forces the computer driver's throttle and brake words while it drives (a steady speed along a
+/// path, with no reset asked for), or gives the pedals back.
+#[cfg_attr(
+    not(feature = "remote"),
+    expect(dead_code, reason = "only the test driver forces the pedals")
+)]
+pub fn force_pedals(words: Option<(u32, u32)>) {
+    PEDALS.store(
+        words.map_or(NO_PEDALS, |(throttle, brake)| {
+            (throttle.min(0xFFFF) << 16) | brake.min(0xFFFF)
+        }),
+        Ordering::Relaxed,
+    );
+}
+
 /// The cars the computer drove in the race so far.
 static DRIVEN: Mutex<DrivenCars> = Mutex::new(DrivenCars::NONE);
 
@@ -201,9 +221,14 @@ pub fn take_wheel(
     crate::drive::drive_computer_car::drive_computer_car(race, false)?;
     let w = shared.work();
     let flags = w.driver_flags;
+    let pedals = PEDALS.load(Ordering::Relaxed);
+    let (throttle, brake) = match pedals {
+        NO_PEDALS => (w.driver_throttle, w.driver_brake),
+        words => (words >> 16, words & 0xFFFF),
+    };
     let controls = DriverControls {
-        throttle: w.driver_throttle,
-        brake: w.driver_brake,
+        throttle,
+        brake,
         steering: match STEER.load(Ordering::Relaxed) {
             NO_STEER => w.driver_steer,
             word => word as u32,
@@ -213,7 +238,7 @@ pub fn take_wheel(
         reset: false,
     };
     drop(w);
-    let reset = driver_keys(race, shared.car().checkpoint) & RESET_KEY != 0;
+    let reset = pedals == NO_PEDALS && driver_keys(race, shared.car().checkpoint) & RESET_KEY != 0;
     // The keys the car held the step before (`read_car_controls` reads them as they stand).
     let held_before = shared.car().input_keys;
     shared.run_mut().input_words = input_words(DriverControls { reset, ..controls }, held_before);

@@ -17,6 +17,7 @@
 //! <id> window <w> <h>                the window's size set (its frames are shown scaled in it)
 //! <id> wshot <name>                  the window's own pixels (what the player sees) to <name>.raw, BGRA
 //! <id> state                         frames, race flag, menu, highlighted item
+//! <id> follow ...                    the car driven along a path (`follow.rs`)
 //! <id> quit                          as closing the window
 //! ```
 //!
@@ -783,6 +784,8 @@ fn run(o: &Owners<'static>, line: &str) {
                 "ok".to_string()
             })
         }
+        // The car driven along a path at a steady speed, and what it felt (`follow.rs`).
+        ("follow", words) => super::follow::command(words),
         // The debug window shown or hidden (Ctrl+F11), for tests of its pages.
         ("debugui", []) => {
             crate::debug::overlay::toggle_ui();
@@ -957,6 +960,7 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
     note_screen(o.menus, o.gfx, course);
     let now = Instant::now();
     note_slow_frame(o.race, o.gfx, course, now);
+    super::follow::pump(&driven_car(o.race, course), course.in_race());
     let clock = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
     pending().releases.retain(|(when, release)| {
         if !clock.has_reached(rc2k_core::system::time::Millis::new(*when)) {

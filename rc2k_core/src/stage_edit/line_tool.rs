@@ -7,6 +7,7 @@ use super::EditError;
 use super::build::PickedBands;
 use super::default_lists::{DefaultList, Facts};
 use super::image::{CourseImage, FaceBytes, MARKER, Point, UNIT, dword, is_drawn};
+use super::land_ease::{self, PointLand};
 use super::lines::{
     Ground, Line, LinePoint, MORE_BANDS, MOST_POINTS, Made, Poles, Spec, Wall, WallBand,
     build_poles, build_wall, in_world_box, nearest_segment, run_through,
@@ -15,7 +16,7 @@ use super::lines_follow::CornerGraph;
 use super::look::Look;
 use super::new_stage;
 use super::road_height;
-use super::road_line::{self, Road};
+use super::road_line::{self, LandBuild, Road};
 use super::road_looks::{PictureTurn, Strip};
 use super::road_over;
 use super::road_route::{RoadEnds, RouteEnd};
@@ -770,15 +771,71 @@ pub fn new_road(image: &CourseImage, lines: &[Line]) -> Road {
     // A new road ends at its points: the road the player draws is the whole road.
     let mut road = Road {
         ends: RoadEnds::AtPoints,
+        land: LandBuild::Eased,
         ..Road::default()
     };
     if let Some((r, v, g)) = new_stage::looks_of_three(image) {
         (road.first.road, road.first.verge, road.ground) = (r, v, g);
     }
-    road.main = !lines
-        .iter()
-        .any(|l| matches!(l.spec, Spec::Road(r) if r.main));
+    // The land is the stage's: a road laid on a stage that has a main road takes its way.
+    match lines.iter().find_map(|l| match l.spec {
+        Spec::Road(r) if r.main => Some(r),
+        _ => None,
+    }) {
+        Some(main) => {
+            road.main = false;
+            road.land = main.land;
+        }
+        None => road.main = true,
+    }
     road
+}
+
+/// Whether the land beside the stage's roads follows them (`on`, `LandBuild::Eased`) or is banked as
+/// before; the main road's setting is the stage's.
+pub fn set_land_eased(line: &mut Line, on: bool) {
+    let Spec::Road(road) = line.spec else {
+        return;
+    };
+    line.spec = Spec::Road(Road {
+        land: if on {
+            LandBuild::Eased
+        } else {
+            LandBuild::Banked
+        },
+        ..road
+    });
+}
+
+/// The chosen points set the land beside the road from them on: `change` is given each one's
+/// settings (the defaults where it had none) to change.
+pub fn change_land(line: &mut Line, selected: &BTreeSet<usize>, change: impl Fn(&mut PointLand)) {
+    each_chosen(line, selected, |p| {
+        let mut land = p.land.unwrap_or_default();
+        change(&mut land);
+        p.land = Some(land);
+    });
+}
+
+/// The chosen points let their land settings go: they follow the points around them.
+pub fn clear_land(line: &mut Line, selected: &BTreeSet<usize>) {
+    each_chosen(line, selected, |p| p.land = None);
+}
+
+/// A land ease distance typed in metres, in millimetres.
+pub fn typed_ease(metres: f64) -> i32 {
+    let (least, most) = land_ease::EASES.into_inner();
+    (metres * 1000.0)
+        .round()
+        .clamp(f64::from(least), f64::from(most)) as i32
+}
+
+/// A land offset typed in metres, in millimetres.
+pub fn typed_land_offset(metres: f64) -> i32 {
+    let (least, most) = land_ease::OFFSETS.into_inner();
+    (metres * 1000.0)
+        .round()
+        .clamp(f64::from(least), f64::from(most)) as i32
 }
 
 /// A new secondary road line `id` with the settings `road` leaving the road line `from` at its point

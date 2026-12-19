@@ -46,8 +46,17 @@ pub(super) fn load_prefs(race: &Race) -> Result<(), Refused> {
     // are drawn (its file is read ahead for them).
     crate::race::course_data::read_ahead(race)?;
     let extras = course.extras().clone();
+    // Each picture goes in the list whose textures are its size.
+    let sized = extras
+        .pictures
+        .iter()
+        .map(|&picture| {
+            crate::scene::load_texture_picture::picture_size(course, picture)
+                .map(|size| (picture, size))
+        })
+        .collect::<Result<Vec<_>, BadInput>>()?;
     prefs
-        .add_pictures(&extras.pictures)
+        .add_pictures(&sized)
         .map_err(|e| crate::errors::Recover(e.0))?;
     // The objects it adds: their slots' kinds, and the pictures they are drawn with.
     prefs

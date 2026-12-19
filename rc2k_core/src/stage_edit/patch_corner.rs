@@ -42,6 +42,9 @@ pub(super) const LEAST_NOSE: f64 = 0.2;
 /// A corner narrower than this, in radians, is a fork's gore: it has a nose even where its kerb
 /// radius is none.
 const NARROW: f64 = 0.7;
+/// The furthest a wide corner's arc is drawn out along the edges for it to cut off enough, in
+/// kerb radii.
+const WIDE_REACH: f64 = 2.0;
 /// A band whose arc's radius would be less than this, in metres, ends at the arc's centre.
 const LEAST_BAND_RADIUS: f64 = 0.5;
 /// A rounded corner.
@@ -64,6 +67,11 @@ pub(super) struct Corner {
     pub middle: usize,
     /// Which way the arc turns from the first leg to the second (+1 counter-clockwise in x, z).
     turn: f64,
+    /// From the centre to the first tangent point (the radius long): the arc is this turned.
+    start: V2,
+    /// The way into the bands (away from the road) at each tangent point, where it is not towards
+    /// the centre: the road's own cut there, so that the bands round the arc meet the road's own.
+    across: [Option<V2>; 2],
 }
 
 /// A piece of a corner: its outline (either way round) and the leg along whose picture it is laid
@@ -108,24 +116,45 @@ fn between(a: V2, b: V2) -> f64 {
 impl Corner {
     /// The corner at `v` between the edges running along the unit directions `legs`, rounded by
     /// `radius` metres, the edges running at least `room` metres from `v` before anything else
-    /// stops them. None where there is no corner to round (a straight or wider angle, or an arc that
-    /// would cut off a sliver only).
-    pub(super) fn new(v: V2, legs: [V2; 2], radius: f64, room: [f64; 2]) -> Option<Corner> {
+    /// stops them; `kerbed` where a leg has a kerb (a sidewalk) on the corner's side. None where
+    /// there is no corner to round (a straight or wider angle, or an arc that would cut off a sliver
+    /// only).
+    pub(super) fn new(
+        v: V2,
+        legs: [V2; 2],
+        radius: f64,
+        room: [f64; 2],
+        kerbed: bool,
+    ) -> Option<Corner> {
         let opening = between(legs[0], legs[1]);
         if !(1.0e-6..std::f64::consts::PI - STRAIGHT).contains(&opening) {
             return None;
         }
         let tan_half = portable::tan(opening / 2.0);
         let sin_half = portable::sin(opening / 2.0);
+        let sweep = std::f64::consts::PI - opening;
+        let cut_of = |r: f64| r * (1.0 / portable::cos(sweep / 2.0) - 1.0);
         let mut r = radius.max(0.0);
         if opening < NARROW {
             r = r.max(LEAST_NOSE);
         }
+        if kerbed && r > 0.0 && opening > std::f64::consts::FRAC_PI_2 {
+            // A wide corner with a kerb round it: its arc reaches along the edges at least as far
+            // as a square corner's of the radius would, and cuts off at least the least an arc
+            // may, else the corner is rounded by a hair and the legs' kerbs cross one another by
+            // the corner point.
+            r = r.max(radius * tan_half);
+            if cut_of(r) < LEAST_ARC_CUT {
+                // (No further along the edges than `WIDE_REACH` radii: a longer arc would run past
+                // the legs' tiles.)
+                r = (LEAST_ARC_CUT / (1.0 / portable::cos(sweep / 2.0) - 1.0))
+                    .min(WIDE_REACH * radius * tan_half);
+            }
+        }
         // No further along either edge than the nose may reach and the edges run.
         let reach = MOST_NOSE_REACH.min(room[0]).min(room[1]);
         r = r.min(reach * tan_half);
-        let sweep = std::f64::consts::PI - opening;
-        if r <= 0.0 || r * (1.0 / portable::cos(sweep / 2.0) - 1.0) < LEAST_ARC_CUT {
+        if r <= 0.0 || cut_of(r) < LEAST_ARC_CUT {
             return None;
         }
         let bisector = {
@@ -161,6 +190,8 @@ impl Corner {
             sweep,
             middle: chords / 2,
             turn,
+            start: sub(first, centre),
+            across: [None; 2],
         };
         corner.arc = corner.angles.iter().map(|&a| corner.on_arc(a)).collect();
         corner.arc[0] = first;
@@ -171,8 +202,7 @@ impl Corner {
 
     /// The place on the arc at `angle` radians from the first tangent point.
     fn on_arc(&self, angle: f64) -> V2 {
-        let first = sub(add(self.v, scale(self.legs[0], self.reach())), self.centre);
-        add(self.centre, turned(first, self.turn * angle))
+        add(self.centre, turned(self.start, self.turn * angle))
     }
 
     /// How far the arc's tangent points are from the corner point, in metres.
@@ -196,6 +226,12 @@ impl Corner {
         let last = self.arc.len() - 1;
         self.arc[0] = ends[0];
         self.arc[last] = ends[1];
+    }
+
+    /// The bands leave the arc's ends along `ways` (unit, away from the road), the roads' own cuts
+    /// there, not towards the centre.
+    pub(super) fn bands_across(&mut self, ways: [V2; 2]) {
+        self.across = ways.map(Some);
     }
 
     /// The direction from the corner's centre to leg `leg`'s tangent point: square to the leg's
@@ -276,18 +312,21 @@ impl Corner {
     /// `LEAST_BAND_RADIUS` it ends at the arc's centre; a band the arc leaves no room for has no
     /// pieces.
     pub(super) fn band_pieces(&self, from: [f64; 2], to: [f64; 2]) -> Vec<Piece> {
+        let last = self.arc.len() - 1;
         let at = |k: usize, offsets: [f64; 2]| -> V2 {
             let share = self.angles[k] / self.sweep;
             let o = offsets[0] + (offsets[1] - offsets[0]) * share;
-            let r = self.radius - o;
-            if r < LEAST_BAND_RADIUS {
-                self.centre
-            } else {
-                add(
-                    self.centre,
-                    scale(sub(self.arc[k], self.centre), r / self.radius),
-                )
+            if self.radius - o < LEAST_BAND_RADIUS {
+                return self.centre;
             }
+            let towards = sub(self.centre, self.arc[k]);
+            let way = match k {
+                0 => self.across[0],
+                k if k == last => self.across[1],
+                _ => None,
+            }
+            .unwrap_or_else(|| scale(towards, 1.0 / length(towards)));
+            add(self.arc[k], scale(way, o))
         };
         let mut out = Vec::new();
         for k in 0..self.arc.len() - 1 {
@@ -368,7 +407,7 @@ mod tests {
 
     #[test]
     fn a_square_corner_is_rounded_by_its_radius_and_its_fill_is_the_area_the_arc_cuts_off() {
-        let c = Corner::new([0.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], 3.0, [50.0; 2]).unwrap();
+        let c = Corner::new([0.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], 3.0, [50.0; 2], false).unwrap();
         assert!((c.centre[0] - 3.0).abs() < 1.0e-9 && (c.centre[1] - 3.0).abs() < 1.0e-9);
         assert!((dist(c.tangent(0), [3.0, 0.0])) < 1.0e-9);
         assert!((dist(c.tangent(1), [0.0, 3.0])) < 1.0e-9);
@@ -403,10 +442,34 @@ mod tests {
     }
 
     #[test]
+    fn a_wide_corner_with_a_kerb_is_rounded_along_the_edges_at_least_by_its_radius() {
+        // 147 degrees: by the kerb radius alone the arc would reach 0.9 m and cut off 13 cm.
+        let legs = [unit_at(0.0), unit_at(147.0)];
+        let plain = Corner::new([0.0, 0.0], legs, 3.0, [100.0; 2], false).unwrap();
+        assert!(plain.reach() < 1.0);
+        let kerbed = Corner::new([0.0, 0.0], legs, 3.0, [100.0; 2], true).unwrap();
+        assert!((kerbed.reach() - 3.0).abs() < 1.0e-9, "{}", kerbed.reach());
+        // 174 degrees: no arc of the radius cuts off enough; one drawn out (no further than twice
+        // the radius along the edges) to cut off just enough is laid.
+        let legs = [unit_at(0.0), unit_at(174.0)];
+        assert!(Corner::new([0.0, 0.0], legs, 3.0, [100.0; 2], false).is_none());
+        let kerbed = Corner::new([0.0, 0.0], legs, 3.0, [100.0; 2], true).unwrap();
+        assert!(
+            kerbed.reach() > 3.0 && kerbed.reach() <= 2.0 * 3.0 + 1.0e-9,
+            "{}",
+            kerbed.reach()
+        );
+        let cut = kerbed.radius * (1.0 / portable::cos(kerbed.sweep / 2.0) - 1.0);
+        assert!((cut - LEAST_ARC_CUT).abs() < 1.0e-9, "{cut}");
+        // No kerb radius: sharp, kerb or not.
+        assert!(Corner::new([0.0, 0.0], legs, 0.0, [100.0; 2], true).is_none());
+    }
+
+    #[test]
     fn a_narrow_fork_ends_in_a_nose_no_further_than_its_reach_and_no_thinner_than_its_least() {
         for degrees in [3.0, 5.0, 10.0, 20.0, 29.0] {
             let legs = [unit_at(0.0), unit_at(degrees)];
-            let c = Corner::new([0.0, 0.0], legs, 3.0, [100.0; 2]).unwrap();
+            let c = Corner::new([0.0, 0.0], legs, 3.0, [100.0; 2], false).unwrap();
             assert!(c.reach() <= MOST_NOSE_REACH + 1.0e-9, "{degrees}");
             assert!(c.radius >= LEAST_NOSE - 1.0e-9 || c.reach() >= MOST_NOSE_REACH - 1.0e-9);
             // A fork's fill is one piece: its corner at the corner point has the whole angle.
@@ -414,20 +477,29 @@ mod tests {
                 assert_eq!(c.fill().len(), 1);
             }
             // Sharp corners of a fork still get a nose: a kerb radius of none.
-            let sharp = Corner::new([0.0, 0.0], legs, 0.0, [100.0; 2]).unwrap();
+            let sharp = Corner::new([0.0, 0.0], legs, 0.0, [100.0; 2], false).unwrap();
             assert!((sharp.radius - LEAST_NOSE).abs() < 1.0e-9, "{degrees}");
         }
         // A right angle with no kerb radius stays sharp; so does a straight angle with any.
-        assert!(Corner::new([0.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], 0.0, [50.0; 2]).is_none());
-        assert!(Corner::new([0.0, 0.0], [[1.0, 0.0], [-1.0, 0.0]], 3.0, [50.0; 2]).is_none());
+        assert!(Corner::new([0.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], 0.0, [50.0; 2], false).is_none());
+        assert!(
+            Corner::new([0.0, 0.0], [[1.0, 0.0], [-1.0, 0.0]], 3.0, [50.0; 2], false).is_none()
+        );
         // The room along the edges keeps the arc short.
-        let c = Corner::new([0.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], 3.0, [2.0, 50.0]).unwrap();
+        let c = Corner::new(
+            [0.0, 0.0],
+            [[1.0, 0.0], [0.0, 1.0]],
+            3.0,
+            [2.0, 50.0],
+            false,
+        )
+        .unwrap();
         assert!((c.reach() - 2.0).abs() < 1.0e-9);
     }
 
     #[test]
     fn a_band_goes_round_the_arc_by_its_own_distance_and_ends_at_the_centre_when_too_wide() {
-        let c = Corner::new([0.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], 3.0, [50.0; 2]).unwrap();
+        let c = Corner::new([0.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], 3.0, [50.0; 2], false).unwrap();
         let verge = c.band_pieces([0.0, 0.0], [1.0, 1.0]);
         let area: f64 = verge.iter().map(|p| shoelace(&p.ring).abs()).sum();
         let ring = std::f64::consts::PI / 4.0 * (9.0 - 4.0);
@@ -442,7 +514,7 @@ mod tests {
 
     #[test]
     fn a_place_of_the_corner_is_told_round_the_arc_and_in_from_it() {
-        let c = Corner::new([0.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], 3.0, [50.0; 2]).unwrap();
+        let c = Corner::new([0.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], 3.0, [50.0; 2], false).unwrap();
         // The tangent point is the start; the corner point is the deepest.
         let (round, depth) = c.along(0, c.tangent(0));
         assert!(round.abs() < 1.0e-9 && depth.abs() < 1.0e-9);

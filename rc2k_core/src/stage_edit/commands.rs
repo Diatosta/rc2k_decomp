@@ -861,10 +861,11 @@ pub const TABLE: [Info; COUNT] = [
 ];
 
 /// The commands the right-click menu lists on the selection, in order.
-pub const MENU: [Cmd; 9] = [
+pub const MENU: [Cmd; 10] = [
     Cmd::TakeAway,
     Cmd::Hide,
     Cmd::CopyPicture,
+    Cmd::Collapse,
     Cmd::LayFromAbove,
     Cmd::Darken,
     Cmd::Lighten,
@@ -885,6 +886,17 @@ impl Cmd {
 
     pub const fn label(self) -> &'static str {
         self.info().label
+    }
+
+    /// The command's name in files (the favourites of the interface settings): the variant's own
+    /// name, so a variant is never renamed (`the_saved_names_stay` holds a few).
+    pub fn saved_name(self) -> String {
+        format!("{self:?}")
+    }
+
+    /// The command a saved name names.
+    pub fn by_saved_name(name: &str) -> Option<Cmd> {
+        Cmd::all().find(|cmd| cmd.saved_name() == name)
     }
 
     /// The key's name, or empty.
@@ -1031,9 +1043,79 @@ pub fn step_choice(current: usize, step: i32, count: usize) -> usize {
     (current as i64 + i64::from(step)).rem_euclid(count as i64) as usize
 }
 
+/// A key a menu of the view takes (the right-click menu, the merge menu, a mod's popup).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuKey {
+    Up,
+    Down,
+    /// Right or Enter: the highlighted line is run (or its submenu opened).
+    Open,
+    /// Left: back to the menu this one was opened from, or closed.
+    Back,
+    /// Escape: closed.
+    Close,
+}
+
+/// What a key does to a menu of `count` lines whose highlighted line is `chosen` (`None`: none
+/// yet).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuMove {
+    /// The highlight is on this line now.
+    Choose(usize),
+    /// This line is run.
+    Run(usize),
+    Back,
+    Close,
+    /// Nothing happens (Enter with no line highlighted, or an empty menu).
+    Stay,
+}
+
+/// The menus' keyboard rule: Up and Down move the highlight round the lines (the first press from
+/// none goes to the first or the last), Right and Enter run the highlighted one, Left goes back and
+/// Escape closes.
+pub fn menu_key(chosen: Option<usize>, count: usize, key: MenuKey) -> MenuMove {
+    match key {
+        MenuKey::Up | MenuKey::Down if count == 0 => MenuMove::Stay,
+        MenuKey::Up => MenuMove::Choose(chosen.map_or(count - 1, |at| step_choice(at, -1, count))),
+        MenuKey::Down => MenuMove::Choose(chosen.map_or(0, |at| step_choice(at, 1, count))),
+        MenuKey::Open => match chosen {
+            Some(at) if at < count => MenuMove::Run(at),
+            _ => MenuMove::Stay,
+        },
+        MenuKey::Back => MenuMove::Back,
+        MenuKey::Close => MenuMove::Close,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menus_keys_move_round_and_run() {
+        assert_eq!(menu_key(None, 3, MenuKey::Down), MenuMove::Choose(0));
+        assert_eq!(menu_key(None, 3, MenuKey::Up), MenuMove::Choose(2));
+        assert_eq!(menu_key(Some(2), 3, MenuKey::Down), MenuMove::Choose(0));
+        assert_eq!(menu_key(Some(0), 3, MenuKey::Up), MenuMove::Choose(2));
+        assert_eq!(menu_key(Some(1), 3, MenuKey::Open), MenuMove::Run(1));
+        assert_eq!(menu_key(None, 3, MenuKey::Open), MenuMove::Stay);
+        assert_eq!(menu_key(Some(5), 3, MenuKey::Open), MenuMove::Stay);
+        assert_eq!(menu_key(None, 0, MenuKey::Down), MenuMove::Stay);
+        assert_eq!(menu_key(Some(1), 3, MenuKey::Back), MenuMove::Back);
+        assert_eq!(menu_key(Some(1), 3, MenuKey::Close), MenuMove::Close);
+    }
+
+    #[test]
+    fn the_saved_names_stay() {
+        // The favourites of the settings files name these: a rename would lose them.
+        assert_eq!(Cmd::Grab.saved_name(), "Grab");
+        assert_eq!(Cmd::Collapse.saved_name(), "Collapse");
+        assert_eq!(Cmd::MergeCorners.saved_name(), "MergeCorners");
+        for cmd in Cmd::all() {
+            assert_eq!(Cmd::by_saved_name(&cmd.saved_name()), Some(cmd));
+        }
+        assert_eq!(Cmd::by_saved_name("grab"), None);
+    }
 
     #[test]
     fn the_table_is_sound() {

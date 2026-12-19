@@ -226,7 +226,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
 }
 
 /// The move tool's part of the window: the step and whether drags snap to it (Tab switches faces and
-/// corners, the arrow keys and Page Up / Down nudge).
+/// corners, G grabs).
 fn move_tool(ui: &Ui, editor: &mut Editor) {
     ui.set_next_item_width(ui.current_font_size() * 6.0);
     if ui.input_float("Step (units)", &mut editor.step) {
@@ -235,8 +235,8 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
     ui.checkbox("Snap drags to the step", &mut editor.snap);
     super::hint::note(
         ui,
-        "Tab: faces / corners; arrows nudge.",
-        "Tab: faces / corners. Arrows and Page Up / Down nudge by the step (Shift: ten).",
+        "Tab: faces / corners; G grabs.",
+        "Tab: faces / corners. G grabs: X, Y or Z locks an axis, then type the distance in metres; the Item panel's coordinates take exact places.",
     );
     super::knife_ui::option(ui);
 }

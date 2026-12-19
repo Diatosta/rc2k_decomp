@@ -195,7 +195,7 @@ With a gamepad connected a cross is drawn at the middle of the screen: it is the
 | B | Take the face away, or put it back |
 | Y | Switches between moving faces and one corner (like Tab); with the new-face or wall tool, makes the face or the wall of the corners or points picked |
 | Left / right shoulder | Undo / redo |
-| D-pad | Nudge the selection: left / right along x, up / down along z |
+| D-pad | Nudge the selection by the step: left / right along x, up / down along z (not while a menu is open) |
 | Left / right stick press | Nudge down / up (y) |
 | Back | The next flying speed |
 | Start | Save into the mod |
@@ -265,11 +265,14 @@ the points follow the mouse along it as you drag, as the line of sight allows (a
 at the camera cannot be dragged: turn the view); letting go makes the drag one step. Escape or the
 right button gives a drag up. "Snap drags to the step" rounds a drag to a multiple of the step.
 
-For exact moves, the arrow keys nudge by the **step** (the panel's field, in units, 0.5 at first):
-Left / Right along x, Down / Up along z, Page Down / Page Up along y; Shift makes it ten steps (the
-status bar and F1 tell the keys; the Move tool's section holds the step and the snap). The directions are the course's own axes, the
-panel shows the place of the point (x, y up, z). Each nudge is one step, and Ctrl+Z / Ctrl+Y undo
-and redo moves with the rest. A point moved back to where the stage has it leaves the list.
+For exact moves, press **G** and lock an axis with X, Y or Z: a number typed then (digits, a minus first, one point;
+Backspace edits) is the distance in metres along that axis, whatever the mouse does, and the status line shows it; a
+click or Enter keeps the move, Escape or a right click gives it up. The Item panel's coordinates take an exact place
+(x, y up, z: the course's own axes). The arrow keys and Page Up / Down do not move the selection (they work the
+[right-click menu](#the-command-palette-and-the-right-click-menu) instead); a gamepad's D-pad still nudges by the
+**step** (the Move tool's field, in units, 0.5 at first), which also rounds a drag when "Snap drags to the step" is on.
+Each move is one step, and Ctrl+Z / Ctrl+Y undo and redo moves with the rest. A point moved back to where the stage
+has it leaves the list.
 
 A face moved a whole cell (32 units) or more is drawn from its new cell once the scene has been
 made again (see below): the editor does that by itself a moment after the last edit, so the face is
@@ -322,7 +325,7 @@ the course built again shows the pieces, which are picked.
 
 **Y** (or the Edit section's **Split faces off**) splits the picked faces off the faces they share corners with:
 each corner a picked face shares with a face that is not picked gets a point of its own for the picked faces, at
-the same place. Moving them afterwards (G, the arrows, the coordinates) leaves the others where they are: a tree
+the same place. Moving them afterwards (G, the handle, the coordinates) leaves the others where they are: a tree
 wall whose foot is welded to the top of a fence can be moved back from it. The faces stay picked; one undo step. (Y
 locks the Y axis while a grab is going on, as X and Z do.) In a stage the faces are laid again as added faces on the
 new points (the face taken away and its copy added, as the knife does).
@@ -361,19 +364,35 @@ those that can be done before equal ones that cannot. Up and Down choose (wrappi
 command, Escape closes it. A command that cannot be done now is greyed with the reason in red (Enter on it puts the
 reason in the status line and leaves the palette open). The open [mod mode](Program-editor-modes)'s tools and commands
 are listed after the editor's own, in the group of the mode's name, with their keys and their own greying rule (the
-connected rally's join editor is one: its commands are in the palette and the menu). Paint mode and the eyedropper
+connected rally's join editor is one: its commands are in the palette and the menu). **Favourites**: each line has
+a star at its right; a click on it (or Ctrl+F on the chosen line) makes the command a favourite, and a click on a
+filled star takes it off. The favourites (a mode's commands too) are kept with the interface settings
+(`favourites` in `var/rc2k_editor_ui.toml`, at most 64; a first run has Grab, Duplicate, Merge corners, Apply the
+line and Place the car) and come first in the right-click menu. Paint mode and the eyedropper
 are held keys, so the palette lists them (with the key) but cannot do them. The palette also opens the windows (Stage details, Sections, Outliner, Messages, New stage, Rallies, Textures, Objects), folds the Junctions row, puts the windows back at their first places (Reset the windows), makes the stage's map, applies the line being edited, and sets what the Lines tool's next click starts (the road, a wall, poles).
 
 **The right-click menu.** A right click in the view that does not move the mouse opens a menu at the cursor for the
 selection. The right button held and moved is the camera's turn, so the two are told apart by the travel:
 a press that stays within 4 pixels of where it went down (at the usual 13-pixel text; the reach grows with the text
 size) is a click; one that goes farther is a turn for good, even if the mouse comes back. The menu's first line says
-what is picked ("3 faces picked"); then Take away (Delete in a mod mode that deletes; Put back for faces already
-away), Hide, Copy picture, Lay the picture from above, Light - and Light +, Wall line from these faces (which also puts
-the Lines tool up so the new line is seen), Frame the picked face and Select nothing, then the open mode's commands.
-Each shows its key at the right; a command that cannot be done is greyed with its reason in red. With the Move tool a
-right click on a face that is not selected picks it first (as Blender does); on a selected face or on nothing the
-selection stays. The menu closes with a click elsewhere or Escape. It does not open while a grab, a turn, a box, a
+what is picked ("3 faces picked"); then **your favourites that are about what was right-clicked** (a face, an object,
+a corner, a line's point with the Lines tool, or nothing), each by the command's own kind: a face's commands (the
+picture's, Knife, Collapse) on a face, Merge corners on a corner, Apply the line on a line's point, Place the car on
+nothing, Grab on anything picked, and the commands of the whole stage, the view and the windows anywhere; a mode's
+command over faces on a face or an object, over corners on a corner. A favourite that is about the click but cannot be
+done now is greyed with its reason. Under a line come the rest: Take away (Delete in a mod mode that deletes; Put back
+for faces already away), Hide, Copy picture, **Collapse the faces**, Lay the picture from above, Light - and Light +,
+Wall line from these faces (which also puts the Lines tool up so the new line is seen), Frame the picked face and
+Select nothing, then the open mode's commands (none of them twice). Collapse the faces opens the same choice as the
+Edit section's button (Onto the top, Onto the bottom, To the middle), at the mouse; it is greyed with the reason when
+the picked faces are not one strip whose shorter edges can be told. Each line shows its key at the right; a command
+that cannot be done is greyed with its reason in red. With the Move tool a right click on a face that is not selected
+picks it first (as Blender does); on a selected face or on nothing the selection stays. **The keyboard works the
+menu**: Up and Down move the highlight (round the ends; the mouse moving over a line moves it too), Right or Enter
+does the highlighted line (Enter on a greyed one puts its reason in the status line) or opens its choices, Left goes
+back (from Collapse's choices to the menu; in the menu itself it closes it) and Escape closes. The merge menu
+(Ctrl+J, Ctrl+Shift+J) and a mod's popup take the same keys. While any of them is open the editor's other keys wait,
+so an arrow never moves anything. The menu closes with a click elsewhere or Escape. It does not open while a grab, a turn, a box, a
 drag or a stroke is on (the right button cancels those), nor over the editor's windows, nor in the
 whole-stage view.
 
@@ -538,7 +557,7 @@ are saved in the edit list as `[[light]]` tables, one for each face (`face`, `fr
 gets), checked against the file as a look is; a list without any is read as one with none. In a mod's mode that builds the course the mode has its own
 entry kind (see [Mod programs](Connected-rally-internals#the-connected-rallys-join-editor)) and the panel here refuses, saying so.
 
-**In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the arrow keys, the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, the Lines tool (walls too), and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Connected-rally-internals#the-connected-rallys-join-editor) has the entries.
+**In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, the Lines tool (walls too), and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Connected-rally-internals#the-connected-rallys-join-editor) has the entries.
 
 New faces and walls look like **the new faces' look**: a texture (clicked in [the texture browser](#the-texture-browser)), a type byte and switches.
 "Copy the picked face's look" takes all three from the face picked; a texture clicked in the browser, or "Use for new
@@ -566,7 +585,7 @@ they are not on every keyboard.) One undo takes the object away, and it is shown
 **The preview.** While the tool is up and an object is chosen, the object is drawn as a blue ghost on the ground under the mouse, turned as set (the slider, R, Shift and the wheel turn the ghost), so that a click puts it where and as it is seen. The ghost is the model's shape, not its pictures.
 
 **Objects already there.** The objects the stage has and those just put are edited like any other part of the course: with the Move tool a click picks an object (a marker is met before the ground it stands on; Alt+click, or "Next face under cursor", the next one under the cursor), and then
-**G** (the mouse), the arrow keys and the handle move it, **Delete** takes it away, and the Item panel shows "*n* object(s) selected" with a **turn** slider (the turn is made when the slider is let go), -15 and +15 buttons and "Turn with the mouse (R)"; **R** and **Shift and the wheel** turn the selected objects as they turn the tool's. Each is one step of undo. A stage's own object that is turned is taken away and put again, turned, at the end of the course (the edit list holds the usual `remove` and `add_face` entries).
+**G** (the mouse, or a typed distance along a locked axis) and the handle move it, **Delete** takes it away, and the Item panel shows "*n* object(s) selected" with a **turn** slider (the turn is made when the slider is let go), -15 and +15 buttons and "Turn with the mouse (R)"; **R** and **Shift and the wheel** turn the selected objects as they turn the tool's. Each is one step of undo. A stage's own object that is turned is taken away and put again, turned, at the end of the course (the edit list holds the usual `remove` and `add_face` entries).
 
 **Object properties.** With the New object tool up and an object chosen in its list, or with an object selected on the course, the Item panel has an "Object properties" section: what the object's kind does when a car hits it, by name (see [Object files](Object-files#what-a-kinds-record-does)): *Hit* (none, solid, shakes, falls, rises, touches, flashes), *Reach* (centre: only the place the object stands on is tried against the car, outline: every point of its model), *Sound* (0 to 11) and *Drawn to* (the distance in units, 0 for always). For one of the game's own objects they are only shown, with a note that they belong to the game: the table is the game's, one for the whole game, so a stage cannot give an object a record of its own. For a model a mod adds (the mod being a folder, not an archive) they are edited there: each change is one step of undo (Ctrl+Z, Ctrl+Y), the model's entry in the mod's `assets.toml` is written when the edits are saved (Ctrl+S), and the race uses the new values the next time the game starts a race after the editor is closed. The mod's `assets.toml` is read and written as a table, so comments in it are not kept.
 

@@ -147,6 +147,7 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if road {
         bump_options(ui, editor, line, &chosen);
         super::super::height_strip::strip(ui, editor, line);
+        land_options(ui, editor, line, &chosen);
     }
     if let (Spec::Road(settings), [k]) = (line.spec, chosen.as_slice()) {
         side_road_options(ui, editor, line, settings, *k);
@@ -363,6 +364,101 @@ pub(super) fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
          meet the road runs smoothly from one to the other. A junction stands at any height; its \
          side road follows the road's surface there.",
     );
+}
+
+/// The ease distance a point that stops working it out from the height starts with, in metres.
+const FIRST_TYPED_EASE: f64 = 40.0;
+
+/// The land beside the road from the chosen points on (`land_ease`): whether they set it, its ease
+/// distance (worked out from the road's height, or typed), its curve and its height at the road's
+/// edge.
+pub(super) fn land_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
+    let eased = editor
+        .session
+        .lines()
+        .iter()
+        .any(|l| matches!(l.spec, Spec::Road(r) if r.main && r.land == LandBuild::Eased));
+    let Some(p) = chosen.first().and_then(|&k| line.points.get(k)).copied() else {
+        return;
+    };
+    ui.new_line();
+    if !eased {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(
+            "The land beside the roads is banked: tick \"Land follows the roads\" in the main road's settings to shape it here.",
+        );
+        return;
+    }
+    let mut set = p.land.is_some();
+    if ui.checkbox("Land set here##landset", &mut set) {
+        if set {
+            edit(editor, |l, s| line_tool::change_land(l, s, |_| {}));
+        } else {
+            edit(editor, |l, s| line_tool::clear_land(l, s));
+        }
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "On: the land beside the road takes these settings at this point, and eases to the next point's that sets them (or keeps them to the road's end). Off: the land here follows the points around it (the defaults where none sets it).",
+        );
+    }
+    let Some(land) = p.land else {
+        return;
+    };
+    let mut auto = land.ease.is_none();
+    if ui.checkbox("Ease distance from the height##landauto", &mut auto) {
+        let mm = (!auto).then(|| line_tool::typed_ease(FIRST_TYPED_EASE));
+        edit(editor, |l, s| line_tool::change_land(l, s, |d| d.ease = mm));
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            format!(
+                "On: the land reaches the flat ground {:.0} times as far out as the road stands over (or under) it, never nearer than the section's ground, at most {:.0} m. Off: type how far.",
+                land_ease::AUTO_RUN,
+                land_ease::MOST_EASE
+            ),
+        );
+    }
+    if let Some(mm) = land.ease
+        && let Some(typed) = metres_field(ui, "Ease distance (m)##landease", mm)
+    {
+        let mm = line_tool::typed_ease(f64::from(typed) / 1000.0);
+        edit(editor, |l, s| {
+            line_tool::change_land(l, s, |d| d.ease = Some(mm));
+        });
+    }
+    let names: Vec<&str> = EaseShape::ALL.iter().map(|s| s.name()).collect();
+    let mut at = EaseShape::ALL
+        .iter()
+        .position(|&s| s == land.shape)
+        .unwrap_or(0);
+    ui.set_next_item_width(ui.current_font_size() * 9.0);
+    if ui.combo_simple_string("Curve##landshape", &mut at, &names) {
+        let shape = EaseShape::ALL[at];
+        edit(editor, |l, s| {
+            line_tool::change_land(l, s, |d| d.shape = shape);
+        });
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "How the land comes down from the road's edge to the flat ground: smooth (level at both ends, steepest half way), an even slope, steep by the road then flat (a bank with a long foot), or flat by the road then steep (a shelf).",
+        );
+    }
+    if let Some(typed) = metres_field(ui, "Land at the edge (m)##landoffset", land.offset) {
+        let mm = line_tool::typed_land_offset(f64::from(typed) / 1000.0);
+        edit(editor, |l, s| {
+            line_tool::change_land(l, s, |d| d.offset = mm);
+        });
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "How far the land at the road's edge is over the road (under it when negative: a ditch beside the road), the land easing from there.",
+        );
+    }
 }
 
 pub(super) fn split_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {

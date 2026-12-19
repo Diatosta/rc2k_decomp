@@ -140,9 +140,13 @@ impl Prepared {
         };
         debug_assert_eq!(prefs.len(), PREFS_SIZE);
         // The race lists the pictures the preferences do not list yet in the lists' free places:
-        // refuse here, with the reason, a course those places cannot hold.
+        // refuse here, with the reason, a course those places cannot hold. The pictures' sizes,
+        // which choose the list, are their files' and only the race reads them: here each may be
+        // in either list (as a large one).
+        let any_list: Vec<(u32, Option<(u32, u32)>)> =
+            extras.pictures.iter().map(|&p| (p, None)).collect();
         StagePrefsFile::from_held(&prefs)
-            .and_then(|mut lists| lists.add_pictures(&extras.pictures))
+            .and_then(|mut lists| lists.add_pictures(&any_list))
             .map_err(|e| {
                 Refusal::new(format!(
                     "has pictures the stage's lists cannot hold: {}",

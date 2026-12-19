@@ -199,7 +199,9 @@ panels do the work, and the program is told the edit (`translate`) and turns it 
 - `geometry_of` keeps the faces' corners as they are while the entries apply one after the other, because an
   entry moves corners and a later entry names its faces as they will then be.
 - `merge_entries` makes the merge entries of the places, using `merge_places` from `merge.rs` to group the
-  corners; `merged_units` is where the builder brings corners that are merged as the place says.
+  corners; `merged_units` is where the builder brings corners that are merged as the place says. A corner of a
+  face the builder made is written with its place (`... corner 2 at x y z`, to the millimetre): faces lying on one
+  another share a name, and the place tells the builder which of them the entry means.
 - `merge(token)` merges the picked places; `merge_pairs(token)` merges the picked places in pairs along two
   rows; `collapse(token, numbers)` collapses a strip of faces along its shorter edges; `merge_rungs` merges each
   pair of places, first leaving out of the build the faces that have no area after it, all one step.
