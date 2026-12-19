@@ -155,8 +155,10 @@ mod tests {
 
     /// A record whose picture is `size` pixels across from (`u`, `v`) pixels.
     fn picture(u: u16, v: u16, size: u16) -> Record {
+        // Worked out wide: a picture ending on the page's last unit (65535) needs 65536 on the way.
+        let end = |start: u16| (u32::from(start) * 256 + u32::from(size) * 256 - 1) as u16;
         let (u0, v0) = (u * 256, v * 256);
-        let (u1, v1) = (u0 + size * 256 - 1, v0 + size * 256 - 1);
+        let (u1, v1) = (end(u), end(v));
         let mut record = [0u8; RECORD];
         for (c, (u, v)) in [(u0, v0), (u1, v0), (u0, v1), (u1, v1)]
             .into_iter()
