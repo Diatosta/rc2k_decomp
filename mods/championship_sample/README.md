@@ -25,7 +25,8 @@ group of players with a championship in progress.
 5. After the last rally: the finish ramp when the player leads the championship, and the end review. The
    players' points go into the mod's own best scores (`var/mods/championship_sample/best_scores.toml`, never the
    game's), which the info menu's Best scores screen shows after the game's pages: a page for the A5 class and one
-   for the overall.
+   for the overall. When a player got into the table, the championship's end shows those pages, the new entry
+   marked, as the game's championship end shows its own best scores.
 
 The field is the game's own championship drivers of every class, A8 to A5; the players race in A5. The car is
 repaired at the start of each rally; within a rally the damage stays from stage to stage, and the service

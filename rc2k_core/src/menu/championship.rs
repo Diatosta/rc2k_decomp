@@ -503,9 +503,13 @@ fn finish<G: Game>(e: &mut G, course: Course) -> Result<At, G::Error> {
             return Ok(At::End);
         }
         // A series keeps none of the game's records (its best scores are its own
-        // championship's): its points go into the mod's own best scores.
+        // championship's): its points go into the mod's own best scores, shown as the game
+        // shows its own, the classes' pages then the overall's.
         if course.series {
-            e.run(Call::SeriesBestScores)?;
+            if screens(e, &[Call::SeriesBestScores])? {
+                return Ok(At::End);
+            }
+            e.run(Call::SeriesOverallScores)?;
             e.run(Call::ChampionshipEndReview)?;
             return Ok(At::End);
         }
@@ -691,7 +695,24 @@ mod tests {
         assert!(at("SeriesRallyOver") < at("AwardStagePoints"));
         assert!(at("RallyOver") < at("ShowInGameOptions"));
         assert!(at("ChampionshipFinish") < at("SeriesBestScores"));
-        assert!(at("SeriesBestScores") < at("ChampionshipEndReview"));
+        assert!(at("SeriesBestScores") < at("SeriesOverallScores"));
+        assert!(at("SeriesOverallScores") < at("ChampionshipEndReview"));
+    }
+
+    /// A yes to leaving on a page of the series' class best scores ends the series there, as on
+    /// the game's own: no overall page, no end review.
+    #[test]
+    fn a_yes_on_the_series_class_scores_ends_it_there() {
+        let mut log = Log::default()
+            .with(Var::StagesDone, 1)
+            .on("FindRecord", vec![vec![(Var::Record(0), THE_END)]])
+            .on("SeriesBestScores", vec![vec![(Var::Answer, 1)]])
+            .reply("NextRecordKind", vec![Said::Kind(THE_END)]);
+        run_series(&mut log).unwrap();
+        assert!(log.has("SeriesBestScores"));
+        assert!(!log.has("SeriesOverallScores"));
+        assert!(!log.has("ChampionshipEndReview"));
+        assert!(log.has("RallyOver"));
     }
 
     #[test]

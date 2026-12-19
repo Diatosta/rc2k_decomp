@@ -609,7 +609,8 @@ The field is the game's championship drivers of `classes` (names, nationalities,
 them), so `StartSpec::opponents` must be `None`. Each player races in the class of the car; its car is repaired at the
 start of each rally and its damage stays from stage to stage within one; the service is always the game's own
 (`rally.service` is not raised in a series). A series keeps no records: `records_key` must be empty, the stages' record
-holders are made up for each rally, and the game's best scores are not shown at the end.
+holders are made up for each rally, and the game's best scores are not shown at the end (the series' own are, when it
+keeps them: [Series best scores](#series-best-scores)).
 
 **Saving and going on.** Where the game's championship saves (the review before a service, the end of each rally, and
 when the player picks "save rally" in a review), the program that started the series gets `series.progress` with
@@ -646,7 +647,11 @@ A series with `best_scores` keeps best scores as the game's championship does, i
 last rally's finish, before the end review) each player's stage points over the series go into the group of the
 player's class, and the overall points into the overall group when the series races more than one class, as the
 game enters its own; a group keeps ten rows, best first, and a score enters a full group when it is at least the
-tenth's, above the rows of the same score. The marks of the last series' entries are cleared first. `key` names the
+tenth's, above the rows of the same score. The marks of the last series' entries are cleared first. Then, as the game
+shows its championship's new best scores, the game's class best scores screen shows the group of each class a player
+got into (in the classes' order), the new rows in the highlight colour, under the game's heading of the class with the
+table's title as a second line; then, when a player got into the overall group, the overall best scores screen shows
+it the same way. A yes to leaving on a class page ends the series there, as on the game's. `key` names the
 table among the mod's (1 to 64 bytes of `a-z 0-9 _ - . /`, as a records key; two series of one key share it), and
 `title` (a `text:` key or the words, 1 to 64 bytes) is kept in the player's language at the series' end.
 
