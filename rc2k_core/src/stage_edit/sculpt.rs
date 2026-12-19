@@ -10,6 +10,7 @@
 //! on (`follow_ground`), and stays where that face does not move.
 
 use super::describe::Class;
+use super::ground_bumps::{Seams, join_seams};
 use super::image::{CourseImage, Point, PointUsers, UNIT, is_drawn};
 use super::lines::Ground;
 use super::look::Look;
@@ -277,8 +278,9 @@ pub fn fixed(metres: f64) -> i32 {
 /// `old_ground` says yes to (the road line's own ground faces, whatever look the player gave them since);
 /// what the road line made is the `reference` (the stage as it last made it, its ground the faces of
 /// the look `reference_ground`) where there is one and the ground reaches the place, else flat ground
-/// at height `flat` (16.16). A place the old ground did not reach is left as `new` has it. Returns how
-/// many points were raised or lowered.
+/// at height `flat` (16.16). A place the old ground did not reach is left as `new` has it; a point of
+/// the new ground lying on an edge of another piece of it takes that edge's height. Returns how many
+/// points were raised or lowered.
 pub fn carry_heights(
     old: &CourseImage,
     old_ground: &dyn Fn(u32) -> bool,
@@ -298,7 +300,7 @@ pub fn carry_heights(
     let made = reference.map(|r| Ground::new(r, |f| is_ground(r, f, reference_ground)));
     let users = new.point_users();
     let unit = f64::from(UNIT);
-    let mut changed = 0;
+    let mut moved = Vec::new();
     for point in 0..new.points.len() {
         let faces = users.of(point as u32);
         if faces.is_empty() || !faces.iter().all(|&f| is_ground(new, f, ground)) {
@@ -315,10 +317,16 @@ pub fn carry_heights(
         let by = fixed(height) - was;
         if by != 0 {
             new.points[point][1] = clamp(i128::from(at[1]) + i128::from(by));
-            changed += 1;
+            moved.push(point as u32);
         }
     }
-    changed
+    // Where two pieces of the new ground meet without sharing their points, a point lying on the
+    // other's edge takes the edge's height, so the ground carried over has no crack there.
+    let seams = Seams::new(new, |f| is_ground(new, f, ground));
+    for (point, to) in join_seams(&new.points, &seams, &moved) {
+        new.points[point as usize] = to;
+    }
+    moved.len()
 }
 
 #[cfg(test)]

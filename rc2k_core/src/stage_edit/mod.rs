@@ -24,6 +24,7 @@ pub mod format_reasons;
 pub mod free_corner;
 pub mod game_road_looks;
 pub mod gaps;
+pub mod ground_bumps;
 pub mod handle;
 pub mod height_fix;
 pub mod help_search;

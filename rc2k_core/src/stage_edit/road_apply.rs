@@ -182,20 +182,8 @@ pub fn carry_sculpt(
     if road.ground == road.first.road {
         return 0;
     }
-    let ground_faces = match (&before.reference, before.ground) {
-        (Some(reference), Some(old_ground)) => {
-            Some(road_carry::ground_faces(image, skip, reference, old_ground))
-        }
-        _ => None,
-    };
+    let is_old_ground = old_ground(image, skip, before, road);
     let old_look = before.ground.unwrap_or(road.ground);
-    let is_old_ground = |f: u32| match &ground_faces {
-        Some(faces) if !faces.is_empty() => faces.contains(&f),
-        _ => image
-            .faces
-            .get(f as usize)
-            .is_some_and(|face| Look::of(face) == old_look),
-    };
     sculpt::carry_heights(
         image,
         &is_old_ground,
@@ -205,6 +193,53 @@ pub fn carry_sculpt(
         new_ground,
         HEIGHT * UNIT,
     )
+}
+
+/// The faces of `image` an Apply takes for the road lines' own ground, whose height it carries over
+/// (`carry_sculpt`): those the record of what the roads laid has as ground, else those of the
+/// ground's look.
+fn old_ground<'a>(
+    image: &'a CourseImage,
+    skip: &dyn Fn(u32) -> bool,
+    before: &Before,
+    road: &Road,
+) -> impl Fn(u32) -> bool + 'a {
+    let ground_faces = match (&before.reference, before.ground) {
+        (Some(reference), Some(old_ground)) => {
+            Some(road_carry::ground_faces(image, skip, reference, old_ground))
+        }
+        _ => None,
+    };
+    let old_look = before.ground.unwrap_or(road.ground);
+    move |f: u32| match &ground_faces {
+        Some(faces) if !faces.is_empty() => faces.contains(&f),
+        _ => image
+            .faces
+            .get(f as usize)
+            .is_some_and(|face| Look::of(face) == old_look),
+    }
+}
+
+/// Which faces of the stage of `image` and `session` an Apply of its road lines carries the height
+/// of (by face number): the ground sculpted (or bumped) on them comes back on the ground the roads
+/// lay again. `laid` is what the last Apply laid. None when the stage's main road is not a road
+/// line's; every face no when the road line's ground and road share one look (nothing is carried).
+pub fn carried_ground(
+    image: &CourseImage,
+    session: &Session,
+    laid: Option<&CourseImage>,
+) -> Option<Vec<bool>> {
+    let main = session.lines().iter().find_map(|l| match l.spec {
+        Spec::Road(r) if r.main => Some(l.built_from.as_ref().map_or(r, |w| w.road)),
+        _ => None,
+    })?;
+    if main.ground == main.first.road {
+        return Some(vec![false; image.faces.len()]);
+    }
+    let before = before_of(image, laid.cloned(), Some(main));
+    let skip = hand_work(session);
+    let is_ground = old_ground(image, &skip, &before, &main);
+    Some((0..image.faces.len() as u32).map(is_ground).collect())
 }
 
 /// The player's hand work on the old stage laid on `new`; with nothing to tell it from, nothing is

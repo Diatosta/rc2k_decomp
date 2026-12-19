@@ -2375,6 +2375,9 @@ pub(super) fn make_new(editor: &mut Editor) {
         Tool::Line => {
             editor.refuse("nothing made: Apply builds the line being edited");
         }
+        Tool::Sculpt if editor.sculpt.mode == super::sculpt::Mode::Bumps => {
+            super::sculpt_bumps::enter(editor);
+        }
         Tool::Sculpt => {
             editor.refuse("nothing made: drag over the ground to sculpt it");
         }

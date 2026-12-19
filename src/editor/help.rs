@@ -158,6 +158,18 @@ const TOPICS: [Topic; 28] = [
                 "A stroke is one step: Ctrl+Z takes it back, Ctrl+Y puts it back. The right button or Escape gives a stroke up while it is held.",
                 "The points are saved with the stage's edits like any moved point. In a stage made with a road line, sculpt after Apply: a later Apply of the road line lays the new ground over what was sculpted, carrying the ground's height with it.",
             ]),
+            Block::Heading("Bumps"),
+            Block::Text(
+                "The Bumps stroke lays bumps over the ground: rolling land, mounds or hollows, from a noise that the same settings and seed make the same on every machine. They show at once, before they are applied, and follow every change of the settings while they show.",
+            ),
+            Block::Bullets(&[
+                "Where: Box (press on the ground and drag), Outline (click each corner; click the first again or press Enter to close it), Brush (hold the left button and sweep; more strokes add to it) or Along a road (click a road, or Every road: a band From and To metres beyond the edge of what the road lays, on one side or both).",
+                "Height: the most a place rises or falls. Size: about the width of a bump. Detail: layers of smaller bumps on the first. Seed: another seed, other bumps (Next seed). Shape: rolling (up and down), mounds (up only) or hollows (down only).",
+                "Edge: the bumps rise from nothing at the border of the box, the outline or the band over this many metres, so there is no step. Keep clear of the roads: they come down to nothing at the edge of what the roads lay.",
+                "The road, its verges and sidewalks, walls and fences never move; nor does the ground's edge they share, so the land stays joined to them. Objects rise and fall with the ground they stand on.",
+                "Enter (or Apply bumps) makes them one step of undo; Escape, the right button (or Drop) drops them. Bumps smaller than about twice the spacing of the ground's points do not show: the points move, nothing is added between them.",
+                "In a stage made with a road line, bump after Apply: a later Apply carries the bumps to the ground it lays again, as it carries sculpted ground.",
+            ]),
         ],
     },
     Topic {

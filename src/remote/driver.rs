@@ -737,6 +737,22 @@ fn run(o: &Owners<'static>, line: &str) {
         ),
         // The player's car's damage words as the race started with them (the 13 the race keeps of
         // the record's 14: the parts a service repairs, the tyres' last), `tools/remote.py damage`.
+        // The first car's place (metres) in the race, its height too: what the car stands on
+        // (`tools/remote.py carplace`).
+        ("carplace", []) => {
+            let blocks = o.race.car_blocks();
+            let car = &blocks.cars[0];
+            let metres = |k: usize| {
+                f64::from(car.position[k].to_bits() as i32)
+                    / f64::from(rc2k_core::stage_edit::image::UNIT)
+            };
+            Some(format!(
+                "car place {:.3} {:.3} {:.3}",
+                metres(0),
+                metres(1),
+                metres(2)
+            ))
+        }
         ("damage", []) => Some(format!(
             "{:?}",
             o.race.shared.state.data().settings.cars[0].damage
@@ -830,7 +846,7 @@ fn run(o: &Owners<'static>, line: &str) {
             | "editorpace" | "editorobject" | "editorline" | "editorobjects" | "editorslot"
             | "editorscene" | "editornewscene" | "editorput" | "editortarget" | "editorpicture"
             | "editoraddpicture" | "editoraddasset" | "editorchoose" | "editormap"
-            | "editormakepicture" | "editormeasure",
+            | "editormakepicture" | "editormeasure" | "editorbumps",
             words,
         ) => {
             let mut question = vec![&command["editor".len()..]];
