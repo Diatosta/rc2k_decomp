@@ -126,7 +126,7 @@ fn turn_between(back: V2, at: V2, ahead: V2) -> Option<(f64, V2, V2)> {
 /// points do not hide a turn the road makes over the junction and far ones do not count a turn
 /// beyond it.
 fn reach_of(road: &Road) -> f64 {
-    f64::from(road.half_width + road.verge_width + road.kerb_radius) / 1000.0
+    f64::from(road.first.half_width + road.first.verge_width + road.kerb_radius) / 1000.0
 }
 
 /// The place `reach` metres from vertex `k` along the polyline `points`, ahead or back (its end
@@ -255,7 +255,7 @@ const MARK_HEAD: f64 = 1.5;
 pub fn direction_marks(line: &Line, road: &Road, k: usize, side: Side) -> Option<DirectionMarks> {
     let ahead = direction_at(line, road, k)?;
     let at = line.points.get(k)?.metres();
-    let reach = f64::from(road.half_width) / 1000.0 + MARK_PAST_EDGE;
+    let reach = f64::from(road.first.half_width) / 1000.0 + MARK_PAST_EDGE;
     let to = |d: V2, by: f64| [at[0] + d[0] * by, at[1] + d[1] * by];
     let arrow = |from: V2, d: V2, length: f64| -> Vec<[V2; 2]> {
         let tip = [from[0] + d[0] * length, from[1] + d[1] * length];
@@ -466,9 +466,9 @@ pub fn place(
         .cloned()
         .ok_or("the road line is not there")?;
     let at = line.points[k];
-    // A side road starts with the section the road has at the point: it looks as the road it
-    // leaves does there.
-    let section = line.section_at(k);
+    // A side road starts with the section the road has at the point (its first section): it looks
+    // as the road it leaves does there.
+    let first = line.section_at(k).unwrap_or(plan.road.first);
     if plan.square {
         line.points[k].corner = Some(kerb);
         line.points[k].radius = None;
@@ -483,6 +483,7 @@ pub fn place(
                 first_new + n as u32,
                 Spec::Road(Road {
                     main: false,
+                    first,
                     ..plan.road
                 }),
             );
@@ -491,7 +492,6 @@ pub fn place(
             let mut mouth = LinePoint::new(at.x, at.z);
             mouth.corner = Some(kerb);
             mouth.attach = Some(road_attach::at_point(id, k));
-            mouth.section = section;
             side_line.points = vec![mouth, LinePoint::new(far(at.x, dir[0]), far(at.z, dir[1]))];
             side_line
         })
@@ -504,6 +504,7 @@ mod tests {
     use super::*;
     use crate::stage_edit::look::Look;
     use crate::stage_edit::road_line::build_stage;
+    use crate::stage_edit::road_sections::RoadSection;
 
     fn settings() -> Road {
         let look = |texture| Look {
@@ -512,8 +513,11 @@ mod tests {
             ..Look::default()
         };
         Road {
-            road: look(0x44),
-            verge: look(0x50),
+            first: RoadSection {
+                road: look(0x44),
+                verge: look(0x50),
+                ..RoadSection::default()
+            },
             ground: look(0x57),
             ..Road::default()
         }
@@ -625,8 +629,12 @@ mod tests {
             2,
         )
         .unwrap();
-        assert_eq!(placed.sides[0].points[0].section, Some(section));
-        assert_eq!(placed.sides[0].points[1].section, None);
+        let first = |l: &Line| match l.spec {
+            Spec::Road(r) => r.first,
+            _ => panic!("not a road"),
+        };
+        assert_eq!(first(&placed.sides[0]), section);
+        assert!(placed.sides[0].points.iter().all(|p| p.section.is_none()));
         let placed = place(
             &[line.clone()],
             1,
@@ -637,10 +645,11 @@ mod tests {
             2,
         )
         .unwrap();
-        assert_eq!(placed.sides[0].points[0].section, None);
+        assert_eq!(first(&placed.sides[0]), first(&line));
         // "Start a side road here" does the same.
         let side = crate::stage_edit::line_tool::side_road(9, &line, settings(), 3).unwrap();
-        assert_eq!(side.points[0].section, Some(section));
+        assert_eq!(first(&side), section);
+        assert_eq!(side.points[0].section, None);
         assert_eq!(
             (side.points[0].x, side.points[0].z),
             (line.points[3].x, line.points[3].z)

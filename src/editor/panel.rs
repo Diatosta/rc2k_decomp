@@ -377,6 +377,10 @@ fn step_stage(editor: &mut Editor, redo: bool) -> bool {
 /// whole course of a stage of the mod's.
 pub(super) fn save_now(editor: &mut Editor) -> bool {
     let worked = save_edits_and_document(editor);
+    if worked && let Some(line) = super::lines::old_shape_saved(editor) {
+        crate::program_log::log(&format!("editor: {line}"));
+        editor.message = format!("{}; {line}", editor.message);
+    }
     // The reference pictures go beside the edits.
     if let Some(line) = super::reference_images::save(editor) {
         editor.message = format!("{}; {line}", editor.message);

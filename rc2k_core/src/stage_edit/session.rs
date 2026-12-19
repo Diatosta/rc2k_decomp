@@ -1215,6 +1215,11 @@ impl Session {
     /// Changes the lines (one step): their points and settings. The faces they made stay as they are
     /// until a line is built again. `None` where nothing changes.
     pub fn set_lines(&mut self, image: &mut CourseImage, mut after: Vec<Line>) -> Option<Changed> {
+        // A road's first point holds no section of its own: one a change left there is the road's
+        // first section.
+        for line in &mut after {
+            line.settle_first_section();
+        }
         // The ends attached to a road go with it in the same step. Where that cannot be done
         // (the reason is `road_attach::resolve`'s, shown by the line's panel and by Apply) the
         // ends stay where they were.
@@ -1790,6 +1795,11 @@ impl Session {
     }
 
     /// The edits are saved: nothing is unsaved now (the steps stay for undo).
+    /// What reading the edit list found to tell (`EditList::read_notes`), taken: it is said once.
+    pub fn take_read_notes(&mut self) -> Vec<super::road_file::ReadNote> {
+        std::mem::take(&mut self.list.read_notes)
+    }
+
     pub fn saved(&mut self) {
         self.saved_at = self.undo.len();
     }

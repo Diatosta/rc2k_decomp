@@ -207,56 +207,28 @@ pub(super) fn kerb_angle_row(ui: &Ui, angle: i32) -> Option<i32> {
     moved.then_some(value)
 }
 
-/// Whose looks a panel's bands set: a road line's (the Item panel) or a section's (the point's).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Owner {
-    Line,
-    Section,
-}
+/// The context a section's band headers are kept under (`rc2k_core::stage_edit::ui_scale::BANDS`).
+const BAND_CONTEXT: &str = "section";
+/// The id the turn combos of a section's bands are made under.
+const TURN_ID: &str = "secturn";
 
-impl Owner {
-    /// The context the band headers are kept under (`rc2k_core::stage_edit::ui_scale::BANDS`).
-    fn context(self) -> &'static str {
-        match self {
-            Owner::Line => "line",
-            Owner::Section => "section",
-        }
-    }
-
-    /// The id the turn combos of this owner's bands are made under.
-    fn turn_id(self) -> &'static str {
-        match self {
-            Owner::Line => "roadturn",
-            Owner::Section => "secturn",
-        }
-    }
-
-    /// The places the texture browser gives to: the band's texture and its picture over.
-    fn targets(self, band: Band) -> (PickTarget, PickTarget) {
-        match (self, band) {
-            (Owner::Line, Band::Road) => (PickTarget::LineRoad, PickTarget::LineRoadOver),
-            (Owner::Line, Band::Verge) => (PickTarget::LineVerge, PickTarget::LineVergeOver),
-            (Owner::Line, Band::Ground) => (PickTarget::LineGround, PickTarget::LineGroundOver),
-            (Owner::Section, Band::Road) => (PickTarget::SectionRoad, PickTarget::SectionRoadOver),
-            (Owner::Section, Band::Verge) => {
-                (PickTarget::SectionVerge, PickTarget::SectionVergeOver)
-            }
-            // A section sets no ground picture: nothing is picked there.
-            (Owner::Section, Band::Ground) => (PickTarget::LineGround, PickTarget::LineGroundOver),
-        }
+/// The places the texture browser gives to for a band of a section: the band's texture and its
+/// picture over. The ground's picture is the line's (a section sets its fade and turn only).
+fn targets(band: Band) -> (PickTarget, PickTarget) {
+    match band {
+        Band::Road => (PickTarget::SectionRoad, PickTarget::SectionRoadOver),
+        Band::Verge => (PickTarget::SectionVerge, PickTarget::SectionVergeOver),
+        Band::Ground => (PickTarget::LineGround, PickTarget::LineGroundOver),
     }
 }
 
-/// What a band shows of its owner.
+/// What a band of a section shows.
 #[derive(Clone, Copy)]
 pub(super) struct Shown {
-    /// The band's look, with the rows of its texture and picture over; `None` where the owner
-    /// sets no picture of the band (a section's ground, which has the fade and the turn only).
-    pub look: Option<Look>,
+    /// The band's look, with the rows of its texture and picture over.
+    pub look: Look,
     /// The fade of the picture over.
     pub fade: Fade,
-    /// Whether the fade's rows are shown when there is no look (the picture over is the line's).
-    pub fade_shown: bool,
     /// The turn of the band's picture.
     pub turn: PictureTurn,
 }
@@ -266,50 +238,36 @@ pub(super) struct Shown {
 pub(super) enum Change {
     Look(Look),
     Over(Look, Fade),
-    Fade(Fade),
     Turn(PictureTurn),
 }
 
-/// One band of looks under its header: the texture, the picture over with its fade, and the turn
-/// of its picture, as far as `shown` has them. What changed, when something did.
+/// One band of a section's looks under its header: the texture, the picture over with its fade,
+/// and the turn of its picture. What changed, when something did.
 pub(super) fn band_rows(
     ui: &Ui,
     editor: &mut Editor,
-    owner: Owner,
     band_of: Band,
     shown: Shown,
 ) -> Option<Change> {
-    let _id = ui.push_id(owner.context());
-    let _table = band(ui, owner.context(), band_of.title())?;
-    let (pick, over) = owner.targets(band_of);
+    let _id = ui.push_id(BAND_CONTEXT);
+    let _table = band(ui, BAND_CONTEXT, band_of.title())?;
+    let (pick, over) = targets(band_of);
     let mut changed = None;
-    match shown.look {
-        Some(look) => {
-            texture_row(
-                ui,
-                editor,
-                pick,
-                "Texture",
-                look,
-                |_, picked| changed = Some(Change::Look(picked)),
-                || false,
-            );
-            if let Some((look, fade)) =
-                over_rows(ui, editor, over, band_of.title(), look, shown.fade)
-            {
-                changed = Some(Change::Over(look, fade));
-            }
-        }
-        None => {
-            if shown.fade_shown
-                && let Some(fade) = fade_rows(ui, band_of.title(), shown.fade)
-            {
-                changed = Some(Change::Fade(fade));
-            }
-        }
+    texture_row(
+        ui,
+        editor,
+        pick,
+        "Texture",
+        shown.look,
+        |_, picked| changed = Some(Change::Look(picked)),
+        || false,
+    );
+    if let Some((look, fade)) = over_rows(ui, editor, over, band_of.title(), shown.look, shown.fade)
+    {
+        changed = Some(Change::Over(look, fade));
     }
     if let Some(strip) = band_of.strip()
-        && let Some(turn) = turn_row(ui, "Picture turn", strip, shown.turn, owner.turn_id())
+        && let Some(turn) = turn_row(ui, "Picture turn", strip, shown.turn, TURN_ID)
     {
         changed = Some(Change::Turn(turn));
     }

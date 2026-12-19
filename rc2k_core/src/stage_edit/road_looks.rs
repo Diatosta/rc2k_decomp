@@ -209,14 +209,15 @@ pub fn strip_look(look: Look) -> Look {
     }
 }
 
-/// The textures of every road line among `lines`: the three looks of each and the road looks of
-/// its sections, each once, in the order met.
+/// The textures of every road line among `lines`: the looks of each one's sections (its first and
+/// its points') and its ground, each once, in the order met.
 pub fn road_textures<'a>(roads: impl IntoIterator<Item = (&'a Road, &'a [LinePoint])>) -> Vec<u16> {
     let mut wanted: Vec<u16> = Vec::new();
     for (road, points) in roads {
         // A section's road (and its run of pictures), its verge, and where it has sidewalks their
         // tops and kerbs: what the builder lays and a junction cuts.
-        let sections = points.iter().filter_map(|p| p.section).flat_map(|s| {
+        let all = std::iter::once(road.first).chain(points.iter().filter_map(|p| p.section));
+        let sections = all.flat_map(|s| {
             let walks: Vec<u16> = if s.sidewalks.sides == Sides::None {
                 Vec::new()
             } else {
@@ -231,10 +232,7 @@ pub fn road_textures<'a>(roads: impl IntoIterator<Item = (&'a Road, &'a [LinePoi
                 .chain([s.verge.texture])
                 .chain(walks)
         });
-        for t in [road.road.texture, road.verge.texture, road.ground.texture]
-            .into_iter()
-            .chain(sections)
-        {
+        for t in sections.chain([road.ground.texture]) {
             if !wanted.contains(&t) {
                 wanted.push(t);
             }
@@ -341,48 +339,52 @@ impl Textures<'_> {
         self.own(kind, record)
     }
 
-    /// `road` with the pictures of its road, verge and ground that are laid from the world's x and z
-    /// (which do not turn with the road) replaced by textures of the stage's own with the same
-    /// picture laid by the face's corners: the strips beside the road then lie along it as the
-    /// road's own faces do.
-    pub fn turned_road(&mut self, road: Road) -> Road {
-        Road {
-            road: self.turned_look(road.road),
-            verge: self.turned_look(road.verge),
-            ground: self.turned_look(road.ground),
-            ..road
-        }
-    }
-
-    /// The points of a road line with the road looks of their sections turned as `turned_road` does.
-    pub fn turned_points(&mut self, points: &[LinePoint]) -> Vec<LinePoint> {
-        points
+    /// The road line `road` with `points`, the pictures of its sections and of its ground that are
+    /// laid from the world's x and z (which do not turn with the road) replaced by textures of the
+    /// stage's own with the same picture laid by the face's corners: the strips beside the road
+    /// then lie along it as the road's own faces do. The stage's own textures are numbered in the
+    /// order they are met: the first section's, the other sections' along the line, the ground's.
+    pub fn turned_road(&mut self, road: Road, points: &[LinePoint]) -> (Road, Vec<LinePoint>) {
+        let first = self.turned_section(road.first);
+        let points = points
             .iter()
             .map(|p| LinePoint {
-                section: p.section.map(|s| RoadSection {
-                    road: self.turned_look(s.road),
-                    run: s.run.map(|t| {
-                        self.turned_look(Look {
-                            texture: t,
-                            ..s.road
-                        })
-                        .texture
-                    }),
-                    verge: self.turned_look(s.verge),
-                    sidewalks: Sidewalks {
-                        look: self.turned_look(s.sidewalks.look),
-                        kerb_look: s.sidewalks.kerb_look.map(|k| self.turned_look(k)),
-                        left: s
-                            .sidewalks
-                            .left
-                            .map(|w| w.map_looks(|l| self.turned_look(l))),
-                        ..s.sidewalks
-                    },
-                    ..s
-                }),
+                section: p.section.map(|s| self.turned_section(s)),
                 ..*p
             })
-            .collect()
+            .collect();
+        let road = Road {
+            first,
+            ground: self.turned_look(road.ground),
+            ..road
+        };
+        (road, points)
+    }
+
+    /// The section `s` with its road (and its run), verge and sidewalks' looks turned as
+    /// `turned_look` does.
+    fn turned_section(&mut self, s: RoadSection) -> RoadSection {
+        RoadSection {
+            road: self.turned_look(s.road),
+            run: s.run.map(|t| {
+                self.turned_look(Look {
+                    texture: t,
+                    ..s.road
+                })
+                .texture
+            }),
+            verge: self.turned_look(s.verge),
+            sidewalks: Sidewalks {
+                look: self.turned_look(s.sidewalks.look),
+                kerb_look: s.sidewalks.kerb_look.map(|k| self.turned_look(k)),
+                left: s
+                    .sidewalks
+                    .left
+                    .map(|w| w.map_looks(|l| self.turned_look(l))),
+                ..s.sidewalks
+            },
+            ..s
+        }
     }
 }
 
@@ -466,17 +468,22 @@ mod tests {
             listed: &[],
         };
         let road = Road {
-            road: look(0x44),
-            verge: look(0x57),
+            first: RoadSection {
+                road: look(0x44),
+                verge: look(0x57),
+                ..RoadSection::default()
+            },
             ground: look(0x57),
             ..Road::default()
         };
-        let turned = t.turned_road(road);
-        assert_eq!(turned.road.texture, 256);
-        assert_eq!((turned.verge.texture, turned.ground.texture), (257, 257));
         let mut point = LinePoint::new(1, 2);
-        point.section = Some(RoadSection::of_road(&road));
-        let points = t.turned_points(&[LinePoint::new(0, 0), point]);
+        point.section = Some(road.first);
+        let (turned, points) = t.turned_road(road, &[LinePoint::new(0, 0), point]);
+        assert_eq!(turned.first.road.texture, 256);
+        assert_eq!(
+            (turned.first.verge.texture, turned.ground.texture),
+            (257, 257)
+        );
         assert_eq!(points[0], LinePoint::new(0, 0));
         assert_eq!(points[1].section.map(|s| s.road.texture), Some(256));
         assert_eq!(points[1].section.map(|s| s.verge.texture), Some(257));
@@ -508,26 +515,32 @@ mod tests {
     #[test]
     fn the_textures_of_the_roads_are_each_named_once_in_the_order_met() {
         let road = Road {
-            road: look(1),
-            verge: look(2),
+            first: RoadSection {
+                road: look(1),
+                verge: look(2),
+                ..RoadSection::default()
+            },
             ground: look(3),
             ..Road::default()
         };
         let other = Road {
-            road: look(3),
-            verge: look(4),
+            first: RoadSection {
+                road: look(3),
+                verge: look(4),
+                ..RoadSection::default()
+            },
             ground: look(1),
             ..Road::default()
         };
         let mut point = LinePoint::new(0, 0);
         point.section = Some(RoadSection {
             road: look(9),
-            ..RoadSection::of_road(&road)
+            ..road.first
         });
         let points = [point];
         assert_eq!(
             road_textures([(&road, &points[..]), (&other, &[][..])]),
-            vec![1, 2, 3, 9, 4]
+            vec![1, 2, 9, 3, 4]
         );
         assert!(road_textures([]).is_empty());
         // A section with sidewalks: their tops and kerbs too (the junctions cut them).
@@ -539,7 +552,7 @@ mod tests {
         walked.section = Some(section);
         assert_eq!(
             road_textures([(&road, &[walked][..])]),
-            vec![1, 2, 3, 9, 7, 8]
+            vec![1, 2, 9, 7, 8, 3]
         );
     }
 }

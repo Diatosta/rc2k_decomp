@@ -4,18 +4,14 @@
 //! the button.
 
 /// The one place a "Pick..." button puts its texture. Every button has its own, so two buttons that
-/// read alike (a line's verge and a section's verge) can never be mistaken for each other.
+/// read alike (a section's sidewalk and its left sidewalk) can never be mistaken for each other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PickTarget {
-    LineRoad,
-    LineVerge,
     LineGround,
     SectionRoad,
     SectionVerge,
     SectionSidewalk,
     SectionKerb,
-    LineRoadOver,
-    LineVergeOver,
     LineGroundOver,
     SectionRoadOver,
     SectionVergeOver,
@@ -39,15 +35,11 @@ impl PickTarget {
     #[cfg(feature = "remote")]
     pub fn by_name(name: &str) -> Option<Self> {
         Some(match name {
-            "line-road" => Self::LineRoad,
-            "line-verge" => Self::LineVerge,
             "line-ground" => Self::LineGround,
             "section-road" => Self::SectionRoad,
             "section-verge" => Self::SectionVerge,
             "section-sidewalk" => Self::SectionSidewalk,
             "section-kerb" => Self::SectionKerb,
-            "line-road-over" => Self::LineRoadOver,
-            "line-verge-over" => Self::LineVergeOver,
             "line-ground-over" => Self::LineGroundOver,
             "section-road-over" => Self::SectionRoadOver,
             "section-verge-over" => Self::SectionVergeOver,
@@ -71,15 +63,11 @@ impl PickTarget {
     /// What the browser says it is picking for.
     pub fn label(self) -> &'static str {
         match self {
-            Self::LineRoad => "the line's road",
-            Self::LineVerge => "the line's verge",
             Self::LineGround => "the line's ground",
             Self::SectionRoad => "the section's road",
             Self::SectionVerge => "the section's verge",
             Self::SectionSidewalk => "the section's sidewalk top",
             Self::SectionKerb => "the section's kerb",
-            Self::LineRoadOver => "the line's picture over the road",
-            Self::LineVergeOver => "the line's picture over the verge",
             Self::LineGroundOver => "the line's picture over the ground",
             Self::SectionRoadOver => "the section's picture over the road",
             Self::SectionVergeOver => "the section's picture over the verge",
@@ -169,17 +157,17 @@ mod tests {
         assert_eq!(pick.armed(), Some(PickTarget::SectionVerge));
         assert!(pick.give(7));
         assert_eq!(pick.armed(), None);
-        assert_eq!(pick.take(PickTarget::LineRoad), None);
+        assert_eq!(pick.take(PickTarget::SectionRoad), None);
         assert_eq!(pick.take(PickTarget::SectionVerge), Some(7));
         assert_eq!(pick.take(PickTarget::SectionVerge), None);
     }
 
     #[test]
-    fn a_line_verge_and_a_section_verge_do_not_share_a_click() {
+    fn a_line_ground_and_a_section_verge_do_not_share_a_click() {
         let mut pick = TexturePick::default();
         pick.toggle(PickTarget::SectionVerge);
         assert!(pick.give(9));
-        assert_eq!(pick.take(PickTarget::LineVerge), None);
+        assert_eq!(pick.take(PickTarget::LineGround), None);
         assert_eq!(pick.take(PickTarget::SectionVerge), Some(9));
     }
 
