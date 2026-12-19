@@ -256,11 +256,17 @@ mod tests {
     #[test]
     fn a_sealed_block_opens() {
         let same = in_place();
-        let pc1_a: Vec<u8> = (0..28u8).map(|n| (n * 7 + 3) % 64).collect();
-        let pc1_b: Vec<u8> = (0..28u8).map(|n| (n * 5 + 11) % 64).collect();
-        let pc2: Vec<u8> = (0..48u8).map(|n| (n * 11 + 1) % 56 % 64).collect();
-        let expansion: Vec<u8> = (0..48u8).map(|n| (n * 3) % 32).collect();
-        let permutation: Vec<u8> = (0..32u8).map(|n| (n * 13) % 32).collect();
+        // Computed wide: the products pass a byte's range, the picks are reduced into it.
+        let picks = |count: usize, step: usize, add: usize, modulus: usize| -> Vec<u8> {
+            (0..count)
+                .map(|n| ((n * step + add) % modulus) as u8)
+                .collect()
+        };
+        let pc1_a = picks(28, 7, 3, 64);
+        let pc1_b = picks(28, 5, 11, 64);
+        let pc2 = picks(48, 11, 1, 56);
+        let expansion = picks(48, 3, 0, 32);
+        let permutation = picks(32, 13, 0, 32);
         let cipher = Cipher {
             pc1: [&pc1_a, &pc1_b],
             pc2: &pc2,
