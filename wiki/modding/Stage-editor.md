@@ -649,8 +649,34 @@ Apply). The Item panel's Tool section sets how:
 - **Undo.** A stroke is one step (Ctrl+Z, Ctrl+Y); the points go into the edit list as moved points, the same as a hand move.
   The right button or Escape gives up a stroke while it is held. In a mode of a mod that takes the editor's moves (the connected rally's join editor) a stroke is an entry of the mode's document, *Ground sculpted* (the places it moved and how far, in as many entries as the text of each holds, one undo step; a stroke of more than 4096 places is refused with the reason, a smaller circle does it); the objects on the ground follow as in any stage and the stroke is shown at once, the course made again from the entries a moment later. A stroke is not begun while the last one is still being made.
 
+**Bumps.** The fourth stroke, *Bumps*, lays bumps over the ground: rolling land, mounds or hollows. It makes them from a noise
+(gradient noise in up to four layers, worked out with whole-number hashing and plain arithmetic), so the same settings and seed give the
+same land on every machine; nothing about it is random or depends on the time. The Item panel sets:
+
+- **Where.** *Box*: press on the ground and drag a box. *Outline*: click the ground at each corner; click the first corner again (a ring
+  marks it) or press **Enter** to close it. *Brush*: hold the left button and sweep the circle (the wheel sets its radius, as for a stroke);
+  more strokes add to the bumps shown. *Along a road* (a stage made with road lines): click a road, or beside it, for a band beside that
+  road, or press **Every road**; the band lies **From** and **To** metres beyond the edge of what the road lays (its surface, verges and
+  sidewalks), on **Both sides**, the **Left side** or the **Right side** (as the road line runs).
+- **How.** **Height** (0.1 to 30 m): the most a place rises or falls. **Size** (2 to 500 m): about the width of one bump. **Detail** (1 to 4):
+  layers of bumps each half the size and half the height of the one before. **Seed**: another number, other bumps (**Next seed** adds 1).
+  **Shape**: *Rolling* (up and down), *Mounds* (up only, the ground between them as it was) or *Hollows* (down only).
+- **The edges.** The bumps rise from nothing at the border of a box, an outline or a band over its **Edge** (1 to 200 m), and fade out to a
+  brush's rim, so no border leaves a step. **Keep clear of the roads** (0 to 100 m) brings them down to nothing at the edge of what the roads
+  lay over that distance.
+- **What moves.** The ground's points (with *Include the ground beyond the course*, the banks beyond the course's edge too). The road, its
+  verges and sidewalks, the walls and fences never move, and neither does a point the ground shares with them, so the land beside a road
+  stays joined to its edge with no gap. Where two pieces of ground meet without sharing their points (a corner of one lying on the
+  other's edge), the corner follows that edge, so no crack opens; an Apply that carries sculpted or bumped ground does the same. In a
+  stage made with a road line only the road line's own ground moves (the points an Apply carries over, see below). Objects rise and fall with the ground face they stand on. The points move, none are added: bumps smaller than about
+  twice the spacing of the ground's points (16 m on the eased land of a road line) cannot show.
+- **Shown before they are applied.** What is drawn shows the bumps at once in the view, and every change of a setting shows them again.
+  **Enter** or **Apply bumps** makes them one step of undo (moved points in the edit list, as a stroke); **Escape**, the right button or
+  **Drop** drops them, and so does another tool, another stroke, an undo or any other change of the stage. In a mode of a mod that takes the
+  editor's moves they are *Ground sculpted* entries like a stroke (more than 4096 points are refused: a smaller area).
+
 **Road lines.** The ground of a stage made with a road line is sculpted after Apply. Applying the road line again makes the stage again: the
-new ground takes the height the sculpted ground had over the flat at each place (ground the old stage did not reach stays flat), and the
+new ground takes the height the sculpted (or bumped) ground had over the flat at each place (ground the old stage did not reach stays flat), and the
 Item panel says how many points were carried over; the stage's other lines are then applied on that ground, so fences and poles follow it.
 Points of the road and verge, and anything sculpted with *Include the road*, are made flat again. A road line whose ground and road share one look cannot be told apart and gives flat ground.
 

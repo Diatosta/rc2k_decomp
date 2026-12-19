@@ -2250,6 +2250,8 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             // A paint stroke given up, or the eyedropper put down.
         } else if editor.sculpt.is_stroking() {
             super::sculpt::cancel(editor);
+        } else if super::sculpt_bumps::escape(editor) {
+            // The bumps shown (or the outline being drawn) dropped.
         } else if editor.drag.is_some() {
             super::panel::cancel_drag(editor);
         } else if editor.grab.is_some() {

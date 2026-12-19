@@ -1089,6 +1089,9 @@ fn tool_keys(editor: &Editor) -> String {
     if editor.tool == Tool::Mod {
         return super::mod_ui::tool_line(editor);
     }
+    if editor.tool == Tool::Sculpt && editor.sculpt.mode == super::sculpt::Mode::Bumps {
+        return super::sculpt_bumps::keys(editor).to_owned();
+    }
     match editor.tool {
         Tool::Move | Tool::Mod => {
             "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | right click: menu (arrows, Enter) | [ ] darken / lighten | L lay from above | , . turn the picture | F frame | Ctrl+J merge | F1 help"

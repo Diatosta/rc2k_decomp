@@ -173,6 +173,8 @@ mod save;
 #[cfg(debug_ui)]
 mod sculpt;
 #[cfg(debug_ui)]
+mod sculpt_bumps;
+#[cfg(debug_ui)]
 mod sections_ui;
 #[cfg(debug_ui)]
 mod stage_ui;
