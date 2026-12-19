@@ -460,6 +460,27 @@ whole-stage view.
 | Shift the picture's window up | Ctrl+Up | moves the picture's window a share of its height |
 | Shift the picture's window down | Ctrl+Down | moves the picture's window a share of its height |
 
+**Lines tool (its right-click menu)**
+
+| Command | Key | What it does |
+| --- | --- | --- |
+| Split here |  | splits the line at the right-clicked point (again: takes the split away) |
+| Start line here |  | the race starts at the right-clicked point of the main road (again: takes the mark away) |
+| Finish line here |  | the race finishes at the right-clicked point of the main road (again: takes the mark away) |
+| T junction, left |  | a T junction at the point, its side road to the left (left and right as driven from point 1) |
+| T junction, right |  | a T junction at the point, its side road to the right |
+| Fork, left |  | a fork at the point, the new road leaving to the left (works on bends) |
+| Fork, right |  | a fork at the point, the new road leaving to the right |
+| Crossroads |  | a crossroads at the point |
+| Square corner, left |  | a square corner at the point, turning left |
+| Square corner, right |  | a square corner at the point, turning right |
+| Start a side road here |  | a new secondary road starting at the point, at its height |
+| Start a section here |  | a new section of looks starting at the point |
+| Bend radius of the point |  | opens the point box with the cursor in the point's bend radius |
+| Delete the point |  | takes the point out of its line |
+| Take the line away |  | takes the right-clicked line away (one undo step) |
+| Select the whole line |  | picks every point of the right-clicked line |
+
 **Light**
 
 | Command | Key | Does |
