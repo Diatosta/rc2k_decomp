@@ -335,6 +335,7 @@ The original was a 32-bit Windows program on DirectX. Its platform side was not 
 - The fixed pauses between screens keep their length, but a key or a pad's button ends them and
   the window answers meanwhile; closing the window anywhere ends the game properly.
 - The Portuguese build's texts: the tyre change's title is no longer cut at its ends.
+- The texts this game adds are checked against the characters the game's fonts draw: a test fails when a translation uses one the fonts lack (the fonts draw every accented letter of Western European languages, `ª` and `º`, but not for example `€`, `…`, curly quotes or dashes), so none can vanish on screen. The Portuguese Mods page's help line now reads "1ª linha".
 
 ## Controllers and input
 

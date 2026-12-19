@@ -1072,6 +1072,32 @@ mod tests {
         assert_eq!(text(FIRST + 0xF0, None), None);
     }
 
+    /// Every character of every shipped text is one the fonts draw: none vanishes, and none was
+    /// turned into a `?` for lack of a place in Windows-1252.
+    #[test]
+    fn every_shipped_text_can_be_drawn() {
+        let mut problems = Vec::new();
+        for (name, text) in LANGUAGES {
+            let table: toml::Table = text.parse().unwrap();
+            let mut pairs = Vec::new();
+            flatten(&table, "", &mut pairs).unwrap();
+            for (key, value) in pairs {
+                let bytes = crate::files::ansi::ansi_bytes(&value);
+                if crate::files::ansi::ansi_text(&bytes) != value {
+                    problems.push(format!("{name} {key}: not in Windows-1252: {value:?}"));
+                }
+                let lacking: String = crate::strings::font_coverage::missing(&bytes)
+                    .iter()
+                    .map(|&code| crate::files::ansi::ansi_text(&[code]))
+                    .collect();
+                if !lacking.is_empty() {
+                    problems.push(format!("{name} {key}: no glyph for {lacking:?}"));
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
     #[test]
     fn a_language_is_found_by_its_name_in_any_case() {
         assert_eq!(for_language("PORTUGES").unwrap().unknown.len(), 0);
