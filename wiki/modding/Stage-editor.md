@@ -602,14 +602,27 @@ connected rally's join editor, where the gift is kept as entries of the mode's d
 I opens the **Paint and eyedropper** window (its close button puts both away until the next time X or I is held).
 
 **The eyedropper (hold I).** Hold I and click a face: its whole look is taken, and the window lists it: the picture (the texture, with the
-repeat and mirror its entry holds, and the picture over it), how the picture lies (its turn on the face), the four corner lights and
-the switches. The look stays taken until another is (also when the course is built again or saved and loaded: its pictures are found again in the new table by their kinds), and the eyedropper is now up: a plain click on a face gives it the ticked parts of the
-look (*picture*, *lay*, *light*, *switches*; the switches start unticked so that a stray click cannot make ground solid). The button
+repeat and mirror its entry holds, and the picture over it with its opacity at the four corners), how the picture lies (its turn on the
+face, or picture corners of its own, which a piece the knife or a builder cut carries), the four corner lights and the switches. The look stays taken until another is (also when the course is built again or saved and loaded: its pictures are found again in the new table by their kinds), and the eyedropper is now up: a plain click on a face gives it the ticked parts of the
+look (*picture*, *lay*, *light*, *switches*, and *opacity* when the taken face has a picture over; the switches start unticked so
+that a stray click cannot make ground solid, the opacity ticked). The button
 *Give to the selected faces* gives it to the selection. Escape (or the window's button) puts the eyedropper down so that clicks pick again.
 Each gift is one undo step (the picture, lay, switches and the light together). Ctrl+T, the New face tool's "Copy the picked face's look"
 and this are one code: Ctrl+T is the eyedropper's gift with only the picture ticked. A picture over a face's own stays unless *picture* and
 *lay* are both given: then the face gets the taken face's picture over, laid as it lies there, or loses its own when the taken face has
-none, so that it shows what the taken face shows (the window says "no picture over it" for such a face). In a mod's mode the lay is given with the picture only, the light is given as taken, each corner of a face getting the light of the taken face's matching corner (a bright top and a dark foot stay so), and the repeat and mirror of a mod's own texture entries are not carried. The lights go in the mode's document as corner-light entries (for each light, the corners that get it), named by the faces' own centres, so a face is found again even when its texture was changed by an entry before. In a mode the parts of one gift (the picture over, the picture with its lay, the switches, the lights) are one step of the document: if the mod's program refuses any of them, nothing of the gift is kept and its reason is said. A Lighten or Darken stroke in a mode is asked of all its faces at once, one step of the document; the faces end up selected. A mode's course is rebuilt after each gift by the mod's program, which takes the time any entry of the document takes (about a second on a quiet machine).
+none, so that it shows what the taken face shows (the window says "no picture over it" for such a face). *Opacity* gives the opacity of
+the picture over corner for corner, as the light is given: each corner of a face gets the taken face's matching corner's (corner 0 that
+of corner 0, and so on). The picture over is laid in the taken face's corner order, so a corner shows the same corner of that picture on
+both faces and its opacity follows the picture: a fade across a strip (clear by the road, whole at the verge) carries on along faces that
+lie the same way; a face laid the other way round gets it the other way round, as its picture is. It goes to the faces that have a
+picture over after the gift (the taken one, or their own when the picture is not given) and to no other. With the picture and the lay
+both given, a face's own picture corners become the taken face's (or are taken away when it has none, so that the picture is laid by
+its entry as on the taken face); a game stage's edit list keeps no picture corners for the stage's own faces, so such a gift to one of
+them is refused with the reason. In a mod's mode the lay is given with the picture only, the light and the opacity are given as taken
+(the opacities as corner-opacity entries, beside the corner-light ones), and a mod's own texture entry (one with a record of its own:
+a picture laid another way, repeated, mirrored) is given with its record, so the faces get the same entry, not the first of the kind.
+A face's own picture corners are not given in a mod's mode (the mode's document has no entry for them: the builder makes them when it
+cuts tiles; the window and the message say so), nor the record of the picture over's entry (its entry names the kind only). The lights go in the mode's document as corner-light entries (for each light, the corners that get it), named by the faces' own centres, so a face is found again even when its texture was changed by an entry before. In a mode the parts of one gift (the picture over, the picture with its lay, the switches, the lights, the opacities) are one step of the document: if the mod's program refuses any of them, nothing of the gift is kept and its reason is said. A Lighten or Darken stroke in a mode is asked of all its faces at once, one step of the document; the faces end up selected. A mode's course is rebuilt after each gift by the mod's program, which takes the time any entry of the document takes (about a second on a quiet machine).
 
 **Paint mode (hold X).** (Not while a G grab is going: X, Y and Z then only lock the grab to an axis, and I does nothing.) Hold X and press the left button over the course, then sweep: a ring shows the brush (a sphere of the chosen radius
 on the face under the mouse, 0.5 to 100 m; the wheel sets it while X is held and the camera stays, Shift and the wheel in finer steps) and the faces it will

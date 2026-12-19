@@ -4,21 +4,26 @@
 //! case, and each gift is one step to undo.
 
 use super::panel::{looks_to_change_in, said};
+use super::state::Target;
 use super::state::{Editor, Mode};
-use rc2k_core::stage_edit::dropper::{OverGift, Parts, Taken};
+use rc2k_core::race::extended_course::OVER_PICTURE;
+use rc2k_core::stage_edit::dropper::{CornersGift, OverGift, Parts, Taken};
 use rc2k_core::stage_edit::image::is_drawn;
 use rc2k_core::stage_edit::light::{LightEdit, corner_lights};
 use rc2k_core::stage_edit::look::{Look, corner_points, lights_of};
+use rc2k_core::stage_edit::over::opacity_of;
+use rc2k_core::stage_edit::placement::record_hex;
+use rc2k_core::stage_edit::session::GivenLook;
 use rc2k_program::editor::calls::{HostEditIn, NO_ORDER, PlacedFace};
 use rc2k_program::editor::mode::HostEdits;
 
 /// What is given.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Gift {
     /// A texture of the course's table as the faces' own picture.
     Picture(u16),
-    /// The parts of a taken look.
-    Look(Taken, Parts),
+    /// The parts of a taken look (boxed: it carries a texture record).
+    Look(Box<Taken>, Parts),
     /// The light of the faces' corners set or stepped (up positive), in every face that uses them.
     Light(LightEdit),
 }
@@ -36,6 +41,17 @@ pub(super) fn give(editor: &mut Editor, faces: &[u32], gift: Gift) -> bool {
         Gift::Look(taken, parts) => look(editor, &faces, &taken, parts),
         Gift::Light(edit) => light(editor, &faces, edit),
     }
+}
+
+/// The look of face `face` of the course as it is edited, with its picture's texture entry's own
+/// record (its repeat and mirror) when the entry has one; `None` for a face that is not drawn.
+pub(super) fn taken_of(editor: &Editor, face: u32) -> Option<Taken> {
+    let taken = Taken::of(&editor.image, face)?;
+    let record = editor
+        .texture_entries()
+        .nth(usize::from(taken.look.texture))
+        .and_then(|(_, record)| record);
+    Some(taken.with_record(record))
 }
 
 /// The texture `texture` as the faces' first picture (a picture over theirs stays).
@@ -70,32 +86,29 @@ fn picture(editor: &mut Editor, faces: &[u32], texture: u16) -> bool {
     }
 }
 
-/// The parts `parts` of the taken look; the looks and the lights go in one step.
+/// The parts `parts` of the taken look; the looks, the lights, the opacities of the pictures over
+/// and the faces' own picture corners go in one step.
 fn look(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts) -> bool {
     if parts.is_empty() {
         editor.refuse("not changed: no part of the look is ticked to give");
         return false;
     }
-    if parts == Parts::PICTURE_ONLY {
+    // A mode gives an entry's own record only with the picture laid: Ctrl+T's plain picture is
+    // the texture's place otherwise.
+    if parts == Parts::PICTURE_ONLY && (editor.program.is_none() || taken.record.is_none()) {
         return picture(editor, faces, taken.look.texture);
     }
     if editor.program.is_some() {
         return look_in_mode(editor, faces, taken, parts);
     }
-    let mut looks = Vec::new();
-    let mut lights = Vec::new();
-    for &face in faces {
-        let bytes = &editor.image.faces[face as usize];
-        looks.push((face, taken.given(Look::of(bytes), parts)));
-        lights.push((face, taken.lights_given(lights_of(bytes), parts)));
-    }
-    // A face whose look stays is left to the session's own "nothing changes" for that part.
-    looks.retain(|&(face, new)| new != Look::of(&editor.image.faces[face as usize]));
-    lights.retain(|&(face, new)| new != lights_of(&editor.image.faces[face as usize]));
-    match editor
-        .session
-        .give_looks_and_lights(&mut editor.image, &looks, &lights)
-    {
+    let given = match given_look(editor, faces, taken, parts) {
+        Ok(given) => given,
+        Err(why) => {
+            editor.refuse(format!("not changed: {why}"));
+            return false;
+        }
+    };
+    match editor.session.give_look(&mut editor.image, &given) {
         Ok(changed) => {
             said(editor, Some(changed), "");
             true
@@ -107,6 +120,50 @@ fn look(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts) -> bool
     }
 }
 
+/// What giving `parts` of `taken` to `faces` changes in a course the editor keeps (not a mode's).
+/// Refused: own picture corners given to a game stage's own face, which its edit list cannot
+/// keep.
+fn given_look(
+    editor: &Editor,
+    faces: &[u32],
+    taken: &Taken,
+    parts: Parts,
+) -> Result<GivenLook, String> {
+    let mut given = GivenLook::default();
+    let corners = taken.corners_given(parts);
+    for &face in faces {
+        let bytes = &editor.image.faces[face as usize];
+        let (before, lights) = (Look::of(bytes), lights_of(bytes));
+        let after = taken.given(before, parts);
+        // A face whose look stays is left to the session's own "nothing changes" for that part.
+        if after != before {
+            given.looks.push((face, after));
+        }
+        let lit = taken.lights_given(lights, parts);
+        if lit != lights {
+            given.lights.push((face, lit));
+        }
+        if let Some(opacity) = taken.opacity_given(after, parts)
+            && opacity != opacity_of(bytes)
+        {
+            given.opacities.push((face, opacity));
+        }
+        for (gift, key) in corners.iter().zip([face, face | OVER_PICTURE]) {
+            if let CornersGift::Become(now) = *gift
+                && editor.image.pictures.get(&key).copied() != now
+            {
+                if matches!(editor.target, Target::Edits) && !editor.session.is_added_face(face) {
+                    return Err(format!(
+                        "face {face} is the stage's own, and an edit list keeps no picture corners of a stage's own face (the taken face has its own): untick the lay, or give it to faces added"
+                    ));
+                }
+                given.pictures.push((key, now));
+            }
+        }
+    }
+    Ok(given)
+}
+
 /// The look in a course a mod's mode builds: the picture (with the way it lies and the picture
 /// over it, when the lay is given too), the switches and the corners' lights are entries of the
 /// mode's document, asked of it as one step: all of them, or none when the mode refuses one (the
@@ -116,9 +173,14 @@ fn look_in_mode(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts)
         Ok(edits) => {
             let given = super::host_edits::ask_as_one_step(editor, "look given", edits);
             if given {
-                editor.message =
-                    "the look is given (the mode's document keeps it; the course is built again)"
-                        .to_owned();
+                editor.message = format!(
+                    "the look is given (the mode's document keeps it; the course is built again){}",
+                    if corners_not_given(editor, faces, taken, parts) {
+                        "; the faces' own picture corners are not given: a mode's document has no entry for them"
+                    } else {
+                        ""
+                    }
+                );
             }
             given
         }
@@ -129,10 +191,26 @@ fn look_in_mode(editor: &mut Editor, faces: &[u32], taken: &Taken, parts: Parts)
     }
 }
 
+/// Whether giving `parts` of `taken` would change a face's own picture corners (the taken face's
+/// given, or a face's own taken away), which a mode's document has no entry for.
+fn corners_not_given(editor: &Editor, faces: &[u32], taken: &Taken, parts: Parts) -> bool {
+    let corners = taken.corners_given(parts);
+    faces.iter().any(|&face| {
+        corners
+            .iter()
+            .zip([face, face | OVER_PICTURE])
+            .any(|(gift, key)| {
+                matches!(*gift, CornersGift::Become(now) if editor.image.pictures.get(&key).copied() != now)
+            })
+    })
+}
+
 /// The mode's edits that give `parts` of the look `taken` to `faces`, in the order the document
-/// is to apply them (the picture over before the picture, whose entry also lays the picture over).
-/// Refused, with the reason: a part the mode does not take, or a picture the course's table has
-/// no kind for.
+/// is to apply them (the picture over before the picture, whose entry also lays the picture over;
+/// the opacity of the picture over after both, as a picture over put on a face that showed none
+/// shows whole). A texture entry with a record of its own (its repeat and mirror) is given by its
+/// record. Refused, with the reason: a part the mode does not take, or a picture the course's
+/// table has no kind for.
 fn edits_in_mode(
     editor: &Editor,
     faces: &[u32],
@@ -192,11 +270,17 @@ fn edits_in_mode(
             }
             OverGift::TakenOff | OverGift::Stays => NO_ORDER,
         };
-        if parts.lay {
-            let order = taken.look.kind & 7;
+        let record = taken.record.as_ref().map(record_hex);
+        if parts.lay || record.is_some() {
+            // Without the lay, an entry's own record is given with the faces' orders as they are.
+            let (order, second_order) = if parts.lay {
+                (taken.look.kind & 7, second_order)
+            } else {
+                (NO_ORDER, NO_ORDER)
+            };
             edits.push(HostEditIn::Placed {
                 kind,
-                record: None,
+                record,
                 faces: faces
                     .iter()
                     .map(|&face| PlacedFace {
@@ -234,6 +318,28 @@ fn edits_in_mode(
             ));
         }
         edits.push(light_corners_edit(faces, taken.lights));
+    }
+    // The faces that have a picture over after the gift take its opacity, corner for corner.
+    let opaque: Vec<u32> = faces
+        .iter()
+        .copied()
+        .filter(|&face| {
+            let before = Look::of(&editor.image.faces[face as usize]);
+            taken
+                .opacity_given(taken.given(before, parts), parts)
+                .is_some()
+        })
+        .collect();
+    if !opaque.is_empty() {
+        if !editor.mode_takes(HostEdits::OVER) {
+            return Err(refused(
+                "the opacity of the picture over the faces' own cannot be changed in this course",
+            ));
+        }
+        edits.push(HostEditIn::OverCorners {
+            opacity: taken.opacity,
+            faces: opaque,
+        });
     }
     Ok(edits)
 }

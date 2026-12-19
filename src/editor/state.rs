@@ -945,15 +945,26 @@ impl Editor {
 
     /// The table's kinds in order.
     pub fn texture_kinds(&self) -> impl Iterator<Item = u32> + '_ {
+        self.texture_entries().map(|(kind, _)| kind)
+    }
+
+    /// The table's entries in order: each its kind, with its own record when it has one (the
+    /// textures past the first 256 may; the first 256 are laid by their kinds' records).
+    pub fn texture_entries(
+        &self,
+    ) -> impl Iterator<Item = (u32, Option<rc2k_core::stage_edit::placement::Record>)> + '_ {
+        let own = |t: &rc2k_core::race::extended_course::ExtraTexture| {
+            (t.kind, t.record.as_deref().copied())
+        };
         // A game stage's edit list has textures of its own, after the extras.
         let listed = matches!(self.target, Target::Edits)
-            .then(|| self.session.list().textures.iter().map(|t| t.kind))
+            .then(|| self.session.list().textures.iter().map(own))
             .into_iter()
             .flatten();
         self.base_table
             .iter()
-            .copied()
-            .chain(self.extras.textures.iter().map(|t| t.kind))
+            .map(|&kind| (kind, None))
+            .chain(self.extras.textures.iter().map(own))
             .chain(listed)
     }
 
