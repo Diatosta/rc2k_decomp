@@ -173,6 +173,14 @@ pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2], control
         // A typed distance does not need the mouse.
         grab.delta = [0.0; 3];
         grab.delta[axis.index()] = typed;
+    } else {
+        // The mouse's line of sight misses the plane the points move on (above the horizon of a
+        // level one): they stay where they were last taken, and the status line says why.
+        editor.message = format!(
+            "{} (the mouse's line of sight does not meet the plane the points move on: point lower, or lock an axis)",
+            status(grab.lock, grab.delta, &grab.typed)
+        );
+        return;
     }
     editor.message = status(grab.lock, grab.delta, &grab.typed);
 }

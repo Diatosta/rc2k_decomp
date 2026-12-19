@@ -245,56 +245,66 @@ fn on_face(corners: &[Point], p: [f64; 3]) -> Option<f64> {
         .min_by(f64::total_cmp)
 }
 
+/// What the names were found to be after an edit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    /// The faces, in the names' order, each once.
+    pub faces: Vec<u32>,
+    /// How many names were found as nothing: their faces are gone (taken away by the edit, or
+    /// standing nowhere the rule can find).
+    pub lost: usize,
+}
+
 /// The faces the names are, after the edit: each name's face, or the faces that took its place,
 /// in the names' order, each face once. `follow` gives the number a face of the course before the
 /// edit has after it when the edit keeps its number (`None`: the edit does not keep it).
 pub fn faces(names: &[FaceName], follow: &dyn Fn(u32) -> Option<u32>, after: &After) -> Vec<u32> {
+    found(names, follow, after).faces
+}
+
+/// `faces`, with how many names were found as nothing.
+pub fn found(names: &[FaceName], follow: &dyn Fn(u32) -> Option<u32>, after: &After) -> Found {
     if names.is_empty() {
-        return Vec::new();
+        return Found::default();
     }
     let index = Index::of(after);
     let mut found: Vec<u32> = Vec::new();
     let mut taken: BTreeSet<u32> = BTreeSet::new();
-    let put = |n: u32, found: &mut Vec<u32>, taken: &mut BTreeSet<u32>| {
-        if taken.insert(n) {
-            found.push(n);
-        }
-    };
+    let mut lost = 0;
     for name in names {
+        let mut these: Vec<u32> = Vec::new();
         match follow(name.number) {
             Some(n) => {
                 if index.living(n, name.away).is_some() {
-                    put(n, &mut found, &mut taken);
+                    these.push(n);
                 } else if name.corners.len() < 3 {
-                    // An object the edit stood anew (a moved object is put again elsewhere).
-                    if let Some(n) = same_places(&index, name, &taken) {
-                        put(n, &mut found, &mut taken);
-                    }
+                    // A marker the edit stood anew (a moved object is put again elsewhere).
+                    these.extend(same_places(&index, name, &taken));
                 } else {
-                    for n in within(&index, name, after) {
-                        put(n, &mut found, &mut taken);
-                    }
+                    these = within(&index, name, after);
                 }
             }
             None => {
                 if let Some(n) = same_places(&index, name, &taken) {
-                    put(n, &mut found, &mut taken);
-                    continue;
-                }
-                let pieces = within(&index, name, after);
-                if !pieces.is_empty() {
-                    for n in pieces {
-                        put(n, &mut found, &mut taken);
+                    these.push(n);
+                } else {
+                    these = within(&index, name, after);
+                    if these.is_empty() {
+                        these.extend(holding(&index, name));
                     }
-                    continue;
-                }
-                if let Some(n) = holding(&index, name) {
-                    put(n, &mut found, &mut taken);
                 }
             }
         }
+        if these.is_empty() {
+            lost += 1;
+        }
+        for n in these {
+            if taken.insert(n) {
+                found.push(n);
+            }
+        }
     }
-    found
+    Found { faces: found, lost }
 }
 
 /// The face standing where the name's corners stand (the nearest when several do), not one taken
@@ -473,6 +483,15 @@ mod tests {
             follow: &dyn Fn(u32) -> Option<u32>,
             fresh_from: u32,
         ) -> Vec<u32> {
+            self.found(names, follow, fresh_from).faces
+        }
+
+        fn found(
+            &self,
+            names: &[FaceName],
+            follow: &dyn Fn(u32) -> Option<u32>,
+            fresh_from: u32,
+        ) -> Found {
             let shape = |n: u32| {
                 Some(Shape {
                     corners: self
@@ -484,7 +503,7 @@ mod tests {
                 })
             };
             let fresh = |n: u32| n >= fresh_from;
-            faces(
+            found(
                 names,
                 follow,
                 &After {
@@ -647,6 +666,39 @@ mod tests {
         }
         let other = Course::of(&[high]);
         assert_eq!(other.faces(&names, &unknown, 1), Vec::<u32>::new());
+        assert_eq!(other.found(&names, &unknown, 1).lost, 2);
+    }
+
+    #[test]
+    fn many_picks_and_markers_are_all_found_again_in_a_course_numbered_anew() {
+        // A thousand faces and a thousand one-point markers (a lamp, a sound, a camera: any marker
+        // can be picked), each picked, then the course made again in the other order.
+        let count = 1000;
+        let mut shapes: Vec<Vec<Point>> = Vec::new();
+        for n in 0..count {
+            let (x, z) = ((n % 40) * 4, (n / 40) * 4);
+            shapes.push(square(x, z, 4));
+            shapes.push(vec![[x * M + M, 2 * M, z * M + M]]);
+        }
+        let before = Course::of(&shapes);
+        let names: Vec<FaceName> = (0..shapes.len() as u32).map(|n| before.name(n)).collect();
+        let reversed: Vec<Vec<Point>> = shapes.iter().rev().cloned().collect();
+        let after = Course::of(&reversed);
+        let found = after.found(&names, &unknown, u32::MAX);
+        assert_eq!(found.lost, 0);
+        assert_eq!(found.faces.len(), shapes.len());
+        let last = shapes.len() as u32 - 1;
+        assert_eq!(found.faces[0], last);
+        assert_eq!(found.faces[1], last - 1);
+        // Half of them taken away by the edit: those are counted as lost.
+        let mut halved = Course::of(&reversed);
+        for n in 0..count as u32 {
+            halved.away.insert(2 * n);
+        }
+        assert_eq!(
+            halved.found(&names, &unknown, u32::MAX).lost,
+            count as usize
+        );
     }
 
     #[test]
