@@ -63,7 +63,7 @@
 //! [`MAX_COORDINATE`] either way; a negative size; and what
 //! each command says of itself.
 
-use crate::block::{BlockError, BlockWriter, Fields};
+use crate::block::{BlockError, BlockWriter, Fields, RECORD_HEADER_BYTES};
 use crate::hud::HudInputs;
 use crate::limits::{ARC_STEPS_PER_TURN, MAX_COORDINATE};
 use crate::picture::PictureRef;
@@ -772,12 +772,56 @@ impl DrawCmd {
 /// Writes a draw list's records into a block.
 #[doc(hidden)]
 pub fn write_draw_list(commands: &[DrawCmd], block: &mut BlockWriter) -> Result<(), BlockError> {
+    block.reserve(commands.len() * RECT_RECORD_BYTES);
     let mut out = Out::new(1);
     for command in commands {
-        out.reset(1);
-        command.write(&mut out);
-        block.record(command.tag(), out.bytes()?)?;
+        match command {
+            DrawCmd::Rect { rect, color } => write_rect_record(rect, color, block),
+            _ => write_record(command, &mut out, block)?,
+        }
     }
+    Ok(())
+}
+
+/// A rectangle's contents: its version, four numbers and a colour.
+const RECT_BYTES: usize = 2 + 16 + 4;
+/// The bytes a [`DrawCmd::Rect`]'s record takes, its header with it: [`write_rect_record`] writes this
+/// many each time.
+#[doc(hidden)]
+pub const RECT_RECORD_BYTES: usize = RECORD_HEADER_BYTES + RECT_BYTES;
+
+// A command's record is written by a function of its own, not inlined into the loop over the
+// list: the game's interpreter charges a loop the instructions of its whole body each time round,
+// the branches not taken with them, and a call the whole of its function's straight-line code.
+// A rectangle, the commonest command, has its own, which is short and writes its record at once.
+
+/// Writes the record of `DrawCmd::Rect { rect, color }` into `block`, as [`write_draw_list`]
+/// does: for a program that writes its rectangles as it makes them, with no list between.
+#[doc(hidden)]
+#[inline(never)]
+pub fn write_rect_record(rect: &RectF, color: &Rgba, block: &mut BlockWriter) {
+    // The record's header, then what `DrawCmd::write` writes for a rectangle: the version, the
+    // four numbers, the colour.
+    let mut record = [0u8; RECT_RECORD_BYTES];
+    record[..2].copy_from_slice(&tag::OUT_DRAW_RECT.to_le_bytes());
+    record[2..6].copy_from_slice(&(RECT_BYTES as u32).to_le_bytes());
+    record[6..8].copy_from_slice(&1u16.to_le_bytes());
+    for (at, v) in [rect.x, rect.y, rect.w, rect.h].into_iter().enumerate() {
+        record[8 + 4 * at..12 + 4 * at].copy_from_slice(&v.to_le_bytes());
+    }
+    record[24..].copy_from_slice(color);
+    block.record_bytes(&record);
+}
+
+#[inline(never)]
+fn write_record(
+    command: &DrawCmd,
+    out: &mut Out,
+    block: &mut BlockWriter,
+) -> Result<(), BlockError> {
+    out.reset(1);
+    command.write(out);
+    block.record(command.tag(), out.bytes()?)?;
     Ok(())
 }
 

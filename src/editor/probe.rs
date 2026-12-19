@@ -121,6 +121,8 @@ pub enum Request {
     Scene,
     /// Whether the next second phase is shown by a new scene whatever it did (a test of that path).
     ForceNewScene(bool),
+    /// The Sculpt tool's Bumps stroke up and its settings set (`sculpt_bumps::probe`).
+    Bumps(Vec<String>),
 }
 
 static ASKED: Mutex<Option<(String, Request)>> = Mutex::new(None);
@@ -271,6 +273,9 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
             .and_then(|w| w.parse().ok())
             .map(Request::Object)
             .ok_or_else(|| "an object kind expected".to_owned()),
+        Some("bumps") => Ok(Request::Bumps(
+            words[1..].iter().map(|w| (*w).to_owned()).collect(),
+        )),
         Some("line") => match words.get(1).copied() {
             Some("point") => words
                 .get(2)
@@ -637,6 +642,7 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
         }
         Request::LinePoint(n, last) => super::lines::probe_choose_point(editor, *n, *last),
         Request::LineButton(what) => super::lines::probe_button(editor, what),
+        Request::Bumps(words) => super::sculpt_bumps::probe(editor, words),
         Request::Objects(only, most) => {
             let prefs = super::objects::stage_prefs(editor);
             let eye = editor.camera.place;

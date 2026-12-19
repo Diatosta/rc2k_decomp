@@ -661,6 +661,7 @@ fn view_group(ui: &Ui, editor: &mut Editor) {
         editor.nearby = None;
     }
     super::overlaps::section(ui, editor, wide);
+    super::work_light::section(ui, editor);
     super::network_overlay::section(ui, editor);
     super::mod_overlays::shelf_box(ui, editor);
 }
@@ -1088,6 +1089,9 @@ fn tool_keys(editor: &Editor) -> String {
     }
     if editor.tool == Tool::Mod {
         return super::mod_ui::tool_line(editor);
+    }
+    if editor.tool == Tool::Sculpt && editor.sculpt.mode == super::sculpt::Mode::Bumps {
+        return super::sculpt_bumps::keys(editor).to_owned();
     }
     match editor.tool {
         Tool::Move | Tool::Mod => {

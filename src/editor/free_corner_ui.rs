@@ -3,13 +3,13 @@
 //! the last one (`rc2k_core::stage_edit::free_corner`). While corners are being picked, a marker
 //! shows where a click over empty space would put the next one.
 
-use super::panel::{Screen, game_place};
+use super::panel::{SNAP_REACH, Screen, game_place};
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::stage_edit::EditError;
-use rc2k_core::stage_edit::build::Corner;
+use rc2k_core::stage_edit::build::{self, Corner};
 use rc2k_core::stage_edit::free_corner::{self, Landing, Reach};
-use rc2k_core::stage_edit::image::{Point, is_drawn};
+use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::view::Projection;
 
@@ -27,7 +27,8 @@ const RIM: [f32; 4] = [0.0, 0.0, 0.0, 0.8];
 pub struct Hover {
     ray: Ray,
     corners: usize,
-    faces: usize,
+    /// The course's revision and how many faces are hidden: either changes what a click lands on.
+    course: (u32, usize),
     landing: Option<Landing>,
 }
 
@@ -80,9 +81,23 @@ pub(super) fn land(
 ) -> Result<Landing, EditError> {
     let reach = reach(projection, game, pixels)
         .ok_or_else(|| EditError::new("not picked: no line of sight there"))?;
-    free_corner::land(&editor.image, ray, &picked_places(editor), reach, &|f| {
+    let landing = free_corner::land(&editor.image, ray, &picked_places(editor), reach, &|f| {
         usable(editor, f)
+    })?;
+    // A place on the plane joins a point of the stage within reach, as a click on a face does;
+    // the marker and the click both take it from here.
+    Ok(match landing {
+        Landing::Plane(at) => {
+            build::nearest_point(&editor.image, at, plane_snap()).map_or(landing, Landing::Point)
+        }
+        _ => landing,
     })
+}
+
+/// How far a click on the plane's place reaches for a point of the stage to join, in the
+/// course's units.
+pub(super) fn plane_snap() -> i32 {
+    (SNAP_REACH * f64::from(UNIT)) as i32
 }
 
 /// The corner a landing gives.
@@ -105,11 +120,12 @@ pub(super) fn follow(ui: &Ui, screen: &Screen, editor: &mut Editor, at: [f32; 2]
         editor.free_hover = None;
         return;
     };
-    let (corners, faces) = (editor.new_corners.len(), editor.image.faces.len());
+    let corners = editor.new_corners.len();
+    let course = (editor.course_revision, editor.view_hidden.len());
     if editor
         .free_hover
         .as_ref()
-        .is_some_and(|h| h.ray == ray && h.corners == corners && h.faces == faces)
+        .is_some_and(|h| h.ray == ray && h.corners == corners && h.course == course)
     {
         return;
     }
@@ -123,7 +139,7 @@ pub(super) fn follow(ui: &Ui, screen: &Screen, editor: &mut Editor, at: [f32; 2]
     editor.free_hover = Some(Hover {
         ray,
         corners,
-        faces,
+        course,
         landing,
     });
 }

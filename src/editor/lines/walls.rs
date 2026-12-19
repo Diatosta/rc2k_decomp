@@ -267,7 +267,7 @@ pub(in crate::editor) fn wall_from_faces(editor: &mut Editor) {
     // In order along a wall's foot, or through the lowest corner of each place of other faces.
     let run = rc2k_core::stage_edit::build::wall_foot_line(&editor.image, &faces)
         .unwrap_or_else(|| line_tool::feet_run(&editor.image, &faces, |n| editor.shown(n)));
-    let id = line_tool::next_id(editor.session.lines());
+    let id = editor.next_line_id();
     let (wall, took) = new_wall(editor);
     let line = match line_tool::line_through(id, wall, &run) {
         Ok(line) => line,

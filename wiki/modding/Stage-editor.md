@@ -25,7 +25,7 @@ the 32-bit Windows build.
 
 | Page | What it holds |
 | --- | --- |
-| This page | Opening a stage, flying, views, picking, taking away, moving, the command palette, adding faces and objects, sculpting, painting, textures, collision |
+| This page | Opening a stage, flying, views, the work light, picking, taking away, moving, the command palette, adding faces and objects, sculpting, painting, textures, collision |
 | [Windows and keys](Stage-editor-windows) | The editor's windows (the Item panel, the shelf, the status bar, workspaces, the outliner, the Rallies window, the next-step strip and the test drive), the command palette and the right-click menu, and the Blender-style keys. |
 | [Lines, roads and streams](Stage-editor-lines) | The Lines tool: wall, pole and stream lines, and the road line with its sections, fords, junctions and heights. |
 | [Saving, maps, new stages, sections and pace notes](Stage-editor-stages) | Saving into a mod, the stage's map, new stages and the Stage details, the Sections window, the pace notes and the edit list. |
@@ -125,6 +125,20 @@ spot and a line runs to where the second view's eye is. A mod's editor mode (the
 
 Whether it is shown, its corner and its size are kept in the interface settings ([above](Stage-editor-windows#size-of-the-interface-and-compact-mode)), so
 it comes back as it was. F3 is a key the editor keeps (and Shift+F3 with it): a mod's tool or command may not take it.
+
+## The work light
+
+A dark stage (a night look, a dusk section, a join built in the dark) is hard to work on: the faces are near black
+and the fog closes in. **Work light** (the Tools window's View group, or Alt+L; also in the command palette) lights
+the editor's picture: every face is drawn brighter, those dark by their own corner light too, the stage's tint gives
+way to plain light, and the fog thins. While it is on, a slider under it sets the brightness, from 10 to 100 per
+cent (50 to start with): at 100 the stage is in plain light, its darkest corners at half light, with no fog. Both
+renderers show it, in the stage editor and in a mod's mode such as the join editor.
+
+It is only the view. Nothing of it is saved in the stage, the mod or the joins, and it marks nothing unsaved; a test
+drive (F9) and the race keep the stage's own light, and the Sections window's look and the corners' light are
+edited as they are. Like the other View switches it is off each time the editor opens; after a test drive it comes
+back as it was.
 
 ## Reference pictures
 
@@ -506,6 +520,7 @@ whole-stage view.
 | Wireframe | Z | the wireframe round the camera |
 | Gaps in red | V | edges no other face covers, in red |
 | Overlaps in magenta | B | faces lying on each other, in magenta |
+| Work light | Alt+L | the view lit brighter and its fog thinned (the stage's own light is kept) |
 | The whole stage | M | every face at once from above (editing waits for the camera) |
 | Map window | Shift+M | a small map of the stage in a window |
 
@@ -562,7 +577,7 @@ away is not picked), and shows what is picked in green. Walls are made with the 
   the ground, the sky), once the first corner is picked, is not refused: it lands on a corner of the stage within 8
   pixels of the mouse, else on a face's edge within 8 pixels (a new point on the edge), else on the plane through the
   three corners picked (with one or two, or three in a line, on the level of the last one), as far as 2 km along the
-  line of sight. While corners are being picked, a ring under the mouse shows where such a click would land (yellow
+  line of sight; a place on the plane within a unit of a point of the stage joins that point, and the ring is yellow there. While corners are being picked, a ring under the mouse shows where such a click would land (yellow
   on a corner or an edge, blue with a cross on the plane). So the fourth corner of a quad over a hole is clicked
   where the hole's corner is. "Make the face" adds it. A flat face
   is turned to face up (the game's own ground faces wind that way). The first face selected lends its
@@ -649,8 +664,34 @@ Apply). The Item panel's Tool section sets how:
 - **Undo.** A stroke is one step (Ctrl+Z, Ctrl+Y); the points go into the edit list as moved points, the same as a hand move.
   The right button or Escape gives up a stroke while it is held. In a mode of a mod that takes the editor's moves (the connected rally's join editor) a stroke is an entry of the mode's document, *Ground sculpted* (the places it moved and how far, in as many entries as the text of each holds, one undo step; a stroke of more than 4096 places is refused with the reason, a smaller circle does it); the objects on the ground follow as in any stage and the stroke is shown at once, the course made again from the entries a moment later. A stroke is not begun while the last one is still being made.
 
+**Bumps.** The fourth stroke, *Bumps*, lays bumps over the ground: rolling land, mounds or hollows. It makes them from a noise
+(gradient noise in up to four layers, worked out with whole-number hashing and plain arithmetic), so the same settings and seed give the
+same land on every machine; nothing about it is random or depends on the time. The Item panel sets:
+
+- **Where.** *Box*: press on the ground and drag a box. *Outline*: click the ground at each corner; click the first corner again (a ring
+  marks it) or press **Enter** to close it. *Brush*: hold the left button and sweep the circle (the wheel sets its radius, as for a stroke);
+  more strokes add to the bumps shown. *Along a road* (a stage made with road lines): click a road, or beside it, for a band beside that
+  road, or press **Every road**; the band lies **From** and **To** metres beyond the edge of what the road lays (its surface, verges and
+  sidewalks), on **Both sides**, the **Left side** or the **Right side** (as the road line runs).
+- **How.** **Height** (0.1 to 30 m): the most a place rises or falls. **Size** (2 to 500 m): about the width of one bump. **Detail** (1 to 4):
+  layers of bumps each half the size and half the height of the one before. **Seed**: another number, other bumps (**Next seed** adds 1).
+  **Shape**: *Rolling* (up and down), *Mounds* (up only, the ground between them as it was) or *Hollows* (down only).
+- **The edges.** The bumps rise from nothing at the border of a box, an outline or a band over its **Edge** (1 to 200 m), and fade out to a
+  brush's rim, so no border leaves a step. **Keep clear of the roads** (0 to 100 m) brings them down to nothing at the edge of what the roads
+  lay over that distance.
+- **What moves.** The ground's points (with *Include the ground beyond the course*, the banks beyond the course's edge too). The road, its
+  verges and sidewalks, the walls and fences never move, and neither does a point the ground shares with them, so the land beside a road
+  stays joined to its edge with no gap. Where two pieces of ground meet without sharing their points (a corner of one lying on the
+  other's edge), the corner follows that edge, so no crack opens; an Apply that carries sculpted or bumped ground does the same. In a
+  stage made with a road line only the road line's own ground moves (the points an Apply carries over, see below). Objects rise and fall with the ground face they stand on. The points move, none are added: bumps smaller than about
+  twice the spacing of the ground's points (16 m on the eased land of a road line) cannot show.
+- **Shown before they are applied.** What is drawn shows the bumps at once in the view, and every change of a setting shows them again.
+  **Enter** or **Apply bumps** makes them one step of undo (moved points in the edit list, as a stroke); **Escape**, the right button or
+  **Drop** drops them, and so does another tool, another stroke, an undo or any other change of the stage. In a mode of a mod that takes the
+  editor's moves they are *Ground sculpted* entries like a stroke (more than 4096 points are refused: a smaller area).
+
 **Road lines.** The ground of a stage made with a road line is sculpted after Apply. Applying the road line again makes the stage again: the
-new ground takes the height the sculpted ground had over the flat at each place (ground the old stage did not reach stays flat), and the
+new ground takes the height the sculpted (or bumped) ground had over the flat at each place (ground the old stage did not reach stays flat), and the
 Item panel says how many points were carried over; the stage's other lines are then applied on that ground, so fences and poles follow it.
 Points of the road and verge, and anything sculpted with *Include the road*, are made flat again. A road line whose ground and road share one look cannot be told apart and gives flat ground.
 

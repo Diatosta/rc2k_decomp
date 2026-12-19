@@ -467,6 +467,14 @@ impl EditList {
         }
     }
 
+    /// Takes over what `old` holds that is in no course: the lines (their points and settings) and
+    /// the roads the junctions were told. A course a mod's program builds from its document is made
+    /// again at every change, and the list of what that made holds none of them.
+    pub fn carry_lines(&mut self, old: &EditList) {
+        self.lines.clone_from(&old.lines);
+        self.junctions.clone_from(&old.junctions);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.object_slots.is_empty()
             && self.object_skins.is_empty()
@@ -1215,6 +1223,32 @@ mod tests {
     use super::super::image::tests::straight;
     use super::super::image::{UNIT, dword};
     use super::*;
+
+    #[test]
+    fn a_list_made_again_carries_the_lines_and_the_junctions_and_no_edits() {
+        use super::super::lines::{Line, Spec, Wall};
+        use super::super::road_network::{PlaceKey, PlaceOverride};
+        let mut old = EditList::new(41);
+        old.lines = vec![
+            Line::new(1, Spec::Wall(Wall::default())),
+            Line::new(3, Spec::Wall(Wall::default())),
+        ];
+        old.junctions = vec![PlaceOverride {
+            at: PlaceKey { road: 3, way_mm: 0 },
+            runs_through: 3,
+        }];
+        old.removed.insert(2, 7);
+        // The list of a course made again whole has none of the old one's edits, and its lines.
+        let mut list = EditList::new(41);
+        list.carry_lines(&old);
+        assert_eq!(list.lines, old.lines);
+        assert_eq!(list.junctions, old.junctions);
+        assert!(list.removed.is_empty());
+        // Lines taken away meanwhile do not stay.
+        old.lines.truncate(1);
+        list.carry_lines(&old);
+        assert_eq!(list.lines.len(), 1);
+    }
 
     #[test]
     fn a_text_longer_than_a_file_may_be_is_refused_unread() {

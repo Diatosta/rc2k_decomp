@@ -173,6 +173,8 @@ mod save;
 #[cfg(debug_ui)]
 mod sculpt;
 #[cfg(debug_ui)]
+mod sculpt_bumps;
+#[cfg(debug_ui)]
 mod sections_ui;
 #[cfg(debug_ui)]
 mod stage_ui;
@@ -198,6 +200,8 @@ mod views;
 mod wall_presets;
 #[cfg(debug_ui)]
 mod words;
+#[cfg(debug_ui)]
+mod work_light;
 #[cfg(debug_ui)]
 mod worked;
 #[cfg(debug_ui)]

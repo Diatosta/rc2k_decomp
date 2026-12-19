@@ -627,6 +627,8 @@ pub struct Editor {
     pub show_gaps: bool,
     /// The overlaps (B) are drawn in magenta, and counted over the whole course.
     pub show_overlaps: bool,
+    /// The work light (Alt+L): the picture drawn brighter, the stage's light kept.
+    pub work_light: super::work_light::Switch,
     /// The road network overlay (View section).
     pub network_view: super::network_overlay::NetworkView,
     /// The faces lying on each other over the whole course, found again after an edit while the
@@ -761,6 +763,16 @@ pub struct Nearby {
 }
 
 impl Editor {
+    /// The number a new line takes: past every line's, and past the numbers `line_entries` keeps
+    /// (a line taken away whose entries a mode's document still holds: a new line with its number
+    /// would take those entries away as its own at its first Apply).
+    pub fn next_line_id(&self) -> u32 {
+        rc2k_core::stage_edit::line_tool::next_id(
+            self.session.lines(),
+            self.line_entries.keys().copied(),
+        )
+    }
+
     /// The faces and gaps near the camera found again when an edit or the camera's moving has made
     /// them stale, or a view has just been turned on.
     pub fn refresh_nearby(&mut self) {

@@ -40,12 +40,16 @@ pub const NEW_LAYER: i32 = 1000;
 /// The way a new sidewalk's pictures are laid: along the road.
 const ALONG_THE_ROAD: u8 = 4;
 
-/// The number a new line takes: one past the highest among `lines` (a file's lines are held to
-/// `lines::MOST_ID`, so this does not run over).
-pub fn next_id(lines: &[Line]) -> u32 {
+/// The number a new line takes: one past the highest among `lines` and `held`, the numbers that
+/// are still spoken for with no line of theirs (a mode's document keeps what a line made under
+/// the line's number, so a new line with that number would take those entries for its own and
+/// take them away at its first Apply). A file's lines are held to `lines::MOST_ID`, so this does
+/// not run over.
+pub fn next_id(lines: &[Line], held: impl IntoIterator<Item = u32>) -> u32 {
     lines
         .iter()
         .map(|l| l.id)
+        .chain(held)
         .max()
         .unwrap_or(0)
         .saturating_add(1)
@@ -1274,12 +1278,22 @@ mod tests {
 
     #[test]
     fn a_new_line_takes_the_next_number() {
-        assert_eq!(next_id(&[]), 1);
+        assert_eq!(next_id(&[], []), 1);
         let lines = [
             Line::new(4, Spec::Wall(plain())),
             Line::new(2, Spec::Wall(plain())),
         ];
-        assert_eq!(next_id(&lines), 5);
+        assert_eq!(next_id(&lines, []), 5);
+    }
+
+    #[test]
+    fn a_new_line_never_takes_a_number_still_held() {
+        // A line that is gone left what it made under its number: the number is not given again.
+        assert_eq!(next_id(&[], [1]), 2);
+        let lines = [Line::new(2, Spec::Wall(plain()))];
+        assert_eq!(next_id(&lines, [1, 7]), 8);
+        assert_eq!(next_id(&lines, [1]), 3);
+        assert_eq!(next_id(&[], [u32::MAX]), u32::MAX);
     }
 
     #[test]

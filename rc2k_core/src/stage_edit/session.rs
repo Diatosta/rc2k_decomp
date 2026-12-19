@@ -2316,6 +2316,42 @@ mod tests {
     }
 
     #[test]
+    fn laying_a_cut_piece_again_gives_its_picture_corners_back_on_undo() {
+        use crate::race::extended_course::OVER_PICTURE;
+        let (mut image, mut s) = session();
+        let base = s.base().faces;
+        let (points, face) = new_quad(&image);
+        let first = [
+            AddedFace {
+                picture: Some([[1, 1]; 4]),
+                over_picture: Some([[3, 3]; 4]),
+                ..face
+            },
+            AddedFace {
+                picture: Some([[4, 4]; 4]),
+                ..face
+            },
+        ];
+        s.replace_faces(&mut image, &[], &points, &first).unwrap();
+        let before = image.pictures.clone();
+        assert_eq!(before.len(), 3);
+        // The first piece cut again: its own corners go with it, the other piece's follow its number.
+        let n = image.points.len() as u32;
+        let again = AddedFace {
+            picture: Some([[9, 9]; 4]),
+            ..AddedFace::new(Look::default(), [n, n + 1, n + 2, n + 3], None)
+        };
+        let more: Vec<Point> = points.iter().map(|p| [p[0], p[1] + UNIT, p[2]]).collect();
+        s.replace_faces(&mut image, &[base], &more, &[again])
+            .unwrap();
+        assert_eq!(image.pictures.get(&base), Some(&[[4, 4]; 4]));
+        assert_eq!(image.pictures.get(&(base + 1)), Some(&[[9, 9]; 4]));
+        assert!(!image.pictures.contains_key(&(base | OVER_PICTURE)));
+        s.undo(&mut image).unwrap();
+        assert_eq!(image.pictures, before);
+    }
+
+    #[test]
     fn the_faces_are_followed_through_their_numbers_as_steps_add_and_delete_them() {
         let (mut image, mut s) = session();
         let base = s.base().faces;

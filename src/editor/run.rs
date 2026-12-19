@@ -593,6 +593,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     crate::race::loading_bar_frame::QUIET.store(false, Ordering::Relaxed);
     load::hold_raw(false);
     crate::race::frame_draw::FREE_VIEW.store(false, Ordering::Relaxed);
+    super::work_light::finish();
     crate::mods::stage_redirect::clear();
     crate::race::program_course::finish();
     super::sections_ui::finish();
@@ -994,6 +995,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wireframe: false,
         show_gaps: false,
         show_overlaps: false,
+        work_light: Default::default(),
         network_view: Default::default(),
         overlap_all: None,
         overlap_at: None,
@@ -1167,9 +1169,10 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
             start_blank(&mut editor, opening);
         }
         if let Some(back) = super::test_drive::take_returned() {
-            // Back from a test drive: the camera and the tool are where they were.
+            // Back from a test drive: the camera, the tool and the work light are as they were.
             editor.camera = back.camera;
             editor.tool = back.tool;
+            editor.work_light = back.work_light;
             editor.behind_car = false;
         }
         state::open(editor);
@@ -1773,7 +1776,14 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         None => match CourseImage::parse_file(&file) {
             Ok((image, extras)) => {
                 let base = Base::of(&image);
-                Ok((image, base, EditList::new(editor.stage), extras))
+                let mut list = EditList::new(editor.stage);
+                if unpacked {
+                    // A program's course made again whole: the lines and the roads told through
+                    // junctions are the editor's own (the mode's document holds what the lines
+                    // made, under their numbers), so the editor goes on with them.
+                    list.carry_lines(editor.session.list());
+                }
+                Ok((image, base, list, extras))
             }
             Err(e) => Err(e.0),
         },
@@ -1844,13 +1854,16 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.lines = super::lines::LineTool::default();
     editor.lines.old_shape = old_shape;
     super::wall_presets::give_waiting(editor, waiting);
-    if lines.is_some() {
-        // The line being edited stays the one (the road line's Apply rebuilds the stage under it).
+    if lines.is_some() || unpacked {
+        // The line being edited stays the one (the road line's Apply rebuilds the stage under it, a
+        // line laid in a mode has the mode's program build the course again).
         (editor.lines.current, editor.lines.next) = tool;
         editor.lines.current = editor
             .lines
             .current
             .filter(|&id| editor.session.line(id).is_some());
+    }
+    if lines.is_some() {
         // The scene is made from the course the editor holds, whose faces the lines' are among.
         prepare_reload(editor);
         return RELOAD.load(Ordering::Relaxed);
@@ -2163,7 +2176,8 @@ fn take_dressing_keys(
             op = Some(Op::Repeat(0.5));
         }
     } else {
-        if pressed(key::L) && !mode_keeps_letter(editor, b'L') {
+        // Alt+L is the work light's.
+        if pressed(key::L) && !alt && !mode_keeps_letter(editor, b'L') {
             op = Some(if shift { Op::LayAlong } else { Op::FromAbove });
         }
         if !editor.show_overlaps {
@@ -2250,6 +2264,8 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             // A paint stroke given up, or the eyedropper put down.
         } else if editor.sculpt.is_stroking() {
             super::sculpt::cancel(editor);
+        } else if super::sculpt_bumps::escape(editor) {
+            // The bumps shown (or the outline being drawn) dropped.
         } else if editor.drag.is_some() {
             super::panel::cancel_drag(editor);
         } else if editor.grab.is_some() {
@@ -2475,6 +2491,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if editor.show_overlaps && pressed(key::PERIOD) {
             super::overlaps::jump(editor, true);
+        }
+        if pressed(key::L) && down(key::ALT) {
+            run_command(editor, Cmd::WorkLight);
         }
         if pressed(key::H) {
             run_command(
@@ -3036,6 +3055,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             super::kind_props::sync(race, o.scene, editor);
             super::place_car::follow_camera(race, o.scene, editor)?;
             super::place_car::feel_weather(race)?;
+            super::work_light::show(race, o.scene, editor)?;
         }
         silence_controls(o);
         crate::drive::race_parts::race_frame(race, o)?;

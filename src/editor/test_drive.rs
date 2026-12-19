@@ -31,13 +31,16 @@ pub(super) struct Drive {
     checkpoint: Option<u32>,
     camera: Camera,
     tool: Tool,
+    work_light: super::work_light::Switch,
 }
 
-/// What the editor opened again takes back: where the camera was, which tool was up.
+/// What the editor opened again takes back: where the camera was, which tool was up, the work
+/// light as it was.
 #[derive(Clone, Copy)]
 pub(super) struct Returned {
     pub camera: Camera,
     pub tool: Tool,
+    pub work_light: super::work_light::Switch,
 }
 
 static ASKED: Mutex<Option<Drive>> = Mutex::new(None);
@@ -95,6 +98,7 @@ pub(super) fn begin(race: &Race, editor: &mut Editor) -> Result<bool, Refused> {
         checkpoint,
         camera: editor.camera,
         tool: editor.tool,
+        work_light: editor.work_light,
     });
     Ok(true)
 }
@@ -131,6 +135,7 @@ pub(super) fn run(o: Owners<'static>) -> Result<(), Refused> {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Returned {
         camera: drive.camera,
         tool: drive.tool,
+        work_light: drive.work_light,
     });
     match &drive.again {
         Stage::Mod(mod_id, name) => super::run::come_back_to_mod_stage(mod_id, name),
