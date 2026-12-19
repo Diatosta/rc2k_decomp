@@ -187,7 +187,7 @@ pub(crate) mod page_pictures;
 pub(crate) mod page_ring;
 pub(crate) mod pages_store;
 mod picture_frame;
-mod play_films;
+pub(crate) mod play_films;
 mod player_actions;
 mod player_axes_loop;
 mod player_axis_loop;

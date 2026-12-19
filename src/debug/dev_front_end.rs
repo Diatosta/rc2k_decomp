@@ -288,10 +288,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         CREDITS => credits,
         REPLAY => last_replay,
         ARCADE_FINALE => crate::menu::arcade_finale::arcade_finale,
-        DEMONSTRATION => |o| {
-            crate::race::race_shell::clear_player_absences(o.race);
-            crate::race::credits_race::credits_race(o.race, o)
-        },
+        DEMONSTRATION => crate::menu::play_films::demonstration_once,
         _ => return Ok(false),
     };
     // A test race is on the game's own stage, whatever the menus last showed.
