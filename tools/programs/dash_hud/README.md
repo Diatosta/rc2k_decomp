@@ -151,8 +151,10 @@ itself.
 
 The scale differs from the kept one when a race starts with another car and when a replay's view goes to
 another car: only then is a dial painted. Painting is more work than a HUD call may usually do
-(`HUD_FUEL_PER_CALL` instructions). A program has a reserve for such a call once in a while
-(`HUD_FUEL_RESERVE`), which the short calls fill up again.
+(`HUD_FUEL_PER_CALL`, 400 000 instructions): about 1.4 million. A piece has a reserve for such a call once in
+a while (`HUD_FUEL_RESERVE`), which the short calls fill up again. A program made again after a failed call
+has a smaller one (`HUD_FUEL_RESERVE_AFTER_RESTART`, 2 million), and the painting stays under it, so a fresh
+program paints its dial in its first call too. The other calls of the piece run about 46 000.
 
 ### `src/dial.rs`: painting on pixels
 
@@ -169,15 +171,23 @@ radians, 0 to the right and growing clockwise.
   pixels outside the shape's edge. A pixel well inside is covered whole, one well outside not at all, and a
   pixel the edge runs through in part. Painting such a pixel in part is what makes a slanted edge smooth.
 - **`paint_pixel(dial, x, y, color, cover)`** paints `color` over one pixel as much as `cover` says, with
-  `Pixels::blend_pixel`, which mixes a colour with what the pixel holds by the colour's alpha.
+  `Pixels::blend_pixel`, which mixes a colour with what the pixel holds by the colour's alpha. The loops call
+  it only for a pixel a shape covers, and it is marked `#[inline(never)]`: the game counts a loop's
+  instructions by its whole body each time round, so the painting stays out of the loops that look at pixels
+  and leave most of them as they are.
 - **`pixels_between(low, high)`** is the columns (or rows) of the pixels that a stretch of places touches,
   with one more on each side for the smoothed edge.
-- **`radial_mark(dial, angle, inner, outer, width, color)`** paints a tick: a rectangle along the radius. It
-  looks at each pixel round the rectangle once, works out how far the pixel's middle is past the rectangle's
-  ends and past its sides, and paints the pixel by `cover` of the larger.
+- **`radial_mark(dial, angle, inner, outer, width, color)`** paints a tick: a rectangle along the radius. Row
+  by row, `span` works out the run of pixels near enough the rectangle to be painted (along a row, how far
+  out and how far to the side a pixel is change steadily), so a slanted tick does not cost the whole square
+  round it. For each pixel of the run it works out how far the pixel's middle is past the rectangle's ends
+  and past its sides, and paints the pixel by what of it is inside both: `cover` of the one times `cover` of
+  the other, which keeps the tick's corners as sharp as its edges.
 - **`red_zone(dial, scale)`** paints the red band along the rim, from the car's red line to its top revs, the
-  same way: for each pixel round the band, how far it is past the band's inner or outer edge, and how far
-  round it is before the band's start or past its end.
+  same way. Each row crosses the band's ring in one run of pixels, or two where it crosses the ring's hole
+  too; for each pixel of those runs, how far it is past the band's inner or outer edge, and how far past one
+  of its ends. The ends are straight lines out from the centre, and the distance past one is a cross product
+  of the end's direction and the pixel's place: no angle is worked out for a pixel.
 - **`number(dial, scale, number)`** paints one number of the scale. `guest::text_pixels(FONT_FILE, "8", 26)`
   asks the game for the text as pixels: white letters whose alpha is how much of each pixel a letter covers.
   The picture is the whole line, with room round the digits, so `guest::text_box(FONT_FILE, "8")?.at_size(26.0)`
@@ -202,7 +212,19 @@ show). `frame.settings` holds the mod's settings with the player's values.
 - **`on_screen(map, x, y)`** is where a map place is drawn, in units: moved so that the viewed car is in the
   middle of the map, and turned against the car's heading so that what is ahead of the car is up.
 - **`reaches_map(at, reach)`** says whether something `reach` units across drawn at `at` shows on the round
-  map: whether any of it is within `RADIUS` of the middle.
+  map: whether any of it is within `RADIUS` of the middle. The dots of the cars use it.
+- **`shows(car_x, car_y, a, b)`** says whether the stretch of the route between two of its points shows on
+  the map: whether the stretch's point nearest the car is within `ROAD_REACH` (the map's radius and half the
+  road's width). A stretch whose two ends are both off the map may still cross it. Distances do not change
+  when the map is turned, so this is worked out in map pixels, before any turning. Most of a route is far
+  away: a stretch with both ends past the same side of the square round the circle is known to be off at
+  once, and only the others go to `passes_within_reach`, a function of its own for the same reason as
+  `paint_pixel`'s.
+- **`shown_stretches(route, step, car_x, car_y, kept)`** goes along the route using every `step`th point (the
+  route's last point always ends the last stretch, so the route reaches its finish) and keeps the stretches
+  that show, up to `MOST_ROUTE_LINES`, with how many there are in all.
+- **`push_road(drawing, map, from, to)`** turns a stretch's two ends onto the screen (`on_screen`) and adds its
+  line (`road`).
 - **`road(from, to)`** is one line of the route. It reaches half its width past both ends, so that two lines
   that meet at a bend leave no notch on the bend's outer side.
 - **`dot(at, color)`** is a small square for another car.
@@ -211,8 +233,8 @@ show). `frame.settings` holds the mod's settings with the player's values.
   2. a dark disc: a `DrawCmd::Arc` from the centre (inner radius 0) all the way round;
   3. `DrawCmd::ClipCircle { centre, radius }`: from here to `DrawCmd::EndClip` the game draws only what is
      inside the circle, and cuts a line or a dot that crosses it;
-  4. the route: a `road` from each point to the next, when either end is on the map. The clip cuts off what
-     lies outside, so a stretch of road slides in under the ring as the car nears it;
+  4. the route: a `road` for each stretch that `shows`. The clip cuts off what lies outside, so a stretch of
+     road slides in under the ring as the car nears it, and no stretch appears or goes whole at the edge;
   5. the other cars that are near, as dots. `frame.settings.switch("show_computer_cars")` is the player's
      choice (`None` only if the manifest had no such switch; the map then keeps the default, on). A car whose
      driver is not a person (`!car.driver.is_human()`) is left out while the switch is off. A dot has the car's
@@ -220,9 +242,11 @@ show). `frame.settings` holds the mod's settings with the player's values.
   6. `DrawCmd::EndClip`;
   7. the game's own ring (`GamePicture::MapFrame`) over the map's edge, drawn whole.
 
-A drawing may cost 512 vertices (`MAX_VERTICES_PER_VIEW`): a line costs 4 and the disc 98. `draw` counts its
-lines and, when more points of the route are near than `MOST_ROUTE_LINES`, uses every second (or third, ...)
-point. A clip costs no vertices.
+A drawing may cost 512 vertices (`MAX_VERTICES_PER_VIEW`): a line costs 4 and the disc 98. When more
+stretches show than `MOST_ROUTE_LINES`, `draw` uses every second (or third, ...) point: always the same points
+for a step, counted from the route's start, so the route keeps its shape as the car moves. A clip costs no
+vertices. A call runs about 170 000 instructions on a winding route of 512 points, under half a HUD call's
+allowance; most of it is reading the route the game gives (`frame.map.route`) and looking at each stretch.
 
 ### `assets/make_assets.py`: the pictures and the font
 
@@ -245,6 +269,12 @@ To change a picture or the font, edit `assets/make_assets.py` and run it from it
 
 The program's own tests run on your machine: `cargo test -p dash_hud --target <your machine's target>` in
 `tools/programs` (`rustc -vV` prints the target as `host`).
+
+The game's test `src/programs/dash_hud_cost.rs` runs the built program in the game's interpreter and counts
+the instructions of each piece's calls, the car driven down a winding route at a wide screen and at 4:3:
+`cargo test --release --lib dash_hud_cost -- --ignored --nocapture` in the repository, after the build above.
+It fails a steady call over half a HUD call's allowance, and a painting of the dial over the reserve of a
+program made again.
 
 ## Make your own
 
