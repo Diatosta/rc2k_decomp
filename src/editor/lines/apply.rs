@@ -178,7 +178,9 @@ pub(in crate::editor) fn told_warnings(
 }
 
 /// The lines the road line's Apply left to build again, now that the new course is the editor's:
-/// each is applied as the player's Apply would, and what is told is the last one's say plus the count.
+/// each is applied as the player's Apply would, in the order `road_apply::others_in_order` gives.
+/// What they build is part of the Apply's one step (the session starts after them). A line that no
+/// longer builds (its ground is gone) stays a line, unbuilt, and is named with its reason.
 pub(in crate::editor) fn reapply(editor: &mut Editor) {
     if editor.rebase.is_some() || editor.rebase_kept.is_some() || editor.reapply_lines.is_empty() {
         return;
@@ -187,13 +189,34 @@ pub(in crate::editor) fn reapply(editor: &mut Editor) {
     let before = editor.message.clone();
     // The warnings of the road build stay, with those of each line built again after it.
     let mut warned = std::mem::take(&mut editor.build_warnings);
+    let mut refused: Vec<String> = Vec::new();
     for &id in &ids {
+        let Some(label) = editor.session.line(id).map(Line::label) else {
+            continue;
+        };
+        editor.refusal = None;
         apply(editor, id);
         warned.append(&mut editor.build_warnings);
+        if let Some(why) = editor.refusal.take() {
+            // The reason without the words the line's own Apply puts before it.
+            let why = why.strip_prefix("not applied: ").unwrap_or(&why);
+            let why = why.strip_prefix(&format!("{label}: ")).unwrap_or(why);
+            refused.push(format!("{label} ({why})"));
+        }
     }
     editor.build_warnings = warned;
-    if editor.refusal.is_none() {
-        editor.message = format!("{before} ({} line(s) built again)", ids.len());
+    editor.session.begin_here();
+    editor
+        .modes
+        .timeline
+        .settle(rc2k_core::stage_edit::timeline::Owner::Stage, 0);
+    let message = road_apply::reapplied_message(&before, ids.len() - refused.len(), &refused);
+    if refused.is_empty() {
+        editor.refusal = None;
+        editor.message = message;
+    } else {
+        // Shown in red, and kept in the Messages window.
+        editor.refuse(message);
     }
 }
 
