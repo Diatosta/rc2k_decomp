@@ -10,8 +10,9 @@ use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::platform::caps;
 use rc2k_core::options::advanced::{
-    FIRST_MODS_PART, Kind, ModsAction, ModsView, Part, ROWS, Renderer, Values, When, flag_number,
-    flag_shown, mod_row, mods_action, mods_view, next_part, part, rows_on_page, set_key,
+    FIRST_MODS_PART, Kind, ModsAction, ModsView, Part, ROW_SLOTS, ROWS, Renderer, Values, When,
+    flag_number, flag_shown, mod_row, mods_action, mods_actions_part, mods_step_part, mods_view,
+    next_part, part, rows_on_page, set_key,
 };
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -144,6 +145,10 @@ pub(super) fn escape_goes_back(o: Owners<'static>) -> Result<bool, Refused> {
     if close_hud(o) || close_menu(o) {
         return Ok(true);
     }
+    if actions_shown() {
+        toggle_mods_actions(o);
+        return Ok(true);
+    }
     if open_mod().is_none() {
         return Ok(false);
     }
@@ -197,15 +202,63 @@ pub(super) fn turn_page(o: Owners<'static>) -> Result<(), Refused> {
         highlight(o, FIRST_ROW_ITEM + slot as u32);
         return Ok(());
     }
-    PAGE.store(
-        next_part(
-            MODS_PAGE.load(Ordering::Relaxed),
-            page(),
-            crate::mods::rows().len(),
-        ),
-        Ordering::Relaxed,
-    );
+    if MODS_PAGE.load(Ordering::Relaxed) {
+        step_mods_part(o, true);
+    } else {
+        PAGE.store(next_part(page()), Ordering::Relaxed);
+    }
     Ok(())
+}
+
+/// The mods' list turns one part on (`up`) or back, round its ends (the page selector's keys); the
+/// highlight stays on the selector. Nothing off the list.
+pub(super) fn step_mods_part(o: Owners<'static>, up: bool) {
+    if !MODS_PAGE.load(Ordering::Relaxed)
+        || open_mod().is_some()
+        || !matches!(part(page()), Part::Mods(n) if matches!(mods_view(n, crate::mods::rows().len()), ModsView::List(_)))
+    {
+        return;
+    }
+    let to = mods_step_part(page(), crate::mods::rows().len(), up);
+    if to != page() {
+        PAGE.store(to, Ordering::Relaxed);
+        crate::sound::play_menu_sound::play_menu_sound(
+            o.sound,
+            o.audio,
+            o.menus,
+            &o.system.session.picture_clock,
+            1,
+        );
+    }
+}
+
+/// The mods' list part the actions were opened from, which the page goes back to.
+static LIST_PART: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether the mods' page shows its actions.
+fn actions_shown() -> bool {
+    MODS_PAGE.load(Ordering::Relaxed)
+        && open_mod().is_none()
+        && matches!(part(page()), Part::Mods(n) if matches!(mods_view(n, crate::mods::rows().len()), ModsView::Actions))
+}
+
+/// The button under the mods' list's selector: the actions open, with the first highlighted; on the
+/// actions it goes back to the list, the button highlighted.
+fn toggle_mods_actions(o: Owners<'static>) {
+    let mods = crate::mods::rows().len();
+    if actions_shown() {
+        let last = mods_actions_part(mods) - 1;
+        PAGE.store(
+            LIST_PART.load(Ordering::Relaxed).min(last),
+            Ordering::Relaxed,
+        );
+        REMOVING.store(false, Ordering::Relaxed);
+        highlight(o, FIRST_ROW_ITEM + ROW_SLOTS as u32);
+    } else {
+        LIST_PART.store(page(), Ordering::Relaxed);
+        PAGE.store(mods_actions_part(mods), Ordering::Relaxed);
+        highlight(o, FIRST_ROW_ITEM);
+    }
 }
 
 /// The HUD page of the open mod, if it shows, goes back to the mod's page with the HUD row
@@ -859,6 +912,10 @@ pub fn apply(o: Owners<'static>) -> Result<(), Refused> {
         } else {
             Ok(())
         };
+    }
+    if MODS_PAGE.load(Ordering::Relaxed) && open_mod().is_none() {
+        toggle_mods_actions(o);
+        return Ok(());
     }
     shown(o);
     let mut guard = STATE

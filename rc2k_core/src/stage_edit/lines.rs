@@ -124,6 +124,11 @@ pub struct LinePoint {
     /// that road's middle at that way along it, at the road's height there (`road_attach`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attach: Option<Attach>,
+    /// For a wall line that snaps to the ground's corners: this point is not taken to a corner but
+    /// stays where it is, and the stretches to and from it are laid as a wall that does not snap
+    /// (straight, cutting the faces they cross; `lines_follow`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub free: bool,
     /// For a road line on a stage whose land follows its roads (`road_line::LandBuild::Eased`): how
     /// the land beside the road looks from this point on (`land_ease`); none follows the points
     /// around it.
@@ -149,6 +154,7 @@ impl LinePoint {
             split: false,
             route_end: None,
             attach: None,
+            free: false,
             land: None,
         }
     }
@@ -1592,19 +1598,65 @@ fn sample_heights(
 
 /// The fence line `line` with its points taken to the ground's corners and the ways along the
 /// ground's edges between them (`graph` is the ground's, found with the faces the fence may cut).
+/// A point the line leaves free (`LinePoint::free`) stays where it is.
 pub fn wall_follow(
     line: &Line,
     fence: &Wall,
     graph: &CornerGraph,
 ) -> super::lines_follow::Followed {
     let points: Vec<[f64; 2]> = line.points.iter().map(LinePoint::metres).collect();
-    graph.follow(&points, f64::from(fence.reach) / MM)
+    let free: Vec<bool> = line.points.iter().map(|p| p.free).collect();
+    graph.follow_with_free(&points, &free, f64::from(fence.reach) / MM)
 }
 
 /// The posts of a followed line: the ground's corners it runs over, one post at each (none for a
-/// spacing, and the foot is always on an edge between two of them).
-pub fn follow_posts(followed: &super::lines_follow::Followed) -> Vec<[f64; 2]> {
-    followed.places.iter().map(|p| p.1).collect()
+/// spacing, and the foot is always on an edge between two of them). A stretch to or from a free
+/// point is laid as a wall that does not snap: a post every `spacing` metres, and with `ground`
+/// (the foot standing on it) one where the ground bends under it.
+pub fn follow_posts(
+    followed: &super::lines_follow::Followed,
+    spacing: f64,
+    ground: Option<&Ground>,
+) -> Vec<[f64; 2]> {
+    let mut out: Vec<[f64; 2]> = Vec::with_capacity(followed.places.len());
+    for (k, place) in followed.places.iter().enumerate() {
+        let Some(before) = k.checked_sub(1).map(|j| followed.places[j].1) else {
+            out.push(place.1);
+            continue;
+        };
+        if followed.free.get(k).copied().unwrap_or(false) {
+            let spaced = resample(&[before, place.1], spacing);
+            let stretch = match ground {
+                Some(ground) => follow_ground(ground, &spaced),
+                None => spaced,
+            };
+            out.extend(stretch.into_iter().skip(1));
+        } else {
+            out.push(place.1);
+        }
+    }
+    out
+}
+
+/// The stretches of a followed line to or from a free point, joined where they meet: each a path
+/// laid as a wall that does not snap (cut through the faces it crosses).
+pub fn free_runs(followed: &super::lines_follow::Followed) -> Vec<Vec<[f64; 2]>> {
+    let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
+    let mut open = false;
+    for (k, place) in followed.places.iter().enumerate().skip(1) {
+        if followed.free.get(k).copied().unwrap_or(false) {
+            if !open {
+                runs.push(vec![followed.places[k - 1].1]);
+                open = true;
+            }
+            if let Some(run) = runs.last_mut() {
+                run.push(place.1);
+            }
+        } else {
+            open = false;
+        }
+    }
+    runs
 }
 
 /// The faces of a fence line: for each piece between two posts an upright two-sided face (the
@@ -1640,8 +1692,14 @@ fn build_wall_run(
             why.join("; ")
         )));
     }
+    // A foot that stands on the ground (no point gives a height) follows its bends between posts.
+    let on_ground = line.points.iter().all(|p| p.height.is_none());
     let path = match &followed {
-        Some(f) => follow_posts(f),
+        Some(f) => follow_posts(
+            f,
+            f64::from(fence.spacing) / MM,
+            on_ground.then_some(ground),
+        ),
         None => line.path(f64::from(fence.spacing) / MM),
     };
     if path.len() < 2 || path.len() > MOST_SAMPLES {
@@ -1654,10 +1712,10 @@ fn build_wall_run(
     for p in &line.points {
         point_height(line, ground, p)?;
     }
-    // A foot that stands on the ground (no point gives a height) follows its bends between posts.
-    // A snapped line's posts are the ground's corners it runs over (no post for the spacing).
+    // A snapped line's posts are the ground's corners it runs over (no post for the spacing; its
+    // free stretches have theirs already).
     let path = match &followed {
-        _ if line.points.iter().any(|p| p.height.is_some()) => path,
+        _ if !on_ground => path,
         Some(_) => path,
         None => follow_ground(ground, &path),
     };
@@ -1789,9 +1847,13 @@ fn build_wall_run(
             .collect();
         candidates.sort_unstable();
         candidates.dedup();
+        let free = followed.as_ref().map(free_runs).unwrap_or_default();
         let cut = super::lines_cut::cut_ground(
             &cut_path,
-            followed.as_ref().map(|f| f.places.as_slice()),
+            followed.as_ref().map(|f| super::lines_cut::Route {
+                places: &f.places,
+                free: &free,
+            }),
             &candidates,
             image,
             named,
@@ -2746,6 +2808,53 @@ mod tests {
                 "face {old} is not laid again with its own points"
             );
         }
+    }
+
+    #[test]
+    fn a_snapped_wall_with_a_free_point_cuts_only_its_free_stretch() {
+        let image = ridge_ground(0.0);
+        let ground = Ground::new(&image, |_| true);
+        let none = std::collections::HashSet::new();
+        let Spec::Wall(base) = line(&[(0, 0)]).spec else {
+            unreachable!()
+        };
+        let wall = Wall {
+            snap: true,
+            solid: true,
+            reach: 100,
+            ..base
+        };
+        // From the middle of the first face (no corner within reach) to the edge the two faces
+        // share, and along it.
+        let mut l = line(&[(3000, 0), (10_000, 5000), (10_000, -5000)]);
+        l.spec = Spec::Wall(wall);
+        let refused = build_wall(&l, &wall, &ground, &image, &all, &none).unwrap_err();
+        assert!(
+            refused.0.contains("no corner of the ground near point 1"),
+            "{refused:?}"
+        );
+        l.points[0].free = true;
+        let made = build_wall(&l, &wall, &ground, &image, &all, &none).unwrap();
+        // The free stretch (8.6 m) has posts at most 4 m apart (two pieces of 4.3 m); the edge's
+        // stretch is one piece.
+        let pieces = made.faces.iter().filter(|f| f.look.kind & 8 != 0).count();
+        assert_eq!(pieces, 3, "{made:?}");
+        // The first face is cut by the free stretch (more pieces than the face had), the second is
+        // beside the edge only.
+        assert_eq!(made.replaces.len(), 2, "{:?}", made.replaces);
+        let ground_pieces = made.faces.iter().filter(|f| f.look.kind & 8 == 0).count();
+        assert!(ground_pieces > 2, "{made:?}");
+        // The free point is kept in the lines file; a snapped one says nothing of it.
+        let text = toml::to_string(&LineText::of(&l)).unwrap();
+        assert_eq!(text.matches("free = true").count(), 1, "{text}");
+        assert!(!text.contains("free = false"), "{text}");
+        let parsed: LineText = toml::from_str(&text).unwrap();
+        let again = parsed.into_line(0..0).unwrap();
+        assert_eq!(again.points, l.points);
+        // Freeing a point makes what the line made out of date.
+        let mut snapped = l.clone();
+        snapped.points[0].free = false;
+        assert_ne!(snapped.fingerprint(), l.fingerprint());
     }
 
     /// The switches of the face of the ground made by `made` over `image` that has the place

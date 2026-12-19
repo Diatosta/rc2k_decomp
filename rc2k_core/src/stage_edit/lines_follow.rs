@@ -6,6 +6,8 @@
 //! corridor as wide as the reach on each side of it, the shortest of those; where the corridor holds
 //! none it is widened to half the stretch's length, and only where no way over edges joins the two
 //! corners at all is the stretch refused (`Refused`): a snapped wall never stands across faces.
+//! A point the line leaves free (`LinePoint::free`) stays where it is, and the stretches to and
+//! from it run straight, as a wall that does not snap (they may cross faces).
 
 use super::image::CourseImage;
 use super::lines_snap::{is_ground, place, ring_edges};
@@ -109,6 +111,9 @@ pub struct Followed {
     /// For each place, whether the stretch to it from the one before runs along one of the ground's
     /// edges (always false for the first place).
     pub on_edge: Vec<bool>,
+    /// For each place, whether the stretch to it from the one before has a free point at one of its
+    /// ends: it runs straight, laid as a wall that does not snap (always false for the first place).
+    pub free: Vec<bool>,
     /// Where each of the line's own points went: to a corner, or nowhere (`None`).
     pub points: Vec<Option<[f64; 2]>>,
     /// The points that no corner was within reach of, and the stretches between two corners that
@@ -368,23 +373,57 @@ impl CornerGraph {
     /// metres each side of it. What cannot be joined, and a point with no corner in reach, is in
     /// `refused`.
     pub fn follow(&self, points: &[[f64; 2]], reach: f64) -> Followed {
-        let nodes: Vec<Option<(u32, [f64; 2])>> =
-            points.iter().map(|&p| self.corner_near(p, reach)).collect();
+        self.follow_with_free(points, &[], reach)
+    }
+
+    /// As `follow`, with the points `free` is true of (by number; a missing one is not free) left
+    /// where they are: a free point is never refused, and the stretches to and from it run straight
+    /// (`Followed::free`), whatever the ground's edges.
+    pub fn follow_with_free(&self, points: &[[f64; 2]], free: &[bool], reach: f64) -> Followed {
+        let is_free = |k: usize| free.get(k).copied().unwrap_or(false);
+        let nodes: Vec<Option<(u32, [f64; 2])>> = points
+            .iter()
+            .enumerate()
+            .map(|(k, &p)| {
+                if is_free(k) {
+                    None
+                } else {
+                    self.corner_near(p, reach)
+                }
+            })
+            .collect();
         let mut out = Followed {
-            points: nodes.iter().map(|n| n.map(|n| n.1)).collect(),
+            points: nodes
+                .iter()
+                .enumerate()
+                .map(|(k, n)| {
+                    if is_free(k) {
+                        Some(points[k])
+                    } else {
+                        n.map(|n| n.1)
+                    }
+                })
+                .collect(),
             ..Followed::default()
         };
-        let push = |out: &mut Followed, id: Option<u32>, at: [f64; 2], edge: bool| {
+        let push = |out: &mut Followed, id: Option<u32>, at: [f64; 2], edge: bool, loose: bool| {
             let same = out.places.last().is_some_and(|l| match (l.0, id) {
                 (Some(a), Some(b)) => a == b,
                 _ => distance(l.1, at) < 1.0e-9,
             });
             if !same {
-                out.on_edge.push(edge && !out.places.is_empty());
+                let first = out.places.is_empty();
+                out.on_edge.push(edge && !first);
+                out.free.push(loose && !first);
                 out.places.push((id, at));
             }
         };
         for (k, node) in nodes.iter().enumerate() {
+            let loose = is_free(k) || (k > 0 && is_free(k - 1));
+            if is_free(k) {
+                push(&mut out, None, points[k], false, loose);
+                continue;
+            }
             let (id, at) = match node {
                 Some((id, at)) => (Some(*id), *at),
                 None => {
@@ -398,13 +437,15 @@ impl CornerGraph {
                 }
             };
             let mut edge = false;
-            if let (Some(Some((before, _))), Some(now)) = (k.checked_sub(1).map(|j| nodes[j]), id)
+            if !loose
+                && let (Some(Some((before, _))), Some(now)) =
+                    (k.checked_sub(1).map(|j| nodes[j]), id)
                 && before != now
             {
                 match self.route((before, now), (points[k - 1], points[k]), reach) {
                     Some(way) => {
                         for &c in &way[1..way.len() - 1] {
-                            push(&mut out, Some(c), self.at[&c], true);
+                            push(&mut out, Some(c), self.at[&c], true, false);
                         }
                         edge = true;
                     }
@@ -416,7 +457,7 @@ impl CornerGraph {
                     }),
                 }
             }
-            push(&mut out, id, at, edge);
+            push(&mut out, id, at, edge, loose);
         }
         out
     }
@@ -821,7 +862,7 @@ mod tests {
                 "{:?}",
                 followed.places
             );
-            let posts = super::super::lines::follow_posts(&followed);
+            let posts = super::super::lines::follow_posts(&followed, 4.0, None);
             assert_eq!(posts.len(), followed.places.len());
         }
     }
@@ -844,6 +885,38 @@ mod tests {
         for p in &along.places {
             assert!(distance_to_segment(p.1, [0.2, 20.2], [60.0, 20.0]) <= 3.0);
         }
+    }
+
+    #[test]
+    fn a_free_point_stays_where_it_is_and_its_stretches_run_straight() {
+        let image = grid(3, 3);
+        let g = graph(&image);
+        // The first point is free in the middle of a face, the others snap to corners: the free
+        // point is not refused, though no corner is within reach of it.
+        let points = [[15.0, 15.0], [20.4, 0.3], [29.6, 0.2]];
+        let followed = g.follow_with_free(&points, &[true, false, false], 1.0);
+        assert!(followed.refused.is_empty(), "{:?}", followed.refused);
+        assert_eq!(followed.points[0], Some([15.0, 15.0]));
+        let at: Vec<[f64; 2]> = followed.places.iter().map(|p| p.1).collect();
+        assert_eq!(at, vec![[15.0, 15.0], [20.0, 0.0], [30.0, 0.0]], "{at:?}");
+        assert_eq!(followed.places[0].0, None);
+        // The stretch from the free point is straight and free; the next keeps to the edge.
+        assert_eq!(followed.free, vec![false, true, false]);
+        assert_eq!(followed.on_edge, vec![false, false, true]);
+        // All snapped, the middle of a face is refused as before.
+        let snapped = g.follow(&points, 1.0);
+        assert_eq!(snapped.refused.len(), 1);
+        assert_eq!(snapped.refused[0].first, 0);
+        assert!(snapped.free.iter().all(|&f| !f));
+        // A free point between two snapped ones frees the stretches on both its sides only.
+        let middle = g.follow_with_free(
+            &[[0.2, 0.3], [5.0, 5.0], [20.2, 0.1], [29.8, 0.3]],
+            &[false, true],
+            1.0,
+        );
+        assert!(middle.refused.is_empty());
+        assert_eq!(middle.free, vec![false, true, true, false]);
+        assert_eq!(middle.on_edge, vec![false, false, false, true]);
     }
 
     #[test]

@@ -247,7 +247,8 @@ pub fn shown_points(points: &[LinePoint], drag: &Dragged) -> Vec<LinePoint> {
 }
 
 /// The points `moved` (each with the place it had) of `line` put `offset` further; on a wall that
-/// snaps (`snap`: the ground's corners and the wall's settings) each goes to the corner near it.
+/// snaps (`snap`: the ground's corners and the wall's settings) each goes to the corner near it,
+/// but for a point the line leaves free.
 pub fn move_points(
     line: &mut Line,
     moved: &[(usize, [i32; 2])],
@@ -259,6 +260,7 @@ pub fn move_points(
             p.x = in_world_box(x.saturating_add(offset[0]));
             p.z = in_world_box(z.saturating_add(offset[1]));
             if let Some((graph, wall)) = snap
+                && !p.free
                 && let Some([x, z]) = corner_of(graph, wall, [p.x, p.z])
             {
                 p.x = x;
@@ -266,6 +268,49 @@ pub fn move_points(
             }
         }
     }
+}
+
+/// The points `chosen` of `line` snapped to the ground's corners (`snap`) or left free where they
+/// are. A point snapped again goes to the corner near it (`graph`, the wall's settings), when one is
+/// within the reach. Only a wall that snaps has points to free: refused for any other line.
+pub fn snap_points(
+    line: &mut Line,
+    chosen: &BTreeSet<usize>,
+    snap: bool,
+    graph: &CornerGraph,
+) -> Result<String, EditError> {
+    let Some(wall) = snapping(line) else {
+        return Err(EditError::new(
+            "only a wall line that snaps to the ground's corners has points to snap or free (turn the wall's Snap on)",
+        ));
+    };
+    let mut changed = 0;
+    for &k in chosen {
+        let Some(p) = line.points.get_mut(k) else {
+            continue;
+        };
+        if p.free == !snap {
+            continue;
+        }
+        p.free = !snap;
+        changed += 1;
+        if snap && let Some([x, z]) = corner_of(graph, &wall, [p.x, p.z]) {
+            p.x = x;
+            p.z = z;
+        }
+    }
+    let counted = if changed == 1 {
+        "1 point".to_owned()
+    } else {
+        format!("{changed} points")
+    };
+    Ok(if snap {
+        format!("{counted} snapped to the ground's corners (Apply builds the line again)")
+    } else {
+        format!(
+            "{counted} left free: laid as a wall that does not snap (Apply builds the line again)"
+        )
+    })
 }
 
 /// The points of `heights` (each with the height it was shown at, millimetres) fixed `lift` metres
@@ -1431,6 +1476,46 @@ mod tests {
         assert_eq!([line.points[0].x, line.points[0].z], corner);
         move_points(&mut line, &[(0, [x, z])], [700, -400], Some((&graph, &far)));
         assert_eq!([line.points[0].x, line.points[0].z], [x + 700, z - 400]);
+    }
+
+    #[test]
+    fn a_free_point_of_a_snapping_wall_stays_where_it_is_put_and_snaps_again_when_asked() {
+        let (image, session) = stage();
+        let wall = Wall {
+            snap: true,
+            reach: MOST_REACH,
+            ..plain()
+        };
+        let (x, z) = beside();
+        let mut line = wall_line(wall, &[(x, z), (x + 9000, z)]);
+        let graph = CornerGraph::new(&image, &cuttable(&image, &session, &line));
+        let first = BTreeSet::from([0]);
+        assert_eq!(
+            snap_points(&mut line, &first, false, &graph).unwrap(),
+            "1 point left free: laid as a wall that does not snap (Apply builds the line again)"
+        );
+        assert!(line.points[0].free && !line.points[1].free);
+        // A free point is moved where it is put, not to a corner.
+        move_points(
+            &mut line,
+            &[(0, [x, z])],
+            [700, -400],
+            Some((&graph, &wall)),
+        );
+        assert_eq!([line.points[0].x, line.points[0].z], [x + 700, z - 400]);
+        // Snapped again, it goes to the corner near it; one already snapped is not counted.
+        let corner = corner_of(&graph, &wall, [x + 700, z - 400]).expect("a corner near");
+        let both = BTreeSet::from([0, 1]);
+        assert_eq!(
+            snap_points(&mut line, &both, true, &graph).unwrap(),
+            "1 point snapped to the ground's corners (Apply builds the line again)"
+        );
+        assert!(!line.points[0].free);
+        assert_eq!([line.points[0].x, line.points[0].z], corner);
+        // A wall that does not snap has no points to free.
+        let mut loose = wall_line(plain(), &[(x, z)]);
+        assert!(snap_points(&mut loose, &first, false, &graph).is_err());
+        assert!(!loose.points[0].free);
     }
 
     #[test]

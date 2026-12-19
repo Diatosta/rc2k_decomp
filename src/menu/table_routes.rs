@@ -184,6 +184,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             crate::menu::program_page::step_screen(up);
             Ok(())
         }
+        ItemFn::AdvancedPart { up } => {
+            crate::menu::advanced_items::step_mods_part(o, up);
+            Ok(())
+        }
         ItemFn::AdvancedChoose { row } => crate::menu::advanced_items::choose(o, row),
         ItemFn::TurnControlsPage => {
             axes_items::turn_controls_page(

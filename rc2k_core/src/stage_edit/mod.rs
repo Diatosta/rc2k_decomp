@@ -38,6 +38,7 @@ pub mod light;
 pub mod light_shaft;
 pub mod line_grab;
 pub mod line_join;
+pub mod line_menu;
 pub mod line_sidecar;
 pub mod line_tool;
 pub mod lines;

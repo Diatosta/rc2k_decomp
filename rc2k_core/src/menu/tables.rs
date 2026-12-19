@@ -136,7 +136,9 @@ mod tests {
     // (`ModRallyMode`, the entry in front on the ring), the way back item 7 again, and the lists'
     // hash changed with `DrawProgramScreen` at the end of the rally modes', the single rally's
     // players' and the stage choice's draw lists (a program's ring, players and stage choice).
-    const FROZEN_MENUS: u64 = 0xbb06_a9dc_c141_584e;
+    // The advanced screen's turn button then became the mods' list's selector (left and right
+    // asked of `AdvancedPart`).
+    const FROZEN_MENUS: u64 = 0xd143_76d7_df1c_0a5d;
     const FROZEN_LISTS: u64 = 0x9c99_28c0_e5c0_d567;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
@@ -228,8 +230,9 @@ mod tests {
         let links = |l| items().flat_map(|i| i.links).filter(|&k| k == l).count();
         // The arcade's six mod items page the level choice up and down (12 links asked); the rally
         // modes menu's one item for the mods' entries leads nowhere up or down.
-        assert_eq!(links(Link::Ask), 292);
-        assert_eq!(links(Link::None), 654);
+        // The advanced screen's turn button asks its left and right keys too (2 links).
+        assert_eq!(links(Link::Ask), 294);
+        assert_eq!(links(Link::None), 652);
         assert_eq!(items().filter(|i| i.passed_over).count(), 2);
         assert_eq!(items().filter(|i| i.sprites == ItemSprite::None).count(), 1);
     }
@@ -245,6 +248,11 @@ mod tests {
         assert_eq!(apply.links[2..], [Link::Ask, Link::Ask]);
         assert_eq!(apply.on_key[2], ItemFn::AdvancedScreen { up: false });
         assert_eq!(apply.on_key[3], ItemFn::AdvancedScreen { up: true });
+        // The turn button above it is the mods' list's selector: the same keys, its own function.
+        let turn = item(0xf);
+        assert_eq!(turn.links[2..], [Link::Ask, Link::Ask]);
+        assert_eq!(turn.on_key[2], ItemFn::AdvancedPart { up: false });
+        assert_eq!(turn.on_key[3], ItemFn::AdvancedPart { up: true });
         assert_eq!(item(0xf).links[1], Link::To(0xe));
         assert_eq!(apply.links[0], Link::To(0xf));
         assert_eq!(apply.links[1], Link::To(0x1));

@@ -2415,7 +2415,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         // F2 puts the cursor in the first field of the box beside the chosen road point.
         if pressed(key::F2) && editor.tool == Tool::Line {
-            editor.lines.point_box.focus = true;
+            editor.lines.point_box.focus = Some(super::point_box::BoxField::First);
         }
         if pressed(key::DELETE) {
             if editor.tool == Tool::Line {

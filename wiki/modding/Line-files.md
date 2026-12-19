@@ -45,6 +45,7 @@ them.
 | `radius` | up to 1 000 000 (a bend of 1000 m) | none | The radius of the bend made through the point; not on an end. |
 | `corner` | kerb radius, 0 to 60 000 | none (the road's `kerb_radius`) | A road's square junction corner (a T); not with `radius`, not on an end. |
 | `gap` | true / false | false | The line is cut before this point. |
+| `free` | true / false | false | A wall line with `snap`: this point is not taken to a ground corner but stays where it is, and the stretches to and from it are laid as a wall that does not snap (straight, cutting the faces they cross). |
 | `split` | true / false | false | The main road: a timed place here, besides the ones `split_every` makes. Not on an end. |
 | `route_end` | `"start"` or `"finish"` | none | The main road with `ends = "at_points"`: the start line (or the finish line) is at this point, in place of a run-up's length after the first point (a run-out's before the last). One of each on a road, not on a split point. |
 | `attach` | `{ road, point, from }` | none | A road's first or last point only: attached to the road line `road` (its `id`), anchored to that road's point number `point` (counted from 0 in its line) and `from` millimetres along the road from that point (negative: back from it; 0 is exactly on the point). The point is put on that road's middle at its height there each time the lines change, so it follows the anchor point when that is moved; the `x`, `z` and `height` are what it was last put at. Both ends of a line may be attached, to one road or to two. |

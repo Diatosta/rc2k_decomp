@@ -200,7 +200,9 @@ The file is TOML in UTF-8, a `key = "text"` for each text; a key's dots stand fo
 English file, `assets/locale/english.rc2k.toml`, lists every key with its comment.
 **To add a language**, copy it, translate the texts, name it after the language's `.loc` file and
 list it in `LANGUAGES` in `rc2k_core/src/strings/own.rs`; a test checks every listed file's keys
-and texts.
+and texts, and that every character is one the game's fonts draw: every accented letter of the
+Western European languages, `ª`, `º`, `°` and `«»` are drawn; `€`, `…`, curly quotes, dashes, `×`, `±` and `½` are not
+(the font sheets have no glyph for them), so write `...`, plain quotes and `-` instead.
 
 ## Code
 

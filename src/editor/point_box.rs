@@ -35,8 +35,8 @@ pub struct PointBox {
     /// direction the line runs there.
     at: Option<[f32; 2]>,
     heading: [f32; 2],
-    /// F2 asked for the first field.
-    pub focus: bool,
+    /// The field the keyboard is asked into (F2: the first; the menu's Bend radius: the radius).
+    pub focus: Option<BoxField>,
     /// The side a T's or a fork's side road leaves on, and the kerb radius a junction is given,
     /// in metres.
     side: Side,
@@ -50,12 +50,21 @@ impl Default for PointBox {
         Self {
             at: None,
             heading: [0.0; 2],
-            focus: false,
+            focus: None,
             side: Side::Right,
             kerb: f64::from(KERB_RADIUS) / 1000.0,
             hovered: false,
         }
     }
+}
+
+/// A field of the box the keyboard can be put in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoxField {
+    /// The first field (the height).
+    First,
+    /// The bend radius.
+    Radius,
 }
 
 /// The road line being edited, its settings and the one point chosen on it.
@@ -173,7 +182,7 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
     );
     // F2 opens the box (the player's choice is kept in the interface settings).
     let mut settings = super::interface::settings();
-    if editor.lines.point_box.focus && !settings.point_box_open {
+    if editor.lines.point_box.focus.is_some() && !settings.point_box_open {
         settings.point_box_open = true;
         super::interface::change(settings.clone());
     }
@@ -195,7 +204,7 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
         .position(place, Condition::Always)
         .bg_alpha(0.92)
         .build(|| {
-            if focus {
+            if focus == Some(BoxField::First) {
                 ui.set_keyboard_focus_here();
             }
             let _width = ui.push_item_width(size * 14.0);
@@ -240,6 +249,9 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                 let least = values.least_radius as f32;
                 let rest = |m: f64| f64::from(line_tool::slider_rest(m as f32, least));
                 let field = Field::new("Bend radius##boxr", scale, Format::metres(1)).rest(&rest);
+                if focus == Some(BoxField::Radius) {
+                    ui.set_keyboard_focus_here();
+                }
                 if let Some(metres) = field.finished(ui, radius) {
                     edits.push(Edit::Radius(line_tool::typed_radius(metres)));
                 }
@@ -447,7 +459,7 @@ pub(super) fn junction_row(ui: &Ui, editor: &mut Editor) {
     state.kerb = kerb;
     state.hovered = open && hovered;
     if let (Some(junction), Some((id, k))) = (chosen, target) {
-        place(editor, id, k, junction);
+        place(editor, id, k, junction, side);
     }
 }
 
@@ -476,7 +488,8 @@ pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
     let Some((id, k)) = chosen_road_point(editor).map(|(l, _, k)| (l.id, k)) else {
         return Some("choose one point of a road line first".to_owned());
     };
-    place(editor, id, k, junction);
+    let side = editor.lines.point_box.side;
+    place(editor, id, k, junction, side);
     Some(editor.message.clone())
 }
 
@@ -574,18 +587,17 @@ fn describe(junction: Junction) -> String {
     }
 }
 
-/// Places `junction` on point `k` of line `id`: one step; a side road is chosen with its far end
+/// Places `junction` on point `k` of line `id`, a T's or a fork's side road on `side`: one step; a side road is chosen with its far end
 /// point, to drag.
-fn place(editor: &mut Editor, id: u32, k: usize, junction: Junction) {
-    let state = &editor.lines.point_box;
-    let kerb = line_tool::typed_kerb(state.kerb);
+pub(super) fn place(editor: &mut Editor, id: u32, k: usize, junction: Junction, side: Side) {
+    let kerb = line_tool::typed_kerb(editor.lines.point_box.kerb);
     let first_new = line_tool::next_id(editor.session.lines());
     let placed = match junction_place::place(
         editor.session.lines(),
         id,
         k,
         junction,
-        state.side,
+        side,
         kerb,
         first_new,
     ) {

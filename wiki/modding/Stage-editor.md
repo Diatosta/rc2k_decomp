@@ -375,8 +375,8 @@ are held keys, so the palette lists them (with the key) but cannot do them. The 
 selection. The right button held and moved is the camera's turn, so the two are told apart by the travel:
 a press that stays within 4 pixels of where it went down (at the usual 13-pixel text; the reach grows with the text
 size) is a click; one that goes farther is a turn for good, even if the mouse comes back. The menu's first line says
-what is picked ("3 faces picked"); then **your favourites that are about what was right-clicked** (a face, an object,
-a corner, a line's point with the Lines tool, or nothing), each by the command's own kind: a face's commands (the
+what is picked ("3 faces picked"; in the Lines tool the point, the line or "the ground"); then **your favourites that are about what was right-clicked** (a face, an object,
+a corner, a line's point or a line with the Lines tool, or nothing), each by the command's own kind: a face's commands (the
 picture's, Knife, Collapse) on a face, Merge corners on a corner, Apply the line on a line's point, Place the car on
 nothing, Grab on anything picked, and the commands of the whole stage, the view and the windows anywhere; a mode's
 command over faces on a face or an object, over corners on a corner. A favourite that is about the click but cannot be
@@ -387,7 +387,9 @@ Select nothing, then the open mode's commands (none of them twice). Collapse the
 Edit section's button (Onto the top, Onto the bottom, To the middle), at the mouse; it is greyed with the reason when
 the picked faces are not one strip whose shorter edges can be told. Each line shows its key at the right; a command
 that cannot be done is greyed with its reason in red. With the Move tool a right click on a face that is not selected
-picks it first (as Blender does); on a selected face or on nothing the selection stays. **The keyboard works the
+picks it first (as Blender does); on a selected face or on nothing the selection stays. **In the Lines tool** the
+menu is the line's own (see [Stage editor lines](Stage-editor-lines)): on a point, on a line's
+curve or on the ground, each with its commands under the favourites about it. **The keyboard works the
 menu**: Up and Down move the highlight (round the ends; the mouse moving over a line moves it too), Right or Enter
 does the highlighted line (Enter on a greyed one puts its reason in the status line) or opens its choices, Left goes
 back (from Collapse's choices to the menu; in the menu itself it closes it) and Escape closes. The merge menu

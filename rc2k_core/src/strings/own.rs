@@ -387,7 +387,7 @@ pub mod id {
     pub const STAGE_LIST_TITLE: u32 = FIRST + 0x1A9;
     pub const STAGE_LIST_NEW: u32 = FIRST + 0x1AA;
     /// The mods' page (the options menu's last item before back): the item's name and the page's
-    /// title, the button to the next part of the list, the label of each row, the words for a refused mod and one whose folder is gone, the line
+    /// title, the page selector of the list, the label of each row, the words for a refused mod and one whose folder is gone, the line
     /// when there is none, and what the keys do.
     pub const MODS_BUTTON: u32 = FIRST + 0x1C0;
     pub const MODS_MORE: u32 = FIRST + 0x1C1;
@@ -450,8 +450,10 @@ pub mod id {
     pub const MODS_HUD_SIZE: u32 = FIRST + 0x1DE;
     pub const MODS_HUD_ACROSS: u32 = FIRST + 0x1DF;
     pub const MODS_HUD_DOWN: u32 = FIRST + 0x1E0;
-    /// The button that leads to the part of the mods' page with the actions (add, look again, remove).
+    /// The button that opens the part of the mods' page with the actions (new, add, look again, remove).
     pub const MODS_ACTIONS: u32 = FIRST + 0x1E1;
+    /// The mods' page selector: the places shown and the count ("{}-{} of {}").
+    pub const MODS_RANGE: u32 = FIRST + 0x1BF;
     /// A mod's page, on a mod that draws HUD: the value of the HUD pieces row ("{}" of "{}" shown)
     /// and the help line that says what the row opens.
     pub const MODS_HUD_COUNT: u32 = FIRST + 0x1E2;
@@ -711,6 +713,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_hud_across", id::MODS_HUD_ACROSS),
     ("advanced.mods_hud_down", id::MODS_HUD_DOWN),
     ("advanced.mods_actions", id::MODS_ACTIONS),
+    ("advanced.mods_range", id::MODS_RANGE),
     ("advanced.mods_hud_count", id::MODS_HUD_COUNT),
     ("advanced.mods_menu", id::MODS_MENU),
     ("advanced.mods_menu_count", id::MODS_MENU_COUNT),
@@ -1070,6 +1073,32 @@ mod tests {
         assert_eq!(text(id::WHEEL, Some(&portuguese)), Some(&b"wheel"[..]));
         assert_eq!(text(id::WHEEL, None), Some(&b"wheel"[..]));
         assert_eq!(text(FIRST + 0xF0, None), None);
+    }
+
+    /// Every character of every shipped text is one the fonts draw: none vanishes, and none was
+    /// turned into a `?` for lack of a place in Windows-1252.
+    #[test]
+    fn every_shipped_text_can_be_drawn() {
+        let mut problems = Vec::new();
+        for (name, text) in LANGUAGES {
+            let table: toml::Table = text.parse().unwrap();
+            let mut pairs = Vec::new();
+            flatten(&table, "", &mut pairs).unwrap();
+            for (key, value) in pairs {
+                let bytes = crate::files::ansi::ansi_bytes(&value);
+                if crate::files::ansi::ansi_text(&bytes) != value {
+                    problems.push(format!("{name} {key}: not in Windows-1252: {value:?}"));
+                }
+                let lacking: String = crate::strings::font_coverage::missing(&bytes)
+                    .iter()
+                    .map(|&code| crate::files::ansi::ansi_text(&[code]))
+                    .collect();
+                if !lacking.is_empty() {
+                    problems.push(format!("{name} {key}: no glyph for {lacking:?}"));
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
     }
 
     #[test]

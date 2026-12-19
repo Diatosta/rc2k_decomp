@@ -305,18 +305,28 @@ fn edge_bits(edges: &[EdgeSeg], face: u32, corners: [&Vertex; 3]) -> u16 {
 /// How near, in metres, a piece's corner is to an edge for the corner to be on it.
 const EDGE_REACH: f64 = 1.0e-4;
 
+/// A line made to follow the ground's edges (`lines_follow`), as the cut takes it: its places (a
+/// corner's point number where it is on one, and the place in metres), and the paths of its
+/// stretches to and from a free point.
+#[derive(Clone, Copy, Debug)]
+pub struct Route<'a> {
+    pub places: &'a [(Option<u32>, [f64; 2])],
+    pub free: &'a [Vec<[f64; 2]>],
+}
+
 /// Makes the line `path` a wall over the ground faces `candidates` (numbers of faces of `image`
 /// that may be changed): along the edges the faces already have, where the line runs along them
 /// (`lines_snap`), the faces beside the edge are made again with the wall bits; the rest of the line
 /// cuts the faces it crosses. `route`, when the line has been made to follow the ground's edges
 /// (`lines_follow`), is its places, used in place of finding the edges along `path`, and then no
 /// face is cut: only the faces beside an edge the line runs along are made again, the same but for
-/// the wall bit. `made` gets the new faces and the faces replaced in `replaces`. The
+/// the wall bit; with the places come the paths of its stretches to and from a free point, which
+/// are laid as a line that does not follow (on the edges they run along, cut elsewhere). `made` gets the new faces and the faces replaced in `replaces`. The
 /// pieces' new points are numbered from `first_point`. `named` holds the faces the markers of the
 /// course name.
 pub fn cut_ground(
     path: &[[f64; 2]],
-    route: Option<&[(Option<u32>, [f64; 2])]>,
+    route: Option<Route<'_>>,
     candidates: &[u32],
     image: &CourseImage,
     named: &std::collections::HashSet<u32>,
@@ -326,16 +336,26 @@ pub fn cut_ground(
     let users = image.point_users();
     let usable: std::collections::HashSet<u32> = candidates.iter().copied().collect();
     let on = |f: u32| usable.contains(&f);
-    let snapped = match route {
-        Some(places) => split(places, image, &users, &on),
-        None => snap(path, image, &users, &on),
-    };
     // A line that follows the ground (`route`) never cuts it: the stretches that are not on an edge
-    // stand on the ground as it is and are not solid.
-    let runs: Vec<Slabs> = if route.is_some() {
-        Vec::new()
-    } else {
-        snapped.runs.iter().filter_map(|r| Slabs::of(r)).collect()
+    // stand on the ground as it is and are not solid; but its stretches to and from a free point
+    // (the paths `route` gives with it) are laid as a line that does not follow: on the edges they
+    // run along, and cut elsewhere.
+    let (snapped, runs) = match route {
+        Some(Route { places, free }) => {
+            let mut snapped = split(places, image, &users, &on);
+            let mut runs = Vec::new();
+            for path in free {
+                let own = snap(path, image, &users, &on);
+                snapped.edges.extend(own.edges);
+                runs.extend(own.runs.iter().filter_map(|r| Slabs::of(r)));
+            }
+            (snapped, runs)
+        }
+        None => {
+            let snapped = snap(path, image, &users, &on);
+            let runs = snapped.runs.iter().filter_map(|r| Slabs::of(r)).collect();
+            (snapped, runs)
+        }
     };
     if runs.is_empty() && snapped.edges.is_empty() {
         return Cut::default();
@@ -728,7 +748,10 @@ mod tests {
         let path: Vec<[f64; 2]> = followed.places.iter().map(|p| p.1).collect();
         let cut = cut_ground(
             &path,
-            Some(&followed.places),
+            Some(Route {
+                places: &followed.places,
+                free: &[],
+            }),
             &candidates,
             &image,
             &std::collections::HashSet::new(),

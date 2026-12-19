@@ -87,8 +87,10 @@ Enter on a mod that offers something opens its page:
 
 ## Adding and removing a mod from the page
 
-The actions are the rows of the last part of the page (its button reads "add or remove" from the last part
-of the list).
+The actions have a page of their own: the button between the page selector and "back" (it reads "add or remove")
+opens it, and there the same button (now "mods") or Escape goes back to the list. The list itself holds only mods;
+when there are more than ten, the page selector above that button ("1-10 of 23", an arrow at each end) turns its
+parts with left and right (or Enter).
 
 - **new mod** (every system) opens a form: the mod's **id** (lower-case letters, digits, `_` and `-`; it names
   the mod's folder), its **name**, and on the desktop systems **with a program**. "make the mod" makes the

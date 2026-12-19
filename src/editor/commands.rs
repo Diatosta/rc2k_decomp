@@ -10,6 +10,7 @@ use rc2k_core::programs::editor::ui::{command_enabled, disabled_reason};
 use rc2k_core::stage_edit::commands::{Cmd, Kind, MENU};
 use rc2k_core::stage_edit::favourites::{Clicked, Favourite, Favourites, applies, mode_applies};
 use rc2k_core::stage_edit::light::LightEdit;
+use rc2k_core::stage_edit::line_menu;
 use rc2k_core::stage_edit::placement::{MirrorAxis, Turn};
 use rc2k_core::stage_edit::weld::MergeKind;
 use rc2k_program::editor::mode::HostEdits;
@@ -101,12 +102,20 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
     if info.edits && editor.map.is_some() {
         return Some("editing waits for the camera (M leaves the whole-stage view)".to_owned());
     }
+    if super::line_menu_ui::is_own(cmd) {
+        return super::line_menu_ui::why_not(editor, cmd);
+    }
     let faces = super::panel::faces_to_act_on(editor);
     let no_face = || Some("no face is picked".to_owned());
     match cmd {
         Cmd::Save => super::panel::save_unavailable(editor).map(str::to_owned),
         Cmd::Undo => (!editor.can_undo()).then(|| "nothing to undo".to_owned()),
         Cmd::Redo => (!editor.can_redo()).then(|| "nothing to redo".to_owned()),
+        Cmd::TakeAway if editor.tool == Tool::Line => editor
+            .lines
+            .selected
+            .is_empty()
+            .then(|| "choose a point of a line first".to_owned()),
         Cmd::TakeAway | Cmd::Hide if faces.is_empty() => no_face(),
         Cmd::SelectNone => (!editor.has_selection()).then(|| "nothing is picked".to_owned()),
         Cmd::Grab if editor.tool == Tool::Line => editor
@@ -193,6 +202,10 @@ fn picture_why(editor: &Editor, op: Op) -> Option<String> {
 /// Makes `cmd` happen (it has been found fit: `why_not` said nothing; if it is run anyway the
 /// action's own refusal says why in the status line).
 pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
+    if super::line_menu_ui::is_own(cmd) {
+        super::line_menu_ui::run(editor, cmd);
+        return;
+    }
     if let Some(op) = op_of(cmd) {
         // The mirrors are switches: a command on a picture that has the mirror puts it off.
         editor.picture_op = Some(match op {
@@ -294,7 +307,7 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         Cmd::PlaceCar => super::place_car::toggle(editor),
         Cmd::FasterFlying => editor.step_speed(1),
         Cmd::SlowerFlying => editor.step_speed(-1),
-        Cmd::PointBox => editor.lines.point_box.focus = true,
+        Cmd::PointBox => editor.lines.point_box.focus = Some(super::point_box::BoxField::First),
         Cmd::ItemPanel => editor.panels.item = !editor.panels.item,
         Cmd::Shelf => editor.panels.shelf = !editor.panels.shelf,
         Cmd::Browser => editor.panels.browser = !editor.panels.browser,
@@ -320,14 +333,13 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
             }
         }
         Cmd::StartRoad | Cmd::StartWalls | Cmd::StartPoles | Cmd::StartStream => {
-            editor.tool = Tool::Line;
-            editor.lines.kind_chosen = true;
-            editor.lines.next = match cmd {
+            let kind = match cmd {
                 Cmd::StartRoad => super::lines::NewLine::Road,
                 Cmd::StartPoles => super::lines::NewLine::Poles,
                 Cmd::StartStream => super::lines::NewLine::Stream,
                 _ => super::lines::NewLine::Walls,
             };
+            super::line_menu_ui::start(editor, kind);
         }
         Cmd::BiggerInterface => super::interface::step_size(1),
         Cmd::SmallerInterface => super::interface::step_size(-1),
@@ -341,6 +353,23 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
             editor.panels.refit = true;
             editor.message = "the windows are back at their first places".to_owned();
         }
+        // The Lines tool's menu commands were run above.
+        Cmd::PointSplit
+        | Cmd::PointStartLine
+        | Cmd::PointFinishLine
+        | Cmd::JunctionTLeft
+        | Cmd::JunctionTRight
+        | Cmd::JunctionForkLeft
+        | Cmd::JunctionForkRight
+        | Cmd::JunctionCrossroads
+        | Cmd::JunctionSquareLeft
+        | Cmd::JunctionSquareRight
+        | Cmd::SideRoadHere
+        | Cmd::SectionHere
+        | Cmd::BendRadius
+        | Cmd::DeletePoints
+        | Cmd::TakeLineAway
+        | Cmd::SelectWholeLine => {}
         // The picture ops were done above.
         Cmd::LayFromAbove
         | Cmd::LayAlong
@@ -384,6 +413,16 @@ fn stage_entry(editor: &Editor, cmd: Cmd) -> Entry {
         why: why_not(editor, cmd).or_else(|| hold.map(str::to_owned)),
         favourite: Some(Favourite::Stage(cmd)),
     }
+}
+
+/// The entry of a command of the table in the right-click menu on `clicked`: as the palette's, with
+/// the Lines tool's labels of what it does there.
+fn menu_entry(editor: &Editor, cmd: Cmd, clicked: Clicked) -> Entry {
+    let mut entry = stage_entry(editor, cmd);
+    if let Some(label) = super::line_menu_ui::label(editor, cmd, clicked) {
+        entry.label = label;
+    }
+    entry
 }
 
 /// The open mode's tools and commands, as entries.
@@ -446,7 +485,7 @@ pub(super) fn menu_lines(editor: &Editor, clicked: Clicked, favourites: &Favouri
     for favourite in favourites.iter() {
         match favourite {
             Favourite::Stage(cmd) if applies(*cmd, clicked) => {
-                starred.push(stage_entry(editor, *cmd));
+                starred.push(menu_entry(editor, *cmd, clicked));
             }
             Favourite::Stage(_) => {}
             Favourite::Mode { .. } => {
@@ -464,9 +503,15 @@ pub(super) fn menu_lines(editor: &Editor, clicked: Clicked, favourites: &Favouri
             }
         }
     }
-    let rest = MENU
+    // The Lines tool has a menu of its own for what was clicked; the other tools the table's.
+    let listed: &[Cmd] = if editor.tool == Tool::Line && editor.map.is_none() {
+        line_menu::commands(clicked)
+    } else {
+        &MENU
+    };
+    let rest = listed
         .iter()
-        .map(|&cmd| stage_entry(editor, cmd))
+        .map(|&cmd| menu_entry(editor, cmd, clicked))
         .chain(
             mode.into_iter()
                 .filter(|e| matches!(e.action, Action::ModCommand(_))),
