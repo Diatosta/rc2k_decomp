@@ -430,6 +430,9 @@ pub struct EditList {
     pub lines: Vec<super::lines::Line>,
     /// The places where roads meet that were told which road runs through them.
     pub junctions: Vec<super::road_network::PlaceOverride>,
+    /// What reading the file found to tell (lines written in an older shape, read as the new one
+    /// and written in it at the next save). Never written.
+    pub read_notes: Vec<super::road_file::ReadNote>,
 }
 
 impl EditList {
@@ -460,6 +463,7 @@ impl EditList {
             textures: Vec::new(),
             lines: Vec::new(),
             junctions: Vec::new(),
+            read_notes: Vec::new(),
         }
     }
 
@@ -671,7 +675,8 @@ impl EditList {
             if list.lines.iter().any(|l| l.id == id) {
                 return Err(EditError::new(format!("the edit list has line {id} twice")));
             }
-            list.lines.push(text.into_line(added.clone())?);
+            list.lines
+                .push(text.into_line_noting(added.clone(), &mut list.read_notes)?);
         }
         for j in file.junction {
             let at = super::road_network::PlaceKey {

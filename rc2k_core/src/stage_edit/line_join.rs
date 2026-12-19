@@ -366,17 +366,10 @@ pub fn joined(
                 base.split_every = main.split_every;
             }
             let (r1, r2) = (road_of(&p1).unwrap_or(base), road_of(&p2).unwrap_or(base));
-            // The part that begins the line keeps its looks where the base is not them.
-            if let Some(start) = points.first_mut()
-                && start.section.is_none()
-            {
-                let own = RoadSection::of_road(&r1);
-                if own != RoadSection::of_road(&base) {
-                    start.section = Some(own);
-                }
-            }
+            // The part that begins the line keeps its looks: its first section is the line's.
+            base.first = r1.first;
             let leaving = line_tool::section_in_force(&p1, r1, n1 - 1);
-            let arriving = line_tool::section_in_force(&p2, r2, 0);
+            let arriving = r2.first;
             let section = (leaving != arriving).then_some(arriving);
             points.push(welded(last, head, section));
             Spec::Road(base)
@@ -487,8 +480,8 @@ mod tests {
 
     fn wide(mut line: Line, half: i32) -> Line {
         if let Spec::Road(r) = &mut line.spec {
-            r.half_width = half;
-            r.road = Look {
+            r.first.half_width = half;
+            r.first.road = Look {
                 texture: 9,
                 ..Look::default()
             };
@@ -500,7 +493,7 @@ mod tests {
     fn different_settings_start_a_section_at_the_weld() {
         let a = road(1, true, &[0, 10, 20]);
         let b = wide(road(2, false, &[20, 30, 40]), 6000);
-        let second = RoadSection::of_road(&road_of(&b).unwrap());
+        let second = road_of(&b).unwrap().first;
         let j = join(&[a, b]).unwrap().line;
         assert_eq!(j.points[2].section, Some(second));
         assert!(
@@ -509,7 +502,7 @@ mod tests {
                 .enumerate()
                 .all(|(k, p)| k == 2 || p.section.is_none())
         );
-        assert_eq!(road_of(&j).unwrap().half_width, 4000);
+        assert_eq!(road_of(&j).unwrap().first.half_width, 4000);
     }
 
     #[test]
@@ -523,21 +516,18 @@ mod tests {
     }
 
     #[test]
-    fn a_first_chosen_line_that_comes_second_gives_the_start_its_own_section() {
-        // The first chosen (wide) is placed after the second chosen (default), and its settings
-        // are the joined line's, so the start part carries its own.
+    fn a_first_chosen_line_that_comes_second_keeps_the_start_in_the_first_section() {
+        // The first chosen (wide) is placed after the second chosen (default): the line's first
+        // section is the start part's, and the first chosen line's looks start at the weld.
         let a = wide(road(1, false, &[20, 40]), 6000);
         let b = road(2, false, &[0, 20]);
-        let own = RoadSection::of_road(&road_of(&b).unwrap());
-        let j = join(&[a, b]).unwrap().line;
+        let own = road_of(&b).unwrap().first;
+        let j = join(&[a.clone(), b]).unwrap().line;
         assert_eq!(xs(&j), [0, 20, 40]);
-        assert_eq!(j.points[0].section, Some(own));
-        // The first chosen line's own looks are what the line has again from the weld on.
-        assert_eq!(
-            j.points[1].section,
-            Some(RoadSection::of_road(&road_of(&j).unwrap()))
-        );
-        assert_eq!(road_of(&j).unwrap().half_width, 6000);
+        assert!(j.points[0].section.is_none());
+        assert_eq!(road_of(&j).unwrap().first, own);
+        assert_eq!(j.points[1].section, Some(road_of(&a).unwrap().first));
+        assert_eq!(j.points[1].section.map(|s| s.half_width), Some(6000));
     }
 
     #[test]

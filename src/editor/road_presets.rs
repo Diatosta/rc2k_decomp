@@ -104,14 +104,14 @@ impl RoadPanel {
 
 /// The section that starts at point `point` of the road line being edited.
 fn section_at(editor: &Editor, point: usize) -> Option<RoadSection> {
-    current(editor)?.points.get(point)?.section
+    current(editor)?.section_from(point)
 }
 
 /// The section's run of pictures set to `textures` (the first the road's own).
 fn put_run(editor: &mut Editor, point: usize, textures: &[u16]) {
     match RoadRun::of_textures(textures) {
         Ok((first, run)) => edit(editor, |l, _| {
-            if let Some(s) = l.points.get_mut(point).and_then(|p| p.section.as_mut()) {
+            if let Some(s) = l.section_from_mut(point) {
                 s.road.texture = first;
                 s.run = run;
             }
@@ -132,8 +132,8 @@ pub(super) fn lay_now(
         .laid_on(section, &slot_table(editor))
         .map_err(|e| e.0)?;
     edit(editor, |l, _| {
-        if let Some(p) = l.points.get_mut(point) {
-            p.section = Some(laid);
+        if let Some(s) = l.section_from_mut(point) {
+            *s = laid;
         }
     });
     Ok(())
@@ -261,9 +261,7 @@ pub(super) fn run_band(ui: &Ui, editor: &mut Editor, section: &RoadSection, poin
                         next = picked.textures;
                         changed = true;
                         edit(editor, |l, _| {
-                            if let Some(s) =
-                                l.points.get_mut(point).and_then(|p| p.section.as_mut())
-                            {
+                            if let Some(s) = l.section_from_mut(point) {
                                 s.road.kind = rc2k_core::stage_edit::placement::kind_with_order(
                                     s.road.kind,
                                     order,

@@ -1,8 +1,8 @@
 //! Sections of a road line: a point of the line may start a section that sets, from there on, the
 //! road's look, the verge's look, the road's half width, the verge's width and the sidewalks (none,
-//! the left, the right or both sides, with a kerb height, a sidewalk width and a look). Points with
-//! no section keep what the line itself sets (`Road`); the first section on the line's first point is
-//! what the run-up before it has too.
+//! the left, the right or both sides, with a kerb height, a sidewalk width and a look). Every road
+//! line has a first section, at its first point (`Road::first`), and points with no section keep the
+//! section before them; the first section is what the run-up before the first point has too.
 //!
 //! Between two sections the measures (the widths, the kerb and the sidewalk) ease over a short run
 //! that begins where the later section does (`EASE` metres, or less where the next section begins
@@ -43,6 +43,9 @@ pub const OVER_FROM: usize = 39;
 /// a section says otherwise.
 pub const GROUNDS: std::ops::RangeInclusive<i32> = 0..=48_000;
 pub const DEFAULT_GROUND: i32 = 32_000;
+/// The road's half width and the verge's width a new road line has, in millimetres.
+pub const DEFAULT_HALF_WIDTH: i32 = 4000;
+pub const DEFAULT_VERGE_WIDTH: i32 = 4000;
 /// The kerb heights a sidewalk may have, and its widths, in millimetres.
 pub const KERBS: std::ops::RangeInclusive<i32> = 20..=400;
 pub const SIDEWALKS: std::ops::RangeInclusive<i32> = 500..=8000;
@@ -279,6 +282,25 @@ pub struct RoadSection {
     pub fades: Fades,
 }
 
+/// The section a road line starts with before its pictures are chosen: no pictures yet, a road 8 m
+/// wide, verges of 4 m, no sidewalks, the usual ground each side.
+impl Default for RoadSection {
+    fn default() -> Self {
+        Self {
+            road: Look::default(),
+            verge: Look::default(),
+            run: RoadRun::default(),
+            half_width: DEFAULT_HALF_WIDTH,
+            verge_width: DEFAULT_VERGE_WIDTH,
+            sidewalks: Sidewalks::default(),
+            ground_right: DEFAULT_GROUND,
+            ground_left: DEFAULT_GROUND,
+            turns: PictureTurns::default(),
+            fades: Fades::default(),
+        }
+    }
+}
+
 impl RoadSection {
     /// True when the section has sidewalks whose top is the very picture of its verge: the verge
     /// then reads as one more sidewalk.
@@ -353,22 +375,6 @@ impl RoadSection {
         let differ = self.sides_differ();
         self.put_shared(left);
         self.sidewalks.left = differ.then_some(right);
-    }
-
-    /// The section that is what a line's own settings are (no sidewalks).
-    pub fn of_road(road: &Road) -> Self {
-        Self {
-            road: road.road,
-            verge: road.verge,
-            run: RoadRun::default(),
-            half_width: road.half_width,
-            verge_width: road.verge_width,
-            sidewalks: Sidewalks::default(),
-            ground_right: DEFAULT_GROUND,
-            ground_left: DEFAULT_GROUND,
-            turns: road.turns,
-            fades: road.fades,
-        }
     }
 
     /// Why the section cannot be built, if it cannot (`label` names the section).
@@ -521,8 +527,7 @@ struct Start {
 /// The sections of a road along its way.
 #[derive(Clone, Debug)]
 pub struct Along {
-    /// What the road is before the first section: the line's own settings, or the first section
-    /// when it starts at the first point.
+    /// What the road is from its first point to the next section: the line's first section.
     base: RoadSection,
     starts: Vec<Start>,
     /// The way over which the pictures blend where a section changes them, in metres (0: they cut).
@@ -539,10 +544,11 @@ fn mix(a: f64, b: f64, t: f64) -> f64 {
 }
 
 impl Along {
-    /// The sections of a road whose own settings are `road`, as `(way, section)` ascending along
-    /// the road (sections at one place keep the last).
+    /// The sections of a road whose own settings are `road`, its first section and then `found`, as
+    /// `(way, section)` ascending along the road (sections at one place keep the last; one at the
+    /// first point's way takes the first's place).
     pub fn new(road: &Road, found: &[(f64, RoadSection)]) -> Self {
-        let mut base = RoadSection::of_road(road);
+        let mut base = road.first;
         let mut list: Vec<(f64, RoadSection)> = Vec::new();
         for &(way, section) in found {
             match list.last_mut() {
@@ -812,7 +818,7 @@ mod tests {
 
     #[test]
     fn a_verge_with_the_sidewalk_picture_is_noticed() {
-        let mut section = RoadSection::of_road(&road());
+        let mut section = road().first;
         section.verge = look(7);
         section.sidewalks.look = look(7);
         section.sidewalks.sides = Sides::None;
@@ -825,15 +831,16 @@ mod tests {
 
     fn road() -> Road {
         Road {
-            road: look(1),
-            verge: look(2),
+            first: RoadSection {
+                road: look(1),
+                verge: look(2),
+                half_width: 4000,
+                verge_width: 3000,
+                ..RoadSection::default()
+            },
             ground: look(3),
-            half_width: 4000,
-            verge_width: 3000,
             split_every: 240_000,
             main: true,
-            turns: PictureTurns::default(),
-            fades: Fades::default(),
             blend: Default::default(),
             gates: true,
             ..Road::default()
@@ -867,11 +874,11 @@ mod tests {
     fn a_sections_picture_turns_hold_from_its_start_to_the_next_section() {
         use super::super::road_looks::PictureTurn;
         let mut r = road();
-        r.turns.ground = PictureTurn::AlongMirrored;
+        r.first.turns.ground = PictureTurn::AlongMirrored;
         let mut across = town();
         across.turns.verge = PictureTurn::Across;
         let along = Along::new(&r, &[(100.0, across), (200.0, town())]);
-        assert_eq!(along.at(50.0, 50.0).turns, r.turns);
+        assert_eq!(along.at(50.0, 50.0).turns, r.first.turns);
         assert_eq!(along.at(150.0, 150.0).turns.verge, PictureTurn::Across);
         assert_eq!(along.at(250.0, 250.0).turns, PictureTurns::default());
     }
@@ -1025,7 +1032,7 @@ mod tests {
 
     #[test]
     fn a_kerb_ends_with_a_ramp_and_keeps_its_picture_while_it_does() {
-        let plain = RoadSection::of_road(&road());
+        let plain = road().first;
         let along = Along::new(&road(), &[(100.0, town()), (300.0, plain)]);
         let in_ease = along.at(306.0, 301.0);
         assert!(in_ease.sides[0].present);
@@ -1068,15 +1075,9 @@ mod tests {
 
     #[test]
     fn sections_close_together_ease_over_the_gap_and_one_place_keeps_the_last() {
-        let along = Along::new(
-            &road(),
-            &[(100.0, town()), (104.0, RoadSection::of_road(&road()))],
-        );
+        let along = Along::new(&road(), &[(100.0, town()), (104.0, road().first)]);
         assert_eq!(along.breaks(), vec![100.0, 104.0, 116.0]);
-        let same = Along::new(
-            &road(),
-            &[(100.0, RoadSection::of_road(&road())), (100.0, town())],
-        );
+        let same = Along::new(&road(), &[(100.0, road().first), (100.0, town())]);
         assert_eq!(same.at(200.0, 200.0).road, look(10));
     }
 

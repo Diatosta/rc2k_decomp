@@ -25,8 +25,11 @@ fn look(kind: u8, texture: u16) -> Look {
 
 fn road(main: bool) -> Road {
     Road {
-        road: look(4, 161),
-        verge: look(6, 39),
+        first: RoadSection {
+            road: look(4, 161),
+            verge: look(6, 39),
+            ..RoadSection::default()
+        },
         ground: look(6, 39),
         main,
         ..Road::default()
@@ -79,6 +82,8 @@ fn ford() -> Ford {
 fn line(id: u32, main: bool, points: Vec<LinePoint>) -> Line {
     let mut line = Line::new(id, Spec::Road(road(main)));
     line.points = points;
+    // A section given to the first point is the road's first.
+    line.settle_first_section();
     line
 }
 

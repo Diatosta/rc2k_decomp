@@ -37,12 +37,13 @@ use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::road_apply;
 use rc2k_core::stage_edit::road_attach::{self, Renumber};
 use rc2k_core::stage_edit::road_carry;
+use rc2k_core::stage_edit::road_file::ReadNote;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_gates;
 use rc2k_core::stage_edit::road_height;
 use rc2k_core::stage_edit::road_line::{self, Road};
 use rc2k_core::stage_edit::road_looks::{self, PictureTurn, Textures};
-use rc2k_core::stage_edit::road_over::{Band, Fades};
+use rc2k_core::stage_edit::road_over::Band;
 use rc2k_core::stage_edit::road_route::{RoadEnds, RouteEnd};
 use rc2k_core::stage_edit::road_sections::{
     GROUNDS, KERBS, RoadSection, SIDEWALKS, SideWalk, Sides,
@@ -203,6 +204,42 @@ pub struct LineTool {
     pub point_box: super::point_box::PointBox,
     /// The Item panel's tab for each kind of line.
     pub tabs: Tabs,
+    /// What reading the lines found in an older shape (`road_file::ReadNote`), until the next save
+    /// writes them in the new one and says so.
+    pub old_shape: Vec<ReadNote>,
+}
+
+/// `notes` of lines read in an older shape kept for the next save, and logged; what the editor
+/// says of them at once (none: there were none): how many, and each one that let go of something.
+pub(super) fn note_old_shape(editor: &mut Editor, notes: Vec<ReadNote>) -> Option<String> {
+    if notes.is_empty() {
+        return None;
+    }
+    for note in &notes {
+        crate::program_log::log(&format!("editor: {}", note.text()));
+    }
+    let mut said = format!(
+        "{} road line(s) were saved in an older shape: their looks are read as each one's section 1 and the stage builds the same; the next save writes them in the new shape",
+        notes.len()
+    );
+    for note in notes.iter().filter(|n| n.let_go()) {
+        said = format!("{said}; {}", note.text());
+    }
+    editor.lines.old_shape.extend(notes);
+    Some(said)
+}
+
+/// What a save that wrote the lines says of those read in an older shape (none: there were none);
+/// they are in the new shape from now on.
+pub(super) fn old_shape_saved(editor: &mut Editor) -> Option<String> {
+    if editor.lines.old_shape.is_empty() {
+        return None;
+    }
+    let count = editor.lines.old_shape.len();
+    editor.lines.old_shape.clear();
+    Some(format!(
+        "{count} road line(s) saved in an older shape were written in the new one (the looks in each one's section 1)"
+    ))
 }
 
 /// The road line's textures' records kept, for `apply_road` and the panel's note. Run with the
@@ -257,7 +294,7 @@ pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor)
 
 /// Whether the picture of texture `texture` is laid from the world's x and z (as far as the record
 /// is known).
-fn world_mapped(editor: &Editor, texture: u16) -> bool {
+pub(super) fn world_mapped(editor: &Editor, texture: u16) -> bool {
     road_looks::world_mapped(&editor.lines.records, texture)
 }
 
@@ -352,6 +389,9 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         let Spec::Road(road) = line.spec else {
             return "the line is not a road".to_owned();
         };
+        if line.section_from(k).is_some() {
+            return format!("a section starts at point {} already", k + 1);
+        }
         let now = line_tool::section_in_force(line, road, k);
         edit(editor, |l, _| {
             if let Some(p) = l.points.get_mut(k) {
@@ -404,12 +444,12 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         let (Some(line), Some(&k)) = (current(editor), editor.lines.selected.iter().next()) else {
             return "choose a point of a road line first".to_owned();
         };
-        let Some(section) = line.points.get(k).and_then(|p| p.section) else {
+        let Some(section) = line.section_from(k) else {
             return "no section starts at the chosen point".to_owned();
         };
         let differ = !section.sides_differ();
         edit(editor, |l, _| {
-            if let Some(s) = l.points.get_mut(k).and_then(|p| p.section.as_mut()) {
+            if let Some(s) = l.section_from_mut(k) {
                 s.set_sides_differ(differ);
             }
         });
@@ -494,7 +534,7 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         let (Some(line), Some(&k)) = (current(editor), editor.lines.selected.iter().next()) else {
             return "choose a point of a road line first".to_owned();
         };
-        let Some(section) = line.points.get(k).and_then(|p| p.section) else {
+        let Some(section) = line.section_from(k) else {
             return "no section starts at the chosen point".to_owned();
         };
         let first = line_tool::first_sidewalk(&section, Sides::Both);
@@ -504,7 +544,7 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
             None
         };
         edit(editor, |l, _| {
-            if let Some(s) = l.points.get_mut(k).and_then(|p| p.section.as_mut()) {
+            if let Some(s) = l.section_from_mut(k) {
                 line_tool::set_sidewalks(s, Sides::Both, first, pictures);
             }
         });
@@ -890,7 +930,7 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 .build();
             // A point that starts a section of the road has a diamond round it, and says what the
             // sidewalks are from there.
-            if let Some(section) = p.section {
+            if let Some(section) = line.section_from(k) {
                 let d = r * 2.0;
                 list.add_polyline(
                     vec![
@@ -1624,8 +1664,8 @@ fn tab_kind(spec: &Spec) -> TabKind {
 }
 
 /// The tabs of the line being edited in the Item panel, pinned under the action row: the chosen
-/// points (Point), the section that starts at the chosen point, the line's own settings and the ford
-/// at the point for a road; Point, Look, Wall and Along the road for a wall. The tab chosen is kept
+/// points (Point), the sections with every look (Section), what is the whole line's (Line) and the
+/// ford at the point for a road; Point, Look, Wall and Along the road for a wall. The tab chosen is kept
 /// for the kind of line. `tail` is the rest of the panel (a mod's sections, the stage), drawn at the
 /// end of the line's own settings tab. False when no line is being edited (nothing is drawn).
 pub(super) fn tabs(ui: &Ui, editor: &mut Editor, tail: &mut dyn FnMut(&Ui, &mut Editor)) -> bool {
@@ -1644,7 +1684,6 @@ pub(super) fn tabs(ui: &Ui, editor: &mut Editor, tail: &mut dyn FnMut(&Ui, &mut 
     };
     let facts = TabChosen {
         points: !chosen.is_empty() && own_points,
-        section: one.is_some_and(|p| p.section.is_some()),
         ford: one.is_some_and(|p| p.ford.is_some()),
     };
     let available = item_tabs::tabs(kind, facts);
@@ -1689,11 +1728,7 @@ fn tab_body(
     let _wrap = ui.push_text_wrap_pos(0.0);
     match (tab, line.spec) {
         (Tab::Point, _) => points_options(ui, editor, line),
-        (Tab::Section, Spec::Road(road)) => {
-            if let [k] = editor.lines.selected.iter().copied().collect::<Vec<_>>()[..] {
-                section_options(ui, editor, line, road, k);
-            }
-        }
+        (Tab::Section, Spec::Road(road)) => sections_tab(ui, editor, line, road),
         (Tab::Ford, _) => {
             if let [k] = editor.lines.selected.iter().copied().collect::<Vec<_>>()[..] {
                 ford_options(ui, editor, line, k);
@@ -2188,59 +2223,30 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             ui.text(format!("Length: {metres:.0} m"));
         }
     }
-    if world_mapped(editor, road.road.texture) {
+    {
         let _wrap = ui.push_text_wrap_pos(0.0);
         super::hint::note(
             ui,
-            "The road's picture is laid from the world: Apply gives it a texture of its own.",
-            "The road's picture is laid from the world's x and z, so it would turn with the road's \
-             direction: Apply gives the road a texture of its own with the same picture, laid along \
-             the road.",
+            "The looks are in the Section tab: section 1 starts at point 1.",
+            "Every look of the road is a section's: the road's and the verge's pictures (with the ready-made road looks), the widths, the sidewalks, the ground (its picture is the whole line's) and the pictures' turns and fades. Section 1 starts at point 1; this tab holds what is the whole line's.",
         );
     }
-    if ui.button("Take the looks from the stage as it is now")
-        && let Some((r, v, g)) = new_stage::looks_of_three(&editor.image)
+    if ui.button("The looks of section 1##roadfirstlooks") {
+        editor.lines.selected = BTreeSet::from([0]);
+        editor.lines.tabs.chose(TabKind::Road, Tab::Section);
+        // The tab bar is told again, so that the Section tab comes up even when the tabs stay.
+        editor.lines.tabs.forget_drawn();
+    }
+    // A secondary road has no route, so no splits.
+    if road.main
+        && let Some(mm) = metres_field(ui, "Splits every (m)##roads", road.split_every)
     {
-        // The stage's own picture over the verge and its fade come with the verge's look.
-        let over = new_stage::verge_over_of(&editor.image, v);
         edit(editor, |l, _| {
-            let verge = Look {
-                second_texture: over.map_or(0, |(texture, _)| texture),
-                ..v
-            };
             l.spec = Spec::Road(Road {
-                road: r,
-                verge,
-                ground: g,
-                fades: Fades {
-                    verge: over.map_or(road.fades.verge, |(_, fade)| fade),
-                    ..road.fades
-                },
+                split_every: mm,
                 ..road
             });
         });
-    }
-    road_bands(ui, editor, road);
-    for (label, mm, id) in [
-        ("Road half width (m)##roadh", road.half_width, 0),
-        ("Verge width (m)##roadv", road.verge_width, 1),
-        ("Splits every (m)##roads", road.split_every, 2),
-    ] {
-        // A secondary road has no route, so no splits.
-        if id == 2 && !road.main {
-            continue;
-        }
-        if let Some(mm) = metres_field(ui, label, mm) {
-            edit(editor, |l, _| {
-                let mut now = road;
-                match id {
-                    0 => now.half_width = mm,
-                    1 => now.verge_width = mm,
-                    _ => now.split_every = mm,
-                }
-                l.spec = Spec::Road(now);
-            });
-        }
     }
     junction_settings(ui, editor, road);
     let mut blend = road.blend;

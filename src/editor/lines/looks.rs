@@ -1,133 +1,94 @@
-//! The looks of a road line and of a section in the Item panel: the bands of texture, picture over and
+//! The looks of a road line's section in the Item panel (every look of a road line is a section's;
+//! the ground's picture, the line's, is shown with them): the bands of texture, picture over and
 //! turn, the sidewalks' rows, and the texture picking they use.
 
 use super::*;
-
-/// The looks of a road line by band: under each band's header its texture, its picture over with the
-/// fade, and the turn of its picture, in one table of labels and widgets.
-pub(super) fn road_bands(ui: &Ui, editor: &mut Editor, road: Road) {
-    use crate::editor::lines_over_ui::{Owner, Shown, band, band_rows, turn_row};
-    use rc2k_core::stage_edit::road_looks::Strip;
-    let _id = ui.push_id("line bands");
-    for band_of in Band::ALL {
-        // The sidewalk's pictures are the sections' (the line's turns for them are what a section
-        // starts with): its band sits between the verge and the ground.
-        if band_of == Band::Ground
-            && let Some(_table) = band(ui, "line", "Sidewalk")
-        {
-            for (label, strip) in [("Top turn", Strip::Sidewalk), ("Kerb turn", Strip::Kerb)] {
-                if let Some(turn) = turn_row(ui, label, strip, road.turns.of(strip), "roadturn") {
-                    edit(editor, |l, _| {
-                        l.spec = Spec::Road(Road {
-                            turns: road.turns.with(strip, turn),
-                            ..road
-                        });
-                    });
-                }
-            }
-        }
-        let look = match band_of {
-            Band::Road => road.road,
-            Band::Verge => road.verge,
-            Band::Ground => road.ground,
-        };
-        let shown = Shown {
-            look: Some(look),
-            fade: road.fades.of(band_of),
-            fade_shown: true,
-            turn: band_of
-                .strip()
-                .map_or(PictureTurn::default(), |strip| road.turns.of(strip)),
-        };
-        if let Some(change) = band_rows(ui, editor, Owner::Line, band_of, shown) {
-            edit(editor, |l, _| {
-                l.spec = Spec::Road(with_change(road, band_of, change));
-            });
-        }
-    }
-}
-
-/// The road with what a band's rows changed in it.
-pub(super) fn with_change(road: Road, band_of: Band, change: Change) -> Road {
-    let mut road = road;
-    let look = match band_of {
-        Band::Road => &mut road.road,
-        Band::Verge => &mut road.verge,
-        Band::Ground => &mut road.ground,
-    };
-    match change {
-        Change::Look(l) => *look = l,
-        Change::Over(l, fade) => {
-            *look = l;
-            road.fades = road.fades.with(band_of, fade);
-        }
-        Change::Fade(fade) => road.fades = road.fades.with(band_of, fade),
-        Change::Turn(turn) => {
-            if let Some(strip) = band_of.strip() {
-                road.turns = road.turns.with(strip, turn);
-            }
-        }
-    }
-    road
-}
 
 /// What a section's panel changes in the section: the editor and the change to make.
 pub(super) type SetSection<'a> = &'a dyn Fn(&mut Editor, &dyn Fn(&mut RoadSection));
 
 /// The looks of a section by band (the sidewalk's is `sidewalk_band`): under each band's header its
-/// texture, its picture over with the fade, and the turn of its picture.
+/// texture, its picture over with the fade, and the turn of its picture. The ground's picture is the
+/// line's (`ground`), shown here with the section's fade and turn of it: changing it changes it for
+/// the whole line.
 pub(super) fn section_bands(
     ui: &Ui,
     editor: &mut Editor,
     section: &RoadSection,
-    ground_over: bool,
+    ground: Look,
     point: usize,
     set: SetSection,
 ) {
-    use crate::editor::lines_over_ui::{Owner, Shown, band_rows};
+    use crate::editor::lines_over_ui::{Shown, band_rows};
     let _id = ui.push_id("section bands");
     for band_of in Band::ALL {
-        // The section sets no ground picture (the line's is the ground's): its fade, shown when the
-        // line's ground look has a picture over, and its turn are here.
         let look = match band_of {
-            Band::Road => Some(section.road),
-            Band::Verge => Some(section.verge),
-            Band::Ground => None,
+            Band::Road => section.road,
+            Band::Verge => section.verge,
+            Band::Ground => ground,
         };
         let shown = Shown {
             look,
             fade: section.fades.of(band_of),
-            fade_shown: ground_over,
             turn: band_of
                 .strip()
                 .map_or(PictureTurn::default(), |strip| section.turns.of(strip)),
         };
-        let change = band_rows(ui, editor, Owner::Section, band_of, shown);
+        let change = band_rows(ui, editor, band_of, shown);
         if band_of == Band::Road {
             crate::editor::road_presets::run_band(ui, editor, section, point);
         }
-        if let Some(change) = change {
-            set(editor, &|s| match change {
-                Change::Look(l) => match band_of {
-                    Band::Road => s.road = l,
-                    _ => s.verge = l,
-                },
-                Change::Over(l, fade) => {
-                    match band_of {
-                        Band::Road => s.road = l,
-                        _ => s.verge = l,
-                    }
-                    s.fades = s.fades.with(band_of, fade);
+        let Some(change) = change else {
+            continue;
+        };
+        if band_of == Band::Ground {
+            // The ground's picture is the line's; its fade and turn are the section's. One step.
+            edit(editor, |l, _| {
+                if let (Change::Look(look) | Change::Over(look, _), Spec::Road(road)) =
+                    (change, &mut l.spec)
+                {
+                    road.ground = look;
                 }
-                Change::Fade(fade) => s.fades = s.fades.with(band_of, fade),
-                Change::Turn(turn) => {
-                    if let Some(strip) = band_of.strip() {
-                        s.turns = s.turns.with(strip, turn);
+                if let Some(s) = l.section_from_mut(point) {
+                    match change {
+                        Change::Over(_, fade) => {
+                            s.fades = s.fades.with(Band::Ground, fade);
+                        }
+                        Change::Turn(turn) => {
+                            if let Some(strip) = Band::Ground.strip() {
+                                s.turns = s.turns.with(strip, turn);
+                            }
+                        }
+                        Change::Look(_) => {}
                     }
                 }
             });
+            continue;
         }
+        set(editor, &|s| match change {
+            Change::Look(l) => match band_of {
+                Band::Road => s.road = l,
+                _ => s.verge = l,
+            },
+            Change::Over(l, fade) => {
+                match band_of {
+                    Band::Road => s.road = l,
+                    _ => s.verge = l,
+                }
+                s.fades = s.fades.with(band_of, fade);
+            }
+            Change::Turn(turn) => {
+                if let Some(strip) = band_of.strip() {
+                    s.turns = s.turns.with(strip, turn);
+                }
+            }
+        });
     }
+    crate::editor::hint::note(
+        ui,
+        "The Ground band's picture is the whole line's.",
+        "The ground's picture is the whole road line's: a section sets how it fades and turns, and the ground's widths, but every section lays the one picture (Apply lays the stage's land round the main road with it too).",
+    );
 }
 
 /// The sidewalk band of a section that has sidewalks: the box that lets the two sides differ, then

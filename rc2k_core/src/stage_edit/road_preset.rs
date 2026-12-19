@@ -337,7 +337,6 @@ impl RoadPresetFile {
 mod tests {
     use super::*;
     use crate::stage_edit::look::Look;
-    use crate::stage_edit::road_line::Road;
 
     fn table(kinds: &[u32]) -> Vec<Slot> {
         std::iter::once(0)
@@ -358,7 +357,7 @@ mod tests {
     }
 
     fn section() -> RoadSection {
-        RoadSection::of_road(&Road {
+        RoadSection {
             road: Look {
                 kind: 0x44,
                 texture: 9,
@@ -368,8 +367,8 @@ mod tests {
                 texture: 8,
                 ..Look::default()
             },
-            ..Road::default()
-        })
+            ..RoadSection::default()
+        }
     }
 
     #[test]

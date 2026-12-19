@@ -23,6 +23,8 @@ pub struct Stored {
     pub built: Built,
     /// The roads the places where roads meet were told run through them.
     pub junctions: Vec<PlaceOverride>,
+    /// What reading the file found to tell (`EditList::read_notes`).
+    pub read_notes: Vec<super::road_file::ReadNote>,
 }
 
 /// The check number of an entry (its kind and payload): how a line's entries are found again, their
@@ -124,6 +126,7 @@ pub fn read(text: &str, assets: &Assets) -> Result<Stored, EditError> {
         lines: list.lines,
         built,
         junctions: list.junctions,
+        read_notes: list.read_notes,
     })
 }
 

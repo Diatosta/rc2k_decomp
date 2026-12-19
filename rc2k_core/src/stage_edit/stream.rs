@@ -1205,6 +1205,7 @@ mod tests {
     use super::super::road_ford::Ford;
     use super::super::road_line::{Road, tie_roads};
     use super::*;
+    use crate::stage_edit::road_sections::RoadSection;
 
     const GROUND: f64 = 50.0;
 
@@ -1533,20 +1534,23 @@ mod tests {
         let text = toml::to_string(&super::super::lines::LineText::of(&line)).unwrap();
         assert!(text.contains("kind = \"stream\""), "{text}");
         let again: super::super::lines::LineText = toml::from_str(&text).unwrap();
-        assert_eq!(again.spec, line.spec);
+        assert_eq!(again.into_line(0..0).unwrap().spec, line.spec);
     }
 
     fn north_road(ford: bool) -> (Line, Road) {
         let road = Road {
-            road: Look {
-                kind: 4,
-                texture: 1,
-                ..Look::default()
-            },
-            verge: Look {
-                kind: 4,
-                texture: 2,
-                ..Look::default()
+            first: RoadSection {
+                road: Look {
+                    kind: 4,
+                    texture: 1,
+                    ..Look::default()
+                },
+                verge: Look {
+                    kind: 4,
+                    texture: 2,
+                    ..Look::default()
+                },
+                ..RoadSection::default()
             },
             ground: Look {
                 kind: 4,
@@ -2083,7 +2087,7 @@ mod tests {
         let text = toml::to_string(&super::super::lines::LineText::of(&line)).unwrap();
         assert!(!text.contains("banks"), "{text}");
         let again: super::super::lines::LineText = toml::from_str(&text).unwrap();
-        assert_eq!(again.spec, line.spec);
+        assert_eq!(again.into_line(0..0).unwrap().spec, line.spec);
         assert_eq!(stream.banks_look().texture, 15);
         let made = lay(&image, &line, &[]).unwrap();
         // (The ground's own pieces, cut by the channel, keep the test ground's texture 7.)
@@ -2206,6 +2210,6 @@ mod tests {
         let text = toml::to_string(&super::super::lines::LineText::of(&line)).unwrap();
         assert!(text.contains("headroom"), "{text}");
         let again: super::super::lines::LineText = toml::from_str(&text).unwrap();
-        assert_eq!(again.spec, line.spec);
+        assert_eq!(again.into_line(0..0).unwrap().spec, line.spec);
     }
 }

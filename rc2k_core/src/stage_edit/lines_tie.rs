@@ -182,6 +182,7 @@ mod tests {
     use super::super::look::Look;
     use super::super::road_line::{Road, tie_roads};
     use super::*;
+    use crate::stage_edit::road_sections::RoadSection;
 
     /// A stretch whose ends are the whole range of a file's numbers apart is told, not a fault
     /// of the arithmetic.
@@ -207,8 +208,11 @@ mod tests {
 
     fn road(main: bool) -> Road {
         Road {
-            road: look(1),
-            verge: look(2),
+            first: RoadSection {
+                road: look(1),
+                verge: look(2),
+                ..RoadSection::default()
+            },
             ground: look(3),
             main,
             ..Road::default()
@@ -264,7 +268,7 @@ mod tests {
     fn two_points_beside_a_road_along_it_lie_along_it() {
         let roads = [along_x(1, 100, 600, true)];
         let tied = worked(&roads);
-        let half = f64::from(road(true).half_width) / MM;
+        let half = f64::from(road(true).first.half_width) / MM;
         let at = |x: f64, away: f64| [x, 100.0 + half + away];
         // Five metres from the edge, 60 m apart: along it, and told how near.
         let near = lies_along(&tied[0], at(100.0, 5.0), at(160.0, 5.0)).unwrap();
@@ -283,7 +287,7 @@ mod tests {
     fn a_tied_line_runs_beside_the_road_at_its_distance_from_the_edge() {
         let roads = [along_x(1, 100, 600, true)];
         let tied = worked(&roads);
-        let half = f64::from(road(true).half_width) / MM;
+        let half = f64::from(road(true).first.half_width) / MM;
         let tie = Tie::along_all(1, RoadSide::Right, tied[0].length(), 5000);
         let made = retie(&tie, &tied[0], "wall").unwrap();
         assert!(made.points.len() > 100);
@@ -388,7 +392,7 @@ mod tests {
     #[test]
     fn the_nearest_way_and_side_of_a_place_are_found() {
         let tied = worked(&[along_x(1, 100, 600, true)]);
-        let half = f64::from(road(true).half_width) / MM;
+        let half = f64::from(road(true).first.half_width) / MM;
         let (way, side, away) = tied[0].nearest([250.0, 100.0 + half + 7.0]);
         assert!((way - 250.0).abs() < 0.01 && (away - 7.0).abs() < 0.01);
         let (_, other, _) = tied[0].nearest([250.0, 100.0 - half - 7.0]);
