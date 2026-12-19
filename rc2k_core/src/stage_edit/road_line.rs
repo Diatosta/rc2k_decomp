@@ -32,6 +32,7 @@ use super::build::TWO_SIDED;
 use super::check::{CHECK, FIRST, MOST_FACES, NEXT, TIMED};
 use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT};
 use super::junction_patch::{self, PictureRecords};
+use super::land_ease::{self, LandAlong, LandCut};
 use super::lines::{Line, LinePoint, Spec, bends, curve_tagged};
 use super::look::{AddedFace, Look, switch};
 use super::new_stage::{
@@ -127,6 +128,15 @@ const TANGENT_REACH: f64 = 0.5;
 const BEND_REACH: f64 = 1.5;
 /// Of the radius of a bend, the share the ground's inside edge may be at the most.
 const INSIDE_SHARE: f64 = 0.95;
+/// Where the land follows the road, the fastest its ground's width may change along it, in metres
+/// of width to the metre along.
+const LAND_EDGE_TURN: f64 = 2.0;
+/// The faces of ground across each side of a junction's leg as its hub takes them, and of a side
+/// whose land is level (as the banks lay them).
+const HUB_GROUND_FACES: usize = 2;
+/// The most a face of ground wider than a section's spans across the plan, in metres: well under
+/// the limit, so that a junction cutting it into pieces keeps them under it too.
+const LAND_FACE_SPAN: f64 = 18.0;
 /// The most radius of a bend a point may have, in metres.
 pub const MOST_RADIUS: f64 = 1000.0;
 /// A part of the road is another road when it is nearer than this share of the way along to it.
@@ -215,6 +225,30 @@ pub struct Road {
     /// that does not say is a road past its points, as it was built.
     #[serde(default, skip_serializing_if = "RoadEnds::is_default")]
     pub ends: RoadEnds,
+    /// How the land beside the stage's roads is laid (the main road's setting is the stage's). A
+    /// file that does not say is banked, as it was built.
+    #[serde(default, skip_serializing_if = "LandBuild::is_default")]
+    pub land: LandBuild,
+}
+
+/// How the land beside a stage's roads is laid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LandBuild {
+    /// The ground each side falls from the verge's height to the stage's flat height at its outer
+    /// edge, no steeper than a bank (`MOST_BANK`), as the builder has always laid it.
+    #[default]
+    Banked,
+    /// The land follows the road: it eases from the road's height at its edge to the flat height
+    /// over an ease distance, along a curve, as the points of the road lines set (`land_ease`), and
+    /// the land of roads near one another is one surface.
+    Eased,
+}
+
+impl LandBuild {
+    fn is_default(&self) -> bool {
+        *self == LandBuild::Banked
+    }
 }
 
 /// How a stage's junctions are built.
@@ -277,6 +311,7 @@ impl Default for Road {
             blend_length: DEFAULT_BLEND_LENGTH,
             junctions: JunctionBuild::default(),
             ends: RoadEnds::default(),
+            land: LandBuild::default(),
         }
     }
 }
@@ -1260,6 +1295,14 @@ pub(super) fn cuts(
         } else {
             step
         };
+        // Where the land follows the road its ground may reach far out: the cuts are as close as
+        // keeps the outer faces round a bend under the span limit.
+        if k > 0.0 {
+            let far = land_reach(prep, s);
+            if far > 0.0 {
+                reach = reach.min(LAND_FACE_SPAN / (1.0 + k * far));
+            }
+        }
         // A road with a junction's legs is cut so that a slanted face stays under the span limit.
         if !plan.legs.is_empty() {
             reach = reach.min(0.9 * MOST_FACE_SPAN);
@@ -1671,6 +1714,172 @@ pub(super) struct BankCut {
     water: Option<(f64, f64)>,
 }
 
+/// How many faces of ground each side of a road whose land is `land` has across it, its ground as
+/// wide as `ground` at its cuts.
+fn faces_across(land: &[LandCut], ground: &[[f64; 2]]) -> [usize; 2] {
+    std::array::from_fn(|side| {
+        land_ease::ground_faces(
+            land,
+            side,
+            ground.iter().map(|g| g[side]).fold(0.0, f64::max),
+        )
+    })
+}
+
+/// Where the land follows the road and is not level (its ground `faces` faces across each side):
+/// the ground of two cuts next to each other is drawn in (both to one width, no wider than it is)
+/// until the face between their outer edges is within the span limit across the plan, so that no
+/// face of a wide ground is refused as too big.
+fn fit_wide_ground(
+    places: &[V2],
+    ways: &[V2],
+    inner: &[[f64; 2]],
+    ground: &mut [[f64; 2]],
+    faces: [usize; 2],
+) {
+    let most = LAND_FACE_SPAN;
+    // The outer face's two edges at a cut, the ground `width` wide.
+    let edges = |i: usize, side: usize, width: f64| {
+        let a = side_of(ways[i]);
+        let sign = if side == 0 { 1.0 } else { -1.0 };
+        let at = |o: f64| {
+            [
+                places[i][0] + a[0] * o * sign,
+                places[i][1] + a[1] * o * sign,
+            ]
+        };
+        let share = (faces[side] - 1) as f64 / faces[side] as f64;
+        [
+            at(inner[i][side] + width),
+            at(inner[i][side] + width * share),
+        ]
+    };
+    let span = |p: [V2; 2], q: [V2; 2]| {
+        let all = [p[0], p[1], q[0], q[1]];
+        let extent = |axis: usize| {
+            let low = all.iter().map(|v| v[axis]).fold(f64::INFINITY, f64::min);
+            let high = all
+                .iter()
+                .map(|v| v[axis])
+                .fold(f64::NEG_INFINITY, f64::max);
+            high - low
+        };
+        extent(0).max(extent(1))
+    };
+    // Each sweep that changes something draws a ground in (to nothing at the least), so the
+    // sweeps end.
+    loop {
+        let mut changed = false;
+        for i in 0..places.len().saturating_sub(1) {
+            for side in 0..2 {
+                let (g0, g1) = (ground[i][side], ground[i + 1][side]);
+                let fits = |cap: f64| {
+                    span(edges(i, side, g0.min(cap)), edges(i + 1, side, g1.min(cap))) <= most
+                };
+                // A side whose land is level everywhere keeps its ground as the banks laid it.
+                if faces[side] <= HUB_GROUND_FACES || g0.max(g1) <= 0.0 || fits(f64::INFINITY) {
+                    continue;
+                }
+                // The widest cap that fits, to a centimetre; none fits only where the verges' edges
+                // are that far apart (the road's own faces are then refused): no ground there.
+                let (mut low, mut high) = (0.0, g0.max(g1));
+                if !fits(low) {
+                    high = low;
+                }
+                while high - low > 0.01 {
+                    let mid = 0.5 * (low + high);
+                    if fits(mid) { low = mid } else { high = mid }
+                }
+                ground[i][side] = g0.min(low);
+                ground[i + 1][side] = g1.min(low);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
+/// How far from the middle of road `prep` its ground reaches at `way` where the land follows the
+/// road and eases further out than the section's ground (its verge and the land's ease); none
+/// where it does not, or the land is banked.
+fn land_reach(prep: &Prep, way: f64) -> f64 {
+    let Some(land) = &prep.land else {
+        return 0.0;
+    };
+    let cross = prep.sections.at(way, way);
+    let inner: [f64; 2] = std::array::from_fn(|n| {
+        let walk = cross.sides[n];
+        cross.half + if walk.present { walk.width } else { 0.0 } + cross.verge_width
+    });
+    let cut = land_cut(prep, land, way, [0.0, 0.0], inner, &cross);
+    // Only a ground the land widens past the section's reaches further than the banks did.
+    (0..2)
+        .filter(|&n| cut.ease[n] > cross.ground[n])
+        .map(|n| inner[n] + cut.ease[n])
+        .fold(0.0, f64::max)
+}
+
+/// On a stage whose land follows its roads (the roads laid are `roads`): every point of the ground
+/// (one that only ground faces use) takes the height the stage's land has there (`land_ease::Land`),
+/// but those a ford's banks set. Faces share their corners, so the land has no crack where they
+/// meet.
+fn settle_land(resolved: &mut road_junction::Resolved, roads: &[Laid]) {
+    if roads.iter().all(|r| r.land.is_empty()) {
+        return;
+    }
+    let land = land_ease::Land::new(roads.iter().map(|r| r.land.clone()).collect());
+    let kept: std::collections::HashSet<(i32, i32)> =
+        roads.iter().flat_map(|r| r.kept.iter().copied()).collect();
+    // Whether each point is used by ground faces only (none: by no face).
+    let mut ground: Vec<Option<bool>> = vec![None; resolved.points.len()];
+    for face in &resolved.faces {
+        let is_ground = face.band == Band::Ground;
+        for &c in &face.corners {
+            if let Some(g) = ground.get_mut(c as usize) {
+                *g = Some(g.unwrap_or(true) && is_ground);
+            }
+        }
+    }
+    let unit = f64::from(UNIT);
+    for (point, only) in resolved.points.iter_mut().zip(ground) {
+        if only != Some(true) || kept.contains(&(point[0], point[2])) {
+            continue;
+        }
+        let up = land.height([f64::from(point[0]) / unit, f64::from(point[2]) / unit]);
+        point[1] = ((f64::from(HEIGHT) + up) * unit).round() as i32;
+    }
+}
+
+/// The land of road `prep` (whose land's settings are `land`) at its cut `way` metres along it, at
+/// `place`, its verges ending at `inner` and its cross-section `cross` (the ground the
+/// section lays): the land at each side's edge is at the road's height without a ford's dip, on the
+/// sidewalk's top where there is one.
+pub(super) fn land_cut(
+    prep: &Prep,
+    land: &LandAlong,
+    way: f64,
+    place: V2,
+    inner: [f64; 2],
+    cross: &Cross,
+) -> LandCut {
+    let level = prep.profile.base_at(way) - f64::from(HEIGHT);
+    let side = |n: usize| {
+        let walk = cross.sides[n];
+        level + if walk.present { walk.kerb } else { 0.0 }
+    };
+    LandCut::new(place, inner, [side(0), side(1)], cross.ground, land.at(way))
+}
+
+/// The land of a cut that follows the road (`LandBuild::Eased`): its heights, and how many faces of
+/// ground each side has across it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Eased {
+    pub cut: LandCut,
+    pub faces: [usize; 2],
+}
+
 /// The cross-section at a cut: `inner` is where each side's verge ends and the ground begins,
 /// `ground` the width of each side's ground and `level` the road's height. A side with a sidewalk
 /// has the kerb's face standing on the road's edge and the sidewalk's top at the kerb's height; its
@@ -1684,6 +1893,7 @@ pub(super) fn cross_section(
     ground: [f64; 2],
     level: f64,
     bank: Option<BankCut>,
+    land: Option<Eased>,
 ) -> Layout {
     let mut lifted = 0.0f64;
     // One side from the road's edge outwards: the distance, the height, the look of the band
@@ -1718,13 +1928,16 @@ pub(super) fn cross_section(
             ));
         }
         points.push((inner[n], shoulder, cross.verge, Band::Verge, true));
+        // The ground's own line `beyond` metres out from the verge.
+        let natural = |beyond: f64| match land {
+            Some(eased) => eased.cut.height(n, beyond),
+            None if ground[n] > 0.0 => from + out * BANK_MIDDLE * beyond / (ground[n] / 2.0),
+            None => from,
+        };
+        let mut run = 0.0;
         if let Some(b) = bank {
-            let run = b.run[n];
-            let natural = if ground[n] > 0.0 {
-                from + out * BANK_MIDDLE * run / (ground[n] / 2.0)
-            } else {
-                from
-            };
+            run = b.run[n];
+            let natural = natural(run);
             let top = match b.water {
                 Some((water, share)) => {
                     let lift = (water - natural).max(0.0);
@@ -1734,6 +1947,21 @@ pub(super) fn cross_section(
                 None => natural,
             };
             points.push((inner[n] + run, top, ground_look, Band::Ground, true));
+        }
+        if let Some(eased) = land {
+            // The land follows its curve out to the ground's edge, in faces of one width.
+            let faces = eased.faces[n];
+            for k in 1..=faces {
+                let beyond = run + (ground[n] - run).max(0.0) * k as f64 / faces as f64;
+                points.push((
+                    inner[n] + beyond,
+                    eased.cut.height(n, beyond),
+                    ground_look,
+                    Band::Ground,
+                    false,
+                ));
+            }
+            return points;
         }
         points.push((
             inner[n] + ground[n] / 2.0,
@@ -1948,6 +2176,12 @@ pub(super) struct Laid {
     /// What the road laid may leave wrong, each with its place (a trouble that lasts over several
     /// cuts in a row is told once).
     pub warnings: Vec<Warning>,
+    /// On a stage whose land follows its roads: the land of each cut, its verges as laid (none
+    /// else).
+    pub land: Vec<LandCut>,
+    /// The places on the plan (16.16) of the ground points whose heights a ford's banks set, which
+    /// the stage's land leaves as they are.
+    pub kept: Vec<(i32, i32)>,
 }
 
 /// The warnings of a road's cuts: a trouble of one kind that lasts over cuts next to one another is
@@ -2009,6 +2243,9 @@ pub(super) struct Prep {
     pub drawn: Vec<V2>,
     /// What the line asks that the road may not be laid well with, told before it is laid.
     pub warnings: Vec<Warning>,
+    /// On a stage whose land follows its roads (`LandBuild::Eased`): the settings of the land
+    /// beside the road, from the points that set them.
+    pub land: Option<LandAlong>,
 }
 
 /// The fords the points of a road make, ready to be laid; the profile has no dips yet. All are
@@ -2141,6 +2378,20 @@ fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditE
             )));
         }
         preps.push(prep);
+    }
+    // The land is the stage's: the main road's setting.
+    if roads
+        .iter()
+        .any(|r| r.1.main && r.1.land == LandBuild::Eased)
+    {
+        for (prep, line) in preps.iter_mut().zip(&lines) {
+            let knots = point_ways(&line.points, &prep.centre)
+                .into_iter()
+                .zip(&line.points)
+                .filter_map(|(way, p)| p.land.map(|land| (way, land)))
+                .collect();
+            prep.land = Some(LandAlong::new(knots));
+        }
     }
     Ok(preps)
 }
@@ -2277,6 +2528,7 @@ impl Prep {
                 .collect(),
             mouth: [line.points.first(), line.points.last()]
                 .map(|p| p.and_then(|p| p.corner).map(|mm| f64::from(mm) / MM)),
+            land: None,
         })
     }
 }
@@ -3164,6 +3416,38 @@ pub(super) fn lay(
         &mut told,
         work,
     )?;
+    // Where the land follows the road its ground may be wider than a section's, and the room it
+    // has may change fast along the road: past the widest ground a section lays, its outer edge is
+    // drawn in so that it never leaves the road more steeply than `LAND_EDGE_TURN` (in metres of
+    // width to the metre along), and no face of it is too long.
+    let faces_across = faces_across(&foot.land, &ground);
+    if !foot.land.is_empty() {
+        // The ground each cut's section lays: the land widens it, never narrows it.
+        let section: Vec<[f64; 2]> = along
+            .iter()
+            .map(|&s| prep.sections.at(s, s).ground)
+            .collect();
+        // A junction's hub lays its corners from the legs' own sections: the ground there is no
+        // wider than the section's, and widens from it along the legs.
+        for i in 0..n {
+            if in_zone[i].is_some() || plan.hub_at(along[i]).is_some() {
+                for side in 0..2 {
+                    ground[i][side] = ground[i][side].min(section[i][side]);
+                }
+            }
+        }
+        for side in 0..2 {
+            for i in 1..n {
+                let most = ground[i - 1][side] + LAND_EDGE_TURN * (along[i] - along[i - 1]);
+                ground[i][side] = ground[i][side].min(most.max(section[i][side]));
+            }
+            for i in (0..n - 1).rev() {
+                let most = ground[i + 1][side] + LAND_EDGE_TURN * (along[i + 1] - along[i]);
+                ground[i][side] = ground[i][side].min(most.max(section[i][side]));
+            }
+        }
+        fit_wide_ground(&places, &ways, &inner, &mut ground, faces_across);
+    }
     // The cross-sections: the points of each cut (eight, and two more for each side that has a
     // sidewalk), the one side's ground (positive) and the other's (negative) as wide as each cut has
     // room for.
@@ -3177,6 +3461,21 @@ pub(super) fn lay(
     // road's; a junction's hub takes the same pictures, turned along each face's own road.
     let ground_look = road.ground;
     let mut stations: Vec<(usize, road_hub::Station)> = Vec::new();
+    // Where the land follows the road: the faces of ground across each side, and the land of each
+    // cut as the stage's land is made of (its verges as laid).
+    let eased = |i: usize| {
+        foot.land.get(i).map(|&cut| Eased {
+            cut,
+            faces: faces_across,
+        })
+    };
+    let land: Vec<LandCut> = foot
+        .land
+        .iter()
+        .zip(&inner)
+        .map(|(cut, &inner)| LandCut { inner, ..*cut })
+        .collect();
+    let mut kept: Vec<(i32, i32)> = Vec::new();
     for i in 0..n {
         work.along(i, n)?;
         let a = side_of(ways[i]);
@@ -3191,6 +3490,12 @@ pub(super) fn lay(
                 ground_i,
                 rise[i] - f64::from(HEIGHT),
                 None,
+                // The hub pairs the lines of its legs' sides one to one: they keep the ground's
+                // two faces across, as every road's have when the land is level.
+                eased(i).map(|e| Eased {
+                    faces: [HUB_GROUND_FACES; 2],
+                    ..e
+                }),
             );
             let looks = road_hub::Looks {
                 road: cross[i].road,
@@ -3242,6 +3547,7 @@ pub(super) fn lay(
             ground_i,
             rise[i] - f64::from(HEIGHT),
             bank,
+            eased(i),
         );
         if let (Some(f), Some(water)) = (in_ford[i], layout.water)
             && water.lifted > MOST_LIFT
@@ -3266,7 +3572,13 @@ pub(super) fn lay(
         }
         for &(o, up) in &layout.points {
             let at = [places[i][0] + a[0] * o, places[i][1] + a[1] * o];
-            points.push(fixed_point(at, up));
+            let point = fixed_point(at, up);
+            // The ground of a ford's cut keeps the heights its banks have here (the water's edge
+            // is on them): the stage's land does not move it.
+            if in_ford[i].is_some() && !land.is_empty() && (o > inner_i[0] || o < -inner_i[1]) {
+                kept.push((point[0], point[2]));
+            }
+            points.push(point);
         }
         layouts.push(layout);
     }
@@ -3479,6 +3791,8 @@ pub(super) fn lay(
         water_faces,
         stations,
         warnings: told.into_list(),
+        land,
+        kept,
     })
 }
 
@@ -4073,6 +4387,8 @@ pub fn build_stage_pictured(
             resolved
         }
     };
+    let mut resolved = resolved;
+    settle_land(&mut resolved, &laid[..roads]);
     let (centre, profile, road, along) = (
         &preps[main].centre,
         &preps[main].profile,
@@ -5474,6 +5790,169 @@ mod tests {
             }
         }
         assert!(eased > 100);
+    }
+
+    /// The settings of a road on a stage whose land follows its roads.
+    fn eased() -> Road {
+        Road {
+            land: LandBuild::Eased,
+            ..settings()
+        }
+    }
+
+    /// Each ground point of a built stage (one only ground faces use), in metres.
+    fn ground_points(made: &Built) -> Vec<[f64; 3]> {
+        let mut only: Vec<Option<bool>> = vec![None; made.image.points.len()];
+        for (face, band) in made.image.faces.iter().zip(&made.bands) {
+            for c in made.image.corner_numbers(face) {
+                if let Some(o) = only.get_mut(c as usize) {
+                    *o = Some(o.unwrap_or(true) && *band == Band::Ground);
+                }
+            }
+        }
+        (0..made.image.points.len())
+            .filter(|&k| only[k] == Some(true))
+            .map(|k| metres(&made.image, k as u32))
+            .collect()
+    }
+
+    /// The steepest ground face of a built stage: the most its height changes over the plan's
+    /// distance between two of its corners.
+    fn steepest_ground(made: &Built) -> f64 {
+        let mut steepest: f64 = 0.0;
+        for (face, band) in made.image.faces.iter().zip(&made.bands) {
+            if *band != Band::Ground {
+                continue;
+            }
+            let corners: Vec<[f64; 3]> = made
+                .image
+                .corner_numbers(face)
+                .into_iter()
+                .map(|c| metres(&made.image, c))
+                .collect();
+            for a in &corners {
+                for b in &corners {
+                    let run = ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+                    if run > 0.5 {
+                        steepest = steepest.max((a[1] - b[1]).abs() / run);
+                    }
+                }
+            }
+        }
+        steepest
+    }
+
+    #[test]
+    fn a_raised_road_on_eased_land_stands_on_slopes_not_a_wall() {
+        let mut high = line(&[(0, 0), (150, 0), (300, 0), (450, 0)]);
+        for n in [1, 2] {
+            high.points[n].height = Some(35_000);
+        }
+        let banked = build(&high, &settings()).unwrap();
+        let mut eased_line = high.clone();
+        eased_line.spec = Spec::Road(eased());
+        let made = build(&eased_line, &eased()).unwrap();
+        // The banks fall 25 m in 32: steeper than 1 in 1. The eased land is a broad hill.
+        assert!(
+            steepest_ground(&banked) > 1.0,
+            "{}",
+            steepest_ground(&banked)
+        );
+        let steep = steepest_ground(&made);
+        assert!(steep < 0.75, "{steep}");
+        // It reaches the flat ground: the far ground is at the flat height.
+        let flat = f64::from(HEIGHT);
+        assert!(
+            ground_points(&made)
+                .iter()
+                .any(|p| (p[1] - flat).abs() < 1e-3 && p[2].abs() > 70.0)
+        );
+        assert_eq!(course_problem(&made.image.pack()), None);
+    }
+
+    #[test]
+    fn flat_eased_land_is_the_banked_ground_byte_for_byte() {
+        let flat = s_bend();
+        let mut eased_line = flat.clone();
+        eased_line.spec = Spec::Road(eased());
+        assert_eq!(
+            build(&flat, &settings()).unwrap().image.pack(),
+            build(&eased_line, &eased()).unwrap().image.pack()
+        );
+    }
+
+    #[test]
+    fn eased_land_is_the_same_bytes_every_time() {
+        let mut l = hills();
+        l.spec = Spec::Road(eased());
+        assert_eq!(
+            build(&l, &eased()).unwrap().image.pack(),
+            build(&l, &eased()).unwrap().image.pack()
+        );
+    }
+
+    #[test]
+    fn two_roads_at_different_heights_share_their_land_with_no_step() {
+        // A raised main road and a flat secondary road beside it, 60 m apart, not meeting.
+        let mut main = line(&[(0, 0), (150, 0), (300, 0), (450, 0)]);
+        main.spec = Spec::Road(eased());
+        for n in [1, 2] {
+            main.points[n].height = Some(25_000);
+        }
+        let mut side = line(&[(100, 60), (350, 60)]);
+        side.id = 2;
+        let secondary = Road {
+            main: false,
+            ..eased()
+        };
+        side.spec = Spec::Road(secondary);
+        let made = build_stage(&[(&main, eased()), (&side, secondary)]).unwrap();
+        let points = ground_points(&made);
+        // Ground points close together on the plan (where the two roads' grounds meet) are at
+        // heights close together: the land is one surface.
+        let mut checked = 0;
+        for (i, a) in points.iter().enumerate() {
+            for b in &points[i + 1..] {
+                let run = ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+                if run < 0.3 {
+                    assert!((a[1] - b[1]).abs() < 0.25, "{a:?} {b:?}");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0);
+        // Between the roads the land is over the flat ground (the raised road's land reaches it)
+        // and under the raised road.
+        let flat = f64::from(HEIGHT);
+        let between: Vec<&[f64; 3]> = points
+            .iter()
+            .filter(|p| p[0] > 180.0 && p[0] < 270.0 && p[2] > 10.0 && p[2] < 50.0)
+            .collect();
+        assert!(!between.is_empty());
+        for p in between {
+            assert!(p[1] > flat - 1e-3 && p[1] < flat + 25.0 + 1e-3, "{p:?}");
+        }
+        assert!(steepest_ground(&made) < 1.0, "{}", steepest_ground(&made));
+    }
+
+    #[test]
+    fn a_point_s_land_settings_shape_the_land_from_it_on() {
+        let mut l = line(&[(0, 0), (150, 0), (300, 0), (450, 0)]);
+        l.spec = Spec::Road(eased());
+        for n in [1, 2] {
+            l.points[n].height = Some(20_000);
+        }
+        let plain = build(&l, &eased()).unwrap();
+        for p in &mut l.points {
+            p.land = Some(land_ease::PointLand {
+                ease: Some(10_000),
+                shape: land_ease::EaseShape::Linear,
+                offset: -1000,
+            });
+        }
+        let short = build(&l, &eased()).unwrap();
+        // Ten metres up eased over 10 m is a steeper land than the default's 32 m.
+        assert!(steepest_ground(&short) > steepest_ground(&plain) + 0.1);
     }
 
     #[test]

@@ -1877,6 +1877,8 @@ impl Hub {
             stations: Vec::new(),
             face_cut: Vec::new(),
             shape: Vec::new(),
+            land: Vec::new(),
+            kept: Vec::new(),
         })
     }
 }
