@@ -2621,10 +2621,12 @@ fn lay_patch(
              report: &mut Report|
              -> Result<(Option<PictureCorners>, Option<PictureCorners>), EditError> {
                 let fail = |e: EditError| {
+                    let middle = |axis: usize| at.iter().map(|p| p[axis]).sum::<f64>() / 4.0;
                     EditError::new(format!(
-                        "{} (at {}, a {:?} tile of road {} at {at:?})",
+                        "{} (at x {:.0} m, z {:.0} m, a {:?} tile of road {} at {at:?})",
                         e.0,
-                        where_(tiles),
+                        middle(0),
+                        middle(1),
                         tile.band,
                         tile.road
                     ))
@@ -3282,19 +3284,36 @@ fn parameters(tile: &Tile, p: V2) -> (f64, f64) {
             vec![(-k1 - r) / (2.0 * k2), (-k1 + r) / (2.0 * k2)]
         }
     };
-    let out_of = |t: f64| (-t).max(t - 1.0).max(0.0);
-    let t = t_roots
-        .into_iter()
-        .min_by(|a, b| out_of(*a).total_cmp(&out_of(*b)))
-        .unwrap_or(0.0);
-    let (px, py) = (e[0] + g[0] * t, e[1] + g[1] * t);
-    let s = if px.abs() >= py.abs() {
-        (h[0] - f[0] * t) / px
-    } else {
-        (h[1] - f[1] * t) / py
+    // Of two roots, the one that puts the place in the tile (or nearest it). Where the tile's edge
+    // across is drawn to a point (a fan's tile has its corners 0 and 1 at one place), a root on
+    // that edge tells nothing of the way across; the whole edge of the picture is there, and its
+    // middle is taken.
+    let out_of = |v: f64| (-v).max(v - 1.0).max(0.0);
+    let across = |t: f64| {
+        let (px, py) = (e[0] + g[0] * t, e[1] + g[1] * t);
+        if px.abs().max(py.abs()) < POINT_EDGE {
+            None
+        } else if px.abs() >= py.abs() {
+            Some((h[0] - f[0] * t) / px)
+        } else {
+            Some((h[1] - f[1] * t) / py)
+        }
     };
-    (s, t)
+    let found = t_roots
+        .iter()
+        .filter_map(|&t| across(t).map(|s| (s, t)))
+        .min_by(|a, b| (out_of(a.0) + out_of(a.1)).total_cmp(&(out_of(b.0) + out_of(b.1))));
+    found.unwrap_or_else(|| {
+        let t = t_roots
+            .into_iter()
+            .min_by(|a, b| out_of(*a).total_cmp(&out_of(*b)))
+            .unwrap_or(0.0);
+        (0.5, t)
+    })
 }
+
+/// An edge of a tile shorter than this is drawn to a point, in metres.
+const POINT_EDGE: f64 = 1.0e-9;
 
 /// A place's parameter in a tile, a place a little off the tile (a corner moved by a weld) put on
 /// its edge.
@@ -4441,6 +4460,58 @@ mod tests {
         );
         assert!(bad.is_empty(), "{}", bad.join("\n"));
         assert_eq!(course_problem(&b.image.pack()), None);
+    }
+
+    /// The owner's track of 19 December, laid with patch junctions: a fan's tile of the ground (its
+    /// corners 0 and 1 at one place) cut by a junction has a piece with a corner at that place,
+    /// whose place along the picture was no number (the build was refused).
+    #[test]
+    fn the_owners_track_of_19_december_is_laid() {
+        let list = crate::stage_edit::edits::EditList::parse(include_str!(
+            "testdata/owner_track_1219_lines.toml"
+        ))
+        .unwrap();
+        let roads: Vec<(Line, Road)> = list
+            .lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            roads
+                .iter()
+                .any(|(_, r)| r.main && r.junctions == JunctionBuild::Patch)
+        );
+        let b = build_all(&roads);
+        assert_eq!(course_problem(&b.image.pack()), None);
+    }
+
+    #[test]
+    fn a_place_on_a_tiles_edge_drawn_to_a_point_has_a_place_in_its_picture() {
+        let p = |x: i32, z: i32| [x * UNIT, 0, z * UNIT];
+        let tile = Tile {
+            road: 0,
+            face: 0,
+            corners: None,
+            pts: [p(0, 0), p(0, 0), p(-4, 8), p(4, 8)],
+            proto: None,
+            rows: None,
+            fill: Vec::new(),
+            cuts: Vec::new(),
+            band: Band::Ground,
+            look: Look::default(),
+            opacity: [0; 4],
+            priority: 0,
+            corner: None,
+        };
+        assert_eq!(parameters(&tile, [0.0, 0.0]), (0.5, 0.0));
+        let (s, t) = parameters(&tile, [2.0, 8.0]);
+        assert!(
+            (s - 0.75).abs() < 1.0e-9 && (t - 1.0).abs() < 1.0e-9,
+            "{s} {t}"
+        );
     }
 
     #[test]
