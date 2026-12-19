@@ -151,7 +151,7 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if let (Spec::Road(settings), [k]) = (line.spec, chosen.as_slice()) {
         side_road_options(ui, editor, line, settings, *k);
         // A section or a ford that is there has its own tab; here is where one is made.
-        if line.points.get(*k).is_some_and(|p| p.section.is_none()) {
+        if line.section_from(*k).is_none() {
             start_section(ui, editor, line, settings, *k);
         }
         if line.points.get(*k).is_some_and(|p| p.ford.is_none()) {
@@ -449,48 +449,118 @@ fn start_section(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize
     crate::editor::hint::note(
         ui,
         "No section starts at this point.",
-        "No section starts at this point: the road is as the point before it (or the line) has it.",
+        "No section starts at this point: the road is as the section before it has it (section 1 starts at point 1).",
     );
     if ui.button("Start a section here") {
-        let now = line_tool::section_in_force(line, road, k);
-        edit(editor, |l, _| {
-            if let Some(p) = l.points.get_mut(k) {
-                p.section = Some(now);
-            }
-        });
+        start_section_at(editor, line, road, k);
     }
 }
 
-/// The section that starts at the chosen point of a road line (the Section tab): its looks, widths
-/// and sidewalks, and the button that takes it away.
-pub(super) fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
-    let Some(section) = line.points.get(k).and_then(|p| p.section) else {
+/// The Section tab of a road line: the section that starts at the one chosen point (its looks,
+/// widths and sidewalks), else the line's sections to choose from (and, at a chosen point where
+/// none starts, the button that starts one).
+pub(super) fn sections_tab(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
+    let chosen: Vec<usize> = editor.lines.selected.iter().copied().collect();
+    if let [k] = chosen[..]
+        && line.section_from(k).is_some()
+    {
+        section_options(ui, editor, line, road, k);
+        return;
+    }
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    match chosen[..] {
+        [k] if k < line.points.len() => {
+            let from = (0..=k)
+                .rev()
+                .find(|&n| line.section_from(n).is_some())
+                .unwrap_or(0);
+            ui.text(format!(
+                "No section starts at point {}: it is in the section from point {}.",
+                k + 1,
+                from + 1
+            ));
+            if ui.button("Start a section here##sectionstart") {
+                start_section_at(editor, line, road, k);
+            }
+        }
+        _ => {
+            ui.text("Choose a point to see the section that starts there.");
+        }
+    }
+    crate::editor::hint::note(
+        ui,
+        "Every look of the road is a section's.",
+        "Every look of the road is a section's: the road's and the verge's pictures, the widths, the sidewalks, the ground's widths and the pictures' turns and fades. Section 1 starts at point 1 and holds until the next; the ground's picture is the whole line's (in every section's Ground band).",
+    );
+    ui.separator();
+    ui.text("Sections:");
+    let starts: Vec<usize> = (0..line.points.len())
+        .filter(|&n| line.section_from(n).is_some())
+        .collect();
+    for (number, n) in starts.into_iter().enumerate() {
+        if ui.button(format!(
+            "Section {} from point {}##sectionat{n}",
+            number + 1,
+            n + 1
+        )) {
+            editor.lines.selected = BTreeSet::from([n]);
+        }
+    }
+}
+
+/// A section started at point `k` of `line` (settings `road`), as the road is there.
+fn start_section_at(editor: &mut Editor, line: &Line, road: Road, k: usize) {
+    let now = line_tool::section_in_force(line, road, k);
+    edit(editor, |l, _| {
+        if let Some(p) = l.points.get_mut(k) {
+            p.section = Some(now);
+        }
+    });
+}
+
+/// The section that starts at the chosen point of a road line: its looks, widths and sidewalks,
+/// and the button that takes it away (the first section, at point 1, is always there).
+fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
+    let Some(section) = line.section_from(k) else {
         return;
     };
-    ui.text(format!("Section from point {}", k + 1));
+    let number = (0..=k).filter(|&n| line.section_from(n).is_some()).count();
+    ui.text(format!("Section {number}, from point {}", k + 1));
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
-        crate::editor::hint::note(
-            ui,
-            "From here the road has these looks, widths and sidewalks.",
-            "From here the road has these looks, widths and sidewalks until the next section. The widths and the sidewalks ease in over a short run, the looks change in one cut across the road; a kerb starts and ends with a ramp.",
-        );
+        if k == 0 {
+            crate::editor::hint::note(
+                ui,
+                "The road's first section: it starts at point 1 and is always there.",
+                "The road's first section: from the line's first point (and its run-up) the road has these looks, widths and sidewalks until the next section. Every road line has one; it cannot be taken away.",
+            );
+        } else {
+            crate::editor::hint::note(
+                ui,
+                "From here the road has these looks, widths and sidewalks.",
+                "From here the road has these looks, widths and sidewalks until the next section. The widths and the sidewalks ease in over a short run, the looks change in one cut across the road; a kerb starts and ends with a ramp.",
+            );
+        }
     }
     let set = move |editor: &mut Editor, change: &dyn Fn(&mut RoadSection)| {
         edit(editor, |l, _| {
-            if let Some(s) = l.points.get_mut(k).and_then(|p| p.section.as_mut()) {
+            if let Some(s) = l.section_from_mut(k) {
                 change(s);
             }
         });
     };
-    section_bands(
-        ui,
-        editor,
-        &section,
-        road.ground.second_texture != 0,
-        k,
-        &set,
-    );
+    take_looks_from_stage(ui, editor, k);
+    if crate::editor::lines::world_mapped(editor, section.road.texture) {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        crate::editor::hint::note(
+            ui,
+            "The road's picture is laid from the world: Apply gives it a texture of its own.",
+            "The road's picture is laid from the world's x and z, so it would turn with the road's \
+             direction: Apply gives the road a texture of its own with the same picture, laid along \
+             the road.",
+        );
+    }
+    section_bands(ui, editor, &section, road.ground, k, &set);
     if let Some(mm) = metres_field(ui, "Road half width (m)##secroadh", section.half_width) {
         set(editor, &|s| s.half_width = mm);
     }
@@ -570,13 +640,48 @@ pub(super) fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: R
         ui.text_colored(WARNING, format!("The road cannot be made as it is: {why}"));
         crate::editor::problem_spot::button(ui, editor, "problem_section");
     }
-    if ui.button("Remove the section") {
+    if k > 0 && ui.button("Remove the section") {
         edit(editor, |l, _| {
             if let Some(p) = l.points.get_mut(k) {
                 p.section = None;
             }
         });
     }
+}
+
+/// "Take the looks from the stage as it is now": the stage's road, verge (with the picture over it
+/// and its fade) and ground pictures given to the section from point `k` and the line's ground.
+fn take_looks_from_stage(ui: &Ui, editor: &mut Editor, k: usize) {
+    if !ui.button("Take the looks from the stage as it is now") {
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "Gives this section the stage's own road and verge pictures (the verge with the picture over it and its fade) and the line the stage's ground picture; the taken looks count only the ground a car drives on.",
+            );
+        }
+        return;
+    }
+    let Some((r, v, g)) = new_stage::looks_of_three(&editor.image) else {
+        editor.refuse("the stage has no road, verge and ground looks to take".to_owned());
+        return;
+    };
+    // The stage's own picture over the verge and its fade come with the verge's look.
+    let over = new_stage::verge_over_of(&editor.image, v);
+    edit(editor, |l, _| {
+        if let Spec::Road(road) = &mut l.spec {
+            road.ground = g;
+        }
+        if let Some(s) = l.section_from_mut(k) {
+            s.road = r;
+            s.verge = Look {
+                second_texture: over.map_or(0, |(texture, _)| texture),
+                ..v
+            };
+            if let Some((_, fade)) = over {
+                s.fades = s.fades.with(Band::Verge, fade);
+            }
+        }
+    });
 }
 
 /// The button that starts a side road at the chosen point of a road line: a new secondary road line

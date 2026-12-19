@@ -1088,6 +1088,11 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
             "the stage's {} line(s) were opened: they can be edited and applied again",
             editor.session.list().lines.len()
         );
+        let notes = editor.session.take_read_notes();
+        if let Some(said) = super::lines::note_old_shape(&mut editor, notes) {
+            editor.message = format!("{}; {said}", editor.message);
+            editor.keep_message = true;
+        }
         if let Some(missing) = super::lines::missing_textures(&editor) {
             crate::program_log::log(&format!("editor: {missing}"));
             editor.refuse(missing);
@@ -1830,7 +1835,10 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     let tool = (editor.lines.current, editor.lines.next);
     // A wall preset waiting for the textures this course was built with is still to be laid.
     let waiting = super::wall_presets::take_waiting(editor);
+    // The lines read in an older shape are still to be written in the new one by a save.
+    let old_shape = std::mem::take(&mut editor.lines.old_shape);
     editor.lines = super::lines::LineTool::default();
+    editor.lines.old_shape = old_shape;
     super::wall_presets::give_waiting(editor, waiting);
     if lines.is_some() {
         // The line being edited stays the one (the road line's Apply rebuilds the stage under it).
