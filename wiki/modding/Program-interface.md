@@ -1790,6 +1790,11 @@ whole of the loop's body, the branches not taken with them. So in a HUD handler 
   pays it again and again: give it its room at once (`Vec::with_capacity`, `BlockWriter::reserve`).
 - Work out once what does not change from call to call (a thread-local kept between calls) and keep it, written, where
   that is most of the drawing.
+- Keep work done once in a while (a picture painted for the car in use) under what a program made again has in its
+  reserve (`HUD_FUEL_RESERVE_AFTER_RESTART`): a piece whose first call needs more fails again after every restart and
+  is switched off. Look only at the pixels a shape may touch (the run of a row it crosses, not the square round it).
+  The sample `dash_hud` paints its dial in about 1.4 million instructions, and its test `src/programs/dash_hud_cost.rs`
+  shows how to count a piece's calls in the game's interpreter.
 
 ### What stops a program
 

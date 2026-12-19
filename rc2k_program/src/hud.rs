@@ -1010,6 +1010,9 @@ pub struct RaceMap {
     pub cars: Vec<MapCar>,
 }
 
+/// The bytes of a point of [`RaceMap::route`] in a frame's input: its two numbers.
+const ROUTE_POINT_BYTES: usize = 8;
+
 impl RaceMap {
     /// A map with no route and no cars. For a program's own tests.
     pub fn new(pixels_per_metre: f32, width: f32, height: f32) -> RaceMap {
@@ -1060,16 +1063,21 @@ impl RaceMap {
         if n > MAX_MAP_ROUTE_POINTS {
             return None;
         }
-        for _ in 0..n {
-            map.route.push(Point {
-                x: f.f32()?,
-                y: f.f32()?,
-            });
-        }
+        // The points are read in one go, and the list has room for all of them at once: a HUD
+        // call's instructions are counted, and a route is the longest part of its input.
+        let (points, _) = f
+            .bytes(n * ROUTE_POINT_BYTES)?
+            .as_chunks::<ROUTE_POINT_BYTES>();
+        map.route.reserve_exact(n);
+        map.route.extend(points.iter().map(|p| Point {
+            x: f32::from_le_bytes([p[0], p[1], p[2], p[3]]),
+            y: f32::from_le_bytes([p[4], p[5], p[6], p[7]]),
+        }));
         let n = usize::from(f.u16()?);
         if n > MAX_HUD_CARS {
             return None;
         }
+        map.cars.reserve_exact(n);
         for _ in 0..n {
             map.cars.push(MapCar {
                 slot: f.u8()?,

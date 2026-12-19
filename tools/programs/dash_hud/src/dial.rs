@@ -102,10 +102,37 @@ fn cover(outside: f32) -> f32 {
 }
 
 /// Paints `color` over the pixel in column `x` of row `y`, as much as `cover` says (0.0 to 1.0).
+///
+/// The painting loops call this only for the pixels a shape covers, and it is a function of its
+/// own, not written into them: the game counts a loop's instructions by its whole body each time
+/// round, the branches not taken with them, so a loop over many pixels that are left as they are
+/// is kept short.
+#[inline(never)]
 fn paint_pixel(dial: &mut Pixels, x: i32, y: i32, color: [u8; 4], cover: f32) {
-    let alpha = (f32::from(color[3]) * cover).round() as u8;
-    // `blend_pixel` mixes the colour with what the pixel holds, by the alpha.
+    // Rounded to the nearest whole alpha (the number is not negative, so adding a half and
+    // cutting the fraction off rounds it; `f32::round` is a call of its own in WebAssembly).
+    let alpha = (f32::from(color[3]) * cover + 0.5) as u8;
+    // `blend_pixel` mixes the colour with what the pixel holds, by the alpha; none leaves it.
     dial.blend_pixel(x, y, [color[0], color[1], color[2], alpha]);
+}
+
+/// How far past a shape's edge a pixel's middle may be and still be painted a little: [`cover`]
+/// is 0 from half a pixel out.
+const EDGE_REACH: f32 = 0.5;
+
+/// The places `t` (in pixels along a row) at which `slope * t + start` lies from `low` to `high`,
+/// as the lowest and the highest; an empty range (the lowest above the highest) when none do.
+fn span(slope: f32, start: f32, low: f32, high: f32) -> (f32, f32) {
+    if slope.abs() < 1e-6 {
+        // The same all along the row: everywhere or nowhere.
+        return if (low..=high).contains(&start) {
+            (f32::MIN, f32::MAX)
+        } else {
+            (f32::MAX, f32::MIN)
+        };
+    }
+    let (a, b) = ((low - start) / slope, (high - start) / slope);
+    (a.min(b), a.max(b))
 }
 
 /// The columns (or rows) of the pixels that the places from `low` to `high` touch, with one
@@ -143,17 +170,51 @@ fn radial_mark(dial: &mut Pixels, angle: f32, inner: f32, outer: f32, width: f32
         corners_y.iter().copied().fold(f32::MIN, f32::max),
     );
     for y in rows {
-        for x in columns.clone() {
+        let from_centre_y = y as f32 + 0.5 - CENTRE;
+        // Along the row, `along` and `across` (below) change steadily with the column: the
+        // pixels near enough the mark to be painted are one run of the row, worked out at once,
+        // so a slanted mark does not cost the whole square round it.
+        let (along_low, along_high) = span(
+            along_x,
+            from_centre_y * along_y,
+            inner - EDGE_REACH,
+            outer + EDGE_REACH,
+        );
+        let (across_low, across_high) = span(
+            across_x,
+            from_centre_y * across_y,
+            -half_width - EDGE_REACH,
+            half_width + EDGE_REACH,
+        );
+        let (low, high) = (along_low.max(across_low), along_high.min(across_high));
+        if low > high {
+            continue;
+        }
+        // The columns whose middles (x + 0.5 - CENTRE) are in the run, a column more each side
+        // for the rounding, inside the square round the mark.
+        let first = ((low + CENTRE - 0.5).floor() as i32)
+            .saturating_sub(1)
+            .max(*columns.start());
+        let last = ((high + CENTRE - 0.5).ceil() as i32)
+            .saturating_add(1)
+            .min(*columns.end());
+        for x in first..=last {
             // The middle of the pixel, as seen from the dial's centre.
-            let (from_centre_x, from_centre_y) = (x as f32 + 0.5 - CENTRE, y as f32 + 0.5 - CENTRE);
+            let from_centre_x = x as f32 + 0.5 - CENTRE;
             // How far out along the mark's direction the pixel is, and how far to its side.
             let along = from_centre_x * along_x + from_centre_y * along_y;
             let across = from_centre_x * across_x + from_centre_y * across_y;
             // How far the pixel is outside the mark: past one of its ends, or past a side.
             let past_an_end = (inner - along).max(along - outer);
             let past_a_side = across.abs() - half_width;
-            // Each pixel is painted once, so the smoothed edge is mixed in once.
-            paint_pixel(dial, x, y, color, cover(past_an_end.max(past_a_side)));
+            // How much of the pixel the mark covers: what of it is inside both the ends and the
+            // sides. At a corner of the mark that is a part of a part, so the corner is as sharp
+            // as the mark's edges. Each pixel is painted once, so the smoothed edge is mixed in
+            // once.
+            let covered = cover(past_an_end) * cover(past_a_side);
+            if covered > 0.0 {
+                paint_pixel(dial, x, y, color, covered);
+            }
         }
     }
 }
@@ -200,27 +261,55 @@ fn red_zone(dial: &mut Pixels, scale: &Scale) {
             .map(|place| place.1)
             .fold(f32::MIN, f32::max),
     );
+    // The band's two ends are straight lines out from the centre. How far a pixel is past an end
+    // is how far it is from that line, on the line's outer side: the cross product of the end's
+    // direction and the pixel's place.
+    let (start_x, start_y) = (from.cos(), from.sin());
+    let (end_x, end_y) = (to.cos(), to.sin());
+    // A pixel whose middle is this near the centre or this far out may be painted.
+    let nearest = (RED_INNER - EDGE_REACH) * (RED_INNER - EDGE_REACH);
+    let furthest = (RED_OUTER + EDGE_REACH) * (RED_OUTER + EDGE_REACH);
     for y in rows {
-        for x in columns.clone() {
-            // The middle of the pixel, as seen from the dial's centre: how far and at what angle.
-            let (from_centre_x, from_centre_y) = (x as f32 + 0.5 - CENTRE, y as f32 + 0.5 - CENTRE);
-            let radius = (from_centre_x * from_centre_x + from_centre_y * from_centre_y).sqrt();
-            // How far the pixel is outside the band across it: nearer the centre, or past the rim.
-            let past_an_edge = (RED_INNER - radius).max(radius - RED_OUTER);
-            if past_an_edge > 1.0 {
-                continue;
+        let from_centre_y = y as f32 + 0.5 - CENTRE;
+        // The row crosses the ring of the band in one run of pixels, or two where it also
+        // crosses the ring's hole: only those are looked at, not the whole square round the band.
+        let down_squared = from_centre_y * from_centre_y;
+        if down_squared > furthest {
+            continue;
+        }
+        let outer = (furthest - down_squared).sqrt();
+        let inner = if down_squared < nearest {
+            (nearest - down_squared).sqrt()
+        } else {
+            0.0
+        };
+        for (low, high) in [(-outer, -inner), (inner, outer)] {
+            // The columns whose middles (x + 0.5 - CENTRE) are in the run, inside the square.
+            let first = ((low + CENTRE - 0.5).ceil() as i32).max(*columns.start());
+            let last = ((high + CENTRE - 0.5).floor() as i32).min(*columns.end());
+            for x in first..=last {
+                let from_centre_x = x as f32 + 0.5 - CENTRE;
+                let radius = (from_centre_x * from_centre_x + down_squared).sqrt();
+                // How far the pixel is outside the band across it: nearer the centre, or past
+                // the rim.
+                let past_an_edge = (RED_INNER - radius).max(radius - RED_OUTER);
+                // How far the pixel is inside each end: after the start (clockwise of it) and
+                // before the end.
+                let after_start = start_x * from_centre_y - start_y * from_centre_x;
+                let before_end = from_centre_x * end_y - from_centre_y * end_x;
+                // A band of up to half a turn is where the pixel is inside both ends; a longer
+                // one is where it is inside either.
+                let past_an_end = if sweep <= PI {
+                    -after_start.min(before_end)
+                } else {
+                    -after_start.max(before_end)
+                };
+                // What of the pixel is inside both the band's edges and its ends.
+                let covered = cover(past_an_edge) * cover(past_an_end);
+                if covered > 0.0 {
+                    paint_pixel(dial, x, y, RED, covered);
+                }
             }
-            // How far round from the band's start the pixel is, from 0 to a full turn.
-            let angle = from_centre_y.atan2(from_centre_x);
-            let round_from_start = (angle - from).rem_euclid(2.0 * PI);
-            // How far the pixel is outside the band along it, in pixels (an angle times the
-            // radius is a length along the circle): before its start, or past its end.
-            let past_an_end = if round_from_start <= sweep {
-                -round_from_start.min(sweep - round_from_start) * radius
-            } else {
-                (round_from_start - sweep).min(2.0 * PI - round_from_start) * radius
-            };
-            paint_pixel(dial, x, y, RED, cover(past_an_edge.max(past_an_end)));
         }
     }
 }
@@ -345,7 +434,13 @@ mod tests {
                 3.0,
                 WHITE,
             );
-            let alpha: u32 = dial.rgba.chunks_exact(4).map(|p| u32::from(p[3])).sum();
+            let alpha: u32 = dial
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| u32::from(p[3]))
+                .sum();
             alpha as f32 / 255.0
         };
         let expected = (TICK_OUTER - THOUSAND_TICK_INNER) * 3.0;
@@ -373,7 +468,13 @@ mod tests {
         assert_eq!(pixel_at(&dial, scale.angle(8000.0), 116.0), CLEAR);
         assert_eq!(pixel_at(&dial, scale.angle(5000.0), 108.0), CLEAR);
         // Its area is its length along the middle of the band times its width.
-        let alpha: u32 = dial.rgba.chunks_exact(4).map(|p| u32::from(p[3])).sum();
+        let alpha: u32 = dial
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u32::from(p[3]))
+            .sum();
         let sweep = scale.angle(8500.0) - scale.angle(7600.0);
         let expected = sweep * (RED_INNER + RED_OUTER) / 2.0 * (RED_OUTER - RED_INNER);
         assert!((alpha as f32 / 255.0 - expected).abs() < 4.0, "{alpha}");
@@ -395,5 +496,24 @@ mod tests {
         }
         assert_eq!(pixel_at(&dial, scale.angle(2300.0), 108.0), CLEAR);
         assert_eq!(pixel_at(&dial, scale.angle(4700.0), 108.0), CLEAR);
+    }
+
+    #[test]
+    fn a_red_zone_of_more_than_half_a_turn_is_painted_whole() {
+        // A scale to 8 whose red zone runs from 1000 to 7000 revs: more than half a turn.
+        let scale = Scale {
+            last_number: 8,
+            red_line_rpm: 1000.0,
+            max_rpm: 7000.0,
+        };
+        let mut dial = Pixels::new(256, 256);
+        red_zone(&mut dial, &scale);
+        for revs in [1100.0, 2000.0, 4000.0, 6000.0, 6900.0] {
+            assert_eq!(pixel_at(&dial, scale.angle(revs), 108.0), RED, "{revs}");
+        }
+        assert_eq!(pixel_at(&dial, scale.angle(800.0), 108.0), CLEAR);
+        assert_eq!(pixel_at(&dial, scale.angle(7300.0), 108.0), CLEAR);
+        // Nothing of it at the bottom of the dial, where the scale has a gap.
+        assert_eq!(pixel_at(&dial, PI / 2.0, 108.0), CLEAR);
     }
 }

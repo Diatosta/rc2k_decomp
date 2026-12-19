@@ -14,6 +14,8 @@ pub(crate) mod answers;
 pub(crate) mod cache;
 pub(crate) mod car_picker;
 pub(crate) mod content;
+#[cfg(test)]
+mod dash_hud_cost;
 // Golden tests of the connected mod, kept in its folder (they use the host's internals).
 pub(crate) mod course_build;
 #[cfg(debug_ui)]
