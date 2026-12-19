@@ -108,7 +108,14 @@ pub fn fog_table(
         end: p.fog_end,
         length,
     });
-    let set = rc2k_core::race::view::fog_table(noise, &settings);
+    let mut set = rc2k_core::race::view::fog_table(noise, &settings);
+    // An editor's work light thins the fog of what is drawn.
+    if let Some(work) = crate::scene::work_light::shown() {
+        for level in &mut set.table {
+            *level = work.fog_level(*level);
+        }
+        set.next = u32::from(work.fog_level(set.next as u8));
+    }
     let mut fog = fog.borrow_mut();
     fog.far = set.far;
     fog.length = length;

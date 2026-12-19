@@ -41,6 +41,12 @@ pub fn fill_light_tables(
         [dark[0], dark[1], dark[2], lit[0], lit[1], lit[2]]
     };
     fill_light_ramp(ramp, &mut t.light_table);
+    // An editor's work light lifts the light table only: the lamps' and the cars' lights are added
+    // to it as they are.
+    if let Some(work) = crate::scene::work_light::shown() {
+        let plain = rc2k_core::scene::light::ramp([p[0], p[1], p[2]], [p[3], p[4], p[5]]);
+        t.light_table = work.light_table(&t.light_table, &plain);
+    }
     // The four lamp tables and, the other way, their colours.
     for (table, colour) in [
         (&mut t.lamp_table_a, prefs.lamp_table_a),
