@@ -2,6 +2,7 @@
 //! history that takes an Apply back and does it again.
 
 use super::*;
+use crate::editor::state::KeptStage;
 use rc2k_core::stage_edit::pace_doc::MainRoad;
 
 /// What a line made of poles needs from the game's objects: the record of its marker and the
@@ -177,22 +178,45 @@ pub(in crate::editor) fn told_warnings(
 }
 
 /// The lines the road line's Apply left to build again, now that the new course is the editor's:
-/// each is applied as the player's Apply would, and what is told is the last one's say plus the count.
+/// each is applied as the player's Apply would, in the order `road_apply::others_in_order` gives.
+/// What they build is part of the Apply's one step (the session starts after them). A line that no
+/// longer builds (its ground is gone) stays a line, unbuilt, and is named with its reason.
 pub(in crate::editor) fn reapply(editor: &mut Editor) {
-    if editor.rebase.is_some() || editor.reapply_lines.is_empty() {
+    if editor.rebase.is_some() || editor.rebase_kept.is_some() || editor.reapply_lines.is_empty() {
         return;
     }
     let ids = std::mem::take(&mut editor.reapply_lines);
     let before = editor.message.clone();
     // The warnings of the road build stay, with those of each line built again after it.
     let mut warned = std::mem::take(&mut editor.build_warnings);
+    let mut refused: Vec<String> = Vec::new();
     for &id in &ids {
+        let Some(label) = editor.session.line(id).map(Line::label) else {
+            continue;
+        };
+        editor.refusal = None;
         apply(editor, id);
         warned.append(&mut editor.build_warnings);
+        if let Some(why) = editor.refusal.take() {
+            // The reason without the words the line's own Apply puts before it.
+            let why = why.strip_prefix("not applied: ").unwrap_or(&why);
+            let why = why.strip_prefix(&format!("{label}: ")).unwrap_or(why);
+            refused.push(format!("{label} ({why})"));
+        }
     }
     editor.build_warnings = warned;
-    if editor.refusal.is_none() {
-        editor.message = format!("{before} ({} line(s) built again)", ids.len());
+    editor.session.begin_here();
+    editor
+        .modes
+        .timeline
+        .settle(rc2k_core::stage_edit::timeline::Owner::Stage, 0);
+    let message = road_apply::reapplied_message(&before, ids.len() - refused.len(), &refused);
+    if refused.is_empty() {
+        editor.refusal = None;
+        editor.message = message;
+    } else {
+        // Shown in red, and kept in the Messages window.
+        editor.refuse(message);
     }
 }
 
@@ -313,14 +337,6 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
             stored,
         )
     };
-    // The stage as it is now, to give back when the Apply is undone.
-    let snapshot = match snapshot_of(editor) {
-        Ok(snapshot) => snapshot,
-        Err(why) => {
-            editor.refuse(format!("not applied: {why}"));
-            return false;
-        }
-    };
     let finished = editor.extras_to_save().and_then(|mut extras| {
         if let Some((_, tables)) = &gates {
             merge_tables(&mut extras, tables);
@@ -335,7 +351,8 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
         }
     };
     editor.lines.preview.set_place(None);
-    let dropped = editor.apply_history.applied(snapshot);
+    // The stage as it is now, with its history of edits, to give back when the Apply is undone.
+    let dropped = editor.apply_history.applied(kept_of(editor));
     crate::editor::panel::sync_timeline(editor);
     editor
         .modes
@@ -369,6 +386,7 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
         ));
     }
     editor.rebase = Some(finished.file);
+    editor.rebase_after_apply = true;
     editor.road_work_unsaved = true;
     editor.rebase_lines = finished.side;
     editor.keep_message = true;
@@ -493,29 +511,20 @@ pub(super) fn forget_carried(editor: &mut Editor) {
     }
 }
 
-/// The stage as it is now, the way a Save would write it.
-pub(super) fn snapshot_of(editor: &Editor) -> Result<crate::editor::state::ApplySnapshot, String> {
-    let file = crate::editor::panel::course_file(editor)?;
-    let lines = rc2k_core::stage_edit::line_sidecar::make(
-        &editor.image,
-        editor.session.list(),
-        &editor.extras_to_save()?,
-        &file,
-    )
-    .map_err(|e| e.0)?
-    .map(|side| side.with_laid(editor.laid_reference.clone()));
-    Ok(crate::editor::state::ApplySnapshot { file, lines })
+/// The stage as the editor holds it now, with its history of edits.
+fn kept_of(editor: &Editor) -> KeptStage {
+    KeptStage {
+        image: editor.image.clone(),
+        session: editor.session.clone(),
+        extras: editor.extras.clone(),
+        laid_reference: editor.laid_reference.clone(),
+    }
 }
 
-/// The editor goes on from `snapshot`, a stage as it was (the road line's Apply undone or redone).
-pub(super) fn go_to(
-    editor: &mut Editor,
-    snapshot: crate::editor::state::ApplySnapshot,
-    message: &str,
-) {
-    editor.rebase = Some(snapshot.file);
+/// The editor goes on from `kept`, a stage as it was (the road line's Apply undone or redone).
+fn go_to(editor: &mut Editor, kept: KeptStage, message: &str) {
+    editor.rebase_kept = Some(Box::new(kept));
     editor.road_work_unsaved = true;
-    editor.rebase_lines = snapshot.lines;
     editor.reapply_lines.clear();
     editor.carry_notes.clear();
     editor.carry_count = 0;
@@ -527,31 +536,15 @@ pub(super) fn go_to(
     editor.message = message.to_owned();
 }
 
-/// The stage could not be kept for the other history, so an Apply is neither taken back nor done
-/// again: both histories stay as they are and the player is told why.
-pub(super) fn history_refused(editor: &mut Editor, what: &str, why: &str) {
-    let line = format!(
-        "the road line's Apply is not {what}: the stage as it is now cannot be kept ({why})"
-    );
-    crate::program_log::log(&format!("editor: {line}"));
-    editor.message = line;
-}
-
-/// Undo when the session has no step left: the road line's Apply before it, if there is one, is taken
-/// back (the stage as it was, with all its edits). False where there is none. When the stage as it
-/// is now cannot be kept for Ctrl+Y, nothing is taken back and no history is lost.
+/// Undo of the road line's Apply: the stage as it was before it, with its edits and the steps that
+/// made them (undone one by one after it). False where there is none to take back, or the stage is
+/// still being made again. A course a mod's program builds has no Apply of a road line (it is
+/// refused there), so none is taken back over it.
 pub(in crate::editor) fn undo_apply(editor: &mut Editor) -> bool {
-    if editor.rebase.is_some() || editor.apply_history.undoable() == 0 {
+    if editor.remaking() || editor.program.is_some() {
         return false;
     }
-    let now = match snapshot_of(editor) {
-        Ok(now) => now,
-        Err(why) => {
-            history_refused(editor, "taken back", &why);
-            return true;
-        }
-    };
-    let Some((before, dropped)) = editor.apply_history.undo(now) else {
+    let Some((before, dropped)) = editor.apply_history.undo(kept_of(editor)) else {
         return false;
     };
     let message = format!(
@@ -562,23 +555,13 @@ pub(in crate::editor) fn undo_apply(editor: &mut Editor) -> bool {
     true
 }
 
-/// Redo when the session has no step to redo: the road line's Apply taken back is done again. When
-/// the stage as it is now cannot be kept for Ctrl+Z, nothing is done again and no history is lost.
+/// Redo of the road line's Apply taken back: the stage as the Apply left it, with the edits made on
+/// it after (and their steps).
 pub(in crate::editor) fn redo_apply(editor: &mut Editor) -> bool {
-    if editor.rebase.is_some()
-        || editor.session.steps() != 0
-        || editor.apply_history.redoable() == 0
-    {
+    if editor.remaking() || editor.program.is_some() {
         return false;
     }
-    let now = match snapshot_of(editor) {
-        Ok(now) => now,
-        Err(why) => {
-            history_refused(editor, "done again", &why);
-            return true;
-        }
-    };
-    let Some((after, dropped)) = editor.apply_history.redo(now) else {
+    let Some((after, dropped)) = editor.apply_history.redo(kept_of(editor)) else {
         return false;
     };
     let message = format!(

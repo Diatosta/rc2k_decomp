@@ -436,6 +436,36 @@ pub struct EditList {
 }
 
 impl EditList {
+    /// About the bytes the list holds: the items of its tables and lists by their size, each entry
+    /// of a table with its key, and its lines (`Line::bytes`).
+    pub fn bytes(&self) -> usize {
+        fn table<K, V>(map: &BTreeMap<K, V>) -> usize {
+            map.len() * (std::mem::size_of::<K>() + std::mem::size_of::<V>())
+        }
+        std::mem::size_of::<EditList>()
+            + table(&self.removed)
+            + table(&self.moved)
+            + table(&self.changed)
+            + table(&self.lit)
+            + table(&self.opacity)
+            + std::mem::size_of_val(self.added_points.as_slice())
+            + std::mem::size_of_val(self.added_faces.as_slice())
+            + table(&self.object_slots)
+            + table(&self.object_skins)
+            + self.object_pictures.len() * 4
+            + self
+                .textures
+                .iter()
+                .map(|t| std::mem::size_of_val(t) + t.record.as_ref().map_or(0, |r| r.len()))
+                .sum::<usize>()
+            + self
+                .lines
+                .iter()
+                .map(super::lines::Line::bytes)
+                .sum::<usize>()
+            + std::mem::size_of_val(self.junctions.as_slice())
+    }
+
     /// One more than the highest texture any of the lines names (0 when they name none): the
     /// stage must list that many textures to be able to build them.
     pub fn textures_named_by_lines(&self) -> usize {

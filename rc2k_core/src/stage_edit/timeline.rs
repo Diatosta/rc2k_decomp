@@ -189,6 +189,11 @@ impl Timeline {
         Some(step.owner)
     }
 
+    /// Whether a step of `owner` is among those redo can do again.
+    pub fn can_redo_of(&self, owner: Owner) -> bool {
+        self.undone.iter().any(|s| s.owner == owner)
+    }
+
     /// Whose step undo would take back.
     pub fn next_undo(&self) -> Option<Owner> {
         self.done.last().map(|s| s.owner)
@@ -234,8 +239,10 @@ mod tests {
         t.made(Owner::Stage);
         t.undo();
         assert_eq!(t.next_redo(), Some(Owner::Stage));
+        assert!(t.can_redo_of(Owner::Stage) && !t.can_redo_of(Owner::Apply));
         t.made(Owner::Document);
         assert_eq!(t.next_redo(), None);
+        assert!(!t.can_redo_of(Owner::Stage));
         assert_eq!(t.redo(), None);
         t.clear();
         assert_eq!(t.next_undo(), None);
@@ -275,6 +282,33 @@ mod tests {
         t.forget(Owner::Stage);
         assert_eq!(t.undo(), Some(Owner::Document));
         assert_eq!(t.undo(), None);
+    }
+
+    #[test]
+    fn the_stage_steps_before_an_apply_are_kept_and_undone_after_it() {
+        // Two edits, then an Apply: the stage's history starts again on the new course (settled at
+        // 0, not forgotten), and an edit is made on it.
+        let mut t = Timeline::default();
+        t.see(Owner::Stage, 2);
+        t.made(Owner::Apply);
+        t.settle(Owner::Stage, 0);
+        t.see(Owner::Stage, 0);
+        t.see(Owner::Stage, 1);
+        assert_eq!(t.undo(), Some(Owner::Stage));
+        t.settle(Owner::Stage, 0);
+        // The Apply taken back gives the stage its history as it was: two steps.
+        assert_eq!(t.undo(), Some(Owner::Apply));
+        t.settle(Owner::Stage, 2);
+        t.see(Owner::Stage, 2);
+        assert_eq!(t.undo(), Some(Owner::Stage));
+        assert_eq!(t.undo(), Some(Owner::Stage));
+        assert_eq!(t.undo(), None);
+        // Redo goes through them all in order, the Apply among them.
+        let redone: Vec<Owner> = std::iter::from_fn(|| t.redo()).collect();
+        assert_eq!(
+            redone,
+            [Owner::Stage, Owner::Stage, Owner::Apply, Owner::Stage]
+        );
     }
 
     #[test]

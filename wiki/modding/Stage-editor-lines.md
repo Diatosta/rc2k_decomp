@@ -368,10 +368,10 @@ about 20 m between them, a crossing too) is built, and told by a warning at the 
 map's 19 km, or when the course would hold more faces than the game does. A stage has one **main road** and any number of **secondary roads** (below). Road lines are only for stages made with New
 stage (the stage's file says so): on a stage of the game, or a copy of one, the road line is refused with the reason, and fences and poles are used there.
 The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). Apply keeps the stage's **hand work** (next paragraph) and is **one undo
-step**: Ctrl+Z gives back the stage as it was before the Apply, with all its edits, and Ctrl+Y does the Apply again (a step done after the Apply is undone first). The
-stages kept for this take memory (each is a whole stage): the editor keeps up to 256 MB of them and then lets the oldest go, saying in the message line and in
-the road line's panel how many Applies can no longer be taken back; the Apply just made can always be taken back. The
-line stays, so change it and Apply again. Other lines of the stage stood on the old ground and are applied again on the new. Save keeps the line with the stage
+step**: Ctrl+Z gives back the stage as it was before the Apply, with all its edits and the lines as they were, and further Ctrl+Z undo the edits made before the Apply one by one, as if it had not been made; Ctrl+Y does them again and then the Apply (with the edits made after it). A step made after an Apply was taken back ends its Ctrl+Y, as any new step does. The
+stages kept for this take memory (each is a whole stage with its history of edits): the editor keeps up to 256 MB of them and then lets the oldest go, saying in the message line and in
+the road line's panel how many Applies can no longer be taken back; the Apply just made can always be taken back. In a course a mod's program builds a road line is not applied (it is refused), so there undo is the mode's document's alone. The
+line stays, so change it and Apply again. **The other lines are built again** on the new ground by the same Apply (walls, fences, poles, streams): in the order they were last built on the stage before (a line built after another can stand on what it made, a fence on a stream's banks), then those never built, so the stage is as building them again by hand would make it; they are part of the Apply's one undo step. A line that no longer builds there (its ground is gone, say) is not lost: it stays a line, unbuilt, and the message names it with the reason in red ("NOT BUILT AGAIN, kept as lines: ..."), also in the Messages window. Save keeps the line with the stage
 (`stage_lines`) and writes `map.sq` beside the course.
 
 **Hand work kept by Apply.** What was done to the stage by hand is found by comparing the stage with what the road lines laid at its last Apply (face by face, by the place of its

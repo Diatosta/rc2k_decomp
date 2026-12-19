@@ -309,22 +309,29 @@ impl Default for NewStageForm {
     }
 }
 
-/// A whole stage as the editor can go on from it: its course file and the lines saved beside it
-/// (what a Save of the stage writes). A road line's Apply keeps the stage as it was this way, so that
-/// it can be undone.
+/// A whole stage as the editor holds it, kept so that a road line's Apply can be taken back and done
+/// again: the course, the session with its own steps to undo and redo (the edits before the Apply are
+/// undone one by one after it is taken back), what the course carries beyond the game's tables, and
+/// the record of what the road lines laid.
 #[derive(Clone)]
-pub struct ApplySnapshot {
-    pub file: Vec<u8>,
-    pub lines: Option<rc2k_core::stage_edit::line_sidecar::Sidecar>,
+pub struct KeptStage {
+    pub image: CourseImage,
+    pub session: Session,
+    pub extras: rc2k_core::race::extended_course::Extras,
+    pub laid_reference: Option<Vec<u8>>,
 }
 
-impl rc2k_core::stage_edit::apply_history::Weigh for ApplySnapshot {
+impl rc2k_core::stage_edit::apply_history::Weigh for KeptStage {
     fn bytes(&self) -> usize {
-        self.file.len()
-            + self
-                .lines
-                .as_ref()
-                .map_or(0, |side| side.base.len() + side.list.len())
+        let extras = &self.extras;
+        self.image.bytes()
+            + self.session.bytes()
+            + self.laid_reference.as_ref().map_or(0, Vec::len)
+            + extras.textures.len()
+                * (std::mem::size_of::<rc2k_core::race::extended_course::ExtraTexture>()
+                    + rc2k_core::race::extended_course::RECORD_BYTES)
+            + std::mem::size_of_val(extras.face_pictures.as_slice())
+            + extras.pictures.len() * 4
     }
 }
 
@@ -349,6 +356,12 @@ pub struct Editor {
     pub fresh_blank: bool,
     /// The course file the editor is to begin again from (a stage of a mod just saved or made).
     pub rebase: Option<Vec<u8>>,
+    /// The stage the editor is to go on from as it was kept (a road line's Apply taken back or done
+    /// again), with its history of edits.
+    pub rebase_kept: Option<Box<KeptStage>>,
+    /// The course `rebase` holds is a road line's Apply: the stage's steps before it stay on the
+    /// editor's timeline (they are undone once the Apply is taken back).
+    pub rebase_after_apply: bool,
     /// The knife being drawn (Shift+K), and the cut it asked for, made where the course's texture
     /// records can be read.
     pub knife: Option<super::knife_ui::Knife>,
@@ -374,7 +387,7 @@ pub struct Editor {
     pub reapply_lines: Vec<u32>,
     /// The stage as it was before each road line Apply that is still to be undone, and as it was
     /// after the ones undone (to redo), within a budget of bytes: the oldest are let go, and said.
-    pub apply_history: rc2k_core::stage_edit::apply_history::History<ApplySnapshot>,
+    pub apply_history: rc2k_core::stage_edit::apply_history::History<KeptStage>,
     /// Whether a road line's Apply (or its undo or redo) changed the stage since the last save: the
     /// session starts again with each, so it cannot tell.
     pub road_work_unsaved: bool,
@@ -888,6 +901,13 @@ impl Editor {
             self.course_changed();
             self.message = "grab cancelled".to_owned();
         }
+    }
+
+    /// Whether the stage is being made again: a course to go on from is waiting for the run loop, or
+    /// the lines a road line's Apply left to build again are not built yet. Undo and redo of an
+    /// Apply wait for it.
+    pub fn remaking(&self) -> bool {
+        self.rebase.is_some() || self.rebase_kept.is_some() || !self.reapply_lines.is_empty()
     }
 
     /// Whether the editor's own edits (moving, taking away, new faces, looks) are refused: a course a

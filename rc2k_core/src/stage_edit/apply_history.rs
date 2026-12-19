@@ -94,6 +94,12 @@ impl<T: Weigh> History<T> {
         Some((after, self.trim()))
     }
 
+    /// Nothing is left to do again: a step made after an Apply was taken back ends the redo of the
+    /// Apply (the stages kept for it are let go; they were not let go for the budget).
+    pub fn forget_redo(&mut self) {
+        self.redo.clear();
+    }
+
     /// Lets the oldest stages go until the history is within its budget: the oldest to undo first
     /// (the newest one is kept), then the furthest to redo (the next one is kept).
     fn trim(&mut self) -> Dropped {
@@ -195,6 +201,11 @@ mod tests {
         h.undo(Stage(4, 10));
         assert_eq!(h.applied(Stage(9, 10)), NONE);
         assert_eq!(h.redoable(), 0);
+        // A step made after an Apply taken back leaves nothing to do again.
+        h.undo(Stage(9, 10));
+        assert_eq!(h.redoable(), 1);
+        h.forget_redo();
+        assert_eq!((h.undoable(), h.redoable(), h.dropped()), (3, 0, 0));
         let mut empty: History<Stage> = History::default();
         assert_eq!(empty.budget(), MOST_BYTES);
         assert_eq!(empty.undo(Stage(0, 1)), None);

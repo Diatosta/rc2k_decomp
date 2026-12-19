@@ -142,6 +142,41 @@ enum Step {
 }
 
 impl Step {
+    /// About the bytes the step holds: its record and the items of its lists by their size.
+    fn bytes(&self) -> usize {
+        use std::mem::size_of_val;
+        let inner = match self {
+            Step::Tables(t) => {
+                size_of_val(t.slots.as_slice())
+                    + size_of_val(t.skins.as_slice())
+                    + size_of_val(t.pictures.as_slice())
+                    + t.textures
+                        .iter()
+                        .map(|(t, _, _)| size_of_val(t) + t.record.as_ref().map_or(0, |r| r.len()))
+                        .sum::<usize>()
+            }
+            Step::Remove(_)
+            | Step::Restore(_)
+            | Step::DeleteAdded { .. }
+            | Step::InsertAdded { .. } => 0,
+            Step::Move(points) => size_of_val(points.as_slice()),
+            Step::Append { points, faces } | Step::Truncate { points, faces } => {
+                size_of_val(points.as_slice()) + size_of_val(faces.as_slice())
+            }
+            Step::Looks(looks) => size_of_val(looks.as_slice()),
+            Step::Lights(lights) => size_of_val(lights.as_slice()),
+            Step::Opacities(opacities) => size_of_val(opacities.as_slice()),
+            Step::Group(steps) => steps.iter().map(Step::bytes).sum(),
+            Step::RemoveMany(faces) | Step::InsertMany(faces) => size_of_val(faces.as_slice()),
+            Step::Lines { before, after } => before.iter().chain(after).map(Line::bytes).sum(),
+            Step::Pictures(pictures) => size_of_val(pictures.as_slice()),
+            Step::Junctions { before, after } => {
+                size_of_val(before.as_slice()) + size_of_val(after.as_slice())
+            }
+        };
+        std::mem::size_of::<Step>() + inner
+    }
+
     fn inverse(&self) -> Step {
         match self {
             Step::Tables(tables) => Step::Tables(tables.inverse()),
@@ -406,6 +441,26 @@ impl Session {
     /// Whether a face is one the edits added.
     pub fn is_added_face(&self, face: u32) -> bool {
         face >= self.base.faces
+    }
+
+    /// About the bytes the session holds: its edit list and its steps to undo and redo.
+    pub fn bytes(&self) -> usize {
+        self.list.bytes()
+            + self
+                .undo
+                .iter()
+                .chain(&self.redo)
+                .map(Step::bytes)
+                .sum::<usize>()
+    }
+
+    /// The edits as they stand become where the session starts: no step is left to undo or redo
+    /// (the steps that built the other lines again after a road line's Apply are part of it).
+    pub fn begin_here(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+        self.saved_at = 0;
+        self.renumbered.clear();
     }
 
     /// How many steps can be undone (a step made raises it, an undo lowers it).
@@ -2106,6 +2161,32 @@ mod tests {
         s.remove(&mut image, 3).unwrap();
         assert!(!s.can_redo());
     }
+
+    #[test]
+    fn a_session_begun_here_keeps_its_edits_and_has_no_step_and_its_bytes_count_the_steps() {
+        let (mut image, mut s) = session();
+        let bare = s.bytes();
+        s.remove(&mut image, 1).unwrap();
+        s.remove(&mut image, 2).unwrap();
+        s.undo(&mut image).unwrap();
+        let (quad_points, quad) = new_quad(&image);
+        s.replace_faces(&mut image, &[], &quad_points, std::slice::from_ref(&quad))
+            .unwrap();
+        // The steps and the list's entries are counted: the added face's record and points most.
+        assert!(s.bytes() >= bare + FACE_BYTES_OF_A_QUAD, "{}", s.bytes());
+        let (faces, list) = (image.faces.len(), s.list().clone());
+        s.begin_here();
+        assert!(!s.can_undo() && !s.can_redo() && s.steps() == 0);
+        assert!(!s.changed());
+        assert_eq!(s.list(), &list);
+        assert_eq!(image.faces.len(), faces);
+        assert!(s.undo(&mut image).is_none());
+        // What is held now is the list alone.
+        assert_eq!(s.bytes(), s.list().bytes());
+    }
+
+    /// The least an added quad adds to a session's bytes: its record in the list and in its step.
+    const FACE_BYTES_OF_A_QUAD: usize = 2 * 4 * 12;
 
     #[test]
     fn markers_but_objects_and_faces_past_the_course_are_not_removed() {

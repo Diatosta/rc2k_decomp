@@ -12,7 +12,7 @@ use super::edits::EditList;
 use super::image::{CourseImage, UNIT};
 use super::junction_patch::PictureRecords;
 use super::line_sidecar::{self, Sidecar};
-use super::lines::{Line, RoadMade, Spec};
+use super::lines::{Line, Owned, RoadMade, Spec};
 use super::lines_tie::retie;
 use super::look::Look;
 use super::new_stage::{self, FlatSpec, HEIGHT, RUN_OUT, RUN_UP};
@@ -622,6 +622,43 @@ pub fn marked_built(lines: &mut [Line], roads: &[Line]) {
     }
 }
 
+/// The lines that are not roads, in the order they are to be applied again on a new stage so that
+/// it ends as building them again by hand would: as they were last built on the stage before (each
+/// line built again lays its faces after all the others', so the line whose first face of its own
+/// building comes first was built first), then those that had built nothing, by their numbers. A
+/// line built after another can stand on what the other made (a fence on a stream's banks).
+pub fn others_in_order(lines: &[Line]) -> Vec<u32> {
+    let mut others: Vec<(u32, u32)> = lines
+        .iter()
+        .filter(|l| !matches!(l.spec, Spec::Road(_)))
+        .map(|l| {
+            // Faces edited by hand were kept from an earlier building and keep their numbers.
+            let first_of = |built: &dyn Fn(&Owned) -> bool| {
+                l.owned.iter().filter(|o| built(o)).map(|o| o.face).min()
+            };
+            let first = first_of(&|o| !o.kept)
+                .or_else(|| first_of(&|_| true))
+                .unwrap_or(u32::MAX);
+            (first, l.id)
+        })
+        .collect();
+    others.sort_unstable();
+    others.into_iter().map(|(_, id)| id).collect()
+}
+
+/// What the road line's Apply says (`before`) once the other lines are built again on the new
+/// stage: how many were, and those that were not (each named with its reason), which stay lines.
+pub fn reapplied_message(before: &str, built: usize, refused: &[String]) -> String {
+    let mut message = format!("{before} ({built} line(s) built again)");
+    if !refused.is_empty() {
+        message.push_str(&format!(
+            " - NOT BUILT AGAIN, kept as lines: {}",
+            refused.join("; ")
+        ));
+    }
+    message
+}
+
 /// The new stage as the editor goes on from it.
 pub struct Finished {
     /// The course file.
@@ -645,11 +682,7 @@ pub fn finish(
     label: &str,
 ) -> Result<Finished, String> {
     let file = course_file(&laid.built, extras, label)?;
-    let others: Vec<u32> = lines
-        .iter()
-        .filter(|l| !matches!(l.spec, Spec::Road(_)))
-        .map(|l| l.id)
-        .collect();
+    let others = others_in_order(lines);
     let (mut lines, told) = retied(lines.to_vec(), &laid.now, &laid.told)?;
     marked_built(&mut lines, &laid.roads);
     let mut list = EditList::new(stage);
@@ -1627,6 +1660,52 @@ mod tests {
         assert!(
             heading.starts_with("Warning: 3 note(s) about junctions, 1 of them laid by claims"),
             "{heading}"
+        );
+    }
+
+    #[test]
+    fn other_lines_are_built_again_in_the_order_they_were_last_built() {
+        let owning = |id: u32, faces: &[(u32, bool)]| {
+            let mut line = fence(id);
+            line.owned = faces
+                .iter()
+                .map(|&(face, kept)| Owned {
+                    face,
+                    hash: 0,
+                    kept,
+                })
+                .collect();
+            line
+        };
+        let lines = vec![
+            road_line(1, true, &[(0, 0), (200, 0)]),
+            // Built first, then built again last: its faces are now after the others'.
+            owning(2, &[(900, false), (901, false)]),
+            // Never built.
+            fence(3),
+            owning(4, &[(500, false)]),
+            // A face kept from an earlier building (edited by hand) does not say when it was built.
+            owning(5, &[(100, true), (700, false)]),
+            // Only kept faces: those say it.
+            owning(6, &[(300, true)]),
+            fence(7),
+        ];
+        assert_eq!(others_in_order(&lines), vec![6, 4, 5, 2, 3, 7]);
+    }
+
+    #[test]
+    fn lines_not_built_again_are_named_with_their_reasons() {
+        assert_eq!(
+            reapplied_message("road line 1 built", 2, &[]),
+            "road line 1 built (2 line(s) built again)"
+        );
+        let refused = [
+            "Wall line 3 (no ground under point 2)".to_owned(),
+            "Poles line 5 (x)".to_owned(),
+        ];
+        assert_eq!(
+            reapplied_message("built", 0, &refused),
+            "built (0 line(s) built again) - NOT BUILT AGAIN, kept as lines: Wall line 3 (no ground under point 2); Poles line 5 (x)"
         );
     }
 }
