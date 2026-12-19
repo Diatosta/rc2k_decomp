@@ -797,11 +797,13 @@ A document is a rally driven one way, of the kinds of entries a rally's joins ha
 | Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change takes effect when the editor is opened again) |
 
 **Faces cut by the knife** (`[[join.knife]]`: `at`, a place on the cut, x, y, z in metres of the finished course;
-`across`, a direction square to the cut; the faces as `[[join.knife.face]]` tables or `runs`, as *Delete faces*
-names them; the editor's **Shift+K**). Not the hand fixes' `[[join.cut]]`, which takes a stage's faces away beyond a
+`across`, a direction square to the cut; `exact_look = true` when the editor's option *Knife: keep the exact look*
+was on, else left out; the faces as `[[join.knife.face]]` tables or `runs`, as *Delete faces* names them; the
+editor's **Shift+K**). Not the hand fixes' `[[join.cut]]`, which takes a stage's faces away beyond a
 line. Each named face the plane crosses is taken away and laid again at the end of the course as its pieces, cut
-edge to edge (`rc2k_program::knife`: each of the two triangles the game draws it as on its own, so the pieces look as
-the face did); a face of the course that shares an edge the cut crosses (welded or not, its corners at the same
+edge to edge (`rc2k_program::knife`): into the simplest pieces (a quad cut across is two quads) where the face is flat
+and its pictures lie evenly on it (`knife::evenly_laid`), else, and always with `exact_look`, each of the two
+triangles the game draws it as on its own, so the pieces look exactly as the face did; a face of the course that shares an edge the cut crosses (welded or not, its corners at the same
 places) is laid again too with the new corner on that edge, so no crack opens. Each new corner's light, the
 opacity of the picture over the face and the back's bytes are mixed along its edge; the pieces of a face whose
 picture is laid by its corners carry picture corners of their own (the course's `FPIC`, given to the game as the

@@ -3,15 +3,18 @@
 //! makes it ([`HostEditIn::Cut`](crate::editor::calls::HostEditIn::Cut)) cut the same faces the
 //! same way.
 //!
-//! A face the plane crosses is cut along it, edge to edge, each of the two triangles the game draws
-//! it as on its own (so every piece lies within one of them, or is two of them drawn as they were,
-//! and what the game mixes across each triangle looks as it did): its pieces are faces of three or
-//! four corners. A corner within
-//! [`ON_PLANE`] of the plane is taken as on it, so that no sliver is left beside a corner. The new
-//! corners lie on the face's edges; each piece's corner is either a corner of the face or a place
-//! on one of its edges, so that what a face keeps per corner (its light, the opacity of the picture
-//! over it, where its picture lies) is mixed along the edge for the new ones ([`mixed`],
-//! [`mixed_picture`]): the pieces look as the face did.
+//! A face the plane crosses is cut along it, edge to edge, into the simplest pieces: a quad cut
+//! from one edge to another is two quads, a corner cut off a triangle and the rest. That is done
+//! where it keeps the face's look ([`Face::simplest`], [`evenly_laid`]: the face is flat and its
+//! pictures lie on it as on one triangle, within [`FLAT`] and [`EVEN_PICTURE`]). Otherwise, or when
+//! the exact look is asked for, each of the two triangles the game draws the face as is cut on its
+//! own (every piece lies within one of them, or is two of them drawn as they were, so what the game
+//! mixes across each triangle looks as it did). The pieces are faces of three or four corners. A
+//! corner within [`ON_PLANE`] of the plane is taken as on it, so that no sliver is left beside a
+//! corner. The new corners lie on the face's edges; each piece's corner is either a corner of the
+//! face or a place on one of its edges, so that what a face keeps per corner (its light, the
+//! opacity of the picture over it, where its picture lies) is mixed along the edge for the new ones
+//! ([`mixed`], [`mixed_picture`]).
 //!
 //! A face beside a cut face, sharing the edge the cut crosses (its corners at the same places,
 //! welded or not), gets the new corner on that edge too and is laid again as pieces: no crack
@@ -25,12 +28,17 @@
 //! let square = Face {
 //!     number: 0,
 //!     corners: vec![[0, 0, 0], [4 * m, 0, 0], [0, 0, 4 * m], [4 * m, 0, 4 * m]],
+//!     simplest: true,
 //! };
 //! let plane = Plane { at: [f64::from(m), 0.0, 0.0], across: [1.0, 0.0, 0.0] };
-//! let cut = plan(&[square], &[], plane).expect("cut");
-//! // New corners on the two edges crossed and on the diagonal between the face's triangles.
+//! let cut = plan(&[square.clone()], &[], plane).expect("cut");
+//! // New corners on the two edges crossed; two quads.
+//! assert_eq!(cut.points.len(), 2);
+//! assert_eq!(cut.faces[0].pieces.len(), 2);
+//! // With its exact look kept: a new corner on the diagonal too, each triangle in two.
+//! let exact = Face { simplest: false, ..square };
+//! let cut = plan(&[exact], &[], plane).expect("cut");
 //! assert_eq!(cut.points.len(), 3);
-//! // Each triangle in two.
 //! assert_eq!(cut.faces[0].pieces.len(), 4);
 //! ```
 
@@ -54,6 +62,17 @@ pub const SAME_PLACE: i64 = 65536 / 1000;
 
 /// The most faces one cut may make pieces of (the faces cut and those beside them).
 pub const MOST_FACES: usize = 4096;
+
+/// How far, in course units, a quad's fourth corner may stand off the plane of its other three for
+/// it to be taken as flat (cut into the simplest pieces, its surface stays where it was within
+/// this): three centimetres.
+pub const FLAT: f64 = 65536.0 * 0.03;
+
+/// How far, in the unit of the faces' picture corners (2^-24 of a page), the picture at a quad's
+/// fourth corner may stand from where its first triangle's laying puts it for the picture to be
+/// taken as lying evenly on it (cut into the simplest pieces, the picture moves within about
+/// this): a sixteenth of a page, sixteen pixels of a 256-pixel picture.
+pub const EVEN_PICTURE: f64 = (1u32 << 24) as f64 / 16.0;
 
 /// The knife's plane: the places `p` with `across · (p - at) = 0`, in course units (`across` is
 /// square to the plane, of any length but none).
@@ -80,6 +99,12 @@ pub struct Face {
     pub number: u32,
     /// Its corners' places.
     pub corners: Vec<Point>,
+    /// Whether, cut, it is laid again as the simplest pieces (its outline cut edge to edge: a quad
+    /// cut across is two quads), else as its two triangles each cut on its own (its exact look
+    /// kept). The caller asks for the simplest only where [`evenly_laid`] says the look stays; a
+    /// face whose outline the plane crosses more than twice is cut as its triangles all the same.
+    /// Unused for a face beside the faces cut, which only gets the new corner on its edge.
+    pub simplest: bool,
 }
 
 /// A corner of a piece.
@@ -235,12 +260,22 @@ fn triangles(count: usize) -> &'static [[usize; 3]] {
     }
 }
 
+/// A face's outline, by its corners, turning the way its triangles do: 0, 1, 3, 2 (0, 1, 2 for a
+/// triangle).
+fn outline(count: usize) -> &'static [usize] {
+    if count == 4 {
+        &[0, 1, 3, 2]
+    } else {
+        &[0, 1, 2]
+    }
+}
+
 /// A polygon of a piece and the side of the cut it is on (0 for a face beside, which is not cut),
-/// with the triangle of the face it came from.
+/// with the triangle of the face it came from (its outline cut whole: none).
 struct Part {
     ring: Vec<Vertex>,
     side: i8,
-    triangle: usize,
+    triangle: Option<usize>,
 }
 
 /// Whether two corners of pieces are the same corner.
@@ -252,41 +287,47 @@ fn same(a: &PieceCorner, b: &PieceCorner) -> bool {
     }
 }
 
-/// A face's triangle `tri` (its corners, in the order drawn) with a new corner on each of its edges
-/// that a crossing lies on: made where the plane passes from one side to the other (`make`, a face
-/// cut, with its corners' sides), else one already made on an edge at the same places (a face
-/// beside). Each corner with its side (a new corner is on the plane).
-#[allow(clippy::too_many_arguments)] // The cut's own state, as each triangle is given it.
-fn triangle_ring(
+/// The cut's own state, as each polygon of a face is given it.
+struct Cutting<'a> {
+    plane: &'a Plane,
+    crossings: &'a mut Vec<Crossing>,
+    points: &'a mut Vec<Point>,
+}
+
+/// A polygon of a face (`around`: its corners, in the order round it; one of the face's triangles
+/// or its whole outline) with a new corner on each of its edges that a crossing lies on: made where
+/// the plane passes from one side to the other (`make`, a face cut, with its corners' sides), else
+/// one already made on an edge at the same places (a face beside). Each corner with its side (a new
+/// corner is on the plane).
+fn ring_of(
     face: &Face,
-    tri: [usize; 3],
+    around: &[usize],
     side: &[i8],
     make: bool,
-    crossings: &mut Vec<Crossing>,
-    points: &mut Vec<Point>,
-    plane: &Plane,
+    cutting: &mut Cutting,
 ) -> Vec<(Vertex, i8)> {
-    let mut ring = Vec::with_capacity(5);
-    for e in 0..3 {
-        let (k, next) = (tri[e], tri[(e + 1) % 3]);
+    let n = around.len();
+    let mut ring = Vec::with_capacity(n + 2);
+    for e in 0..n {
+        let (k, next) = (around[e], around[(e + 1) % n]);
         ring.push((
             Vertex {
                 corner: PieceCorner::Own(k),
                 place: as_f64(face.corners[k]),
-                edges: [Some((e + 2) % 3), Some(e)],
+                edges: [Some((e + n - 1) % n), Some(e)],
             },
             side[k],
         ));
         let (a, b) = (face.corners[k], face.corners[next]);
         let found = if make && side[k] * side[next] < 0 {
-            Some(crossing_point(crossings, points, plane, a, b))
+            Some(crossing_point(cutting, a, b))
         } else if make {
             None
         } else {
-            crossings.iter().position(|c| c.is_edge(a, b))
+            cutting.crossings.iter().position(|c| c.is_edge(a, b))
         };
         if let Some(c) = found {
-            let c = &crossings[c];
+            let c = &cutting.crossings[c];
             ring.push((
                 Vertex {
                     corner: PieceCorner::Edge {
@@ -305,6 +346,49 @@ fn triangle_ring(
     ring
 }
 
+/// A polygon of a face cut (`ring`, from [`ring_of`]) as the pieces on each side of the plane:
+/// itself whole when the plane does not cross it. `None`: the plane crosses it more than once.
+fn halves(ring: &[(Vertex, i8)], triangle: Option<usize>) -> Option<Vec<Part>> {
+    let sides_here: Vec<i8> = ring.iter().map(|v| v.1).collect();
+    let ring_only: Vec<Vertex> = ring.iter().map(|v| v.0).collect();
+    if !(sides_here.contains(&1) && sides_here.contains(&-1)) {
+        // Not crossed: whole, on its side.
+        let whole = sides_here.iter().copied().find(|&s| s != 0).unwrap_or(0);
+        return Some(vec![Part {
+            ring: ring_only,
+            side: whole,
+            triangle,
+        }]);
+    }
+    let on: Vec<usize> = (0..ring.len()).filter(|&i| ring[i].1 == 0).collect();
+    let [i, j] = on[..] else {
+        return None;
+    };
+    let first: Vec<Vertex> = ring_only[i..=j].to_vec();
+    let second: Vec<Vertex> = ring_only[j..]
+        .iter()
+        .chain(&ring_only[..=i])
+        .copied()
+        .collect();
+    let mut parts = Vec::new();
+    for half in [first, second] {
+        let half_side = half
+            .iter()
+            .filter_map(|v| ring.iter().find(|r| same(&r.0.corner, &v.corner)))
+            .map(|r| r.1)
+            .find(|&s| s != 0)
+            .unwrap_or(0);
+        for piece in split(half) {
+            parts.push(Part {
+                ring: piece,
+                side: half_side,
+                triangle,
+            });
+        }
+    }
+    Some(parts)
+}
+
 /// The parts made one: two triangles of the same side, of the face's two triangles, that share an
 /// edge (not one on the cut) are one four-cornered piece drawn as exactly those two triangles.
 fn joined(parts: Vec<Part>) -> Vec<Vec<Vertex>> {
@@ -314,7 +398,7 @@ fn joined(parts: Vec<Part>) -> Vec<Vec<Vertex>> {
         let Some(first) = parts[i].take() else {
             continue;
         };
-        if first.ring.len() != 3 {
+        if first.ring.len() != 3 || first.triangle.is_none() {
             out.push(first.ring);
             continue;
         }
@@ -324,6 +408,7 @@ fn joined(parts: Vec<Part>) -> Vec<Vec<Vertex>> {
                 continue;
             };
             if second.ring.len() != 3
+                || second.triangle.is_none()
                 || second.triangle == first.triangle
                 || second.side != first.side
             {
@@ -352,21 +437,77 @@ fn joined(parts: Vec<Part>) -> Vec<Vec<Vertex>> {
     out
 }
 
+/// Whether a face of these corners shows its pictures (`layings`, its own and the one over it) as
+/// it does when cut into the simplest pieces: a triangle always; a quad when it is flat (its fourth
+/// corner within [`FLAT`] of the plane of its first three) and each picture laid by corners lies on
+/// it as on one triangle (the fourth corner's picture place within [`EVEN_PICTURE`] of where the
+/// first triangle's laying puts it). A picture laid from the world lies evenly on any flat face.
+pub fn evenly_laid(corners: &[Point], layings: &[Laying]) -> bool {
+    match corners.len() {
+        3 => return true,
+        4 => {}
+        _ => return false,
+    }
+    let p: Vec<[f64; 3]> = corners.iter().map(|&c| as_f64(c)).collect();
+    let (e1, e2, d) = (sub(p[1], p[0]), sub(p[2], p[0]), sub(p[3], p[0]));
+    let normal = cross(e1, e2);
+    let size = dot(normal, normal);
+    if size <= 0.0 {
+        return false;
+    }
+    let off = dot(d, normal);
+    if off * off > FLAT * FLAT * size {
+        return false;
+    }
+    // The fourth corner as the first plus a share `a` of edge 0-1 and `b` of edge 0-2.
+    let (g11, g12, g22) = (dot(e1, e1), dot(e1, e2), dot(e2, e2));
+    let (r1, r2) = (dot(d, e1), dot(d, e2));
+    let det = g11 * g22 - g12 * g12;
+    if det <= 0.0 {
+        return false;
+    }
+    let a = (r1 * g22 - r2 * g12) / det;
+    let b = (r2 * g11 - r1 * g12) / det;
+    layings.iter().all(|laying| match laying {
+        Laying::Corners(c) => (0..2).all(|axis| {
+            let v = |k: usize| f64::from(c[k][axis]);
+            let there = v(0) + (v(1) - v(0)) * a + (v(2) - v(0)) * b;
+            (there - v(3)).abs() <= EVEN_PICTURE
+        }),
+        Laying::None | Laying::World { .. } => true,
+    })
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
 /// The faces `cut` the plane crosses cut along it, and the faces of `beside` that share an edge the
 /// cut crosses laid again with the new corner on it. A face of `cut` the plane does not cross
-/// (it lies on one side, or touches the plane at a corner or along an edge) is left. Each of a
-/// face's two triangles is cut on its own (the new corners on its edges, its diagonal too), so that
-/// every piece lies within one of the face's triangles, or is two such triangles drawn as they
-/// were: the light, the opacity and the picture, mixed linearly across each triangle as the game
-/// draws them, look as they did. Refused: a face of other than three or four corners, a triangle
-/// the plane crosses more than once, a plane with no direction, more than [`MOST_FACES`] faces laid
-/// again.
+/// (it lies on one side, or touches the plane at a corner or along an edge) is left. A face is cut
+/// into the simplest pieces where it asks for them ([`Face::simplest`]): its outline cut whole.
+/// Otherwise each of its two triangles is cut on its own (the new corners on its edges, its
+/// diagonal too), so that every piece lies within one of the face's triangles, or is two such
+/// triangles drawn as they were: the light, the opacity and the picture, mixed linearly across each
+/// triangle as the game draws them, look as they did. Refused: a face of other than three or four
+/// corners, a triangle the plane crosses more than once, a plane with no direction, more than
+/// [`MOST_FACES`] faces laid again.
 pub fn plan(cut: &[Face], beside: &[Face], plane: Plane) -> Result<Plan, String> {
     if dot(plane.across, plane.across) <= 0.0 {
         return Err("the knife's line has no direction".into());
     }
     let mut out = Plan::default();
     let mut crossings: Vec<Crossing> = Vec::new();
+    let mut cutting = Cutting {
+        plane: &plane,
+        crossings: &mut crossings,
+        points: &mut out.points,
+    };
+    let mut faces = Vec::new();
     let mut is_cut: Vec<u32> = Vec::new();
     for face in cut {
         let n = face.corners.len();
@@ -380,60 +521,27 @@ pub fn plan(cut: &[Face], beside: &[Face], plane: Plane) -> Result<Plan, String>
         if !(side.contains(&1) && side.contains(&-1)) {
             continue;
         }
-        let mut parts = Vec::new();
-        for (t, &tri) in triangles(n).iter().enumerate() {
-            let ring = triangle_ring(
-                face,
-                tri,
-                &side,
-                true,
-                &mut crossings,
-                &mut out.points,
-                &plane,
-            );
-            let sides_here: Vec<i8> = ring.iter().map(|v| v.1).collect();
-            let ring_only: Vec<Vertex> = ring.iter().map(|v| v.0).collect();
-            if !(sides_here.contains(&1) && sides_here.contains(&-1)) {
-                // Not crossed: the triangle whole, on its side.
-                let whole = sides_here.iter().copied().find(|&s| s != 0).unwrap_or(0);
-                parts.push(Part {
-                    ring: ring_only,
-                    side: whole,
-                    triangle: t,
-                });
-                continue;
-            }
-            let on: Vec<usize> = (0..ring.len()).filter(|&i| ring[i].1 == 0).collect();
-            let [i, j] = on[..] else {
-                return Err(format!(
-                    "face {} is crossed by the line more than once",
-                    face.number
-                ));
-            };
-            let first: Vec<Vertex> = ring_only[i..=j].to_vec();
-            let second: Vec<Vertex> = ring_only[j..]
-                .iter()
-                .chain(&ring_only[..=i])
-                .copied()
-                .collect();
-            for half in [first, second] {
-                let half_side = half
-                    .iter()
-                    .filter_map(|v| ring.iter().find(|r| same(&r.0.corner, &v.corner)))
-                    .map(|r| r.1)
-                    .find(|&s| s != 0)
-                    .unwrap_or(0);
-                for piece in split(half) {
-                    parts.push(Part {
-                        ring: piece,
-                        side: half_side,
-                        triangle: t,
-                    });
+        // The outline cut whole where the face asks for it and the plane crosses it twice at most
+        // (the crossings it makes are on the face's outline, which the triangles' cut makes too).
+        let whole = face
+            .simplest
+            .then(|| halves(&ring_of(face, outline(n), &side, true, &mut cutting), None))
+            .flatten();
+        let parts = match whole {
+            Some(parts) => parts,
+            None => {
+                let mut parts = Vec::new();
+                for (t, &tri) in triangles(n).iter().enumerate() {
+                    let ring = ring_of(face, &tri, &side, true, &mut cutting);
+                    parts.extend(halves(&ring, Some(t)).ok_or_else(|| {
+                        format!("face {} is crossed by the line more than once", face.number)
+                    })?);
                 }
+                parts
             }
-        }
+        };
         is_cut.push(face.number);
-        out.faces.push(FaceCut {
+        faces.push(FaceCut {
             face: face.number,
             cut: true,
             pieces: joined(parts).iter().map(|p| laid(p)).collect(),
@@ -452,35 +560,28 @@ pub fn plan(cut: &[Face], beside: &[Face], plane: Plane) -> Result<Plan, String>
         let mut parts = Vec::new();
         let mut added = false;
         for (t, &tri) in triangles(n).iter().enumerate() {
-            let ring: Vec<Vertex> = triangle_ring(
-                face,
-                tri,
-                &none,
-                false,
-                &mut crossings,
-                &mut out.points,
-                &plane,
-            )
-            .into_iter()
-            .map(|v| v.0)
-            .collect();
+            let ring: Vec<Vertex> = ring_of(face, &tri, &none, false, &mut cutting)
+                .into_iter()
+                .map(|v| v.0)
+                .collect();
             added |= ring.len() > 3;
             for piece in split(ring) {
                 parts.push(Part {
                     ring: piece,
                     side: 0,
-                    triangle: t,
+                    triangle: Some(t),
                 });
             }
         }
         if added {
-            out.faces.push(FaceCut {
+            faces.push(FaceCut {
                 face: face.number,
                 cut: false,
                 pieces: joined(parts).iter().map(|p| laid(p)).collect(),
             });
         }
     }
+    out.faces = faces;
     if out.faces.len() > MOST_FACES {
         return Err(format!(
             "the cut lays {} faces again, {MOST_FACES} at most",
@@ -493,13 +594,12 @@ pub fn plan(cut: &[Face], beside: &[Face], plane: Plane) -> Result<Plan, String>
 /// The crossing of the edge `a`-`b` (made the first time an edge at those places is crossed: the
 /// faces sharing it share the new corner, worked out from the edge's ends in one order whichever
 /// face asks). Returns its place in `crossings`.
-fn crossing_point(
-    crossings: &mut Vec<Crossing>,
-    points: &mut Vec<Point>,
-    plane: &Plane,
-    a: Point,
-    b: Point,
-) -> usize {
+fn crossing_point(cutting: &mut Cutting, a: Point, b: Point) -> usize {
+    let Cutting {
+        plane,
+        crossings,
+        points,
+    } = cutting;
     if let Some(at) = crossings.iter().position(|c| c.is_edge(a, b)) {
         return at;
     }
@@ -737,6 +837,7 @@ mod tests {
                 [x * M, 0, (z + 4) * M],
                 [(x + 4) * M, 0, (z + 4) * M],
             ],
+            simplest: false,
         }
     }
 
@@ -795,6 +896,125 @@ mod tests {
             sum += a;
         }
         assert!((sum - whole).abs() < 1e-9);
+    }
+
+    /// The square `square` gives, to be cut into the simplest pieces.
+    fn simple(face: Face) -> Face {
+        Face {
+            simplest: true,
+            ..face
+        }
+    }
+
+    #[test]
+    fn a_square_cut_across_in_the_simplest_pieces_is_two_quads() {
+        let face = simple(square(7, 0, 0));
+        let plan = plan(core::slice::from_ref(&face), &[], across_x(1.0)).unwrap();
+        // The new corners on the two edges crossed, none on the diagonal.
+        assert_eq!(plan.points, vec![[M, 0, 0], [M, 0, 4 * M]]);
+        let cut = &plan.faces[0];
+        assert_eq!(cut.pieces.len(), 2);
+        assert!(cut.pieces.iter().all(|p| p.corners.len() == 4));
+        let whole = area(&face.corners);
+        let mut sum = 0.0;
+        for piece in &cut.pieces {
+            let a = area(&places(&plan, &face, piece));
+            assert!(a * whole > 0.0, "a piece faces the other way");
+            sum += a;
+        }
+        assert!((sum - whole).abs() < 1e-9);
+        // A corner cut off: a triangle, and the five-cornered rest laid as a triangle and a quad.
+        let corner = Plane {
+            at: [f64::from(M), 0.0, 0.0],
+            across: [1.0, 0.0, 1.0],
+        };
+        let plan = plan_of(&face, corner);
+        let mut counts: Vec<usize> = plan.faces[0]
+            .pieces
+            .iter()
+            .map(|p| p.corners.len())
+            .collect();
+        counts.sort_unstable();
+        assert_eq!(counts, vec![3, 3, 4]);
+    }
+
+    fn plan_of(face: &Face, plane: Plane) -> Plan {
+        plan(core::slice::from_ref(face), &[], plane).unwrap()
+    }
+
+    #[test]
+    fn a_row_cut_in_the_simplest_pieces_stays_watertight_with_its_neighbour() {
+        // Two squares in a row along x, cut across z at 1 m: the edge they share is crossed once.
+        // A third further along, not cut, shares an edge crossed and gets its new corner.
+        let a = simple(square(0, 0, 0));
+        let b = simple(square(1, 4, 0));
+        let c = square(2, 8, 0);
+        let plane = Plane {
+            at: [0.0, 0.0, f64::from(M)],
+            across: [0.0, 0.0, 1.0],
+        };
+        let plan = plan(&[a.clone(), b.clone()], &[a, b, c.clone()], plane).unwrap();
+        // One new corner on each of the three edges across the row.
+        let mut points = plan.points.clone();
+        points.sort_unstable();
+        assert_eq!(points, vec![[0, 0, M], [4 * M, 0, M], [8 * M, 0, M]]);
+        for cut in plan.faces.iter().filter(|f| f.cut) {
+            assert_eq!(cut.pieces.len(), 2);
+            assert!(cut.pieces.iter().all(|p| p.corners.len() == 4));
+        }
+        let beside = plan.faces.iter().find(|f| f.face == 2).unwrap();
+        let shared = plan
+            .points
+            .iter()
+            .position(|p| *p == [8 * M, 0, M])
+            .unwrap();
+        let has = |p: &Piece| {
+            p.corners
+                .iter()
+                .any(|c| matches!(c, PieceCorner::Edge { point, .. } if *point == shared))
+        };
+        // The face beside: a triangle and a quad, both with the new corner, covering it.
+        assert_eq!(beside.pieces.len(), 2);
+        assert!(beside.pieces.iter().all(has));
+        let sum: f64 = beside
+            .pieces
+            .iter()
+            .map(|p| area(&places(&plan, &c, p)))
+            .sum();
+        assert!((sum - area(&c.corners)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn only_a_flat_face_with_its_pictures_laid_evenly_is_cut_into_the_simplest_pieces() {
+        let page = 1u32 << 24;
+        let tile = Laying::Corners([[0, 0], [page, 0], [0, page], [page, page]]);
+        let flat = square(0, 0, 0).corners;
+        assert!(evenly_laid(&flat, &[tile, Laying::None]));
+        assert!(evenly_laid(&flat, &[Laying::World { shift: 2 }]));
+        assert!(evenly_laid(&flat[..3], &[tile]));
+        // Corner 3 raised 10 cm: not flat.
+        let mut folded = flat.clone();
+        folded[3][1] = M / 10;
+        assert!(!evenly_laid(&folded, &[Laying::None]));
+        // A trapeze, its far side half as long, under a whole tile: the picture is not even.
+        let trapeze = vec![[0, 0, 0], [4 * M, 0, 0], [M, 0, 4 * M], [3 * M, 0, 4 * M]];
+        assert!(!evenly_laid(&trapeze, &[tile]));
+        // Its far side a little shorter: within the tolerance.
+        let near = vec![
+            [0, 0, 0],
+            [4 * M, 0, 0],
+            [M / 10, 0, 4 * M],
+            [4 * M - M / 10, 0, 4 * M],
+        ];
+        assert!(evenly_laid(&near, &[tile]));
+        // A face not flat or not even, though asked for the simplest pieces, is cut as its
+        // triangles only where the caller says so: the caller's word is what `plan` follows.
+        let asked = Face {
+            number: 0,
+            corners: trapeze,
+            simplest: true,
+        };
+        assert_eq!(plan_of(&asked, across_x(2.0)).faces[0].pieces.len(), 2);
     }
 
     #[test]
@@ -860,6 +1080,7 @@ mod tests {
         let face = Face {
             number: 1,
             corners: vec![[0, 0, 0], [4 * M, 0, 0], [0, 0, 4 * M]],
+            simplest: false,
         };
         let plan = plan(core::slice::from_ref(&face), &[], across_x(1.0)).unwrap();
         let mut counts: Vec<usize> = plan.faces[0]
@@ -916,6 +1137,7 @@ mod tests {
         let face = Face {
             number: 3,
             corners: vec![[0, 0, 0], [4 * M, 0, 0], [0, 0, 4 * M], [M, 0, M]],
+            simplest: false,
         };
         let plane = Plane {
             at: [0.0, 0.0, 2.0 * f64::from(M)],
@@ -934,6 +1156,7 @@ mod tests {
         let odd = Face {
             number: 4,
             corners: vec![[0, 0, 0], [M, 0, 0]],
+            simplest: false,
         };
         assert!(plan(&[odd], &[], across_x(0.5)).is_err());
     }

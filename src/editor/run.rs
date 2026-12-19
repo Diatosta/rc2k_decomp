@@ -944,6 +944,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         corners_dirty: Default::default(),
         objects_dirty: Default::default(),
         new_corners: Vec::new(),
+        free_hover: None,
         objects: super::objects::ObjectTool::default(),
         objects_window: super::objects_ui::ObjectsWindow::default(),
         lines: super::lines::LineTool::default(),
@@ -1978,7 +1979,12 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             } else if editor.tool == Tool::Sculpt {
                 editor.message = "the Sculpt tool is used with the mouse".to_owned();
             } else if editor.tool != Tool::Move {
-                super::panel::add_corner(editor, &projection, centre);
+                super::panel::add_corner(
+                    editor,
+                    &projection,
+                    centre,
+                    f64::from(super::free_corner_ui::SNAP_PIXELS),
+                );
             } else if corner {
                 editor.message = format!("{} corner point(s) chosen", editor.corners.len());
             } else {

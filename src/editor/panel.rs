@@ -17,6 +17,7 @@ use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::dropper::Parts;
 use rc2k_core::stage_edit::favourites::Clicked;
+use rc2k_core::stage_edit::free_corner::Landing;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
@@ -965,6 +966,7 @@ fn draw_nearby(ui: &Ui, screen: &Screen, editor: &Editor) {
 pub(super) fn overlay(ui: &Ui, screen: &Screen, editor: &Editor) {
     let picked = editor.picked_face();
     draw_nearby(ui, screen, editor);
+    super::free_corner_ui::draw(ui, screen, editor);
     super::overlaps::draw(ui, screen, editor);
     if editor.show_ghosts {
         for &face in editor.session.list().removed.keys() {
@@ -1669,6 +1671,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         // The mouse drives: the pad's cursor goes until the pad is used again.
         editor.pad_driving = false;
     }
+    super::free_corner_ui::follow(ui, screen, editor, at);
     if super::knife_ui::active(editor) {
         super::knife_ui::mouse(ui, screen, editor, at);
         return;
@@ -1789,7 +1792,15 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                         ui.io().key_alt(),
                     );
                 } else if editor.tool != Tool::Move {
-                    add_corner(editor, &screen.projection, game_place(screen, begun.from));
+                    let snap = f64::from(
+                        super::free_corner_ui::SNAP_PIXELS / screen.scale[0].max(f32::MIN_POSITIVE),
+                    );
+                    add_corner(
+                        editor,
+                        &screen.projection,
+                        game_place(screen, begun.from),
+                        snap,
+                    );
                 } else if begun.combine == Combine::Subtract {
                     // Ctrl+click (Shift+Ctrl+click adds): the row from the face or corner picked to this one.
                     super::row_pick::click(editor, screen, begun.from, begun.shift);
@@ -2010,11 +2021,14 @@ pub(super) fn along(ray: &Ray, distance: f64) -> Point {
 
 /// A corner picked for what is new: the drawn face under a place of the game's screen (not one taken
 /// away) gives the place; a wall's takes the face's nearest corner point, a face's joins a point the
-/// stage has within reach or makes a new one.
+/// stage has within reach or makes a new one. A New face corner over empty space, once a corner is
+/// picked, lands on a corner or an edge within `snap` pixels of the game's screen, else on the plane
+/// of the corners picked (`free_corner_ui`).
 pub(super) fn add_corner(
     editor: &mut Editor,
     projection: &rc2k_core::stage_edit::view::Projection,
     game: [f64; 2],
+    snap: f64,
 ) {
     let Some(ray) = projection.ray(game) else {
         editor.refuse("not picked: the view cannot be turned back into a place on the ground");
@@ -2026,7 +2040,33 @@ pub(super) fn add_corner(
             && editor.image.faces.get(f as usize).is_some_and(is_drawn)
     });
     let Some(hit) = hits.first() else {
-        editor.refuse("not picked: no face there, click the ground or a wall");
+        if editor.tool != Tool::Face || editor.new_corners.is_empty() {
+            editor.refuse("not picked: no face there, click the ground or a wall");
+            return;
+        }
+        match super::free_corner_ui::land(editor, projection, &ray, game, snap) {
+            Ok(landing) => {
+                let reach = (SNAP_REACH * f64::from(UNIT)) as i32;
+                let corner = match landing {
+                    // On the plane: a point of the stage within reach is joined, as on a face.
+                    Landing::Plane(at) => build::nearest_point(&editor.image, at, reach)
+                        .map_or(Corner::New(at), Corner::Point),
+                    _ => super::free_corner_ui::corner_of(landing),
+                };
+                let before = editor.new_corners.len();
+                pick_corner(editor, corner, reach);
+                if editor.new_corners.len() > before {
+                    editor.message.push_str(match landing {
+                        Landing::Point(_) => " (over empty space: on the corner near the mouse)",
+                        Landing::Edge(_) => " (over empty space: on the edge near the mouse)",
+                        Landing::Plane(_) => {
+                            " (over empty space: on the plane of the corners picked)"
+                        }
+                    });
+                }
+            }
+            Err(why) => editor.refuse(why.0),
+        }
         return;
     };
     let at = along(&ray, hit.distance);

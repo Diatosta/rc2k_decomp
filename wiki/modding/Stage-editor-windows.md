@@ -80,8 +80,9 @@ are remembered with the debug window's own (`var/imgui.ini`). Each of the three 
 5. **Take away.** With a face picked, Del (or the button) takes it away and puts it back. A stage whose every drawn face is taken away is still shown and edited (the car is not stepped while there is no ground, and the log says so); Apply of a road line builds the stage again from the lines.
 6. **Move.** Drag an axis of the handle, or press G: the selection follows the mouse; X, Y or Z locks an axis and a typed number is the distance in metres along it (Enter keeps it). The Item panel's coordinates take an exact place.
 7. **Add a face.** Pick the New face tool, choose a texture, click the ground for each corner round the edge, then click the
-   first corner again to close the face (or press Enter or "Make the face"; three corners make a triangle). The status bar
-   says what each click did, or why it was refused.
+   first corner again to close the face (or press Enter or "Make the face"; three corners make a triangle). A corner over
+   empty space (a hole, the sky) lands on a corner or an edge near the mouse, else on the plane of the corners picked; a
+   ring shows where before the click. The status bar says what each click did, or why it was refused.
    **Add a wall.** Pick the Lines tool (4), click the ground along the wall point after point, choose its picture and
    whether it is a Fence, a Wall, Stands or a Tree wall, and press Enter (Apply): see [Lines](Stage-editor-lines#lines).
    **Put an object.** Pick the New object tool (3), choose an object from the game's in its list, set the turn, click the ground: see [New objects](Stage-editor#new-objects).

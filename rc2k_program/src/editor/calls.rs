@@ -270,6 +270,9 @@ pub enum HostEditIn {
         across: [i32; 3],
         /// The faces cut, by number.
         faces: Vec<u32>,
+        /// Each face cut as its two triangles, its look kept exactly; else into the simplest pieces
+        /// where its look stays ([`knife::Face::simplest`](crate::knife::Face::simplest)).
+        exact_look: bool,
     },
     /// [`SPLIT`](super::mode::HostEdits::SPLIT): the faces split off the faces they share corners
     /// with ([`face_copy::split_points`](crate::face_copy::split_points)): each corner they share
@@ -530,12 +533,18 @@ impl TranslateIn {
                 out.u8(24);
                 write_ids(out, faces);
             }
-            HostEditIn::Cut { at, across, faces } => {
+            HostEditIn::Cut {
+                at,
+                across,
+                faces,
+                exact_look,
+            } => {
                 out.u8(23);
                 for v in at.iter().chain(across) {
                     out.i32(*v);
                 }
                 write_ids(out, faces);
+                out.u8(u8::from(*exact_look));
             }
             HostEditIn::Laid {
                 faces,
@@ -667,6 +676,11 @@ impl TranslateIn {
                 at: [f.i32()?, f.i32()?, f.i32()?],
                 across: [f.i32()?, f.i32()?, f.i32()?],
                 faces: read_ids(f)?,
+                exact_look: match f.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return None,
+                },
             },
             11 => {
                 let n = usize::from(f.u16()?);
@@ -1181,6 +1195,7 @@ mod tests {
                     at: [65_536, -3, 7],
                     across: [0, -CUT_ACROSS, 0],
                     faces: vec![9, 2],
+                    exact_look: true,
                 },
             }),
             EditorCallIn::Translate(TranslateIn {

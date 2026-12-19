@@ -288,18 +288,29 @@ edge to edge:
   be cut across in one stroke, however many faces it holds);
 - with nothing selected, the faces under the line (the nearest one under each point of it).
 
-The game draws a four-cornered face as two triangles (corners 0, 1, 2 and 3, 2, 1) and mixes the light, the
-opacity and the picture across each: the knife cuts each triangle on its own, so every piece lies within one of them
-(or is two of them, drawn as they were) and the cut face looks exactly as it did. A face cut across from edge to
-edge becomes two triangles and two four-cornered pieces (a new corner on its diagonal too); a corner cut off is a
-triangle, the rest a four-cornered piece and a triangle; a triangle becomes a triangle and a four-cornered piece. A
-line within 2 cm of a corner goes through the corner, so no sliver is left beside it. The new corners lie on the
-face's edges and take the light and the opacity of the picture over the face mixed along the edge, and each piece
-shows its part of the face's picture (a picture laid by the face's corners is given to the pieces as picture corners
+The knife cuts into the **simplest pieces**: a quad cut across from edge to edge becomes two quads; a corner cut
+off is a triangle, the rest a quad and a triangle; a triangle becomes a triangle and a quad. A line within 2 cm of
+a corner goes through the corner, so no sliver is left beside it. The new corners lie on the face's edges and take
+the light and the opacity of the picture over the face mixed along the edge, and each piece shows its part of the
+face's picture. The game draws a quad as two triangles (corners 0, 1, 2 and 3, 2, 1) and mixes the light, the
+opacity and the picture across each, so pieces drawn along other diagonals can shade a little differently inside;
+the surface and the picture stay where they were as long as the face is flat and its picture lies on it evenly. So a
+quad is cut into the simplest pieces only when it is **flat** (its fourth corner within 3 cm of the plane of the
+other three) and each picture laid by its corners **lies on it as on one triangle** (at the fourth corner, within a
+sixteenth of the picture, 16 of its 256 pixels, of where the first triangle's laying puts it; a picture laid from
+the world always does); another quad (a fold, a picture stretched over a strong trapeze) is cut as below.
+
+**Keep the exact look** (the Move tool's option *Knife: keep the exact look*, kept in the editor's interface
+settings, `knife_exact_look` in `var/rc2k_editor_ui.toml`): the knife cuts each of the face's two triangles on its
+own, so every piece lies within one of them (or is two of them, drawn as they were) and the cut face looks exactly as
+it did, its shading too. A quad cut across from edge to edge then becomes two triangles and two quads (a new corner
+on its diagonal too). Use it where the shading must not change at all.
+
+In both, each piece shows its part of the face's picture (a picture laid by the face's corners is given to the pieces as picture corners
 of their own, saved in the extended course's `FPIC`; one laid from the world needs none; the picture over a face's
 own, such as a join's fade, gets corners of its own where it is laid otherwise), so the stage looks the same
 until the pieces' light is changed. A face beside one cut that shares the edge the cut crosses gets the new corner on
-that edge too and is laid again as a triangle and a four-cornered piece (or three triangles), so no gap opens between
+that edge too and is laid again as a triangle and a quad (or three triangles), so no gap opens between
 them (the Gaps view stays clean). The pieces are
 picked afterwards, ready for the Light section; the cut is one step of undo (undo picks the face again, redo its
 pieces). Escape or a right click puts the knife down. Refused, with the reason: a line that crosses none of the faces,
@@ -307,8 +318,8 @@ a face crossed twice (bent in), a texture whose record cannot be read.
 
 In a mod's mode that takes cuts (the connected rally's join editor) the cut is an entry of the mode's document,
 *Cut faces* (`[[join.knife]]`, see [Connected rally internals](Connected-rally-internals#the-connected-rallys-join-editor)),
-which names the faces by their centres and the cut's plane; the course built again shows the pieces, which are
-picked.
+which names the faces by their centres and the cut's plane, and carries `exact_look = true` when the option was on;
+the course built again shows the pieces, which are picked.
 
 ## Splitting, extruding and duplicating faces
 
@@ -547,7 +558,13 @@ away is not picked), and shows what is picked in green. Walls are made with the 
 - **New face**: click for each corner in turn, round the edge: a triangle (three corners) or a quad
   (four); a click on the first corner again closes the face and makes it (a corner already in the face
   is refused, with the reason). A corner within a unit of a point the stage already has joins that point, so the new face meets
-  its neighbours exactly; else a new point is made at the place clicked. "Make the face" adds it. A flat face
+  its neighbours exactly; else a new point is made at the place clicked. **A corner over empty space** (a hole in
+  the ground, the sky), once the first corner is picked, is not refused: it lands on a corner of the stage within 8
+  pixels of the mouse, else on a face's edge within 8 pixels (a new point on the edge), else on the plane through the
+  three corners picked (with one or two, or three in a line, on the level of the last one), as far as 2 km along the
+  line of sight. While corners are being picked, a ring under the mouse shows where such a click would land (yellow
+  on a corner or an edge, blue with a cross on the plane). So the fourth corner of a quad over a hole is clicked
+  where the hole's corner is. "Make the face" adds it. A flat face
   is turned to face up (the game's own ground faces wind that way). The first face selected lends its
   light bytes; the rest of its look is the "new faces" look below.
   A texture clicked in the list while the New face tool is up is always the one new faces get, also when the stage's table lacks it

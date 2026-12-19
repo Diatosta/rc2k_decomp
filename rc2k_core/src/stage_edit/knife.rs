@@ -1,5 +1,7 @@
 //! The knife in a stage: faces cut in two along the plane of a line drawn over the view
-//! (`rc2k_program::knife` works out the pieces), laid again as faces added to the stage. The faces
+//! (`rc2k_program::knife` works out the pieces: the simplest where the face's look stays, else, or
+//! with its exact look asked for, each of its triangles cut on its own), laid again as faces added
+//! to the stage. The faces
 //! cut and those beside them that share an edge the cut crosses are taken away; their pieces copy
 //! their records, with each new corner's light and opacity mixed along its edge and, where the
 //! face's picture is laid by its corners, picture corners of their own that show the piece's part
@@ -28,12 +30,15 @@ pub struct Cut {
 
 /// The faces `faces` of `image` cut along `plane` (course units). `taken_away` says which faces are
 /// out of the course (neither cut nor laid again); `pictures` gives how a face's own picture and the
-/// one over it are laid (`knife::Laying`), or why it cannot be cut. Refused: a line that crosses
-/// none of the faces, a face the knife cannot cut, or what `pictures` refuses.
+/// one over it are laid (`knife::Laying`), or why it cannot be cut. `exact_look`: each face cut as
+/// its two triangles (its look kept exactly), else into the simplest pieces where
+/// `knife::evenly_laid` says its look stays. Refused: a line that crosses none of the faces, a face
+/// the knife cannot cut, or what `pictures` refuses.
 pub fn cut(
     image: &CourseImage,
     faces: &[u32],
     plane: Plane,
+    exact_look: bool,
     taken_away: &dyn Fn(u32) -> bool,
     pictures: &dyn Fn(u32) -> Result<(Laying, Laying), String>,
 ) -> Result<Cut, EditError> {
@@ -42,12 +47,23 @@ pub fn cut(
         Some(knife::Face {
             number: n,
             corners: image.corners(face),
+            simplest: false,
         })
+    };
+    // A face whose pictures cannot be told is cut as its triangles (refused below if it is cut).
+    let simplest = |face: &knife::Face| {
+        !exact_look
+            && pictures(face.number)
+                .is_ok_and(|(first, over)| knife::evenly_laid(&face.corners, &[first, over]))
     };
     let wanted: Vec<knife::Face> = faces
         .iter()
         .filter(|&&n| !taken_away(n))
         .filter_map(|&n| shape(n))
+        .map(|face| knife::Face {
+            simplest: simplest(&face),
+            ..face
+        })
         .collect();
     // The faces with a corner where a face to cut has one: those that may share an edge it crosses.
     let reach = knife::SAME_PLACE.max(1);
@@ -145,6 +161,63 @@ mod tests {
     }
 
     #[test]
+    fn a_quad_cut_across_is_two_quads_that_keep_its_picture_and_its_neighbours_watertight() {
+        let image = straight(3, 0, 0);
+        let face = 1u32;
+        let whole = [[0, 0], [PAGE, 0], [0, PAGE], [PAGE, PAGE]];
+        // Across z, a unit off the row's middle: the edges from corner 0 to 2 and 1 to 3 crossed
+        // five eighths of the way.
+        let plane = Plane {
+            at: [0.0, 0.0, f64::from(super::super::image::UNIT)],
+            across: [0.0, 0.0, 1.0],
+        };
+        let made = cut(&image, &[face], plane, false, &|_| false, &|_| {
+            Ok((Laying::Corners(whole), Laying::None))
+        })
+        .unwrap();
+        assert_eq!(made.pieces, 2);
+        assert_eq!(made.points.len(), 2);
+        let first = image.points.len() as u32;
+        let new = [first, first + 1];
+        for piece in &made.faces[..made.pieces] {
+            assert_eq!(piece.corners(), 4);
+            // Each new corner shows the picture five eighths of the page down its edge.
+            for k in 0..4 {
+                if new.contains(&piece.points[k]) {
+                    assert_eq!(piece.picture.unwrap()[k][1], PAGE / 8 * 5);
+                }
+            }
+        }
+        // The faces beside along the row, sharing the edges crossed, are laid again with the new
+        // corner on their edge: no crack.
+        let mut away = made.away.clone();
+        away.sort_unstable();
+        assert_eq!(away, vec![0, 1, 2]);
+        let beside = &made.faces[made.pieces..];
+        assert_eq!(beside.len(), 4);
+        for &p in &new {
+            assert_eq!(
+                beside.iter().filter(|f| f.points.contains(&p)).count(),
+                2,
+                "each new corner is on both pieces of the face beside it"
+            );
+        }
+        // Asked for its exact look, the face is cut as its triangles: four pieces.
+        let exact = cut(&image, &[face], plane, true, &|_| false, &|_| {
+            Ok((Laying::Corners(whole), Laying::None))
+        })
+        .unwrap();
+        assert_eq!(exact.pieces, 4);
+        // A picture laid unevenly (corner 3's half a page off) keeps the exact pieces.
+        let skewed = [[0, 0], [PAGE, 0], [0, PAGE], [PAGE / 2, PAGE]];
+        let uneven = cut(&image, &[face], plane, false, &|_| false, &|_| {
+            Ok((Laying::Corners(skewed), Laying::None))
+        })
+        .unwrap();
+        assert_eq!(uneven.pieces, 4);
+    }
+
+    #[test]
     fn a_face_is_cut_into_pieces_that_mix_its_light_and_show_their_part_of_its_picture() {
         let mut image = straight(3, 0, 0);
         let face = 1usize;
@@ -159,6 +232,7 @@ mod tests {
             &image,
             &[face as u32],
             across_x(quarter),
+            true,
             &|_| false,
             &|_| Ok((Laying::Corners(whole), Laying::None)),
         )
@@ -187,6 +261,7 @@ mod tests {
                 &image,
                 &[face as u32],
                 across_x(quarter),
+                true,
                 &|_| true,
                 &|_| Ok((Laying::None, Laying::None))
             )
@@ -197,6 +272,7 @@ mod tests {
                 &image,
                 &[face as u32],
                 across_x(-1.0e9),
+                true,
                 &|_| false,
                 &|_| Ok((Laying::None, Laying::None))
             )
@@ -207,6 +283,7 @@ mod tests {
             &image,
             &[face as u32],
             across_x(quarter),
+            false,
             &|_| false,
             &|_| Err("its picture is odd".to_owned()),
         );

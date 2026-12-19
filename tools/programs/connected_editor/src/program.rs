@@ -724,7 +724,12 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::OverOpacity(value) => opacity_places(Opacity::To(*value)),
         HostEditIn::OverFade => opacity_places(Opacity::Fade),
         HostEditIn::Hide { faces } => hide(faces),
-        HostEditIn::Cut { at, across, faces } => cut(*at, *across, faces),
+        HostEditIn::Cut {
+            at,
+            across,
+            faces,
+            exact_look,
+        } => cut(*at, *across, faces, *exact_look),
         HostEditIn::Split { faces } => split(faces),
         HostEditIn::Merge { place } => merge(u32::from(*place)),
         HostEditIn::MergePairs { place } => merge_pairs(u32::from(*place)),
@@ -1044,9 +1049,14 @@ fn hide(numbers: &[u32]) -> Result<Vec<Op>, String> {
     ])
 }
 
-/// The faces `numbers` cut along the plane through `at` square to `across` (the knife's line):
-/// one entry for each join the faces are of, one step.
-fn cut(at: [i32; 3], across: [i32; 3], numbers: &[u32]) -> Result<Vec<Op>, String> {
+/// The faces `numbers` cut along the plane through `at` square to `across` (the knife's line), their
+/// exact look kept or not (`exact_look`): one entry for each join the faces are of, one step.
+fn cut(
+    at: [i32; 3],
+    across: [i32; 3],
+    numbers: &[u32],
+    exact_look: bool,
+) -> Result<Vec<Op>, String> {
     let names = named_faces(numbers)?;
     let n = names.len();
     let at = at.map(|v| f64::from(v) / UNITS);
@@ -1057,6 +1067,7 @@ fn cut(at: [i32; 3], across: [i32; 3], numbers: &[u32]) -> Result<Vec<Op>, Strin
             runs,
             at,
             across,
+            exact_look,
         })
     })?;
     Ok(vec![

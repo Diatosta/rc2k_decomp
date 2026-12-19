@@ -180,7 +180,7 @@ does not take is refused with "not changed: this course is built by a mod's prog
 | `LIGHT` | The light of corners |
 | `OVER` | The picture over a face's own and its opacity |
 | `SPLIT` | Faces split off the faces they share corners with (`HostEditIn::Split`; `rc2k_program::face_copy::split_points`) |
-| `CUT` | The knife: faces cut in two along a line (`HostEditIn::Cut`: a place on the cut, a direction square to it, the faces; `rc2k_program::knife` works out the pieces as the editor does) |
+| `CUT` | The knife: faces cut in two along a line (`HostEditIn::Cut`: a place on the cut, a direction square to it, the faces, and whether the exact look is kept; `rc2k_program::knife` works out the pieces as the editor does) |
 
 `HostEdits(0)` takes none; `HostEdits::ALL` takes all. A mode on a stage of its own (`ModeCourse::OwnStage`) takes
 none: the editor's tools change the stage itself there, and a mode that names any refuses the program at its start.
