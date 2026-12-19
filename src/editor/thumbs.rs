@@ -450,7 +450,7 @@ impl Store {
 
 /// The files a picture of the game may be in, as the game finds them by the picture's number (a
 /// replacement PNG first).
-fn picture_paths(number: u32) -> Vec<Vec<u8>> {
+pub(super) fn picture_paths(number: u32) -> Vec<Vec<u8>> {
     use rc2k_core::scene::textures::{PictureFolder, picture_folder};
     let folder = match picture_folder(number) {
         PictureFolder::A => "files\\a\\",

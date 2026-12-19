@@ -77,6 +77,8 @@ pub fn route_steps(image: &CourseImage, table: &[u32]) -> Vec<Step> {
 /// A pattern that goes round along a stretch of faces.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
+    /// Where the stretch starts among the steps.
+    pub at: usize,
     /// The pictures of one round, starting with the smallest kind (a road laid from its start
     /// looks the same whichever piece it starts at).
     pub kinds: Vec<u32>,
@@ -126,6 +128,7 @@ pub fn find_runs(steps: &[Step], least_rounds: usize) -> Vec<Found> {
                     .unwrap_or(0);
                 let first = steps[at].order;
                 out.push(Found {
+                    at,
                     kinds: (0..period).map(|k| round[(start + k) % period]).collect(),
                     faces: whole,
                     order: first.filter(|_| steps[at..at + whole].iter().all(|s| s.order == first)),
@@ -162,6 +165,7 @@ mod tests {
         assert_eq!(
             found,
             vec![Found {
+                at: 3,
                 kinds: vec![10, 11, 12, 13],
                 faces: 20,
                 order: Some(2)
