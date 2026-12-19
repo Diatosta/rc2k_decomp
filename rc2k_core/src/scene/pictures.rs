@@ -101,9 +101,46 @@ pub fn read_size(picture: u32, scene: [u32; 2]) -> [u32; 2] {
     }
 }
 
+/// The bytes of a PCX file's head that `pcx_size` reads.
+pub const PCX_HEAD: usize = 12;
+
+/// The size (width, height) a PCX file's head gives (its first `PCX_HEAD` bytes or more); `None`
+/// for one that is not a PCX's.
+pub fn pcx_size(head: &[u8]) -> Option<(u32, u32)> {
+    const MAKER: u8 = 0x0A;
+    if head.len() < PCX_HEAD || head[0] != MAKER {
+        return None;
+    }
+    let word = |at: usize| u32::from(u16::from_le_bytes([head[at], head[at + 1]]));
+    let (width, height) = (
+        word(8).checked_sub(word(4))? + 1,
+        word(10).checked_sub(word(6))? + 1,
+    );
+    Some((width, height))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pcx_head_gives_its_size() {
+        let mut head = [0u8; PCX_HEAD];
+        head[0] = 0x0A;
+        head[8..12].copy_from_slice(&[127, 0, 127, 0]);
+        assert_eq!(pcx_size(&head), Some((128, 128)));
+        head[4..6].copy_from_slice(&[1, 0]);
+        head[8..10].copy_from_slice(&[0, 1]);
+        assert_eq!(pcx_size(&head), Some((256, 128)));
+        assert_eq!(pcx_size(&head[..PCX_HEAD - 1]), None);
+        head[0] = 0x89;
+        assert_eq!(pcx_size(&head), None);
+        // Edges the wrong way round are no size.
+        let mut wrong = [0u8; PCX_HEAD];
+        wrong[0] = 0x0A;
+        wrong[4] = 9;
+        assert_eq!(pcx_size(&wrong), None);
+    }
 
     #[test]
     fn pictures() {

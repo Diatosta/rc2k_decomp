@@ -36,10 +36,7 @@ use crate::logfile::log_write::log_nul;
 use rc2k_core::scene::pictures::{GRAVEL, folder, names, picture_car, takes_gravel};
 
 /// The six folders' picture names and second names with the picture's number in them.
-fn write_names(
-    course: &'static crate::race::owner_course::Course,
-    number: u32,
-) -> Result<(), BadInput> {
+fn write_names(course: &crate::race::owner_course::Course, number: u32) -> Result<(), BadInput> {
     let mut paths = course.level_paths_mut();
     for ((name, second_name, at), (first, second)) in
         paths.picture_names_mut().into_iter().zip(names(number))
@@ -58,6 +55,22 @@ fn write_digits(name: &mut [u8], at: usize, digits: &[u8]) -> Result<(), BadInpu
         .ok_or(BadInput("a picture's file number past its name"))?
         .copy_from_slice(digits);
     Ok(())
+}
+
+/// The size (width, height) of picture `number`'s file, as `load_texture_picture` reads it for a
+/// texture of the course (not a car's gravel picture); `None` when it cannot be read or is no PCX.
+pub fn picture_size(
+    course: &crate::race::owner_course::Course,
+    number: u32,
+) -> Result<Option<(u32, u32)>, BadInput> {
+    use rc2k_core::scene::pictures::{PCX_HEAD, pcx_size};
+    write_names(course, number)?;
+    let path = course.level_paths().picture_names()[folder(number, false)]
+        .0
+        .text("a texture folder")?;
+    let mut head = [0u8; PCX_HEAD];
+    let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut head)?;
+    Ok(pcx_size(&head[..read]))
 }
 
 // Logic: `rc2k_core::scene::pictures`
