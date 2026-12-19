@@ -34,6 +34,7 @@ use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, 
 use super::junction_patch::{self, PictureRecords};
 use super::land_ease::{self, LandAlong, LandCut};
 use super::land_fill;
+use super::land_grain::{self, DEFAULT_LAND_REACH, DEFAULT_LAND_STEP, Grain};
 use super::lines::{Line, LinePoint, Spec, bends, curve_tagged};
 use super::look::{AddedFace, Look, switch};
 use super::new_stage::{
@@ -205,6 +206,14 @@ pub struct Road {
     /// How the land beside the stage's roads is laid (the main road's setting is the stage's). A
     /// file that does not say is banked, as it was built.
     pub land: LandBuild,
+    /// The size of the faces of land that follows the roads, in millimetres (one of
+    /// `land_grain::LAND_STEPS`; the main road's setting is the stage's). A file that does not say
+    /// has the land laid as it always was (`DEFAULT_LAND_STEP`).
+    pub land_step: i32,
+    /// How far past the roads' edges the land is laid at a finer face size, in millimetres
+    /// (`land_grain::LAND_REACHES`; the main road's setting is the stage's): the ground the roads lay
+    /// is laid so wherever it reaches.
+    pub land_reach: i32,
 }
 
 /// How the land beside a stage's roads is laid.
@@ -259,6 +268,8 @@ impl Default for Road {
             junctions: JunctionBuild::default(),
             ends: RoadEnds::default(),
             land: LandBuild::default(),
+            land_step: DEFAULT_LAND_STEP,
+            land_reach: DEFAULT_LAND_REACH,
         }
     }
 }
@@ -295,6 +306,9 @@ impl Road {
         }
         if let Some(problem) = self.blend.problem(label) {
             return Some(problem);
+        }
+        if let Some(problem) = Grain::problem(self.land_step, self.land_reach) {
+            return Some(format!("{label}: {problem}"));
         }
         if !KERB_RADII.contains(&self.kerb_radius) {
             return Some(format!(
@@ -353,6 +367,8 @@ pub struct Built {
     /// What the roads were laid with that may look or drive wrong, each with its place: the stage
     /// is built as asked all the same (the editor rings them).
     pub warnings: Vec<Warning>,
+    /// The size of the faces of the land, in metres, where it was laid finer than it always was.
+    pub land_face: Option<f64>,
 }
 
 /// The least radius a bend of a road may have where the verge reaches `inner` metres from its
@@ -1649,14 +1665,15 @@ pub(super) struct BankCut {
     water: Option<(f64, f64)>,
 }
 
-/// How many faces of ground each side of a road whose land is `land` has across it, its ground as
-/// wide as `ground` at its cuts.
-fn faces_across(land: &[LandCut], ground: &[[f64; 2]]) -> [usize; 2] {
+/// How many faces of ground each side of a road whose land is `land` (laid at `grain`) has across
+/// it, its ground as wide as `ground` at its cuts.
+fn faces_across(land: &[LandCut], ground: &[[f64; 2]], grain: Grain) -> [usize; 2] {
     std::array::from_fn(|side| {
         land_ease::ground_faces(
             land,
             side,
             ground.iter().map(|g| g[side]).fold(0.0, f64::max),
+            grain,
         )
     })
 }
@@ -1666,13 +1683,15 @@ fn faces_across(land: &[LandCut], ground: &[[f64; 2]]) -> [usize; 2] {
 /// but those a ford's banks set. Faces share their corners, so the land has no crack where they
 /// meet. The stage's land, for the land past the roads' ground to be laid by (none on a stage whose
 /// land is banked).
-fn settle_land(resolved: &mut road_junction::Resolved, roads: &[Laid]) -> Option<land_ease::Land> {
+fn settle_land(
+    resolved: &mut road_junction::Resolved,
+    roads: &[Laid],
+    kept: &std::collections::HashSet<(i32, i32)>,
+) -> Option<land_ease::Land> {
     if roads.iter().all(|r| r.land.is_empty()) {
         return None;
     }
     let land = land_ease::Land::new(roads.iter().map(|r| r.land.clone()).collect());
-    let kept: std::collections::HashSet<(i32, i32)> =
-        roads.iter().flat_map(|r| r.kept.iter().copied()).collect();
     // Whether each point is used by ground faces only (none: by no face).
     let mut ground: Vec<Option<bool>> = vec![None; resolved.points.len()];
     for face in &resolved.faces {
@@ -2222,17 +2241,18 @@ fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditE
         preps.push(prep);
     }
     // The land is the stage's: the main road's setting.
-    if roads
+    if let Some(main) = roads
         .iter()
-        .any(|r| r.1.main && r.1.land == LandBuild::Eased)
+        .find(|r| r.1.main && r.1.land == LandBuild::Eased)
     {
+        let grain = Grain::of(main.1.land_step, main.1.land_reach);
         for (prep, line) in preps.iter_mut().zip(&lines) {
             let knots = point_ways(&line.points, &prep.centre)
                 .into_iter()
                 .zip(&line.points)
                 .filter_map(|(way, p)| p.land.map(|land| (way, land)))
                 .collect();
-            prep.land = Some(LandAlong::new(knots));
+            prep.land = Some(LandAlong::new(knots).with_grain(grain));
         }
     }
     Ok(preps)
@@ -3260,7 +3280,8 @@ pub(super) fn lay(
     )?;
     // Where the land follows the road its ground is laid as wide as the section lays it (the land
     // past it is laid with the stage's, `land_fill`), in faces no wider than the land's step.
-    let faces_across = faces_across(&foot.land, &ground);
+    let grain = prep.land.as_ref().map_or(Grain::COARSE, LandAlong::grain);
+    let faces_across = faces_across(&foot.land, &ground, grain);
     // The cross-sections: the points of each cut (eight, and two more for each side that has a
     // sidewalk), the one side's ground (positive) and the other's (negative) as wide as each cut has
     // room for.
@@ -4201,26 +4222,44 @@ pub fn build_stage_pictured(
         }
     };
     let mut resolved = resolved;
-    if let Some(land) = settle_land(&mut resolved, &laid[..roads]) {
+    let kept: std::collections::HashSet<(i32, i32)> = laid[..roads]
+        .iter()
+        .flat_map(|r| r.kept.iter().copied())
+        .collect();
+    let mut land_face = None;
+    if let Some(land) = settle_land(&mut resolved, &laid[..roads], &kept) {
+        let grain = Grain::of(preps[main].road.land_step, preps[main].road.land_reach);
+        land_face = Some(grain);
+        // The roads' own ground cut as finely as the land is laid.
+        let divided = land_grain::divide(&mut resolved, &land, grain, pictures, &kept)?;
         // The land past the roads' own ground, as one surface with it.
         let filled = land_fill::fill(
             &mut resolved,
             &land,
+            grain,
             preps[main].road.ground,
             pictures,
             laid.len(),
             work,
         )?;
         if resolved.faces.len() > MOST_FACES {
+            let finer = if grain.is_coarse() {
+                String::new()
+            } else {
+                format!(
+                    ", or lay the land in larger faces (its faces are {} m)",
+                    grain.step()
+                )
+            };
             return Err(EditError::new(format!(
-                "the roads and the land beside them make {} faces, the game holds {MOST_FACES}: shorten the roads, lower them or shorten their land's ease",
+                "the roads and the land beside them make {} faces, the game holds {MOST_FACES}: shorten the roads, lower them or shorten their land's ease{finer}",
                 resolved.faces.len()
             )));
         }
-        if filled.whole_picture > 0 {
+        let whole = filled.whole_picture + divided.whole_picture;
+        if whole > 0 {
             notes.push(format!(
-                "{} faces of the land beside the roads show the whole of their picture (the pictures of the stage's textures were not at hand)",
-                filled.whole_picture
+                "{whole} faces of the land beside the roads show the whole of their picture (the pictures of the stage's textures were not at hand)"
             ));
         }
     }
@@ -4490,6 +4529,7 @@ pub fn build_stage_pictured(
         splits: timed.len() - 2,
         notes,
         warnings: Warning::once_each(warnings, trouble::STRETCH),
+        land_face: land_face.filter(|g| !g.is_coarse()).map(|g| g.step()),
     })
 }
 
@@ -10063,6 +10103,175 @@ pub(super) mod tests {
                 "a sharp corner at {:?}: {corners:?}",
                 h.hub.centre
             );
+        }
+    }
+
+    /// `roads` with their land following them at `step` millimetres out to `reach` past their
+    /// edges, each point raised by `rise` millimetres (none where 0), built with every texture's
+    /// picture known.
+    fn grained(roads: &[(Line, Road)], rise: i32, step: i32, reach: i32) -> Built {
+        let roads: Vec<(Line, Road)> = roads
+            .iter()
+            .map(|(l, r)| {
+                let road = Road {
+                    land: LandBuild::Eased,
+                    land_step: step,
+                    land_reach: reach,
+                    ..*r
+                };
+                let mut line = l.clone();
+                line.spec = Spec::Road(road);
+                if rise != 0 {
+                    let n = line.points.len();
+                    for (k, p) in line.points.iter_mut().enumerate() {
+                        // The ends stay on the flat ground (the stage's start and finish are on it).
+                        if road.main && (k == 0 || k + 1 == n) {
+                            continue;
+                        }
+                        p.height = Some(HEIGHT * 1000 + rise);
+                    }
+                }
+                (line, road)
+            })
+            .collect();
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        build_stage_pictured(
+            &refs,
+            &[],
+            &RoadWork::new(),
+            &super::super::land_grain::tests::records(),
+        )
+        .unwrap_or_else(|e| panic!("{}", e.0))
+    }
+
+    /// The faces of a built stage's ground and land, and how far each of those that share no point
+    /// with the roads, verges, sidewalks and kerbs (whose edges the ground does not cut) spans, in
+    /// metres.
+    fn ground_faces_and_spans(made: &Built) -> (usize, Vec<f64>) {
+        let roads: std::collections::HashSet<u32> = made
+            .image
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(n, f)| is_drawn(f) && made.bands.get(*n).is_some_and(|b| *b != Band::Ground))
+            .flat_map(|(_, f)| made.image.corner_numbers(f))
+            .collect();
+        let mut count = 0;
+        let mut spans = Vec::new();
+        for (n, face) in made.image.faces.iter().enumerate() {
+            if made.bands.get(n) != Some(&Band::Ground) || !is_drawn(face) {
+                continue;
+            }
+            count += 1;
+            let corners = made.image.corner_numbers(face);
+            if corners.iter().any(|c| roads.contains(c)) {
+                continue;
+            }
+            let c: Vec<[f64; 3]> = corners.iter().map(|&k| metres(&made.image, k)).collect();
+            let span = c
+                .iter()
+                .flat_map(|a| c.iter().map(move |b| (a, b)))
+                .map(|(a, b)| ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt())
+                .fold(0.0, f64::max);
+            spans.push(span);
+        }
+        (count, spans)
+    }
+
+    #[test]
+    fn finer_land_is_one_surface_with_the_roads_on_straights_bends_hairpins_junctions_and_close_roads()
+     {
+        use super::super::land_grain::tests::cracks;
+        use super::super::overlaps;
+        let one = |l: Line| vec![(l, eased())];
+        let close = {
+            let main = line(&[(0, 0), (150, 0), (300, 0), (450, 0)]);
+            let mut side = line(&[(80, 45), (370, 45)]);
+            side.id = 2;
+            let secondary = Road {
+                main: false,
+                ..eased()
+            };
+            side.spec = Spec::Road(secondary);
+            vec![(main, eased()), (side, secondary)]
+        };
+        let patched = |mut roads: Vec<(Line, Road)>| {
+            for (l, r) in &mut roads {
+                r.junctions = JunctionBuild::Patch;
+                l.spec = Spec::Road(*r);
+            }
+            roads
+        };
+        type Stage<'a> = (&'a str, Vec<(Line, Road)>, i32);
+        let stages: Vec<Stage> = vec![
+            (
+                "straight",
+                one(line(&[(0, 0), (150, 0), (300, 0), (450, 0)])),
+                12_000,
+            ),
+            ("s bend", one(s_bend()), 8_000),
+            ("hairpin", one(hairpin()), 6_000),
+            ("t junction", crossroads(&[90.0], 0), 0),
+            (
+                "patched crossroads",
+                patched(crossroads(&[90.0, 270.0], 0)),
+                0,
+            ),
+            ("close roads", close, 10_000),
+        ];
+        let overlapping = |b: &Built| {
+            let all: Vec<u32> = (0..b.bands.len() as u32)
+                .filter(|&n| b.bands[n as usize] != Band::Water)
+                .collect();
+            overlaps::overlaps(&b.image, (0.0, 0.0), 1.0e6, &all).len()
+        };
+        for (name, roads, rise) in &stages {
+            let coarse = grained(roads, *rise, 16_000, 50_000);
+            let (coarse_faces, _) = ground_faces_and_spans(&coarse);
+            let air = ground_in_the_air(&coarse).len();
+            let laps = overlapping(&coarse);
+            let cracked = cracks(&coarse).len();
+            for step in [4_000, 2_000] {
+                let fine = grained(roads, *rise, step, 200_000);
+                assert_eq!(course_problem(&fine.image.pack()), None, "{name} {step}");
+                let (faces, spans) = ground_faces_and_spans(&fine);
+                assert!(faces > coarse_faces, "{name} {step}: {faces} faces");
+                // The faces of ground away from the roads span about the grain's diagonal (a piece
+                // bent round a hairpin a little more; a few pieces fanned to an edge that is not
+                // cut, where the ground meets a junction's, more).
+                let most = f64::from(step) / 1000.0 * 1.75;
+                let over = spans.iter().filter(|&&s| s > most).count();
+                assert!(
+                    over * 50 <= spans.len(),
+                    "{name} {step}: {over} of {} faces span more than {most} m",
+                    spans.len()
+                );
+                let fine_air = ground_in_the_air(&fine);
+                assert!(
+                    fine_air.len() <= air,
+                    "{name} {step}: {} edges in the air, {air} before: {:?}",
+                    fine_air.len(),
+                    &fine_air[..fine_air.len().min(3)]
+                );
+                assert!(
+                    overlapping(&fine) <= laps,
+                    "{name} {step}: {} overlaps, {laps} before",
+                    overlapping(&fine)
+                );
+                let fine_cracks = cracks(&fine);
+                assert!(
+                    fine_cracks.len() <= cracked,
+                    "{name} {step}: {} cracks, {cracked} before: {:?}",
+                    fine_cracks.len(),
+                    &fine_cracks[..fine_cracks.len().min(4)]
+                );
+                // The same roads make the same bytes every time.
+                assert_eq!(
+                    fine.image.pack(),
+                    grained(roads, *rise, step, 200_000).image.pack(),
+                    "{name} {step}"
+                );
+            }
         }
     }
 }

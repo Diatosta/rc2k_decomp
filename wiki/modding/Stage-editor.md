@@ -684,7 +684,8 @@ same land on every machine; nothing about it is random or depends on the time. T
   stays joined to its edge with no gap. Where two pieces of ground meet without sharing their points (a corner of one lying on the
   other's edge), the corner follows that edge, so no crack opens; an Apply that carries sculpted or bumped ground does the same. In a
   stage made with a road line only the road line's own ground moves (the points an Apply carries over, see below). Objects rise and fall with the ground face they stand on. The points move, none are added: bumps smaller than about
-  twice the spacing of the ground's points (16 m on the eased land of a road line) cannot show.
+  twice the spacing of the ground's points (16 m on the eased land of a road line) cannot show. A road line's **Land face size** lays that
+  land finer, down to 1 m (see [Stage editor lines](Stage-editor-lines), "Land face size"): choose it, Apply the road line, then bump.
 - **Shown before they are applied.** What is drawn shows the bumps at once in the view, and every change of a setting shows them again.
   **Enter** or **Apply bumps** makes them one step of undo (moved points in the edit list, as a stroke); **Escape**, the right button or
   **Drop** drops them, and so does another tool, another stroke, an undo or any other change of the stage. In a mode of a mod that takes the

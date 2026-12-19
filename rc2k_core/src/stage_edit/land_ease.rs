@@ -15,6 +15,7 @@
 //! Heights are metres above the stage's flat ground; everything is worked out with the four basic
 //! operations and square roots, so the same roads make the same land on every machine.
 
+use super::land_grain::Grain;
 use super::road_line::{V2, dist, side_of, sub};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
@@ -224,12 +225,28 @@ fn share(beyond: f64, ease: f64) -> f64 {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LandAlong {
     knots: Vec<(f64, PointLand)>,
+    /// How finely the stage's land is laid.
+    grain: Grain,
 }
 
 impl LandAlong {
-    /// The settings of the points that set them, at their ways along the road (ascending).
+    /// The settings of the points that set them, at their ways along the road (ascending), the
+    /// land laid as it always was.
     pub fn new(knots: Vec<(f64, PointLand)>) -> Self {
-        Self { knots }
+        Self {
+            knots,
+            grain: Grain::COARSE,
+        }
+    }
+
+    /// The same settings, the stage's land laid at `grain`.
+    pub fn with_grain(self, grain: Grain) -> Self {
+        Self { grain, ..self }
+    }
+
+    /// How finely the stage's land is laid.
+    pub fn grain(&self) -> Grain {
+        self.grain
     }
 
     /// The settings at `way` metres along the road: the knot's own at one, eased straight between
@@ -298,9 +315,14 @@ impl LandCut {
 }
 
 /// How many faces of ground side `side` of a road with the cuts `cuts` has across it, the ground
-/// that side as wide as `widest` at the most: two where the land is level everywhere (as the banked
-/// ground has), else enough that none is wider than `GROUND_STEP`.
-pub fn ground_faces(cuts: &[LandCut], side: usize, widest: f64) -> usize {
+/// that side as wide as `widest` at the most, the land laid at `grain`: in the coarse grain, two
+/// where the land is level everywhere (as the banked ground has), else enough that none is wider
+/// than `GROUND_STEP`; in a finer grain, enough that none is wider than the grain (level land is
+/// shaped as finely as any).
+pub fn ground_faces(cuts: &[LandCut], side: usize, widest: f64, grain: Grain) -> usize {
+    if !grain.is_coarse() {
+        return ((widest / grain.step()).ceil() as usize).max(2);
+    }
     let level = cuts.iter().all(|c| c.edge[side].abs() <= LEVEL);
     if level {
         2
@@ -460,6 +482,35 @@ impl Land {
             Some(next) => next.t <= 0.0,
             None => true,
         }
+    }
+
+    /// How far `p` lies past the nearest road's edge (where its verge ends), in metres: 0 on a
+    /// road, infinite where no road's land reaches.
+    pub fn past_edge(&self, p: V2) -> f64 {
+        let Some(parts) = self.squares.get(&(square_of(p[0]), square_of(p[1]))) else {
+            return f64::INFINITY;
+        };
+        let mut least = f64::INFINITY;
+        for &(r, k) in parts {
+            let (a, b) = (
+                &self.roads[r as usize][k as usize],
+                &self.roads[r as usize][k as usize + 1],
+            );
+            let d = sub(b.place, a.place);
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let t = if l2 > 0.0 {
+                (((p[0] - a.place[0]) * d[0] + (p[1] - a.place[1]) * d[1]) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let foot = [a.place[0] + d[0] * t, a.place[1] + d[1] * t];
+            let off = sub(p, foot);
+            let s = side_of(d);
+            let side = usize::from(off[0] * s[0] + off[1] * s[1] < 0.0);
+            let inner = a.inner[side] + (b.inner[side] - a.inner[side]) * t;
+            least = least.min((dist(p, foot) - inner).max(0.0));
+        }
+        least
     }
 
     /// The land's height at `p`, in metres over the flat ground: the flat ground's (0) where no
