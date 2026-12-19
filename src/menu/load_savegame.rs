@@ -15,6 +15,9 @@
 //! A file that is not a saved game (a corrupt one, a short one) is not a reason to end the
 //! game: the player is told (`error_dialog`) and is back at the menu.
 //!
+//! On a page of the mods' saved states (after the Auto page) the row's entry is picked instead: its
+//! program goes on with it (`programs::saved_games`).
+//!
 //! Refuses, before anything is done: a slot past the list (the 100 and the Auto page's ten), a
 //! missing player or a car without its name pointer; later, what its callees refuse.
 
@@ -44,10 +47,42 @@ fn highlighted_slot(pages: &MenuPages, loop_flags: &LoopFlags) -> u32 {
 /// (`menu::own_settings`).
 pub fn load_savegame(o: Owners<'static>) -> Result<(), Refused> {
     let menus = o.menus;
+    let page = menus.tables.pages.read().save_page;
+    if let Some(k) = rc2k_core::saves::mods_pages::mods_page(page) {
+        return pick_mods_entry(o, page, k);
+    }
     load_slot(
         o,
         highlighted_slot(&menus.tables.pages, &menus.screens.loop_flags),
     )
+}
+
+/// A row of a page of the mods' saved states picked: its entry's program goes on with it. When a
+/// race ran the load screen is left, as after a saved game of the game's; when none did (the
+/// program or the game said why) the player stays on it. A row with no entry is an empty slot's:
+/// its sound, and the screen is left.
+fn pick_mods_entry(o: Owners<'static>, page: u32, k: u32) -> Result<(), Refused> {
+    use crate::programs::saved_games::{Resumed, count, pick_entry};
+    let item = o.menus.screens.loop_flags.read().item;
+    let resumed = match rc2k_core::saves::mods_pages::entry_of(page, item, count()) {
+        Some(at) => pick_entry(o, at, k)?,
+        None => Resumed::NoEntry,
+    };
+    match resumed {
+        Resumed::Stayed => {}
+        Resumed::Ran => go_back::go_back(o.menus),
+        Resumed::NoEntry => {
+            crate::sound::play_menu_sound::play_menu_sound(
+                o.sound,
+                o.audio,
+                o.menus,
+                &o.system.session.picture_clock,
+                UNREADABLE_SOUND,
+            );
+            go_back::go_back(o.menus);
+        }
+    }
+    Ok(())
 }
 
 /// The saved game in listed slot `slot` loaded and played on, as the load screen's item does it

@@ -3,7 +3,7 @@
 //! remembered slot becomes 999. Otherwise the slot is `pages.save_page * 10 + item - 1`; if it is
 //! not the remembered one it is read with `read_savegame_slot`. Then `draw_savegame_details` or
 //! `draw_empty_savegame`. Confirmed: switching it off made the block under the slot list go
-//! away.
+//! away. On a page of the mods' saved states the panel is the highlighted entry's.
 
 use crate::errors::Refused;
 use crate::saves::read_savegame_slot::read_savegame_slot_in;
@@ -26,6 +26,9 @@ pub fn draw_savegame_preview(
     // are converted in their own functions.
     use rc2k_core::screens::savegame_preview::{Preview, preview};
     let page = menus.tables.pages.read().save_page;
+    if rc2k_core::saves::mods_pages::mods_page(page).is_some() {
+        return draw_mods_entry(o, page, canvas);
+    }
     match preview(
         menus.screens.loop_flags.read().item,
         page,
@@ -48,5 +51,33 @@ pub fn draw_savegame_preview(
         draw_empty_savegame(o, canvas)
     } else {
         draw_savegame_details(o, saves, system, canvas)
+    }
+}
+
+/// The panel of the highlighted row of a page of the mods' saved states: what its entry shows,
+/// or the empty slot's panel for a row with no entry or an entry that shows nothing. The slot
+/// remembered is none, so a page of the game's reads its slot again.
+fn draw_mods_entry(
+    o: crate::owners::Owners<'static>,
+    page: u32,
+    canvas: &mut dyn Canvas,
+) -> Result<bool, Refused> {
+    let preview = &o.saves.savegame_preview;
+    preview.shown_slot.set(None);
+    let item = o.menus.screens.loop_flags.read().item;
+    let entry =
+        rc2k_core::saves::mods_pages::entry_of(page, item, crate::programs::saved_games::count());
+    let panel = match entry {
+        Some(at) => crate::programs::saved_games::panel(o, at, canvas)?,
+        None => None,
+    };
+    preview.nothing_to_show.set(panel.is_none());
+    match panel {
+        Some(panel) => rc2k_core::screens::savegame_preview::saved_state(
+            &mut crate::screens::game_screen::PreviewScreen::new(canvas, o),
+            &panel.title,
+            &panel.players,
+        ),
+        None => draw_empty_savegame(o, canvas),
     }
 }

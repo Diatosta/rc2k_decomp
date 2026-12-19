@@ -8,7 +8,7 @@
 //! answer that cannot be put on the list is left out whole, with the reason: nothing is guessed in
 //! its place.
 
-use rc2k_program::limits::MAX_ENTRIES_PER_CALL;
+use rc2k_program::limits::{MAX_ENTRIES_PER_CALL, MAX_SAVED_GAME_ENTRIES};
 use rc2k_program::menu::{BaseEntry, EntriesOut, Entry, Order, Place, Visibility};
 use std::ops::Range;
 
@@ -35,6 +35,8 @@ pub fn base_keys(place: Place) -> &'static [&'static str] {
     match place {
         Place::ModsPages => &MODS_PAGES,
         Place::RallyModes => &RALLY_MODES,
+        // The load screen's Mods pages hold only the programs' entries.
+        Place::SavedGames => &[],
     }
 }
 
@@ -86,6 +88,9 @@ pub struct Row {
     /// The object a program's entry chose for the menu's ring; none for the game's own rows and
     /// for an entry that leaves it to the game.
     pub object: Option<rc2k_program::menu::MenuObject>,
+    /// What the load screen's panel shows of a program's saved state, for an entry of the load
+    /// screen's Mods pages that gives it.
+    pub saved: Option<rc2k_program::menu::SavedGame>,
 }
 
 impl Row {
@@ -122,6 +127,7 @@ fn base_row(entry: &BaseEntry) -> Row {
         enabled: true,
         locked: None,
         object: None,
+        saved: None,
     }
 }
 
@@ -142,6 +148,7 @@ fn mod_row(c: &Contribution, entry: &Entry) -> Option<Row> {
         enabled: entry.enabled,
         locked,
         object: entry.object.clone(),
+        saved: entry.saved.clone(),
     })
 }
 
@@ -182,13 +189,16 @@ fn apply(place: Place, rows: &mut Vec<Row>, c: &Contribution) -> Result<(), Stri
     if let Some(row) = next.iter().find(|r| !seen.insert(r.id.as_str())) {
         return Err(format!("has the entry {} twice in the place", row.id));
     }
-    if place == Place::RallyModes {
-        let added = next.iter().filter(|r| r.origin != Origin::Base).count();
-        if added > MOST_RALLY_MODE_ENTRIES {
-            return Err(format!(
-                "makes {added} entries in all in the rally modes, whose ring has places for {MOST_RALLY_MODE_ENTRIES}"
-            ));
-        }
+    let added = next.iter().filter(|r| r.origin != Origin::Base).count();
+    if place == Place::RallyModes && added > MOST_RALLY_MODE_ENTRIES {
+        return Err(format!(
+            "makes {added} entries in all in the rally modes, whose ring has places for {MOST_RALLY_MODE_ENTRIES}"
+        ));
+    }
+    if place == Place::SavedGames && added > MAX_SAVED_GAME_ENTRIES {
+        return Err(format!(
+            "makes {added} entries in all on the load screen's Mods pages, which have rows for {MAX_SAVED_GAME_ENTRIES}"
+        ));
     }
     *rows = next;
     Ok(())
@@ -272,6 +282,7 @@ mod tests {
             enabled: true,
             visibility: Visibility::Shown,
             object: None,
+            saved: None,
         }
     }
 
@@ -443,6 +454,34 @@ mod tests {
         assert_eq!(r.problems.len(), 1);
         assert_eq!(r.problems[0].mod_id, "last");
         assert_eq!(r.rows.len(), RALLY_MODES.len() + MOST_RALLY_MODE_ENTRIES);
+    }
+
+    #[test]
+    fn the_load_screens_mods_pages_hold_the_programs_entries_up_to_their_rows() {
+        assert!(base_list(Place::SavedGames, str::to_owned).is_empty());
+        let one = |mod_id: &str, n: usize| {
+            let mut out = EntriesOut::default();
+            for k in 0..n {
+                let mut e = entry(&format!("continue.{k}"), Order::Last);
+                e.saved = Some(rc2k_program::menu::SavedGame::new("Rally 1/3"));
+                out.add.push(e);
+            }
+            from(mod_id, out)
+        };
+        let r = resolve(Place::SavedGames, &[], &[one("a", 2), one("b", 1)]);
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        assert_eq!(ids(&r), ["a:continue.0", "a:continue.1", "b:continue.0"]);
+        assert_eq!(r.rows[2].saved.as_ref().unwrap().title, "Rally 1/3");
+        // Two programs that fill every row are taken; the next one is left out whole.
+        let half = MAX_SAVED_GAME_ENTRIES / 2;
+        let r = resolve(
+            Place::SavedGames,
+            &[],
+            &[one("a", half), one("b", half), one("c", 1)],
+        );
+        assert_eq!(r.rows.len(), MAX_SAVED_GAME_ENTRIES);
+        assert_eq!(r.problems.len(), 1);
+        assert_eq!(r.problems[0].mod_id, "c");
     }
 
     #[test]

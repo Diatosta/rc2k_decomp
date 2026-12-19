@@ -19,6 +19,10 @@ All numbers are little-endian. "u32" is an unsigned 32-bit number, "i32" a signe
 The files have no extension. Each is exactly `0x8000` (32768) bytes. At start-up the game reads
 all hundred slots and the ten auto files to list their names.
 
+After the Auto page the load list may have a page "Mods" (more than ten entries: "Mods 1/2", ...): the states the
+programs of the mods in force keep to go on from, asked for each time the load screen opens. They are not saved games
+and have no file here; each mod keeps its own in `var/mods/<id>/` ([Interface programs](Program-interface#the-load-screens-mods-pages)).
+
 ## Overall layout
 
 | Part | Offset | Size | Notes |

@@ -689,6 +689,10 @@ pub struct SeriesProgressIn {
     /// them back in [`Series::resume`](crate::action::Series::resume) with the same series to go
     /// on from this point.
     pub state: Vec<u8>,
+    /// When the state was made: the player's local date and time. A program that lists its kept
+    /// states on the load screen ([`Place::SavedGames`](crate::menu::Place::SavedGames)) shows
+    /// it there ([`SavedGame::kept`](crate::menu::SavedGame::kept)).
+    pub kept: Stamp,
 }
 
 impl SeriesProgressIn {
@@ -704,6 +708,7 @@ impl SeriesProgressIn {
             asked: false,
             players: Vec::new(),
             state: Vec::new(),
+            kept: Stamp::new(2000, 1, 1, 0, 0),
         }
     }
 
@@ -720,14 +725,10 @@ impl SeriesProgressIn {
             .bool(self.asked)
             .count(self.players.len());
         for player in &self.players {
-            out.text(&player.name)
-                .text(&player.car)
-                .u32(player.overall_place)
-                .u32(player.class_place)
-                .u32(player.overall_points)
-                .u32(player.class_points);
+            player.write(&mut out);
         }
         out.blob(&self.state);
+        self.kept.write(&mut out);
         let mut block = BlockWriter::new();
         block.record(tag::IN_SERIES_PROGRESS, &out.finish()?)?;
         Ok(block.finish())
@@ -750,15 +751,9 @@ impl SeriesProgressIn {
         }
         let mut players = Vec::new();
         for _ in 0..n {
-            players.push(SeriesPlayer {
-                name: alloc::string::String::from(f.text()?),
-                car: alloc::string::String::from(f.text()?),
-                overall_place: f.u32()?,
-                class_place: f.u32()?,
-                overall_points: f.u32()?,
-                class_points: f.u32()?,
-            });
+            players.push(SeriesPlayer::read(f)?);
         }
+        let state = f.blob()?.to_vec();
         Some(SeriesProgressIn {
             token,
             rally,
@@ -766,7 +761,8 @@ impl SeriesProgressIn {
             stages_done,
             asked,
             players,
-            state: f.blob()?.to_vec(),
+            state,
+            kept: Stamp::read(f)?,
         })
     }
 }
@@ -790,6 +786,15 @@ pub struct SeriesPlayer {
     pub overall_points: u32,
     /// The player's points in the table of its class so far.
     pub class_points: u32,
+    /// The player's nationality, by the game's number of it (0 Great Britain, 1 Argentina, ...;
+    /// the flags of the game's results are in this order).
+    pub nation: u8,
+    /// The player's place in the class over the rally under way, or the rally just ended, from
+    /// 1; 0 before the rally's first results.
+    pub rally_class_place: u32,
+    /// The player's place among all the drivers over the rally under way, or the rally just
+    /// ended, from 1; 0 before the rally's first results.
+    pub rally_overall_place: u32,
 }
 
 impl SeriesPlayer {
@@ -807,7 +812,128 @@ impl SeriesPlayer {
             class_place: 0,
             overall_points: 0,
             class_points: 0,
+            nation: 0,
+            rally_class_place: 0,
+            rally_overall_place: 0,
         }
+    }
+}
+
+impl SeriesPlayer {
+    #[doc(hidden)]
+    pub fn write(&self, out: &mut Out) {
+        out.text(&self.name)
+            .text(&self.car)
+            .u32(self.overall_place)
+            .u32(self.class_place)
+            .u32(self.overall_points)
+            .u32(self.class_points)
+            .u8(self.nation)
+            .u32(self.rally_class_place)
+            .u32(self.rally_overall_place);
+    }
+
+    #[doc(hidden)]
+    pub fn read(f: &mut Fields<'_>) -> Option<SeriesPlayer> {
+        Some(SeriesPlayer {
+            name: alloc::string::String::from(f.text()?),
+            car: alloc::string::String::from(f.text()?),
+            overall_place: f.u32()?,
+            class_place: f.u32()?,
+            overall_points: f.u32()?,
+            class_points: f.u32()?,
+            nation: f.u8()?,
+            rally_class_place: f.u32()?,
+            rally_overall_place: f.u32()?,
+        })
+    }
+}
+
+/// A local date and time, to the minute: when a series' state was kept
+/// ([`SeriesProgressIn::kept`]), and what the load screen shows of a saved state
+/// ([`SavedGame::kept`](crate::menu::SavedGame::kept)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct Stamp {
+    /// The year, in full (2026).
+    pub year: u16,
+    /// 1 to 12.
+    pub month: u8,
+    /// 1 to 31.
+    pub day: u8,
+    /// 0 to 23.
+    pub hour: u8,
+    /// 0 to 59.
+    pub minute: u8,
+}
+
+impl Stamp {
+    /// The date `year`-`month`-`day` at `hour`:`minute`.
+    pub const fn new(year: u16, month: u8, day: u8, hour: u8, minute: u8) -> Stamp {
+        Stamp {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+        }
+    }
+
+    /// Whether the stamp is a date and a time of day: a month of 1 to 12, a day of 1 to 31, an
+    /// hour of 0 to 23 and a minute of 0 to 59.
+    pub fn is_date(&self) -> bool {
+        (1..=12).contains(&self.month)
+            && (1..=31).contains(&self.day)
+            && self.hour <= 23
+            && self.minute <= 59
+    }
+
+    /// The stamp as a text: `2026-12-19 21:04`, which is also its order. A program keeps a
+    /// stamp in its store as this text and reads it back with [`Stamp::parse`].
+    pub fn text(&self) -> alloc::string::String {
+        alloc::format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}",
+            self.year,
+            self.month,
+            self.day,
+            self.hour,
+            self.minute
+        )
+    }
+
+    /// A stamp of its text ([`Stamp::text`]). `None`: the text is not one, or not a date.
+    pub fn parse(text: &str) -> Option<Stamp> {
+        let (date, time) = text.split_once(' ')?;
+        let mut date = date.split('-');
+        let mut time = time.split(':');
+        let stamp = Stamp {
+            year: date.next()?.parse().ok()?,
+            month: date.next()?.parse().ok()?,
+            day: date.next()?.parse().ok()?,
+            hour: time.next()?.parse().ok()?,
+            minute: time.next()?.parse().ok()?,
+        };
+        (date.next().is_none() && time.next().is_none() && stamp.is_date()).then_some(stamp)
+    }
+
+    #[doc(hidden)]
+    pub fn write(&self, out: &mut Out) {
+        out.u16(self.year)
+            .u8(self.month)
+            .u8(self.day)
+            .u8(self.hour)
+            .u8(self.minute);
+    }
+
+    #[doc(hidden)]
+    pub fn read(f: &mut Fields<'_>) -> Option<Stamp> {
+        Some(Stamp {
+            year: f.u16()?,
+            month: f.u8()?,
+            day: f.u8()?,
+            hour: f.u8()?,
+            minute: f.u8()?,
+        })
     }
 }
 
@@ -1056,8 +1182,12 @@ mod tests {
         let mut first = SeriesPlayer::new("A driver", "game:11");
         first.overall_place = 4;
         first.class_points = 20;
+        first.nation = 7;
+        first.rally_class_place = 2;
+        first.rally_overall_place = 9;
         progress.players = alloc::vec![first, SeriesPlayer::new("Another", "game:12")];
         progress.state = alloc::vec![1, 2, 3, 250];
+        progress.kept = Stamp::new(2026, 12, 19, 21, 4);
         let bytes = progress.block().unwrap();
         assert_eq!(SeriesProgressIn::parse(&bytes), Some(progress));
         for cut in 0..bytes.len() {
@@ -1067,6 +1197,36 @@ mod tests {
             SeriesProgressIn::parse(&RaceRefusedIn::new(1, "x").block().unwrap()),
             None
         );
+    }
+
+    #[test]
+    fn a_stamp_is_a_date_its_text_reads_back_and_orders_as_it() {
+        let stamp = Stamp::new(2026, 12, 19, 21, 4);
+        assert!(stamp.is_date());
+        assert_eq!(stamp.text(), "2026-12-19 21:04");
+        assert_eq!(Stamp::parse(&stamp.text()), Some(stamp));
+        let later = Stamp::new(2027, 1, 2, 3, 4);
+        assert!(stamp < later && stamp.text() < later.text());
+        for bad in [
+            Stamp::new(2026, 13, 1, 0, 0),
+            Stamp::new(2026, 0, 1, 0, 0),
+            Stamp::new(2026, 1, 0, 0, 0),
+            Stamp::new(2026, 1, 32, 0, 0),
+            Stamp::new(2026, 1, 1, 24, 0),
+            Stamp::new(2026, 1, 1, 0, 60),
+        ] {
+            assert!(!bad.is_date(), "{bad:?}");
+            assert_eq!(Stamp::parse(&bad.text()), None);
+        }
+        for bad in [
+            "",
+            "2026-12-19",
+            "2026-12-19 21",
+            "2026-12-19 21:04:05",
+            "a-b-c d:e",
+        ] {
+            assert_eq!(Stamp::parse(bad), None, "{bad}");
+        }
     }
 
     #[test]

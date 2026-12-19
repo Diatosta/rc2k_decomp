@@ -44,7 +44,10 @@ handlers.rally_finished(Races::Own, rally_finished);
 **2. `rally_modes_entries`** answers the rally modes menu with one entry, `championship`: "Sample championship",
 or "Continue Ana & Rui (2/3)" while a championship is in progress (the menu's ring takes the entries of every mod,
 as many as they give). **`mods_page_entries`** answers the mod's own page of the Mods list: `new` ("New
-championship"), and for each championship in progress `continue.N` and `forget.N`.
+championship"), and for each championship in progress `continue.N` and `forget.N`. **`saved_game_entries`**
+answers the load screen's Mods pages (`Place::SavedGames`): a `continue.N` for each championship in progress, its
+row "Ana & Rui (2/3)" and its `SavedGame` (the title "Rally 2/3 - stage 4/6", the players with their nations, cars
+and places, and when it was kept); picking it goes on with that championship as the menus' `continue.N` does.
 
 **3. `entry_picked`.** `championship` is `continue.N` of the last championship in the store's list, or `new` when
 there is none. For `new` it answers `Action::ShowScreen` with the game's players screen
@@ -79,7 +82,7 @@ results, standings, the championship tables, the finish ramp and the reviews, al
 **7. `series_progress`** is called where the game's championship saves: before a service, at the end of each
 rally, and when the player picks "save rally" in a review. It is given where the series stands (`rally`,
 `rallies`, `stages_done`), each player's name and car (`players`), and `state`, the game's own record of the
-series. It keeps them in the store (`saved::keep`). When the player picked "save rally" (`asked`) it answers a
+series, with `kept`, the date and time it was kept. It keeps them in the store (`saved::keep`). When the player picked "save rally" (`asked`) it answers a
 message, "Championship kept for Ana & Rui".
 
 **8. `rally_finished`** is told the end of each rally (`RallyFinishedIn::Rally`: the first player's place over
@@ -99,8 +102,9 @@ player is shown the class place and points; a championship the players left stay
 
 ### `saved.rs`
 
-The store keeps, for each group of players (at most three championships), `about.N` (the players, their cars,
-the rally and how many) and `state.N` (the state), and the list `players` (one line a group, its names joined by
+The store keeps, for each group of players (at most three championships), `about.N` (a head line with the rally,
+how many, the stages done and the date kept, then a line for each player: name, car, nation and places, fields
+separated by tabs) and `state.N` (the state), and the list `players` (one line a group, its names joined by
 " & "). A store key is lower-case letters, digits and `_ . -`, so the names are in the list and the group's place
 is in the keys. `keep` puts a championship in, `forget` takes one out and moves the others up, `about`, `state` and
 `place_of` (the place of a group by its names, in any order) read.

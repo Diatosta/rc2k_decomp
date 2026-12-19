@@ -42,6 +42,7 @@ pub(crate) mod rally;
 #[cfg(test)]
 mod rebuild_test;
 pub(crate) mod runtime;
+pub(crate) mod saved_games;
 pub(crate) mod screens;
 pub(crate) mod series;
 pub(crate) mod series_scores;

@@ -5,9 +5,11 @@ use super::{open_block, read_record, too_many};
 use crate::programs::Refusal;
 use rc2k_program::limits::{
     MAX_ENTRIES_PER_CALL, MAX_ID_BYTES, MAX_INTERFACE_OUTPUT_BYTES, MAX_KEY_BYTES, MAX_LABEL_CHARS,
-    MAX_REASON_CHARS,
+    MAX_PLAYERS, MAX_REASON_CHARS,
 };
-use rc2k_program::menu::{EntriesOut, Entry, MENU_OBJECTS, MenuObject, Order, Place, Visibility};
+use rc2k_program::menu::{
+    EntriesOut, Entry, MAX_PLAYER_NAME_CHARS, MENU_OBJECTS, MenuObject, Order, Place, Visibility,
+};
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
 
@@ -57,8 +59,65 @@ fn check_model_id(id: &str) -> Result<(), Refusal> {
     })
 }
 
+/// Checks the saved state an entry of the load screen's Mods pages shows: a title line, at most
+/// a game's players with names and car ids, a date. Whether the car is in force is for the game
+/// to find when it draws the panel (a car that is not shows none).
+fn check_saved(entry: &Entry, place: Place) -> Result<(), Refusal> {
+    let Some(saved) = &entry.saved else {
+        return Ok(());
+    };
+    if place != Place::SavedGames {
+        return Err(Refusal::new(format!(
+            "gives entry {} a saved state in {}, a menu that is not the load screen's",
+            entry.key,
+            place.name()
+        )));
+    }
+    check_text(
+        "saved state's title",
+        &saved.title,
+        MAX_LABEL_CHARS,
+        false,
+        false,
+    )?;
+    if saved.players.len() > MAX_PLAYERS {
+        return Err(too_many("players in a saved state", MAX_PLAYERS));
+    }
+    for player in &saved.players {
+        check_text(
+            "saved state's player name",
+            &player.name,
+            MAX_PLAYER_NAME_CHARS,
+            false,
+            false,
+        )?;
+        if !player.car.is_empty() {
+            check_id("a car id", &player.car, MAX_ID_BYTES)?;
+        }
+        if player.nation >= crate::net::record::NATIONALITIES {
+            return Err(Refusal::new(format!(
+                "gives {} the nationality {}, and the game's are 0 to {}",
+                player.name,
+                player.nation,
+                crate::net::record::NATIONALITIES - 1
+            )));
+        }
+    }
+    if let Some(kept) = &saved.kept
+        && !kept.is_date()
+    {
+        return Err(Refusal::new(format!(
+            "gives entry {} the date {}, which is no date",
+            entry.key,
+            kept.text()
+        )));
+    }
+    Ok(())
+}
+
 fn check_entry(entry: &Entry, place: Place) -> Result<(), Refusal> {
     check_object(entry, place)?;
+    check_saved(entry, place)?;
     check_id("an entry key", &entry.key, MAX_KEY_BYTES)?;
     check_text("entry label", &entry.label, MAX_LABEL_CHARS, false, false)?;
     match &entry.order {
@@ -116,6 +175,7 @@ mod tests {
             enabled: true,
             visibility: Visibility::Shown,
             object: None,
+            saved: None,
         }
     }
 
@@ -125,6 +185,67 @@ mod tests {
 
     fn open(bytes: &[u8]) -> Result<EntriesOut, Refusal> {
         decode_entries(bytes, Place::RallyModes)
+    }
+
+    #[test]
+    fn a_saved_state_is_only_for_the_load_screen_and_its_fields_are_checked() {
+        use rc2k_program::menu::SavedGame;
+        use rc2k_program::results::{SeriesPlayer, Stamp};
+        let with = |saved: SavedGame| EntriesOut {
+            add: vec![Entry {
+                saved: Some(saved),
+                ..entry("continue.0")
+            }],
+        };
+        let good = || {
+            let mut saved = SavedGame::new("Moor Rally 2/3");
+            saved.players = vec![
+                SeriesPlayer::new("Ana", "game:3"),
+                SeriesPlayer::new("Rui", ""),
+            ];
+            saved.kept = Some(Stamp::new(2026, 12, 19, 21, 4));
+            saved
+        };
+        let load = |saved| decode_entries(&build(&with(saved)), Place::SavedGames);
+        assert!(load(good()).is_ok());
+        let why = open(&build(&with(good()))).unwrap_err();
+        assert!(why.0.contains("not the load screen's"), "{why}");
+        let bad = [
+            SavedGame {
+                title: String::new(),
+                ..good()
+            },
+            SavedGame {
+                title: "x".repeat(MAX_LABEL_CHARS + 1),
+                ..good()
+            },
+            SavedGame {
+                players: vec![SeriesPlayer::new("", "game:3")],
+                ..good()
+            },
+            SavedGame {
+                players: vec![SeriesPlayer::new("x".repeat(32), "game:3")],
+                ..good()
+            },
+            SavedGame {
+                players: vec![SeriesPlayer::new("Ana", "Game 3")],
+                ..good()
+            },
+            SavedGame {
+                kept: Some(Stamp::new(2026, 13, 1, 0, 0)),
+                ..good()
+            },
+            SavedGame {
+                players: vec![SeriesPlayer {
+                    nation: crate::net::record::NATIONALITIES,
+                    ..SeriesPlayer::new("Ana", "game:3")
+                }],
+                ..good()
+            },
+        ];
+        for saved in bad {
+            assert!(load(saved.clone()).is_err(), "{saved:?}");
+        }
     }
 
     #[test]

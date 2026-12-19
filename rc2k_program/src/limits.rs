@@ -73,6 +73,11 @@ pub const MAX_REGISTRATIONS: usize = 256;
 /// over it is refused, and the program is stopped ([When a handler
 /// fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_ENTRIES_PER_CALL: usize = 64;
+/// The most entries the mods together have on the load screen's Mods pages
+/// ([`Place::SavedGames`](crate::menu::Place::SavedGames)): ten pages of ten, numbered 00 to 99.
+/// A program whose entries would make more is refused, and stopped ([When a handler
+/// fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_SAVED_GAME_ENTRIES: usize = 100;
 /// The most documents of drives a [`EntriesIn`](crate::menu::EntriesIn) holds (a rally of drives
 /// has two for each of its six drives). The game tells no more than this.
 pub const MAX_DRIVE_DOCUMENTS: usize = 512;

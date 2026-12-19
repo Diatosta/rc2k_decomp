@@ -131,6 +131,7 @@ fn ring_rows(mod_id: &str, mod_name: &str, ring: &RingScreen) -> Vec<Row> {
                 enabled: true,
                 locked: item.locked.clone(),
                 object: item.object.clone(),
+                saved: None,
             }
         })
         .collect()

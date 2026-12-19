@@ -7,7 +7,9 @@
 //! 2. The rally modes menu asks [`rally_modes_entries`] for its entry: "Sample championship", or
 //!    "Continue (names n/3)" when a championship is in progress. The mod's own page of the Mods
 //!    list asks [`mods_page_entries`]: "New championship", and "Continue" and "Forget" for each
-//!    group of players with a championship in progress.
+//!    group of players with a championship in progress. The load screen's Mods page asks
+//!    [`saved_game_entries`]: a row for each championship in progress, with what its panel shows
+//!    (the rally and stage it goes on with, the players with their cars and places, the date).
 //! 3. The player picks one ([`entry_picked`]). A new championship asks how many players race on
 //!    the game's own players screen; [`screen_closed`] is told the number and opens the game's car
 //!    choice with the cars of the file's `player_class`, once for each player; [`car_picked`] is
@@ -35,7 +37,7 @@ mod saved;
 use rc2k_program::action::{Action, CourseRef, MessageKind, Mode, PlayerSpec, StartSpec};
 use rc2k_program::guest::{self, Failure};
 use rc2k_program::handlers::{Handlers, Races};
-use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place};
+use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, PickIn, Place, SavedGame};
 use rc2k_program::picker::{CarOffer, CarPickedIn, CarPicker};
 use rc2k_program::query::{CarRecord, QueryArgs};
 use rc2k_program::registration::InitIn;
@@ -86,6 +88,9 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     handlers.menu_entries(Place::RallyModes, rally_modes_entries);
     // "When the player opens my page of the Mods list, call `mods_page_entries`."
     handlers.menu_entries(Place::ModsPages, mods_page_entries);
+    // "When the load screen opens, call `saved_game_entries`: I list my kept championships on
+    // its Mods page."
+    handlers.menu_entries(Place::SavedGames, saved_game_entries);
     // "When the player picks one of my entries, call `entry_picked`."
     handlers.menu_pick(entry_picked);
     // "When the player leaves a game screen I showed (the players screen), call
@@ -151,7 +156,52 @@ fn mods_page_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
     Ok(entries)
 }
 
-/// The handler of `Event::MenuPick`: the player picked one of the entries.
+/// The handler of `Event::MenuEntries` for the load screen's Mods page: a row for each group of
+/// players with a championship in progress, "Ana (2/3)", picked as "Continue" is (its key is the
+/// same). The panel under the list shows the rally and the stage it goes on with, the players
+/// as the game kept them and when.
+fn saved_game_entries(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+    let mut entries = EntriesOut::new();
+    let groups = saved::groups()?;
+    if groups.is_empty() {
+        return Ok(entries);
+    }
+    let file = championship::read()?;
+    for n in 0..groups.len() {
+        let Some(saved) = saved::about(n)? else {
+            continue;
+        };
+        // How many stages the rally it goes on with has, and the one it goes on with.
+        let stages = file
+            .rallies
+            .get(usize::from(saved.rally).saturating_sub(1))
+            .map_or(0, |rally| {
+                rally.legs.iter().filter(|l| l.stage.is_some()).count()
+            });
+        let stage = (usize::from(saved.stages_done) + 1).min(stages);
+        // `saved_label = "{0} ({1}/{2})"`: the players, the rally, how many.
+        let label = format!(
+            "text:saved_label|{}|{}|{}",
+            saved.label(),
+            saved.rally,
+            saved.rallies
+        );
+        let mut entry = Entry::new(format!("{CONTINUE_ENTRY}{n}"), label);
+        // `saved_title = "Rally {0}/{1} - stage {2}/{3}"`.
+        let mut panel = SavedGame::new(format!(
+            "text:saved_title|{}|{}|{stage}|{stages}",
+            saved.rally, saved.rallies
+        ));
+        panel.players = saved.players.clone();
+        panel.kept = Some(saved.kept);
+        entry.saved = Some(panel);
+        entries.add.push(entry);
+    }
+    Ok(entries)
+}
+
+/// The handler of `Event::MenuPick`: the player picked one of the entries (on the rally modes
+/// menu, the mod's page or the load screen).
 fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
     let mut key = picked.pick.key.clone();
 
@@ -193,7 +243,7 @@ fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
         };
         let file = championship::read()?;
         let series = championship::series(&file, Some(state))?;
-        return Ok(start(series, &saved.cars));
+        return Ok(start(series, &saved.cars()));
     }
 
     Ok(Action::Nothing)
@@ -293,10 +343,11 @@ fn series_progress(progress: SeriesProgressIn) -> Result<Action, Failure> {
         return Ok(Action::Nothing);
     }
     let saved = saved::Saved {
-        players: progress.players.iter().map(|p| p.name.clone()).collect(),
-        cars: progress.players.iter().map(|p| p.car.clone()).collect(),
+        players: progress.players.clone(),
         rally: progress.rally,
         rallies: progress.rallies,
+        stages_done: progress.stages_done,
+        kept: progress.kept,
     };
     saved::keep(&saved, &progress.state)?;
     guest::log(

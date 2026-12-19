@@ -259,6 +259,7 @@ A place is a named list the game fills. The place names are the strings in the f
 | --- | --- | --- |
 | `mods.pages` | The mod's own page of the Mods list | Yes |
 | `rally.modes` | The rally modes menu (single rally, simulations, arcade, time trial) | Yes |
+| `load.saved` | The load screen's Mods pages: the saved states a program can go on from | Yes |
 
 The game asks `menu.entries` when a menu opens, not every frame. The rally modes menu (the "start rally" screen the main menu's first item opens) shows an entry of a program as one more
 object of its carousel after the game's own, named at the bottom by its label (with its reason when it is locked),
@@ -275,7 +276,55 @@ as its value. Enter opens the entries, ten to a page; the button under the rows 
 back. A locked entry shows its reason in the value column and cannot be picked. A mod with entries, settings or HUD
 pieces opens its own page; a mod with none of them is switched on and off by Enter.
 
-`EntriesOut` has one list, `add`: new `Entry { key, label, order, enabled, visibility, object }`, at most 64 entries a call (at most 512 entries from one mod in one place).
+### The load screen's Mods pages
+
+A program that keeps states to go on from (a series' state of `series.progress`, see
+[A series of rallies](#a-series-of-rallies)) lists them at `load.saved` (`Place::SavedGames`), and the main menu's
+load screen shows them as it shows its saved games: a page **Mods** follows the game's **Auto** page (the page button
+turns to it, and on round to the first page), ten rows to a page, the entries of every mod in force in the Mods
+page's order (more than ten: "Mods 1/2", "Mods 2/2"; at most 100 entries in all, a program whose entries would make
+more is refused whole). With no entry there is no such page and the screen is the game's. The game asks when the load
+screen opens and again after a pick. A mod switched off has no entries there.
+
+A row shows the entry's `label` as a saved game's name (cut with "..." to the width a typed name may have), and the
+panel under the list shows its `saved`, a `SavedGame`, as the game's panel shows a saved game:
+
+| `SavedGame` field | What the panel shows |
+| --- | --- |
+| `title` | the yellow title line (the game's reads "Championship - Rally of Wales 2/6"): 1 to 64 characters, `text:` allowed; then " - " and `kept` |
+| `players` | up to four `SeriesPlayer`, a row each (the rows past them "n/d" and "-"): the flag of `nation` (0 to 39, the game's nationalities), `name` (1 to 31 characters), the car of `car` (an id; empty, or a car not in force: "-"), and four places, under "rally" `rally_class_place` and `rally_overall_place`, under "championship" `class_place` and `overall_place` (0: "-"). The players of `SeriesProgressIn` are these: keep them with the state. |
+| `kept` | a `Stamp` (`year`, `month`, `day`, `hour`, `minute`), shown as `2026-12-19 21:04` at the end of the title line; `SeriesProgressIn::kept` is when the state was made. `Stamp::text` and `Stamp::parse` keep it in a store as that text. None: no date. |
+
+An entry without `saved` shows the empty slot's panel; a `Locked(reason)` entry shows its reason as the title line
+and cannot be picked; `object` is refused here, and `saved` anywhere else. Enter on a row is a `menu.pick` as for any
+place (`Pick::page` the Mods page's number from 0): answer it with `StartRace` of the series with its
+`Series::resume` (the same answer as a "continue" entry elsewhere). When the race has run, the load screen is left,
+as after loading a saved game of the game's; a race the game refuses is told to the program (`race.refused`, or a
+notice with the reason when it has no handler), a series that cannot go on from its state says why in a notice, and
+in both cases the entry stays. The load screen cannot delete a saved game, so it deletes no entry either: a program
+lets one go from its own page (the championship sample's "Forget"). Enter on a row with no entry is an empty slot's
+(its sound, and the screen is left).
+
+```rust
+fn saved_games(_menu: EntriesIn) -> Result<EntriesOut, Failure> {
+    let mut entries = EntriesOut::new();
+    // One kept state, with what the last `series.progress` said of it (kept in the store).
+    if let Some(kept) = read_kept()? {
+        let mut entry = Entry::new("continue.0", format!("{} ({}/{})", kept.names, kept.rally, kept.rallies));
+        let mut panel = SavedGame::new(format!("text:saved_title|{}|{}", kept.rally, kept.rallies));
+        panel.players = kept.players; // the `SeriesPlayer`s of the progress
+        panel.kept = Some(kept.stamp); // its `kept`
+        entry.saved = Some(panel);
+        entries.add.push(entry);
+    }
+    Ok(entries)
+}
+// In `init`: handlers.menu_entries(Place::SavedGames, saved_games);
+```
+
+### Entries
+
+`EntriesOut` has one list, `add`: new `Entry { key, label, order, enabled, visibility, object, saved }`, at most 64 entries a call (at most 512 entries from one mod in one place).
 
 - `key`: lower-case letters, digits and `_ . : / -`, at most 48 bytes. The game's id of the entry is `modid:key`.
 - `label`: at most 64 characters, not empty.
@@ -285,6 +334,8 @@ pieces opens its own page; a mod with none of them is switched on and off by Ent
 - `enabled: false` shows the entry greyed.
 - `object`: the object that turns for the entry on the rally modes menu's ring, a `MenuObject`; `None` (what
   `Entry::new` sets) is the object the game gives every program's entry, the one of its own time trial entry.
+- `saved`: what the load screen's panel shows of the entry, a `SavedGame` ([above](#the-load-screens-mods-pages));
+  only at `load.saved`.
 
 ### The object of an entry
 
@@ -564,10 +615,14 @@ holders are made up for each rally, and the game's best scores are not shown at 
 when the player picks "save rally" in a review), the program that started the series gets `series.progress` with
 `SeriesProgressIn`: where the series stands (`rally` from 1, `rallies`, `stages_done`, which counts stages, not the
 players' races), `players` (for each player, the first player first, a `SeriesPlayer`: `name`, `car`,
-`overall_place`, `class_place`, `overall_points` and `class_points` so far; the places are 0 before the first rally's
-points), and `state`, the game's own record of the series (at most 16 KiB, one store value). Keep `state` as it is,
+`overall_place`, `class_place`, `overall_points` and `class_points` so far, the places 0 before the first rally's
+points; `nation`, the player's nationality; `rally_class_place` and `rally_overall_place`, the places over the rally
+under way or just ended, 0 before its first results), `state`, the game's own record of the series (at most 16 KiB,
+one store value), and `kept`, the player's local date and time it was made (a `Stamp`). Keep `state` as it is,
 and give it back in `Series::resume` with the same series and as many players to go on from that point: the game puts
-it back as its load screen puts back a saved game (a state kept with another number of players is refused).
+it back as its load screen puts back a saved game (a state kept with another number of players is refused). List the
+kept states on the load screen ([The load screen's Mods pages](#the-load-screens-mods-pages)) so the player finds
+them where the game's own saved championships are.
 
 ```rust
 fn series_progress(progress: SeriesProgressIn) -> Result<Action, Failure> {
@@ -1835,6 +1890,7 @@ cap of 1.5 ms.
 | Page widgets, list items, text bytes | 64, 512, 4096 |
 | Pages open at once | 16 |
 | Entries of all mods in the rally modes menu | 250 (the ring's 256 places less the game's) |
+| Entries of all mods on the load screen's Mods pages | 100 (`MAX_SAVED_GAME_ENTRIES`) |
 | Different models on the rally modes menu | 3 (entries that name the same model share it) |
 | Items of a program's ring, rallies of its stage choice | 64, 64 |
 | Options of a choice | 64 |
