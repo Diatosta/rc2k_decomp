@@ -1170,7 +1170,22 @@ impl HudFrameIn {
     #[doc(hidden)]
     pub fn parse(bytes: &[u8]) -> Option<HudFrameIn> {
         let block = crate::block::Block::parse(bytes).ok()?;
-        let mut rec = Rec::open(block.required(tag::IN_HUD_VIEW).ok()?)?;
+        // One pass over the records, each kept by its tag (`CourseReader` says why the work for
+        // one record is a function of its own); the view and the map are one each.
+        let (mut view, mut map) = (None, None);
+        let mut cars = Vec::new();
+        let mut course = crate::course::CourseReader::new(&block, MAX_HUD_CARS);
+        let mut settings = Vec::new();
+        for record in block.records() {
+            match record.tag {
+                tag::IN_HUD_VIEW => keep_one(&mut view, record.data)?,
+                tag::IN_HUD_MAP => keep_one(&mut map, record.data)?,
+                tag::IN_HUD_CAR => take_car(&mut cars, record.data, block.len())?,
+                tag::IN_HUD_SETTING => take_setting(&mut settings, record.data)?,
+                _ => course.take(record)?,
+            }
+        }
+        let mut rec = Rec::open(view?)?;
         let view = HudView::read(&mut rec.fields)?;
         let viewed = rec.fields.u8()?;
         if rec.version != VIEW_VERSION {
@@ -1181,36 +1196,54 @@ impl HudFrameIn {
         if !screen.is_valid(&view) || !bar.is_valid(&view) {
             return None;
         }
-        let mut cars = Vec::new();
-        for record in block.all(tag::IN_HUD_CAR) {
-            if cars.len() == MAX_HUD_CARS {
-                return None;
-            }
-            cars.push(CarState::read(&mut Rec::open(record)?.fields)?);
-        }
-        let course = crate::course::CourseIn::read(&block, MAX_HUD_CARS)?;
-        let map = match block.optional(tag::IN_HUD_MAP).ok()? {
+        let map = match map {
             Some(record) => Some(RaceMap::read(&mut Rec::open(record)?.fields)?),
             None => None,
         };
-        let mut settings = Vec::new();
-        for record in block.all(tag::IN_HUD_SETTING) {
-            if settings.len() == MAX_MOD_SETTINGS {
-                return None;
-            }
-            settings.push(SettingRecord::read(&mut Rec::open(record)?.fields)?);
-        }
         Some(HudFrameIn {
             view,
             viewed,
             screen,
             bar,
             cars,
-            course,
+            course: course.finish(),
             map,
             settings: Settings::new(settings),
         })
     }
+}
+
+// The readers of one record are functions of their own, not inlined into the loop over the
+// block's records: the game's interpreter charges a loop the instructions of its whole body each
+// time round, the branches not taken with them.
+
+/// Keeps `data`, the contents of a record a block has one of: `None` for a second.
+fn keep_one<'a>(kept: &mut Option<&'a [u8]>, data: &'a [u8]) -> Option<()> {
+    kept.is_none().then(|| *kept = Some(data))
+}
+
+/// Adds a car, given its room at the first (of `records`, the block's records, at most
+/// [`MAX_HUD_CARS`]). `None`: a car that does not read, or one more than a view may show.
+#[inline(never)]
+fn take_car(cars: &mut Vec<CarState>, data: &[u8], records: usize) -> Option<()> {
+    if cars.len() == MAX_HUD_CARS {
+        return None;
+    }
+    if cars.is_empty() {
+        cars.reserve_exact(records.min(MAX_HUD_CARS));
+    }
+    cars.push(CarState::read(&mut Rec::open(data)?.fields)?);
+    Some(())
+}
+
+/// Adds a setting. `None`: one that does not read, or one more than a mod may have.
+#[inline(never)]
+fn take_setting(settings: &mut Vec<SettingRecord>, data: &[u8]) -> Option<()> {
+    if settings.len() == MAX_MOD_SETTINGS {
+        return None;
+    }
+    settings.push(SettingRecord::read(&mut Rec::open(data)?.fields)?);
+    Some(())
 }
 
 /// The places of the damage gauges in [`CarState::damage`], in the game's own order.

@@ -149,6 +149,12 @@ impl BlockWriter {
         Self { bytes }
     }
 
+    /// Makes room for about `bytes` more bytes of records at once: for a writer that knows about
+    /// how much it writes, so that the block does not grow a step at a time.
+    pub fn reserve(&mut self, bytes: usize) {
+        self.bytes.reserve(bytes);
+    }
+
     /// Adds a record of the tag `tag` holding `data`, after the records already written.
     /// Refused ([`BlockError::TooLong`]): `data` of 4 GiB or more, which a record's length
     /// cannot say.
@@ -158,6 +164,12 @@ impl BlockWriter {
         self.bytes.extend_from_slice(&length.to_le_bytes());
         self.bytes.extend_from_slice(data);
         Ok(self)
+    }
+
+    /// Adds `record`, a whole record (its header with it) written by the crate, after the records
+    /// already written.
+    pub(crate) fn record_bytes(&mut self, record: &[u8]) {
+        self.bytes.extend_from_slice(record);
     }
 
     /// Adds the records of a finished block, in their order, after the records already written:
