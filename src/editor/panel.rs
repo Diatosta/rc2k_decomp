@@ -53,7 +53,7 @@ const CLICK_REACH: f32 = 4.0;
 const PAD_REACH: f64 = 40.0;
 
 /// How near, in units, a place picked for a new corner must be to a point the stage has to join it.
-const SNAP_REACH: f64 = 1.0;
+pub(super) const SNAP_REACH: f64 = 1.0;
 
 pub(super) const PICKED: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const FOLLOWS: [f32; 4] = [1.0, 0.55, 0.1, 0.9];
@@ -2046,13 +2046,8 @@ pub(super) fn add_corner(
         }
         match super::free_corner_ui::land(editor, projection, &ray, game, snap) {
             Ok(landing) => {
-                let reach = (SNAP_REACH * f64::from(UNIT)) as i32;
-                let corner = match landing {
-                    // On the plane: a point of the stage within reach is joined, as on a face.
-                    Landing::Plane(at) => build::nearest_point(&editor.image, at, reach)
-                        .map_or(Corner::New(at), Corner::Point),
-                    _ => super::free_corner_ui::corner_of(landing),
-                };
+                let reach = super::free_corner_ui::plane_snap();
+                let corner = super::free_corner_ui::corner_of(landing);
                 let before = editor.new_corners.len();
                 pick_corner(editor, corner, reach);
                 if editor.new_corners.len() > before {
