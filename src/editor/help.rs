@@ -118,6 +118,7 @@ const TOPICS: [Topic; 28] = [
             Block::Heading("Pick and grab"),
             Block::Bullets(&[
                 "Pick faces or corners (Tab) switches between picking faces and corners. With corners picked, Extrude an edge, Merge corners and the Move tool work on the corners.",
+                "Take away (Del) takes the picked faces away; pressed again it puts them back.",
                 "Select nothing (Alt+A) lets go of everything picked. Hide (H) hides the picked faces in the view only; Show hidden (Alt+H) shows them again.",
                 "Grab with the mouse (G): the picked faces follow the mouse. X, Y or Z locks the move to that axis (the same key again, or Shift with it, to the plane without it), a typed number is the exact distance in metres, a click or Enter keeps it, Escape or a right click cancels. In the Lines tool it grabs the chosen points.",
             ]),
@@ -511,6 +512,7 @@ const TOPICS: [Topic; 28] = [
     Topic {
         name: "Windows and the interface",
         blocks: &[Block::Bullets(&[
+            "The tools: Move tool (1), New face tool (2), New object tool (3), Lines tool (4) and Sculpt tool (5).",
             "Item panel (N), Tool shelf (T) and Textures window (K) show or hide those windows. Stage details window, Sections window, Rallies window, Objects window, Pace notes window, Messages window and New stage window open the others; Outliner (F4) lists everything made, by group.",
             "Junctions row opens or folds the row of the Item panel's Point tab that places a T, a fork, a crossroads or a square corner on the chosen road point.",
             "Next-step strip shows or hides the strip along the top of the view: road, details, map, rally, mod on, test drive.",
