@@ -103,7 +103,7 @@ const TOPICS: [Topic; 22] = [
         name: "Move",
         blocks: &[Block::Bullets(&[
             "Drag an axis of the handle.",
-            "Or nudge with the arrow keys (x, z) and Page Up / Down (y); Shift makes ten steps.",
+            "Or press G: the selection follows the mouse (also one behind the view: the mouse's motion moves it); X, Y or Z locks an axis, and a number typed then is the distance in metres along it (Backspace edits); a click or Enter keeps it.",
             "Or type a coordinate in the Item panel.",
             "Tab switches between moving the selected faces and one corner (click a corner to choose it).",
         ])],
@@ -153,7 +153,7 @@ const TOPICS: [Topic; 22] = [
         name: "New objects",
         blocks: &[
             Block::Text(
-                "The Objects window (docked under the view like the Textures window; the Objects button of the shelf's Stage and mod group, or the Item panel's button, opens and closes it) lists the objects of every stage of the game, each with a picture of its model and its kind or name: a filter, and the tabs This stage's, All, Trees, Buildings, Signs, People and Others (right-click one: the camera flies to one the stage has). The objects the game's files could not give are named once in the Messages window. Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put): G, the arrows and Delete move and take it away, R and Shift + wheel turn it, each one step of undo.",
+                "The Objects window (docked under the view like the Textures window; the Objects button of the shelf's Stage and mod group, or the Item panel's button, opens and closes it) lists the objects of every stage of the game, each with a picture of its model and its kind or name: a filter, and the tabs This stage's, All, Trees, Buildings, Signs, People and Others (right-click one: the camera flies to one the stage has). The objects the game's files could not give are named once in the Messages window. Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put): G and Delete move and take it away, R and Shift + wheel turn it, each one step of undo.",
             ),
             Block::Keys(&[
                 (
@@ -412,13 +412,15 @@ const TOPICS: [Topic; 22] = [
                     "lock an axis; the same key lets it go",
                 ),
                 (
+                    "Digits, minus, point (grabbing along an axis)",
+                    "the distance in metres; Backspace edits",
+                ),
+                (
                     "Click or Enter (while grabbing)",
                     "keeps the move (one undo step)",
                 ),
                 ("Escape or right click (while grabbing)", "cancels it"),
                 ("Drag a handle axis", "moves along it"),
-                ("Arrow keys", "nudge by the step (x, z)"),
-                ("Page Up / Down", "nudge (y); Shift makes ten steps"),
             ]),
             Block::Heading("The rest of the keys"),
             Block::Text(
@@ -450,10 +452,13 @@ const TOPICS: [Topic; 22] = [
                 "Ctrl+Space opens a box to type in: type a few letters of what you want (\"mirr\", \"wall\", \"light\") and the commands that match are listed, best first, with their key and group at the right.",
                 "Up and Down choose, Enter does the chosen one, Escape closes. A command that cannot be done now is greyed and says why in red; Enter on it says the same in the status line.",
                 "The commands of the open mod mode (its tools and commands) are in the list too.",
+                "The star at the right of a line (or Ctrl+F on the chosen line) makes the command a favourite: it is listed first in the right-click menu wherever it is about what was clicked. Click the star again to take it off. The favourites are kept with the interface settings; a mode's commands can be favourites too.",
             ]),
             Block::Heading("The right-click menu"),
             Block::Bullets(&[
-                "A right click in the view that does not move the mouse opens a menu at the cursor: Delete, Hide, Copy picture, Lay from above, Light - and +, Wall line from these faces, Frame the picked face, Select nothing, and the open mod mode's commands. Greyed lines say why.",
+                "A right click in the view that does not move the mouse opens a menu at the cursor. First come your favourites (starred in the palette) that are about what was clicked (a face, an object, a corner, a line's point or nothing); then Delete, Hide, Copy picture, Collapse the faces, Lay from above, Light - and +, Wall line from these faces, Frame the picked face, Select nothing, and the open mod mode's commands. Greyed lines say why.",
+                "Collapse the faces opens the same choice as the Edit section's button: onto the top, onto the bottom or to the middle.",
+                "The keyboard works the menu: Up and Down move the highlight, Right or Enter does the highlighted line (or opens its choices), Left goes back (from Collapse's choices to the menu) and Escape closes. While a menu is open the editor's other keys wait.",
                 "A right click on a face that is not selected picks it first (the Move tool); on a selected face the selection stays.",
                 "Holding the right button and moving the mouse more than 4 pixels (at the usual text size; it grows with the text) turns the camera as before; the menu does not open then.",
             ]),

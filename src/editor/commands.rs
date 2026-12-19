@@ -8,6 +8,7 @@ use super::picture_ui::{Op, SHIFT_SHARE};
 use super::state::{Editor, Target, Tool};
 use rc2k_core::programs::editor::ui::{command_enabled, disabled_reason};
 use rc2k_core::stage_edit::commands::{Cmd, Kind, MENU};
+use rc2k_core::stage_edit::favourites::{Clicked, Favourite, Favourites, applies, mode_applies};
 use rc2k_core::stage_edit::light::LightEdit;
 use rc2k_core::stage_edit::placement::{MirrorAxis, Turn};
 use rc2k_core::stage_edit::weld::MergeKind;
@@ -34,6 +35,14 @@ pub(super) struct Entry {
     pub help: String,
     /// Why it cannot be run now.
     pub why: Option<String>,
+    /// What starring it in the palette keeps (`None`: it cannot be a favourite, as a mode's tool).
+    pub favourite: Option<Favourite>,
+}
+
+/// The lines of the right-click menu: the favourites about what was clicked, then the rest.
+pub(super) struct MenuLines {
+    pub favourites: Vec<Entry>,
+    pub rest: Vec<Entry>,
 }
 
 /// The picture op a command is, when it is one.
@@ -373,6 +382,7 @@ fn stage_entry(editor: &Editor, cmd: Cmd) -> Entry {
         key: cmd.key_name(),
         help: info.help.to_owned(),
         why: why_not(editor, cmd).or_else(|| hold.map(str::to_owned)),
+        favourite: Some(Favourite::Stage(cmd)),
     }
 }
 
@@ -392,6 +402,7 @@ fn mode_entries(editor: &Editor) -> Vec<Entry> {
             key: tool.key.map_or_else(String::new, |k| k.name()),
             help: tool.hint.clone(),
             why: None,
+            favourite: None,
         });
     }
     for (index, command) in open.spec.commands.iter().enumerate() {
@@ -403,6 +414,10 @@ fn mode_entries(editor: &Editor) -> Vec<Entry> {
             key: command.key.map_or_else(String::new, |k| k.name()),
             help: String::new(),
             why: (!enabled).then(|| disabled_reason(command.enabled_when)),
+            favourite: Some(Favourite::Mode {
+                mode: open.spec.id.clone(),
+                command: command.id.clone(),
+            }),
         });
     }
     entries
@@ -416,14 +431,50 @@ pub(super) fn palette_entries(editor: &Editor) -> Vec<Entry> {
         .collect()
 }
 
-/// The entries of the right-click menu: the table's menu commands, then the open mode's commands.
-pub(super) fn menu_entries(editor: &Editor) -> Vec<Entry> {
-    MENU.iter()
+/// The lines of the right-click menu on `clicked`: first the favourites about it (the table's and
+/// the open mode's, in the order they were starred), then the table's menu commands and the open
+/// mode's commands that are not among them.
+pub(super) fn menu_lines(editor: &Editor, clicked: Clicked, favourites: &Favourites) -> MenuLines {
+    let mode = mode_entries(editor);
+    let rules: Vec<_> = editor
+        .modes
+        .open
+        .as_ref()
+        .map(|open| open.spec.commands.iter().map(|c| c.enabled_when).collect())
+        .unwrap_or_default();
+    let mut starred = Vec::new();
+    for favourite in favourites.iter() {
+        match favourite {
+            Favourite::Stage(cmd) if applies(*cmd, clicked) => {
+                starred.push(stage_entry(editor, *cmd));
+            }
+            Favourite::Stage(_) => {}
+            Favourite::Mode { .. } => {
+                let found = mode
+                    .iter()
+                    .find(|e| e.favourite.as_ref() == Some(favourite));
+                if let Some(entry) = found
+                    && let Action::ModCommand(index) = entry.action
+                    && rules
+                        .get(index)
+                        .is_some_and(|&rule| mode_applies(rule, clicked))
+                {
+                    starred.push(entry.clone());
+                }
+            }
+        }
+    }
+    let rest = MENU
+        .iter()
         .map(|&cmd| stage_entry(editor, cmd))
         .chain(
-            mode_entries(editor)
-                .into_iter()
+            mode.into_iter()
                 .filter(|e| matches!(e.action, Action::ModCommand(_))),
         )
-        .collect()
+        .filter(|e| !starred.iter().any(|s| s.action == e.action))
+        .collect();
+    MenuLines {
+        favourites: starred,
+        rest,
+    }
 }

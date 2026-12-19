@@ -1690,7 +1690,7 @@ fn panel() -> Result<Page, String> {
                 value: total.to_string(),
             },
             Widget::Text(
-                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates, arrows, G and the handle move places or faces whole, the Light section lights them."
+                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates, G and the handle move places or faces whole, the Light section lights them."
                     .into(),
             ),
         ]))

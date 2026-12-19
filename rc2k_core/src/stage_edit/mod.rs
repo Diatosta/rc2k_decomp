@@ -19,6 +19,7 @@ pub mod document;
 pub mod dropper;
 pub mod edits;
 pub mod face_pictures;
+pub mod favourites;
 pub mod format_reasons;
 pub mod gaps;
 pub mod handle;

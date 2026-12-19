@@ -110,6 +110,23 @@ pub fn on_plane(ray: &Ray, origin: [f64; 3], normal: [f64; 3]) -> Option<[f64; 3
     (along > 0.0).then(|| std::array::from_fn(|k| ray.origin[k] + ray.direction[k] * along))
 }
 
+/// The least depth ahead of the view, in units, of the plane a grab follows the mouse on.
+pub const LEAST_GRAB_DEPTH: f64 = 2.0;
+
+/// The place the plane a grab moves on goes through (its normal is the way the view looks,
+/// `normal`): the selection's middle `centre` while it lies ahead of `eye` (the mouse's line of
+/// sight starts there), else a place as far ahead of the eye as the middle is behind it (at least
+/// `LEAST_GRAB_DEPTH`). So a selection behind the view, or beside it, is moved by the mouse's motion
+/// on a plane in front, as far for a pixel as if it stood there.
+pub fn grab_plane(eye: [f64; 3], normal: [f64; 3], centre: [f64; 3]) -> [f64; 3] {
+    let depth = dot(sub(centre, eye), normal);
+    if depth >= LEAST_GRAB_DEPTH {
+        return centre;
+    }
+    let ahead = depth.abs().max(LEAST_GRAB_DEPTH);
+    std::array::from_fn(|k| eye[k] + normal[k] * ahead)
+}
+
 /// How far a grab has moved what it holds, from the place the mouse met the plane when it began
 /// (`start`) to the place it meets it now (`hit`): all three ways, or only along `lock`.
 pub fn grab_offset(start: [f64; 3], hit: [f64; 3], lock: Option<Axis>) -> [f64; 3] {
@@ -157,6 +174,28 @@ pub fn centre(places: &[Point]) -> Option<Point> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_selection_behind_the_view_is_grabbed_on_a_plane_ahead() {
+        use super::{LEAST_GRAB_DEPTH, Ray, grab_plane, on_plane};
+        let eye = [0.0, 0.0, 0.0];
+        let ahead = [0.0, 0.0, 1.0];
+        // Ahead: its own middle.
+        assert_eq!(grab_plane(eye, ahead, [1.0, 2.0, 30.0]), [1.0, 2.0, 30.0]);
+        // Behind: as far ahead as it is behind, and a mouse ray from the eye meets that plane.
+        let plane = grab_plane(eye, ahead, [5.0, 0.0, -12.0]);
+        assert_eq!(plane, [0.0, 0.0, 12.0]);
+        let ray = Ray {
+            origin: eye,
+            direction: [0.1, 0.0, 1.0],
+        };
+        assert!(on_plane(&ray, plane, ahead).is_some());
+        // Beside the eye: at the least depth.
+        assert_eq!(
+            grab_plane(eye, ahead, [3.0, 0.0, 0.5]),
+            [0.0, 0.0, LEAST_GRAB_DEPTH]
+        );
+    }
+
     #[test]
     fn typing_a_coordinate_moves_the_selection_along_that_axis_only() {
         use super::{Axis, to_fixed};

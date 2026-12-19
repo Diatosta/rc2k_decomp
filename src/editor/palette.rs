@@ -1,11 +1,14 @@
 //! The command palette (Ctrl+Space): a box to type in, and under it the editor's commands and the
 //! open mod mode's that match, best first. Enter runs the one chosen, Up and Down choose, Escape
-//! closes; a command that cannot be run now says why in red and does nothing.
+//! closes; a command that cannot be run now says why in red and does nothing. The star at the right
+//! of a line (or Ctrl+F on the chosen one) makes the command a favourite, listed first in the
+//! right-click menu where it is about what was clicked (`rc2k_core::stage_edit::favourites`).
 
 use super::commands::{Entry, palette_entries, run_action};
 use super::state::Editor;
-use crate::platform::ffi::imgui::ui::{Condition, Key, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{Condition, Key, SelectableFlags, Ui, WindowFlags};
 use rc2k_core::stage_edit::commands::{Candidate, PALETTE_KEY, filter, step_choice};
+use rc2k_core::stage_edit::favourites::Favourite;
 
 /// The lines the list shows before it scrolls.
 const LINES: f32 = 12.0;
@@ -72,9 +75,11 @@ pub(super) fn line(
     with_group: bool,
 ) -> bool {
     let off = ui.begin_disabled_with_cond(entry.why.is_some());
+    // The palette's star sits over the line's right end and takes its own clicks.
     let clicked = ui
         .selectable_config(format!("{}##entry{id}", entry.label))
         .selected(chosen)
+        .flags(SelectableFlags::ALLOW_OVERLAP)
         .build();
     drop(off);
     if let Some(why) = &entry.why {
@@ -88,6 +93,40 @@ pub(super) fn line(
         ui.text_disabled(tail);
     }
     clicked
+}
+
+/// The star of a line of the palette, at `right` (the window's own pixels): filled for a favourite.
+/// Returns whether it was clicked.
+fn star(ui: &Ui, on: bool, id: usize, right: f32) -> bool {
+    let side = ui.text_line_height();
+    ui.same_line_with_pos(right - side);
+    let at = ui.cursor_screen_pos();
+    let clicked = ui.invisible_button(format!("##star{id}"), [side, side]);
+    let hovered = ui.is_item_hovered();
+    super::browser::draw_star(
+        ui,
+        [at[0] + side / 2.0, at[1] + side / 2.0],
+        side * 0.45,
+        on,
+        hovered,
+    );
+    if hovered {
+        ui.tooltip_text(if on {
+            "A favourite: first in the right-click menu (click to take the star off)"
+        } else {
+            "Make it a favourite: first in the right-click menu where it applies (Ctrl+F)"
+        });
+    }
+    clicked
+}
+
+/// The favourite starred, or its star taken off, said in the status line.
+fn toggle_star(editor: &mut Editor, favourite: &Favourite, label: &str) {
+    match super::interface::toggle_favourite(favourite) {
+        Ok(true) => editor.message = format!("{label} is a favourite now"),
+        Ok(false) => editor.message = format!("{label} is not a favourite any more"),
+        Err(why) => editor.refuse(format!("{label}: {why}")),
+    }
 }
 
 /// The palette, when it is open.
@@ -119,6 +158,7 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     let width = (em * WIDTH_EMS).min(display_w * WIDTH_SHARE);
     let mut close = false;
     let mut run = None;
+    let mut starred: Option<(Favourite, String)> = None;
     ui.window("Do what?##command_palette")
         .flags(
             WindowFlags::NO_SAVED_SETTINGS
@@ -144,14 +184,22 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
                 editor.palette.moved = true;
             }
             let right = ui.window_width() - ui.clone_style().window_padding()[0] * 2.0;
+            let favourites = super::interface::favourites();
+            // The tails end before the stars' column.
+            let star_column = ui.text_line_height() + ui.clone_style().item_spacing()[0];
             ui.child_window("##palette_list")
                 .size([0.0, ui.frame_height_with_spacing() * LINES])
                 .build(ui, || {
                     for (row, &at) in shown.iter().enumerate() {
                         let entry = &entries[at];
                         let here = row == editor.palette.chosen;
-                        if line(ui, entry, here, at, right, true) {
+                        if line(ui, entry, here, at, right - star_column, true) {
                             run = Some(entry.action);
+                        }
+                        if let Some(favourite) = &entry.favourite
+                            && star(ui, favourites.has(favourite), at, right)
+                        {
+                            starred = Some((favourite.clone(), entry.label.clone()));
                         }
                         if here && std::mem::take(&mut editor.palette.moved) {
                             ui.set_scroll_here_y(0.5);
@@ -172,7 +220,7 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
             }
             ui.separator();
             ui.text_disabled(format!(
-                "{} of {} commands | Enter does it | Up / Down chooses | Esc closes",
+                "{} of {} commands | Enter does it | Up / Down chooses | Ctrl+F stars | Esc closes",
                 count,
                 entries.len()
             ));
@@ -189,7 +237,22 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
             if ui.is_key_pressed(Key::Escape) {
                 close = true;
             }
+            if ui.io().key_ctrl()
+                && ui.is_key_pressed(Key::F)
+                && let Some(entry) = chosen
+            {
+                match &entry.favourite {
+                    Some(favourite) => starred = Some((favourite.clone(), entry.label.clone())),
+                    None => editor.refuse(format!(
+                        "{}: a mode's tool cannot be a favourite",
+                        entry.label
+                    )),
+                }
+            }
         });
+    if let Some((favourite, label)) = starred {
+        toggle_star(editor, &favourite, &label);
+    }
     if let Some(action) = run {
         editor.palette.open = false;
         run_action(editor, action);

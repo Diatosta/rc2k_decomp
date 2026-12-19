@@ -50,15 +50,16 @@ impl PickNames {
     }
 }
 
-/// The corner points of face `n` as picking names them: a drawn face's corners, an object's one
-/// point; `None` for no such face or one that is neither.
+/// The corner points of face `n` as picking names them: a drawn face's corners, a marker's one
+/// point (an object's, a lamp's, a camera's, a sound's: every marker can be picked); `None` for no
+/// such face.
 fn corner_points(editor: &Editor, n: u32) -> Option<Vec<u32>> {
     let face = editor.image.faces.get(n as usize)?;
-    if is_object(face) {
-        let point = dword(face, 4);
-        return ((point as usize) < editor.image.points.len()).then(|| vec![point]);
+    if rc2k_core::stage_edit::image::is_drawn(face) {
+        return Some(editor.image.corner_numbers(face));
     }
-    rc2k_core::stage_edit::image::is_drawn(face).then(|| editor.image.corner_numbers(face))
+    let point = dword(face, 4);
+    ((point as usize) < editor.image.points.len()).then(|| vec![point])
 }
 
 impl Editor {
@@ -108,8 +109,14 @@ impl Editor {
 
     /// The picks of `names` found in the course as it is now. `follow` gives the number a face has
     /// now when the edit kept its number (`None`: the edit numbered it anew, or the edit does not
-    /// say).
-    pub fn refind_picks(&mut self, names: &PickNames, follow: &dyn Fn(u32) -> Option<u32>) {
+    /// say). Returns what to say when picked faces were not found again (they are let go: the edit
+    /// took them away, or they stand nowhere they can be found), for the status line.
+    #[must_use]
+    pub fn refind_picks(
+        &mut self,
+        names: &PickNames,
+        follow: &dyn Fn(u32) -> Option<u32>,
+    ) -> Option<String> {
         let shape = |n: u32| {
             Some(Shape {
                 corners: corner_points(self, n)?,
@@ -123,14 +130,14 @@ impl Editor {
             shape: &shape,
             fresh: &fresh,
         };
-        let selected = refind::faces(&names.faces, follow, &after);
+        let faces = refind::found(&names.faces, follow, &after);
         let picked = names.picked.as_ref().and_then(|name| {
             refind::faces(std::slice::from_ref(name), follow, &after)
                 .first()
                 .copied()
         });
         let found = refind::corners(&names.corners, follow, &after);
-        self.selected = selected.into_iter().collect();
+        self.selected = faces.faces.into_iter().collect();
         self.hits = picked
             .map(|face| {
                 vec![Hit {
@@ -145,6 +152,13 @@ impl Editor {
         corner_picks::add_new(&self.image.points, &mut picks, &found);
         self.merge_picks = picks;
         self.sync_corners();
+        (faces.lost > 0).then(|| {
+            let what = super::words::count(faces.lost, "picked face");
+            crate::program_log::log(&format!(
+                "editor: {what} not found again after the course was made again (let go)"
+            ));
+            format!("{what} not found again (taken away or moved off) and let go")
+        })
     }
 
     /// The picks after a step of the session that added or deleted faces: each face follows its

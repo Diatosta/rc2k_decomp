@@ -499,7 +499,11 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
                 }
             }
             Op::Popup { items } => {
-                editor.modes.popup = Some(Popup { items, fresh: true });
+                editor.modes.popup = Some(Popup {
+                    items,
+                    fresh: true,
+                    chosen: None,
+                });
             }
             Op::Hide { faces } => {
                 editor.view_hidden.extend(faces);
@@ -1124,8 +1128,10 @@ pub(super) fn shelf(ui: &Ui, editor: &mut Editor, wide: f32) {
     editor.modes.requests.extend(asks);
 }
 
-/// The popup a command asked for, at the mouse: a click on an item is the pick.
+/// The popup a command asked for, at the mouse: a click on an item is the pick, or Enter on the one
+/// Up and Down highlight; Left and Escape close it.
 pub(super) fn popup(ui: &Ui, editor: &mut Editor) {
+    use rc2k_core::stage_edit::commands::{MenuMove, menu_key};
     let Some(shown) = editor.modes.popup.as_mut() else {
         return;
     };
@@ -1134,15 +1140,37 @@ pub(super) fn popup(ui: &Ui, editor: &mut Editor) {
     }
     let items = shown.items.clone();
     let mut picked = None;
+    let mut lit = shown.chosen;
     ui.popup(POPUP, || {
-        for item in &items {
-            if ui.selectable(&item.label) {
+        let moved = super::context_menu::mouse_moved(ui);
+        for (n, item) in items.iter().enumerate() {
+            if ui
+                .selectable_config(&item.label)
+                .selected(lit == Some(n))
+                .build()
+            {
                 picked = Some(item.token);
+            }
+            if moved && ui.is_item_hovered() {
+                lit = Some(n);
+            }
+        }
+        if let Some(key) = super::context_menu::key_pressed(ui) {
+            match menu_key(lit, items.len(), key) {
+                MenuMove::Choose(n) => lit = Some(n),
+                MenuMove::Run(n) => {
+                    picked = Some(items[n].token);
+                    ui.close_current_popup();
+                }
+                MenuMove::Back | MenuMove::Close => ui.close_current_popup(),
+                MenuMove::Stay => {}
             }
         }
     });
+    shown.chosen = lit;
     if picked.is_some() || !ui.is_popup_open(POPUP) {
         editor.modes.popup = None;
+        super::context_menu::closed(editor);
     }
     if let Some(token) = picked {
         editor.modes.requests.push(Request::PopupPick(token));

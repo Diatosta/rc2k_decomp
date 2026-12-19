@@ -16,6 +16,7 @@ use crate::platform::ffi::imgui::ui::{MouseButton, Ui, WindowFlags};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::dropper::{Parts, Taken};
+use rc2k_core::stage_edit::favourites::Clicked;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
@@ -361,7 +362,9 @@ fn step_stage(editor: &mut Editor, redo: bool) -> bool {
             .numbers()
             .filter_map(|f| Some((f, follow(f)?)))
             .collect();
-        editor.refind_picks(&names, &|face| kept.get(&face).copied());
+        if let Some(note) = editor.refind_picks(&names, &|face| kept.get(&face).copied()) {
+            editor.message = format!("{}; {note}", editor.message);
+        }
     }
     if did_any {
         editor.message = format!(
@@ -1275,14 +1278,20 @@ fn begin_grab(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
         editor.refuse("nothing to grab: pick a face (or, picking corners, a corner) first");
         return;
     };
-    let origin = handle::in_units(middle);
     let normal = super::run::forward(&editor.camera);
-    let start = screen
-        .projection
-        .ray(game_place(screen, at))
-        .and_then(|ray| handle::on_plane(&ray, origin, normal));
-    let Some(start) = start else {
-        editor.refuse("cannot grab: the selection is behind the view");
+    let Some(ray) = screen.projection.ray(game_place(screen, at)) else {
+        editor.refuse(
+            "cannot grab: the view cannot be turned back into a line of sight at the mouse",
+        );
+        return;
+    };
+    // The mouse moves the selection on a plane facing the view: through its middle, or, when that
+    // is behind the view or beside it, ahead of the view (so a selection out of sight moves too).
+    let origin = handle::grab_plane(ray.origin, normal, handle::in_units(middle));
+    let Some(start) = handle::on_plane(&ray, origin, normal) else {
+        editor.refuse(
+            "cannot grab: the mouse's line of sight runs along the view's plane (turn the view)",
+        );
         return;
     };
     editor.grab = Some(Grab {
@@ -1292,9 +1301,10 @@ fn begin_grab(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
         start,
         lock: None,
         offset: [0.0; 3],
+        typed: Default::default(),
     });
     editor.message =
-        "grab: move the mouse; X, Y, Z lock an axis; a click or Enter keeps it, Escape or a right click cancels"
+        "grab: move the mouse; X, Y, Z lock an axis (then type a distance in metres); a click or Enter keeps it, Escape or a right click cancels"
             .to_owned();
 }
 
@@ -1307,11 +1317,19 @@ fn follow_grab(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
         .projection
         .ray(game_place(screen, at))
         .and_then(|ray| handle::on_plane(&ray, grab.origin, grab.normal));
-    if let Some(hit) = hit {
+    // A distance typed along the locked axis is the move, wherever the mouse is.
+    let typed = grab.lock.zip(grab.typed.value());
+    if let Some((axis, metres)) = typed {
+        let mut offset = [0.0; 3];
+        offset[axis.index()] = metres;
+        grab.offset = offset;
+    } else if let Some(hit) = hit {
         grab.offset = handle::grab_offset(grab.start, hit, grab.lock);
-        editor.points_stale = true;
-        editor.course_changed();
+    } else {
+        return;
     }
+    editor.points_stale = true;
+    editor.course_changed();
 }
 
 /// The grab kept: the move is a step of the session.
@@ -1370,8 +1388,23 @@ pub(super) fn blender_keys(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if let Some(axis) = asks.lock
         && let Some(grab) = editor.grab.as_mut()
     {
-        // The same key again lets the lock go.
+        // The same key again lets the lock go; a distance typed for one axis is not one for another.
         grab.lock = (grab.lock != Some(axis)).then_some(axis);
+        grab.typed = Default::default();
+        follow_grab(editor, screen, ui.mouse_pos());
+    }
+    if asks.typed
+        && let Some(grab) = editor.grab.as_ref()
+    {
+        editor.message = match grab.lock {
+            Some(axis) if !grab.typed.is_empty() => format!(
+                "grab: {} {} m typed (Backspace edits; a click or Enter keeps it)",
+                axis.name(),
+                grab.typed.as_str()
+            ),
+            _ => "grab: the mouse moves it again (X, Y, Z lock an axis to type a distance)"
+                .to_owned(),
+        };
         follow_grab(editor, screen, ui.mouse_pos());
     }
     if asks.keep {
@@ -1411,31 +1444,72 @@ fn ask_merge(editor: &mut Editor, kind: MergeKind) {
             .map(|why| format!("not collapsed: {why}")),
     };
     match refused {
-        Some(why) => editor.refuse(why),
+        Some(why) => {
+            editor.context.back = false;
+            editor.refuse(why);
+        }
         None => editor.merge_ask = Some(kind),
     }
 }
 
 /// The merge menu (Ctrl+J, Ctrl+Shift+J, Collapse), at the mouse: where the merged corners go. Escape
-/// or a click outside closes it. Hovering an entry of the pairs' or the strip's shows the pairs.
+/// or a click outside closes it; Up, Down and Enter choose by the keyboard, and Left goes back to the
+/// right-click menu when it was opened from there. Hovering (or highlighting) an entry of the pairs'
+/// or the strip's shows the pairs.
 pub(super) fn merge_menu(ui: &Ui, editor: &mut Editor) {
+    use rc2k_core::stage_edit::commands::{MenuMove, menu_key};
     const MENU: &str = "merge corners";
     if let Some(kind) = editor.merge_ask.take() {
         editor.merge_kind = kind;
+        editor.merge_chosen = None;
+        editor.merge_back = std::mem::take(&mut editor.context.back);
         ui.open_popup(MENU);
     }
     let kind = editor.merge_kind;
     let mut chosen = None;
     let mut hovered = false;
+    let mut back = false;
+    let mut lit = editor.merge_chosen;
     ui.popup(MENU, || {
-        for (place, name) in Place::ALL.into_iter().zip(kind.names()) {
-            if ui.selectable(name) {
+        let moved = super::context_menu::mouse_moved(ui);
+        let places: Vec<(Place, &str)> = Place::ALL.into_iter().zip(kind.names()).collect();
+        for (n, &(place, name)) in places.iter().enumerate() {
+            if ui.selectable_config(name).selected(lit == Some(n)).build() {
                 chosen = Some(place);
             }
-            hovered |= ui.is_item_hovered();
+            if ui.is_item_hovered() {
+                hovered = true;
+                if moved {
+                    lit = Some(n);
+                }
+            }
         }
+        if let Some(key) = super::context_menu::key_pressed(ui) {
+            match menu_key(lit, places.len(), key) {
+                MenuMove::Choose(n) => lit = Some(n),
+                MenuMove::Run(n) => {
+                    chosen = Some(places[n].0);
+                    ui.close_current_popup();
+                }
+                MenuMove::Back => {
+                    back = true;
+                    ui.close_current_popup();
+                }
+                MenuMove::Close => ui.close_current_popup(),
+                MenuMove::Stay => {}
+            }
+        }
+        hovered |= lit.is_some();
     });
+    editor.merge_chosen = lit;
+    let was_open = editor.merge_open;
     editor.merge_open = ui.is_popup_open(MENU);
+    if was_open && !editor.merge_open {
+        super::context_menu::closed(editor);
+    }
+    if back && editor.merge_back {
+        editor.context.reopen = true;
+    }
     if hovered {
         show_pairs(editor, kind);
     }
@@ -1885,30 +1959,51 @@ fn right_button(ui: &Ui, screen: &Screen, editor: &mut Editor, at: [f32; 2]) {
     let click = press.is_click();
     editor.context.press = None;
     if click {
-        if editor.tool == Tool::Move && editor.map.is_none() {
-            pick_for_menu(editor, screen, at);
-        }
+        editor.context.clicked = pick_for_menu(editor, screen, at);
         editor.context.ask = true;
     }
 }
 
-/// A right click on a face that is not selected picks it first (as Blender's does); one on a face
-/// of the selection, or on nothing, leaves the selection as it is.
-fn pick_for_menu(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+/// What a right click is on, for the menu's favourites. With the Move tool (or a mode's), a right
+/// click on a face that is not selected picks it first (as Blender's does); one on a face of the
+/// selection, or on nothing, leaves the selection as it is.
+fn pick_for_menu(editor: &mut Editor, screen: &Screen, at: [f32; 2]) -> Clicked {
+    if editor.map.is_some() {
+        return Clicked::Ground;
+    }
+    if editor.tool == Tool::Line {
+        let point = editor.lines.current.is_some() && !editor.lines.selected.is_empty();
+        return if point {
+            Clicked::LinePoint
+        } else {
+            Clicked::Ground
+        };
+    }
     let game = [
         f64::from(at[0] / screen.scale[0]),
         f64::from(at[1] / screen.scale[1]),
     ];
     let Some(ray) = screen.projection.ray(game) else {
-        return;
+        return Clicked::Ground;
     };
-    let under = pick(&editor.image, &ray, |f| editor.pickable(f))
+    let Some(face) = pick(&editor.image, &ray, |f| editor.pickable(f))
         .first()
-        .map(|h| h.face);
-    if let Some(face) = under
-        && !editor.selected.contains(&face)
-    {
+        .map(|h| h.face)
+    else {
+        return Clicked::Ground;
+    };
+    if !matches!(editor.tool, Tool::Move | Tool::Mod) {
+        return Clicked::Ground;
+    }
+    if !editor.selected.contains(&face) && editor.tool == Tool::Move {
         pick_at(editor, &screen.projection, game, false);
+    }
+    if editor.mode == Mode::Corner {
+        Clicked::Corner
+    } else if super::host_edits::is_object_face(editor, face) {
+        Clicked::Object
+    } else {
+        Clicked::Face
     }
 }
 

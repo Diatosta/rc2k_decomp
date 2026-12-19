@@ -888,7 +888,7 @@ the entries after it bring the other corners, of different faces in each entry, 
 brings a corner of a face from each, 12 at most (fields `corner1` .. `corner12`; documents written when it held four
 read as they were); more picks are refused with that reason, and rows of places merge in pairs instead), **Ctrl+T** (the editor's own key: the face picked last gives its picture to the other selected faces) and the
 editor's own **Del** (take away: the picked faces are deleted from the built course, a *Delete a face* entry), the
-Item panel's coordinates and the arrow keys (move the picked places by a *Move a corner* entry) are the stage editor's
+Item panel's coordinates, G and the handle (move the picked places by a *Move a corner* entry) are the stage editor's
 own and the mode takes them over (host edit bits `HIDE` and `MOVE_CORNERS`, calls `Hide`, `Merge`, `MergePairs`,
 `Collapse` and `Move` of `editor.translate`; `MOVE_CORNERS` also takes the merge, Ctrl+J, with the menu's choice as
 its place). Ctrl+Shift+J (*Merge in pairs*: two rows of picked places, each place of the first row meeting its partner

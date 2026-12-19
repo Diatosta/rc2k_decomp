@@ -186,11 +186,9 @@ pub(super) mod key {
     pub const RIGHT_SHIFT: usize = 0x36;
     pub const RIGHT_CONTROL: usize = 0x61;
     pub const UP: usize = 0x66;
-    pub const PAGE_UP: usize = 0x67;
     pub const LEFT: usize = 0x68;
     pub const RIGHT: usize = 0x69;
     pub const DOWN: usize = 0x6B;
-    pub const PAGE_DOWN: usize = 0x6C;
 }
 
 /// The race's steps in a second (the step clock counts hundredths).
@@ -987,6 +985,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         merge_ask: None,
         merge_open: false,
         merge_kind: rc2k_core::stage_edit::weld::MergeKind::Corners,
+        merge_chosen: None,
+        merge_back: false,
         preview: Vec::new(),
         asks: super::state::Asks::default(),
         view_hidden: std::collections::BTreeSet::new(),
@@ -1828,7 +1828,9 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.drag = None;
     editor.sculpt.reset();
     editor.new_corners.clear();
-    editor.refind_picks(&names, &|_| None);
+    if let Some(note) = editor.refind_picks(&names, &|_| None) {
+        editor.message = format!("{}; {note}", editor.message);
+    }
     editor.reload = false;
     editor.stale = false;
     editor.chosen_texture = None;
@@ -2006,7 +2008,12 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     if redo {
         super::panel::redo(editor);
     }
-    if nudge != [0; 3] {
+    // The D-pad nudges (a pad has no keys to type a grab's distance), not while a menu is open.
+    let menu_open = editor.context.open
+        || editor.context.quiet > 0
+        || editor.merge_open
+        || editor.modes.popup.is_some();
+    if nudge != [0; 3] && !menu_open {
         super::panel::nudge(editor, nudge, false);
     }
     if next_speed {
@@ -2211,11 +2218,12 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         editor.palette.toggle();
     }
     let eaten = std::mem::take(&mut editor.escape_eaten);
+    let menu_keys = super::context_menu::keys_wait(editor);
     if pressed(key::ESCAPE) && !eaten {
         if editor.palette.open {
             // The palette closes itself.
-        } else if editor.context.open {
-            // So does the menu.
+        } else if menu_keys {
+            // So do the menus of the view.
         } else if editor.boxing.take().is_some() {
             editor.message = "box cancelled".to_owned();
         } else if editor.texture_pick.disarm() {
@@ -2247,8 +2255,6 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             // Escape answers the question: Cancel.
             editor.confirm_close = false;
             editor.quit_after = false;
-        } else if editor.merge_open || editor.modes.popup.is_some() {
-            // The merge menu and a mod's popup close by themselves.
         } else if editor.tool == Tool::Mod {
             // The mod tool is told and let go; the next Escape closes the editor.
             editor.modes.requests.push(super::mode::Request::Cancel);
@@ -2261,6 +2267,11 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         } else {
             editor.request_close();
         }
+    }
+    // While a menu of the view is open its keys are the menu's (the arrows move its highlight,
+    // Enter runs a line): none of them reaches the editor's own.
+    if menu_keys {
+        return;
     }
     if !control && pressed(key::M) {
         run_command(
@@ -2483,6 +2494,19 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                     editor.asks.lock = Some(axis);
                 }
             }
+            // Along a locked axis a typed number is the distance, in metres.
+            if let Some(grab) = editor.grab.as_mut()
+                && grab.lock.is_some()
+                && editor.asks.lock.is_none()
+            {
+                for character in typed_characters(&pressed) {
+                    editor.asks.typed |= grab.typed.push(character);
+                }
+                if pressed(key::BACKSPACE) {
+                    grab.typed.backspace();
+                    editor.asks.typed = true;
+                }
+            }
             if pressed(key::ENTER) {
                 editor.asks.keep = true;
             }
@@ -2492,18 +2516,6 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             }
         } else if pressed(key::Y) && !line_grabbing && editor.tool != Tool::Line {
             run_command(editor, Cmd::Split);
-        }
-        // The arrow keys nudge in the course's axes (x right and z ahead when the camera looks along z),
-        // Page Up and Down in y; Shift makes it ten steps.
-        let arrow =
-            |plus: usize, minus: usize| i32::from(pressed(plus)) - i32::from(pressed(minus));
-        let nudge = [
-            arrow(key::RIGHT, key::LEFT),
-            arrow(key::PAGE_UP, key::PAGE_DOWN),
-            arrow(key::UP, key::DOWN),
-        ];
-        if nudge != [0; 3] {
-            super::panel::nudge(editor, nudge, down(key::SHIFT));
         }
     } else {
         if pressed(key::Z) {

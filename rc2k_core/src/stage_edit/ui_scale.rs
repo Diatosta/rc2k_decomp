@@ -15,6 +15,7 @@
 //! last_stage_mod = "my-mod"
 //! windows_open = ["item", "browser", "shelf"]
 //! shelf_open = ["Workspaces", "Edit", "View", "Camera", "Stage and mod"]
+//! favourites = ["Grab", "Collapse", "mode:connected:joins/merge"]
 //! ```
 //!
 //! `scale` multiplies the size the text would have anyway. With `follow_height` that size is
@@ -25,6 +26,9 @@
 //! (`tour`). `inset` says whether the second view is shown, and `inset_corner` and `inset_share` (of
 //! the free width, 0.15 to 0.6) where it sits and how large it is (`inset`). `point_box_open` says
 //! whether the box at the chosen road point is open (it is a small tab until the player opens it).
+//!
+//! `favourites` are the commands starred in the command palette, shown first in the right-click
+//! menu (`favourites`); without the key a first run's few are taken.
 //!
 //! `window_place` entries (`window`, `x`, `y`, `width`, `height`, in pixels) say where the player left a
 //! movable window (`window_places`); a window without one opens at the layout's first place.
@@ -37,6 +41,7 @@
 //! Item panel and the point box (`BANDS`). A name that is not one of those is refused.
 
 use super::EditError;
+use super::favourites::Favourites;
 use super::inset::{Corner, Dock, FIRST_SHARE, LEAST_SHARE, MOST_SHARE};
 use super::window_places::{LEAST_SIDE, MOST_FIGURE, NAMES, Place, WindowPlaces};
 use serde::{Deserialize, Serialize};
@@ -194,6 +199,8 @@ pub struct UiSettings {
     pub last_stage_mod: Option<String>,
     /// Where the player left the movable windows.
     pub places: WindowPlaces,
+    /// The commands starred in the palette.
+    pub favourites: Favourites,
 }
 
 impl Default for UiSettings {
@@ -211,6 +218,7 @@ impl Default for UiSettings {
             bands: Named::first(&BANDS),
             last_stage_mod: None,
             places: WindowPlaces::default(),
+            favourites: Favourites::default(),
         }
     }
 }
@@ -254,6 +262,8 @@ struct FileText {
     bands_open: Option<Vec<String>>,
     #[serde(default)]
     last_stage_mod: Option<String>,
+    #[serde(default)]
+    favourites: Option<Vec<String>>,
     #[serde(default)]
     window_place: Vec<PlaceText>,
 }
@@ -388,6 +398,7 @@ impl UiSettings {
             bands: Named::read(&BANDS, file.bands_open, "bands_open")?,
             last_stage_mod: file.last_stage_mod,
             places,
+            favourites: Favourites::read(file.favourites)?,
         })
     }
 
@@ -418,6 +429,7 @@ impl UiSettings {
                     height: p.size[1],
                 })
                 .collect(),
+            favourites: Some(self.favourites.names()),
         };
         let body = toml::to_string(&file).map_err(|e| {
             EditError::new(format!("the interface settings cannot be written: {e}"))
@@ -534,6 +546,11 @@ mod tests {
                     size: [300.0, 200.0],
                 },
             ),
+            favourites: super::super::favourites::Favourites::read(Some(vec![
+                "Collapse".to_owned(),
+                "mode:connected:joins/merge".to_owned(),
+            ]))
+            .unwrap(),
         };
         assert_eq!(UiSettings::parse(&s.to_text().unwrap()).unwrap(), s);
         // Only the format is required.
@@ -546,6 +563,7 @@ mod tests {
             ("format = 2", "format 2"),
             ("format = 1\nscale = 9.0", "outside"),
             ("format = 1\nlast_stage_mod = \"Bad Id\"", "last_stage_mod"),
+            ("format = 1\nfavourites = [\"Nothing\"]", "favourites"),
             ("format = 1\nscale = 0.1", "outside"),
             ("format = 1\nscale = nan", "outside"),
             ("format = 1\nzoom = 3", "zoom"),
