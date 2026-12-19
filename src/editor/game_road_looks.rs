@@ -8,6 +8,7 @@ use super::state::Editor;
 use crate::owners::Owners;
 use crate::programs::game_files::unpacked;
 use rc2k_core::files::ansi::ansi_text;
+use rc2k_core::gfx::big_picture::{BigPicture, decode};
 use rc2k_core::mods::rally::COURSES;
 use rc2k_core::programs::host::FileError;
 use rc2k_core::programs::limits::MAX_FILE_BYTES;
@@ -15,10 +16,14 @@ use rc2k_core::race::stage_files::{KIND_RECORD, PREFS_SIZE, StagePrefsFile};
 use rc2k_core::stage_edit::default_lists::surfaces_of;
 use rc2k_core::stage_edit::game_road_looks::{
     GameLook, Group, MOST_BYTES, StageRoute, cache_text, gather, grouped, install_key, read_cache,
+    see_through,
 };
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::road_preset::built_in;
 use rc2k_core::stage_edit::road_scan::route_steps;
+use rc2k_core::stage_edit::thumbnail::region;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
@@ -235,15 +240,51 @@ pub fn scan() -> Result<Vec<GameLook>, String> {
             routes.push(route);
         }
     }
-    let surfaces = |kind: u32| {
-        usize::try_from(kind)
-            .ok()
-            .and_then(|k| k.checked_mul(KIND_RECORD))
-            .and_then(|at| info.get(at..at.checked_add(KIND_RECORD)?))
-            .map(surfaces_of)
-            .unwrap_or_default()
+    let surfaces = |kind: u32| record_of(&info, kind).map(surfaces_of).unwrap_or_default();
+    let sheets: RefCell<HashMap<u32, Option<BigPicture>>> = RefCell::new(HashMap::new());
+    let clear = |kind: u32| {
+        let Some(record) = record_of(&info, kind) else {
+            return false;
+        };
+        let picture = kind / 16;
+        let mut sheets = sheets.borrow_mut();
+        let Some(sheet) = sheets
+            .entry(picture)
+            .or_insert_with(|| read_picture(picture))
+        else {
+            return false;
+        };
+        let Some(part) = region(record, (sheet.width, sheet.height)) else {
+            return false;
+        };
+        see_through((part.y..part.y + part.height).flat_map(|y| {
+            let row = (y * sheet.width) as usize;
+            sheet.pixels[row + part.x as usize..row + (part.x + part.width) as usize]
+                .iter()
+                .copied()
+        }))
     };
-    Ok(gather(&routes, &surfaces))
+    Ok(gather(&routes, &surfaces, &clear))
+}
+
+/// The game's texture record of `kind` in the records `info`.
+fn record_of(info: &[u8], kind: u32) -> Option<&[u8]> {
+    usize::try_from(kind)
+        .ok()
+        .and_then(|k| k.checked_mul(KIND_RECORD))
+        .and_then(|at| info.get(at..at.checked_add(KIND_RECORD)?))
+}
+
+/// The game's own picture `number` as the game reads it (a replacement PNG first), when there is one
+/// that decodes.
+fn read_picture(number: u32) -> Option<BigPicture> {
+    super::thumbs::picture_paths(number)
+        .iter()
+        .find_map(|path| {
+            let path = ansi_text(path);
+            let bytes = std::fs::read(host(&path).ok()?).ok()?;
+            decode(&bytes).ok()
+        })
 }
 
 /// The route of the game's stage `course` from its files; none when the stage is not in the

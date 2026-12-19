@@ -21,6 +21,11 @@ fn surfaces(kind: u32) -> Vec<u8> {
     }
 }
 
+/// No picture is see-through.
+fn opaque(_: u32) -> bool {
+    false
+}
+
 fn name(course: u32) -> String {
     format!("Stage {course}")
 }
@@ -36,6 +41,7 @@ fn a_pattern_and_a_long_stretch_of_one_picture_are_looks_and_short_ones_are_not(
             steps: steps(&road, 3),
         }],
         &surfaces,
+        &opaque,
     );
     let rounds: Vec<&[u32]> = looks.iter().map(|l| l.kinds.as_slice()).collect();
     assert_eq!(rounds, vec![&[100][..], &[101, 102][..]]);
@@ -59,6 +65,7 @@ fn the_same_round_in_two_stages_is_one_look_naming_both_and_met_at_any_piece() {
             },
         ],
         &surfaces,
+        &opaque,
     );
     assert_eq!(looks.len(), 1);
     assert_eq!(looks[0].kinds, vec![100, 101, 102]);
@@ -78,6 +85,7 @@ fn the_same_round_in_two_stages_is_one_look_naming_both_and_met_at_any_piece() {
             .concat(),
         }],
         &surfaces,
+        &opaque,
     );
     assert_eq!(two.len(), 2);
 }
@@ -93,6 +101,7 @@ fn within_a_stage_the_longest_look_comes_first() {
             steps: steps(&road, 1),
         }],
         &surfaces,
+        &opaque,
     );
     assert_eq!(looks[0].kinds, vec![200]);
     assert_eq!(looks[1].kinds, vec![100]);
@@ -132,6 +141,7 @@ fn looks_are_named_by_stage_and_surface_and_grouped_by_the_rallys_region() {
             },
         ],
         &surfaces,
+        &opaque,
     );
     let groups = grouped(&looks, &name, &[]);
     let regions: Vec<&str> = groups.iter().map(|g| g.region).collect();
@@ -157,6 +167,7 @@ fn a_look_the_list_has_already_is_left_out_whichever_piece_it_starts_at() {
             steps: steps(&[100, 101, 102].repeat(3), 0),
         }],
         &surfaces,
+        &opaque,
     );
     let favourite = RoadPreset {
         name: "Mine".to_owned(),
@@ -183,6 +194,7 @@ fn the_cache_reads_back_only_for_the_same_files() {
             steps: steps(&[100, 101].repeat(3), 4),
         }],
         &surfaces,
+        &opaque,
     );
     let files = vec![
         ("files/levels/level41/cdat00c.sq".to_owned(), Some((10, 20))),
@@ -202,7 +214,7 @@ fn the_cache_reads_back_only_for_the_same_files() {
     assert_ne!(install_key(&other), key);
     // Another format is made again; a damaged file or a look that is none is refused.
     assert_eq!(
-        read_cache(&text.replace("format = 1", "format = 2"), key).unwrap(),
+        read_cache(&text.replace("format = 2", "format = 3"), key).unwrap(),
         None
     );
     assert!(read_cache("not toml [", key).is_err());
@@ -235,6 +247,7 @@ fn a_name_too_long_is_cut_to_a_presets_and_keeps_its_number() {
             .concat(),
         }],
         &surfaces,
+        &opaque,
     );
     let long = |_| "A stage with a very long name indeed, longer".to_owned();
     let groups = grouped(&looks, &long, &[]);
@@ -253,4 +266,59 @@ fn a_name_too_long_is_cut_to_a_presets_and_keeps_its_number() {
     for look in &groups[0].looks {
         look.preset.check().unwrap();
     }
+}
+
+#[test]
+fn a_run_with_a_see_through_or_water_picture_is_left_out_and_counted() {
+    // Kinds 400.. are water; kind 102 is see-through.
+    let surfaces = |kind: u32| {
+        if kind / 100 == 4 {
+            vec![5]
+        } else {
+            surfaces(kind)
+        }
+    };
+    let clear = |kind: u32| kind == 102;
+    let looks = gather(
+        &[StageRoute {
+            course: 41,
+            steps: [
+                steps(&[100, 102].repeat(3), 0),
+                steps(&[9], 0),
+                steps(&[400, 101].repeat(3), 0),
+                steps(&[9], 0),
+                steps(&[100, 101].repeat(3), 0),
+            ]
+            .concat(),
+        }],
+        &surfaces,
+        &clear,
+    );
+    let kept: Vec<bool> = looks.iter().map(|l| l.not_a_road).collect();
+    assert_eq!(kept, vec![true, true, false]);
+    let groups = grouped(&looks, &name, &[]);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].left_out, 2);
+    let names: Vec<&str> = groups[0]
+        .looks
+        .iter()
+        .map(|l| l.preset.name.as_str())
+        .collect();
+    assert_eq!(names, vec!["Stage 41, gravel, 2 pieces"]);
+    // The flag goes through the cache.
+    let text = cache_text(1, &looks).unwrap();
+    assert_eq!(read_cache(&text, 1).unwrap(), Some(looks));
+}
+
+#[test]
+fn a_picture_is_see_through_when_enough_of_it_is_the_colour_key() {
+    let opaque_pixel = 0xFF80_8080u32;
+    let mut pixels = vec![opaque_pixel; 1000];
+    assert!(!see_through(pixels.iter().copied()));
+    // A stray keyed pixel or a few is not enough; one in a hundred is.
+    pixels[..9].fill(0);
+    assert!(!see_through(pixels.iter().copied()));
+    pixels[9] = 0;
+    assert!(see_through(pixels.iter().copied()));
+    assert!(!see_through(std::iter::empty()));
 }

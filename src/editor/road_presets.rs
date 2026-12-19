@@ -399,7 +399,7 @@ fn ready_made(ui: &Ui, panel: &mut RoadPanel) -> Option<RoadPreset> {
             if groups.is_empty() {
                 ui.text_disabled("none found");
             }
-            for group in groups {
+            for group in groups.iter().filter(|g| !g.looks.is_empty()) {
                 let _id = ui.push_id(group.region);
                 if !ui.collapsing_header(
                     format!("{} ({})", group.region, group.looks.len()),

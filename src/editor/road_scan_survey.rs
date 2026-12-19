@@ -82,13 +82,24 @@ fn the_game_road_looks_by_region() {
         &favourites,
     );
     let listed: usize = groups.iter().map(|g| g.looks.len()).sum();
+    for look in looks.iter().filter(|l| l.not_a_road) {
+        println!(
+            "left out: {:?} in {:?} ({:?})",
+            look.kinds, look.courses, look.surfaces
+        );
+    }
     println!(
         "{listed} listed in {} regions (and {} favourites)",
         groups.len(),
         favourites.len()
     );
     for group in &groups {
-        println!("{}: {} looks", group.region, group.looks.len());
+        println!(
+            "{}: {} looks, {} left out (see-through or water)",
+            group.region,
+            group.looks.len(),
+            group.left_out
+        );
         for look in &group.looks {
             println!("  {}: {}", look.preset.name, look.describe());
         }

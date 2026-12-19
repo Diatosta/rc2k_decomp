@@ -22,6 +22,12 @@ use serde::{Deserialize, Serialize};
 pub const LEAST_ROUNDS: usize = 3;
 /// How many faces one after another of one picture make a look of the road of that picture alone.
 pub const LEAST_PLAIN_FACES: usize = 24;
+/// The surface kind of water (`describe::SURFACE_NAMES`).
+const WATER: u8 = 5;
+/// The share (per mille) of a picture's pixels that are see-through (the game's colour key) for the
+/// picture to be one the ground shows through: a road's own picture has none.
+const SEE_THROUGH_PER_MILLE: usize = 10;
+
 /// The share (per cent) of a look's surfaces a second one must have to be named beside the first.
 const SECOND_SURFACE_PER_CENT: usize = 25;
 
@@ -48,6 +54,23 @@ pub struct GameLook {
     /// The surface kinds its pictures' cells have, the most first (`describe::SURFACE_NAMES`), with
     /// how many of its pictures have each.
     pub surfaces: Vec<(u8, usize)>,
+    /// A run that is no road to lay: one of its pictures is see-through (what lies under the
+    /// face shows through it) or is water (a ford, a splash). The list leaves it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_a_road: bool,
+}
+
+/// Whether a picture's part is one the ground shows through: at least `SEE_THROUGH_PER_MILLE`
+/// of its pixels see-through (alpha 0, the game's colour key). `pixels` are 0xAARRGGBB.
+pub fn see_through(pixels: impl Iterator<Item = u32>) -> bool {
+    let (mut all, mut clear) = (0usize, 0usize);
+    for pixel in pixels {
+        all += 1;
+        if pixel >> 24 == 0 {
+            clear += 1;
+        }
+    }
+    all > 0 && clear * 1000 >= all * SEE_THROUGH_PER_MILLE
 }
 
 /// The lexically smallest turn of `kinds`: the same round however it is met.
@@ -121,8 +144,13 @@ fn most_order(orders: &[Option<u8>]) -> Option<u8> {
 
 /// The looks of the game's roads, from the stages' routes: each round once, with every stage it is
 /// in, in the order of the game's stage table (`COURSES`), within a stage the longest first.
-/// `surfaces` gives the surface kinds a texture kind's four cells have, each once.
-pub fn gather(routes: &[StageRoute], surfaces: &dyn Fn(u32) -> Vec<u8>) -> Vec<GameLook> {
+/// `surfaces` gives the surface kinds a texture kind's four cells have, each once; `clear` whether
+/// a texture kind's picture is see-through (`see_through`).
+pub fn gather(
+    routes: &[StageRoute],
+    surfaces: &dyn Fn(u32) -> Vec<u8>,
+    clear: &dyn Fn(u32) -> bool,
+) -> Vec<GameLook> {
     struct Gathered {
         look: GameLook,
         orders: Vec<Option<u8>>,
@@ -154,6 +182,7 @@ pub fn gather(routes: &[StageRoute], surfaces: &dyn Fn(u32) -> Vec<u8>) -> Vec<G
                         courses: vec![route.course],
                         faces: stretch.faces,
                         surfaces: Vec::new(),
+                        not_a_road: false,
                     },
                     orders: stretch.orders,
                     first_place: place,
@@ -168,6 +197,10 @@ pub fn gather(routes: &[StageRoute], surfaces: &dyn Fn(u32) -> Vec<u8>) -> Vec<G
             let mut look = g.look;
             look.order = most_order(&g.orders);
             look.surfaces = surface_counts(&look.kinds, surfaces);
+            look.not_a_road = look
+                .kinds
+                .iter()
+                .any(|&k| clear(k) || surfaces(k).contains(&WATER));
             look
         })
         .collect()
@@ -256,6 +289,8 @@ impl Listed {
 pub struct Group {
     pub region: &'static str,
     pub looks: Vec<Listed>,
+    /// How many of the region's runs were left out as no road (`GameLook::not_a_road`).
+    pub left_out: usize,
 }
 
 /// The looks named and grouped: each by the first stage it is in (`stage_name`), its surface and,
@@ -283,6 +318,7 @@ pub fn grouped(
         .map(|&(_, region)| Group {
             region,
             looks: Vec::new(),
+            left_out: 0,
         })
         .collect();
     let mut names: Vec<String> = Vec::new();
@@ -301,6 +337,12 @@ pub fn grouped(
         let Some(region) = region_of(first) else {
             continue;
         };
+        if look.not_a_road {
+            if let Some(group) = groups.iter_mut().find(|g| g.region == region) {
+                group.left_out += 1;
+            }
+            continue;
+        }
         let pieces = match look.kinds.len() {
             1 => String::new(),
             n => format!(", {n} pieces"),
@@ -331,7 +373,7 @@ pub fn grouped(
             });
         }
     }
-    groups.retain(|g| !g.looks.is_empty());
+    groups.retain(|g| !g.looks.is_empty() || g.left_out > 0);
     groups
 }
 
@@ -349,7 +391,7 @@ fn fit_name(words: &str, n: usize) -> String {
 }
 
 /// The cache file's format.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 /// The most bytes the cache file may be.
 pub const MOST_BYTES: usize = 1 << 20;
 /// The most looks the cache file may hold.
