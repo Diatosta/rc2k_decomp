@@ -169,8 +169,16 @@ pub(super) fn find_taken_again(editor: &mut Editor) {
     let Some(taken) = editor.paint.taken else {
         return;
     };
-    let slots = kinds
-        .map(|kind| rc2k_core::stage_edit::dropper::slot_of_kind(editor.texture_kinds(), kind));
+    // The picture's entry is found again with its own record when it has one (an entry of the
+    // kind laid another way is another entry).
+    let records = [taken.record, None];
+    let slots: [Option<u16>; 2] = std::array::from_fn(|k| {
+        rc2k_core::stage_edit::dropper::slot_of_entry(
+            editor.texture_entries(),
+            kinds[k],
+            records[k],
+        )
+    });
     match slots {
         [Some(first), Some(second)] => {
             editor.paint.taken = Some(taken.with_textures(first, second));
@@ -315,7 +323,7 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) -> bool {
             take(editor, hover.face);
         } else if let Some(taken) = editor.paint.taken {
             let parts = editor.paint.parts;
-            if give(editor, &[hover.face], Gift::Look(taken, parts)) {
+            if give(editor, &[hover.face], Gift::Look(Box::new(taken), parts)) {
                 editor.message = format!("face {} has the look", hover.face);
             }
         }
@@ -360,7 +368,7 @@ fn refresh_hover(editor: &mut Editor, screen: &Screen, at: [f32; 2], wanted: boo
 
 /// The look of face `face` taken; the eyedropper is up for the clicks that follow.
 fn take(editor: &mut Editor, face: u32) {
-    let Some(taken) = editor.image.faces.get(face as usize).and_then(Taken::of) else {
+    let Some(taken) = super::give::taken_of(editor, face) else {
         editor.refuse("not taken: that is not a drawn face");
         return;
     };
@@ -463,7 +471,7 @@ fn release(editor: &mut Editor) {
     let gift = match going.what {
         What::Picture => Gift::Picture(editor.chosen_texture.unwrap_or_default()),
         What::Look => match editor.paint.taken {
-            Some(taken) => Gift::Look(taken, editor.paint.parts),
+            Some(taken) => Gift::Look(Box::new(taken), editor.paint.parts),
             None => return,
         },
         What::Lighten => Gift::Light(LightEdit::Step(editor.paint.light_step as i16)),
@@ -612,6 +620,7 @@ fn contents(ui: &Ui, editor: &mut Editor) {
         .taken
         .map(|taken| taken_picture(editor, &taken))
         .unwrap_or_default();
+    let in_mode = editor.program.is_some();
     let tool = &mut editor.paint;
     ui.text("Paint (hold X and sweep with the left button)");
     for what in What::ALL {
@@ -653,7 +662,23 @@ fn contents(ui: &Ui, editor: &mut Editor) {
                 "Light: {}, {}, {}, {} at the corners",
                 taken.lights[0], taken.lights[1], taken.lights[2], taken.lights[3]
             ));
+            if taken.look.second_texture != 0 {
+                ui.text(format!(
+                    "Opacity of the picture over: {}, {}, {}, {} at the corners",
+                    taken.opacity[0], taken.opacity[1], taken.opacity[2], taken.opacity[3]
+                ));
+            }
             ui.text(format!("Switches: {:#06x}", taken.look.switches));
+            if taken.record.is_some() {
+                ui.text_disabled("Its texture entry has a record of its own (repeat, mirror): it goes with the picture.");
+            }
+            if taken.corners.iter().any(Option::is_some) {
+                ui.text_disabled(if in_mode {
+                    "It has picture corners of its own: not given in a mod's mode (its document has no entry for them)."
+                } else {
+                    "It has picture corners of its own: they go with the picture and the lay."
+                });
+            }
             ui.text("Give:");
             ui.same_line();
             ui.checkbox(
@@ -665,10 +690,14 @@ fn contents(ui: &Ui, editor: &mut Editor) {
             ui.checkbox("light##give", &mut tool.parts.light);
             ui.same_line();
             ui.checkbox("switches##give", &mut tool.parts.switches);
+            if taken.look.second_texture != 0 {
+                ui.same_line();
+                ui.checkbox("opacity##give", &mut tool.parts.opacity);
+            }
             let selected: Vec<u32> = editor.selected.iter().copied().collect();
             if ui.button("Give to the selected faces") {
                 let parts = editor.paint.parts;
-                if give(editor, &selected, Gift::Look(taken, parts)) {
+                if give(editor, &selected, Gift::Look(Box::new(taken), parts)) {
                     editor.message = format!("{} face(s) have the look", selected.len());
                 }
             }

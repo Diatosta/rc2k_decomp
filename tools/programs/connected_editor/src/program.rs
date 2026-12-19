@@ -742,7 +742,12 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::Sculpted { moves } => sculpted(moves),
         HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
-        HostEditIn::LightCorners { lights, faces } => light_corners(*lights, faces),
+        HostEditIn::LightCorners { lights, faces } => {
+            corners_as_taken(TakenCorners::Light, *lights, faces)
+        }
+        HostEditIn::OverCorners { opacity, faces } => {
+            corners_as_taken(TakenCorners::Opacity, *opacity, faces)
+        }
         // An edit a later game adds: this mode makes no entry of it, and says so.
         _ => Err("the mode has no entry for this edit".to_owned()),
     };
@@ -1562,43 +1567,68 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
     ])
 }
 
-/// The corners of the faces numbered `numbers` given the light each has in `lights` (a taken
-/// look's): the corners that get one light go together, each light its own entries.
-fn light_corners(lights: [u8; 4], numbers: &[u32]) -> Result<Vec<Op>, String> {
+/// What a taken look gives the corners of faces, one value for each of a face's four corners.
+#[derive(Clone, Copy)]
+enum TakenCorners {
+    /// The corner lights.
+    Light,
+    /// The opacity of the picture over the faces' own.
+    Opacity,
+}
+
+/// The corners of the faces numbered `numbers` given the value each has in `values` (a taken
+/// look's lights or opacities, corner k of every face the taken face's corner k): the corners
+/// that get one value go together, each value its own entries, all one step.
+fn corners_as_taken(
+    what: TakenCorners,
+    values: [u8; 4],
+    numbers: &[u32],
+) -> Result<Vec<Op>, String> {
     let (names, records) = named_records(numbers)?;
-    // The corners by the light they get, the lights in the order they first come.
-    let mut by_light: Vec<(u8, Vec<(FaceRef, usize)>)> = Vec::new();
-    let mut lit = 0;
+    // The corners by the value they get, the values in the order they first come.
+    let mut by_value: Vec<(u8, Vec<(FaceRef, usize)>)> = Vec::new();
+    let mut set = 0;
     for (name, f) in names.iter().zip(&records) {
         for (k, &c) in f.corners.iter().enumerate() {
             // A triangle's fourth corner is its third.
             if c == NO_CORNER || (k == 3 && f.corners[..3].contains(&c)) {
                 continue;
             }
-            lit += 1;
-            match by_light.iter_mut().find(|(light, _)| *light == lights[k]) {
+            set += 1;
+            match by_value.iter_mut().find(|(value, _)| *value == values[k]) {
                 Some((_, corners)) => corners.push((name.clone(), k)),
-                None => by_light.push((lights[k], vec![(name.clone(), k)])),
+                None => by_value.push((values[k], vec![(name.clone(), k)])),
             }
         }
     }
     let mut ops = Vec::new();
-    for (light, corners) in by_light {
+    for (value, corners) in by_value {
         ops.extend(corner_ops(corners, |corners, runs| {
-            Entry::CornerLight(CornerLightText {
+            let text = CornerLightText {
                 corners,
-                to: Some(light),
+                to: Some(value),
                 step: None,
                 runs,
-            })
+            };
+            match what {
+                TakenCorners::Light => Entry::CornerLight(text),
+                TakenCorners::Opacity => Entry::CornerOpacity(text),
+            }
         })?);
     }
+    let (label, words) = match what {
+        TakenCorners::Light => ("light corners", "the light"),
+        TakenCorners::Opacity => (
+            "opacity of the picture over",
+            "the opacity of the picture over",
+        ),
+    };
     Ok(vec![
         Op::Group {
-            label: "light corners".into(),
+            label: label.into(),
             ops,
         },
-        status(format!("the light of {lit} corner(s) set as taken"), false),
+        status(format!("{words} of {set} corner(s) set as taken"), false),
     ])
 }
 
