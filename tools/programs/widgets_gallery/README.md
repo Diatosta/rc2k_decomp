@@ -14,6 +14,7 @@ The mod has two halves: what the game loads, in `mods/widgets_gallery/`, and the
 | `mods/widgets_gallery/mod.toml` | the manifest: the mod's id, its name and description (keys of `lang/en.toml`), and its one program |
 | `mods/widgets_gallery/lang/en.toml` | the words of every `text:` key the code names: the menu entry (`entry`), the pages' titles, labels, column heads, help lines and captions |
 | `mods/widgets_gallery/programs/gallery.png` | the picture `PictureSource::Own("programs/gallery.png")` shows first in the carousel of page 4 |
+| `mods/widgets_gallery/programs/welcome.png` | the picture page 5 shows on the game's welcome screen: 800 by 600 pixels, the size of the screen |
 | `mods/widgets_gallery/programs/widgets_gallery.wasm` | the built program (made by the build, not kept in git) |
 | `mods/widgets_gallery/README.md` | what the player sees and how to try it |
 | `tools/programs/widgets_gallery/Cargo.toml` | the crate: its name and its one dependency, the API crate `rc2k_program` |
@@ -68,6 +69,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     handlers.page_build(build_page);
     // "When the player changes a widget of one of my pages, call `page_changed`."
     handlers.page_event(page_changed);
+    // "When a game screen I showed is closed, call `screen_closed`."
+    handlers.screen_closed(screen_closed);
     Ok(handlers)
 }
 ```
@@ -122,6 +125,10 @@ match (change.token, change.value) {
     (OPEN_RESULTS, PageValue::None) => return Ok(Action::OpenPage(RESULTS_PAGE)),
     (OPEN_COLUMNS, PageValue::None) => return Ok(Action::OpenPage(COLUMNS_PAGE)),
     (OPEN_PICTURES, PageValue::None) => return Ok(Action::OpenPage(PICTURES_PAGE)),
+    (OPEN_SCREENS, PageValue::None) => return Ok(Action::OpenPage(SCREENS_PAGE)),
+    // The two buttons of page 5 show a game screen each.
+    (ASK_QUESTION, PageValue::None) => return Ok(question_screen()),
+    (SHOW_PICTURE, PageValue::None) => return Ok(picture_screen()),
     // Anything else (a list or table row picked, a question answered no) changes nothing.
     _ => {}
 }
@@ -151,7 +158,7 @@ column; a row with a token can be picked; `highlight` draws it in the colour of 
 | `Fact` | a label and a value the player cannot change (the count of presses) |
 | `State` | not a row: it changes how the row with its token is shown (a tick or cross for the switch, a colour for a list row, a line of help under the rows) |
 
-The page ends with three buttons that open the other pages.
+The page ends with four buttons that open the other pages.
 
 **7. `results_page`** is page 2: a table laid out as the game's results pages lay theirs. Its first widget is
 `Widget::Layout(PageLayout::Results)`, which is not a row: it says how the page's rows are laid on the screen.
@@ -168,6 +175,30 @@ change.
 slideshow of a car), `Car` (the 3D model of a car, turning) and `Stage` (the route of a stage, with the map of
 its country or without). Left and right go from one to the next; the caption of the one in front is on the button
 at the foot of the screen.
+
+**10. `screens_page`** is page 5: two buttons and a `Fact`. A page is the program's own (the game lays out its
+widgets); the buttons show **game screens** instead: the game's own screens, with the mod's words or picture in
+place of the game's, and a line "mod: Widgets gallery" under their title. The first button answers with
+`question_screen()`, the second with `picture_screen()`:
+
+```rust
+fn question_screen() -> Action {
+    let mut question = Question::new("text:q_text");
+    question.title = "text:q_title".into();
+    let spec = ScreenSpec::new(QUESTION_SCREEN, GameScreen::Question(question));
+    Action::ShowScreen(Box::new(spec))
+}
+```
+
+`GameScreen::Question` is the game's "are you sure?" screen with the question `q_text`; `GameScreen::Picture` (in
+`picture_screen`) is the game's welcome screen with `programs/welcome.png` over the whole screen. `QUESTION_SCREEN`
+and `PICTURE_SCREEN` are the screens' tokens, numbers the program chooses.
+
+**11. `screen_closed`: a screen closed.** The game calls it when the player closes a game screen the program
+showed, with the screen's token and the player's answer (`ScreenAnswer`): `Yes` or `No` for the question,
+`Continue` for the picture, and `Back` when the player left either with Escape. The program keeps the words for it
+in `LAST_ANSWER`, for the line "Last answer" of page 5, and answers `Action::Nothing`: the player is back on page
+5, which the game builds again. The `match` ends with `_ =>`, since a later version of the game may add answers.
 
 ### The texts
 

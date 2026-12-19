@@ -66,3 +66,42 @@ pub(super) fn with_question<R>(
     put_leaving(menus, &l);
     r
 }
+
+/// The question, the leaving switches and the Escape flag as they are, kept to be put back: a
+/// screen run from inside another (a mod's program's screen) leaves the one under it as it was.
+pub(crate) struct Kept {
+    question: Question,
+    leaving: Leaving,
+    escape_pressed: bool,
+}
+
+impl Kept {
+    pub(crate) fn take(menus: &Menus) -> Kept {
+        let tables = &menus.tables;
+        Kept {
+            question: question(&menus.screens.flow, &tables.pages, &tables.captions),
+            leaving: leaving(menus),
+            escape_pressed: menus.screens.draw_work.read().escape_pressed,
+        }
+    }
+
+    pub(crate) fn put_back(self, menus: &Menus) {
+        let tables = &menus.tables;
+        put_question(
+            &menus.screens.flow,
+            &tables.pages,
+            &tables.captions,
+            &self.question,
+        );
+        put_leaving(menus, &self.leaving);
+        menus.screens.draw_work.write().escape_pressed = self.escape_pressed;
+    }
+}
+
+/// A question about to be put by a screen of its own: no answer yet, and not left by a key.
+pub(crate) fn begin_question(menus: &Menus) {
+    with_question(menus, |q, _| {
+        q.begin();
+        q.answered = false;
+    });
+}
