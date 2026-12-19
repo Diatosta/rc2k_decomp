@@ -151,9 +151,9 @@ pub mod interface {
     pub const IN_EDITOR_MENU_PICK: u16 = 0x0210;
     pub const IN_EDITOR_PANEL: u16 = 0x0211;
     pub const IN_EDITOR_PANEL_EVENT: u16 = 0x0212;
-    /// Input of `hud.frame` (with the `course` input) and `debug.section`, once per timed place of
-    /// the course, in order (`course::CoursePlace`).
-    pub const IN_COURSE_PLACE: u16 = 0x0214;
+    /// Input of `hud.frame` (with the `course` input) and `debug.section`, at most once: the timed
+    /// places of the course, in order (`course::CoursePlace`), all in the one record.
+    pub const IN_COURSE_PLACES: u16 = 0x0221;
     /// Input of `hud.frame` (with the `course` input), once per car shown (`course::CarCourse`).
     pub const IN_COURSE_CAR: u16 = 0x0215;
     /// Input of `editor.translate`, once: one of the editor's own edits of faces
@@ -399,7 +399,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(interface::IN_EDITOR_MENU_PICK),
     named!(interface::IN_EDITOR_PANEL),
     named!(interface::IN_EDITOR_PANEL_EVENT),
-    named!(interface::IN_COURSE_PLACE),
+    named!(interface::IN_COURSE_PLACES),
     named!(interface::IN_COURSE_CAR),
     named!(interface::IN_EDITOR_TRANSLATE),
     named!(interface::IN_DRIVE_DOCUMENT),
@@ -570,7 +570,7 @@ mod tests {
             IN_HUD_CAR,
             IN_HUD_MAP,
             IN_HUD_SETTING,
-            IN_COURSE_PLACE,
+            IN_COURSE_PLACES,
             IN_COURSE_CAR,
             IN_RESULTS,
             IN_RALLY_RESULTS,
