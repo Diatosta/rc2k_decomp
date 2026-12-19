@@ -110,8 +110,9 @@
 //!
 //! # Game screen
 //!
-//! One of the game's own screens (its yes or no question, its welcome picture, ...) that a
-//! program shows with its own words or picture in place of the game's data, by the verb
+//! One of the game's own screens (its yes or no question, its welcome picture, its choice of
+//! players, its rings of objects, its stage choice, ...) that a program shows with its own words,
+//! picture or offer in place of the game's data, by the verb
 //! [`Action::ShowScreen`]. Unlike a page, it looks and works as the game's screen does; like a
 //! page, it says which mod it is from. See [`screen`](crate::screen).
 //!

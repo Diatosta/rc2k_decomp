@@ -249,10 +249,11 @@ pub enum ItemFn {
     /// menu's items 7 to 12). The items past the levels there are are left out of the menu
     /// (`menu::web_limits`).
     ModArcade(u8),
-    /// The entry of a mod's program in the rally modes menu that item 1 .. 3 of the menu stands for
-    /// (the menu's items 6 to 8). The items past the entries there are are left out of the menu
-    /// (`menu::web_limits`).
-    ModRallyMode(u8),
+    /// The entries of the mods' programs in the rally modes menu, all on the menu's item 6: the
+    /// item stands for the entry in front on the ring, and Left and Right step from entry to entry
+    /// on it before they leave it (`menu::rally_modes`). With no entry the item is left out of the
+    /// menu (`menu::web_limits`).
+    ModRallyMode,
     /// The car choice's first button, Enter on it: the car shown is taken (as `GoBack`), unless a
     /// mod's program opened the screen to pick a car and this one may not be chosen.
     ChooseCar,
@@ -661,9 +662,7 @@ impl ItemFn {
         ItemFn::ModArcade(4),
         ItemFn::ModArcade(5),
         ItemFn::ModArcade(6),
-        ItemFn::ModRallyMode(1),
-        ItemFn::ModRallyMode(2),
-        ItemFn::ModRallyMode(3),
+        ItemFn::ModRallyMode,
         ItemFn::ModLevelPage { up: false },
         ItemFn::ModLevelPage { up: true },
         ItemFn::StartEvent(EventStart::TimeTrial, Seats::One),
@@ -8159,7 +8158,7 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::CaptionA,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::Sprite(0x0),
-                links: [Link::None, Link::None, Link::To(0x9), Link::To(0x2)],
+                links: [Link::None, Link::None, Link::To(0x7), Link::To(0x2)],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
@@ -8286,55 +8285,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
                 ],
-                action: ItemFn::ModRallyMode(1),
-                passed_over: false,
-                measuring_font: MenuFont::Measure,
-                highlight_font: MenuFont::CaptionB,
-                action_value: 0x1,
-                spaced: 0x0,
-            },
-            MenuItem {
-                x: 437,
-                y: 450,
-                width_or_text_x: 404,
-                alignment_or_text_y: 455,
-                id: 0x7,
-                string: 0x0,
-                font: MenuFont::CaptionA,
-                behind: Behind::Nothing,
-                sprites: ItemSprite::Sprite(0x2),
-                links: [Link::None, Link::None, Link::To(0x6), Link::To(0x8)],
-                on_key: [
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
-                ],
-                action: ItemFn::ModRallyMode(2),
-                passed_over: false,
-                measuring_font: MenuFont::Measure,
-                highlight_font: MenuFont::CaptionB,
-                action_value: 0x1,
-                spaced: 0x0,
-            },
-            MenuItem {
-                x: 437,
-                y: 500,
-                width_or_text_x: 404,
-                alignment_or_text_y: 505,
-                id: 0x8,
-                string: 0x0,
-                font: MenuFont::CaptionA,
-                behind: Behind::Nothing,
-                sprites: ItemSprite::Sprite(0x2),
-                links: [Link::None, Link::None, Link::To(0x7), Link::To(0x9)],
-                on_key: [
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
-                ],
-                action: ItemFn::ModRallyMode(3),
+                action: ItemFn::ModRallyMode,
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::CaptionB,
@@ -8346,12 +8297,12 @@ pub static MENUS: [Menu; 99] = [
                 y: 551,
                 width_or_text_x: 747,
                 alignment_or_text_y: 549,
-                id: 0x9,
+                id: 0x7,
                 string: 0x0,
                 font: MenuFont::StageTitle,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::List(5),
-                links: [Link::None, Link::None, Link::To(0x8), Link::To(0x1)],
+                links: [Link::None, Link::None, Link::To(0x6), Link::To(0x1)],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
@@ -17258,11 +17209,19 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::StepCarousel, ScreenFn::DrawHighlightedCaption],
+        functions: &[
+            ScreenFn::StepCarousel,
+            ScreenFn::DrawHighlightedCaption,
+            ScreenFn::DrawProgramScreen,
+        ],
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::StepCarousel, ScreenFn::DrawHighlightedCaption],
+        functions: &[
+            ScreenFn::StepCarousel,
+            ScreenFn::DrawHighlightedCaption,
+            ScreenFn::DrawProgramScreen,
+        ],
     },
     DrawList {
         referenced: true,
@@ -17621,7 +17580,7 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawSelectedStageMenu],
+        functions: &[ScreenFn::DrawSelectedStageMenu, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,

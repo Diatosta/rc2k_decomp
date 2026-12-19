@@ -40,8 +40,8 @@ handlers.rally_finished(Races::Own, rally_finished);
 ```
 
 **2. `rally_modes_entries`** answers the rally modes menu with one entry, `championship`: "Sample championship",
-or "Continue Ana (2/3)" while a championship is in progress (all the mods together have three places on that
-menu, `RALLY_MODES_ROOM`). **`mods_page_entries`** answers the mod's own page of the Mods list: `new` ("New
+or "Continue Ana (2/3)" while a championship is in progress (the menu's ring takes the entries of every mod,
+as many as they give). **`mods_page_entries`** answers the mod's own page of the Mods list: `new` ("New
 championship"), and for each player with a championship in progress `continue.N` and `forget.N`.
 
 **3. `entry_picked`.** `championship` is `continue.N` of the last player in the store's list, or `new` when there

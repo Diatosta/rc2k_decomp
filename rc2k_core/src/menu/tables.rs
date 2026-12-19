@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn counts() {
         assert_eq!(MENUS.len(), 99);
-        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 622);
+        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 620);
         assert_eq!(MENUS.iter().filter(|m| !m.referenced).count(), 8);
         assert_eq!(LISTS.len(), 305);
         assert_eq!(LISTS.iter().filter(|l| !l.referenced).count(), 10);
@@ -132,9 +132,12 @@ mod tests {
     // page selector too (left and right asked of `AdvancedScreen`). The lists' hash changed with
     // `DrawProgramScreen` at the end of the "leave?" question's draw list and as the welcome
     // screen's (empty before): a mod's program's question and picture screens (nothing unless
-    // one is open).
-    const FROZEN_MENUS: u64 = 0x6df6_8a32_d804_6068;
-    const FROZEN_LISTS: u64 = 0x6ab9_abd4_8990_2415;
+    // one is open). Then the rally modes menu's three items for the mods' entries became one
+    // (`ModRallyMode`, the entry in front on the ring), the way back item 7 again, and the lists'
+    // hash changed with `DrawProgramScreen` at the end of the rally modes', the single rally's
+    // players' and the stage choice's draw lists (a program's ring, players and stage choice).
+    const FROZEN_MENUS: u64 = 0xbb06_a9dc_c141_584e;
+    const FROZEN_LISTS: u64 = 0x9c99_28c0_e5c0_d567;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
     /// step by saving, the others by loading.
@@ -219,7 +222,7 @@ mod tests {
         let behind = |b| items().filter(|i| i.behind == b).count();
         assert_eq!(behind(Behind::NothingEither), 273);
         assert_eq!(behind(Behind::RightButton), 177);
-        assert_eq!(behind(Behind::Nothing), 166);
+        assert_eq!(behind(Behind::Nothing), 164);
         assert_eq!(behind(Behind::CentredButton), 6);
         assert_eq!(behind(Behind::OwnButton) + behind(Behind::Sprite), 0);
         let links = |l| items().flat_map(|i| i.links).filter(|&k| k == l).count();

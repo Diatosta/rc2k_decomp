@@ -46,7 +46,7 @@ pub struct CarouselData {
     /// The way forward (the front entry's step).
     pub forward: u32,
     /// The entries' kinds (room for 0x100: the carousel checks that many).
-    pub kinds: [u32; 256],
+    pub kinds: [u32; rc2k_core::menu::mode_ring::RING_PLACES],
     /// The menu whose carousel is up.
     pub menu: CarouselMenu,
     /// The entries.
