@@ -187,52 +187,76 @@ impl Laid {
     }
 
     /// The road's level beside `p` with no cliff on the inside of a turn. There the nearest place
-    /// of the middle leaps from the stretch before the turn to the one after it (a square corner's
+    /// of the middle leaps from the road before the turn to the road after it (a square corner's
     /// inside corner is as near to the middle a road's half width before the turn as after it), and
-    /// on a climbing road the level would leap with it. So between the two stretches the level
-    /// turns from the one's to the other's with the place's share of the way round the turn: the
-    /// level of each stretch on its own side, the mean of both on the line between them, and no
-    /// more than `BEND_EASE` of the way round away from that line the stretch's own again.
+    /// on a climbing road the level would leap with it. A place on the inside of a turn has a
+    /// nearest place of the middle on either side of it; between the two the level turns from the
+    /// one's to the other's: by the place's share of the way round the turn (the ways along the
+    /// middle from the turn's far point to either), and only where the two are about as near
+    /// (`BEND_EASE`). So it is the mean of both where they are equally near, each side's own on
+    /// its own road, and has no step between.
     fn eased_level(&self, p: V2) -> f64 {
-        let (_, k, t) = self.nearest(p);
         let centre = &self.road.centre;
-        let stretch = |n: usize| -> (V2, f64) {
-            let (a, b) = (centre[n], centre[n + 1]);
-            let l = dist(a, b);
-            if l == 0.0 {
-                ([1.0, 0.0], 0.0)
+        // Each stretch's nearest place: how far, and its share of the stretch.
+        let near: Vec<(f64, f64)> = centre
+            .windows(2)
+            .map(|pair| {
+                let d = sub(pair[1], pair[0]);
+                let l2 = d[0] * d[0] + d[1] * d[1];
+                let t = if l2 == 0.0 {
+                    0.0
+                } else {
+                    (((p[0] - pair[0][0]) * d[0] + (p[1] - pair[0][1]) * d[1]) / l2).clamp(0.0, 1.0)
+                };
+                (dist(p, [pair[0][0] + d[0] * t, pair[0][1] + d[1] * t]), t)
+            })
+            .collect();
+        // The places of the middle nearer than those just before and after them: (way, distance,
+        // the stretch).
+        let mut lows: Vec<(f64, f64, usize)> = Vec::new();
+        for (k, &(away, t)) in near.iter().enumerate() {
+            let low = if t <= 0.0 {
+                // (A stretch's first point: once, as the stretch before it reaches it.)
+                k == 0
+            } else if t >= 1.0 {
+                near.get(k + 1).is_none_or(|next| next.1 <= 0.0)
             } else {
-                ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], l)
-            }
-        };
-        let (own, length) = stretch(k);
-        let base = self.level(self.along[k] + length * t);
-        let mut level = base;
-        // How much of the other stretch's level a place has: `far` metres from the turn along the
-        // other stretch, `near` metres from it along its own.
-        let share = |far: f64, near: f64| -> f64 {
-            let round = far / (far + near);
-            smooth((round - BEND_EASE) / (1.0 - 2.0 * BEND_EASE))
-        };
-        if k + 2 < centre.len() {
-            let turn = centre[k + 1];
-            let (next, room) = stretch(k + 1);
-            let before = (turn[0] - p[0]) * own[0] + (turn[1] - p[1]) * own[1];
-            let after = (p[0] - turn[0]) * next[0] + (p[1] - turn[1]) * next[1];
-            if before > 0.0 && after > 0.0 {
-                let other = self.level(self.along[k + 1] + after.min(room));
-                level += (other - base) * share(after, before);
+                true
+            };
+            if low {
+                let way = self.along[k] + (self.along[k + 1] - self.along[k]) * t;
+                lows.push((way, away, k));
             }
         }
-        if k > 0 {
-            let turn = centre[k];
-            let (last, room) = stretch(k - 1);
-            let before = (turn[0] - p[0]) * last[0] + (turn[1] - p[1]) * last[1];
-            let after = (p[0] - turn[0]) * own[0] + (p[1] - turn[1]) * own[1];
-            if before > 0.0 && after > 0.0 {
-                let other = self.level(self.along[k] - before.min(room));
-                level += (other - base) * share(before, after);
+        let Some(own) = (0..lows.len()).min_by(|&a, &b| lows[a].1.total_cmp(&lows[b].1)) else {
+            return self.level(0.0);
+        };
+        let (way, away, k) = lows[own];
+        let base = self.level(way);
+        let mut level = base;
+        let others = [
+            own.checked_sub(1),
+            (own + 1 < lows.len()).then_some(own + 1),
+        ];
+        for other in others.into_iter().flatten() {
+            let (other_way, other_away, other_k) = lows[other];
+            // The turn between the two: the point of the middle between them farthest from `p`.
+            let (first, last) = (k.min(other_k) + 1, k.max(other_k));
+            let Some(turn) =
+                (first..=last).max_by(|&a, &b| dist(p, centre[a]).total_cmp(&dist(p, centre[b])))
+            else {
+                continue;
+            };
+            let (far, by) = (
+                (other_way - self.along[turn]).abs(),
+                (way - self.along[turn]).abs(),
+            );
+            if far + by <= 0.0 || away + other_away <= 0.0 {
+                continue;
             }
+            let round = smooth(far / (far + by));
+            let as_near = smooth((away / (away + other_away) - BEND_EASE) / (0.5 - BEND_EASE));
+            level += (self.level(other_way) - base) * round * as_near;
         }
         level
     }
@@ -286,9 +310,10 @@ pub(super) struct Surface {
     joined: Vec<Vec<bool>>,
 }
 
-/// How far round a turn of a road's middle, as a share of the whole turn from the stretch before
-/// it to the stretch after it, a place still has only its own stretch's level (`Laid::eased_level`).
-const BEND_EASE: f64 = 0.2;
+/// Of the distances to the two places of a road's middle that a place on the inside of a turn has
+/// on either side of it, the least share the nearer one's may be for the level to turn towards the
+/// farther one's at all (`Laid::eased_level`); at half, equally near, it is the mean of both.
+const BEND_EASE: f64 = 0.25;
 
 fn smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
@@ -676,7 +701,14 @@ mod tests {
         // A road climbing 8 in 100 that turns square: across the line that halves the turn's
         // inside, the nearest place of its middle leaps by twice the distance from the turn.
         let knots = [(0.0, 0.0), (120.0, 9.6)];
-        let centre = [[-60.0, 0.0], [0.0, 0.0], [0.0, -60.0]];
+        // (Its legs have places of their own close to the turn, as a laid road's have.)
+        let centre = [
+            [-60.0, 0.0],
+            [-1.0, 0.0],
+            [0.0, 0.0],
+            [0.0, -1.5],
+            [0.0, -60.0],
+        ];
         let surface = Surface::new(vec![road(&centre, &knots, section(false))]).unwrap();
         let step = 0.01;
         let mut steepest: f64 = 0.0;

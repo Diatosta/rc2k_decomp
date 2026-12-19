@@ -4923,6 +4923,12 @@ mod tests {
                 "{junctions:?}: {} edges in the air: {air:?}",
                 air.len()
             );
+            // No face of a road, a sidewalk or a verge stands up from the surface anywhere on the
+            // stage (the hubs' corners do, on this land).
+            if junctions == JunctionBuild::Patch {
+                let stood = upright(&b, [0.0, 0.0], f64::INFINITY);
+                assert!(stood.is_empty(), "faces standing up: {stood:?}");
+            }
             // About twice the banked stage's faces (13,186 with patches, 10,948 with hubs).
             assert!(
                 b.image.faces.len() < 26_000,
@@ -5049,6 +5055,8 @@ mod tests {
                 .any(|(_, r)| r.main && r.junctions == JunctionBuild::Patch)
         );
         let b = build_all(&roads);
+        let stood = upright(&b, [0.0, 0.0], f64::INFINITY);
+        assert!(stood.is_empty(), "faces standing up: {stood:?}");
         // Every cut face shows its part of its tile's picture: no picture is missing.
         assert!(
             !b.notes.iter().any(|n| n.contains("whole picture")),
@@ -5201,6 +5209,71 @@ mod tests {
 
     /// What each junction of the owner's track of 19 December is made of, with patches and with
     /// hubs: a table for the eye (run with `--ignored --nocapture`; the lines begin with `JT`).
+    /// How steeply a corner of a face of a road, a sidewalk or a verge may stand above (or hang
+    /// below) the face's edge across from it, its rise over its run, and how far a steeper one may
+    /// rise, in metres.
+    const MOST_STEEP: f64 = 0.5;
+    const MOST_RISE: f64 = 0.3;
+
+    /// The faces of the roads' flat bands (road, sidewalk, verge) with a corner within `reach` of
+    /// `near` that stand up from the surface: a triangle of the face with a corner more than
+    /// `MOST_RISE` above or below its edge across from it (the edge's height at the place of the
+    /// edge nearest the corner), steeper than `MOST_STEEP` from there (a spike, a tooth or a wall
+    /// where the band should lie; a thin face twisted along its length is none). Each with its
+    /// band, its steepness and its highest corner.
+    fn upright(b: &Built, near: [f64; 2], reach: f64) -> Vec<(u32, Band, f64, [f64; 3])> {
+        let mut out = Vec::new();
+        for (n, f) in b.image.faces.iter().enumerate() {
+            let Some(&band) = b.bands.get(n) else {
+                continue;
+            };
+            if !is_drawn(f) || !matches!(band, Band::Road | Band::Sidewalk | Band::Verge) {
+                continue;
+            }
+            let c: Vec<[f64; 3]> = b
+                .image
+                .corner_numbers(f)
+                .iter()
+                .map(|&q| b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT)))
+                .collect();
+            if !c
+                .iter()
+                .any(|p| (p[0] - near[0]).abs() <= reach && (p[2] - near[1]).abs() <= reach)
+            {
+                continue;
+            }
+            let mut steepest = 0.0f64;
+            for t in 0..c.len().saturating_sub(2) {
+                let tri = [c[t], c[t + 1], c[t + 2]];
+                for k in 0..3 {
+                    let (a, o, top) = (tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]);
+                    let d = [o[0] - a[0], o[2] - a[2]];
+                    let l2 = d[0] * d[0] + d[1] * d[1];
+                    let share = if l2 == 0.0 {
+                        0.0
+                    } else {
+                        (((top[0] - a[0]) * d[0] + (top[2] - a[2]) * d[1]) / l2).clamp(0.0, 1.0)
+                    };
+                    let foot = [a[0] + d[0] * share, a[2] + d[1] * share];
+                    let rise = (top[1] - (a[1] + (o[1] - a[1]) * share)).abs();
+                    let run = dist([top[0], top[2]], foot);
+                    if rise > MOST_RISE {
+                        steepest = steepest.max(rise / run.max(1.0e-9));
+                    }
+                }
+            }
+            if steepest > MOST_STEEP {
+                let top = c
+                    .iter()
+                    .copied()
+                    .max_by(|a, o| a[1].total_cmp(&o[1]))
+                    .unwrap_or([0.0; 3]);
+                out.push((n as u32, band, steepest, top));
+            }
+        }
+        out
+    }
+
     #[test]
     #[ignore = "a measurement, not a check"]
     fn the_owners_junctions_measured() {
@@ -5236,7 +5309,7 @@ mod tests {
             .map(|p| p.at)
             .collect();
         eprintln!(
-            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground"
+            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground upright"
         );
         for (name, junctions) in [
             ("patch", JunctionBuild::Patch),
@@ -5339,6 +5412,12 @@ mod tests {
                     }
                 }
                 let (_, needle, sliver) = needles(&b, *at, 40.0);
+                let stood = upright(&b, *at, 40.0);
+                if std::env::var("P1_DETAIL").is_ok() {
+                    for (n, band, steep, top) in &stood {
+                        eprintln!("  upright {name}: face {n} {band:?} {steep:.2} top {top:?}");
+                    }
+                }
                 // (The gaps at the edges of faces that are no ground's: in the roads themselves.)
                 let hard = gaps
                     .iter()
@@ -5370,13 +5449,14 @@ mod tests {
                     })
                     .sum();
                 eprintln!(
-                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3}",
+                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3} {:7}",
                     at[0],
                     at[1],
                     gaps.len(),
                     over.len(),
                     over.iter().sum::<f64>(),
                     stepped.len(),
+                    stood.len(),
                 );
             }
         }
