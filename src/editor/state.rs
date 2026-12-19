@@ -627,6 +627,8 @@ pub struct Editor {
     pub show_gaps: bool,
     /// The overlaps (B) are drawn in magenta, and counted over the whole course.
     pub show_overlaps: bool,
+    /// The work light (Alt+L): the picture drawn brighter, the stage's light kept.
+    pub work_light: super::work_light::Switch,
     /// The road network overlay (View section).
     pub network_view: super::network_overlay::NetworkView,
     /// The faces lying on each other over the whole course, found again after an edit while the

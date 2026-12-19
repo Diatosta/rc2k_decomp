@@ -131,6 +131,7 @@ pub fn applies(cmd: Cmd, clicked: Clicked) -> bool {
         | Cmd::Wireframe
         | Cmd::Gaps
         | Cmd::Overlaps
+        | Cmd::WorkLight
         | Cmd::WholeStage
         | Cmd::MapWindow
         | Cmd::ShowProblem

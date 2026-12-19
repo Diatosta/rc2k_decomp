@@ -531,6 +531,7 @@ const TOPICS: [Topic; 28] = [
         name: "Checking the stage",
         blocks: &[Block::Bullets(&[
             "Wireframe (Z) draws the faces round the camera as lines. Gaps in red (V) shows edges no other face covers; Overlaps in magenta (B) shows faces lying on each other (, and . then jump between the overlaps).",
+            "Work light (Alt+L, in the Tools window's View group) lights the editor's picture and thins its fog, to see the work on a dark stage, a night look or a join; its slider sets how bright (at the most: the plain light, no fog). Faces dark by their own corner light come up too. It is only the view: nothing is saved with it or marked unsaved, and a test drive and the race keep the stage's own light. It starts off each time the editor opens and comes back after a test drive.",
             "The whole stage (M) shows every face from above; Map window (Shift+M) opens a small map of the stage beside the 3D view: click it to move the camera there, double click to look at the place.",
             "Make the stage's map (palette) draws the stage from above as the game's route maps are drawn and shows it; the stage must be saved for it to be written.",
             "Show the problem (Shift+P) puts the camera where a road line that was refused is at fault.",

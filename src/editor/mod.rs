@@ -199,6 +199,8 @@ mod wall_presets;
 #[cfg(debug_ui)]
 mod words;
 #[cfg(debug_ui)]
+mod work_light;
+#[cfg(debug_ui)]
 mod worked;
 #[cfg(debug_ui)]
 mod workspace_ui;

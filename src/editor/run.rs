@@ -593,6 +593,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     crate::race::loading_bar_frame::QUIET.store(false, Ordering::Relaxed);
     load::hold_raw(false);
     crate::race::frame_draw::FREE_VIEW.store(false, Ordering::Relaxed);
+    super::work_light::finish();
     crate::mods::stage_redirect::clear();
     crate::race::program_course::finish();
     super::sections_ui::finish();
@@ -994,6 +995,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         wireframe: false,
         show_gaps: false,
         show_overlaps: false,
+        work_light: Default::default(),
         network_view: Default::default(),
         overlap_all: None,
         overlap_at: None,
@@ -1167,9 +1169,10 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
             start_blank(&mut editor, opening);
         }
         if let Some(back) = super::test_drive::take_returned() {
-            // Back from a test drive: the camera and the tool are where they were.
+            // Back from a test drive: the camera, the tool and the work light are as they were.
             editor.camera = back.camera;
             editor.tool = back.tool;
+            editor.work_light = back.work_light;
             editor.behind_car = false;
         }
         state::open(editor);
@@ -2163,7 +2166,8 @@ fn take_dressing_keys(
             op = Some(Op::Repeat(0.5));
         }
     } else {
-        if pressed(key::L) && !mode_keeps_letter(editor, b'L') {
+        // Alt+L is the work light's.
+        if pressed(key::L) && !alt && !mode_keeps_letter(editor, b'L') {
             op = Some(if shift { Op::LayAlong } else { Op::FromAbove });
         }
         if !editor.show_overlaps {
@@ -2475,6 +2479,9 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         }
         if editor.show_overlaps && pressed(key::PERIOD) {
             super::overlaps::jump(editor, true);
+        }
+        if pressed(key::L) && down(key::ALT) {
+            run_command(editor, Cmd::WorkLight);
         }
         if pressed(key::H) {
             run_command(
@@ -3036,6 +3043,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             super::kind_props::sync(race, o.scene, editor);
             super::place_car::follow_camera(race, o.scene, editor)?;
             super::place_car::feel_weather(race)?;
+            super::work_light::show(race, o.scene, editor)?;
         }
         silence_controls(o);
         crate::drive::race_parts::race_frame(race, o)?;
