@@ -170,6 +170,7 @@ fn after_entries(
 ) -> Vec<DocEntry> {
     let mut stage_faces = Vec::new();
     let mut pieces = Vec::new();
+    let mut piece_faces = Vec::new();
     let mut centres = Vec::new();
     for n in 0..image.faces.len() {
         let Some((key, join)) = key_of(image, frame, n) else {
@@ -190,6 +191,7 @@ fn after_entries(
             FaceKey::Stage { .. } => stage_faces.push(name),
             FaceKey::Piece { .. } => {
                 pieces.push(name);
+                piece_faces.push(n);
                 centres.push(centre_name(image, n));
             }
             FaceKey::Centre { .. } => {}
@@ -211,6 +213,16 @@ fn after_entries(
         to: None,
         entry,
     };
+    // The first merge's corners of pieces 3, 4 and 5: corners 0, 1 and 2, or (where the builder made
+    // those at one place, so the merge would move nothing and be left out) the next corners round.
+    let place_of = |i: usize, k: usize| face_corners(image, &image.faces[piece_faces[i]])[k];
+    let first_corners = (0..4)
+        .map(|r| [r, (r + 1) % 4, (r + 2) % 4])
+        .find(|ks| {
+            let at = [place_of(3, ks[0]), place_of(4, ks[1]), place_of(5, ks[2])];
+            at.iter().any(|p| *p != at[0])
+        })
+        .expect("the first join's made faces have corners at more than one place");
     let corner = |face: &FaceRef, corner| CornerRefText {
         face: face.clone(),
         corner,
@@ -229,11 +241,10 @@ fn after_entries(
             from: any_picture(&stage_faces[0]),
         })),
         e(Entry::Merge(MergeText {
-            corners: vec![
-                corner(&pieces[3], 0),
-                corner(&pieces[4], 1),
-                corner(&pieces[5], 2),
-            ],
+            corners: (3..6)
+                .zip(first_corners)
+                .map(|(i, k)| corner(&pieces[i], k))
+                .collect(),
             place: MergeAt::Middle,
         })),
         e(Entry::Merge(MergeText {
@@ -483,6 +494,9 @@ fn a_document_gives_the_bytes_the_joins_text_gives() {
             let block = Block::parse(&document).unwrap();
             let report = String::from_utf8_lossy(block.required(tag::OUT_REPORT).unwrap());
             assert!(!report.contains("not put"), "{target}: {report}");
+            // Every entry applies: one left out is listed by its number in the document's output
+            // alone (a joins file's tables have none), so the two ways could not give one course.
+            assert!(!report.contains("was left out"), "{target}: {report}");
         }
         let same = document == file;
         if !same {
