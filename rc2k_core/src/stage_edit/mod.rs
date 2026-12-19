@@ -20,6 +20,7 @@ pub mod dropper;
 pub mod edits;
 pub mod face_pictures;
 pub mod format_reasons;
+pub mod game_road_looks;
 pub mod gaps;
 pub mod handle;
 pub mod height_fix;

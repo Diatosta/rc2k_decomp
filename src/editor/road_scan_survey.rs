@@ -50,3 +50,48 @@ fn the_runs_the_games_roads_repeat() {
         }
     }
 }
+
+/// The ready-made looks the editor reads from the game's stages, by region, with their names (the
+/// stages named as the editor's lists name them, not by the game's text, which a test has not
+/// loaded):
+///
+/// ```text
+/// RC2K_GOLDEN_INSTALL=/path/to/install cargo test --release --lib game_road_looks_by_region -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "needs a game install (RC2K_GOLDEN_INSTALL)"]
+fn the_game_road_looks_by_region() {
+    let _lock = crate::test_support::test_lock();
+    let install = std::env::var("RC2K_GOLDEN_INSTALL").expect("RC2K_GOLDEN_INSTALL is not set");
+    let base = format!("{}/", install.trim_end_matches('/'));
+    crate::files::state::write_directory(0, base.as_bytes(), true, "test").unwrap();
+    let started = std::time::Instant::now();
+    let looks = super::game_road_looks::scan().unwrap();
+    println!(
+        "{} looks read in {} ms",
+        looks.len(),
+        started.elapsed().as_millis()
+    );
+    let favourites: Vec<_> = rc2k_core::stage_edit::road_preset::built_in()
+        .into_iter()
+        .map(|b| b.preset)
+        .collect();
+    let groups = rc2k_core::stage_edit::game_road_looks::grouped(
+        &looks,
+        &|course| rc2k_core::stage_edit::rally_draft::stage_label(course),
+        &favourites,
+    );
+    let listed: usize = groups.iter().map(|g| g.looks.len()).sum();
+    println!(
+        "{listed} listed in {} regions (and {} favourites)",
+        groups.len(),
+        favourites.len()
+    );
+    for group in &groups {
+        println!("{}: {} looks", group.region, group.looks.len());
+        for look in &group.looks {
+            println!("  {}: {}", look.preset.name, look.describe());
+        }
+    }
+    assert!(listed > favourites.len());
+}
