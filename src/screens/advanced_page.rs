@@ -20,7 +20,7 @@ use rc2k_core::screens::page_spots::{Spot, list_value_x, mod_line_y, notes_y, sp
 use rc2k_core::screens::settings_pages::{
     PageCell, PageLine, Tint, car_sprite, flag_sprite, slider_percent,
 };
-use rc2k_core::screens::settings_pages::{SPLIT_LEFT_CHARS, TABLE_GAP};
+use rc2k_core::screens::settings_pages::{SPLIT_LEFT_CHARS, TABLE_GAP, split_columns};
 use rc2k_core::strings::format::{Pad, decimal};
 use rc2k_core::strings::own::id;
 use rc2k_program::page::{ColumnColour, ColumnKind, PageLayout};
@@ -688,17 +688,16 @@ fn draw_program_page(
         );
         (bytes, width)
     });
-    // The question's text and the answer chosen, with the width of each.
+    // The question's text, and the answer chosen with its width.
     let asked = view.asking.as_ref().map(|(question, yes)| {
         let question = crate::files::ansi_bytes(question);
         let answer = own(if *yes { id::YES } else { id::NO });
-        let mut wide =
-            |font, text: &[u8]| crate::text::measure_text::text_width(font, text, canvas);
-        let widths = (
-            wide(crate::gfx::typefaces::fonts::TITLE, &question),
-            wide(crate::gfx::typefaces::fonts::MEASURE, &answer),
+        let width = crate::text::measure_text::text_width(
+            crate::gfx::typefaces::fonts::MEASURE,
+            &answer,
+            canvas,
         );
-        (question, answer, widths)
+        (question, answer, width)
     });
     let mut screen = SettingsScreen::new(canvas, o);
     page_head(
@@ -708,14 +707,11 @@ fn draw_program_page(
         mod_line_y(view.layout),
     )?;
     program_page_lines(&mut screen, &lines, &spots)?;
-    if let Some((question, answer, (question_width, answer_width))) = &asked {
+    if let Some((question, answer, answer_width)) = &asked {
         rc2k_core::screens::settings_pages::program_page_question(
             &mut screen,
             &rc2k_core::screens::settings_pages::PageQuestion {
-                question: (
-                    question,
-                    rc2k_core::screens::settings_pages::question_place(*question_width),
-                ),
+                question,
                 answer: (answer, *answer_width),
                 since_key,
             },
@@ -949,10 +945,7 @@ fn draw_mod_settings(
     if starred {
         right.push(b'*');
     }
-    let mut values = vec![(
-        crate::files::ansi_bytes(&shorten(&row.name, SPLIT_LEFT_CHARS)),
-        right,
-    )];
+    let mut texts = vec![(row.name.clone(), right)];
     for setting in &settings {
         let value = match &setting.shown {
             crate::mods::Shown::Switch(true) => own(id::ON),
@@ -961,28 +954,58 @@ fn draw_mod_settings(
                 crate::files::ansi_bytes(&shorten(text, MOD_LINE_CHARS))
             }
         };
-        values.push((
-            crate::files::ansi_bytes(&shorten(&setting.label, SPLIT_LEFT_CHARS)),
-            value,
-        ));
+        texts.push((setting.label.clone(), value));
     }
     // The row that opens the pieces of HUD, and how many there are.
+    let mut extra: Vec<(String, Vec<u8>)> = Vec::new();
     if !pieces.is_empty() {
         let on = pieces
             .iter()
             .filter(|piece| crate::programs::hud::choice(piece).is_on())
             .count();
-        values.push((
-            own(id::MODS_HUD),
+        extra.push((
+            latin1(&own(id::MODS_HUD)),
             filled(&own(id::MODS_HUD_COUNT), &[on, pieces.len()]),
         ));
     }
     // The row that opens the mod's menu entries, and how many there are.
     if entries > 0 {
-        values.push((
-            own(id::MODS_MENU),
+        extra.push((
+            latin1(&own(id::MODS_MENU)),
             filled(&own(id::MODS_MENU_COUNT), &[entries]),
         ));
+    }
+    texts.extend(extra);
+    // The labels are shown whole: the value column and the arrows move right for the widest one
+    // (as far as the widest value still fits), and a label that still does not fit is cut between
+    // words.
+    let mut width = |text: &[u8]| -> i32 {
+        crate::text::measure_text::text_width(crate::gfx::typefaces::fonts::LIST, text, canvas)
+    };
+    let widest_label = texts
+        .iter()
+        .map(|(label, _)| width(&crate::files::ansi_bytes(label)))
+        .max()
+        .unwrap_or(0);
+    let widest_value = texts
+        .iter()
+        .map(|(_, value)| width(value))
+        .max()
+        .unwrap_or(0);
+    let columns = split_columns(widest_label, widest_value);
+    let values: Vec<(Vec<u8>, Vec<u8>)> = texts
+        .iter()
+        .map(|(label, value)| {
+            let label = shorten_words_to_width(label, columns.label_room, |t| {
+                width(&crate::files::ansi_bytes(t))
+            });
+            (crate::files::ansi_bytes(&label), value.clone())
+        })
+        .collect();
+    for slot in 0..values.len() {
+        let item = crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?;
+        let arrows_x = (item.fixed().x + columns.shift) as u32;
+        item.update(|item| item.sprite_x = Some(arrows_x));
     }
     let mut notes = Vec::new();
     for line in wrap_note(&row.description, NOTE_CHARS, DESCRIPTION_LINES) {
@@ -1003,7 +1026,11 @@ fn draw_mod_settings(
         id::MODS_SETTINGS_HELP_HUD
     }));
     let mut screen = SettingsScreen::new(canvas, o);
-    rc2k_core::screens::settings_pages::advanced_split(&mut screen, &values)?;
+    rc2k_core::screens::settings_pages::advanced_split_shifted(
+        &mut screen,
+        &values,
+        columns.shift,
+    )?;
     rc2k_core::screens::settings_pages::advanced_notes(&mut screen, &notes)?;
     Ok(())
 }

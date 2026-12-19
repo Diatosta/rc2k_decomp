@@ -150,7 +150,7 @@ mod tests {
         let mut line = Line::new(1, Spec::Road(road));
         line.points = vec![LinePoint::new(0, 0), LinePoint::new(10_000, 0)];
         assert!(beyond(&line).is_none(), "no pictures yet is still read");
-        road.half_width = i32::MAX;
+        road.first.half_width = i32::MAX;
         let mut wide = line.clone();
         wide.spec = Spec::Road(road);
         assert!(beyond(&wide).unwrap().contains("half width"));

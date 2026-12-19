@@ -2,7 +2,11 @@
 //! right (short bullets, the keys in tables), then one topic for each mod mode.
 
 use super::state::{Editor, SPEEDS};
-use crate::platform::ffi::imgui::ui::{Condition, TableColumnFlags, TableFlags, Ui};
+use crate::platform::ffi::imgui::ui::{
+    Condition, Key, StyleColor, TableColumnFlags, TableFlags, Ui,
+};
+use rc2k_core::stage_edit::commands::Cmd;
+use rc2k_core::stage_edit::help_search;
 
 /// One part of a topic's text.
 enum Block {
@@ -23,7 +27,7 @@ struct Topic {
 }
 
 /// The topics, in the order of a first session ("How to"), then the keys and the gamepad.
-const TOPICS: [Topic; 22] = [
+const TOPICS: [Topic; 28] = [
     Topic {
         name: "Fly",
         blocks: &[
@@ -106,6 +110,37 @@ const TOPICS: [Topic; 22] = [
             "Or nudge with the arrow keys (x, z) and Page Up / Down (y); Shift makes ten steps.",
             "Or type a coordinate in the Item panel.",
             "Tab switches between moving the selected faces and one corner (click a corner to choose it).",
+        ])],
+    },
+    Topic {
+        name: "Faces: knife, extrude, duplicate",
+        blocks: &[
+            Block::Heading("Pick and grab"),
+            Block::Bullets(&[
+                "Pick faces or corners (Tab) switches between picking faces and corners. With corners picked, Extrude an edge, Merge corners and the Move tool work on the corners.",
+                "Take away (Del) takes the picked faces away; pressed again it puts them back.",
+                "Select nothing (Alt+A) lets go of everything picked. Hide (H) hides the picked faces in the view only; Show hidden (Alt+H) shows them again.",
+                "Grab with the mouse (G): the picked faces follow the mouse. X, Y or Z locks the move to that axis (the same key again, or Shift with it, to the plane without it), a typed number is the exact distance in metres, a click or Enter keeps it, Escape or a right click cancels. In the Lines tool it grabs the chosen points.",
+            ]),
+            Block::Heading("Cut, extend, copy and join"),
+            Block::Bullets(&[
+                "Knife (Shift+K): click the two ends of a line over the view, or drag it. The selected faces the line crosses are cut in two along it (with nothing selected, the faces under the line). The pieces look as the face did and are picked afterwards. Escape or a right click puts the knife down.",
+                "Extrude an edge (Ctrl+E): with one face picked, a new face is carried on beyond its edge nearest the mouse (picking corners, beyond the edge between the two corners picked). It has the face's picture, light and switches. The mouse places its far edge: a click or Enter lays it, Escape lays it straight on. Use it for the next fence panel beside a fence or the next strip of ground.",
+                "Duplicate faces (Ctrl+D): copies of the picked faces follow the mouse; a click or Enter lays them, Escape lays them where the faces are.",
+                "Split faces off (Y): the picked faces get points of their own where they meet faces not picked, so moving them leaves those where they are (a tree wall welded to a fence can be moved back from it). Y also locks the y axis during a grab.",
+                "Merge corners (Ctrl+J) merges the picked corners into one (a menu: at the first, the last or the middle); Merge in pairs (Ctrl+Shift+J) merges two rows of picked corners in pairs.",
+                "Collapse the faces (in the palette, Ctrl+Space) collapses the shorter edges of a strip of picked faces.",
+                "Each of these is one step of undo, and what was made is picked afterwards.",
+            ]),
+        ],
+    },
+    Topic {
+        name: "Paint and the eyedropper",
+        blocks: &[Block::Bullets(&[
+            "Eyedropper (hold I): click a face to take its whole look (picture, how it lies, the corner lights, the switches). The Paint and eyedropper window lists it with a tick for each part to give: picture, lay, light, switches. Then a plain click on a face gives it the ticked parts; Escape puts the eyedropper down so that clicks pick again.",
+            "Paint mode (hold X): press the left button over the course and sweep. A ring shows the brush (the wheel sets its radius while X is held); the faces it touches are lit. A stroke gives the picture chosen in the Textures window, the taken look, a step lighter or darker, or one set light.",
+            "Nothing changes until the button is let go; the whole sweep is then one step of undo. The right button or Escape gives a stroke up.",
+            "X and I are also the grab's axis keys: while a grab goes on they only lock it.",
         ])],
     },
     Topic {
@@ -252,11 +287,11 @@ const TOPICS: [Topic; 22] = [
             ),
             Block::Heading("Tabs of the Item panel"),
             Block::Text(
-                "A line being edited has tabs under the Apply row, each scrolling on its own. A road line: Point (the chosen points: bend, corner, split, height, reach, a side road, the Junctions row, and the buttons that start a section or make a ford), Section (only where a section starts at the chosen point), Line (the road's looks and widths, the tool's options) and Ford (only where a ford is). A wall line: Point, Look (the presets), Wall (the wall's settings by hand) and Along the road. A line of poles: Point, Poles and Along the road. The tab chosen is kept for the kind of line; a tab the chosen point does not have is left for the first one, and comes back when the point has it again.",
+                "A line being edited has tabs under the Apply row, each scrolling on its own. A road line: Point (the chosen points: bend, corner, split, height, reach, a side road, the Junctions row, and the buttons that start a section or make a ford), Section (every look of the road: the section that starts at the chosen point, section 1 at point 1 always, or the list of the sections), Line (what is the whole line's: the main road, its ends, splits, gates and junctions, the kerb radius and the picture blend; the tool's options) and Ford (only where a ford is). A wall line: Point, Look (the presets), Wall (the wall's settings by hand) and Along the road. A line of poles: Point, Poles and Along the road. The tab chosen is kept for the kind of line; a tab the chosen point does not have is left for the first one, and comes back when the point has it again.",
             ),
             Block::Heading("Sections"),
             Block::Text(
-                "Choose one point and \"Start a section here\": from there the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture) until the next section; the widths ease in over a short run, the pictures change at the point, and a kerb starts and ends with a ramp. A section also sets the width of the flat ground each side of the verge (0 to 48 m, 0 none) and the sidewalk's picture and the kerb's own picture (new sidewalks start with Port Soderick's).",
+                "Every road line has a first section, at point 1, holding its looks: the Section tab shows it with point 1 chosen (it cannot be removed). Choose one point and \"Start a section here\": from there the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture) until the next section; the widths ease in over a short run, the pictures change at the point, and a kerb starts and ends with a ramp. A section also sets the width of the flat ground each side of the verge (0 to 48 m, 0 none) and the sidewalk's picture and the kerb's own picture (new sidewalks start with Port Soderick's).",
             ),
             Block::Heading("Side roads and junctions"),
             Block::Text(
@@ -291,6 +326,20 @@ const TOPICS: [Topic; 22] = [
                 "Tab picks corners; with faces selected, every corner of them is meant.",
             ]),
         ],
+    },
+    Topic {
+        name: "Picture keys",
+        blocks: &[Block::Bullets(&[
+            "The Item panel's Picture section has these as buttons; the keys work with faces selected.",
+            "Lay the picture from above (L): lays the picture from the world's x and z, so neighbouring faces join without a seam.",
+            "Lay the picture along the longest edge (Shift+L): the picture's right runs along the face's longest edge.",
+            "Turn the picture left (,) and Turn the picture right (.): a quarter turn each.",
+            "Flip the picture along the face and Flip the picture across the face (palette): reverse it along or across the face.",
+            "Repeat the picture twice as often (Ctrl+.) and Repeat the picture half as often (Ctrl+,): more or fewer copies of the picture on the face.",
+            "Mirror the picture across when it repeats and Mirror the picture up and down when it repeats (palette, switches): each repeated copy is flipped against its neighbour so that the edges meet.",
+            "Shift the picture's window left (Ctrl+Left), Shift the picture's window right (Ctrl+Right), Shift the picture's window up (Ctrl+Up) and Shift the picture's window down (Ctrl+Down): move the part of the picture that shows.",
+            "Copy picture (Ctrl+T): the face clicked last gives its picture to the other selected faces. Light - ([) and Light + (]) darken or lighten the picked corners by the step.",
+        ])],
     },
     Topic {
         name: "Save",
@@ -461,6 +510,53 @@ const TOPICS: [Topic; 22] = [
         ],
     },
     Topic {
+        name: "Windows and the interface",
+        blocks: &[Block::Bullets(&[
+            "The tools: Move tool (1), New face tool (2), New object tool (3), Lines tool (4) and Sculpt tool (5).",
+            "Item panel (N), Tool shelf (T) and Textures window (K) show or hide those windows. Stage details window, Sections window, Rallies window, Objects window, Pace notes window, Messages window and New stage window open the others; Outliner (F4) lists everything made, by group.",
+            "Junctions row opens or folds the row of the Item panel's Point tab that places a T, a fork, a crossroads or a square corner on the chosen road point.",
+            "Next-step strip shows or hides the strip along the top of the view: road, details, map, rally, mod on, test drive.",
+            "Bigger interface (Ctrl+=) and Smaller interface (Ctrl+-) make the text and windows a step bigger or smaller; Interface at its usual size (Ctrl+0) puts them back.",
+            "Reset the windows puts every window back at its first place and size, none covering another, as on a first run.",
+            "Play the pace note says the selected pace note's call with the co-driver's recordings; Add a pace note here adds an auto corner at the camera (both in the palette; see Pace notes).",
+        ])],
+    },
+    Topic {
+        name: "Checking the stage",
+        blocks: &[Block::Bullets(&[
+            "Wireframe (Z) draws the faces round the camera as lines. Gaps in red (V) shows edges no other face covers; Overlaps in magenta (B) shows faces lying on each other (, and . then jump between the overlaps).",
+            "The whole stage (M) shows every face from above; Map window (Shift+M) opens a small map of the stage beside the 3D view: click it to move the camera there, double click to look at the place.",
+            "Make the stage's map (palette) draws the stage from above as the game's route maps are drawn and shows it; the stage must be saved for it to be written.",
+            "Show the problem (Shift+P) puts the camera where a road line that was refused is at fault.",
+            "Test drive (F9) saves and races the stage as a time trial from the checkpoint nearest the camera; Esc comes back to the editor.",
+            "Place the car (P) and Camera behind the car (C) put the car on the ground and the camera behind it; Fly faster (Keypad +) and Fly slower (Keypad -) change the flying speed.",
+        ])],
+    },
+    Topic {
+        name: "Roads: ends, looks, timing",
+        blocks: &[
+            Block::Heading("Lines"),
+            Block::Bullets(&[
+                "Apply the line (Enter) builds the line being edited. Next line is the road, Next line is a wall, Next line is poles and Next line is a stream (palette) set what the next click in the Lines tool starts.",
+                "Join these lines joins the line being edited with the line of its kind whose end is within 1 m of one of its ends. Reverse the race direction turns the main road round: its last point becomes the first, so the start and the finish swap.",
+                "Numbers of the chosen road point (F2) puts the cursor in the box of the chosen road point: height, bend radius or kerb radius, and road width.",
+            ]),
+            Block::Heading("Start and finish"),
+            Block::Bullets(&[
+                "Road ends at its points (the main road's settings, on for new road lines): the road you draw is the whole road, and its run-up and run-out lie inside it, with the start line a run-up's length after the first point and the finish line a run-out's length before the last.",
+                "Start line here and Finish line here (the Point tab, on one chosen point of the main road) put the start or the finish line there instead; the view draws the start line in green and the finish line in red before Apply. A line too short for its run-up is refused, with the reason.",
+                "Reverse the race direction swaps them: the route, splits, checkpoints and cameras follow on the next Apply.",
+            ]),
+            Block::Heading("Junctions, looks, laying again and timing"),
+            Block::Bullets(&[
+                "A side road that starts on a bend, or leaves a road at 5 to 30 degrees, is laid as a fork with a rounded nose between the two roads; from 30 degrees it is a hub. On a road that turns, Left and Right of the Junctions row still mean the sides as you drive from point 1 to the last point (the arrows on the road show them).",
+                "A road's looks come from its sections: the Section tab's Road looks lists ready-made runs of the game's own roads (dirt road, dashed tarmac, snow tracks, painted lettering) and your own; click one to lay it on the section.",
+                "Lay the stage again from the lines (the main road's panel) lays the whole stage from its road lines alone, as a first Apply does, and builds the other lines on it again. Hand work since (sculpted ground, faces, objects, looks) is not kept; it asks first and lists what it would leave out. Ctrl+Z takes it back.",
+                "Time the stage (Stage details window, Computer drivers' times) has the game's own computer driver drive the stage (save it first) and fills the class times, the fastest rivals' times and the arcade's clock from what it took; Time the stage again makes them anew.",
+            ]),
+        ],
+    },
+    Topic {
         name: "Gamepad",
         blocks: &[Block::Keys(&[
             ("Left stick", "flies"),
@@ -543,36 +639,182 @@ const COMMANDS_TOPIC_NAME: &str = "Commands";
 /// How wide the list of topics is, in font heights.
 const LIST_EMS: f32 = 17.0;
 
-/// The text of a topic: its blocks.
-fn blocks_ui(ui: &Ui, blocks: &[Block]) {
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    for block in blocks {
-        match block {
-            Block::Heading(text) => {
-                ui.spacing();
-                ui.separator_with_text(text);
-            }
-            Block::Text(text) => {
-                ui.text(text);
-                ui.spacing();
-            }
-            Block::Bullets(lines) => {
-                for line in *lines {
-                    ui.bullet();
-                    ui.same_line();
-                    ui.text_wrapped(line);
-                }
-                ui.spacing();
-            }
-            Block::Keys(rows) => keys_table(ui, rows),
+/// Where a result of the search takes the reader in its topic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HelpTarget {
+    /// The paragraph with this number (see `paragraph_texts`).
+    Paragraph(usize),
+    /// The row of this command in the Commands topic.
+    Command(Cmd),
+}
+
+/// The help's search: what is typed, and what the topic opened from a result shows marked.
+#[derive(Default)]
+pub struct Search {
+    query: String,
+    /// The field takes the keyboard in the next frame (Ctrl+F).
+    focus: bool,
+    /// The result the arrow keys stand on (among the ones that can be opened).
+    chosen: usize,
+    /// The words of the search whose result was opened, marked in the topic they opened.
+    marks: Vec<String>,
+    /// The topic the marks are for.
+    marked_topic: usize,
+    /// Where the topic scrolls to, until it has.
+    target: Option<HelpTarget>,
+}
+
+impl Search {
+    /// Puts the search away: the field, the marks and the place to scroll to.
+    fn clear(&mut self) {
+        self.query.clear();
+        self.marks.clear();
+        self.target = None;
+        self.chosen = 0;
+    }
+}
+
+/// The colour of the words found.
+const FOUND: [f32; 4] = [1.0, 0.82, 0.25, 1.0];
+/// The colour of a topic's name among the results.
+const RESULT_TITLE: [f32; 4] = [0.55, 0.8, 1.0, 1.0];
+/// The colour of the outline round the result under the arrow keys or the mouse.
+const RESULT_OUTLINE: [f32; 4] = [0.55, 0.8, 1.0, 0.8];
+/// The most of one paragraph a result shows, in bytes.
+const SNIPPET: usize = 240;
+/// The most paragraphs a result shows for one topic, and the most commands.
+const PARAGRAPHS_SHOWN: usize = 5;
+const COMMANDS_SHOWN: usize = 12;
+
+/// What a topic's text shows marked: the words, and the paragraph to scroll to.
+struct Marked<'a> {
+    words: &'a [String],
+    target: Option<HelpTarget>,
+}
+
+impl Marked<'_> {
+    /// The paragraph `n` is drawn: scrolls to it when it is the one asked for.
+    fn reach(&self, ui: &Ui, n: usize) {
+        if self.target == Some(HelpTarget::Paragraph(n)) {
+            ui.set_scroll_here_y(0.1);
         }
     }
 }
 
-/// Keys and what they do, as a table of two columns.
-fn keys_table(ui: &Ui, rows: &[(&str, &str)]) {
+/// The paragraphs of a topic's blocks, one each: a heading, a text, a bullet, a row of keys, in the
+/// order they are drawn (`blocks_ui` counts the same way).
+fn paragraph_texts(blocks: &[Block]) -> Vec<String> {
+    let mut out = Vec::new();
+    for block in blocks {
+        match block {
+            Block::Heading(text) | Block::Text(text) => out.push((*text).to_owned()),
+            Block::Bullets(lines) => out.extend(lines.iter().map(|l| (*l).to_owned())),
+            Block::Keys(rows) => out.extend(rows.iter().map(|(k, what)| format!("{k}: {what}"))),
+        }
+    }
+    out
+}
+
+/// A text wrapped like `text_wrapped`, with the words found in colour.
+fn marked_wrapped(ui: &Ui, text: &str, words: &[String]) {
+    let found = help_search::spans(text, words);
+    if found.is_empty() {
+        ui.text_wrapped(text);
+        return;
+    }
+    let space = ui.calc_text_size(" ")[0];
+    let mut limit = ui.content_region_avail()[0];
+    let mut used = 0.0;
+    let mut line_start = true;
+    let mut at = 0;
+    while at < text.len() {
+        // The next word: up to the next blank.
+        let rest = &text[at..];
+        let skipped = rest.len() - rest.trim_start().len();
+        at += skipped;
+        let rest = &text[at..];
+        if rest.is_empty() {
+            break;
+        }
+        let end = at + rest.find(char::is_whitespace).unwrap_or(rest.len());
+        // The word cut where the found parts begin and end.
+        let mut pieces: Vec<(&str, bool)> = Vec::new();
+        let mut from = at;
+        for r in &found {
+            if r.end <= from || r.start >= end {
+                continue;
+            }
+            if r.start > from {
+                pieces.push((&text[from..r.start], false));
+            }
+            let (lo, hi) = (r.start.max(from), r.end.min(end));
+            pieces.push((&text[lo..hi], true));
+            from = hi;
+        }
+        if from < end {
+            pieces.push((&text[from..end], false));
+        }
+        let width: f32 = pieces.iter().map(|(t, _)| ui.calc_text_size(t)[0]).sum();
+        if !line_start && used + space + width > limit {
+            // A new line: the room is the whole width.
+            limit = ui.content_region_avail()[0];
+            used = 0.0;
+            line_start = true;
+        }
+        for (n, (piece, marked)) in pieces.iter().enumerate() {
+            if !line_start {
+                ui.same_line_with_spacing(0.0, if n == 0 { space } else { 0.0 });
+            }
+            if *marked {
+                ui.text_colored(FOUND, piece);
+            } else {
+                ui.text(piece);
+            }
+            line_start = false;
+        }
+        used += if used > 0.0 { space } else { 0.0 } + width;
+        at = end;
+    }
+}
+
+/// The text of a topic: its blocks.
+fn blocks_ui(ui: &Ui, blocks: &[Block], marked: &Marked) {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    let mut n = 0;
+    for block in blocks {
+        match block {
+            Block::Heading(text) => {
+                marked.reach(ui, n);
+                n += 1;
+                ui.spacing();
+                ui.separator_with_text(text);
+            }
+            Block::Text(text) => {
+                marked.reach(ui, n);
+                n += 1;
+                marked_wrapped(ui, text, marked.words);
+                ui.spacing();
+            }
+            Block::Bullets(lines) => {
+                for line in *lines {
+                    marked.reach(ui, n);
+                    n += 1;
+                    ui.bullet();
+                    ui.same_line();
+                    marked_wrapped(ui, line, marked.words);
+                }
+                ui.spacing();
+            }
+            Block::Keys(rows) => keys_table(ui, rows, marked, &mut n),
+        }
+    }
+}
+
+/// Keys and what they do, as a table of two columns; `n` counts the paragraphs.
+fn keys_table(ui: &Ui, rows: &[(&str, &str)], marked: &Marked, n: &mut usize) {
     let flags = TableFlags::BORDERS | TableFlags::ROW_BG;
     let Some(_table) = ui.begin_table_with_flags("keys", 2, flags) else {
+        *n += rows.len();
         return;
     };
     ui.table_setup_column_stretch_weight("Key", TableColumnFlags::NONE, 1.0);
@@ -581,15 +823,17 @@ fn keys_table(ui: &Ui, rows: &[(&str, &str)]) {
     for (key, what) in rows {
         ui.table_next_row();
         ui.table_next_column();
-        ui.text_wrapped(key);
+        marked.reach(ui, *n);
+        *n += 1;
+        marked_wrapped(ui, key, marked.words);
         ui.table_next_column();
-        ui.text_wrapped(what);
+        marked_wrapped(ui, what, marked.words);
     }
 }
 
 /// The table of every command with its key, from the one table of commands, a group at a time.
-fn commands_table(ui: &Ui) {
-    use rc2k_core::stage_edit::commands::{Cmd, Group};
+fn commands_table(ui: &Ui, marked: &Marked) {
+    use rc2k_core::stage_edit::commands::Group;
     for group in Group::ALL {
         ui.separator_with_text(group.name());
         let flags = TableFlags::BORDERS | TableFlags::ROW_BG;
@@ -604,9 +848,12 @@ fn commands_table(ui: &Ui) {
         for cmd in Cmd::all().filter(|c| c.info().group == group) {
             ui.table_next_row();
             ui.table_next_column();
-            ui.text_wrapped(cmd.label_with_key());
+            if marked.target == Some(HelpTarget::Command(cmd)) {
+                ui.set_scroll_here_y(0.3);
+            }
+            marked_wrapped(ui, &cmd.label_with_key(), marked.words);
             ui.table_next_column();
-            ui.text_wrapped(cmd.info().help);
+            marked_wrapped(ui, cmd.info().help, marked.words);
         }
     }
 }
@@ -663,25 +910,256 @@ fn mode_ui(ui: &Ui, a: &super::mode::Available) {
     }
 }
 
-/// The list of topics (the editor's, then a mod's mode each) and the text of the one chosen.
+/// The paragraphs of a mod mode's topic: its help's lines, its tools and its commands.
+fn mode_paragraphs(a: &super::mode::Available) -> Vec<String> {
+    let mut out: Vec<String> = a.spec.help.lines().map(str::to_owned).collect();
+    out.extend(
+        a.spec
+            .tools
+            .iter()
+            .map(|t| format!("{}: {}", t.label, t.hint)),
+    );
+    out.extend(a.spec.commands.iter().map(|c| c.label.clone()));
+    out
+}
+
+/// What the search found in one topic: its place in the list and its paragraphs, best first.
+struct Found {
+    topic: usize,
+    name: String,
+    texts: Vec<String>,
+    hits: Vec<usize>,
+}
+
+/// The topics the words are in (the editor's, then the modes') and the commands.
+fn search(editor: &Editor, offered: &[usize], words: &[String]) -> (Vec<Found>, Vec<Cmd>) {
+    let mut found = Vec::new();
+    let mut consider = |topic: usize, name: String, texts: Vec<String>| {
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        if help_search::topic_matches(&name, &refs, words) {
+            let hits = help_search::paragraph_hits(&refs, words);
+            found.push(Found {
+                topic,
+                name,
+                texts,
+                hits,
+            });
+        }
+    };
+    for (n, topic) in TOPICS.iter().enumerate() {
+        consider(n, topic.name.to_owned(), paragraph_texts(topic.blocks));
+    }
+    for (n, &at) in offered.iter().enumerate() {
+        let a = &editor.modes.available[at];
+        consider(
+            TOPICS.len() + n,
+            format!("Mod: {}", a.spec.label),
+            mode_paragraphs(a),
+        );
+    }
+    let all: Vec<Cmd> = Cmd::all().collect();
+    let items: Vec<(String, String)> = all
+        .iter()
+        .map(|c| (c.label_with_key(), c.info().help.to_owned()))
+        .collect();
+    let commands = help_search::command_hits(&items, words)
+        .into_iter()
+        .map(|n| all[n])
+        .collect();
+    (found, commands)
+}
+
+/// A result of the search that can be opened.
+#[derive(Clone, Copy)]
+enum Open {
+    Topic(usize),
+    Paragraph(usize, usize),
+    Command(Cmd),
+}
+
+/// One result: what `draw` puts in it is outlined when it is the chosen one or under the mouse;
+/// the click is told. The room is the width left and the height `draw` took.
+fn result_row(ui: &Ui, id: &str, chosen: bool, draw: impl FnOnce()) -> bool {
+    let start = ui.cursor_screen_pos();
+    let width = ui.content_region_avail()[0];
+    draw();
+    let height = (ui.item_rect_max()[1] - start[1]).max(1.0);
+    ui.set_cursor_screen_pos(start);
+    let clicked = ui.invisible_button(id, [width, height]);
+    if chosen || ui.is_item_hovered() {
+        let list = ui.get_window_draw_list();
+        list.add_rect(start, [start[0] + width, start[1] + height], RESULT_OUTLINE)
+            .build();
+    }
+    clicked
+}
+
+/// The results of a search, as the right half shows them, and the one the reader asked to open (by
+/// a click, or Enter on the chosen one).
+fn results_ui(
+    ui: &Ui,
+    search: &mut Search,
+    found: &[Found],
+    commands: &[Cmd],
+    words: &[String],
+    steps: i32,
+) -> Option<Open> {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    // What can be opened, in the order it is drawn.
+    let mut openable: Vec<Open> = commands
+        .iter()
+        .take(COMMANDS_SHOWN)
+        .map(|&c| Open::Command(c))
+        .collect();
+    for f in found {
+        openable.push(Open::Topic(f.topic));
+        openable.extend(
+            f.hits
+                .iter()
+                .take(PARAGRAPHS_SHOWN)
+                .map(|&p| Open::Paragraph(f.topic, p)),
+        );
+    }
+    if openable.is_empty() {
+        ui.text_disabled("nothing found");
+        return None;
+    }
+    search.chosen = rc2k_core::stage_edit::commands::step_choice(
+        search.chosen.min(openable.len() - 1),
+        steps,
+        openable.len(),
+    );
+    let mut next = 0;
+    let mut opened = None;
+    let mut row = |ui: &Ui, id: String, draw: &dyn Fn()| {
+        let here = next == search.chosen;
+        if here && steps != 0 {
+            ui.set_scroll_here_y(0.5);
+        }
+        if result_row(ui, &id, here, draw) {
+            opened = Some(openable[next]);
+        }
+        next += 1;
+    };
+    if !commands.is_empty() {
+        ui.separator_with_text("Commands");
+        for (n, cmd) in commands.iter().take(COMMANDS_SHOWN).enumerate() {
+            row(ui, format!("##command{n}"), &|| {
+                marked_wrapped(ui, &cmd.label_with_key(), words);
+                ui.indent();
+                let _dim = ui.push_style_color(StyleColor::Text, [0.7, 0.7, 0.7, 1.0]);
+                marked_wrapped(ui, cmd.info().help, words);
+                ui.unindent();
+            });
+        }
+        if commands.len() > COMMANDS_SHOWN {
+            ui.text_disabled(format!(
+                "... and {} more commands (open the Commands topic)",
+                commands.len() - COMMANDS_SHOWN
+            ));
+        }
+    }
+    if !found.is_empty() {
+        ui.separator_with_text("Topics");
+    }
+    for f in found {
+        row(ui, format!("##topic{}", f.topic), &|| {
+            let _title = ui.push_style_color(StyleColor::Text, RESULT_TITLE);
+            ui.text(&f.name);
+        });
+        for &p in f.hits.iter().take(PARAGRAPHS_SHOWN) {
+            row(ui, format!("##para{}_{p}", f.topic), &|| {
+                let text = &f.texts[p];
+                let found_at = help_search::spans(text, words);
+                let range = help_search::snippet(text, &found_at, SNIPPET);
+                let shown = format!(
+                    "{}{}{}",
+                    if range.start > 0 { "... " } else { "" },
+                    &text[range.clone()],
+                    if range.end < text.len() { " ..." } else { "" }
+                );
+                ui.indent();
+                marked_wrapped(ui, &shown, words);
+                ui.unindent();
+            });
+        }
+        if f.hits.len() > PARAGRAPHS_SHOWN {
+            ui.indent();
+            ui.text_disabled(format!(
+                "... and {} more paragraphs",
+                f.hits.len() - PARAGRAPHS_SHOWN
+            ));
+            ui.unindent();
+        }
+    }
+    if ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter) {
+        opened = opened.or_else(|| openable.get(search.chosen).copied());
+    }
+    opened
+}
+
+/// The search field at the top of the window (Ctrl+F takes the keyboard to it).
+fn search_field(ui: &Ui, search: &mut Search) {
+    if ui.is_window_focused() && ui.io().key_ctrl() && ui.is_key_pressed(Key::F) {
+        search.focus = true;
+    }
+    let clear_width = ui.calc_text_size("Clear")[0] + ui.clone_style().frame_padding()[0] * 2.0;
+    ui.set_next_item_width(-(clear_width + ui.clone_style().item_spacing()[0]));
+    if std::mem::take(&mut search.focus) {
+        ui.set_keyboard_focus_here();
+    }
+    let before = search.query.clone();
+    ui.input_text("##help_search", &mut search.query)
+        .hint("search the help and the commands (Ctrl+F)")
+        .build();
+    if search.query != before {
+        // A new search: what was marked from the last is let go.
+        search.marks.clear();
+        search.target = None;
+        search.chosen = 0;
+    }
+    ui.same_line();
+    let off = ui.begin_disabled_with_cond(search.query.is_empty() && search.marks.is_empty());
+    if ui.button("Clear") {
+        search.clear();
+    }
+    drop(off);
+}
+
+/// The list of topics (the editor's, then a mod's mode each) and the text of the one chosen; with a
+/// search typed, the topics that have its words and the results.
 fn topics_ui(ui: &Ui, editor: &mut Editor) {
     let offered = super::mod_ui::offered(editor);
     let count = TOPICS.len() + offered.len();
     editor.panels.help_topic = editor.panels.help_topic.min(count - 1);
     let chosen = editor.panels.help_topic;
     let width = ui.current_font_size() * LIST_EMS;
-    let mut pick = None;
+    let words = help_search::query_words(&editor.help_search.query);
+    let searched = (!words.is_empty()).then(|| search(editor, &offered, &words));
+    let mut pick: Option<Open> = None;
     ui.child_window("help topics")
         .size([width, 0.0])
         .border(true)
         .build(ui, || {
+            if let Some((found, _)) = &searched {
+                for f in found {
+                    if ui.selectable_config(format!("{}##hit{}", f.name, f.topic)).build() {
+                        pick = Some(Open::Topic(f.topic));
+                    }
+                }
+                if found.is_empty() {
+                    ui.text_disabled("no topic");
+                }
+                return;
+            }
+            let mut choose = None;
             for (n, topic) in TOPICS.iter().enumerate() {
                 if ui
                     .selectable_config(topic.name)
                     .selected(n == chosen)
                     .build()
                 {
-                    pick = Some(n);
+                    choose = Some(n);
                 }
             }
             for (n, &at) in offered.iter().enumerate() {
@@ -695,9 +1173,10 @@ fn topics_ui(ui: &Ui, editor: &mut Editor) {
                     .selected(TOPICS.len() + n == chosen)
                     .build()
                 {
-                    pick = Some(TOPICS.len() + n);
+                    choose = Some(TOPICS.len() + n);
                 }
             }
+            pick = choose.map(Open::Topic);
             ui.separator();
             if ui.button("Show the tour again") {
                 editor.tour.restart();
@@ -710,11 +1189,31 @@ fn topics_ui(ui: &Ui, editor: &mut Editor) {
             }
         });
     ui.same_line();
+    let steps =
+        i32::from(ui.is_key_pressed(Key::DownArrow)) - i32::from(ui.is_key_pressed(Key::UpArrow));
     ui.child_window("help text").border(true).build(ui, || {
+        if let Some((found, commands)) = &searched {
+            if let Some(open) =
+                results_ui(ui, &mut editor.help_search, found, commands, &words, steps)
+            {
+                pick = Some(open);
+            }
+            return;
+        }
+        let search = &mut editor.help_search;
+        let marks: &[String] = if search.marked_topic == chosen {
+            &search.marks
+        } else {
+            &[]
+        };
+        let marked = Marked {
+            words: marks,
+            target: search.target,
+        };
         if let Some(topic) = TOPICS.get(chosen) {
-            blocks_ui(ui, topic.blocks);
+            blocks_ui(ui, topic.blocks, &marked);
             if topic.name == COMMANDS_TOPIC_NAME {
-                commands_table(ui);
+                commands_table(ui, &marked);
             }
             if topic.name == KEYS_TOPIC_NAME {
                 ui.text_disabled(format!(
@@ -728,9 +1227,31 @@ fn topics_ui(ui: &Ui, editor: &mut Editor) {
         {
             mode_ui(ui, a);
         }
+        // The scroll is asked of the frame the topic is drawn in.
+        search.target = None;
     });
-    if let Some(n) = pick {
-        editor.panels.help_topic = n;
+    if let Some(open) = pick {
+        let search = &mut editor.help_search;
+        let (topic, target) = match open {
+            Open::Topic(n) => (n, None),
+            Open::Paragraph(n, p) => (n, Some(HelpTarget::Paragraph(p))),
+            Open::Command(cmd) => (
+                TOPICS
+                    .iter()
+                    .position(|t| t.name == COMMANDS_TOPIC_NAME)
+                    .unwrap_or(0),
+                Some(HelpTarget::Command(cmd)),
+            ),
+        };
+        editor.panels.help_topic = topic;
+        if searched.is_some() {
+            // The search is put away; the words stay marked in the topic opened.
+            search.marks = words;
+            search.marked_topic = topic;
+            search.query.clear();
+            search.chosen = 0;
+        }
+        search.target = target;
     }
 }
 
@@ -756,6 +1277,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, layout: &super::layout::Frame
         .position(at, put)
         .build(|| {
             editor.panels.help_at.track(ui);
+            search_field(ui, &mut editor.help_search);
             topics_ui(ui, editor);
         });
     editor.panels.help_at.collapsed = drawn.is_none();
@@ -789,4 +1311,72 @@ pub(super) fn topic_of_tool(editor: &Editor) -> usize {
         }
     };
     TOPICS.iter().position(|t| t.name == name).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every paragraph written by hand, as the search reads them.
+    fn written() -> Vec<String> {
+        TOPICS
+            .iter()
+            .flat_map(|t| paragraph_texts(t.blocks))
+            .map(|p| help_search::fold(&p))
+            .collect()
+    }
+
+    #[test]
+    fn every_command_is_written_up_with_its_key() {
+        let text = written();
+        let missing: Vec<String> = Cmd::all()
+            .filter(|cmd| {
+                let label = help_search::fold(cmd.label());
+                let key = cmd.info().chord.map(|c| help_search::fold(&c.name()));
+                !text.iter().any(|p| {
+                    p.contains(&label) && key.as_ref().is_none_or(|k| p.contains(k.as_str()))
+                })
+            })
+            .map(Cmd::label_with_key)
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "commands no topic writes up (name and key in one paragraph): {missing:?}"
+        );
+    }
+
+    #[test]
+    fn the_topics_have_names_and_text() {
+        for (n, topic) in TOPICS.iter().enumerate() {
+            assert!(
+                !topic.name.is_empty() && !topic.blocks.is_empty(),
+                "topic {n}"
+            );
+            assert!(
+                TOPICS[n + 1..].iter().all(|t| t.name != topic.name),
+                "{} twice",
+                topic.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_search_finds_extrude_and_the_knife() {
+        for (word, command) in [("extrude", Cmd::Extrude), ("knife", Cmd::Knife)] {
+            let words = help_search::query_words(word);
+            let found = TOPICS.iter().any(|t| {
+                let texts = paragraph_texts(t.blocks);
+                let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+                help_search::topic_matches(t.name, &refs, &words)
+            });
+            assert!(found, "no topic has {word}");
+            let all: Vec<Cmd> = Cmd::all().collect();
+            let items: Vec<(String, String)> = all
+                .iter()
+                .map(|c| (c.label_with_key(), c.info().help.to_owned()))
+                .collect();
+            let hits = help_search::command_hits(&items, &words);
+            assert_eq!(all[hits[0]], command);
+        }
+    }
 }

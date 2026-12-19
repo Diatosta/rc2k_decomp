@@ -197,6 +197,7 @@ mod player_pages;
 pub(crate) mod player_settings;
 mod player_to_standing_b;
 pub(crate) mod program_page;
+pub(crate) mod program_screen;
 mod raise_sensitivity;
 pub(crate) mod rally_mode_ring;
 pub(crate) mod rally_modes;

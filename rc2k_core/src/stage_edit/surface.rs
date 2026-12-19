@@ -526,7 +526,7 @@ mod tests {
     use super::super::look::Look;
     use super::super::new_stage::HEIGHT;
     use super::super::road_line::{Road, cross_section};
-    use super::super::road_sections::{Along, RoadSection, Sides, Sidewalks};
+    use super::super::road_sections::{Along, Sides, Sidewalks};
     use super::*;
 
     const FLAT: f64 = HEIGHT as f64;
@@ -606,7 +606,7 @@ mod tests {
             let knots = [(0.0, 0.0), (100.0, 6.0), (200.0, -3.0)];
             let surface =
                 Surface::new(vec![road(&[[0.0, 0.0], [200.0, 0.0]], &knots, sec)]).unwrap();
-            let mut made = RoadSection::of_road(&Road::default());
+            let mut made = Road::default().first;
             made.sidewalks = Sidewalks {
                 sides: if walk { Sides::Right } else { Sides::None },
                 kerb: 150,

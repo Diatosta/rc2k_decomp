@@ -384,6 +384,8 @@ pub fn remove_points(line: &mut Line, selected: &mut BTreeSet<usize>) {
         .map(|(_, p)| *p)
         .collect();
     line.points = keep;
+    // A section at the new first point is the road's first section from now on.
+    line.settle_first_section();
     selected.clear();
 }
 
@@ -536,11 +538,11 @@ pub(super) fn turn_round(line: &mut Line) -> Result<(), String> {
     };
     let n = line.points.len();
     // The stretches of the road with their section, as (first point, last point, section): the
-    // road's own looks up to the first section.
+    // road's first section up to the next.
     let mut spans: Vec<(usize, usize, RoadSection)> = Vec::new();
     let mut from = 0;
-    let mut current = RoadSection::of_road(&road);
-    for (k, p) in line.points.iter().enumerate() {
+    let mut current = road.first;
+    for (k, p) in line.points.iter().enumerate().skip(1) {
         if let Some(section) = p.section {
             spans.push((from, k, current));
             from = k;
@@ -560,24 +562,18 @@ pub(super) fn turn_round(line: &mut Line) -> Result<(), String> {
     for k in 1..n {
         line.points[n - k].gap = gaps[k];
     }
-    let sectioned = spans.len() > 1;
-    if sectioned {
-        for (first, last, section) in spans {
-            // A stretch with no length has no section to start (a section at the last point).
-            if first != last {
-                line.points[n - 1 - last].section = Some(mirrored_section(section));
-            }
+    for (first, last, section) in spans {
+        // A stretch with no length has no section to start (a section at the last point).
+        if first != last {
+            line.points[n - 1 - last].section = Some(mirrored_section(section));
         }
-        // A section at the start that is only the road's own settings says nothing.
-        if let Some(first) = line.points.first_mut()
-            && first.section == Some(RoadSection::of_road(&road))
-        {
-            first.section = None;
-        }
-    } else {
-        road.turns = road.turns.reversed_along();
-        line.spec = Spec::Road(road);
     }
+    // The stretch that ended at the last point begins the line now: its section is the first.
+    match line.points.first_mut().and_then(|p| p.section.take()) {
+        Some(first) => road.first = first,
+        None => road.first = mirrored_section(road.first),
+    }
+    line.spec = Spec::Road(road);
     Ok(())
 }
 
@@ -664,38 +660,47 @@ pub fn typed_half_width(width_metres: f64) -> i32 {
 /// none does).
 pub fn set_road_width(line: &mut Line, road: Road, k: usize, width_metres: f64) {
     let half_width = typed_half_width(width_metres);
-    let now = section_in_force(line, road, k);
-    if let Some(p) = line.points.get_mut(k) {
-        p.section = Some(RoadSection {
-            half_width,
-            ..p.section.unwrap_or(now)
-        });
-    }
+    change_section_from(line, road, k, |s| s.half_width = half_width);
 }
 
 /// The road of line `line` (settings `road`) has the picture of `strip` turned `turn` from point `k`
 /// on, until a section further on says otherwise: the section that starts there takes the turn (one
 /// is started there, as the road is just before, when none does).
 pub fn set_picture_turn(line: &mut Line, road: Road, k: usize, strip: Strip, turn: PictureTurn) {
-    let now = section_in_force(line, road, k);
-    if let Some(p) = line.points.get_mut(k) {
-        let section = p.section.unwrap_or(now);
-        p.section = Some(RoadSection {
-            turns: section.turns.with(strip, turn),
-            ..section
-        });
+    change_section_from(line, road, k, |s| s.turns = s.turns.with(strip, turn));
+}
+
+/// The section that starts at point `k` of road line `line` (settings `road`) changed by `change`:
+/// one is started there first, as the road is just before, when none does (the first point always
+/// has the road's first section).
+fn change_section_from(
+    line: &mut Line,
+    road: Road,
+    k: usize,
+    change: impl FnOnce(&mut RoadSection),
+) {
+    if k >= line.points.len() {
+        return;
+    }
+    if line.section_from(k).is_none() {
+        let now = section_in_force(line, road, k);
+        line.points[k].section = Some(now);
+    }
+    if let Some(section) = line.section_from_mut(k) {
+        change(section);
     }
 }
 
-/// The section in force at point `k` of a road line: the last one that starts at or before it, else
-/// the line's own settings.
+/// The section in force at point `k` of a road line `line` whose settings are `road`: the last one
+/// that starts at or before it, the road's first section at the least.
 pub fn section_in_force(line: &Line, road: Road, k: usize) -> RoadSection {
     line.points
         .iter()
         .take(k + 1)
+        .skip(1)
         .rev()
         .find_map(|p| p.section)
-        .unwrap_or_else(|| RoadSection::of_road(&road))
+        .unwrap_or(road.first)
 }
 
 /// The pictures a new sidewalk starts with: the kerb's face, the sidewalk's top and the picture
@@ -770,7 +775,7 @@ pub fn new_road(image: &CourseImage, lines: &[Line]) -> Road {
         ..Road::default()
     };
     if let Some((r, v, g)) = new_stage::looks_of_three(image) {
-        (road.road, road.verge, road.ground) = (r, v, g);
+        (road.first.road, road.first.verge, road.ground) = (r, v, g);
     }
     // The land is the stage's: a road laid on a stage that has a main road takes its way.
     match lines.iter().find_map(|l| match l.spec {
@@ -847,9 +852,11 @@ pub fn side_road(id: u32, from: &Line, road: Road, k: usize) -> Option<Line> {
             ..road
         }),
     );
+    if let (Spec::Road(own), Some(section)) = (&mut side.spec, from.section_at(k)) {
+        own.first = section;
+    }
     side.points.push(LinePoint {
         attach: Some(super::road_attach::at_point(from.id, k)),
-        section: from.section_at(k),
         ..LinePoint::new(point.x, point.z)
     });
     Some(side)
@@ -1510,14 +1517,17 @@ mod tests {
     #[test]
     fn the_section_in_force_is_the_last_started_and_a_first_sidewalk_takes_its_pictures() {
         let road = Road {
-            road: look(1),
-            verge: look(2),
+            first: RoadSection {
+                road: look(1),
+                verge: look(2),
+                ..RoadSection::default()
+            },
             ground: look(3),
             ..Road::default()
         };
         let mut line = Line::new(1, Spec::Road(road));
         line.points = (0..4).map(|k| LinePoint::new(k * 1000, 0)).collect();
-        let own = RoadSection::of_road(&road);
+        let own = road.first;
         assert_eq!(section_in_force(&line, road, 3), own);
         let town = RoadSection {
             half_width: own.half_width + 500,
@@ -1574,7 +1584,7 @@ mod tests {
         let (image, _) = stage();
         let first = new_road(&image, &[]);
         assert!(first.main);
-        assert_eq!((first.road, first.ground), (look(0x44), look(0x57)));
+        assert_eq!((first.first.road, first.ground), (look(0x44), look(0x57)));
         let mut lines = vec![
             Line::new(1, Spec::Road(first)),
             Line::new(2, Spec::Wall(plain())),
@@ -1584,7 +1594,7 @@ mod tests {
         let mut host = Line::new(1, Spec::Road(first));
         host.points = (0..5).map(|_| LinePoint::new(5, 6)).collect();
         let side = side_road(3, &host, first, 4).unwrap();
-        assert!(matches!(side.spec, Spec::Road(r) if !r.main && r.road == first.road));
+        assert!(matches!(side.spec, Spec::Road(r) if !r.main && r.first.road == first.first.road));
         assert_eq!(
             side.points,
             vec![LinePoint {
@@ -1969,7 +1979,7 @@ mod tests {
         // The section is the road as it was just before; the other points have none.
         assert_eq!(
             line.points[1].section.map(|s| s.half_width),
-            Some(road.half_width)
+            Some(road.first.half_width)
         );
         assert!(line.points[0].section.is_none() && line.points[2].section.is_none());
         // Back to along is a turn like the others (the section stays).
@@ -2016,7 +2026,7 @@ mod tests {
             .iter()
             .map(|&(x, z)| LinePoint::new(x, z))
             .collect();
-        let mut town = RoadSection::of_road(&Road::default());
+        let mut town = Road::default().first;
         town.sidewalks.sides = Sides::Left;
         town.ground_left = 1000;
         town.ground_right = 6000;
@@ -2070,8 +2080,12 @@ mod tests {
         let line = sectioned_main();
         let mut r = line.clone();
         reverse(&mut r).unwrap();
-        // The section held from the second point to the end: now from the start to the third.
-        let s = r.points[0].section.unwrap();
+        // The section held from the second point to the end: now from the start to the third, the
+        // road's first section.
+        let Spec::Road(turned) = r.spec else {
+            unreachable!()
+        };
+        let s = turned.first;
         assert_eq!(s.sidewalks.sides, Sides::Right);
         assert_eq!((s.ground_left, s.ground_right), (6000, 1000));
         assert_eq!(s.turns.sidewalk, PictureTurn::AcrossMirrored);
@@ -2079,7 +2093,12 @@ mod tests {
         let own = r.points[2].section.unwrap();
         assert_eq!(own.sidewalks.sides, Sides::None);
         assert_eq!(own.turns.verge, PictureTurn::AlongMirrored);
-        assert!(r.points[1].section.is_none() && r.points[3].section.is_none());
+        assert!(
+            r.points
+                .iter()
+                .enumerate()
+                .all(|(k, p)| k == 2 || p.section.is_none())
+        );
     }
 
     #[test]
@@ -2096,7 +2115,10 @@ mod tests {
         line.points[1].section = Some(section);
         let mut r = line.clone();
         reverse(&mut r).unwrap();
-        let s = r.points[0].section.unwrap();
+        let Spec::Road(turned) = r.spec else {
+            unreachable!()
+        };
+        let s = turned.first;
         // The old left is the right now (its turn mirrored) and the old right the left.
         assert_eq!(s.walk(0).width, 3000);
         assert_eq!(s.walk(0).turn, PictureTurn::AcrossMirrored);
@@ -2105,6 +2127,7 @@ mod tests {
         assert!(s.sides_differ());
         reverse(&mut r).unwrap();
         assert_eq!(r.points, line.points);
+        assert_eq!(r.spec, line.spec);
     }
 
     #[test]

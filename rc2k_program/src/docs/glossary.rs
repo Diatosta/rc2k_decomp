@@ -105,7 +105,16 @@
 //! A number a program attaches to something so that the game can say later which one is meant.
 //! The game gives it no meaning and passes it back unchanged. A widget's token comes back in
 //! [`Event::PageEvent`]; a race's token ([`StartSpec::token`]) comes back in the events of that
-//! race; a car choice's token comes back in [`Event::CarPicked`].
+//! race; a car choice's token comes back in [`Event::CarPicked`]; a game screen's token comes
+//! back in [`Event::ScreenClosed`].
+//!
+//! # Game screen
+//!
+//! One of the game's own screens (its yes or no question, its welcome picture, its choice of
+//! players, its rings of objects, its stage choice, ...) that a program shows with its own words,
+//! picture or offer in place of the game's data, by the verb
+//! [`Action::ShowScreen`]. Unlike a page, it looks and works as the game's screen does; like a
+//! page, it says which mod it is from. See [`screen`](crate::screen).
 //!
 //! # Piece
 //!
@@ -192,6 +201,8 @@
 //! [`Event::PageEvent`]: crate::event::Event::PageEvent
 //! [`Event::HudFrame`]: crate::event::Event::HudFrame
 //! [`Event::CarPicked`]: crate::event::Event::CarPicked
+//! [`Event::ScreenClosed`]: crate::event::Event::ScreenClosed
+//! [`Action::ShowScreen`]: crate::action::Action::ShowScreen
 //! [`ActionRights`]: crate::event::ActionRights
 //! [`Registration`]: crate::registration::Registration
 //! [`InitOut`]: crate::registration::InitOut

@@ -362,9 +362,8 @@ impl Default for Poles {
     }
 }
 
-/// What a line is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
+/// What a line is (the file writes it as `road_file::SpecText`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spec {
     Wall(Wall),
     Poles(Poles),
@@ -405,8 +404,9 @@ pub struct Owned {
 }
 
 /// What a road line's stage was last made from: the points and the settings. Kept so that the
-/// ground sculpted since can be told from the heights the road itself gave it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// ground sculpted since can be told from the heights the road itself gave it. The file writes it as
+/// a line's (`road_file::RoadMadeText`).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoadMade {
     pub points: Vec<LinePoint>,
     pub road: Road,
@@ -431,6 +431,30 @@ pub struct Line {
     pub tie: Option<Tie>,
 }
 
+/// The check number of a line's points, settings and tie as the lines file writes them
+/// (`Line::fingerprint`; `road_file` also takes it of a line in an older shape).
+pub(super) fn fingerprint_of(
+    points: &[LinePoint],
+    spec: &super::road_file::SpecText,
+    tie: &Option<Tie>,
+) -> u32 {
+    #[derive(Serialize)]
+    struct MadeFrom<'a> {
+        points: &'a [LinePoint],
+        spec: &'a super::road_file::SpecText,
+        tie: &'a Option<Tie>,
+    }
+    let text = toml::to_string(&MadeFrom { points, spec, tie })
+        // Plain numbers and words always serialize; were it to fail, the text of the failure is
+        // what is hashed, which no line made earlier matches, so the line reads as not built.
+        .unwrap_or_else(|e| e.to_string());
+    let mut h = Fnv::new();
+    for byte in text.bytes() {
+        h.byte(byte);
+    }
+    h.0
+}
+
 /// The check number of a stream of numbers (FNV-1a).
 struct Fnv(u32);
 
@@ -451,14 +475,50 @@ impl Fnv {
 }
 
 impl Line {
-    /// The section a road line's point `k` lies in: the last section set at that point or before
-    /// it (none: the road's own settings hold there).
+    /// The section a road line's point `k` lies in: the last section that starts at that point or
+    /// before it, the road's first section at the least (none: not a road line).
     pub fn section_at(&self, k: usize) -> Option<RoadSection> {
-        self.points
+        let Spec::Road(road) = self.spec else {
+            return None;
+        };
+        let later = self
+            .points
             .iter()
             .take(k.saturating_add(1))
+            .skip(1)
             .rev()
-            .find_map(|p| p.section)
+            .find_map(|p| p.section);
+        Some(later.unwrap_or(road.first))
+    }
+
+    /// The section that starts at point `k` of a road line: the road's first section at its first
+    /// point, a point's own after it (none: no section starts there, or not a road line).
+    pub fn section_from(&self, k: usize) -> Option<RoadSection> {
+        match self.spec {
+            Spec::Road(road) if k == 0 => Some(road.first),
+            Spec::Road(_) => self.points.get(k).and_then(|p| p.section),
+            _ => None,
+        }
+    }
+
+    /// `section_from`, to change it.
+    pub fn section_from_mut(&mut self, k: usize) -> Option<&mut RoadSection> {
+        match &mut self.spec {
+            Spec::Road(road) if k == 0 => Some(&mut road.first),
+            Spec::Road(_) => self.points.get_mut(k).and_then(|p| p.section.as_mut()),
+            _ => None,
+        }
+    }
+
+    /// A road line's first point holds no section of its own: one that a change left there (the
+    /// points turned round, the first taken away, a line joined in front) is the road's first
+    /// section from now on, as a section at the first point always was what the road started with.
+    pub fn settle_first_section(&mut self) {
+        if let Spec::Road(road) = &mut self.spec
+            && let Some(section) = self.points.first_mut().and_then(|p| p.section.take())
+        {
+            road.first = section;
+        }
     }
 
     pub fn new(id: u32, spec: Spec) -> Self {
@@ -484,25 +544,8 @@ impl Line {
     /// settings and its tie), as the lines file writes it, so that a setting added later is in it
     /// without a line here.
     pub fn fingerprint(&self) -> u32 {
-        #[derive(Serialize)]
-        struct MadeFrom<'a> {
-            points: &'a [LinePoint],
-            spec: &'a Spec,
-            tie: &'a Option<Tie>,
-        }
-        let text = toml::to_string(&MadeFrom {
-            points: &self.points,
-            spec: &self.spec,
-            tie: &self.tie,
-        })
-        // Plain numbers and words always serialize; were it to fail, the text of the failure is
-        // what is hashed, which no line made earlier matches, so the line reads as not built.
-        .unwrap_or_else(|e| e.to_string());
-        let mut h = Fnv::new();
-        for byte in text.bytes() {
-            h.byte(byte);
-        }
-        h.0
+        let (spec, points) = super::road_file::spec_text(&self.spec, &self.points);
+        fingerprint_of(&points, &spec, &self.tie)
     }
 
     /// Whether what the line made is of its present points and settings.
@@ -655,6 +698,12 @@ impl Line {
                     ));
                 }
                 if let Some(why) = r.problem(&self.label()) {
+                    return Some(why);
+                }
+                if let Some(why) = r
+                    .first
+                    .problem(&format!("{}, the section at point 1", self.label()))
+                {
                     return Some(why);
                 }
                 // The timed places are the main road's: a split mark on a secondary road would
@@ -1959,7 +2008,7 @@ pub const RECORD: usize = FACE;
 pub struct LineText {
     pub id: u32,
     #[serde(flatten)]
-    pub spec: Spec,
+    pub spec: super::road_file::SpecText,
     pub points: Vec<LinePoint>,
     /// The faces made, as runs of numbers: (first, count).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1977,7 +2026,7 @@ pub struct LineText {
     pub replaced: Vec<u32>,
     /// For a road line: what its stage was last made from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub built_from: Option<RoadMade>,
+    pub built_from: Option<super::road_file::RoadMadeText>,
     /// For a wall or a pole line: the road it is tied to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tie: Option<Tie>,
@@ -1992,10 +2041,11 @@ impl LineText {
                 _ => owned.push((o.face, 1)),
             }
         }
+        let (spec, points) = super::road_file::spec_text(&line.spec, &line.points);
         Self {
             id: line.id,
-            spec: line.spec,
-            points: line.points.clone(),
+            spec,
+            points,
             owned,
             hashes: line
                 .owned
@@ -2010,14 +2060,27 @@ impl LineText {
                 .collect(),
             made_for: line.made_for,
             replaced: line.replaced.clone(),
-            built_from: line.built_from.clone(),
+            built_from: line
+                .built_from
+                .as_ref()
+                .map(super::road_file::RoadMadeText::of),
             tie: line.tie,
         }
     }
 
-    /// The line this is. Refused: faces and check numbers that do not match, a face past the
-    /// `faces` the list has.
+    /// The line this is (`into_line_noting`, what there is to tell let go).
     pub fn into_line(self, added: std::ops::Range<u32>) -> Result<Line, EditError> {
+        self.into_line_noting(added, &mut Vec::new())
+    }
+
+    /// The line this is, with what there is to tell of it put on `notes` (a road line in an older
+    /// shape, `road_file::Upgrade`). Refused: faces and check numbers that do not match, a face past
+    /// the `faces` the list has.
+    pub fn into_line_noting(
+        self,
+        added: std::ops::Range<u32>,
+        notes: &mut Vec<super::road_file::ReadNote>,
+    ) -> Result<Line, EditError> {
         if self.id > MOST_ID {
             return Err(EditError::new(format!(
                 "the edit list's line {} has a number past the most a line may have ({MOST_ID})",
@@ -2078,16 +2141,29 @@ impl LineText {
                 self.id
             )));
         }
+        let label = format!("the edit list's line {}", self.id);
+        let read =
+            super::road_file::read(&label, self.spec, self.points, self.made_for, &self.tie)?;
+        let built_from = match self.built_from {
+            Some(made) => Some(made.into_made(&label)?),
+            None => None,
+        };
         let line = Line {
             id: self.id,
-            points: self.points,
-            spec: self.spec,
+            points: read.points,
+            spec: read.spec,
             owned,
-            made_for: self.made_for,
+            made_for: read.made_for,
             replaced: self.replaced,
-            built_from: self.built_from,
+            built_from,
             tie: self.tie,
         };
+        if let Some(upgrade) = read.upgrade {
+            notes.push(super::road_file::ReadNote {
+                line: line.label(),
+                upgrade,
+            });
+        }
         match line.beyond_limits() {
             Some(why) => Err(EditError::new(format!("the edit list's line: {why}"))),
             None => Ok(line),
@@ -2146,7 +2222,7 @@ mod tests {
         assert_ne!(plain, gates.fingerprint());
         let mut turned = road.clone();
         if let Spec::Road(r) = &mut turned.spec {
-            r.turns.ground = crate::stage_edit::road_looks::PictureTurn::Across;
+            r.first.turns.ground = crate::stage_edit::road_looks::PictureTurn::Across;
         }
         assert_ne!(plain, turned.fingerprint());
     }

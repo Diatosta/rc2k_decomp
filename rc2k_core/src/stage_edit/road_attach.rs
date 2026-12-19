@@ -345,6 +345,7 @@ mod tests {
     use super::*;
     use crate::stage_edit::line_tool;
     use crate::stage_edit::look::Look;
+    use crate::stage_edit::road_sections::RoadSection;
 
     fn road_line(id: u32, main: bool, pts: &[(i32, i32)]) -> Line {
         let look = |texture| Look {
@@ -353,8 +354,11 @@ mod tests {
             ..Look::default()
         };
         let r = Road {
-            road: look(0x44),
-            verge: look(0x50),
+            first: RoadSection {
+                road: look(0x44),
+                verge: look(0x50),
+                ..RoadSection::default()
+            },
             ground: look(0x57),
             main,
             ..Road::default()

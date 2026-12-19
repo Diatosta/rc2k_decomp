@@ -23,9 +23,9 @@ pub const RALLY_MODES: [&str; 5] = [
     "rally.time_trial",
 ];
 
-/// How many entries the programs may add to the rally modes menu in all: the menu has room for
-/// this many objects after the game's own.
-pub const MOST_RALLY_MODE_ENTRIES: usize = rc2k_program::menu::RALLY_MODES_ROOM;
+/// How many entries the programs may add to the rally modes menu in all: every place of the menu's
+/// ring after the game's own objects (`mode_ring`).
+pub const MOST_RALLY_MODE_ENTRIES: usize = crate::menu::mode_ring::MOST_ENTRIES;
 
 /// The rows of the mods' page that are the page's own: add a mod, add a folder, look again, remove.
 pub const MODS_PAGES: [&str; 4] = ["mods.add", "mods.add_folder", "mods.rescan", "mods.remove"];
@@ -186,7 +186,7 @@ fn apply(place: Place, rows: &mut Vec<Row>, c: &Contribution) -> Result<(), Stri
         let added = next.iter().filter(|r| r.origin != Origin::Base).count();
         if added > MOST_RALLY_MODE_ENTRIES {
             return Err(format!(
-                "makes {added} entries in all in the rally modes, which have room for {MOST_RALLY_MODE_ENTRIES}"
+                "makes {added} entries in all in the rally modes, whose ring has places for {MOST_RALLY_MODE_ENTRIES}"
             ));
         }
     }
@@ -407,10 +407,10 @@ mod tests {
     }
 
     #[test]
-    fn the_rally_modes_take_a_few_entries() {
+    fn the_rally_modes_take_entries_up_to_the_rings_places() {
         let b = base_list(Place::RallyModes, str::to_owned);
         assert_eq!(b.len(), RALLY_MODES.len());
-        let one = |mod_id: &str, keys: &[&str]| {
+        let one = |mod_id: &str, keys: Vec<String>| {
             from(
                 mod_id,
                 EntriesOut {
@@ -418,22 +418,31 @@ mod tests {
                 },
             )
         };
+        let keys = |prefix: &str, n: usize| (0..n).map(|k| format!("{prefix}{k}")).collect();
         let r = resolve(
             Place::RallyModes,
             &b,
-            &[one("a", &["x", "y"]), one("b", &["z"])],
+            &[one("a", keys("x", 2)), one("b", keys("z", 8))],
         );
         assert!(r.problems.is_empty(), "{:?}", r.problems);
-        assert_eq!(ids(&r)[5..], ["a:x", "a:y", "b:z"]);
-        // The fourth entry overflows: the program that made it is left out whole.
-        let r = resolve(
-            Place::RallyModes,
-            &b,
-            &[one("a", &["x", "y"]), one("b", &["z", "w"])],
-        );
+        assert_eq!(r.rows.len() - RALLY_MODES.len(), 10);
+        assert_eq!(ids(&r)[5..8], ["a:x0", "a:x1", "b:z0"]);
+        // Mods that together fill every place of the ring are taken; the entry past them is the
+        // whole of the next program left out.
+        let full = || -> Vec<_> {
+            (0..MOST_RALLY_MODE_ENTRIES / 50)
+                .map(|m| one(&format!("m{m}"), keys("e", 50)))
+                .collect()
+        };
+        let r = resolve(Place::RallyModes, &b, &full());
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+        assert_eq!(r.rows.len(), RALLY_MODES.len() + MOST_RALLY_MODE_ENTRIES);
+        let mut over = full();
+        over.push(one("last", keys("e", 1)));
+        let r = resolve(Place::RallyModes, &b, &over);
         assert_eq!(r.problems.len(), 1);
-        assert_eq!(r.problems[0].mod_id, "b");
-        assert_eq!(ids(&r)[5..], ["a:x", "a:y"]);
+        assert_eq!(r.problems[0].mod_id, "last");
+        assert_eq!(r.rows.len(), RALLY_MODES.len() + MOST_RALLY_MODE_ENTRIES);
     }
 
     #[test]

@@ -100,7 +100,12 @@ fn packed_copy(key: &str) -> Option<String> {
 /// The packed file `key` unpacked. The packed file says how many dwords it unpacks to, which is
 /// checked against `most` before the room for them is made.
 fn load_unpacked(key: &str, most: u64) -> Result<Vec<u8>, FileError> {
-    let packed = load_whole(key, most)?;
+    unpacked(&load_whole(key, most)?, key, most)
+}
+
+/// The packed file `packed` (read from `key`) unpacked, as `load_unpacked` does it: at most
+/// `most` bytes.
+pub fn unpacked(packed: &[u8], key: &str, most: u64) -> Result<Vec<u8>, FileError> {
     let corrupt = |e: rc2k_core::Invalid| {
         FileError::Failed(format!("the packed file {key} is damaged: {}", e.0))
     };
@@ -125,7 +130,7 @@ fn load_unpacked(key: &str, most: u64) -> Result<Vec<u8>, FileError> {
         .and_then(|n| n.checked_add(0x10))
         .ok_or(FileError::TooBig)?;
     let mut buffer = vec![0u8; room];
-    buffer[..packed.len()].copy_from_slice(&packed);
+    buffer[..packed.len()].copy_from_slice(packed);
     let written = packed::unpack(&mut buffer, packed.len()).map_err(corrupt)?;
     buffer.truncate(written);
     Ok(buffer)

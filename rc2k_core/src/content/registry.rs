@@ -459,6 +459,28 @@ impl Registry {
         }
     }
 
+    /// The rally `id` as a stage choice of `mode` offers it: its place among `rallies` and its
+    /// stages as the choice's first set drives them. Refused, in words: a rally that is not
+    /// there, one that cannot be raced in `mode`, and one whose stages are not each a race of its
+    /// own (a rally of drives, or of a course a program builds).
+    pub fn choice_rally(&self, id: &str, mode: Mode) -> Result<(usize, Vec<StageRef>), String> {
+        let at = self
+            .rallies
+            .iter()
+            .position(|r| r.id == id)
+            .ok_or_else(|| format!("the rally {id:?} is not there"))?;
+        let row = &self.rallies[at];
+        if row.playable_in & mode.bit() == 0 {
+            return Err(format!("the rally {id} cannot be raced in this mode"));
+        }
+        if self.shown[at] != Shown::Stages {
+            return Err(format!(
+                "the rally {id} is driven as courses a program builds, not as stages to choose"
+            ));
+        }
+        Ok((at, row.stages.clone()))
+    }
+
     /// Where the stage choice has `stage` driven the way it names: in the first rally that
     /// lists the stage, among those that can be raced in `mode`, and in the set that drives it
     /// that way (the first set drives each stage as its rally lists it, the second the other way
@@ -710,6 +732,26 @@ mod tests {
         assert_eq!(registry.shown_stages(7), STAGES);
         assert_eq!(registry.shown_stages(0), STAGES);
         assert_eq!(registry.shown_stages(8), 0);
+        // A stage choice offers the game's rallies and a mod's rally of stages, not one of
+        // courses.
+        let (at, stages) = registry.choice_rally("game:1", Mode::SingleRally).unwrap();
+        assert_eq!((at, stages.len(), stages[2].place), (1, STAGES, COURSES[8]));
+        let (at, stages) = registry
+            .choice_rally("pack:tour", Mode::SingleRally)
+            .unwrap();
+        assert_eq!((at, stages[0].place), (7, MOD_STAGE_FIRST));
+        assert!(
+            registry
+                .choice_rally("pack:loop", Mode::SingleRally)
+                .unwrap_err()
+                .contains("courses")
+        );
+        assert!(
+            registry
+                .choice_rally("pack:none", Mode::SingleRally)
+                .unwrap_err()
+                .contains("not there")
+        );
     }
 
     #[test]

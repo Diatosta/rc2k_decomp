@@ -55,7 +55,14 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
             turn(t, direction == Direction::Right)
         });
         let next = item.fixed().links[way];
+        let right = direction == Direction::Right;
+        // The rally modes menu's entries of the mods' programs share one item: a sideways move
+        // from one entry to the next turns the ring and stays on it.
+        let stays = sideways
+            .then(|| crate::menu::rally_modes::step_on_item(item.fixed().action, right))
+            .flatten();
         let to = match next {
+            _ if stays.is_some() => Some(highlighted),
             Link::To(n) if !sideways => Some(walk(n, |n| {
                 let it = item_at(menus, n).map_err(|e| rc2k_core::Invalid(e.0))?;
                 Ok((it.fixed().links[way], it.state().passed_over))
@@ -79,7 +86,16 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
             );
         }
         match to {
-            Some(n) => screens.loop_flags.write().item = n,
+            Some(n) => {
+                screens.loop_flags.write().item = n;
+                match stays {
+                    Some(entry) => crate::menu::rally_modes::stand_for(entry),
+                    None if sideways => {
+                        crate::menu::rally_modes::arrived(item_at(menus, n)?.fixed().action, right);
+                    }
+                    None => {}
+                }
+            }
             None => crate::menu::table_calls::call_key(o, item.fixed().on_key[way])?,
         }
     }

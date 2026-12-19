@@ -90,6 +90,20 @@ pub fn resolve_for_read(path: &[u8]) -> Result<Vec<u8>, BadInput> {
     )
 }
 
+/// The game's own file `path` as the game would open it to read, with no mod's in its place (the
+/// game's install as it is): the thread's path buffer is not written, so any thread may ask.
+/// Without a NUL.
+#[cfg(debug_ui)]
+pub fn resolve_game_own(path: &[u8]) -> Result<Vec<u8>, BadInput> {
+    let g = globals()?;
+    Ok(
+        match resolve_path(path, g.mode, &g.a, &g.b, &g.pct, None)? {
+            Some(resolved) => resolved[..resolved.len() - 1].to_vec(),
+            None => path.to_vec(),
+        },
+    )
+}
+
 /// `resolve` for a path that is written or changed: the game's own place, never a mod's.
 pub fn resolve_unmodded(path: &[u8]) -> Result<Vec<u8>, BadInput> {
     resolve_with(path, None)

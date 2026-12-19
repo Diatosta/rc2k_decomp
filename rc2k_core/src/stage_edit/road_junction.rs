@@ -5106,8 +5106,11 @@ pub(super) mod tests {
 
     pub(crate) fn settings(main: bool) -> Road {
         Road {
-            road: look(0x44),
-            verge: look(0x50),
+            first: RoadSection {
+                road: look(0x44),
+                verge: look(0x50),
+                ..RoadSection::default()
+            },
             ground: look(0x57),
             main,
             ..Road::default()
@@ -5316,10 +5319,10 @@ pub(super) mod tests {
     fn a_stretchs_turn_across_turns_the_pieces_of_a_junction_in_it_too() {
         use super::super::road_looks::PictureTurn;
         let mut main = main_road();
-        main.1.turns.verge = PictureTurn::Across;
-        main.1.turns.ground = PictureTurn::Across;
+        main.1.first.turns.verge = PictureTurn::Across;
+        main.1.first.turns.ground = PictureTurn::Across;
         let mut side = line(2, &[(300, 150), (300, 2)], false);
-        side.1.turns = main.1.turns;
+        side.1.first.turns = main.1.first.turns;
         let built = stage(&[main, side]).unwrap();
         let cosines = picture_cosines(&built);
         assert!(cosines.len() > 10, "{} faces checked", cosines.len());

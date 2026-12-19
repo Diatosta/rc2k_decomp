@@ -128,9 +128,9 @@ struct State {
     /// The mods the list switches on that are left out, with why: the mods before them already
     /// add the most rallies the game has room for.
     left_out: Vec<(String, String)>,
-    /// Whether the set of a replay or a saved game is in force instead of the list's, and if so
-    /// whether it reached the menus; none while the list's is.
-    aside: Option<bool>,
+    /// Which set is in force instead of the list's (a replay's, a saved game's); none while the
+    /// list's is.
+    aside: Option<Aside>,
     /// An event (a rally, a time trial, an arcade game, a championship) is being played: its
     /// rally and tables are in use, so the list's changes wait for its end (`around_event`).
     playing: bool,
@@ -145,6 +145,16 @@ struct State {
     assets: Arc<Assets>,
     /// What a network game's set of mods set aside, while one is in force (`online`).
     session: Option<online::Aside>,
+}
+
+/// A set of mods in force in the place of the list's, and what comes back when it is left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Aside {
+    /// A saved game's (or a network game's) set, the menus included: leaving puts the list's back.
+    Menus,
+    /// A replay's set, for its race only. `in_menus`: it was entered while a set of `Menus` was in
+    /// force (a replay watched in a loaded championship), which is what leaving it puts back.
+    Race { in_menus: bool },
 }
 
 /// How far a change of the mods in force reaches.
@@ -2620,7 +2630,12 @@ fn enter(reach: Reach, made_with: &[ModRecord], changed: Changed) -> Result<(), 
     };
     put_in_force(reach, chosen, changed)?;
     if let Some(s) = state().as_mut() {
-        s.aside = Some(matches!(reach, Reach::Menus(_)));
+        s.aside = Some(match reach {
+            Reach::Menus(_) => Aside::Menus,
+            Reach::Race => Aside::Race {
+                in_menus: matches!(s.aside, Some(Aside::Menus | Aside::Race { in_menus: true })),
+            },
+        });
     }
     Ok(())
 }
@@ -2642,15 +2657,17 @@ fn leave(o: Option<Owners<'static>>, changed: Changed) -> Result<(), Refused> {
             return Ok(());
         };
         let reach = match (s.aside, o) {
-            (Some(true), Some(o)) => Reach::Menus(o),
-            (Some(false), _) => Reach::Race,
+            (Some(Aside::Menus), Some(o)) => Reach::Menus(o),
+            (Some(Aside::Race { .. }), _) => Reach::Race,
             // Entered for the menus and left with no owners, or not entered: nothing to leave.
             _ => return Ok(()),
         };
+        // A replay's set entered over a saved game's (or a network game's) gives that set back:
+        // the menus were made for it and still are; the list's comes back when it is left too.
         // While a network game's set is in force it is what comes back (the mods the menus are
         // made for); the player's own list comes back when the game ends (`online::end`).
-        if s.session.is_some() {
-            s.aside = Some(true);
+        if s.session.is_some() || s.aside == Some(Aside::Race { in_menus: true }) {
+            s.aside = Some(Aside::Menus);
             let ids = s.menus.iter().map(String::as_str);
             (choose(&s.folders, ids, &s.menu_values), reach)
         } else {
@@ -3274,6 +3291,56 @@ pub(crate) mod tests {
         // Leaving with nothing entered changes nothing.
         leave_race().unwrap();
         assert_eq!(in_force(), ["a"]);
+    }
+
+    /// A replay watched in a loaded championship (the saved game's set in force for the menus)
+    /// gives that set back when it is left, and leaves the menus' leaving to the load screen: the
+    /// list's mods, their menus and interface programs, come back with it.
+    #[test]
+    fn a_replay_watched_over_a_saved_games_set_gives_that_set_back() {
+        let _lock = crate::test_support::test_lock();
+        let ids: Vec<String> = ["a", "b"].iter().map(|s| (*s).to_owned()).collect();
+        let folders = vec![
+            ("a".to_owned(), accepted("a", &["srclvls/level05/cdat00c"])),
+            ("b".to_owned(), accepted("b", &["files/y.pcx"])),
+        ];
+        // `a` is on, `b` off.
+        let list = ModList::default().arranged(&ids).toggled(0);
+        let _reset = set_state_for_test(folders, list);
+        let in_force = || -> Vec<String> { records().iter().map(|r| r.id.to_string()).collect() };
+        let aside = || state().as_ref().unwrap().aside;
+        let menus = || state().as_ref().unwrap().menus.clone();
+        // A saved game made with `b` in force, the menus included, as `enter_menus` leaves it (its
+        // reading again needs the game's files, which a test has not).
+        {
+            let mut guard = state();
+            let s = guard.as_mut().unwrap();
+            let chosen = choose(&s.folders, ["b"], &s.values);
+            s.in_force.clone_from(&chosen.ids);
+            s.menus = chosen.ids;
+            s.aside = Some(Aside::Menus);
+        }
+        assert_eq!(in_force(), ["b"]);
+        // The race's replay, made with no mod, and the viewer left.
+        enter_race(&[]).unwrap();
+        assert!(in_force().is_empty());
+        assert_eq!(aside(), Some(Aside::Race { in_menus: true }));
+        leave_race().unwrap();
+        assert_eq!(in_force(), ["b"]);
+        assert_eq!(menus(), ["b"]);
+        // Leaving the load screen still has the saved game's set to take away.
+        assert_eq!(aside(), Some(Aside::Menus));
+        // A replay watched from the list's set alone gives the list back, nothing left aside.
+        {
+            let mut guard = state();
+            let s = guard.as_mut().unwrap();
+            s.aside = None;
+        }
+        enter_race(&[]).unwrap();
+        assert_eq!(aside(), Some(Aside::Race { in_menus: false }));
+        leave_race().unwrap();
+        assert_eq!(in_force(), ["a"]);
+        assert_eq!(aside(), None);
     }
 
     #[test]

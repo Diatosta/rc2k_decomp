@@ -103,11 +103,13 @@ for the bits. Every key below named *look* is such a table.
 
 ### Road (`kind = "road"`)
 
+A road line's looks are all in its **sections**: its **first point's `section` is the road's first section** (every road line has one: the
+road and verge pictures, the widths, the sidewalks, the ground's widths, the turns and fades from point 1), and further points may start
+more. The line itself holds what is the whole line's:
+
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
-| `road`, `verge`, `ground` | a look | needed | The pictures of the three strips. |
-| `half_width` | 2000 to 10 000 | needed | Half the road's width. |
-| `verge_width` | 500 to 10 000 | needed | The verge's width. |
+| `ground` | a look | needed | The ground's picture beyond the verge, the whole line's (a section sets the ground's widths, fade and turn). |
 | `split_every` | at least 100 000 | needed | The spacing of the timed places along the main road. |
 | `kerb_radius` | 0 to 60 000 | 3000 | The radius, in millimetres, of the kerbs round the corners where the road starts or ends on another road: 0 is a sharp corner. A point's own `corner` overrides it. Not written when it is 3000. |
 | `blend_length` | 1000 to 60 000 | 8000 | The metres (in millimetres) the road keeps free for easing between two near junctions and its drawn curve. Not written when it is 8000. |
@@ -117,19 +119,25 @@ for the bits. Every key below named *look* is such a table.
 | `ends` | `"past_points"` or `"at_points"` | `"past_points"` | The main road: `"at_points"`, the road ends at its first and last points and the run-up and run-out (7 checkpoints each) are inside the line, the start line a run-up after the first point and the finish a run-out before the last unless a point's `route_end` places them; `"past_points"`, the start line is on the first point, the finish on the last, and the road goes on straight past them for the run-up and run-out (how every road line was built before the choice; a file that does not say is this). A new road line of the editor is `"at_points"`. Not written when it is `"past_points"`. |
 | `land` | `"banked"` or `"eased"` | `"banked"` | How the land beside the stage's roads is laid; the **main road's** value is the stage's. `"eased"`: the land takes the road's height at the verge's edge and eases to the flat ground over an ease distance, the land of near roads one surface (see [Stage editor lines](Stage-editor-lines), "The land beside the roads"); `"banked"`: the ground falls from the verge to the flat height at the ground's edge, as every road line was built before the choice (a file that does not say is this). A new road line of the editor is `"eased"`. Not written when it is `"banked"`. |
 | `blend` | `{ on, length }` | off, 6000 | Where a section gives the road, the verge or a sidewalk a different picture, the new picture fades in over `length` mm (500 to 40 000) before the section's start: it is laid over the faces' own with more of it at each cut across the road. A face with a picture over its own keeps it. |
-| `turns` | `{ verge, sidewalk, ground, kerb }` | `along` each | How each strip's picture is turned against the road: `along`, `across`, `along_mirrored`, `across_mirrored`. |
-| `fades` | `{ road, verge, sidewalk, ground }` | none | How the picture over a strip fades: each is `{ inner, outer }`, 0 (clear) to 255 (whole), 255 each. |
+| `section` | a section, below | none | Only on a road line with **no points**: its first section, which a first point would hold (with points it is refused: the first point holds it). |
 
-A **section** (`[line.points.section]`) starts at a point and sets, from there on:
+**The older shape.** A file written before every road line had a first section has the looks on the line: `road` and `verge` (looks),
+`half_width` (2000 to 10 000), `verge_width` (500 to 10 000), and `turns` and `fades` (as a section's). They are read as the road's first
+section when the first point has none, so the line builds the same course, and as nothing when the first point has a section of its own (the
+road was made with that; the editor names the line). The four that were needed come together: some of them without the others refuse the file.
+The editor writes the new shape at its next save and says so; `made_for` is carried over, so a line that was applied stays applied.
+
+A **section** (`[line.points.section]`) starts at a point (the first point's is the road's first section) and sets, from there on:
 
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
 | `road`, `verge` | a look | needed | The pictures from here on. |
 | `run` | a list of 0 to 7 texture numbers | none | More pictures for the road after `road`'s, laid one after another along the road (the road's face 1 from the section's start has `road`'s texture, face 2 the first of `run`, and so on, round again after the last). A line saved before the key existed has none, and a section with none lays `road`'s picture on every face as it always did. A longer list, or a 0 in it, refuses the file or the section. |
-| `half_width`, `verge_width` | as the road's | needed | The widths from here on. |
+| `half_width`, `verge_width` | 2000 to 10 000, 500 to 10 000 | needed | Half the road's width and the verge's width from here on (the first section's are checked when the file is read). |
 | `sidewalks` | a table | needed | The sidewalks, below. |
 | `ground_right`, `ground_left` | 0 to 48 000 | needed | The ground beyond the verge on the driver's right and left (0: none; 32 000 is the usual). |
-| `turns`, `fades` | as the road's | none | Turns and fades from here on. |
+| `turns` | `{ verge, sidewalk, ground, kerb }` | `along` each | How each strip's picture is turned against the road from here on: `along`, `across`, `along_mirrored`, `across_mirrored`. |
+| `fades` | `{ road, verge, sidewalk, ground }` | none | How the picture over a strip fades from here on: each is `{ inner, outer }`, 0 (clear) to 255 (whole), 255 each. |
 
 `sidewalks`:
 
@@ -292,8 +300,8 @@ z = 240000
 smooth = true
 ```
 
-A road line with a section (sidewalks on both sides, a kerb that leans, a fade over the verge), a ford, a wall tied
-to the road and a stream. The road is the stage's main road, so its first and last points are its start and finish.
+A road line whose first section (at its first point) has sidewalks on both sides, a kerb that leans, a run of road
+pictures, a fade over the verge and the ground turned across, with a ford, a wall tied to the road and a stream. The road is the stage's main road, so its first and last points are its start and finish.
 
 <!-- example: edits -->
 
@@ -306,24 +314,8 @@ file_points = 4000
 [[line]]
 id = 1
 kind = "road"
-half_width = 4000
-verge_width = 4000
 split_every = 240000
 gates = true
-
-[line.road]
-kind = 4
-texture = 161
-switches = 0
-second_kind = 0
-second_texture = 0
-
-[line.verge]
-kind = 6
-texture = 39
-switches = 0
-second_kind = 0
-second_texture = 0
 
 [line.ground]
 kind = 6
@@ -331,16 +323,6 @@ texture = 39
 switches = 0
 second_kind = 0
 second_texture = 0
-
-[line.turns]
-verge = "along"
-sidewalk = "along"
-ground = "across_mirrored"
-kerb = "along"
-
-[line.fades.verge]
-inner = 255
-outer = 0
 
 [[line.points]]
 x = 0
@@ -353,6 +335,16 @@ verge_width = 4000
 ground_right = 32000
 ground_left = 32000
 run = [162, 163, 164]
+
+[line.points.section.turns]
+verge = "along"
+sidewalk = "along"
+ground = "across_mirrored"
+kerb = "along"
+
+[line.points.section.fades.verge]
+inner = 255
+outer = 0
 
 [line.points.section.road]
 kind = 4

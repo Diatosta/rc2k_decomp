@@ -1,0 +1,519 @@
+//! A game screen a mod's program shows (`ShowScreen`): the game's own screen runs with the
+//! program's words, picture or offer in place of the game's. The question is the "leave?"
+//! question's screen (`menu::leave_question_loop`); the picture is the welcome screen
+//! (`menu::welcome_loop`), with no speech and no question on Escape; the players are the single
+//! rally's ring of helmets with the program's numbers only; the ring is the rally modes menu with
+//! the program's items in place of the game's objects and the mods' entries; the stage choice is the
+//! single rally's, its rally row turning through the program's rallies. While one is open the
+//! screen's own title is blank, and `DrawProgramScreen` draws the program's title, the mod's line
+//! ("mod: <name>") and the question's words. With none open the screens are as they always were.
+//!
+//! The program's half (checking the spec, reading the picture, telling the program the answer) is
+//! `programs::screens`.
+
+use crate::errors::Refused;
+use crate::menu::event_store::EventWord;
+use crate::menu::menus_store::LabelList;
+use crate::menu::screen_id::ScreenId;
+use crate::menu::screen_items_store::slot;
+use crate::menu::screen_loop::{Entry, run_screen};
+use crate::owners::Owners;
+use rc2k_core::gfx::big_picture::BigPicture;
+use rc2k_core::menu::mode_ring::ENTRY_ITEM;
+use rc2k_core::menu::places::Row;
+use rc2k_core::menu::program_choices::{
+    ChoiceRally, choice_sub, chosen_stage, players_in_turn, players_items, step_rally,
+};
+use rc2k_core::menu::starters::Seats;
+use rc2k_program::screen::ScreenAnswer;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// What the screen shows, the program's texts in the player's language.
+#[derive(Clone)]
+pub enum Shown {
+    /// The question's screen: its words, in the middle.
+    Question { text: String },
+    /// The welcome screen: the picture, over the whole screen.
+    Picture(Arc<BigPicture>),
+    /// The single rally's players: the numbers of players in turn from `fewest` to `most`.
+    Players { fewest: u8, most: u8 },
+    /// The rally modes menu's ring with the program's items alone (`rows`, the objects checked),
+    /// `start` in front; `models` the menu's own models, kept from before the items were checked.
+    Ring {
+        rows: Vec<Row>,
+        start: usize,
+        models: crate::menu::ring_models::Kept,
+    },
+    /// The single rally's stage choice with the program's rallies.
+    Stage(StageOffer),
+}
+
+/// A program's stage choice: its rallies, in its order, and whether the stages may be driven the
+/// other way.
+#[derive(Clone)]
+pub struct StageOffer {
+    pub rallies: Vec<ChoiceRally>,
+    pub backwards: bool,
+}
+
+/// The screen that is open.
+#[derive(Clone)]
+struct Open {
+    /// The mod's name, for the line that says whose the screen is.
+    mod_name: String,
+    /// The title for the title bar; empty for none.
+    title: String,
+    shown: Shown,
+    /// What the player took on a choice, when the screen is left by taking it.
+    taken: Option<ScreenAnswer>,
+    /// The stage choice's rally shown, by its place in the offer.
+    rally: usize,
+}
+
+static OPEN: Mutex<Option<Open>> = Mutex::new(None);
+
+fn open_screen() -> MutexGuard<'static, Option<Open>> {
+    OPEN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// What the screen's title, its words and the mod's line are, while one is open.
+pub struct View {
+    pub mod_name: String,
+    pub title: String,
+    /// The question's words; none on the other screens.
+    pub question: Option<String>,
+    /// The mod's line stands at the top left: the stage choice has its first row where the line
+    /// stands on the other screens.
+    pub mod_line_left: bool,
+}
+
+pub fn view() -> Option<View> {
+    open_screen().as_ref().map(|open| View {
+        mod_name: open.mod_name.clone(),
+        title: open.title.clone(),
+        question: match &open.shown {
+            Shown::Question { text } => Some(text.clone()),
+            _ => None,
+        },
+        mod_line_left: matches!(open.shown, Shown::Stage(_)),
+    })
+}
+
+/// Whether a program's screen is open: its screen then has no speech, and Escape leaves it with
+/// no question.
+pub fn is_open() -> bool {
+    open_screen().is_some()
+}
+
+/// The program's picture, when a picture screen is open.
+pub fn picture() -> Option<Arc<BigPicture>> {
+    match &open_screen().as_ref()?.shown {
+        Shown::Picture(picture) => Some(picture.clone()),
+        _ => None,
+    }
+}
+
+/// The screen is left with `answer` taken (the menus' way back, as Enter on the game's own
+/// choices goes on).
+fn take(o: Owners<'static>, answer: ScreenAnswer) {
+    if let Some(open) = open_screen().as_mut() {
+        open.taken = Some(answer);
+    }
+    crate::menu::go_back::go_back(o.menus);
+}
+
+// ---- The players ----
+
+/// The players' items shown, when a program's choice of players is open.
+pub fn players_items_shown() -> Option<Vec<u32>> {
+    match open_screen().as_ref()?.shown {
+        Shown::Players { fewest, most } => Some(players_items(fewest, most)),
+        _ => None,
+    }
+}
+
+/// Whether the single rally's players' item of `seats` is left out: a program's choice of players
+/// is open and does not offer it.
+pub fn seats_hidden(seats: Seats) -> bool {
+    match open_screen().as_ref().map(|open| &open.shown) {
+        Some(Shown::Players { fewest, most }) => !players_in_turn(seats)
+            .is_some_and(|n| (u32::from(*fewest)..=u32::from(*most)).contains(&n)),
+        _ => false,
+    }
+}
+
+/// Enter on a players' item of the single rally while a program's choice of players is open: the
+/// number of players is taken and the screen left. False when no such choice is open (the item
+/// starts the game's single rally).
+pub fn players_taken(o: Owners<'static>, seats: Seats) -> bool {
+    let open = matches!(
+        open_screen().as_ref().map(|open| &open.shown),
+        Some(Shown::Players { .. })
+    );
+    if !open {
+        return false;
+    }
+    if let Some(count) = players_in_turn(seats) {
+        take(o, ScreenAnswer::Count(count));
+    }
+    true
+}
+
+// ---- The ring ----
+
+/// Whether a program's own ring is open on the rally modes menu.
+pub fn ring_open() -> bool {
+    matches!(
+        open_screen().as_ref().map(|open| &open.shown),
+        Some(Shown::Ring { .. })
+    )
+}
+
+/// How many of the game's objects stand on the rally modes menu's ring before the programs'
+/// entries: none on a program's own ring, the game's five otherwise.
+pub fn ring_game_objects() -> u32 {
+    if ring_open() {
+        0
+    } else {
+        rc2k_core::menu::places::RALLY_MODES.len() as u32
+    }
+}
+
+/// Enter on the item `index` of a program's own ring: the item is taken and the screen left.
+pub fn ring_picked(o: Owners<'static>, index: usize) {
+    take(o, ScreenAnswer::Index(index as u32));
+}
+
+// ---- The stage choice ----
+
+/// Whether a program's stage choice is open.
+pub fn stage_choice_open() -> bool {
+    matches!(
+        open_screen().as_ref().map(|open| &open.shown),
+        Some(Shown::Stage(_))
+    )
+}
+
+/// The stage choice's rally, set and stage made those of the program's rally `k` in the set
+/// `group`, its stage number kept within the rally's stages.
+fn show_choice_rally(o: Owners<'static>, rally: &ChoiceRally, group: u32) {
+    let event = &o.menus.screens.event;
+    EventWord::StageGroup.set(event, group);
+    EventWord::StageSub.set(event, choice_sub(rally.at, group));
+    let number = EventWord::StageNumber.get(event);
+    EventWord::StageNumber.set(
+        event,
+        rc2k_core::menu::steps::stage_number_within(number, rally.stages.len() as u32),
+    );
+}
+
+/// Left or right on the stage choice's rally row while a program's choice is open: the program's
+/// rally after or before, round the ends; then the map is drawn again.
+pub fn step_choice_rally(o: Owners<'static>, right: bool) -> Result<(), Refused> {
+    let (rally, group) = {
+        let mut open = open_screen();
+        let Some(Open {
+            shown: Shown::Stage(offer),
+            rally,
+            ..
+        }) = open.as_mut()
+        else {
+            return Ok(());
+        };
+        *rally = step_rally(*rally, offer.rallies.len(), right);
+        (
+            offer.rallies[*rally].clone(),
+            EventWord::StageGroup.get(&o.menus.screens.event),
+        )
+    };
+    show_choice_rally(o, &rally, group);
+    crate::menu::stage_choice::draw_stage_map(o)
+}
+
+/// Left or right on the stage choice's set row while a program's choice is open: the other set,
+/// the same rally of the program's; the closed sound when the program keeps its stages the way
+/// their rallies list them.
+pub fn switch_choice_set(o: Owners<'static>) -> Result<(), Refused> {
+    let rally = {
+        let open = open_screen();
+        let Some(Open {
+            shown: Shown::Stage(offer),
+            rally,
+            ..
+        }) = open.as_ref()
+        else {
+            return Ok(());
+        };
+        offer.backwards.then(|| offer.rallies[*rally].clone())
+    };
+    let Some(rally) = rally else {
+        crate::sound::play_menu_sound::play_menu_sound(
+            o.sound,
+            o.audio,
+            o.menus,
+            &o.system.session.picture_clock,
+            rc2k_core::menu::arcade::CLOSED_SOUND,
+        );
+        return Ok(());
+    };
+    let group = EventWord::StageGroup.get(&o.menus.screens.event) ^ 1;
+    show_choice_rally(o, &rally, group);
+    crate::menu::stage_choice::draw_stage_map(o)
+}
+
+/// Enter on the stage choice while a program's choice is open: the stage shown is taken and the
+/// screen left. False when no such choice is open.
+pub fn stage_taken(o: Owners<'static>) -> bool {
+    let stage = {
+        let open = open_screen();
+        let Some(Open {
+            shown: Shown::Stage(offer),
+            rally,
+            ..
+        }) = open.as_ref()
+        else {
+            return false;
+        };
+        let event = o.menus.screens.event.read();
+        chosen_stage(
+            &offer.rallies[*rally],
+            event.stage.group,
+            event.stage.number,
+        )
+    };
+    match stage {
+        Some(stage) => take(o, ScreenAnswer::Stage(stage)),
+        None => crate::menu::go_back::go_back(o.menus),
+    }
+    true
+}
+
+// ---- Running a screen ----
+
+/// The screen's own title (a label of the menus' tables) blank while the program's screen is open,
+/// and the screen closed, however it ended.
+struct Closing {
+    label: &'static LabelList,
+    string: u32,
+}
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        self.label.set(crate::menu::menus_store::LabelData {
+            string: self.string,
+            ..self.label.get()
+        });
+        *open_screen() = None;
+    }
+}
+
+/// How the player left the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Left {
+    /// With Escape.
+    pub by_escape: bool,
+    /// With the answer yes chosen (a question).
+    pub said_yes: bool,
+    /// What was taken on a choice, if the screen was left by taking something.
+    pub taken: Option<ScreenAnswer>,
+}
+
+/// What a choice screen changes of the game's own memory of that screen (the item last chosen,
+/// the stage shown, the rally modes' entries), kept to be put back when it is left, so that the
+/// game's own screen opens later as the player left it.
+enum KeptChoice {
+    None,
+    Players {
+        item: u32,
+    },
+    Ring {
+        item: u32,
+        front: usize,
+        rows: Vec<Row>,
+        models: crate::menu::ring_models::Kept,
+    },
+    Stage {
+        item: u32,
+        group: u32,
+        sub: u32,
+        number: u32,
+        map: rc2k_core::menu::event::MapStage,
+    },
+}
+
+impl KeptChoice {
+    /// What the screen of `shown` changes is kept, and the screen made ready for it.
+    fn begin(o: Owners<'static>, shown: &Shown) -> KeptChoice {
+        let screens = &o.menus.screens;
+        match shown {
+            Shown::Question { .. } | Shown::Picture(_) => KeptChoice::None,
+            Shown::Players { fewest, most } => {
+                let item = screens.items.current(slot::SIMPLE_SELECT_PLAYERS);
+                let first = players_items(*fewest, *most)[0];
+                screens
+                    .items
+                    .set_current(slot::SIMPLE_SELECT_PLAYERS, first);
+                KeptChoice::Players { item }
+            }
+            Shown::Ring {
+                rows,
+                start,
+                models,
+            } => {
+                let item = screens.items.current(slot::START_RALLY);
+                let front = crate::menu::rally_modes::front();
+                let kept_rows = crate::programs::menus::swap_rally_mode_rows(rows.clone());
+                let models = models.clone();
+                screens.items.set_current(slot::START_RALLY, ENTRY_ITEM);
+                crate::menu::rally_modes::stand_for(*start);
+                KeptChoice::Ring {
+                    item,
+                    front,
+                    rows: kept_rows,
+                    models,
+                }
+            }
+            Shown::Stage(offer) => {
+                let event = screens.event.read();
+                let kept = KeptChoice::Stage {
+                    item: screens.items.current(slot::SELECT_STAGE),
+                    group: event.stage.group,
+                    sub: event.stage.sub,
+                    number: event.stage.number,
+                    map: o.menus.play.champ_view.read().stage_mode,
+                };
+                EventWord::StageNumber.set(&screens.event, 1);
+                show_choice_rally(o, &offer.rallies[0], 0);
+                screens.items.set_current(slot::SELECT_STAGE, 2);
+                kept
+            }
+        }
+    }
+
+    /// What was kept is put back.
+    fn put_back(self, o: Owners<'static>) -> Result<(), Refused> {
+        let screens = &o.menus.screens;
+        match self {
+            KeptChoice::None => {}
+            KeptChoice::Players { item } => {
+                screens.items.set_current(slot::SIMPLE_SELECT_PLAYERS, item);
+            }
+            KeptChoice::Ring {
+                item,
+                front,
+                rows,
+                models,
+            } => {
+                screens.items.set_current(slot::START_RALLY, item);
+                crate::menu::rally_modes::stand_for(front);
+                crate::programs::menus::swap_rally_mode_rows(rows);
+                crate::menu::ring_models::put_back(o, models)?;
+            }
+            KeptChoice::Stage {
+                item,
+                group,
+                sub,
+                number,
+                map,
+            } => {
+                screens.items.set_current(slot::SELECT_STAGE, item);
+                EventWord::StageGroup.set(&screens.event, group);
+                EventWord::StageSub.set(&screens.event, sub);
+                EventWord::StageNumber.set(&screens.event, number);
+                o.menus.play.champ_view.write().stage_mode = map;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Runs the screen that shows `shown` with `title` (empty: none) for the mod `mod_name`; how the
+/// player left it. The question, the leaving switches, the Escape flag and the event's end flag of
+/// the screen it is shown from are put back as they were, and what a choice screen changes of the
+/// game's own memory of it, so that the screen under it goes on as if nothing had run.
+pub fn show(
+    o: Owners<'static>,
+    mod_name: &str,
+    title: &str,
+    shown: Shown,
+) -> Result<Left, Refused> {
+    let menus = o.menus;
+    let labels = &menus.tables.menus.labels;
+    let (id, label) = match shown {
+        Shown::Question { .. } => (ScreenId::LeaveQuestion, &labels.leave_question_labels),
+        Shown::Picture(_) => (ScreenId::Welcome, &labels.welcome_labels),
+        Shown::Players { .. } => (
+            ScreenId::SimpleSelectPlayers,
+            &labels.simple_select_players_labels,
+        ),
+        Shown::Ring { .. } => (ScreenId::StartRally, &labels.start_rally_labels),
+        Shown::Stage(_) => (ScreenId::SelectStage, &labels.select_stage_labels),
+    };
+    let label: &'static LabelList = label;
+    let kept_choice = KeptChoice::begin(o, &shown);
+    *open_screen() = Some(Open {
+        mod_name: mod_name.to_owned(),
+        title: title.to_owned(),
+        shown,
+        taken: None,
+        rally: 0,
+    });
+    let closing = Closing {
+        label,
+        string: label.get().string,
+    };
+    label.set(crate::menu::menus_store::LabelData {
+        string: rc2k_core::strings::own::id::BLANK,
+        ..label.get()
+    });
+    // A page the screen was asked from is still open under it: the screen has the keys.
+    let _handed_over = crate::menu::advanced_items::HandedOver::begin();
+    let before = crate::menu::leaving::Kept::take(menus);
+    let event_over = menus.screens.event.read().event_over;
+    crate::menu::leaving::begin_question(menus);
+    let ran = run_screen(id, &Entry::new(o));
+    let left = Left {
+        by_escape: menus.tables.captions.read().left_by_key,
+        said_yes: menus.tables.pages.read().said_yes,
+        taken: open_screen().as_ref().and_then(|open| open.taken),
+    };
+    before.put_back(menus);
+    menus.screens.event.write().event_over = event_over;
+    drop(closing);
+    kept_choice.put_back(o)?;
+    ran?;
+    Ok(left)
+}
+
+/// The whole screen the menus draw on, 800 by 600: a picture screen's picture fills it.
+const WHOLE_SCREEN: (u32, u32, u32, u32) = (0, 0, 800, 600);
+
+/// The background of a mod's picture screen: the game's own menus' background, the program's
+/// picture over the whole of it, and the title bar over that, as the welcome screen lays its
+/// rally's picture. A background the game cannot load is the welcome's fatal error.
+pub fn load_picture(o: Owners<'static>) -> Result<(), Refused> {
+    let menus = o.menus;
+    let Some(picture) = picture() else {
+        return Ok(());
+    };
+    let lay = |gfx: &crate::gfx::owner::Gfx| {
+        crate::menu::page_pictures::lay_box(gfx, &picture, WHOLE_SCREEN)
+    };
+    if crate::gfx::load_picture_with_overlay::load_picture_under_overlay_in(
+        &menus.texts.leave_question_picture,
+        &menus.texts.titlebar_png,
+        &lay,
+        o.gfx,
+        o.system,
+        o.strings,
+    )? {
+        return Err(crate::errors::FatalError {
+            code: 0x8071_2345,
+            message: "",
+        }
+        .into());
+    }
+    crate::gfx::convert_picture::convert_picture_now_in(o.gfx)?;
+    Ok(())
+}

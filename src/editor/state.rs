@@ -662,6 +662,8 @@ pub struct Editor {
     pub inset: super::inset::State,
     /// The first-run tour's notes and where the controls they point at were drawn.
     pub tour: super::tour::State,
+    /// The help window's search.
+    pub help_search: super::help::Search,
 }
 
 /// Which of the editor's windows are shown (N, T and F1 switch them), and whether they are to be

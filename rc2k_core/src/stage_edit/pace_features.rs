@@ -133,6 +133,7 @@ mod tests {
     use crate::stage_edit::look::Look;
     use crate::stage_edit::road_ford::Ford;
     use crate::stage_edit::road_line::build;
+    use crate::stage_edit::road_sections::RoadSection;
 
     fn settings() -> Road {
         let look = |texture| Look {
@@ -141,8 +142,11 @@ mod tests {
             ..Look::default()
         };
         Road {
-            road: look(0x44),
-            verge: look(0x50),
+            first: RoadSection {
+                road: look(0x44),
+                verge: look(0x50),
+                ..RoadSection::default()
+            },
             ground: look(0x57),
             ..Road::default()
         }

@@ -14,9 +14,12 @@ use crate::menu::screen_loop::{
 use rc2k_core::scene::carousel::CarouselMenu;
 
 /// The mods' programs are asked for their entries when the menu opens, before the carousel is made
-/// with an object for each; the models the entries show are loaded first.
+/// with an object for each; the models the entries show are loaded first. A program's own ring has
+/// its items already.
 fn ask_programs(entry: &Entry) -> Result<(), Refused> {
-    crate::menu::rally_modes::refresh(entry.owners)?;
+    if !crate::menu::program_screen::ring_open() {
+        crate::menu::rally_modes::refresh(entry.owners)?;
+    }
     let models: Vec<String> = crate::programs::menus::rally_mode_objects()
         .into_iter()
         .filter_map(|object| match object {
