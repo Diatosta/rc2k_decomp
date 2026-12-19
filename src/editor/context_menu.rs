@@ -77,6 +77,21 @@ pub(super) fn describe(editor: &Editor) -> String {
 
 /// The selection in words, the menu's first line.
 fn header(editor: &Editor) -> String {
+    if editor.tool == super::state::Tool::Line {
+        let line = super::lines::current(editor);
+        return match (editor.context.clicked, line) {
+            (Clicked::LinePoint, Some(line)) => match editor.lines.selected.len() {
+                1 => format!(
+                    "point {} of {}",
+                    editor.lines.selected.first().map_or(0, |k| k + 1),
+                    line.label()
+                ),
+                n => format!("{} of {}", super::words::count(n, "point"), line.label()),
+            },
+            (Clicked::Line, Some(line)) => line.label(),
+            _ => "the ground".to_owned(),
+        };
+    }
     let faces = super::panel::faces_to_act_on(editor);
     match faces.as_slice() {
         [] => "nothing picked".to_owned(),
@@ -228,5 +243,9 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
             Action::Stage(Cmd::Collapse | Cmd::MergeCorners | Cmd::MergePairs)
         );
         run_action(editor, action);
+    }
+    // The ground's place a line would start at is the open menu's only.
+    if !editor.context.open && !editor.context.ask {
+        editor.lines.menu_place = None;
     }
 }

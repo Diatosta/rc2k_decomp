@@ -42,6 +42,8 @@ pub enum Clicked {
     Corner,
     /// A point of a line (the Lines tool).
     LinePoint,
+    /// A line's curve away from its points (the Lines tool).
+    Line,
     /// Nothing that can be picked: the sky, or ground the tool does not pick.
     Ground,
 }
@@ -54,6 +56,7 @@ impl Clicked {
             Clicked::Object => "object",
             Clicked::Corner => "corner",
             Clicked::LinePoint => "line point",
+            Clicked::Line => "line",
             Clicked::Ground => "nothing picked",
         }
     }
@@ -62,7 +65,7 @@ impl Clicked {
 /// Whether the table's command `cmd` is about what a right click on `clicked` is on: the
 /// commands of the whole stage, the view and the windows are about anything.
 pub fn applies(cmd: Cmd, clicked: Clicked) -> bool {
-    use Clicked::{Corner, Face, Ground, LinePoint, Object};
+    use Clicked::{Corner, Face, Ground, Line, LinePoint, Object};
     let on: &[Clicked] = match cmd {
         Cmd::TakeAway => &[Face, Object, LinePoint],
         Cmd::Hide | Cmd::Duplicate | Cmd::FrameFace => &[Face, Object],
@@ -91,7 +94,23 @@ pub fn applies(cmd: Cmd, clicked: Clicked) -> bool {
         | Cmd::ShiftUp
         | Cmd::ShiftDown => &[Face],
         Cmd::MergeCorners | Cmd::MergePairs => &[Corner],
-        Cmd::ReverseLine | Cmd::JoinLines | Cmd::ApplyLine | Cmd::PointBox => &[LinePoint],
+        Cmd::ReverseLine | Cmd::JoinLines | Cmd::ApplyLine => &[LinePoint, Line],
+        Cmd::PointBox
+        | Cmd::PointSplit
+        | Cmd::PointStartLine
+        | Cmd::PointFinishLine
+        | Cmd::JunctionTLeft
+        | Cmd::JunctionTRight
+        | Cmd::JunctionForkLeft
+        | Cmd::JunctionForkRight
+        | Cmd::JunctionCrossroads
+        | Cmd::JunctionSquareLeft
+        | Cmd::JunctionSquareRight
+        | Cmd::SideRoadHere
+        | Cmd::SectionHere
+        | Cmd::BendRadius
+        | Cmd::DeletePoints => &[LinePoint],
+        Cmd::TakeLineAway | Cmd::SelectWholeLine => &[Line],
         Cmd::PlaceCar
         | Cmd::AddPaceNote
         | Cmd::StartRoad
@@ -276,6 +295,7 @@ mod tests {
             Clicked::Object,
             Clicked::Corner,
             Clicked::LinePoint,
+            Clicked::Line,
             Clicked::Ground,
         ];
         for cmd in Cmd::all() {

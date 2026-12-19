@@ -588,7 +588,7 @@ fn start_section(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize
         "No section starts at this point: the road is as the section before it has it (section 1 starts at point 1).",
     );
     if ui.button("Start a section here") {
-        start_section_at(editor, line, road, k);
+        start_section_here(editor, line, road, k);
     }
 }
 
@@ -616,7 +616,7 @@ pub(super) fn sections_tab(ui: &Ui, editor: &mut Editor, line: &Line, road: Road
                 from + 1
             ));
             if ui.button("Start a section here##sectionstart") {
-                start_section_at(editor, line, road, k);
+                start_section_here(editor, line, road, k);
             }
         }
         _ => {
@@ -644,8 +644,13 @@ pub(super) fn sections_tab(ui: &Ui, editor: &mut Editor, line: &Line, road: Road
     }
 }
 
-/// A section started at point `k` of `line` (settings `road`), as the road is there.
-fn start_section_at(editor: &mut Editor, line: &Line, road: Road, k: usize) {
+/// A section of road line `line` started at its point `k`, as the road is there (one step).
+pub(in crate::editor) fn start_section_here(
+    editor: &mut Editor,
+    line: &Line,
+    road: Road,
+    k: usize,
+) {
     let now = line_tool::section_in_force(line, road, k);
     edit(editor, |l, _| {
         if let Some(p) = l.points.get_mut(k) {
@@ -834,6 +839,12 @@ pub(super) fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road:
         }
         return;
     }
+    start_side_road(editor, line, road, k);
+}
+
+/// A new secondary road started at point `k` of road line `line`, its first point attached to it:
+/// it is the line being edited, its first point chosen.
+pub(in crate::editor) fn start_side_road(editor: &mut Editor, line: &Line, road: Road, k: usize) {
     let id = line_tool::next_id(editor.session.lines());
     let Some(side) = line_tool::side_road(id, line, road, k) else {
         return;

@@ -17,11 +17,13 @@ use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::EditError;
 use rc2k_core::stage_edit::build::TWO_SIDED;
 use rc2k_core::stage_edit::commands::Cmd;
+use rc2k_core::stage_edit::favourites::Clicked;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::item_tabs::{self, Chosen as TabChosen, Kind as TabKind, Tab, Tabs};
 use rc2k_core::stage_edit::land_ease::{self, EaseShape};
+use rc2k_core::stage_edit::line_menu;
 use rc2k_core::stage_edit::line_tool::{self, Dragged, ReachSide, corner_of, snapping};
 use rc2k_core::stage_edit::lines::{
     Ground, Line, LinePoint, Made, Poles, Spec, Wall, WallPreset, in_world_box, resample, runs,
@@ -62,6 +64,7 @@ mod walls;
 pub(super) use apply::*;
 pub(super) use looks::*;
 use points::*;
+pub(super) use points::{start_section_here, start_side_road};
 pub(super) use walls::*;
 
 /// How near the mouse must be to a point, or a curve, to take it, in pixels at the standard font
@@ -165,6 +168,9 @@ pub struct LineTool {
     pub grab: Option<super::line_grab::LineGrab>,
     /// What the next click that starts a line starts.
     pub next: NewLine,
+    /// Where on the ground the right click that opened the menu was (a line started from the
+    /// menu starts there), in whole millimetres.
+    pub menu_place: Option<[i32; 2]>,
     /// Whether the player chose what the next click starts: until then a stage with no road line
     /// has the road as the thing to start.
     pub kind_chosen: bool,
@@ -1335,6 +1341,13 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
         }
         return;
     }
+    start_line_at(editor, place, free);
+}
+
+/// A new line of the kind chosen to start next, its first point at `place` (whole millimetres): on
+/// a corner of the ground near it for a wall that snaps, unless `free`.
+fn start_line_at(editor: &mut Editor, place: [i32; 2], free: bool) {
+    let mut point = LinePoint::new(place[0], place[1]);
     let id = line_tool::next_id(editor.session.lines());
     let mut took_wall = None;
     let spec = match editor.lines.next {
@@ -1397,6 +1410,80 @@ fn choose_line_by_curve(editor: &mut Editor, screen: &Screen, place: [i32; 2], f
         }
         None => false,
     }
+}
+
+/// What a right click in the Lines tool is on, for its menu: a point of a line (chosen as a left
+/// click chooses it; the chosen points stay when it is among them), else a line's curve (that line
+/// is chosen), else the ground (its place is kept: a line started from the menu starts there).
+pub(super) fn menu_target(
+    editor: &mut Editor,
+    screen: &Screen,
+    at: [f32; 2],
+    font: f32,
+) -> Clicked {
+    editor.lines.menu_place = ground_click(editor, screen, at);
+    let ground = ground_of(editor);
+    let nearest = |editor: &Editor, line: &Line| -> Option<usize> {
+        let line = editor.lines.worked.lifted(line);
+        let places = line
+            .points
+            .iter()
+            .enumerate()
+            .filter_map(|(k, p)| Some((k, on_window(screen, &ground, p)?)));
+        line_tool::nearest_within(places, at, reach(font))
+    };
+    // A point of the line being edited first, else a point of another line.
+    let mut found = current(editor)
+        .filter(|l| l.tie.is_none())
+        .and_then(|l| Some((l.id, nearest(editor, l)?)));
+    if found.is_none() {
+        found = editor
+            .session
+            .lines()
+            .iter()
+            .filter(|l| l.tie.is_none() && Some(l.id) != editor.lines.current)
+            .find_map(|l| Some((l.id, nearest(editor, l)?)));
+    }
+    let curve = match (found, editor.lines.menu_place) {
+        (None, Some(place)) => {
+            let metres = [f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0];
+            let wide = screen
+                .projection
+                .units_for_pixels(
+                    world(&ground, &LinePoint::new(place[0], place[1]), 0.0),
+                    f64::from(reach(font)),
+                )
+                .unwrap_or(1.0);
+            line_tool::line_by_curve(editor.session.lines(), None, metres, wide)
+        }
+        _ => None,
+    };
+    let clicked = line_menu::clicked(found.map(|f| f.1), curve.is_some());
+    if let Some((id, k)) = found {
+        if Some(id) != editor.lines.current {
+            choose_line(editor, id);
+        }
+        line_tool::press_point(&mut editor.lines.selected, k, false);
+    } else if let Some(id) = curve
+        && Some(id) != editor.lines.current
+    {
+        choose_line(editor, id);
+    }
+    clicked
+}
+
+/// A new line of kind `kind` started at the place the menu was opened on (none: the next click
+/// starts it).
+pub(super) fn start_from_menu(editor: &mut Editor, kind: NewLine) {
+    editor.lines.next = kind;
+    editor.lines.kind_chosen = true;
+    let Some(place) = editor.lines.menu_place.take() else {
+        editor.message = "click the ground to start the line".to_owned();
+        return;
+    };
+    editor.lines.current = None;
+    editor.lines.selected.clear();
+    start_line_at(editor, place, false);
 }
 
 /// Why a road line cannot be started on this stage, when it cannot (the road kind is greyed out
@@ -1516,7 +1603,7 @@ pub(super) fn delete_selected(editor: &mut Editor) {
 }
 
 /// The line being edited is taken away, with what it made.
-fn remove_current(editor: &mut Editor) {
+pub(super) fn remove_current(editor: &mut Editor) {
     let Some(id) = editor.lines.current.take() else {
         return;
     };

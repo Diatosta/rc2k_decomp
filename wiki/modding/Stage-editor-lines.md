@@ -18,6 +18,20 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   **curve** (the line curves through it: a centripetal Catmull-Rom curve, worked out the same on every machine), and its height follows the ground
   unless a **fixed height** is typed for it (between two fixed heights the line slopes). The yellow line is the one being edited; its points are numbered; the other lines are light blue with a dark edge, so they show over a pale reference picture too.
 - **Grabbing points with G.** With one point or several chosen (clicked or box-chosen), **G** grabs them as it grabs faces in the Move tool: they follow the mouse over the ground (the level plane through the first point), and a click or **Enter** keeps the move as one step of undo, **Escape** or a right click gives it back. **X**, **Y** and **Z** lock the move to that world axis (**Y** is up, so the height); the same key again, or **Shift** and the key, locks it to the plane without that axis (**Shift+Y** is the ground plane), and a third press lets the lock go. The axis is drawn through the point in red (x), green (y) or blue (z) while it is locked. With an axis locked, a **typed number** is the exact distance along it in metres (digits, a minus first, a point; **Backspace** takes the last back): "G Y 2 Enter" lifts the points 2 m. **Ctrl** (or the Snap switch) rounds the move to the step. The status bar names the move ("G: Y +1.25 m"). A move up or down sets each point's **fixed height** (the shown height plus the move; for a road, within the heights a road may have; a point that had none becomes a **bump**, see Heights), so Y is the way to raise or lower a road at a point, and points chosen together and lifted make a raised stretch; a move along the ground keeps the height rule the drag has. A tied line's points are the road's and are not grabbed. With the road's **Preview before Apply** on, the preview follows the grab.
+- **The right-click menu.** A right click that does not move the mouse opens the Lines tool's own menu, about what it
+  was on (the keyboard works it as the other menus: Up, Down, Right or Enter, Left, Escape; your favourites about it come
+  first, see [Stage editor](Stage-editor#the-command-palette-and-the-right-click-menu)). Its first line names it.
+  - **On a point** (of any line; it is chosen as a click chooses it, and the chosen points stay when it is among them):
+    **Split here**, **Start line here**, **Finish line here** (the main road; again on a point that has one, they
+    take it off), the Junctions row's **T junction**, **Fork** and **Square corner**, each **left** or **right**, and
+    **Crossroads**, **Start a side road here**, **Start a section here**, **Bend radius of the point** (opens the
+    point's box with the cursor in its bend radius), **Delete the point** and the point's box (F2).
+  - **On a line's curve** (that line is chosen): **Join these lines**, **Reverse the race direction**, **Apply the
+    line**, **Take the line away** and **Select the whole line**.
+  - **On the ground**: **Start a road line here**, **Start a wall line here**, **Start a pole line here**, **Start a
+    stream line here**: the new line's first point is where you right-clicked.
+  Each is greyed when it cannot be done, with the reason in its hover (a split on a secondary road, a start line on a
+  road whose ends are not at its points, a junction the palette refuses there, a bend radius on a line's end, and so on).
 - **Not in real time.** Nothing is built while the line is edited. **Apply** (the button or Enter) builds the line's faces and replaces
   the ones it made before, as one undo step; a line "(not applied)" is of older points or settings than its faces. Ctrl+Z undoes the
   points' edits one by one as well.
