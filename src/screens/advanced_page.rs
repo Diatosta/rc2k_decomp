@@ -12,7 +12,7 @@ use crate::text::draw_text::Canvas;
 use rc2k_core::menu::items::Look;
 use rc2k_core::options::advanced::{
     Kind, MENU_CARET_X, MOD_LINE_CHARS, MODS_PER_PAGE, ModsAction, ModsView, Part, ROW_SLOTS, ROWS,
-    Renderer, menu_text_room, mods_action, mods_parts, mods_view, part, rows_on_page, shorten,
+    Renderer, menu_text_room, mods_action, mods_range, mods_view, part, rows_on_page, shorten,
     shorten_to_width, shorten_words_to_width, wrap_note,
 };
 use rc2k_core::screens::menus::Behind;
@@ -113,6 +113,34 @@ fn set_turn_button_shown(
         },
         !shown,
     )?;
+    crate::menu::item_at::item_at(o.menus, number)?
+        .update(|item| item.sprites = ItemSprite::List(APPLY_SPRITE_LIST));
+    Ok(())
+}
+
+/// The mods' list's page selector on the turn button's item (above the actions' button): the
+/// places the part shows and the count, on the game's range button with an arrow at each end.
+/// Hidden while the list fits one part.
+fn set_mods_selector(
+    o: crate::owners::Owners<'static>,
+    range: Option<(usize, usize, usize)>,
+) -> Result<(), Refused> {
+    let number = 2 + ROW_SLOTS as u32 + 1;
+    let Some((first, last, count)) = range else {
+        return set_turn_button_shown(o, id::MODS_RANGE, false);
+    };
+    let text = filled(&own_text(o.strings, id::MODS_RANGE), &[first, last, count]);
+    set_turn_button_shown(
+        o,
+        rc2k_core::screens::highlighted_caption::CAPTION_STRING,
+        true,
+    )?;
+    o.menus
+        .text_buffers
+        .caption
+        .write_at(0, &[text.as_slice(), &[0]].concat(), "the caption")?;
+    crate::menu::item_at::item_at(o.menus, number)?
+        .update(|item| item.sprites = ItemSprite::List(SELECTOR_SPRITE_LIST));
     Ok(())
 }
 
@@ -320,7 +348,6 @@ fn draw_mods(
     };
     let pickers = crate::mods::pick::PICKERS;
     let removing = advanced_items::removing();
-    set_apply_button(o, false, id::APPLY)?;
     for slot in 0..ROW_SLOTS {
         let action = match view {
             ModsView::Actions => mods_action(slot, pickers),
@@ -349,18 +376,18 @@ fn draw_mods(
         crate::menu::item_at::item_at(o.menus, 2 + slot as u32)?
             .update(|item| item.sprites = ItemSprite::Sprite(sprite));
     }
-    // The button leads to the next part of the list, then to the actions, then back to the list.
-    let parts = mods_parts(rows.len());
-    set_turn_button(
-        o,
-        if n + 1 == parts {
-            id::ADVANCED_FIRST
-        } else if n + 2 == parts {
-            id::MODS_ACTIONS
-        } else {
-            id::MODS_MORE
-        },
-    )?;
+    // The list's parts are turned with the selector; the button below it opens the actions, and on
+    // the actions it goes back to the list.
+    match view {
+        ModsView::List(_) => {
+            set_mods_selector(o, mods_range(n, rows.len()))?;
+            set_apply_button(o, true, id::MODS_ACTIONS)?;
+        }
+        ModsView::Actions => {
+            set_mods_selector(o, None)?;
+            set_apply_button(o, true, id::MODS_BUTTON)?;
+        }
+    }
     let mut values = Vec::new();
     let mut notes = Vec::new();
     for place in shown.clone() {

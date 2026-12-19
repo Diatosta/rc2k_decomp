@@ -231,6 +231,11 @@ pub enum ItemFn {
     AdvancedScreen {
         up: bool,
     },
+    /// The left or right key (`up`) on the turn button, which is the mods' list's page selector
+    /// there: the list one part on or back. Nothing on the other pages.
+    AdvancedPart {
+        up: bool,
+    },
     /// Enter on the advanced page's row `row` of the part shown: on the settings' second part
     /// the deletion row asks to delete all saved data; on the mods' part it switches the mod
     /// on or off (from the next start).
@@ -436,6 +441,8 @@ impl ItemFn {
         ItemFn::AdvancedTurnPage,
         ItemFn::AdvancedScreen { up: false },
         ItemFn::AdvancedScreen { up: true },
+        ItemFn::AdvancedPart { up: false },
+        ItemFn::AdvancedPart { up: true },
         ItemFn::AdvancedChoose { row: 0 },
         ItemFn::AdvancedChoose { row: 1 },
         ItemFn::AdvancedChoose { row: 2 },
@@ -17180,12 +17187,12 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::RightButton,
                 sprites: ItemSprite::List(7),
-                links: [Link::To(0xd), Link::To(0xe), Link::None, Link::None],
+                links: [Link::To(0xd), Link::To(0xe), Link::Ask, Link::Ask],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
+                    ItemFn::AdvancedPart { up: false },
+                    ItemFn::AdvancedPart { up: true },
                 ],
                 action: ItemFn::AdvancedTurnPage,
                 passed_over: false,
