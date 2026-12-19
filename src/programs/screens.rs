@@ -52,7 +52,18 @@ fn shown_of(
             crate::menu::page_pictures::read(mod_id, &picture.picture)?;
             let read = crate::menu::page_pictures::kept(mod_id, &picture.picture)
                 .ok_or_else(|| "its picture was not kept".to_owned())?;
-            Ok((picture.title.clone(), Shown::Picture(read)))
+            let speech = picture
+                .speech
+                .as_deref()
+                .map(|file| super::speech::key_of(mod_id, file))
+                .transpose()?;
+            Ok((
+                picture.title.clone(),
+                Shown::Picture {
+                    picture: read,
+                    speech,
+                },
+            ))
         }
         GameScreen::Players(players) => Ok((
             players.title.clone(),

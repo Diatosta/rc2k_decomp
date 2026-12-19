@@ -327,6 +327,8 @@ pub struct SeriesPlan {
     pub classes: ClassMask,
     /// The series' welcome picture, a path in the program's mod.
     pub welcome: Option<String>,
+    /// The speech played on the welcome, a path in the program's mod.
+    pub welcome_speech: Option<String>,
     /// The kept state to go on from.
     pub resume: Option<Vec<u8>>,
 }
@@ -339,6 +341,8 @@ pub struct SeriesRallyPlan {
     /// Its welcome picture and its head in the tables: paths in the program's mod.
     pub picture: Option<String>,
     pub logo: Option<String>,
+    /// The speech played on its welcome screen: a path in the program's mod.
+    pub speech: Option<String>,
     /// The game's finish scene the rally ends with (its rally's place, 0 to 5); none: the scene
     /// of the rally's own place.
     pub finish_scene: Option<u8>,

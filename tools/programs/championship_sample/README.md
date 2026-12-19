@@ -19,6 +19,7 @@ back in the events of that race or choice.
 | `mods/championship_sample/lang/en.toml`, `pt.toml` | the words of every `text:` key: the menu entries, the car choice's title, the rallies' names |
 | `mods/championship_sample/programs/championship.toml` | the championship: the rallies in order, each with its stages and services, the points, the classes, the pictures |
 | `mods/championship_sample/programs/*.png` | the pictures: the championship's welcome, each rally's welcome and logo |
+| `mods/championship_sample/programs/*.wav` | the speeches played on the championship's welcome and each rally's |
 | `tools/programs/championship_sample/Cargo.toml` | the crate: `rc2k_program`, and `serde` with `toml` to read the championship's file |
 | `src/lib.rs` | `init` and the handlers |
 | `src/championship.rs` | the championship's file read, and the series made of it |
@@ -92,7 +93,8 @@ player is shown the class place and points; a championship the players left stay
 `series` turns it into a `Series`: it asks the game for the stages the file names by id
 (`guest::query` of `StageRecord` with `QueryArgs::ids`), which answers a record for each id in the order asked;
 `StageRecord::place` is the number a `StageRef` takes. Each leg becomes `Leg::Stage(StageRef)` or
-`Leg::Service { minutes }`. The points, the classes and the welcome picture are copied over.
+`Leg::Service { minutes }`. The points, the classes, the pictures and the speeches (`Series::welcome_speech`,
+`SeriesRally::speech`) are copied over.
 
 ### `saved.rs`
 
@@ -112,7 +114,8 @@ is in the keys. `keep` puts a championship in, `forget` takes one out and moves 
 1. In the game's folder run `rc2k --new-mod my_cup --mod-name "My cup" --program`.
 2. Copy `programs/championship.toml` into your mod's `programs/` folder and change the rallies, the stages, the
    services' minutes and the points. Draw your own pictures (800 by 600 for the welcomes, 48 by 96 for the
-   logos) or leave the keys out (no picture: no welcome screen for that rally, no head over its column).
+   logos) and record your own speeches (WAVE, mono, 16 bits, 8000 to 48000 samples a second), or leave the keys
+   out (no picture: no welcome screen for that rally, no head over its column; no speech: a silent welcome).
 3. Copy `src/championship.rs` and `src/saved.rs`, and the handlers of `src/lib.rs`, into your project.
 4. Build with the project's script and switch the mod on.
 

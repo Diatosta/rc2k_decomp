@@ -616,8 +616,13 @@ impl flow::Game for Game<'_> {
             }
             C::TimeTrialBestTimesLoop => self.screen(ScreenId::TimeTrialBestTimes)?,
             C::SingleRallyReview => self.screen(ScreenId::SingleRallyReview)?,
-            // A series' welcome has no speech: the game's names its own championship.
-            C::StartStream { .. } if crate::programs::series::runs() => {}
+            // A series' welcome plays the program's speech, if any: the game's names its own
+            // championship.
+            C::StartStream { channel } if crate::programs::series::runs() => {
+                if let Some(key) = crate::programs::series::welcome_speech() {
+                    crate::programs::speech::play(self.owners, key, channel);
+                }
+            }
             C::StartStream { channel } => {
                 // ";3files\%speech\rally\rally0.wav"
                 let name = crate::audio::names_store::NameList::RallySpeech.first_key();

@@ -250,6 +250,12 @@ pub struct SeriesRally {
     /// (`programs/forest_welcome.png`), 800 by 600 pixels (another size is stretched to the
     /// screen). `None`: no welcome screen for this rally.
     pub picture: Option<String>,
+    /// The speech played on the rally's welcome screen, as the game's co-driver names its own
+    /// rallies there: a WAVE sound of the mod's `programs/` folder (`programs/forest_speech.wav`),
+    /// mono, 16 bits, 8000 to 48000 samples a second, at most
+    /// [`MAX_SPEECH_FILE_BYTES`](crate::limits::MAX_SPEECH_FILE_BYTES). It needs the welcome
+    /// screen: a speech with no `picture` is refused. `None`: the screen is silent.
+    pub speech: Option<String>,
     /// The rally's head in the championship tables (the column of its points): a PNG of the
     /// mod's `programs/` folder, drawn in a box of 40 by 72 pixels of the 800 by 600 screen.
     /// `None`: the column has no head.
@@ -274,6 +280,7 @@ impl SeriesRally {
         SeriesRally {
             name: name.into(),
             picture: None,
+            speech: None,
             logo: None,
             finish_scene: None,
             legs: Vec::new(),
@@ -311,6 +318,8 @@ impl SeriesRally {
 /// // One rally: a 40 minute service, two stages of the game, a 15 minute service, a third.
 /// let mut forest = SeriesRally::new("text:forest_rally");
 /// forest.picture = Some("programs/forest_welcome.png".into());
+/// // The co-driver's words on that welcome screen.
+/// forest.speech = Some("programs/forest_speech.wav".into());
 /// forest.legs = vec![
 ///     Leg::Service { minutes: 40 },
 ///     Leg::Stage(StageRef::new(41, false)),
@@ -350,6 +359,11 @@ pub struct Series {
     /// championship's welcome: a PNG of the mod's `programs/` folder, 800 by 600 pixels. `None`:
     /// no welcome.
     pub welcome: Option<String>,
+    /// The speech played on the series' welcome, as the game's announcer opens its own
+    /// championship: a WAVE sound of the mod's `programs/` folder, as
+    /// [`SeriesRally::speech`]. It needs the welcome: a speech with no `welcome` is refused.
+    /// `None`: the welcome is silent.
+    pub welcome_speech: Option<String>,
     /// Where to go on from: the state a [`SeriesProgressIn`](crate::results::SeriesProgressIn)
     /// gave for this same series (the same rallies and legs), as it was given. `None`: the series
     /// starts at its first rally. A state that is not one the game made, or not of this series, is
@@ -373,6 +387,7 @@ impl Series {
             points: GAME_POINTS.to_vec(),
             classes: alloc::vec![0, 1, 2, 3],
             welcome: None,
+            welcome_speech: None,
             resume: None,
         }
     }
@@ -387,6 +402,7 @@ impl Series {
         for rally in &self.rallies {
             out.text(&rally.name);
             write_option_text(out, rally.picture.as_deref());
+            write_option_text(out, rally.speech.as_deref());
             write_option_text(out, rally.logo.as_deref());
             out.option_u8(rally.finish_scene);
             out.count(rally.legs.len());
@@ -411,6 +427,7 @@ impl Series {
             out.u8(*class);
         }
         write_option_text(out, self.welcome.as_deref());
+        write_option_text(out, self.welcome_speech.as_deref());
         match &self.resume {
             None => {
                 out.bool(false);
@@ -427,6 +444,7 @@ impl Series {
         for _ in 0..n {
             let name = String::from(f.text()?);
             let picture = read_option_text(f)?;
+            let speech = read_option_text(f)?;
             let logo = read_option_text(f)?;
             let finish_scene = f.option_u8()?;
             let legs_n = usize::from(f.u16()?);
@@ -441,6 +459,7 @@ impl Series {
             rallies.push(SeriesRally {
                 name,
                 picture,
+                speech,
                 logo,
                 finish_scene,
                 legs,
@@ -457,6 +476,7 @@ impl Series {
             classes.push(f.u8()?);
         }
         let welcome = read_option_text(f)?;
+        let welcome_speech = read_option_text(f)?;
         let resume = if f.bool()? {
             Some(f.blob()?.to_vec())
         } else {
@@ -467,12 +487,13 @@ impl Series {
             points,
             classes,
             welcome,
+            welcome_speech,
             resume,
         })
     }
 }
 
-fn write_option_text(out: &mut Out, text: Option<&str>) {
+pub(crate) fn write_option_text(out: &mut Out, text: Option<&str>) {
     match text {
         None => {
             out.bool(false);
@@ -483,7 +504,7 @@ fn write_option_text(out: &mut Out, text: Option<&str>) {
     }
 }
 
-fn read_option_text(f: &mut Fields<'_>) -> Option<Option<String>> {
+pub(crate) fn read_option_text(f: &mut Fields<'_>) -> Option<Option<String>> {
     Some(if f.bool()? {
         Some(String::from(f.text()?))
     } else {
@@ -1883,6 +1904,7 @@ pub(crate) mod tests {
             CourseRef::Series(Box::new({
                 let mut rally = SeriesRally::new("text:forest");
                 rally.picture = Some("programs/forest.png".into());
+                rally.speech = Some("programs/forest.wav".into());
                 rally.legs = alloc::vec![
                     Leg::Service { minutes: 40 },
                     Leg::Stage(StageRef::new(41, false)),
@@ -1895,6 +1917,7 @@ pub(crate) mod tests {
                 let mut series = Series::new(alloc::vec![rally, other]);
                 series.classes = alloc::vec![3, 2];
                 series.welcome = Some("programs/welcome.png".into());
+                series.welcome_speech = Some("programs/welcome.wav".into());
                 series.resume = Some(alloc::vec![9, 8, 7]);
                 series
             })),

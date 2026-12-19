@@ -21,6 +21,8 @@ const ANSWER_BYTES: usize = 64 << 10;
 pub struct Championship {
     /// The picture shown before the first rally.
     pub welcome: Option<String>,
+    /// The speech played on that picture's screen (a WAVE file).
+    pub welcome_speech: Option<String>,
     /// The class of the cars the player chooses from (`class0` to `class3`).
     pub player_class: String,
     /// The classes of the game's drivers that race, 0 to 3.
@@ -41,6 +43,8 @@ pub struct Rally {
     /// Its welcome picture and its logo in the championship tables.
     pub picture: Option<String>,
     pub logo: Option<String>,
+    /// The speech played on its welcome screen (a WAVE file).
+    pub speech: Option<String>,
     /// The game's finish scene it ends with: the ramp of the game's rally `game:N`, N 0 to 5.
     pub finish_scene: Option<u8>,
     /// Its stages and services, in order.
@@ -94,6 +98,7 @@ pub fn series(championship: &Championship, resume: Option<Vec<u8>>) -> Result<Se
         let mut series_rally = SeriesRally::new(rally.name.clone());
         series_rally.picture = rally.picture.clone();
         series_rally.logo = rally.logo.clone();
+        series_rally.speech = rally.speech.clone();
         series_rally.finish_scene = rally.finish_scene;
         for leg in &rally.legs {
             match (&leg.stage, leg.service) {
@@ -121,6 +126,7 @@ pub fn series(championship: &Championship, resume: Option<Vec<u8>>) -> Result<Se
     series.points = championship.points.clone();
     series.classes = championship.classes.clone();
     series.welcome = championship.welcome.clone();
+    series.welcome_speech = championship.welcome_speech.clone();
     series.resume = resume;
     Ok(series)
 }

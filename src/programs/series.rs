@@ -39,6 +39,10 @@ struct Running {
     /// welcome picture and logo.
     welcome: Option<Arc<BigPicture>>,
     pictures: Vec<RallyPictures>,
+    /// The mod's speeches, checked when the series began, as stream keys: the series' welcome's,
+    /// then each rally's.
+    welcome_speech: Option<u32>,
+    speeches: Vec<Option<u32>>,
 }
 
 /// A rally's welcome picture and its logo, read.
@@ -106,6 +110,17 @@ pub(crate) fn begin(
     plan: &SeriesPlan,
 ) -> Result<(), String> {
     let (welcome, pictures) = read_pictures(owner, plan)?;
+    let speech = |file: &Option<String>| {
+        file.as_deref()
+            .map(|file| super::speech::key_of(owner, file))
+            .transpose()
+    };
+    let welcome_speech = speech(&plan.welcome_speech)?;
+    let speeches = plan
+        .rallies
+        .iter()
+        .map(|rally| speech(&rally.speech))
+        .collect::<Result<Vec<_>, _>>()?;
     if let Some(state) = &plan.resume {
         saved_game_of(state)?;
     }
@@ -118,6 +133,8 @@ pub(crate) fn begin(
         finished: false,
         welcome,
         pictures,
+        welcome_speech,
+        speeches,
     });
     log(&format!(
         "{owner}: a series of {} rallies begins ({})",
@@ -166,6 +183,17 @@ pub(crate) fn rally_has_picture(section: u32) -> Option<bool> {
             .get(section as usize)
             .is_some_and(|(picture, _)| picture.is_some()),
     )
+}
+
+/// The stream key of the series' welcome speech; none: no series runs, or its welcome is silent.
+pub(crate) fn welcome_speech() -> Option<u32> {
+    running().as_ref()?.welcome_speech
+}
+
+/// The stream key of the speech of the rally of section `section`; none: no series runs, or the
+/// rally's welcome is silent.
+pub(crate) fn rally_speech(section: u32) -> Option<u32> {
+    *running().as_ref()?.speeches.get(section as usize)?
 }
 
 /// The series' welcome picture laid over the whole screen of the picture loaded (under the

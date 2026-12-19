@@ -476,6 +476,8 @@ use rc2k_program::action::{CourseRef, Leg, Mode, PlayerSpec, Series, SeriesRally
 let mut forest = SeriesRally::new("text:forest_rally");
 forest.picture = Some("programs/forest_welcome.png".into());
 forest.logo = Some("programs/forest_logo.png".into());
+// The co-driver's words on the rally's welcome: a WAVE sound of the mod, mono, 16 bits.
+forest.speech = Some("programs/forest_speech.wav".into());
 forest.legs = vec![
     Leg::Service { minutes: 40 },
     Leg::Stage(StageRef::new(41, false)),
@@ -485,6 +487,7 @@ forest.legs = vec![
 ];
 let mut series = Series::new(vec![forest]);
 series.welcome = Some("programs/welcome.png".into());
+series.welcome_speech = Some("programs/welcome_speech.wav".into());
 // The game's own points (20 for the winner down to 1) and every class of drivers are the defaults.
 let mut race = StartSpec::new(Mode::SingleRally, CourseRef::Series(Box::new(series)), PlayerSpec::new("game:11"));
 race.token = 7;
@@ -495,18 +498,21 @@ race.token = 7;
 | `rallies` | 1 to 6 `SeriesRally`, in the order they are run (the championship tables have six columns). |
 | `SeriesRally::name` | the rally's name on the game's screens (stage details, stage pages, results): a `text:` key or the words, at most 64 bytes. |
 | `SeriesRally::picture` | its welcome picture, shown before its first stage as the game shows a rally's sponsor picture: a PNG of the mod's `programs/` folder, 800 by 600 (another size is stretched). None: no welcome for that rally. |
+| `SeriesRally::speech` | the speech played on its welcome screen, as the game's co-driver names its own rallies there: a WAVE sound of the mod's `programs/` folder, PCM, mono, 16 bits, 8000 to 48000 samples a second (the game's own are 22050), at most 8 MiB (`MAX_SPEECH_FILE_BYTES`). It needs `picture` (no picture, no screen to play it on: refused). None: a silent welcome. |
 | `SeriesRally::logo` | its head over its column of the championship tables, drawn 48 by 96 pixels where the game's rally logos stand. None: no head. |
 | `SeriesRally::finish_scene` | which of the game's finish scenes (the car driven up a rally's finish ramp) ends the rally when the player wins it, and the series after its last rally when the player leads: `Some(n)` the game's rally `game:n`'s, n 0 to 5; none: the one of the game's rally at the same place (the series' first rally ends at `game:0`'s). The scenes are the game's, with its rallies' banners. |
 | `SeriesRally::legs` | `Leg::Stage(StageRef)` and `Leg::Service { minutes }` in order: 1 to 6 stages, a service only before a stage (not two in a row, not after the last stage), 1 to 99 minutes each. |
 | `points` | the points by place, the winner's first, at most 32 places of at most 99 points; a place past the list scores 0. The same table scores each class and the overall table. `Series::new` sets the game's (20 down to 1, `GAME_POINTS`). |
 | `classes` | the classes of the game's drivers that race, 0 to 3 as `CarRecord::class` names them (`class0` A8, `class1` A7, `class2` A6, `class3` A5), each once. `Series::new` sets all four. Each player's car must be of one of them. |
 | `welcome` | the series' welcome picture, shown before its first rally as the game shows its championship's. None: no welcome. |
+| `welcome_speech` | the speech played on the series' welcome, as `SeriesRally::speech` (it needs `welcome`). None: a silent welcome. |
 | `resume` | a state `series.progress` gave for this series, to go on from there; none: from the start. |
 
 What the player sees, in order, all of it the game's own screens:
 
-1. The series' welcome picture (with no speech: the game's recorded voices name its own championship).
-2. For each rally: its welcome picture; its stage details (its stages and service areas with the times of day);
+1. The series' welcome picture with its speech (the game's recorded voices name its own championship, so a series
+   without a speech of its own is silent).
+2. For each rally: its welcome picture with its speech; its stage details (its stages and service areas with the times of day);
    before each stage the next stage's page and, where the rally has one, the service area with the time the leg
    gives it; the stage; the class and overall results of the stage and, from the second stage, of the rally so
    far; the best times; the review menu (replays, options, the leaderboards).
@@ -578,10 +584,11 @@ player's place among every driver of the series' classes over the rally; with se
 and their totals).
 
 Refused (`race.refused`, the reason in words): a mode other than the single rally, opponents, no player or more than
-four, a
-records key, a stage that is not there, a car of a class the series does not race, a picture the mod has not or that
-is not a PNG of a size the menus take, and a `resume` that is not a state the game made. A series outside the limits
-above stops the program when the answer is taken.
+four, a records key, a stage that is not there, a car of a class the series does not race, a picture the mod has not or
+that is not a PNG of a size the menus take, a speech the mod has not or that is not a WAVE the game plays (PCM, mono,
+16 bits, 8000 to 48000 samples a second, with samples), and a `resume` that is not a state the game made. A series
+outside the limits above (a speech that is not a `.wav` path of `programs/`, or a speech with no picture) stops the
+program when the answer is taken.
 
 ### A stage by its number
 
@@ -1141,7 +1148,7 @@ screen closes. `screen` is a `GameScreen`:
 | Screen | What the program gives | The game's screen it is | Answers |
 | --- | --- | --- | --- |
 | `GameScreen::Question(Question { title, text })` | the title (up to 32 characters, empty for none) and the question (1 to 64 characters, one line) | the "are you sure?" screen the game asks on before the player leaves a championship: the game's background, the question in the middle, the yes / no selector under it, starting on no | `Yes`, `No`; `Back` for Escape |
-| `GameScreen::Picture(PictureScreen { picture, title })` | the picture (a `PictureSource`, as a page's) and the title | the welcome screen of a championship's rally: the picture stretched over the whole screen (800 by 600 menu pixels; the game's title bar is drawn over its top 85 rows), no speech | `Continue` for Enter; `Back` for Escape |
+| `GameScreen::Picture(PictureScreen { picture, title, speech })` | the picture (a `PictureSource`, as a page's), the title and the speech | the welcome screen of a championship's rally: the picture stretched over the whole screen (800 by 600 menu pixels; the game's title bar is drawn over its top 85 rows), with the speech played as it opens (a WAVE of the mod's `programs/` folder, as `SeriesRally::speech`; none: silent) | `Continue` for Enter; `Back` for Escape |
 | `GameScreen::Players(PlayersScreen { title, fewest, most })` | the title and the fewest and most players (1 to 4, the fewest first) | the single rally's ring of helmets, with the numbers of players taking turns from `fewest` to `most` only (the split screens are left out: a program's race has none) | `Count(n)` for Enter; `Back` for Escape or the way back |
 | `GameScreen::Ring(RingScreen { title, items, start })` | the title, 1 to 64 `RingItem { label, object, locked }` (the label, the item's object as an entry's, `Some(reason)` for one that cannot be taken) and the item in front at first (from 0) | the rally modes menu's ring with the program's items in place of the game's objects, the label of the item in front at the bottom, and the way back | `Index(i)` for Enter on item `i` (a locked one plays the "closed" sound); `Back` for Escape or the way back |
 | `GameScreen::ChooseStage(StageChoice { title, rallies, backwards })` | the title, 1 to 64 rallies by their ids (`game:0`, `modid:name`), each once, and whether the stages may be driven backwards | the single rally's stage choice: the map, the length, the surface and the best times of the stage shown, its rally row turning through the program's rallies only; with `backwards` false the set row does not change | `Stage(StageRef { place, backwards })` for Enter, the stage as `CourseRef::Stage` takes it; `Back` for Escape, without the "leave?" question |

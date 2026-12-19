@@ -173,8 +173,8 @@ pub enum GameScreen {
     /// the program's.
     ///
     /// Enter (or a click) closes it with [`ScreenAnswer::Continue`], Esc with
-    /// [`ScreenAnswer::Back`]. Unlike the game's own welcome, it plays no speech and does not
-    /// ask whether to leave.
+    /// [`ScreenAnswer::Back`]. Unlike the game's own welcome, it does not ask whether to leave;
+    /// it plays the program's speech ([`PictureScreen::speech`]) when it names one.
     Picture(PictureScreen),
     /// The game's choice of how many players race: the single rally's ring of helmets, one to
     /// four players taking turns. The ring shows the numbers from
@@ -212,6 +212,7 @@ impl GameScreen {
             GameScreen::Picture(picture) => {
                 out.u8(1).text(&picture.title);
                 picture.picture.write(out);
+                crate::action::write_option_text(out, picture.speech.as_deref());
             }
             GameScreen::Players(players) => {
                 out.u8(2)
@@ -250,6 +251,7 @@ impl GameScreen {
             1 => GameScreen::Picture(PictureScreen {
                 title: String::from(f.text()?),
                 picture: PictureSource::read(f)?,
+                speech: crate::action::read_option_text(f)?,
             }),
             2 => GameScreen::Players(PlayersScreen {
                 title: String::from(f.text()?),
@@ -343,14 +345,21 @@ pub struct PictureScreen {
     /// [`MAX_SCREEN_TITLE_CHARS`](crate::limits::MAX_SCREEN_TITLE_CHARS) characters. Empty: no
     /// title.
     pub title: String,
+    /// The speech played as the screen opens, as the game's co-driver speaks on its own welcome
+    /// screens: a WAVE sound of the mod's `programs/` folder (`programs/welcome.wav`), mono, 16
+    /// bits, 8000 to 48000 samples a second, at most
+    /// [`MAX_SPEECH_FILE_BYTES`](crate::limits::MAX_SPEECH_FILE_BYTES). A sound the game cannot
+    /// play stops the program, as a picture it cannot read does. `None`: the screen is silent.
+    pub speech: Option<String>,
 }
 
 impl PictureScreen {
-    /// The picture `picture`, with no title. Set the fields to change the rest.
+    /// The picture `picture`, with no title and no speech. Set the fields to change the rest.
     pub fn new(picture: PictureSource) -> PictureScreen {
         PictureScreen {
             picture,
             title: String::new(),
+            speech: None,
         }
     }
 }
@@ -581,6 +590,7 @@ mod tests {
         question.title = "Leave".into();
         let mut picture = PictureScreen::new(PictureSource::Own("programs/a.png".into()));
         picture.title = "text:welcome".into();
+        picture.speech = Some("programs/welcome.wav".into());
         let mut players = PlayersScreen::new(1, 3);
         players.title = "Drivers".into();
         let mut locked = RingItem::new("Final");

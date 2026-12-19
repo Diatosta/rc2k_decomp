@@ -13,7 +13,8 @@ group of players with a championship in progress.
 1. The game's players screen asks how many race, one to four; then the game's car choice opens with the A5 cars
    only, once for each player ("player two chooses car"). With more than one player, the players drive each stage
    in turn, as in the game's own championship of two, three or four players.
-2. The championship's welcome picture (the mod's), then the first rally's welcome picture.
+2. The championship's welcome picture (the mod's) with its speech, then the first rally's welcome picture with
+   the co-driver's words naming the rally (the mod's own sounds, spoken by espeak-ng, in English).
 3. For each rally, as in the game's championship: the rally's stage details (its stages and service areas,
    with the times of day), the next stage's page, the service area with the time the mod gives it, the stage,
    the class and overall results of the stage, from the second stage on the class and overall standings of
@@ -55,6 +56,8 @@ mods/championship_sample/                 the mod: what the game loads
   programs/welcome.png                    the championship's welcome picture (800 by 600)
   programs/<rally>_welcome.png            each rally's welcome picture (800 by 600)
   programs/<rally>_logo.png               each rally's logo in the championship tables (48 by 96)
+  programs/welcome_speech.wav             the speech on the championship's welcome (mono, 16 bits)
+  programs/<rally>_speech.wav             the speech on each rally's welcome
   programs/championship_sample.wasm       the program (built; not kept in git)
 ```
 
