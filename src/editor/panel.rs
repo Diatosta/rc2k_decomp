@@ -238,6 +238,11 @@ pub(super) fn sync_timeline(editor: &mut Editor) {
     timeline.see(Owner::Sections, editor.sections.doc.steps());
     timeline.see(Owner::Props, editor.kind_props.depth());
     timeline.see(Owner::PaceNotes, editor.pace.doc.steps());
+    // A step made after a road line's Apply was taken back leaves it nothing to do again: the
+    // stages kept for it are let go.
+    if !timeline.can_redo_of(Owner::Apply) && editor.apply_history.redoable() > 0 {
+        editor.apply_history.forget_redo();
+    }
 }
 
 /// Undo: the step made last of any kind (the stage's edits, the sections, the object properties,
@@ -260,7 +265,7 @@ fn step_back_or_forward(editor: &mut Editor, redo: bool) {
     } else {
         editor.modes.timeline.undo_chain()
     };
-    if chain.len() > 1 && chain.contains(&Owner::Apply) && editor.rebase.is_some() {
+    if chain.len() > 1 && chain.contains(&Owner::Apply) && editor.remaking() {
         return;
     }
     // The line of the chain's first-made step, which the player is told (the last one undone, the
@@ -298,7 +303,7 @@ fn step_back_or_forward(editor: &mut Editor, redo: bool) {
                 } else {
                     super::lines::undo_apply(editor)
                 };
-                if !did && editor.rebase.is_some() {
+                if !did && editor.remaking() {
                     // The stage is still being made again: the step stays for the next press.
                     if redo {
                         editor.modes.timeline.undo();

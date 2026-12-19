@@ -276,7 +276,7 @@ const TOPICS: [Topic; 28] = [
         blocks: &[
             Block::Heading("The road line"),
             Block::Text(
-                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and Ctrl+Z takes it back (Save keeps it).",
+                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and it is one step: Ctrl+Z takes it back, and further Ctrl+Z undo the edits made before it one by one (Save keeps it).",
             ),
             Block::Heading("Heights"),
             Block::Text(

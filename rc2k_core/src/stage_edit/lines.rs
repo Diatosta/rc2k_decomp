@@ -481,6 +481,17 @@ impl Fnv {
 }
 
 impl Line {
+    /// About the bytes the line holds: its record and the items of its lists by their size (what
+    /// those items hold in turn, a point's text or lists, is not counted).
+    pub fn bytes(&self) -> usize {
+        let points = |p: &[LinePoint]| std::mem::size_of_val(p);
+        std::mem::size_of::<Line>()
+            + points(&self.points)
+            + std::mem::size_of_val(self.owned.as_slice())
+            + std::mem::size_of_val(self.replaced.as_slice())
+            + self.built_from.as_ref().map_or(0, |b| points(&b.points))
+    }
+
     /// The section a road line's point `k` lies in: the last section that starts at that point or
     /// before it, the road's first section at the least (none: not a road line).
     pub fn section_at(&self, k: usize) -> Option<RoadSection> {
