@@ -983,8 +983,7 @@ fn result_row(ui: &Ui, id: &str, chosen: bool, draw: impl FnOnce()) -> bool {
     let start = ui.cursor_screen_pos();
     let width = ui.content_region_avail()[0];
     draw();
-    let spacing = ui.clone_style().item_spacing()[1];
-    let height = (ui.cursor_screen_pos()[1] - start[1] - spacing).max(1.0);
+    let height = (ui.item_rect_max()[1] - start[1]).max(1.0);
     ui.set_cursor_screen_pos(start);
     let clicked = ui.invisible_button(id, [width, height]);
     if chosen || ui.is_item_hovered() {
