@@ -315,6 +315,10 @@ pub(super) struct Surface {
 /// farther one's at all (`Laid::eased_level`); at half, equally near, it is the mean of both.
 const BEND_EASE: f64 = 0.25;
 
+/// How far within the end of a road's ground the ground's height at its end is read
+/// (`Surface::beyond_ground`), in metres.
+const RIM_STEP: f64 = 0.01;
+
 fn smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -594,6 +598,36 @@ impl Surface {
             }
         }
         Some(height)
+    }
+
+    /// The height of a place that no road's ground reaches (`ground_at` has none): the roads'
+    /// surface where the place is on a road; else the ground's where the ground of road `of`
+    /// (in the order of strength; the nearest road when none is given) ends on the way to the
+    /// place (a step, `RIM_STEP`, within it): a corner at the very end of a road's ground is a
+    /// hair beyond it by the plan's grid, and the ground a square corner lays on its outside
+    /// reaches further from the road's middle than its width. The flat ground where there is
+    /// none there either.
+    pub(super) fn beyond_ground(&self, p: V2, of: Option<usize>) -> f64 {
+        let places: Vec<Place> = self.roads.iter().map(|r| r.place(p)).collect();
+        if !self.on(&places).is_empty() {
+            return self.hard_height(p);
+        }
+        let nearest = || {
+            (0..self.roads.len()).min_by(|&a, &b| {
+                self.roads[a]
+                    .away(&places[a])
+                    .total_cmp(&self.roads[b].away(&places[b]))
+            })
+        };
+        let Some(road) = of.filter(|&r| r < self.roads.len()).or_else(nearest) else {
+            return 0.0;
+        };
+        let out = places[road].out;
+        // (As far in as the end of that road's ground there, and a step more.)
+        let wide = self.roads[road].section(places[road].way).ground[places[road].side];
+        let back = (self.roads[road].away(&places[road]) - wide).max(0.0) + RIM_STEP;
+        self.ground_at([p[0] - out[0] * back, p[1] - out[1] * back])
+            .unwrap_or(0.0)
     }
 
     /// The height of the surface at `p`: the roads' where one is, else the ground's.

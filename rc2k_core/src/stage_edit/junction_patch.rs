@@ -553,6 +553,8 @@ struct Standing {
     top: Option<(Strength, f64)>,
     /// The lift of the strongest kerb's piece that has it, where it lies across the kerb.
     kerb: Option<(Strength, f64)>,
+    /// The road (in the order of strength) of the strongest piece of ground that has it.
+    ground: Option<(Strength, usize)>,
 }
 
 impl Standing {
@@ -2705,7 +2707,13 @@ fn standings(
                         standing.road = true;
                         continue;
                     }
-                    Band::Ground | Band::Water => continue,
+                    Band::Ground => {
+                        if standing.ground.is_none_or(|(s, _)| s < own) {
+                            standing.ground = Some((own, input.rank[tile.road]));
+                        }
+                        continue;
+                    }
+                    Band::Water => continue,
                     Band::Kerb => &mut standing.kerb,
                     Band::Sidewalk | Band::Verge => &mut standing.top,
                 };
@@ -2989,20 +2997,66 @@ fn lay_patch(
     // meets a road's with no kerb between them the sidewalk comes down); a corner only the ground
     // has hangs in the ground's. A corner the roads' own faces outside the patch have keeps theirs.
     let stand = standings(input, tiles, &cells, |v| vertices[v as usize], strength);
+    let metres_of = |p: Pt| [p.x as f64 / f64::from(UNIT), p.y as f64 / f64::from(UNIT)];
+    // The height of each corner above the flat ground; none yet for a corner of the ground alone
+    // that no road's ground reaches (a hair beyond the end of a road's ground by the plan's grid,
+    // or on the ground a square corner lays on its outside, further from the road's middle than
+    // its ground is wide).
+    let mut ups: BTreeMap<Pt, Option<f64>> = BTreeMap::new();
+    for (&p, standing) in &stand {
+        let up = if let Some(&(road, id)) = fixed_at.get(&p) {
+            let laid = input.laid[road].points[id as usize][1];
+            Some(f64::from(laid) / f64::from(UNIT) - f64::from(HEIGHT))
+        } else {
+            match standing.lift() {
+                Some(lift) => Some(input.surface.level_height(metres_of(p)) + lift),
+                None => input.surface.ground_at(metres_of(p)),
+            }
+        };
+        ups.insert(p, up);
+    }
+    // Such a corner lies between the corners round it: at the mean of the other corners of its
+    // pieces that have a height (so it is no peak and no pit among them); where none has one, as
+    // the road whose ground it is a corner of lays its ground's end.
+    let mut round: BTreeMap<Pt, (f64, usize)> = BTreeMap::new();
+    for (_, list) in &cells {
+        for cell in list {
+            let corners: Vec<Pt> = cell_ids(cell)
+                .iter()
+                .map(|&v| vertices[v as usize])
+                .collect();
+            for &p in &corners {
+                if ups.get(&p).is_some_and(Option::is_some) {
+                    continue;
+                }
+                let sum = round.entry(p).or_insert((0.0, 0));
+                for up in corners
+                    .iter()
+                    .filter(|&&o| o != p)
+                    .filter_map(|o| ups.get(o).copied().flatten())
+                {
+                    sum.0 += up;
+                    sum.1 += 1;
+                }
+            }
+        }
+    }
     let mut ids: BTreeMap<Pt, u32> = BTreeMap::new();
     for (&p, standing) in &stand {
         if let Some(&(road, id)) = fixed_at.get(&p) {
             ids.insert(p, offsets[road] + id);
             continue;
         }
-        let at = [p.x as f64 / f64::from(UNIT), p.y as f64 / f64::from(UNIT)];
-        let up = match standing.lift() {
-            Some(lift) => input.surface.level_height(at) + lift,
-            None => input
-                .surface
-                .ground_at(at)
-                .unwrap_or_else(|| input.surface.hard_height(at)),
-        };
+        let up = ups
+            .get(&p)
+            .copied()
+            .flatten()
+            .unwrap_or_else(|| match round.get(&p) {
+                Some(&(sum, n)) if n > 0 => sum / n as f64,
+                _ => input
+                    .surface
+                    .beyond_ground(metres_of(p), standing.ground.map(|(_, road)| road)),
+            });
         ids.insert(p, points.len() as u32);
         points.push([
             p.x as i32,
@@ -4926,7 +4980,12 @@ mod tests {
             // No face of a road, a sidewalk or a verge stands up from the surface anywhere on the
             // stage (the hubs' corners do, on this land).
             if junctions == JunctionBuild::Patch {
-                let stood = upright(&b, [0.0, 0.0], f64::INFINITY);
+                // (The eased land is laid by its own rule, with its own rises: the ground's
+                // peaks are not told of it.)
+                let stood: Vec<_> = upright(&b, [0.0, 0.0], f64::INFINITY)
+                    .into_iter()
+                    .filter(|s| s.1 != Band::Ground)
+                    .collect();
                 assert!(stood.is_empty(), "faces standing up: {stood:?}");
             }
             // About twice the banked stage's faces (13,186 with patches, 10,948 with hubs).
@@ -5055,8 +5114,14 @@ mod tests {
                 .any(|(_, r)| r.main && r.junctions == JunctionBuild::Patch)
         );
         let b = build_all(&roads);
+        // No face of a road, a sidewalk or a verge stands up from the surface anywhere on the
+        // stage. Of the ground's corners one is left a hollow: where two roads lie in cuttings by
+        // a junction the ground between them, as the surface gives it, dips 0.37 m under the
+        // corners round it.
         let stood = upright(&b, [0.0, 0.0], f64::INFINITY);
-        assert!(stood.is_empty(), "faces standing up: {stood:?}");
+        let (ground, hard): (Vec<_>, Vec<_>) = stood.into_iter().partition(|s| s.1 == Band::Ground);
+        assert!(hard.is_empty(), "faces standing up: {hard:?}");
+        assert!(ground.len() <= 1, "the ground's peaks and pits: {ground:?}");
         // Every cut face shows its part of its tile's picture: no picture is missing.
         assert!(
             !b.notes.iter().any(|n| n.contains("whole picture")),
@@ -5215,12 +5280,16 @@ mod tests {
     const MOST_STEEP: f64 = 0.5;
     const MOST_RISE: f64 = 0.3;
 
-    /// The faces of the roads' flat bands (road, sidewalk, verge) with a corner within `reach` of
-    /// `near` that stand up from the surface: a triangle of the face with a corner more than
+    /// The faces of the roads' flat bands (road, sidewalk, verge) and of the ground with a corner
+    /// within `reach` of `near` that stand up from the surface: a triangle of the face with a corner more than
     /// `MOST_RISE` above or below its edge across from it (the edge's height at the place of the
     /// edge nearest the corner), steeper than `MOST_STEEP` from there (a spike, a tooth or a wall
     /// where the band should lie; a thin face twisted along its length is none). Each with its
-    /// band, its steepness and its highest corner.
+    /// band, its steepness and its highest corner. And the ground's peaks and pits: a corner that
+    /// only the ground's faces have, more than `MOST_RISE` above every other corner of those
+    /// faces and above the flat ground, or as far below them and it (the ground hangs between
+    /// the roads' edges and the flat ground, and has no top or hollow of its own beyond them):
+    /// one of its faces, how far it stands above or below them, the corner.
     fn upright(b: &Built, near: [f64; 2], reach: f64) -> Vec<(u32, Band, f64, [f64; 3])> {
         let mut out = Vec::new();
         for (n, f) in b.image.faces.iter().enumerate() {
@@ -5271,6 +5340,43 @@ mod tests {
                 out.push((n as u32, band, steepest, top));
             }
         }
+        // The ground's peaks and pits: by each corner that only the ground's faces have, the
+        // lowest and the highest of the other corners of its faces, and one of its faces.
+        let mut round: BTreeMap<u32, (bool, [f64; 2], u32)> = BTreeMap::new();
+        for (n, f) in b.image.faces.iter().enumerate() {
+            if !is_drawn(f) {
+                continue;
+            }
+            let ground = b.bands.get(n) == Some(&Band::Ground);
+            let ids = b.image.corner_numbers(f);
+            for &q in &ids {
+                let seen =
+                    round
+                        .entry(q)
+                        .or_insert((true, [f64::INFINITY, f64::NEG_INFINITY], n as u32));
+                seen.0 &= ground;
+                for &o in ids.iter().filter(|&&o| o != q) {
+                    let up = f64::from(b.image.points[o as usize][1]) / f64::from(UNIT);
+                    seen.1 = [seen.1[0].min(up), seen.1[1].max(up)];
+                }
+            }
+        }
+        let flat = f64::from(HEIGHT);
+        for (q, (ground, [lowest, highest], n)) in round {
+            let p = b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT));
+            if !ground || (p[0] - near[0]).abs() > reach || (p[2] - near[1]).abs() > reach {
+                continue;
+            }
+            // (Where the roads lie below the flat ground the end of a road's ground is a rim at
+            // the flat ground's height, above all that is nearer the road; and a hollow at the
+            // flat ground's height where they lie above it.)
+            if p[1] - highest > MOST_RISE && p[1] > flat + MOST_RISE {
+                out.push((n, Band::Ground, p[1] - highest, p));
+            }
+            if lowest - p[1] > MOST_RISE && p[1] < flat - MOST_RISE {
+                out.push((n, Band::Ground, lowest - p[1], p));
+            }
+        }
         out
     }
 
@@ -5286,7 +5392,17 @@ mod tests {
                 .iter()
                 .filter_map(|l| match &l.spec {
                     Spec::Road(r) => {
-                        let road = Road { junctions, ..*r };
+                        // (P1_EASED=1 measures the stage on eased land, as the track is played.)
+                        let land = if std::env::var("P1_EASED").is_ok() {
+                            super::super::road_line::LandBuild::Eased
+                        } else {
+                            r.land
+                        };
+                        let road = Road {
+                            junctions,
+                            land,
+                            ..*r
+                        };
                         Some((
                             Line {
                                 spec: Spec::Road(road),
