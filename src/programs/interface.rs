@@ -156,6 +156,9 @@ struct Live {
     /// The instructions the last editor call that finished ran (for the tests that bound them).
     #[cfg(test)]
     last_editor_fuel: u64,
+    /// The instructions the last HUD call that finished ran (for the tests that bound them).
+    #[cfg(test)]
+    last_hud_fuel: u64,
 }
 
 enum State {
@@ -366,6 +369,18 @@ impl InterfaceHost {
             .find(|p| p.spec.mod_id == mod_id)
             .and_then(|p| match &p.state {
                 State::Running(live) => Some(live.last_editor_fuel),
+                _ => None,
+            })
+    }
+
+    /// The instructions the mod's last finished HUD call ran.
+    #[cfg(test)]
+    pub(crate) fn last_hud_fuel(&self, mod_id: &str) -> Option<u64> {
+        self.programs
+            .iter()
+            .find(|p| p.spec.mod_id == mod_id)
+            .and_then(|p| match &p.state {
+                State::Running(live) => Some(live.last_hud_fuel),
                 _ => None,
             })
     }
@@ -665,6 +680,8 @@ impl InterfaceHost {
             long_calls_said: 0,
             #[cfg(test)]
             last_editor_fuel: 0,
+            #[cfg(test)]
+            last_hud_fuel: 0,
         })
     }
 
@@ -986,6 +1003,10 @@ impl InterfaceHost {
         let (outcome, reply, lines) = match run {
             Ok(output) => {
                 if hud {
+                    #[cfg(test)]
+                    {
+                        live.last_hud_fuel = output.stats.fuel;
+                    }
                     live.hud_call_was_long = live.hud_fuel.spent(output.stats.fuel);
                     if live.hud_call_was_long && live.long_calls_said < MOST_LONG_CALLS_SAID {
                         live.long_calls_said += 1;

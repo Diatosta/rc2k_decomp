@@ -149,7 +149,9 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     // "While a race is on the screen, call `route::draw_route_bar` to draw the piece route_bar
     // (as mods/connected/mod.toml lists it), and tell it the course's timed places and each
     // car's way along it."
-    handlers.hud_frame(ROUTE_BAR_PIECE, &[HudInput::Course], route::draw_route_bar);
+    // The handler is in the raw form (the game's block in, the drawing's block out) so that it
+    // puts in the parts of the bar it keeps from call to call as they were written.
+    handlers.hud_frame_raw(ROUTE_BAR_PIECE, &[HudInput::Course], route::draw_route_bar);
     // "When the debug window opens in a race, call `route::debug_section` for my section of it."
     handlers.debug_section(route::debug_section);
     // The join editor, a mode of the stage editor. It is the one part in the raw form: one
@@ -1213,9 +1215,10 @@ fn merge_entries(
             let name = name_at(f, sources, current);
             // A face the builder made is named by its centre, which faces lying on one another
             // share: the corner's place tells the builder which of them is meant.
-            let corner_place = name.stage.is_none().then(|| {
-                place.map(|v| (f64::from(v) / UNITS * PLACE_MM).round() / PLACE_MM)
-            });
+            let corner_place = name
+                .stage
+                .is_none()
+                .then(|| place.map(|v| (f64::from(v) / UNITS * PLACE_MM).round() / PLACE_MM));
             corners.push(CornerRefText {
                 face: name.clone(),
                 corner,

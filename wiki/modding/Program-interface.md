@@ -1695,6 +1695,17 @@ makes the race a teleported one: it does not count and its replay is not saved b
 The instance may grow to 64 MB. A program reads these numbers, and the store's, from `rc2k_program::limits`
 (`INIT_FUEL`, `INTERFACE_FUEL_PER_CALL`, `HUD_FUEL_PER_CALL`, `INTERFACE_MEMORY_BYTES`, `MAX_STORE_VALUE_BYTES`, ...). Queries: 8 and 256 KB a call; 64 and 4 MB at start-up.
 
+**How instructions are counted.** The game counts one for each WebAssembly instruction, but it counts them a stretch at
+a time: on entering a function it charges the whole of the function's straight-line code, and each time round a loop the
+whole of the loop's body, the branches not taken with them. So in a HUD handler that is drawn every frame:
+
+- Keep a loop's body small: put the work done for one item (a place, a rectangle) in a function of its own
+  (`#[inline(never)]`), so a big `match` or a rarely taken branch is not paid for each time round.
+- Allocate seldom. One allocation costs about 1 500 instructions and a block or a `Vec` that grows a little at a time
+  pays it again and again: give it its room at once (`Vec::with_capacity`, `BlockWriter::reserve`).
+- Work out once what does not change from call to call (a thread-local kept between calls) and keep it, written, where
+  that is most of the drawing.
+
 ### What stops a program
 
 - A trap, memory that runs out, a handler that returns `Err(Failure)` (not an editor handler: its failed call is only
