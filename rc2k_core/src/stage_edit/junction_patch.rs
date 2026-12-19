@@ -3277,6 +3277,10 @@ const KERB_HAIR: f64 = 0.002;
 /// nothing too, in metres: a gap between two roads' edges that is narrower is closed.
 const THIN: f64 = 0.5;
 
+/// The corners of the roads' own faces outside a patch, by their place: (road, the point's number
+/// in the road's own).
+type FixedAt = BTreeMap<Pt, (usize, u32)>;
+
 /// Welds the corners of `cells` that an edge shorter than `limit` metres joins into one, and those
 /// an edge under `thin` joins where no outline or kerb holds them (a corner of `fixed` stays where
 /// it is); two corners that are lifted differently above the roads' level (`lifts`, by the corner's
@@ -3286,7 +3290,7 @@ const THIN: f64 = 0.5;
 fn weld(
     vertices: &[Pt],
     cells: &mut [(u32, Vec<Cell>)],
-    (fixed, lifts): (&BTreeMap<Pt, (usize, u32)>, &[Option<f64>]),
+    (fixed, lifts): (&FixedAt, &[Option<f64>]),
     open: &BTreeSet<Pt>,
     kerbs: &BTreeSet<u32>,
     (limit, thin): (f64, f64),
@@ -3641,7 +3645,7 @@ fn give_slivers(vertices: &[Pt], tiles: &[Tile], cells: &mut [(u32, Vec<Cell>)])
             for (c, cell) in list.iter().enumerate() {
                 match laid_again.remove(&(l, c)) {
                     Some(fan) => kept.extend(fan),
-                    None => kept.push(cell.clone()),
+                    None => kept.push(*cell),
                 }
             }
             *list = kept;
@@ -4109,7 +4113,18 @@ mod tests {
                                 .abs()
                                 / len2.sqrt();
                             let up = pa[1] + (pc[1] - pa[1]) * t;
-                            if t > 0.0005 && t < 0.9995 && off < 0.003 && (pq[1] - up).abs() > 0.01
+                            // (A face that has the corner and both the edge's ends lies between
+                            // them: an upright face a hair wide in the plan, no crack.)
+                            let filled = || {
+                                drawn.iter().any(|(_, o)| {
+                                    o.contains(&q) && o.contains(&a) && o.contains(&c)
+                                })
+                            };
+                            if t > 0.0005
+                                && t < 0.9995
+                                && off < 0.003
+                                && (pq[1] - up).abs() > 0.01
+                                && !filled()
                             {
                                 if std::env::var("P1_GAPS").is_ok() {
                                     for (m, other) in &drawn {
@@ -4300,9 +4315,8 @@ mod tests {
             let count = count + slivers;
             // (Slivers are the faces under 5 cm wide: none, but where a road's edge and another's
             // run within a hair of one another at a sharp angle, a few are left.)
-            let left = if what.starts_with("5-star") {
-                1
-            } else if what.contains("turning 60, side road at 60")
+            let left = if what.starts_with("5-star")
+                || what.contains("turning 60, side road at 60")
                 || what.contains("bend 1000 m turning 4, side road at 15")
             {
                 1
@@ -4568,13 +4582,6 @@ mod tests {
                 2,
             ));
         }
-        // Left as they are (told, not failed): on the turns of 25 degrees and more with sidewalks
-        // a corner of a face by a kerb's end lies on another's edge in two places.
-        let known = |m: &String| m.contains("sidewalks true") && m.contains("T cracks");
-        for m in bad.iter().filter(|m| known(m)) {
-            eprintln!("left: {m}");
-        }
-        bad.retain(|m| !known(m));
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
@@ -4863,7 +4870,7 @@ mod tests {
         for c in &cracks {
             eprintln!("left: {c}");
         }
-        assert!(cracks.len() <= 4, "{} cracks: {cracks:?}", cracks.len());
+        assert!(cracks.len() <= 2, "{} cracks: {cracks:?}", cracks.len());
     }
 
     /// The owner's track of 19 December (roads raised up to 40 m over the flat ground, junctions of
@@ -5152,22 +5159,39 @@ mod tests {
     /// surface at two heights (a step or a crack a hair wide).
     fn steps(b: &Built, near: [f64; 2], reach: f64) -> Vec<([f64; 3], [f64; 3])> {
         let mut used: BTreeSet<u32> = BTreeSet::new();
+        // (Two corners of one face are an edge of it, upright where they are one place of the
+        // plan: no step.)
+        let mut edges: BTreeSet<(u32, u32)> = BTreeSet::new();
         for f in b.image.faces.iter().filter(|f| is_drawn(f)) {
-            used.extend(b.image.corner_numbers(f));
+            let ids = b.image.corner_numbers(f);
+            for &a in &ids {
+                for &c in &ids {
+                    edges.insert((a, c));
+                }
+            }
+            used.extend(ids);
         }
-        let mut pts: Vec<[f64; 3]> = used
+        let mut pts: Vec<(u32, [f64; 3])> = used
             .iter()
-            .map(|&q| b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT)))
-            .filter(|p| (p[0] - near[0]).abs() <= reach && (p[2] - near[1]).abs() <= reach)
+            .map(|&q| {
+                (
+                    q,
+                    b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT)),
+                )
+            })
+            .filter(|(_, p)| (p[0] - near[0]).abs() <= reach && (p[2] - near[1]).abs() <= reach)
             .collect();
-        pts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        pts.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
         let mut found = Vec::new();
-        for (k, a) in pts.iter().enumerate() {
-            for c in &pts[k + 1..] {
+        for (k, (ia, a)) in pts.iter().enumerate() {
+            for (ic, c) in &pts[k + 1..] {
                 if c[0] - a[0] > 0.005 {
                     break;
                 }
-                if (c[2] - a[2]).abs() <= 0.005 && (c[1] - a[1]).abs() > 0.01 {
+                if (c[2] - a[2]).abs() <= 0.005
+                    && (c[1] - a[1]).abs() > 0.01
+                    && !edges.contains(&(*ia, *ic))
+                {
                     found.push((*a, *c));
                 }
             }
