@@ -209,7 +209,6 @@ pub struct Road {
     pub ends: RoadEnds,
     /// How the land beside the stage's roads is laid (the main road's setting is the stage's). A
     /// file that does not say is banked, as it was built.
-    #[serde(default, skip_serializing_if = "LandBuild::is_default")]
     pub land: LandBuild,
 }
 
@@ -228,7 +227,7 @@ pub enum LandBuild {
 }
 
 impl LandBuild {
-    fn is_default(&self) -> bool {
+    pub fn is_default(&self) -> bool {
         *self == LandBuild::Banked
     }
 }
