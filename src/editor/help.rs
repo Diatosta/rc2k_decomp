@@ -124,7 +124,7 @@ const TOPICS: [Topic; 28] = [
             ]),
             Block::Heading("Cut, extend, copy and join"),
             Block::Bullets(&[
-                "Knife (Shift+K): click the two ends of a line over the view, or drag it. The selected faces the line crosses are cut in two along it (with nothing selected, the faces under the line). The pieces look as the face did and are picked afterwards. Escape or a right click puts the knife down.",
+                "Knife (Shift+K): click the two ends of a line over the view, or drag it. The selected faces the line crosses are cut in two along it (with nothing selected, the faces under the line), into the simplest pieces: a quad cut from edge to edge is two quads, the light, opacity and picture mixed along the edges. A face that is not flat, or whose picture does not lie evenly on it, is cut as its two triangles so that it looks as it did; the Move tool's option Knife: keep the exact look cuts every face so. The faces beside get the new corners too (no crack), and the pieces are picked afterwards. Escape or a right click puts the knife down.",
                 "Extrude an edge (Ctrl+E): with one face picked, a new face is carried on beyond its edge nearest the mouse (picking corners, beyond the edge between the two corners picked). It has the face's picture, light and switches. The mouse places its far edge: a click or Enter lays it, Escape lays it straight on. Use it for the next fence panel beside a fence or the next strip of ground.",
                 "Duplicate faces (Ctrl+D): copies of the picked faces follow the mouse; a click or Enter lays them, Escape lays them where the faces are.",
                 "Split faces off (Y): the picked faces get points of their own where they meet faces not picked, so moving them leaves those where they are (a tree wall welded to a fence can be moved back from it). Y also locks the y axis during a grab.",
@@ -167,7 +167,7 @@ const TOPICS: [Topic; 28] = [
             Block::Bullets(&[
                 "1. Pick the New face tool (2).",
                 "2. Choose a texture (click one in the Textures window, or copy the picked face's look).",
-                "3. Click the ground for each corner round the edge.",
+                "3. Click the ground for each corner round the edge. Over empty space (a hole, the sky) a corner lands on a corner or an edge a few pixels from the mouse, else on the plane of the three corners picked (with fewer, the level of the last one); a ring marks where it would land before the click.",
                 "4. Click the first corner again to close the face (or press Enter or Make the face); three corners make a triangle.",
             ]),
             Block::Heading("A wall"),

@@ -67,7 +67,9 @@ fn face_tool(ui: &Ui, editor: &mut Editor) {
             "Choose a texture, click the corners, close the face (Enter).",
             "1. Choose a texture (in the Textures window). 2. Click the ground for each corner in turn, round the edge. 3. Click the \
              first corner again to close the face (three corners make a triangle), or press Enter or Make the face. A corner \
-             within a unit of a point the stage has joins it; the first face selected lends its lights.",
+             within a unit of a point the stage has joins it; the first face selected lends its lights. Over empty space a \
+             corner lands on a corner or edge a few pixels from the mouse, else on the plane of the corners picked (with \
+             fewer than three, the level of the last); a ring marks where.",
         );
     }
     new_look_ui(ui, editor);
@@ -236,6 +238,7 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
         "Tab: faces / corners; arrows nudge.",
         "Tab: faces / corners. Arrows and Page Up / Down nudge by the step (Shift: ten).",
     );
+    super::knife_ui::option(ui);
 }
 
 /// What the Thickness fields say, as a tooltip.

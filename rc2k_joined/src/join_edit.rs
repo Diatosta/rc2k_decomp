@@ -292,11 +292,13 @@ pub enum Edit {
     /// `at` square to `across` (metres; `across` of any length but none). Each face the plane
     /// crosses is laid again as its pieces (`rc2k_program::knife`), which show their parts of its
     /// picture, light and opacity; a face beside one cut, sharing the edge the cut crosses, gets the
-    /// new corner on that edge too.
+    /// new corner on that edge too. `exact_look`: each face cut as its two triangles, its look kept
+    /// exactly; else into the simplest pieces where its look stays.
     Cut {
         faces: Vec<FaceKey>,
         at: [f64; 3],
         across: [f64; 3],
+        exact_look: bool,
     },
     /// The faces split off the faces they share corners with (the editor's Split): each corner they
     /// share with a face that is not one of them becomes a point of their own, so that moving them
@@ -569,7 +571,8 @@ impl HideFacesText {
 }
 
 /// A `knife` entry: faces cut in two along the plane through `at` square to `across` (metres), each
-/// face named on its own (a list of `face` tables) or in `runs`.
+/// face named on its own (a list of `face` tables) or in `runs`; `exact_look` keeps the faces' exact
+/// look (each cut as its two triangles; else into the simplest pieces where their look stays).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CutText {
@@ -579,6 +582,8 @@ pub struct CutText {
     pub runs: Vec<String>,
     pub at: [f64; 3],
     pub across: [f64; 3],
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exact_look: bool,
 }
 
 impl CutText {
@@ -599,6 +604,7 @@ impl CutText {
             faces: face_keys(&self.faces, &self.runs, "a cut")?,
             at: self.at,
             across: self.across,
+            exact_look: self.exact_look,
         })
     }
 }
@@ -1863,8 +1869,26 @@ fn apply_one(
             let found = find_all(image, finder, keys, &find)?;
             split(image, hidden, &found)?;
         }
-        Edit::Cut { faces, at, across } => {
-            cut(image, finder, hidden, table, faces, *at, *across, &find)?;
+        Edit::Cut {
+            faces,
+            at,
+            across,
+            exact_look,
+        } => {
+            let plane = knife::Plane {
+                at: at.map(|v| v * f64::from(UNIT)),
+                across: *across,
+            };
+            cut(
+                image,
+                finder,
+                hidden,
+                table,
+                faces,
+                plane,
+                *exact_look,
+                &find,
+            )?;
         }
         Edit::Sculpt { moves } => {
             if sculpt_edit::apply(image, moves) == 0 {
@@ -2277,9 +2301,10 @@ fn pictures_of(
     Ok((first, over))
 }
 
-/// The faces `keys` cut along the plane through `at` square to `across` (metres): each is laid
-/// again as its pieces at the end of the course (the face itself taken away), and so is each face
-/// beside one, sharing the edge the cut crosses (with the new corner on that edge). Refused: a name
+/// The faces `keys` cut along `plane` (course units): each is laid again as its pieces at the end of
+/// the course (the face itself taken away), and so is each face beside one, sharing the edge the cut
+/// crosses (with the new corner on that edge). `exact_look`: each face cut as its two triangles,
+/// else into the simplest pieces where `knife::evenly_laid` says its look stays. Refused: a name
 /// that finds no face, a line that crosses none of them, a face the knife cannot cut.
 #[allow(clippy::too_many_arguments)] // The apply's own state, as each kind of edit is given it.
 fn cut(
@@ -2288,8 +2313,8 @@ fn cut(
     hidden: &mut Vec<usize>,
     table: &TextureTable,
     keys: &[FaceKey],
-    at: [f64; 3],
-    across: [f64; 3],
+    plane: knife::Plane,
+    exact_look: bool,
     find: &dyn Fn(&CourseImage, &Finder, &FaceKey) -> Result<usize, String>,
 ) -> Result<(), String> {
     let found = find_all(image, finder, keys, find)?;
@@ -2299,11 +2324,19 @@ fn cut(
             .into_iter()
             .map(|p| image.points[p as usize])
             .collect(),
+        simplest: false,
     };
+    // A face whose pictures cannot be told is cut as its triangles (refused below if it is cut).
     let faces: Vec<knife::Face> = found
         .iter()
         .filter(|n| !hidden.contains(n))
-        .map(|&n| shape(image, n))
+        .map(|&n| {
+            let face = shape(image, n);
+            let simplest = !exact_look
+                && pictures_of(image, table, n)
+                    .is_ok_and(|(first, over)| knife::evenly_laid(&face.corners, &[first, over]));
+            knife::Face { simplest, ..face }
+        })
         .collect();
     // The faces with a corner where a face cut has one: those that may share an edge it crosses.
     let reach = knife::SAME_PLACE.max(1);
@@ -2330,10 +2363,6 @@ fn cut(
         })
         .map(|n| shape(image, n))
         .collect();
-    let plane = knife::Plane {
-        at: at.map(|v| v * f64::from(UNIT)),
-        across,
-    };
     let plan = knife::plan(&faces, &beside, plane)?;
     if !plan.faces.iter().any(|f| f.cut) {
         return Err("the cut's line crosses none of its faces".to_owned());
@@ -2661,6 +2690,7 @@ mod tests {
             faces: vec![stage_face(2)],
             at: [18.0, 0.0, 0.0],
             across: [1.0, 0.0, 0.0],
+            exact_look: true,
         });
         let done = apply_with(&mut image, &[cut], &frame, &table);
         assert_eq!((done.applied, done.skipped.len()), (1, 0));
@@ -2678,6 +2708,29 @@ mod tests {
                 }
             }
         }
+        // Cut into the simplest pieces: two quads (the face itself gone), each with its part of the
+        // picture.
+        let mut simplest = tagged(8);
+        let cut = edit(Edit::Cut {
+            faces: vec![stage_face(2)],
+            at: [18.0, 0.0, 0.0],
+            across: [1.0, 0.0, 0.0],
+            exact_look: false,
+        });
+        let done = apply_with(&mut simplest, &[cut], &frame, &table);
+        assert_eq!((done.applied, done.skipped.len()), (1, 0));
+        assert_eq!(simplest.faces.len(), before + 1);
+        assert_eq!(simplest.pictures.len(), 2);
+        for (&face, corners) in &simplest.pictures {
+            let face = &simplest.faces[face as usize];
+            assert_ne!(dword(face, 4 + 4 * 3), dword(face, 4 + 4 * 2), "a quad");
+            for k in 0..4 {
+                let p = simplest.points[dword(face, 4 + 4 * k) as usize];
+                if p[0] == 18 * UNIT {
+                    assert_eq!(corners[k][0], quarter);
+                }
+            }
+        }
         // The course's bit for the picture over a face's own is the interface's.
         assert_eq!(OVER_PICTURE, rc2k_program::built::OVER_PICTURE);
         // A cut whose line crosses none of its faces is left out.
@@ -2686,6 +2739,7 @@ mod tests {
             faces: vec![stage_face(2)],
             at: [100.0, 0.0, 0.0],
             across: [1.0, 0.0, 0.0],
+            exact_look: false,
         });
         let done = apply_with(&mut image, &[missed], &frame, &table);
         assert_eq!(done.skipped.len(), 1);
@@ -2694,6 +2748,7 @@ mod tests {
             faces: vec![stage_face(2)],
             at: [18.0, 0.0, 0.0],
             across: [1.0, 0.0, 0.0],
+            exact_look: false,
         });
         let done = apply(&mut image, &[unknown], &frame, &TABLE);
         assert!(
@@ -2707,6 +2762,7 @@ mod tests {
             runs: Vec::new(),
             at: [18.0, 1.5, -2.0],
             across: [0.0, 0.0, 1.0],
+            exact_look: true,
         };
         assert_eq!(
             toml::from_str::<CutText>(&toml::to_string(&text).unwrap()).unwrap(),

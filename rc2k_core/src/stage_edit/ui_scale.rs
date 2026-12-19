@@ -12,6 +12,7 @@
 //! inset_corner = "top-right"
 //! inset_share = 0.3
 //! point_box_open = false
+//! knife_exact_look = false
 //! last_stage_mod = "my-mod"
 //! windows_open = ["item", "browser", "shelf"]
 //! shelf_open = ["Workspaces", "Edit", "View", "Camera", "Stage and mod"]
@@ -25,6 +26,8 @@
 //! (`tour`). `inset` says whether the second view is shown, and `inset_corner` and `inset_share` (of
 //! the free width, 0.15 to 0.6) where it sits and how large it is (`inset`). `point_box_open` says
 //! whether the box at the chosen road point is open (it is a small tab until the player opens it).
+//! `knife_exact_look` says whether the knife cuts each face as its two triangles, keeping its look
+//! exactly, rather than into the simplest pieces (the knife's option "Keep the exact look").
 //!
 //! `window_place` entries (`window`, `x`, `y`, `width`, `height`, in pixels) say where the player left a
 //! movable window (`window_places`); a window without one opens at the layout's first place.
@@ -185,6 +188,8 @@ pub struct UiSettings {
     pub dock: Dock,
     /// The box at the chosen road point is open (else it is a small tab).
     pub point_box_open: bool,
+    /// The knife keeps the exact look of the faces it cuts (each cut as its two triangles).
+    pub knife_exact_look: bool,
     /// Which of the editor's windows are open and which of the shelf's groups unfolded.
     pub windows: Named,
     pub shelf: Named,
@@ -206,6 +211,7 @@ impl Default for UiSettings {
             inset: false,
             dock: Dock::default(),
             point_box_open: false,
+            knife_exact_look: false,
             windows: Named::first(&WINDOWS),
             shelf: Named::first(&SHELF_GROUPS),
             bands: Named::first(&BANDS),
@@ -246,6 +252,8 @@ struct FileText {
     inset_share: f32,
     #[serde(default)]
     point_box_open: bool,
+    #[serde(default)]
+    knife_exact_look: bool,
     #[serde(default)]
     windows_open: Option<Vec<String>>,
     #[serde(default)]
@@ -383,6 +391,7 @@ impl UiSettings {
                 share: file.inset_share,
             },
             point_box_open: file.point_box_open,
+            knife_exact_look: file.knife_exact_look,
             windows: Named::read(&WINDOWS, file.windows_open, "windows_open")?,
             shelf: Named::read(&SHELF_GROUPS, file.shelf_open, "shelf_open")?,
             bands: Named::read(&BANDS, file.bands_open, "bands_open")?,
@@ -403,6 +412,7 @@ impl UiSettings {
             inset_corner: self.dock.corner.name().to_owned(),
             inset_share: self.dock.share,
             point_box_open: self.point_box_open,
+            knife_exact_look: self.knife_exact_look,
             windows_open: Some(self.windows.names(&WINDOWS)),
             shelf_open: Some(self.shelf.names(&SHELF_GROUPS)),
             bands_open: Some(self.bands.names(&BANDS)),
@@ -446,6 +456,11 @@ mod tests {
         let old = UiSettings::parse("format = 1\n").unwrap();
         assert_eq!(old.bands, Named::first(&BANDS));
         assert!(UiSettings::parse("format = 1\nbands_open = [\"nope\"]\n").is_err());
+    }
+
+    #[test]
+    fn the_knife_s_exact_look_is_off_by_default() {
+        assert!(!UiSettings::parse("format = 1\n").unwrap().knife_exact_look);
     }
 
     #[test]
@@ -521,6 +536,7 @@ mod tests {
                 share: 0.45,
             },
             point_box_open: true,
+            knife_exact_look: true,
             windows: Named::first(&WINDOWS)
                 .with(&WINDOWS, "outliner", true)
                 .with(&WINDOWS, "browser", false),

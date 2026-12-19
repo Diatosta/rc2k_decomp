@@ -128,6 +128,8 @@ pub const F_STAGE_ID: u16 = 58;
 pub const F_ACROSS_X: u16 = 59;
 pub const F_ACROSS_Y: u16 = 60;
 pub const F_ACROSS_Z: u16 = 61;
+/// A cut that keeps the exact look of the faces it cuts (each cut as its two triangles).
+pub const F_EXACT_LOOK: u16 = 62;
 /// What a cut's direction is told in: millionths.
 const ACROSS_UNIT: f64 = 1_000_000.0;
 /// The highest stage number a document names a stage of the game by (a stage of a mod is named by
@@ -901,6 +903,13 @@ fn build_kinds() -> Vec<EntryKind> {
                     )
                 }),
             )
+            .chain([field(
+                F_EXACT_LOOK,
+                "exact_look",
+                "Keep the exact look",
+                FieldType::Bool,
+                false,
+            )])
             .chain(face_fields(MOST_FACES))
             .collect(),
         ),
@@ -1386,6 +1395,9 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             {
                 v.push((tag, Value::Int(value)));
             }
+            if c.exact_look {
+                v.push((F_EXACT_LOOK, Value::Bool(true)));
+            }
             push_faces(&mut v, &c.faces, &c.runs)?;
         }
         Entry::MoveCorners(c) => {
@@ -1722,6 +1734,7 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
                     across(F_ACROSS_Y, "the cut's direction up")?,
                     across(F_ACROSS_Z, "the cut's direction z")?,
                 ],
+                exact_look: matches!(get(v, F_EXACT_LOOK), Some(Value::Bool(true))),
             };
             entry.edit()?;
             Entry::Cut(entry)
@@ -2544,6 +2557,7 @@ mod tests {
                 runs: many_faces(),
                 at: [12.345, -1.5, 300.0],
                 across: [0.0, 0.6, 0.8],
+                exact_look: true,
             })),
             e(Entry::FacesSwitches(FacesSwitchesText {
                 faces: Vec::new(),

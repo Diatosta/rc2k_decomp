@@ -515,6 +515,8 @@ pub struct Editor {
     pub objects_dirty: BTreeSet<u32>,
     /// The corners picked for a new face.
     pub new_corners: Vec<Corner>,
+    /// Where a New face corner clicked over empty space at the mouse would land.
+    pub free_hover: Option<super::free_corner_ui::Hover>,
     /// The New object tool: the object it puts down, the way it is turned, the game's objects.
     pub objects: super::objects::ObjectTool,
     /// The Objects window: its filter and group.

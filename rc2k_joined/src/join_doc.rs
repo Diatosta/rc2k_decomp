@@ -291,9 +291,14 @@ impl Entry {
             }
             Entry::Cut(c) => {
                 let mut out = format!(
-                    "[[join.knife]]\nat = {}\nacross = {}\n{}",
+                    "[[join.knife]]\nat = {}\nacross = {}\n{}{}",
                     array(c.at),
                     array(c.across),
+                    if c.exact_look {
+                        "exact_look = true\n"
+                    } else {
+                        ""
+                    },
                     runs(&c.runs)
                 );
                 for face in &c.faces {

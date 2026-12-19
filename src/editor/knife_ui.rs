@@ -1,8 +1,11 @@
 //! The knife (Shift+K, Blender's K): a line drawn over the view, by two clicks or a drag, cuts the
 //! faces it passes over in two along the plane the line and the eye make. The selected faces the
 //! line crosses on the screen are cut; with none selected, the faces under the line (the nearest
-//! one under each point of it). Each face is cut edge to edge, and a face beside one cut that shares
-//! the edge the cut crosses gets the new corner too, so no crack opens (`rc2k_program::knife`).
+//! one under each point of it). Each face is cut edge to edge into the simplest pieces where its
+//! look stays (a quad cut across is two quads), else, or with the option "Keep the exact look" (kept
+//! in the interface settings), as its two triangles each cut on its own. A face beside one cut that
+//! shares the edge the cut crosses gets the new corner too, so no crack opens
+//! (`rc2k_program::knife`).
 //! In a stage the cut is one step of the session; in a mode that takes it
 //! (`HostEdits::CUT`, the connected rally's join editor) it is an entry of the mode's document.
 //! The pieces are picked afterwards.
@@ -43,6 +46,30 @@ pub struct Knife {
 pub struct Pending {
     plane: Plane,
     faces: Vec<u32>,
+    /// Each face cut as its two triangles, its look kept exactly.
+    exact_look: bool,
+}
+
+/// Whether the knife keeps the exact look of the faces it cuts (the interface settings keep it).
+fn exact_look() -> bool {
+    super::interface::settings().knife_exact_look
+}
+
+/// The knife's option, in the tool's part of the Item panel: "Keep the exact look", kept in the
+/// interface settings.
+pub(super) fn option(ui: &Ui) {
+    let mut exact = exact_look();
+    if ui.checkbox("Knife: keep the exact look", &mut exact) {
+        super::interface::change(rc2k_core::stage_edit::ui_scale::UiSettings {
+            knife_exact_look: exact,
+            ..super::interface::settings()
+        });
+    }
+    super::hint::note(
+        ui,
+        "Off: the simplest pieces (a quad cut across is two quads).",
+        "Off, the knife (Shift+K) cuts a face into the simplest pieces where its look stays (it is flat and its picture lies evenly on it): a quad cut from edge to edge is two quads, and the light, opacity and picture of the new corners are mixed along the edges. On, each of the two triangles the game draws a face as is cut on its own, so its shading does not change at all (more pieces, some of them triangles).",
+    );
 }
 
 /// Shift+K: the knife is taken up.
@@ -226,7 +253,11 @@ fn finish(editor: &mut Editor, screen: &Screen, a: [f32; 2], b: [f32; 2]) {
         });
         return;
     }
-    editor.knife_cut = Some(Pending { plane, faces });
+    editor.knife_cut = Some(Pending {
+        plane,
+        faces,
+        exact_look: exact_look(),
+    });
 }
 
 /// How face `n`'s own picture and the one over it are laid: by the face's own picture corners where
@@ -270,19 +301,30 @@ fn pictures_of(race: &Race, editor: &Editor, n: u32) -> Result<(Laying, Laying),
 /// The cut asked for made: in a stage, one step of the session with the pieces picked after it; in
 /// a mode that takes it, asked of the mode, the pieces to be picked when the course is built again.
 pub(super) fn apply(race: &Race, editor: &mut Editor) {
-    let Some(Pending { plane, faces }) = editor.knife_cut.take() else {
+    let Some(Pending {
+        plane,
+        faces,
+        exact_look,
+    }) = editor.knife_cut.take()
+    else {
         return;
     };
     let away = |n: u32| editor.session.is_removed(n);
     let pictures = |n: u32| pictures_of(race, editor, n);
-    let made =
-        match rc2k_core::stage_edit::knife::cut(&editor.image, &faces, plane, &away, &pictures) {
-            Ok(made) => made,
-            Err(why) => {
-                editor.refuse(why.0);
-                return;
-            }
-        };
+    let made = match rc2k_core::stage_edit::knife::cut(
+        &editor.image,
+        &faces,
+        plane,
+        exact_look,
+        &away,
+        &pictures,
+    ) {
+        Ok(made) => made,
+        Err(why) => {
+            editor.refuse(why.0);
+            return;
+        }
+    };
     let pieces = made.pieces;
     if editor.mode_takes(HostEdits::CUT) {
         // The pieces are named where they will stand: the course built again picks them.
@@ -318,6 +360,7 @@ pub(super) fn apply(race: &Race, editor: &mut Editor) {
                 .across
                 .map(|v| (v * f64::from(CUT_ACROSS)).round() as i32),
             faces: cut,
+            exact_look,
         });
         editor.message = format!(
             "{} cut (Ctrl+Z takes it back)",
