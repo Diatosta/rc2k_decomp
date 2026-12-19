@@ -459,6 +459,16 @@ pub fn evenly_laid(corners: &[Point], layings: &[Laying]) -> bool {
     if off * off > FLAT * FLAT * size {
         return false;
     }
+    // The outline 0, 1, 3, 2 must turn the same way at every corner (convex): in a concave quad
+    // the simplest cut can lay pieces over each other or turn one over.
+    let outline = [p[0], p[1], p[3], p[2]];
+    let turns_one_way = (0..4).all(|k| {
+        let (a, b, c) = (outline[k], outline[(k + 1) % 4], outline[(k + 2) % 4]);
+        dot(cross(sub(b, a), sub(c, b)), normal) > 0.0
+    });
+    if !turns_one_way {
+        return false;
+    }
     // The fourth corner as the first plus a share `a` of edge 0-1 and `b` of edge 0-2.
     let (g11, g12, g22) = (dot(e1, e1), dot(e1, e2), dot(e2, e2));
     let (r1, r2) = (dot(d, e1), dot(d, e2));
@@ -982,6 +992,25 @@ mod tests {
             .map(|p| area(&places(&plan, &c, p)))
             .sum();
         assert!((sum - area(&c.corners)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_concave_quad_is_not_cut_into_the_simplest_pieces() {
+        let tile = Laying::Corners([[0, 0], [1 << 24, 0], [0, 1 << 24], [1 << 24, 1 << 24]]);
+        // Corner 1 pushed in towards the middle: both game triangles keep their area, the outline
+        // 0, 1, 3, 2 has a notch.
+        let concave = [
+            [0, 0, 0],
+            [2 * M, 0, M / 100],
+            [2 * M, 0, 100 * M],
+            [4 * M, 0, 0],
+        ];
+        for layings in [&[Laying::None][..], &[Laying::World { shift: 2 }], &[tile]] {
+            assert!(!evenly_laid(&concave, layings));
+        }
+        // The same quad with its outline swapped the other way round is as concave.
+        let turned = [concave[0], concave[2], concave[1], concave[3]];
+        assert!(!evenly_laid(&turned, &[Laying::None]));
     }
 
     #[test]
