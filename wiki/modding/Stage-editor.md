@@ -25,7 +25,7 @@ the 32-bit Windows build.
 
 | Page | What it holds |
 | --- | --- |
-| This page | Opening a stage, flying, views, picking, taking away, moving, the command palette, adding faces and objects, sculpting, painting, textures, collision |
+| This page | Opening a stage, flying, views, the work light, picking, taking away, moving, the command palette, adding faces and objects, sculpting, painting, textures, collision |
 | [Windows and keys](Stage-editor-windows) | The editor's windows (the Item panel, the shelf, the status bar, workspaces, the outliner, the Rallies window, the next-step strip and the test drive), the command palette and the right-click menu, and the Blender-style keys. |
 | [Lines, roads and streams](Stage-editor-lines) | The Lines tool: wall, pole and stream lines, and the road line with its sections, fords, junctions and heights. |
 | [Saving, maps, new stages, sections and pace notes](Stage-editor-stages) | Saving into a mod, the stage's map, new stages and the Stage details, the Sections window, the pace notes and the edit list. |
@@ -125,6 +125,20 @@ spot and a line runs to where the second view's eye is. A mod's editor mode (the
 
 Whether it is shown, its corner and its size are kept in the interface settings ([above](Stage-editor-windows#size-of-the-interface-and-compact-mode)), so
 it comes back as it was. F3 is a key the editor keeps (and Shift+F3 with it): a mod's tool or command may not take it.
+
+## The work light
+
+A dark stage (a night look, a dusk section, a join built in the dark) is hard to work on: the faces are near black
+and the fog closes in. **Work light** (the Tools window's View group, or Alt+L; also in the command palette) lights
+the editor's picture: every face is drawn brighter, those dark by their own corner light too, the stage's tint gives
+way to plain light, and the fog thins. While it is on, a slider under it sets the brightness, from 10 to 100 per
+cent (50 to start with): at 100 the stage is in plain light, its darkest corners at half light, with no fog. Both
+renderers show it, in the stage editor and in a mod's mode such as the join editor.
+
+It is only the view. Nothing of it is saved in the stage, the mod or the joins, and it marks nothing unsaved; a test
+drive (F9) and the race keep the stage's own light, and the Sections window's look and the corners' light are
+edited as they are. Like the other View switches it is off each time the editor opens; after a test drive it comes
+back as it was.
 
 ## Reference pictures
 
@@ -506,6 +520,7 @@ whole-stage view.
 | Wireframe | Z | the wireframe round the camera |
 | Gaps in red | V | edges no other face covers, in red |
 | Overlaps in magenta | B | faces lying on each other, in magenta |
+| Work light | Alt+L | the view lit brighter and its fog thinned (the stage's own light is kept) |
 | The whole stage | M | every face at once from above (editing waits for the camera) |
 | Map window | Shift+M | a small map of the stage in a window |
 

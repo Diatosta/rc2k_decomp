@@ -233,6 +233,7 @@ pub enum Cmd {
     Wireframe,
     Gaps,
     Overlaps,
+    WorkLight,
     WholeStage,
     MapWindow,
     FrameFace,
@@ -628,6 +629,13 @@ pub const TABLE: [Info; COUNT] = [
         View,
         Some(Chord::plain("B")),
         "faces lying on each other, in magenta",
+    ),
+    info(
+        Cmd::WorkLight,
+        "Work light",
+        View,
+        Some(Chord::alt("L")),
+        "the view lit brighter and its fog thinned (the stage's own light is kept)",
     ),
     info(
         Cmd::WholeStage,

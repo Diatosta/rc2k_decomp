@@ -299,6 +299,7 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
             );
         }
         Cmd::Overlaps => super::overlaps::toggle(editor),
+        Cmd::WorkLight => super::work_light::toggle(editor),
         Cmd::WholeStage => editor.toggle_map(),
         Cmd::MapWindow => editor.overview_map.toggle(),
         Cmd::FrameFace => editor.look_at = editor.picked_face(),

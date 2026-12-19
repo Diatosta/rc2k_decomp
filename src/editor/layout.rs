@@ -661,6 +661,7 @@ fn view_group(ui: &Ui, editor: &mut Editor) {
         editor.nearby = None;
     }
     super::overlaps::section(ui, editor, wide);
+    super::work_light::section(ui, editor);
     super::network_overlay::section(ui, editor);
     super::mod_overlays::shelf_box(ui, editor);
 }
