@@ -845,7 +845,7 @@ pub(super) fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road:
 /// A new secondary road started at point `k` of road line `line`, its first point attached to it:
 /// it is the line being edited, its first point chosen.
 pub(in crate::editor) fn start_side_road(editor: &mut Editor, line: &Line, road: Road, k: usize) {
-    let id = line_tool::next_id(editor.session.lines());
+    let id = editor.next_line_id();
     let Some(side) = line_tool::side_road(id, line, road, k) else {
         return;
     };

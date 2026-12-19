@@ -761,6 +761,16 @@ pub struct Nearby {
 }
 
 impl Editor {
+    /// The number a new line takes: past every line's, and past the numbers `line_entries` keeps
+    /// (a line taken away whose entries a mode's document still holds: a new line with its number
+    /// would take those entries away as its own at its first Apply).
+    pub fn next_line_id(&self) -> u32 {
+        rc2k_core::stage_edit::line_tool::next_id(
+            self.session.lines(),
+            self.line_entries.keys().copied(),
+        )
+    }
+
     /// The faces and gaps near the camera found again when an edit or the camera's moving has made
     /// them stale, or a view has just been turned on.
     pub fn refresh_nearby(&mut self) {

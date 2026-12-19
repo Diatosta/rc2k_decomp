@@ -1348,7 +1348,7 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
 /// a corner of the ground near it for a wall that snaps, unless `free`.
 fn start_line_at(editor: &mut Editor, place: [i32; 2], free: bool) {
     let mut point = LinePoint::new(place[0], place[1]);
-    let id = line_tool::next_id(editor.session.lines());
+    let id = editor.next_line_id();
     let mut took_wall = None;
     let spec = match editor.lines.next {
         NewLine::Road => match road_spec(editor) {
