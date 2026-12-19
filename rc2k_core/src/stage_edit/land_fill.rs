@@ -1,0 +1,625 @@
+//! The land past the roads' own ground on a stage whose land follows its roads
+//! (`road_line::LandBuild::Eased`).
+//!
+//! Each road lays ground beside it only as wide as its section lays it. Past that, wherever the
+//! stage's land (`land_ease::Land`) stands above the flat ground, the land is laid here as one
+//! piece: the plan is cut into squares (`CELL` on a side, halved where the land bends more than two
+//! triangles of a square can follow), the places the roads' faces cover are taken out of them (with
+//! the exact planar map, `plan_map`), and what is left is laid at the land's heights. A corner of a
+//! piece on the edge of a road's face takes that face's height there, so the land meets the roads
+//! with no step and no slit: the land between roads near one another is one surface, and no edge of
+//! a road's ground is left standing above the flat ground with nothing beyond it.
+//!
+//! The squares are taken a tile at a time (`TILE` squares on a side) so that each planar map stays
+//! small. The squares beside a tile cut its edge as they cut their own, so the pieces either side of
+//! a tile's edge share their corners.
+//!
+//! Every piece of a square shows its part of one picture laid over the square, so the land's
+//! picture runs on from piece to piece however the roads cut it (where the stage's pictures are at
+//! hand; else each piece shows the whole picture).
+
+use super::EditError;
+use super::image::{Point, UNIT};
+use super::junction_patch::{PictureRecords, clockwise_from, inner_diagonal, window};
+use super::land_ease::Land;
+use super::look::Look;
+use super::new_stage::HEIGHT;
+use super::plan_map::{self, Cell, Pt, Segment};
+use super::road_junction::Resolved;
+use super::road_line::{Band, LaidFace, V2};
+use super::road_work::RoadWork;
+use crate::race::extended_course::PictureCorners;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The side of a square of land, in metres: the most a piece of it spans, and the square one
+/// picture of the ground is laid over.
+const CELL: f64 = 16.0;
+/// How many times a square may be halved where the land bends (to a quarter of `CELL`).
+const HALVINGS: u32 = 2;
+/// The side, in steps of the finest square, a square where the land comes down to the flat ground
+/// is halved to at least (8 m).
+const EDGE_SIDE: i64 = 2;
+/// The most the land may stand off the two triangles of a square, in metres, before the square is
+/// halved.
+const BEND: f64 = 0.5;
+/// The squares on a side of a tile of the plan laid at a time.
+const TILE: i64 = 8;
+/// How near a corner of a piece must lie to the edge of a road's face to be on it, in grid units of
+/// the plan (the planar map moves an edge by about one unit where it bends it through a crossing).
+const ON_EDGE: f64 = 4.0;
+/// How many squares away the ground of a road is looked for to give a square its look.
+const LOOK_REACH: i64 = 16;
+/// The planar map's region of the squares of land, and that of the roads' faces.
+const LAND: u32 = 1;
+const ROADS: u32 = 0;
+
+/// What the land laid here came to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Filled {
+    /// The faces laid.
+    pub faces: usize,
+    /// Of them, those that show their look's whole picture (its corners were not at hand).
+    pub whole_picture: usize,
+}
+
+/// A square of the plan, by its least corner and its side, in steps of the finest square, and the
+/// part of it laid: the whole, or one of the two triangles a diagonal cuts it into (the other lying
+/// at the flat height at all its corners, where the land has come down to the flat ground).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Square {
+    x: i64,
+    z: i64,
+    side: i64,
+    /// The corners of the triangle laid (of the four counter-clockwise from the least); none for
+    /// the whole square.
+    triangle: Option<[usize; 3]>,
+}
+
+/// A square's corners in the order `Square::ring` takes them, as steps from its least corner.
+const CORNERS: [(i64, i64); 4] = [(0, 0), (1, 0), (1, 1), (0, 1)];
+
+/// The two ways a diagonal cuts a square into triangles (corners as `CORNERS` numbers them).
+const DIAGONALS: [[[usize; 3]; 2]; 2] = [[[0, 1, 2], [0, 2, 3]], [[0, 1, 3], [1, 2, 3]]];
+
+impl Square {
+    /// Its outline on the plan's grid, counter-clockwise from the least corner.
+    fn ring(&self) -> Vec<Pt> {
+        let at = |k: usize| {
+            let (a, b) = CORNERS[k];
+            Pt::new(
+                grid_of(self.x + a * self.side),
+                grid_of(self.z + b * self.side),
+            )
+        };
+        match self.triangle {
+            None => (0..4).map(at).collect(),
+            Some(t) => t.iter().map(|&k| at(k)).collect(),
+        }
+    }
+
+    /// Whether it lies in or touches the rectangle of the plan between the steps `low` and `high`.
+    fn touches(&self, low: (i64, i64), high: (i64, i64)) -> bool {
+        self.x <= high.0
+            && self.x + self.side >= low.0
+            && self.z <= high.1
+            && self.z + self.side >= low.1
+    }
+}
+
+/// The finest square's side, in metres.
+fn step() -> f64 {
+    CELL / f64::from(1u32 << HALVINGS)
+}
+
+/// The place on the plan's grid of the finest squares' step `i`.
+fn grid_of(i: i64) -> i64 {
+    // A step is a whole number of metres, and a metre a whole number of grid units.
+    i * (step() as i64) * i64::from(UNIT)
+}
+
+fn metres_of(p: Pt) -> V2 {
+    [p.x as f64 / f64::from(UNIT), p.y as f64 / f64::from(UNIT)]
+}
+
+/// The land's height over the flat ground at the steps of the finest squares, each worked out once.
+struct Heights<'a> {
+    land: &'a Land,
+    known: BTreeMap<(i64, i64), f64>,
+}
+
+impl Heights<'_> {
+    fn at(&mut self, i: i64, j: i64) -> f64 {
+        let land = self.land;
+        *self
+            .known
+            .entry((i, j))
+            .or_insert_with(|| land.height([i as f64 * step(), j as f64 * step()]))
+    }
+
+    /// How far the land stands off the two triangles of the square (`x`, `z`, its side `side` in
+    /// finest steps, an even number) at the middles of its sides and its middle.
+    fn bend(&mut self, x: i64, z: i64, side: i64) -> f64 {
+        let h = side / 2;
+        let (c00, c10, c01, c11) = (
+            self.at(x, z),
+            self.at(x + side, z),
+            self.at(x, z + side),
+            self.at(x + side, z + side),
+        );
+        let middle = self.at(x + h, z + h);
+        [
+            (self.at(x + h, z) - (c00 + c10) / 2.0).abs(),
+            (self.at(x + h, z + side) - (c01 + c11) / 2.0).abs(),
+            (self.at(x, z + h) - (c00 + c01) / 2.0).abs(),
+            (self.at(x + side, z + h) - (c10 + c11) / 2.0).abs(),
+            (middle - (c00 + c11) / 2.0).abs(),
+            (middle - (c10 + c01) / 2.0).abs(),
+        ]
+        .into_iter()
+        .fold(0.0, f64::max)
+    }
+
+    /// The squares of land the square of land (`cx`, `cz`) is laid in: none where the land is at
+    /// the flat height all over it, else itself, halved where the land bends.
+    fn squares(&mut self, cx: i64, cz: i64, out: &mut Vec<Square>) {
+        let n = 1i64 << HALVINGS;
+        let (x, z) = (cx * n, cz * n);
+        let raised = (0..=n)
+            .flat_map(|a| (0..=n).map(move |b| (a, b)))
+            .any(|(a, b)| self.at(x + a, z + b) > 0.0);
+        if raised {
+            self.halve(x, z, n, out);
+        }
+    }
+
+    fn halve(&mut self, x: i64, z: i64, side: i64, out: &mut Vec<Square>) {
+        let raised = CORNERS.map(|(a, b)| self.at(x + a * side, z + b * side) > 0.0);
+        // Where the land comes down to the flat ground the squares are halved once more than their
+        // bend asks, so that the land's edge follows it more closely.
+        let edge = raised.contains(&true) && raised.contains(&false);
+        if side > 1 && (self.bend(x, z, side) > BEND || (edge && side > EDGE_SIDE)) {
+            let h = side / 2;
+            for (a, b) in [(0, 0), (h, 0), (0, h), (h, h)] {
+                self.halve(x + a, z + b, h, out);
+            }
+            return;
+        }
+        let square = Square {
+            x,
+            z,
+            side,
+            triangle: None,
+        };
+        if !raised.contains(&false) {
+            out.push(square);
+            return;
+        }
+        // A triangle whose corners are all at the flat height is left out (the land there is
+        // flat); of the two diagonals, the one that leaves out more.
+        let kept = |t: &[usize; 3]| t.iter().any(|&k| raised[k]);
+        let best = DIAGONALS
+            .iter()
+            .min_by_key(|d| d.iter().filter(|t| kept(t)).count())
+            .expect("two diagonals");
+        let laid: Vec<[usize; 3]> = best.iter().copied().filter(kept).collect();
+        match laid.as_slice() {
+            [] => {}
+            [one] => out.push(Square {
+                triangle: Some(*one),
+                ..square
+            }),
+            _ => out.push(square),
+        }
+    }
+}
+
+/// A face of the roads on the plan: its outline counter-clockwise, the heights of its corners, its
+/// band and look.
+struct RoadFace {
+    ring: Vec<Pt>,
+    ys: Vec<i32>,
+    band: Band,
+    look: Look,
+}
+
+impl RoadFace {
+    fn of(resolved: &Resolved, face: &LaidFace) -> Option<RoadFace> {
+        // The outline runs 0, 1, 3, 2 (a triangle repeats its last corner).
+        let mut corners: Vec<u32> = Vec::with_capacity(4);
+        for k in [0, 1, 3, 2] {
+            let c = face.corners[k];
+            if corners.last() != Some(&c) && corners.first() != Some(&c) {
+                corners.push(c);
+            }
+        }
+        let points: Vec<Point> = corners
+            .iter()
+            .map(|&c| resolved.points[c as usize])
+            .collect();
+        let mut ring: Vec<Pt> = Vec::with_capacity(4);
+        let mut ys: Vec<i32> = Vec::with_capacity(4);
+        for p in &points {
+            let at = Pt::new(i64::from(p[0]), i64::from(p[2]));
+            if ring.last() != Some(&at) && ring.first() != Some(&at) {
+                ring.push(at);
+                ys.push(p[1]);
+            }
+        }
+        if ring.len() < 3 {
+            return None;
+        }
+        let twice: i128 = (0..ring.len())
+            .map(|k| {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                i128::from(a.x) * i128::from(b.y) - i128::from(b.x) * i128::from(a.y)
+            })
+            .sum();
+        if twice == 0 {
+            // Upright (a kerb standing on the road's edge): it covers nothing of the plan.
+            return None;
+        }
+        if twice < 0 {
+            ring.reverse();
+            ys.reverse();
+        }
+        Some(RoadFace {
+            ring,
+            ys,
+            band: face.band,
+            look: face.look,
+        })
+    }
+
+    /// The least and the most corner of the rectangle round it.
+    fn frame(&self) -> (Pt, Pt) {
+        let xs = self.ring.iter().map(|p| p.x);
+        let zs = self.ring.iter().map(|p| p.y);
+        (
+            Pt::new(xs.clone().min().unwrap_or(0), zs.clone().min().unwrap_or(0)),
+            Pt::new(xs.max().unwrap_or(0), zs.max().unwrap_or(0)),
+        )
+    }
+}
+
+/// The tiles (or squares of land, by `size` in grid units) a rectangle of the plan touches.
+fn spanned(low: Pt, high: Pt, size: i64) -> impl Iterator<Item = (i64, i64)> {
+    let (x0, x1) = (low.x.div_euclid(size), high.x.div_euclid(size));
+    let (z0, z1) = (low.y.div_euclid(size), high.y.div_euclid(size));
+    (x0..=x1).flat_map(move |x| (z0..=z1).map(move |z| (x, z)))
+}
+
+/// The roads' faces' edges, found by the place they pass.
+struct Edges {
+    /// Each edge's ends and their heights.
+    edges: Vec<(Pt, Pt, i32, i32)>,
+    /// The edges passing near each square of land.
+    near: BTreeMap<(i64, i64), Vec<u32>>,
+}
+
+impl Edges {
+    fn new(faces: &[RoadFace]) -> Edges {
+        let cell = cell_units();
+        let reach = ON_EDGE.ceil() as i64;
+        let mut edges = Vec::new();
+        let mut near: BTreeMap<(i64, i64), Vec<u32>> = BTreeMap::new();
+        for face in faces {
+            let n = face.ring.len();
+            for k in 0..n {
+                let (a, b) = (face.ring[k], face.ring[(k + 1) % n]);
+                let id = edges.len() as u32;
+                edges.push((a, b, face.ys[k], face.ys[(k + 1) % n]));
+                let low = Pt::new(a.x.min(b.x) - reach, a.y.min(b.y) - reach);
+                let high = Pt::new(a.x.max(b.x) + reach, a.y.max(b.y) + reach);
+                for key in spanned(low, high, cell) {
+                    near.entry(key).or_default().push(id);
+                }
+            }
+        }
+        Edges { edges, near }
+    }
+
+    /// The heights of the roads' faces at `p` where it lies on an edge of one, in grid units.
+    fn heights_at(&self, p: Pt) -> Vec<f64> {
+        let cell = cell_units();
+        let key = (p.x.div_euclid(cell), p.y.div_euclid(cell));
+        let Some(list) = self.near.get(&key) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for &id in list {
+            let (a, b, ya, yb) = self.edges[id as usize];
+            let (dx, dz) = ((b.x - a.x) as f64, (b.y - a.y) as f64);
+            let (px, pz) = ((p.x - a.x) as f64, (p.y - a.y) as f64);
+            let long = dx * dx + dz * dz;
+            let t = if long > 0.0 {
+                ((px * dx + pz * dz) / long).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (ox, oz) = (px - t * dx, pz - t * dz);
+            if ox * ox + oz * oz <= ON_EDGE * ON_EDGE {
+                out.push(f64::from(ya) + t * (f64::from(yb) - f64::from(ya)));
+            }
+        }
+        out
+    }
+}
+
+/// A square of land's side in grid units.
+fn cell_units() -> i64 {
+    CELL as i64 * i64::from(UNIT)
+}
+
+/// Lays the land past the roads' faces of `resolved` wherever the stage's land `land` stands above
+/// the flat ground, as faces of ground added to it (each with `source` as the road it came of). Each
+/// square of land has the look of the ground of the roads nearest it (`fallback` where no road lays
+/// ground), its picture laid over the square when `pictures` has its corners.
+pub(super) fn fill(
+    resolved: &mut Resolved,
+    land: &Land,
+    fallback: Look,
+    pictures: &PictureRecords,
+    source: usize,
+    work: &RoadWork,
+) -> Result<Filled, EditError> {
+    let mut filled = Filled::default();
+    let Some((low, high)) = land.bounds() else {
+        return Ok(filled);
+    };
+    let mut heights = Heights {
+        land,
+        known: BTreeMap::new(),
+    };
+    // The squares of land, by the tile they lie in.
+    let cells_of = |v: f64| (v / CELL).floor() as i64;
+    let mut tiles: BTreeMap<(i64, i64), Vec<Square>> = BTreeMap::new();
+    let mut by_cell: BTreeMap<(i64, i64), Vec<Square>> = BTreeMap::new();
+    for cx in cells_of(low[0])..=cells_of(high[0]) {
+        for cz in cells_of(low[1])..=cells_of(high[1]) {
+            let mut squares = Vec::new();
+            heights.squares(cx, cz, &mut squares);
+            if squares.is_empty() {
+                continue;
+            }
+            tiles
+                .entry((cx.div_euclid(TILE), cz.div_euclid(TILE)))
+                .or_default()
+                .extend(squares.iter().copied());
+            by_cell.insert((cx, cz), squares);
+        }
+    }
+    if tiles.is_empty() {
+        return Ok(filled);
+    }
+
+    let faces: Vec<RoadFace> = resolved
+        .faces
+        .iter()
+        .filter(|f| f.band != Band::Water)
+        .filter_map(|f| RoadFace::of(resolved, f))
+        .collect();
+    let edges = Edges::new(&faces);
+    let tile_units = TILE * cell_units();
+    let mut faces_by_tile: BTreeMap<(i64, i64), Vec<u32>> = BTreeMap::new();
+    for (k, face) in faces.iter().enumerate() {
+        let (a, b) = face.frame();
+        for key in spanned(a, b, tile_units) {
+            faces_by_tile.entry(key).or_default().push(k as u32);
+        }
+    }
+    let looks = ground_looks(&faces, &by_cell, fallback);
+    let mut ids: BTreeMap<Pt, u32> = BTreeMap::new();
+    let count = tiles.len();
+    for (done, (&(tx, tz), squares)) in tiles.iter().enumerate() {
+        work.along(done, count)?;
+        let mut segments: Vec<Segment> = Vec::new();
+        let ring_segments = |ring: &[Pt], region: Option<u32>, out: &mut Vec<Segment>| {
+            for k in 0..ring.len() {
+                out.push(Segment {
+                    from: ring[k],
+                    to: ring[(k + 1) % ring.len()],
+                    region,
+                });
+            }
+        };
+        for s in squares {
+            ring_segments(&s.ring(), Some(LAND), &mut segments);
+        }
+        // The squares of the tiles beside that touch this one cut its edge as they cut their own.
+        let n = 1i64 << HALVINGS;
+        let (low_step, high_step) = (
+            (tx * TILE * n, tz * TILE * n),
+            ((tx + 1) * TILE * n, (tz + 1) * TILE * n),
+        );
+        for cx in tx * TILE - 1..=(tx + 1) * TILE {
+            for cz in tz * TILE - 1..=(tz + 1) * TILE {
+                let inside = (tx * TILE..(tx + 1) * TILE).contains(&cx)
+                    && (tz * TILE..(tz + 1) * TILE).contains(&cz);
+                if inside {
+                    continue;
+                }
+                for s in by_cell.get(&(cx, cz)).into_iter().flatten() {
+                    if s.touches(low_step, high_step) {
+                        ring_segments(&s.ring(), None, &mut segments);
+                    }
+                }
+            }
+        }
+        for &k in faces_by_tile.get(&(tx, tz)).into_iter().flatten() {
+            ring_segments(&faces[k as usize].ring, Some(ROADS), &mut segments);
+        }
+        let map = plan_map::build(&segments).map_err(|e| refusal(tx, tz, e))?;
+        for (k, face) in map.faces.iter().enumerate() {
+            if !face.covered_by(LAND) || face.covered_by(ROADS) {
+                continue;
+            }
+            for cell in map.cells(k).map_err(|e| refusal(tx, tz, e))? {
+                let at: Vec<Pt> = match &cell {
+                    Cell::Triangle(v) => v.iter().map(|&i| map.vertices[i as usize]).collect(),
+                    Cell::Quad(v) => v.iter().map(|&i| map.vertices[i as usize]).collect(),
+                };
+                let mut ring = clockwise_from(&at, at[0]);
+                if ring.len() == 4 && !inner_diagonal(&ring) {
+                    ring.rotate_left(1);
+                }
+                let corner_ids: Vec<u32> = ring
+                    .iter()
+                    .map(|&p| point_id(resolved, &mut ids, &edges, land, p))
+                    .collect();
+                let order: [usize; 4] = if ring.len() == 3 {
+                    [0, 1, 2, 2]
+                } else {
+                    [0, 1, 3, 2]
+                };
+                let corners = order.map(|k| corner_ids[k]);
+                // The square of land the piece lies in: the one its middle is in.
+                let middle = {
+                    let m = |axis: usize| {
+                        ring.iter().map(|p| metres_of(*p)[axis]).sum::<f64>() / ring.len() as f64
+                    };
+                    [m(0), m(1)]
+                };
+                let square = (cells_of(middle[0]), cells_of(middle[1]));
+                let look = looks.get(&square).copied().unwrap_or(fallback);
+                let picture = match pictures.corners(&look) {
+                    Some(whole) => {
+                        let place = |p: Pt| {
+                            let m = metres_of(p);
+                            (m[0] / CELL - square.0 as f64, m[1] / CELL - square.1 as f64)
+                        };
+                        let places = order.map(|k| place(ring[k]));
+                        Some(window(whole, false, places).map_err(|e| {
+                            EditError::new(format!(
+                                "{} (the land at x {:.0} m, z {:.0} m)",
+                                e.0, middle[0], middle[1]
+                            ))
+                        })?)
+                    }
+                    None => {
+                        filled.whole_picture += 1;
+                        None
+                    }
+                };
+                push_face(resolved, corners, look, picture, source);
+                filled.faces += 1;
+            }
+        }
+    }
+    Ok(filled)
+}
+
+/// The refusal of a tile of land the planar map could not make.
+fn refusal(tx: i64, tz: i64, e: plan_map::PlanError) -> EditError {
+    let side = TILE as f64 * CELL;
+    EditError::new(format!(
+        "the land between x {:.0} m and {:.0} m, z {:.0} m and {:.0} m could not be laid: {}",
+        tx as f64 * side,
+        (tx + 1) as f64 * side,
+        tz as f64 * side,
+        (tz + 1) as f64 * side,
+        e.0
+    ))
+}
+
+fn push_face(
+    resolved: &mut Resolved,
+    corners: [u32; 4],
+    look: Look,
+    picture: Option<PictureCorners>,
+    source: usize,
+) {
+    let n = resolved.faces.len();
+    resolved.faces.push(LaidFace {
+        corners,
+        look,
+        band: Band::Ground,
+        opacity: [0; 4],
+    });
+    resolved.sources.push((source, n));
+    if let Some(p) = picture {
+        resolved.pictures.push((n, p));
+    }
+}
+
+/// The number of the point at `p` among the faces' points, added with its height the first time:
+/// on the edge of a road's face, the face's height there (of two, the one nearest the land's),
+/// elsewhere the land's.
+fn point_id(
+    resolved: &mut Resolved,
+    ids: &mut BTreeMap<Pt, u32>,
+    edges: &Edges,
+    land: &Land,
+    p: Pt,
+) -> u32 {
+    if let Some(&id) = ids.get(&p) {
+        return id;
+    }
+    let unit = f64::from(UNIT);
+    let own = (f64::from(HEIGHT) + land.height(metres_of(p))) * unit;
+    let up = edges
+        .heights_at(p)
+        .into_iter()
+        .min_by(|a, b| (a - own).abs().total_cmp(&(b - own).abs()))
+        .unwrap_or(own);
+    let id = resolved.points.len() as u32;
+    resolved
+        .points
+        .push([p.x as i32, up.round() as i32, p.y as i32]);
+    ids.insert(p, id);
+    id
+}
+
+/// The look of each square of land: that of the ground face of the roads whose middle is nearest
+/// the square's middle (the look's picture over its own left out), within `LOOK_REACH` squares.
+fn ground_looks(
+    faces: &[RoadFace],
+    squares: &BTreeMap<(i64, i64), Vec<Square>>,
+    fallback: Look,
+) -> BTreeMap<(i64, i64), Look> {
+    let plain = |look: Look| Look {
+        second_kind: 0,
+        second_texture: 0,
+        ..look
+    };
+    let mut grounds: BTreeMap<(i64, i64), Vec<(V2, Look)>> = BTreeMap::new();
+    for face in faces.iter().filter(|f| f.band == Band::Ground) {
+        let middle = {
+            let m = |axis: usize| {
+                face.ring.iter().map(|p| metres_of(*p)[axis]).sum::<f64>() / face.ring.len() as f64
+            };
+            [m(0), m(1)]
+        };
+        let key = (
+            (middle[0] / CELL).floor() as i64,
+            (middle[1] / CELL).floor() as i64,
+        );
+        grounds.entry(key).or_default().push((middle, face.look));
+    }
+    let mut out = BTreeMap::new();
+    for &(cx, cz) in squares.keys() {
+        let middle = [(cx as f64 + 0.5) * CELL, (cz as f64 + 0.5) * CELL];
+        let mut best: Option<(f64, Look)> = None;
+        // Rings of squares ever further out, until one has ground (and one more, as a nearer face
+        // may lie in the next ring's corner).
+        let mut found_at: Option<i64> = None;
+        for r in 0..=LOOK_REACH {
+            if found_at.is_some_and(|f| r > f + 1) {
+                break;
+            }
+            let ring: BTreeSet<(i64, i64)> = (-r..=r)
+                .flat_map(|a| [(a, -r), (a, r), (-r, a), (r, a)])
+                .collect();
+            for (a, b) in ring {
+                for (place, look) in grounds.get(&(cx + a, cz + b)).into_iter().flatten() {
+                    let d = (place[0] - middle[0]).powi(2) + (place[1] - middle[1]).powi(2);
+                    if best.is_none_or(|(bd, _)| d < bd) {
+                        best = Some((d, *look));
+                        found_at.get_or_insert(r);
+                    }
+                }
+            }
+        }
+        out.insert((cx, cz), plain(best.map_or(fallback, |b| b.1)));
+    }
+    out
+}
