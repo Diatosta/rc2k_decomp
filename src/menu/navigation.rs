@@ -91,7 +91,7 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
                 match stays {
                     Some(entry) => crate::menu::rally_modes::stand_for(entry),
                     None if sideways => {
-                        crate::menu::rally_modes::arrived(item_at(menus, n)?.fixed().action, right)
+                        crate::menu::rally_modes::arrived(item_at(menus, n)?.fixed().action, right);
                     }
                     None => {}
                 }

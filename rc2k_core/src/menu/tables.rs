@@ -226,9 +226,10 @@ mod tests {
         assert_eq!(behind(Behind::CentredButton), 6);
         assert_eq!(behind(Behind::OwnButton) + behind(Behind::Sprite), 0);
         let links = |l| items().flat_map(|i| i.links).filter(|&k| k == l).count();
-        // The arcade's six mod items page the level choice up and down (12 links asked).
+        // The arcade's six mod items page the level choice up and down (12 links asked); the rally
+        // modes menu's one item for the mods' entries leads nowhere up or down.
         assert_eq!(links(Link::Ask), 292);
-        assert_eq!(links(Link::None), 658);
+        assert_eq!(links(Link::None), 654);
         assert_eq!(items().filter(|i| i.passed_over).count(), 2);
         assert_eq!(items().filter(|i| i.sprites == ItemSprite::None).count(), 1);
     }
