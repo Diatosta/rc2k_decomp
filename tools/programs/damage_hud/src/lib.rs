@@ -20,7 +20,7 @@ use rc2k_program::draw::{
 };
 use rc2k_program::guest::{self, Failure};
 use rc2k_program::handlers::Handlers;
-use rc2k_program::hud::{HudFrameIn, HudInput, HudInputs, gauge};
+use rc2k_program::hud::{HudFrameIn, HudInput, gauge};
 use rc2k_program::limits::DAMAGE_GAUGES;
 use rc2k_program::registration::InitIn;
 
@@ -102,10 +102,11 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
 /// and the cars of the race, each with its damage gauges; the answer is the list of what to
 /// draw, in the order it is drawn.
 fn draw_damage(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
+    over_allowance();
     let mut drawing = vec![
         // The drawing stays good until a damage gauge changes: the game asks again only then.
         DrawCmd::Meta {
-            valid: Valid::UntilChange(HudInputs::of(&[HudInput::Damage])),
+            valid: valid_for(),
             rate_divisor: 1,
         },
         // What follows is measured from the bottom left corner of the view.
@@ -309,6 +310,29 @@ fn demo_damage() -> Option<Vec<u32>> {
     return Some(vec![100; DAMAGE_GAUGES]);
     #[cfg(not(any(feature = "demo", feature = "demo_zero", feature = "demo_full")))]
     None
+}
+
+/// How long a drawing stays good: until a damage gauge changes; in the build with
+/// `--features over_allowance`, one frame, so that the piece is called every frame.
+fn valid_for() -> Valid {
+    #[cfg(feature = "over_allowance")]
+    return Valid::Every;
+    #[cfg(not(feature = "over_allowance"))]
+    Valid::UntilChange(rc2k_program::hud::HudInputs::of(&[HudInput::Damage]))
+}
+
+/// The loop turns that make a call run about a tenth over a HUD call's allowance of instructions
+/// in the test build (`--features over_allowance`), with what the drawing itself costs.
+#[cfg(feature = "over_allowance")]
+const OVER_ALLOWANCE_TURNS: u32 = 21_000;
+
+/// Spends instructions for nothing, in the test build (`--features over_allowance`): the game
+/// warns of the piece in its log and then switches it off. The mod as shipped spends none.
+fn over_allowance() {
+    #[cfg(feature = "over_allowance")]
+    for turn in 0..OVER_ALLOWANCE_TURNS {
+        core::hint::black_box(turn);
+    }
 }
 
 // Connects `init` to the game.

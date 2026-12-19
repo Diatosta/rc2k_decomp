@@ -148,6 +148,7 @@ var/mods/
     settings.toml     the player's values of the mod's settings
     hud.toml          the player's choices for the mod's HUD pieces
     store.rc2m        what the mod's program keeps
+    best_scores.toml  the best scores of the mod's series
     documents/        what the editor saved for a mod that is a zip
 ```
 
@@ -158,6 +159,7 @@ var/mods/
 | `<id>/settings.toml` | A value for each setting the player changed. | [Settings and variants](Mod-settings) |
 | `<id>/hud.toml` | A table for each HUD piece the player changed. | [Interface programs](Program-interface) |
 | `<id>/store.rc2m` | The keys and values of the mod's program. | [Interface programs](Program-interface) |
+| `<id>/best_scores.toml` | The best scores tables of the mod's series (`Series::best_scores`): ten rows a group, for each class and the overall. | [Interface programs](Program-interface#series-best-scores) |
 | `<id>/documents/` | An editor mode's documents, under the names the mod gives them. | [Editor modes](Program-editor-modes) |
 
 - Each file says its `format` (the records file its `version`), which is 1. A file of another format is

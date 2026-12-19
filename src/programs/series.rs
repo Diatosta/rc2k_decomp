@@ -15,7 +15,9 @@ use rc2k_core::programs::race_setup::{ClassMask, MadeRally, SeriesPlan, series_s
 use rc2k_core::screens::championship_table::{RoundHead, round_head_box};
 use rc2k_program::event::Event;
 use rc2k_program::limits::{MAX_MENU_PICTURE_FILE_BYTES, MAX_SERIES_STATE_BYTES};
-use rc2k_program::results::{ChampionshipResults, Outcome, RallyFinishedIn, SeriesProgressIn};
+use rc2k_program::results::{
+    ChampionshipResults, Outcome, RallyFinishedIn, SeriesPlayer, SeriesProgressIn,
+};
 use std::sync::{Arc, Mutex};
 
 fn log(text: &str) {
@@ -37,6 +39,10 @@ struct Running {
     /// welcome picture and logo.
     welcome: Option<Arc<BigPicture>>,
     pictures: Vec<RallyPictures>,
+    /// The mod's speeches, checked when the series began, as stream keys: the series' welcome's,
+    /// then each rally's.
+    welcome_speech: Option<u32>,
+    speeches: Vec<Option<u32>>,
 }
 
 /// A rally's welcome picture and its logo, read.
@@ -104,6 +110,17 @@ pub(crate) fn begin(
     plan: &SeriesPlan,
 ) -> Result<(), String> {
     let (welcome, pictures) = read_pictures(owner, plan)?;
+    let speech = |file: &Option<String>| {
+        file.as_deref()
+            .map(|file| super::speech::key_of(owner, file))
+            .transpose()
+    };
+    let welcome_speech = speech(&plan.welcome_speech)?;
+    let speeches = plan
+        .rallies
+        .iter()
+        .map(|rally| speech(&rally.speech))
+        .collect::<Result<Vec<_>, _>>()?;
     if let Some(state) = &plan.resume {
         saved_game_of(state)?;
     }
@@ -116,6 +133,8 @@ pub(crate) fn begin(
         finished: false,
         welcome,
         pictures,
+        welcome_speech,
+        speeches,
     });
     log(&format!(
         "{owner}: a series of {} rallies begins ({})",
@@ -164,6 +183,27 @@ pub(crate) fn rally_has_picture(section: u32) -> Option<bool> {
             .get(section as usize)
             .is_some_and(|(picture, _)| picture.is_some()),
     )
+}
+
+/// The mod of the series that runs and the table of best scores it keeps; none: no series runs,
+/// or it keeps none. With it, whether the series races more than one class.
+pub(crate) fn best_scores() -> Option<(String, rc2k_program::action::SeriesScores, bool)> {
+    let guard = running();
+    let series = guard.as_ref()?;
+    let scores = series.plan.best_scores.clone()?;
+    let classes = (0..4).filter(|&c| series.plan.classes.has(c)).count();
+    Some((series.owner.clone(), scores, classes > 1))
+}
+
+/// The stream key of the series' welcome speech; none: no series runs, or its welcome is silent.
+pub(crate) fn welcome_speech() -> Option<u32> {
+    running().as_ref()?.welcome_speech
+}
+
+/// The stream key of the speech of the rally of section `section`; none: no series runs, or the
+/// rally's welcome is silent.
+pub(crate) fn rally_speech(section: u32) -> Option<u32> {
+    *running().as_ref()?.speeches.get(section as usize)?
 }
 
 /// The series' welcome picture laid over the whole screen of the picture loaded (under the
@@ -374,22 +414,78 @@ fn notice_of(owner: &str, event: Event, answer: super::interface::CallResult) {
     }
 }
 
-/// The player's place in the overall table of the drivers the series ranks, by the overall points
-/// so far: one more than those with more points.
-fn overall_place(o: Owners<'static>, classes: ClassMask, points: u32) -> u32 {
+/// A player's place in the overall table of the series by its overall points `points`: one
+/// more than the drivers the series ranks and the other players (`others`, their overall points)
+/// with more points.
+fn overall_place(o: Owners<'static>, classes: ClassMask, points: u32, others: &[u32]) -> u32 {
     let drivers = o.data.cars.drivers.read();
-    1 + drivers
+    let ahead = drivers
         .drivers
         .iter()
         .take_while(|d| d.name_entry != crate::game_data::drivers_store::END)
         .filter(|d| classes.has(d.class) && d.results[6] > points && d.results[6] != u32::MAX)
-        .count() as u32
+        .count()
+        + others.iter().filter(|&&other| other > points).count();
+    1 + ahead as u32
+}
+
+/// The game's own name of player `n` (its letters, ended by a nought), and the length before the
+/// nought.
+pub(crate) fn name_bytes_of(
+    o: Owners<'static>,
+    n: u32,
+) -> ([u8; crate::game_data::player_names::NAME_LEN], usize) {
+    let bytes = crate::game_data::player_names::name_of(&player(&o.data.slots, n).get())
+        .ok()
+        .map(|name| crate::game_data::player_names::name_bytes(&o.data.slots, name))
+        .unwrap_or([0; crate::game_data::player_names::NAME_LEN]);
+    let length = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    (bytes, length)
+}
+
+/// Each player of the series that runs, the first player first, with how the player stands:
+/// the car and the points of the player's row of the standings, the places by them. A place is 0
+/// while no points are given yet (before the end of the first rally, `scored` false).
+fn series_players(o: Owners<'static>, classes: ClassMask, scored: bool) -> Vec<SeriesPlayer> {
+    let count = o.menus.screens.event.read().player_count;
+    let mut rows = super::game_tables::numbered_player_standings(o).unwrap_or_default();
+    rows.sort_by_key(|(n, _)| *n);
+    let points = |value: u32| if value == u32::MAX { 0 } else { value };
+    let overall: Vec<(u32, u32)> = rows
+        .iter()
+        .map(|(n, r)| (*n, points(r.overall[6])))
+        .collect();
+    (0..count.min(rc2k_program::limits::MAX_PLAYERS as u32))
+        .map(|k| {
+            let (bytes, length) = name_bytes_of(o, k);
+            let mut player = SeriesPlayer::new(
+                rc2k_core::files::ansi::ansi_text(&bytes[..length]),
+                String::new(),
+            );
+            if let Some((_, row)) = rows.iter().find(|(n, _)| *n == k + 1) {
+                player.car = row.car.clone();
+                player.class_points = points(row.stages[6]);
+                player.overall_points = points(row.overall[6]);
+                if scored {
+                    player.class_place = row.position;
+                    let others: Vec<u32> = overall
+                        .iter()
+                        .filter(|(n, _)| *n != k + 1)
+                        .map(|(_, p)| *p)
+                        .collect();
+                    player.overall_place =
+                        overall_place(o, classes, player.overall_points, &others);
+                }
+            }
+            player
+        })
+        .collect()
 }
 
 /// Where the game's championship would save: the state of the series now is made as the game
 /// makes a saved game, packed, and given to the program that started the series
-/// (`series.progress`), with where the series stands and whether the player `asked` for it (the
-/// review's save item). Nothing happens when no series runs.
+/// (`series.progress`), with where the series stands, its players and whether the player
+/// `asked` for it (the review's save item). Nothing happens when no series runs.
 pub(crate) fn save_progress(o: Owners<'static>, asked: bool) -> Result<(), Refused> {
     let Some((owner, token, rallies, classes)) = running().as_ref().map(|s| {
         (
@@ -402,16 +498,8 @@ pub(crate) fn save_progress(o: Owners<'static>, asked: bool) -> Result<(), Refus
         return Ok(());
     };
     let saves = o.saves;
-    let me = player(&o.data.slots, 0).get();
-    // The player's name as the game keeps it (the game's letters, ended by a nought).
-    let name_bytes = crate::game_data::player_names::name_of(&me)
-        .map(|n| crate::game_data::player_names::name_bytes(&o.data.slots, n))
-        .unwrap_or([0; crate::game_data::player_names::NAME_LEN]);
-    let length = name_bytes
-        .iter()
-        .position(|&b| b == 0)
-        .unwrap_or(name_bytes.len());
-    let name = rc2k_core::files::ansi::ansi_text(&name_bytes[..length]);
+    // The saved game's slot name is the first player's name.
+    let (name_bytes, length) = name_bytes_of(o, 0);
     let mut slot_name = [0u8; crate::saves::owner::SLOT_NAME_LEN];
     for (to, from) in slot_name.iter_mut().zip(&name_bytes[..length]) {
         *to = *from;
@@ -447,7 +535,6 @@ pub(crate) fn save_progress(o: Owners<'static>, asked: bool) -> Result<(), Refus
     } else {
         (section + 1, super::race_setup::rally_stages_started())
     };
-    let standing = super::game_tables::player_standings(o).and_then(|rows| rows.into_iter().next());
     let mut progress = SeriesProgressIn::new(
         token,
         u8::try_from(rally.min(rallies as u32)).unwrap_or(u8::MAX),
@@ -455,29 +542,16 @@ pub(crate) fn save_progress(o: Owners<'static>, asked: bool) -> Result<(), Refus
     );
     progress.stages_done = u8::try_from(stages_done).unwrap_or(u8::MAX);
     progress.asked = asked;
-    progress.player = name;
-    if let Some(row) = standing {
-        let scored = |points: u32| if points == u32::MAX { 0 } else { points };
-        progress.car = row.car.clone();
-        progress.class_place = row.position;
-        progress.class_points = scored(row.stages[6]);
-        progress.overall_points = scored(row.overall[6]);
-        progress.overall_place = if progress.overall_points == 0 && section == 0 && !at_end {
-            0
-        } else {
-            overall_place(o, classes, progress.overall_points)
-        };
-        if progress.class_points == 0 && section == 0 && !at_end {
-            progress.class_place = 0;
-        }
-    }
+    // No points are given before the end of the first rally.
+    progress.players = series_players(o, classes, section > 0 || at_end);
     progress.state = state;
     match progress.block() {
         Ok(input) => {
             let answer = super::race_events::ask_owner(o, Event::SeriesProgress, &owner, &input);
             notice_of(&owner, Event::SeriesProgress, answer);
             log(&format!(
-                "{owner}: the state at rally {rally}, {stages_done} stages done, given ({} bytes)",
+                "{owner}: the state at rally {rally}, {stages_done} stages done, {} players, given ({} bytes)",
+                progress.players.len(),
                 progress.state.len()
             ));
         }
@@ -503,6 +577,16 @@ pub(crate) fn resume(o: Owners<'static>) -> Result<Result<(), String>, Refused> 
     };
     let file = &o.saves.save_games.file;
     file.write_at(0, &original, "a series' saved game")?;
+    // The players were set up by the start's car choices; the state's must be as many.
+    let (kept, given) = (
+        crate::menu::load_savegame::saved_player_count(o)?,
+        o.menus.screens.event.read().player_count,
+    );
+    if kept != given {
+        return Ok(Err(format!(
+            "the state was kept with {kept} players, and the series is started with {given}"
+        )));
+    }
     let saved = crate::menu::load_savegame::saved_section(o)?;
     if saved as usize >= rallies {
         return Ok(Err(format!(

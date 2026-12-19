@@ -17,7 +17,7 @@ keys of `lang/`.
 | `mods/damage_hud/lang/de.toml`, `es.toml`, `fr.toml`, `it.toml`, `pt.toml` | the same three keys in German, Spanish, French, Italian and Portuguese, for a player who plays the game in that language |
 | `mods/damage_hud/programs/damage_hud.wasm` | the built program (made by the build, not kept in git) |
 | `mods/damage_hud/README.md` | what the player sees and how to turn the piece on and off |
-| `tools/programs/damage_hud/Cargo.toml` | the crate: its name, its one dependency (the API crate `rc2k_program`) and the features `demo`, `demo_zero`, `demo_full` |
+| `tools/programs/damage_hud/Cargo.toml` | the crate: its name, its one dependency (the API crate `rc2k_program`) and the features `demo`, `demo_zero`, `demo_full`, `over_allowance` |
 | `tools/programs/damage_hud/src/lib.rs` | the program: `init` and the function that draws the piece |
 | `tools/programs/damage_hud/src/layout.rs` | where the labels' backing plate goes: arithmetic, with tests |
 
@@ -103,7 +103,10 @@ limits).
 
 **4. `demo_damage`** is for looking at the piece without crashing a car. It answers none in the mod as shipped.
 A test build gives it a made-up damage: `tools/programs/build_mods.sh -p damage_hud --features demo` draws every
-colour, `--features demo_zero` no damage and `--features demo_full` all of it.
+colour, `--features demo_zero` no damage and `--features demo_full` all of it. `--features over_allowance` draws the
+piece every frame and makes each call run about a tenth over a HUD call's allowance of instructions: the game's log
+warns that the piece is steadily over, and a few seconds later the piece is switched off and the rest goes on
+([HUD pieces at the limit](../../../wiki/modding/Program-interface.md#hud-pieces-at-the-limit)).
 
 ### `layout.rs`
 

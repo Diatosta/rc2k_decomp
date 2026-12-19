@@ -155,3 +155,15 @@ pub fn play_films(o: Owners<'static>, idle: bool) -> Result<(), Refused> {
         None => Ok(()),
     }
 }
+
+/// The demonstration once with the steps the idle menu runs round it (the test entry,
+/// `tools/remote.py ending demo`), so that the menus are as the idle menu leaves them.
+#[cfg(debug_ui)]
+pub fn demonstration_once(o: Owners<'static>) -> Result<(), Refused> {
+    let mut game = Game {
+        failed: None,
+        owners: o,
+    };
+    films::demonstration_once(&mut game);
+    game.failed.map_or(Ok(()), Err)
+}

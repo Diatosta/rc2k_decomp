@@ -531,7 +531,10 @@ impl ResultsIn {
 /// ([`RallyFinishedIn::Rally`]).
 ///
 /// A whole rally is a race of several stages, started with one
-/// [`Action::StartRace`](crate::action::Action::StartRace). It has one player.
+/// [`Action::StartRace`](crate::action::Action::StartRace). It has one player, but for a rally
+/// of a series ([`CourseRef::Series`](crate::action::CourseRef::Series)) of several players,
+/// whose results here are the first player's (how every player stands is told in the
+/// [`SeriesProgressIn`] given at the end of each rally).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct RallyResults {
@@ -675,21 +678,10 @@ pub struct SeriesProgressIn {
     /// its own (before a service, at a rally's end). A program may tell the player the
     /// championship was kept only when asked.
     pub asked: bool,
-    /// The player's name, as the game's results show it: a program that keeps one state for each
-    /// player keys it by this.
-    pub player: alloc::string::String,
-    /// The player's car, by its id ([`CarRecord::id`](crate::query::CarRecord::id)).
-    pub car: alloc::string::String,
-    /// The player's place in the series' overall table so far, from 1; 0 before the first
-    /// rally's points.
-    pub overall_place: u32,
-    /// The player's place in the table of its class so far, from 1; 0 before the first rally's
-    /// points.
-    pub class_place: u32,
-    /// The player's points in the overall table so far.
-    pub overall_points: u32,
-    /// The player's points in the table of its class so far.
-    pub class_points: u32,
+    /// The players, the first player first: one for each player of the series (1 to
+    /// [`MAX_PLAYERS`]), as the game's results name them and with how each stands so far. A
+    /// program that keeps one state for each group of players keys it by their names.
+    pub players: Vec<SeriesPlayer>,
     /// The game's own record of the series so far (the drivers' and the player's times and
     /// points, the car, where the series stands), at most
     /// [`MAX_SERIES_STATE_BYTES`](crate::limits::MAX_SERIES_STATE_BYTES). Its bytes are the
@@ -700,8 +692,8 @@ pub struct SeriesProgressIn {
 }
 
 impl SeriesProgressIn {
-    /// The progress of the series `token` at `rally` of `rallies`, with no stage done, no player's
-    /// name and no state. For a program's own tests, which call its handlers with inputs of their
+    /// The progress of the series `token` at `rally` of `rallies`, with no stage done, no
+    /// players and no state. For a program's own tests, which call its handlers with inputs of their
     /// making: the game makes the ones a handler is given.
     pub fn new(token: u64, rally: u8, rallies: u8) -> SeriesProgressIn {
         SeriesProgressIn {
@@ -710,31 +702,32 @@ impl SeriesProgressIn {
             rallies,
             stages_done: 0,
             asked: false,
-            player: alloc::string::String::new(),
-            car: alloc::string::String::new(),
-            overall_place: 0,
-            class_place: 0,
-            overall_points: 0,
-            class_points: 0,
+            players: Vec::new(),
             state: Vec::new(),
         }
     }
 
     #[doc(hidden)]
     pub fn block(&self) -> Result<Vec<u8>, BlockError> {
+        if self.players.len() > MAX_PLAYERS {
+            return Err(BlockError::TooLong);
+        }
         let mut out = Out::new(1);
         out.u64(self.token)
             .u8(self.rally)
             .u8(self.rallies)
             .u8(self.stages_done)
             .bool(self.asked)
-            .text(&self.player)
-            .text(&self.car)
-            .u32(self.overall_place)
-            .u32(self.class_place)
-            .u32(self.overall_points)
-            .u32(self.class_points)
-            .blob(&self.state);
+            .count(self.players.len());
+        for player in &self.players {
+            out.text(&player.name)
+                .text(&player.car)
+                .u32(player.overall_place)
+                .u32(player.class_place)
+                .u32(player.overall_points)
+                .u32(player.class_points);
+        }
+        out.blob(&self.state);
         let mut block = BlockWriter::new();
         block.record(tag::IN_SERIES_PROGRESS, &out.finish()?)?;
         Ok(block.finish())
@@ -748,20 +741,73 @@ impl SeriesProgressIn {
     pub fn parse(bytes: &[u8]) -> Option<SeriesProgressIn> {
         let block = Block::parse(bytes).ok()?;
         let mut rec = Rec::open(block.required(tag::IN_SERIES_PROGRESS).ok()?)?;
+        let f = &mut rec.fields;
+        let (token, rally, rallies, stages_done, asked) =
+            (f.u64()?, f.u8()?, f.u8()?, f.u8()?, f.bool()?);
+        let n = usize::from(f.u16()?);
+        if n > MAX_PLAYERS {
+            return None;
+        }
+        let mut players = Vec::new();
+        for _ in 0..n {
+            players.push(SeriesPlayer {
+                name: alloc::string::String::from(f.text()?),
+                car: alloc::string::String::from(f.text()?),
+                overall_place: f.u32()?,
+                class_place: f.u32()?,
+                overall_points: f.u32()?,
+                class_points: f.u32()?,
+            });
+        }
         Some(SeriesProgressIn {
-            token: rec.fields.u64()?,
-            rally: rec.fields.u8()?,
-            rallies: rec.fields.u8()?,
-            stages_done: rec.fields.u8()?,
-            asked: rec.fields.bool()?,
-            player: alloc::string::String::from(rec.fields.text()?),
-            car: alloc::string::String::from(rec.fields.text()?),
-            overall_place: rec.fields.u32()?,
-            class_place: rec.fields.u32()?,
-            overall_points: rec.fields.u32()?,
-            class_points: rec.fields.u32()?,
-            state: rec.fields.blob()?.to_vec(),
+            token,
+            rally,
+            rallies,
+            stages_done,
+            asked,
+            players,
+            state: f.blob()?.to_vec(),
         })
+    }
+}
+
+/// One player of a series and how the player stands in it so far
+/// ([`SeriesProgressIn::players`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct SeriesPlayer {
+    /// The player's name, as the game's results show it.
+    pub name: alloc::string::String,
+    /// The player's car, by its id ([`CarRecord::id`](crate::query::CarRecord::id)).
+    pub car: alloc::string::String,
+    /// The player's place in the series' overall table so far, from 1; 0 before the first
+    /// rally's points.
+    pub overall_place: u32,
+    /// The player's place in the table of its class so far, from 1; 0 before the first rally's
+    /// points.
+    pub class_place: u32,
+    /// The player's points in the overall table so far.
+    pub overall_points: u32,
+    /// The player's points in the table of its class so far.
+    pub class_points: u32,
+}
+
+impl SeriesPlayer {
+    /// The player `name` in the car `car`, with no place and no points. For a program's own
+    /// tests, which call its handlers with inputs of their making: the game makes the ones a
+    /// handler is given.
+    pub fn new(
+        name: impl Into<alloc::string::String>,
+        car: impl Into<alloc::string::String>,
+    ) -> SeriesPlayer {
+        SeriesPlayer {
+            name: name.into(),
+            car: car.into(),
+            overall_place: 0,
+            class_place: 0,
+            overall_points: 0,
+            class_points: 0,
+        }
     }
 }
 
@@ -1007,10 +1053,10 @@ mod tests {
         let mut progress = SeriesProgressIn::new(9, 2, 3);
         progress.stages_done = 4;
         progress.asked = true;
-        progress.player = "A driver".into();
-        progress.car = "game:11".into();
-        progress.overall_place = 4;
-        progress.class_points = 20;
+        let mut first = SeriesPlayer::new("A driver", "game:11");
+        first.overall_place = 4;
+        first.class_points = 20;
+        progress.players = alloc::vec![first, SeriesPlayer::new("Another", "game:12")];
         progress.state = alloc::vec![1, 2, 3, 250];
         let bytes = progress.block().unwrap();
         assert_eq!(SeriesProgressIn::parse(&bytes), Some(progress));

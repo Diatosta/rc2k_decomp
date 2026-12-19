@@ -111,12 +111,21 @@ pub fn play_rally_speech(o: crate::owners::Owners<'static>) -> Result<(), Refuse
     })?
     .unwrap_or(0);
     crate::input::take_key::take_key(input);
-    // A rally of a program's series has no speech: the game's names its own rallies.
-    if championship(&menus.play.champ_view) && !crate::programs::series::runs() {
+    let volume = menus.options.snapshot().menu_voices_volume;
+    if !championship(&menus.play.champ_view) {
+        return Ok(());
+    }
+    // A rally of a program's series plays the program's speech, if any: the game's names its
+    // own rallies.
+    if crate::programs::series::runs() {
+        if let Some(key) = crate::programs::series::rally_speech(section) {
+            crate::programs::speech::play(o, key, volume);
+        }
+    } else {
         crate::sound::start_stream::start_stream(
             o,
             menus.lists.rally_speech(section as usize)?,
-            menus.options.snapshot().menu_voices_volume,
+            volume,
         );
     }
     Ok(())

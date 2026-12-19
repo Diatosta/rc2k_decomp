@@ -249,6 +249,30 @@ pub fn check_spec(spec: &StartSpec) -> Result<(), Refusal> {
 /// to `MAX_STAGE_LIST` stages, a service only before a stage and not two in a row, each service
 /// 1 to `MAX_SERVICE_MINUTES` minutes; the points table; the classes; the pictures' paths; the
 /// state's size.
+/// Checks the speech a series' welcome (`what`) names: a .wav file of the mod's own folder, and
+/// a welcome picture for it to be played on.
+fn check_speech_of(
+    what: &str,
+    picture: &Option<String>,
+    speech: &Option<String>,
+) -> Result<(), Refusal> {
+    let Some(speech) = speech else {
+        return Ok(());
+    };
+    if !super::draw::is_own_file(speech, super::draw::SPEECH_ENDINGS) {
+        return Err(Refusal::new(format!(
+            "names the speech \"{}\" for the {what}, which is not a .wav file of its programs/ folder",
+            crate::mods::clip(speech)
+        )));
+    }
+    if picture.is_none() {
+        return Err(Refusal::new(format!(
+            "names a speech for the {what} but no picture: the speech is played on the picture's screen"
+        )));
+    }
+    Ok(())
+}
+
 fn check_series(series: &rc2k_program::action::Series) -> Result<(), Refusal> {
     use rc2k_program::action::Leg;
     if series.rallies.is_empty() || series.rallies.len() > MAX_SERIES_RALLIES {
@@ -267,6 +291,21 @@ fn check_series(series: &rc2k_program::action::Series) -> Result<(), Refusal> {
         _ => Ok(()),
     };
     picture("series' welcome picture", &series.welcome)?;
+    check_speech_of("series' welcome", &series.welcome, &series.welcome_speech)?;
+    if let Some(scores) = &series.best_scores {
+        check_id(
+            "the series' best scores key",
+            &scores.key,
+            MAX_RECORDS_KEY_BYTES,
+        )?;
+        check_text(
+            "the title of the series' best scores",
+            &scores.title,
+            MAX_SERIES_NAME_BYTES,
+            false,
+            false,
+        )?;
+    }
     for (n, rally) in series.rallies.iter().enumerate() {
         let n = n + 1;
         check_text(
@@ -277,6 +316,11 @@ fn check_series(series: &rc2k_program::action::Series) -> Result<(), Refusal> {
             false,
         )?;
         picture("welcome picture of a series' rally", &rally.picture)?;
+        check_speech_of(
+            &format!("welcome of the series' rally {n}"),
+            &rally.picture,
+            &rally.speech,
+        )?;
         picture("logo of a series' rally", &rally.logo)?;
         if let Some(scene) = rally.finish_scene
             && scene > rc2k_program::limits::MAX_FINISH_SCENE
@@ -442,6 +486,59 @@ mod tests {
     }
 
     #[test]
+    fn a_series_speech_is_a_wav_of_the_mod_played_on_a_welcome_picture() {
+        use rc2k_program::action::{Leg, Series, SeriesRally, StageRef};
+        let mut rally = SeriesRally::new("Forest");
+        rally.legs.push(Leg::Stage(StageRef::new(41, false)));
+        let spec = |change: &dyn Fn(&mut Series)| {
+            let mut series = Series::new(vec![rally.clone()]);
+            change(&mut series);
+            let spec = StartSpec::new(
+                Mode::SingleRally,
+                CourseRef::Series(Box::new(series)),
+                PlayerSpec::new("game:1"),
+            );
+            check_spec(&spec)
+        };
+        assert!(spec(&|_| {}).is_ok());
+        assert!(
+            spec(&|s| {
+                s.welcome = Some("programs/welcome.png".into());
+                s.welcome_speech = Some("programs/welcome.wav".into());
+                s.rallies[0].picture = Some("programs/forest.png".into());
+                s.rallies[0].speech = Some("programs/forest.wav".into());
+            })
+            .is_ok()
+        );
+        assert!(
+            spec(&|s| {
+                s.best_scores = Some(rc2k_program::action::SeriesScores::new("cup", "text:cup"));
+            })
+            .is_ok()
+        );
+        assert!(
+            spec(&|s| s.best_scores = Some(rc2k_program::action::SeriesScores::new("", "Cup")))
+                .is_err()
+        );
+        assert!(
+            spec(&|s| s.best_scores = Some(rc2k_program::action::SeriesScores::new("cup", "")))
+                .is_err()
+        );
+        let refused = spec(&|s| s.welcome_speech = Some("programs/welcome.wav".into()));
+        assert!(refused.unwrap_err().0.contains("no picture"));
+        let refused = spec(&|s| {
+            s.rallies[0].picture = Some("programs/forest.png".into());
+            s.rallies[0].speech = Some("programs/forest.mp3".into());
+        });
+        assert!(refused.unwrap_err().0.contains(".wav"));
+        let refused = spec(&|s| {
+            s.rallies[0].picture = Some("programs/forest.png".into());
+            s.rallies[0].speech = Some("../forest.wav".into());
+        });
+        assert!(refused.is_err());
+    }
+
+    #[test]
     fn a_pick_may_say_every_verb() {
         for action in [
             Action::Nothing,
@@ -465,6 +562,7 @@ mod tests {
                 token: 3,
                 title: String::new(),
                 start: String::new(),
+                player: 1,
                 offers: vec![CarOffer {
                     car: "game:2".into(),
                     note: "owned".into(),
@@ -505,6 +603,7 @@ mod tests {
             token: 3,
             title: String::new(),
             start: String::new(),
+            player: 1,
             offers: vec![CarOffer {
                 car: "game:2".into(),
                 note: String::new(),
@@ -522,6 +621,7 @@ mod tests {
             token: 3,
             title: String::new(),
             start: String::new(),
+            player: 1,
             offers: Vec::new(),
         }));
         assert!(decode_action(&bytes(&empty), Event::PageEvent).is_err());

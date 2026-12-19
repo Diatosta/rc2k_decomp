@@ -19,6 +19,7 @@ pub mod key;
 pub mod limits;
 pub mod output;
 pub mod pictures;
+pub mod pieces;
 pub mod prepared;
 pub mod race_events;
 pub mod race_setup;

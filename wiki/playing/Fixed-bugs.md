@@ -15,15 +15,23 @@ Each entry says:
 
 ---
 
+## A gap of ten minutes or more on the progress bar lost its tens of minutes
+
+*Fixed*: 2026-12-19.
+
+- **What**: the four clocks on the progress bar's end caps (the gaps to the cars ahead and behind) have a place for one digit of minutes (M:SS.hh), and the tens of minutes were left out.
+- **In game**: a gap of 10:30.00 showed as 0:30.00, and one of 12:00.00 as 2:00.00.
+- **Seen or read**: read in the clock panel's rectangles (`rc2k_core::hud::panels`).
+- **Fix**: from ten minutes the clock shows MM:SS, the hundredths left out, centred on the same places (`panels::clock_sprites`), as the lap panel does for an hour.
+
 ## Bends past the 12 500th checkpoint of a long course were graded from one place
 
-**What it is:** an `auto` pace note's corner is graded from the route's turn between the place the next note starts (less one slot) and the note's end. The game holds that place to slot 0x1869F at most (`0x441D5F`), checkpoint 12 499, while its checkpoint tables hold 24 576 checkpoints. Past checkpoint 12 500 every `auto` corner was measured from checkpoint 12 499, so its turn took in all the road between.
+*Fixed*: 2026-12-19.
 
-**In game:** none of the game's stages is that long (the longest has about 5 100 checkpoints), so nothing showed in the original. A connected rally's drive is six stages and their roads in one course, and most drives pass 12 500: its co-driver called the bends past that point a grade or two off ("left 2" for a gentle left 4), the corner signs as well.
-
-**Seen:** in the check of the connected rallies' calls (each stage's calls in the joined course against the stage alone): the last stage of Wales forwards, some of its corners a grade or more off.
-
-**Fix:** the place is held to the last slot of the checkpoints the tables hold (`rc2k_core::race::pace::corner_start`). Every place of a stage of the game is far below both bounds, so the game's stages and their replays are unchanged.
+- **What**: an `auto` pace note's corner is graded from the route's turn between the place the next note starts (less one slot) and the note's end. The game holds that place to slot 0x1869F at most (`0x441D5F`), checkpoint 12 499, while its checkpoint tables hold 24 576 checkpoints. Past checkpoint 12 500 every `auto` corner was measured from checkpoint 12 499, so its turn took in all the road between.
+- **In game**: none of the game's stages is that long (the longest has about 5 100 checkpoints), so nothing showed in the original. A connected rally's drive is six stages and their roads in one course, and most drives pass 12 500: its co-driver called the bends past that point a grade or two off ("left 2" for a gentle left 4), the corner signs as well.
+- **Seen**: in the check of the connected rallies' calls (each stage's calls in the joined course against the stage alone): the last stage of Wales forwards, some of its corners a grade or more off.
+- **Fix**: the place is held to the last slot of the checkpoints the tables hold (`rc2k_core::race::pace::corner_start`). Every place of a stage of the game is far below both bounds, so the game's stages and their replays are unchanged.
 
 ## A time trial timed a car against the best drives of faster classes
 

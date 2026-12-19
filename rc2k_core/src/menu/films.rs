@@ -73,9 +73,7 @@ pub fn play_films<F: Films>(e: &mut F, idle: bool) {
     }
     e.step(Step::LitEngine);
     if idle {
-        for s in [Step::Render3dTidy, Step::ObjectsTidy, Step::ReleaseTextures] {
-            e.step(s);
-        }
+        free_race(e);
     }
     loop {
         if !e.no_fmv()
@@ -93,15 +91,44 @@ pub fn play_films<F: Films>(e: &mut F, idle: bool) {
     e.step(Step::LetSoundsPlay);
     e.step(Step::ClearFrontSurface);
     if idle {
-        for s in [
-            Step::SetUpEngine,
-            Step::FrontEndScene,
-            Step::SetUpEngine,
-            Step::Tune3,
-        ] {
-            e.step(s);
-        }
+        set_up_front_end(e);
     }
+}
+
+/// What the idle menu frees before the demonstration: the 3D's state and the race's textures.
+fn free_race<F: Films>(e: &mut F) {
+    for s in [Step::Render3dTidy, Step::ObjectsTidy, Step::ReleaseTextures] {
+        e.step(s);
+    }
+}
+
+/// What the idle menu sets up again after the demonstration: the engine, the front end's scene and
+/// its tune.
+fn set_up_front_end<F: Films>(e: &mut F) {
+    for s in [
+        Step::SetUpEngine,
+        Step::FrontEndScene,
+        Step::SetUpEngine,
+        Step::Tune3,
+    ] {
+        e.step(s);
+    }
+}
+
+/// The demonstration once, as the idle menu runs it (without the intro film): the same steps
+/// before and after it, so the menus are left as the idle menu leaves them.
+pub fn demonstration_once<F: Films>(e: &mut F) {
+    e.step(Step::StopMusic);
+    e.step(Step::ClearFrontSurface);
+    e.step(Step::TakeKey);
+    e.step(Step::LitEngine);
+    free_race(e);
+    e.step(Step::Demonstration);
+    e.step(Step::StopMusic);
+    e.step(Step::TakeKey);
+    e.step(Step::LetSoundsPlay);
+    e.step(Step::ClearFrontSurface);
+    set_up_front_end(e);
 }
 
 #[cfg(test)]
@@ -178,6 +205,22 @@ mod tests {
                 .count(),
             3
         );
+        assert_eq!(log.steps.last(), Some(&Step::Tune3));
+    }
+
+    #[test]
+    fn the_demonstration_once_is_left_as_the_idle_menu_leaves_it() {
+        let mut log = Log {
+            steps: vec![],
+            no_fmv: false,
+            keys: vec![false, false],
+            intro: true,
+        };
+        demonstration_once(&mut log);
+        let at = |step: Step| log.steps.iter().position(|s| *s == step).unwrap();
+        assert!(at(Step::ReleaseTextures) < at(Step::Demonstration));
+        assert!(at(Step::Demonstration) < at(Step::FrontEndScene));
+        assert!(!log.steps.contains(&Step::Player(Film::Intro)));
         assert_eq!(log.steps.last(), Some(&Step::Tune3));
     }
 }

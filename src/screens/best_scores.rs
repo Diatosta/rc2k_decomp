@@ -235,13 +235,62 @@ fn mod_rally_of_page(
     )
 }
 
+/// The page of the mods' series' best scores the best scores page shows, when it is one of the
+/// pages after the mods' rallies'.
+fn series_of_page(
+    pages: &MenuPages,
+    stages: &crate::records::stages_store::StageTables,
+) -> Option<crate::programs::series_scores::Page> {
+    let k = rc2k_core::menu::steps::series_of_scores_page(
+        pages.read().scores_page,
+        stages.mod_rally_count(),
+        crate::programs::series_scores::count(),
+    )?;
+    crate::programs::series_scores::page(k)
+}
+
+/// A group of a mod's series' best scores, drawn as the game's best scores are. A row's car is
+/// drawn as the car of its id while one is in force, else as the game's model the row keeps.
+fn draw_series_scores(
+    o: crate::owners::Owners<'static>,
+    page: &crate::programs::series_scores::Page,
+    canvas: &mut dyn Canvas,
+) -> Result<(), Refused> {
+    let ten: [HeldRow; 10] = std::array::from_fn(|n| match page.rows.get(n) {
+        Some(row) => HeldRow {
+            name: Some(row.name.clone()),
+            figure: row.score,
+            nation: row.nation,
+            car: crate::gfx::results_glyphs::row_car(
+                crate::programs::game_tables::car_number(o, &row.car).unwrap_or(row.model),
+            ),
+            marked: row.new,
+            ends: false,
+        },
+        None => HeldRow {
+            name: Some(Vec::new()),
+            figure: 0,
+            nation: 0,
+            car: 0,
+            marked: false,
+            ends: true,
+        },
+    });
+    draw_held_rows(o, &BEST_SCORES, &ten, canvas)
+}
+
 /// The best scores for pages up to 4, then the class times, then each rally of the mods' ten best
-/// arcade scores (those of the rally's first arcade level).
+/// arcade scores (those of the rally's first arcade level), then each group of the mods' series'
+/// best scores.
 pub fn draw_best_scores_page(
     o: crate::owners::Owners<'static>,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
     let pages = &o.menus.tables.pages;
+    let series = series_of_page(pages, &o.system.records().stage_tables());
+    if let Some(page) = series {
+        return draw_series_scores(o, &page, canvas);
+    }
     let (rally, level) = {
         let stages = o.system.records().stage_tables();
         let rally = mod_rally_of_page(pages, &stages);
@@ -275,6 +324,32 @@ pub fn best_scores_caption(
 ) -> Result<(), Refused> {
     // The logic is in `rc2k_core::screens::captions::fit` (through `car_caption::put_string`);
     // refused when the caption would pass 0x100 bytes.
+    if let Some(page) = series_of_page(pages, stages) {
+        // The table's title, then the caption of the game's page that shows the same group
+        // (the group list names each page's group).
+        let group_id = {
+            let lists = lists.read();
+            let shown = lists
+                .page_titles_b
+                .iter()
+                .take(rc2k_core::mods::series_scores::GROUPS)
+                .position(|&group| group as usize == page.group)
+                .ok_or(BadInput("a series' best scores group no game page shows"))?;
+            lists.page_titles_a[shown]
+        };
+        let mut caption: Vec<u8> = page
+            .title
+            .chars()
+            .map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?'))
+            .collect();
+        caption.extend_from_slice(b": ");
+        crate::strings::append_string_by_id::append_string_by_id(so, group_id, &mut |bytes| {
+            caption.extend_from_slice(bytes);
+        })?;
+        let caption = rc2k_core::screens::captions::fit(caption, 0x100)?;
+        text.caption.write_at(0, &caption, "a caption")?;
+        return Ok(());
+    }
     let id = match mod_rally_of_page(pages, stages) {
         Some(k) => stages.mod_rally(k).name_id,
         None => page_title(&lists.read().page_titles_a, pages)?,

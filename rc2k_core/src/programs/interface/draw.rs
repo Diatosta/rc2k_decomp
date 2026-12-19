@@ -190,6 +190,8 @@ fn check_meta(valid: &Valid, rate_divisor: u8, inputs: HudInputs) -> Result<(), 
 /// The endings of a picture file and of a font file a drawing may name.
 pub const PICTURE_ENDINGS: &[&str] = &[".png"];
 pub const FONT_ENDINGS: &[&str] = &[".ttf", ".otf"];
+/// The ending of a speech's file (a series' or a picture screen's).
+pub const SPEECH_ENDINGS: &[&str] = &[".wav"];
 
 /// Whether `file` is a file of the mod's own folder (`programs/`) under a path the overlay
 /// takes, with one of `endings`.

@@ -76,7 +76,8 @@ pub(super) fn run(
         "{mod_id}: opens the car choice ({} cars)",
         cars.len()
     ));
-    let chosen = pick(o, picker.title.clone(), offers, start)?;
+    let player = u32::from(picker.player.saturating_sub(1));
+    let chosen = pick(o, picker.title.clone(), offers, start, player)?;
     let car = chosen.map(|at| cars[at].clone());
     log(&format!(
         "{mod_id}: the car choice ends with {}",

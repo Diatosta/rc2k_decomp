@@ -777,6 +777,12 @@ pub fn write_draw_list(commands: &[DrawCmd], block: &mut BlockWriter) -> Result<
     for command in commands {
         match command {
             DrawCmd::Rect { rect, color } => write_rect_record(rect, color, block),
+            DrawCmd::Line {
+                from,
+                to,
+                width,
+                color,
+            } => write_line_record(from, to, *width, color, block),
             _ => write_record(command, &mut out, block)?,
         }
     }
@@ -810,6 +816,29 @@ pub fn write_rect_record(rect: &RectF, color: &Rgba, block: &mut BlockWriter) {
         record[8 + 4 * at..12 + 4 * at].copy_from_slice(&v.to_le_bytes());
     }
     record[24..].copy_from_slice(color);
+    block.record_bytes(&record);
+}
+
+/// A line's contents: its version, its two ends, its width and a colour.
+const LINE_BYTES: usize = 2 + 16 + 4 + 4;
+/// The bytes a [`DrawCmd::Line`]'s record takes, its header with it.
+const LINE_RECORD_BYTES: usize = RECORD_HEADER_BYTES + LINE_BYTES;
+
+/// Writes the record of `DrawCmd::Line { from, to, width, color }` into `block`, as
+/// [`write_draw_list`] does: a line, as common in a drawing as a rectangle (a route, a gauge's
+/// marks), has a short function of its own too.
+#[inline(never)]
+fn write_line_record(from: &Point, to: &Point, width: f32, color: &Rgba, block: &mut BlockWriter) {
+    // The record's header, then what `DrawCmd::write` writes for a line: the version, the two
+    // ends, the width, the colour.
+    let mut record = [0u8; LINE_RECORD_BYTES];
+    record[..2].copy_from_slice(&tag::OUT_DRAW_LINE.to_le_bytes());
+    record[2..6].copy_from_slice(&(LINE_BYTES as u32).to_le_bytes());
+    record[6..8].copy_from_slice(&1u16.to_le_bytes());
+    for (at, v) in [from.x, from.y, to.x, to.y, width].into_iter().enumerate() {
+        record[8 + 4 * at..12 + 4 * at].copy_from_slice(&v.to_le_bytes());
+    }
+    record[28..].copy_from_slice(color);
     block.record_bytes(&record);
 }
 
@@ -972,6 +1001,39 @@ mod tests {
         tags.sort();
         listed.sort();
         assert_eq!(tags, listed, "every draw tag has a command");
+    }
+
+    #[test]
+    fn rectangles_and_lines_are_written_as_every_other_command_is() {
+        // The two commands with records of their own writing are written byte for byte as the
+        // other commands are: under their tag, the contents `DrawCmd::write` gives.
+        let commands = [
+            DrawCmd::Rect {
+                rect: RectF {
+                    x: 1.5,
+                    y: -2.0,
+                    w: 30.0,
+                    h: 0.25,
+                },
+                color: [1, 2, 3, 4],
+            },
+            DrawCmd::Line {
+                from: Point { x: -7.0, y: 8.5 },
+                to: Point {
+                    x: 100.0,
+                    y: -0.125,
+                },
+                width: 3.0,
+                color: [250, 251, 252, 253],
+            },
+        ];
+        for command in commands {
+            let mut fast = BlockWriter::new();
+            write_draw_list(core::slice::from_ref(&command), &mut fast).unwrap();
+            let mut plain = BlockWriter::new();
+            write_record(&command, &mut Out::new(1), &mut plain).unwrap();
+            assert_eq!(fast.finish(), plain.finish(), "{command:?}");
+        }
     }
 
     #[test]

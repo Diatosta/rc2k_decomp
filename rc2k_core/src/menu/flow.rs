@@ -135,6 +135,9 @@ pub enum Call {
     /// A program's series: a rally of it is over (its last stage run, or left), and the program
     /// is told.
     SeriesRallyOver,
+    /// A program's series is over: its players' points go into the mod's own best scores, when
+    /// the series keeps them.
+    SeriesBestScores,
     ClearHudBits,
     TakePlayer1Units,
     HideAllInGameOptions,

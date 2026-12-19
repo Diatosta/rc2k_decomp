@@ -439,6 +439,7 @@ fn single_rally(
             Ok(crate::programs::race_setup::rival_rows(field, classes))
         },
         rally_stage,
+        menus.screens.event.read().current_player,
     )
     .map_err(|why| {
         crate::program_log::log(&format!(

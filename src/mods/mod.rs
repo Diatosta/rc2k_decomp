@@ -1271,6 +1271,24 @@ pub fn own_file(mod_id: &str, key: &str, most: u64) -> Result<Option<Vec<u8>>, S
     }
 }
 
+/// The game's path of the file `key` of mod `mod_id` (in force), as the game's own file reads
+/// open it (`mods\<id>\programs\speech.wav`, or inside its archive), for a stream to play.
+pub fn own_game_path(mod_id: &str, key: &str) -> Result<Vec<u8>, String> {
+    let guard = state();
+    let s = guard.as_ref().ok_or("the mods are not read yet")?;
+    if !s.in_force.iter().any(|id| id == mod_id) {
+        return Err(format!("the mod {mod_id} is not switched on"));
+    }
+    let folder = s
+        .folders
+        .iter()
+        .find(|f| f.id == mod_id)
+        .ok_or_else(|| format!("no mod {mod_id}"))?;
+    let home =
+        rc2k_core::mods::overlay::mod_path(&folder.under, &folder.id, folder.archive.is_some());
+    Ok(format!("{home}{}", key.replace('/', "\\")).into_bytes())
+}
+
 /// The course builder of mod `mod_id`, which must be in force. Refused, in words: the mod is not in
 /// force, has no course builder, or its module is not the file that was accepted.
 pub fn course_builder(mod_id: &str) -> Result<BuilderProgram, String> {

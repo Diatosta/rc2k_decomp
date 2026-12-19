@@ -101,6 +101,74 @@ fn reaches_map(at: Point, reach: f32) -> bool {
     right * right + down * down <= furthest * furthest
 }
 
+/// How far from the car, in map pixels, a stretch of the route may pass and still show on the
+/// round map: the map's radius and half the road's width.
+const ROAD_REACH: f32 = (RADIUS + ROAD_WIDTH / 2.0) / UNITS_PER_MAP_PIXEL;
+
+/// Whether the stretch of the route from map place `a` to `b` shows on the round map of the car
+/// at (`car_x`, `car_y`): whether the point of the stretch nearest the car is within
+/// [`ROAD_REACH`]. A stretch whose two ends are off the map may still cross it. Distances do
+/// not change when the map is turned, so nothing is turned to know.
+fn shows(car_x: f32, car_y: f32, a: Point, b: Point) -> bool {
+    // Both ends as seen from the car.
+    let (ax, ay) = (a.x - car_x, a.y - car_y);
+    let (bx, by) = (b.x - car_x, b.y - car_y);
+    // Most of a route is far from the car: a stretch with both ends past the same side of the
+    // square round the map's circle is off the map, and is known to be at once.
+    if (ax > ROAD_REACH && bx > ROAD_REACH)
+        || (ax < -ROAD_REACH && bx < -ROAD_REACH)
+        || (ay > ROAD_REACH && by > ROAD_REACH)
+        || (ay < -ROAD_REACH && by < -ROAD_REACH)
+    {
+        return false;
+    }
+    passes_within_reach(ax, ay, bx, by)
+}
+
+/// Whether the stretch from (`ax`, `ay`) to (`bx`, `by`), as seen from the car, passes within
+/// [`ROAD_REACH`] of it. A function of its own, called only for the stretches near the map: the
+/// game counts a loop's instructions by its whole body each time round, the branches not taken
+/// with them.
+#[inline(never)]
+fn passes_within_reach(ax: f32, ay: f32, bx: f32, by: f32) -> bool {
+    let (dx, dy) = (bx - ax, by - ay);
+    let length_squared = dx * dx + dy * dy;
+    // How far along the stretch its nearest point to the car is, from 0 (at its first end) to
+    // 1 (at its last).
+    let along = if length_squared > 0.0 {
+        (-(ax * dx + ay * dy) / length_squared).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (nx, ny) = (ax + along * dx, ay + along * dy);
+    nx * nx + ny * ny <= ROAD_REACH * ROAD_REACH
+}
+
+/// The stretches of `route` that show on the map of the car at (`car_x`, `car_y`) when every
+/// `step`th point is used: the first [`MOST_ROUTE_LINES`] of them put in `kept` (each by its two
+/// points' indices), and how many there are in all. The route's last point ends its last
+/// stretch, so the route is drawn to its finish whatever the step.
+fn shown_stretches(
+    route: &[Point],
+    step: usize,
+    car_x: f32,
+    car_y: f32,
+    kept: &mut [(usize, usize); MOST_ROUTE_LINES],
+) -> usize {
+    let last = route.len().saturating_sub(1);
+    let mut shown = 0;
+    for from in (0..last).step_by(step) {
+        let to = (from + step).min(last);
+        if shows(car_x, car_y, route[from], route[to]) {
+            if let Some(place) = kept.get_mut(shown) {
+                *place = (from, to);
+            }
+            shown += 1;
+        }
+    }
+    shown
+}
+
 /// A line of the route from `from` to `to`. It reaches half its width past both ends, so that
 /// two lines that meet at a bend leave no notch on the bend's outer side.
 fn road(from: Point, to: Point) -> DrawCmd {
@@ -129,6 +197,18 @@ fn road(from: Point, to: Point) -> DrawCmd {
     }
 }
 
+/// Adds to `drawing` the line of the route from map place `from` to `to`. A function of its own,
+/// not written into the loop that calls it: the game counts a loop's instructions by its whole
+/// body each time round.
+#[inline(never)]
+fn push_road(drawing: &mut Vec<DrawCmd>, map: &TurnedMap, from: Point, to: Point) {
+    // The clip cuts off what of the line lies outside the circle.
+    drawing.push(road(
+        on_screen(map, from.x, from.y),
+        on_screen(map, to.x, to.y),
+    ));
+}
+
 /// A small square dot of `color` with its middle at `at`.
 fn dot(at: Point, color: [u8; 4]) -> DrawCmd {
     const HALF: f32 = DOT_SIDE / 2.0;
@@ -155,22 +235,24 @@ pub fn draw(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
 
     let turned = TurnedMap::round(own);
 
-    let mut drawing = vec![
-        // The game keeps its map to the bottom right corner of the view: so do we.
-        DrawCmd::Anchor(Anchor {
-            h: HAnchor::Right,
-            v: VAnchor::Bottom,
-        }),
-        // A dark disc under the route: an arc from the centre (inner radius 0) all the way round.
-        DrawCmd::Arc {
-            centre: CENTRE,
-            r0: 0.0,
-            r1: RADIUS,
-            a0: 0.0,
-            a1: TAU,
-            color: BACKGROUND,
-        },
-    ];
+    // The commands: the anchor, the disc, the clip and its end, the ring, the route's lines and
+    // a dot for each other car. The room for all of them is made at once: a list that grows a
+    // little at a time pays for each growth.
+    let mut drawing = Vec::with_capacity(5 + MOST_ROUTE_LINES + map.cars.len());
+    // The game keeps its map to the bottom right corner of the view: so do we.
+    drawing.push(DrawCmd::Anchor(Anchor {
+        h: HAnchor::Right,
+        v: VAnchor::Bottom,
+    }));
+    // A dark disc under the route: an arc from the centre (inner radius 0) all the way round.
+    drawing.push(DrawCmd::Arc {
+        centre: CENTRE,
+        r0: 0.0,
+        r1: RADIUS,
+        a0: 0.0,
+        a1: TAU,
+        color: BACKGROUND,
+    });
 
     // From here to `EndClip`, the game draws only what is inside the map's circle: a line or a
     // dot that crosses the circle is cut there.
@@ -179,30 +261,23 @@ pub fn draw(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
         radius: RADIUS,
     });
 
-    // The route: a line from each point to the next. When more points are on the round map
-    // than a drawing has room for, every second (or third, ...) one is used.
-    let near = map
-        .route
-        .iter()
-        .filter(|place| reaches_map(on_screen(&turned, place.x, place.y), ROAD_WIDTH))
-        .count();
-    let step = near.div_ceil(MOST_ROUTE_LINES).max(1);
-    let mut lines = 0;
-    let mut index = 0;
-    while index + step < map.route.len() && lines < MOST_ROUTE_LINES {
-        let from = on_screen(&turned, map.route[index].x, map.route[index].y);
-        let to = on_screen(
-            &turned,
-            map.route[index + step].x,
-            map.route[index + step].y,
-        );
-        // A line is drawn when either of its ends is on the map: the clip cuts off what of it
-        // lies outside. A line with both ends outside is left out, to keep the drawing small.
-        if reaches_map(from, ROAD_WIDTH) || reaches_map(to, ROAD_WIDTH) {
-            drawing.push(road(from, to));
-            lines += 1;
+    // The route: a line from each point to the next, for each stretch that shows on the map.
+    // When more stretches show than a drawing has room for, every second (or third, ...) point
+    // is used. The points used are always the same ones for a step (every `step`th from the
+    // start), so the route does not change shape from frame to frame as the car moves.
+    let route = &map.route;
+    let mut kept = [(0, 0); MOST_ROUTE_LINES];
+    let mut step = 1;
+    let shown = loop {
+        let shown = shown_stretches(route, step, own.x, own.y, &mut kept);
+        if shown <= MOST_ROUTE_LINES {
+            break shown;
         }
-        index += step;
+        // At least one more each time, and at once as many as the count says is needed.
+        step = (step + 1).max(step * shown.div_ceil(MOST_ROUTE_LINES));
+    };
+    for &(from, to) in &kept[..shown] {
+        push_road(&mut drawing, &turned, route[from], route[to]);
     }
 
     // The player's choice on the mod's page: whether the computer's cars are shown. The
@@ -287,5 +362,71 @@ mod tests {
         assert_eq!((from.x, from.y), (10.0, 20.0 - ROAD_WIDTH / 2.0));
         assert_eq!((to.x, to.y), (10.0, 30.0 + ROAD_WIDTH / 2.0));
         assert_eq!(width, ROAD_WIDTH);
+    }
+
+    #[test]
+    fn a_stretch_that_crosses_the_map_shows_though_both_its_ends_are_off_it() {
+        let p = |x: f32, y: f32| Point { x, y };
+        // The car at (100, 100); the map reaches ROAD_REACH map pixels round it.
+        let far = ROAD_REACH + 20.0;
+        // Straight across the middle, both ends off the map.
+        assert!(shows(
+            100.0,
+            100.0,
+            p(100.0 - far, 100.0),
+            p(100.0 + far, 100.0)
+        ));
+        // Across near the edge, inside the reach, and just past it.
+        let near_edge = ROAD_REACH - 1.0;
+        assert!(shows(
+            100.0,
+            100.0,
+            p(100.0 - far, 100.0 + near_edge),
+            p(100.0 + far, 100.0 + near_edge)
+        ));
+        let past_edge = ROAD_REACH + 1.0;
+        assert!(!shows(
+            100.0,
+            100.0,
+            p(100.0 - far, 100.0 + past_edge),
+            p(100.0 + far, 100.0 + past_edge)
+        ));
+        // Both ends past the same side, and a stretch of no length on the map.
+        assert!(!shows(
+            100.0,
+            100.0,
+            p(100.0 + far, 0.0),
+            p(100.0 + far, 200.0)
+        ));
+        assert!(shows(100.0, 100.0, p(110.0, 95.0), p(110.0, 95.0)));
+    }
+
+    #[test]
+    fn the_route_is_kept_to_its_finish_and_to_the_room_a_drawing_has() {
+        // A route of 10 points along a line through the car: at step 4 the stretches are 0-4, 4-8
+        // and 8-9, the last ending at the route's last point.
+        let route: Vec<Point> = (0..10)
+            .map(|n| Point {
+                x: 100.0 + n as f32,
+                y: 100.0,
+            })
+            .collect();
+        let mut kept = [(0, 0); MOST_ROUTE_LINES];
+        assert_eq!(shown_stretches(&route, 4, 100.0, 100.0, &mut kept), 3);
+        assert_eq!(&kept[..3], &[(0, 4), (4, 8), (8, 9)]);
+        // A route of more stretches on the map than there is room for: all are counted, the
+        // first MOST_ROUTE_LINES kept.
+        let dense: Vec<Point> = (0..3 * MOST_ROUTE_LINES)
+            .map(|n| Point {
+                x: 100.0 + (n % 20) as f32,
+                y: 100.0 + (n / 20) as f32,
+            })
+            .collect();
+        let shown = shown_stretches(&dense, 1, 100.0, 100.0, &mut kept);
+        assert_eq!(shown, dense.len() - 1);
+        assert_eq!(
+            kept[MOST_ROUTE_LINES - 1],
+            (MOST_ROUTE_LINES - 1, MOST_ROUTE_LINES)
+        );
     }
 }

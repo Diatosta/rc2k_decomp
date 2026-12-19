@@ -953,9 +953,14 @@ impl Callee {
             Self::ScoreFourPlayers => rs::score_four_players(menus, entry.owners.system, data)?,
             Self::ScoreTwoPlayers => rs::score_two_players(menus, entry.owners.system, data)?,
             Self::PlayStageSpeech => v::play_stage_speech(entry.owners)?,
-            // A mod's picture screen has no speech: the key that opened it is dropped all the same.
+            // A mod's picture screen plays the program's speech, if any, in place of the game's:
+            // the key that opened it is dropped all the same.
             Self::PlayRallySpeech if crate::menu::program_screen::is_open() => {
                 crate::input::take_key::take_key(entry.owners.input);
+                if let Some(key) = crate::menu::program_screen::speech() {
+                    let volume = entry.owners.menus.options.snapshot().menu_voices_volume;
+                    crate::programs::speech::play(entry.owners, key, volume);
+                }
             }
             Self::PlayRallySpeech => v::play_rally_speech(entry.owners)?,
             Self::LoadWelcomePicture if crate::menu::program_screen::is_open() => {

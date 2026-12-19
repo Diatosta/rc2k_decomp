@@ -49,6 +49,32 @@ pub fn clock_rects(value: u32) -> [u32; 8] {
     [s, d[1], 0x24, d[2], d[3], 0x25, d[4], d[5]]
 }
 
+/// The clock panel's sprites as (rectangle, x) pairs, the first `count` of the eight, for the
+/// eight slots `xs` of its M:SS.hh form. From ten minutes on the tens of minutes need a place
+/// the form has none for, so the time shows as MM:SS, hundredths dropped, the six sprites
+/// centred on the span of the eight. The digits' width is the first slot's step, the colon's the
+/// third's.
+pub fn clock_sprites(value: u32, xs: [u32; 8]) -> ([(u32, u32); 8], usize) {
+    let d = time_digits(value, CLOCK_BASE);
+    let mut out = [(0, 0); 8];
+    if d[0] == CLOCK_BASE {
+        for (slot, rect) in clock_rects(value).into_iter().enumerate() {
+            out[slot] = (rect, xs[slot]);
+        }
+        return (out, 8);
+    }
+    let rects = [sign(value, 0x22, 0x23), d[0], d[1], 0x24, d[2], d[3]];
+    let (digit, colon) = (xs[1] - xs[0], xs[3] - xs[2]);
+    let widths = [digit, digit, digit, colon, digit, digit];
+    let span = xs[7] + digit - xs[0];
+    let mut x = xs[0] + (span - widths.iter().sum::<u32>()) / 2;
+    for slot in 0..6 {
+        out[slot] = (rects[slot], x);
+        x += widths[slot];
+    }
+    (out, 6)
+}
+
 /// The rectangles of the lap panel: the six digits (from 0xC) with 0x16 and 0x17 between;
 /// its sign is 0 or 1 (kept, not drawn).
 pub const LAP_BASE: u32 = 0xC;
@@ -182,6 +208,39 @@ mod tests {
         assert_eq!(
             clock_rects(8345),
             [0x22, 0x19, 0x24, 0x1A, 0x1B, 0x25, 0x1C, 0x1D]
+        );
+        // The clock: M:SS.hh up to 9:59.99, MM:SS from ten minutes.
+        let cxs = [8, 0x16, 0x23, 0x2A, 0x38, 0x45, 0x4C, 0x5A];
+        let (s, n) = clock_sprites(9 * 6000 + 59 * 100 + 99, cxs);
+        assert_eq!(n, 8);
+        assert_eq!(s[1], (CLOCK_BASE + 9, 0x16));
+        assert_eq!(s[7], (CLOCK_BASE + 9, 0x5A));
+        for (time, tens, mins, secs) in [
+            (10 * 6000, 1, 0, 0),
+            (10 * 6000 + 59 * 100 + 99, 1, 0, 59),
+            (59 * 6000 + 59 * 100 + 99, 5, 9, 59),
+        ] {
+            let (s, n) = clock_sprites(time, cxs);
+            assert_eq!(n, 6);
+            let rects: Vec<u32> = s[..6].iter().map(|p| p.0).collect();
+            assert_eq!(
+                rects,
+                [
+                    0x22,
+                    CLOCK_BASE + tens,
+                    CLOCK_BASE + mins,
+                    0x24,
+                    CLOCK_BASE + secs / 10,
+                    CLOCK_BASE + secs % 10
+                ]
+            );
+            // Centred: 5 digits of 14 and a colon of 7 in the 96 of the span.
+            assert_eq!(s[0].1, 8 + (96 - 77) / 2);
+            assert_eq!(s[5].1 + 14, 8 + 96 - (96 - 77) / 2 - (96 - 77) % 2);
+        }
+        assert_eq!(
+            clock_sprites((10u32 * 6000).wrapping_neg(), cxs).0[0].0,
+            0x23
         );
         assert_eq!(
             lap_rects(8345),

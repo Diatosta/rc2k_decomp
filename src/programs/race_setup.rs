@@ -42,8 +42,12 @@ struct Rally {
     /// The look every stage is run in, read.
     look: Option<GivenLook>,
     owner: String,
-    /// The stages started so far.
+    /// The stages started so far. With several players taking turns, a stage is started once
+    /// for all of them: by its first race.
     stage: u32,
+    /// The player (0 for the first) of the last race started: a race of a player not after it
+    /// is the next stage's first.
+    race_player: Option<u32>,
     /// The stages the player finished.
     finished: u32,
     /// How the last stage ended for the player, and the gauges it left.
@@ -138,13 +142,19 @@ impl State {
         &mut self,
         rivals: impl FnOnce(&Field) -> Result<Vec<Rival>, String>,
         stage: Option<GivenStage>,
+        player: u32,
     ) -> Result<Option<Started>, String> {
         let (setup, look, owner, in_rally) = match (self.pending.take(), self.rally.as_mut()) {
             (Some(Pending { setup, look, owner }), _) => (setup, look, owner, InRally::default()),
             // A stage of the rally that runs: the description again, the start state of the
             // first stage only (the car goes on from the damage it has).
             (None, Some(rally)) => {
-                rally.stage += 1;
+                // The players drive a stage in turn, in their order (one who sits out is passed
+                // over): a player not after the last one begins the next stage.
+                if rally.race_player.is_none_or(|last| player <= last) {
+                    rally.stage += 1;
+                }
+                rally.race_player = Some(player);
                 let mut setup = rally.setup.clone();
                 if rally.stage > 1 {
                     for car in &mut setup.cars {
@@ -332,6 +342,7 @@ pub(crate) fn begin_rally(setup: RaceSetup, look: Option<GivenLook>, owner: &str
         look,
         owner: owner.to_string(),
         stage: 0,
+        race_player: None,
         finished: 0,
         last: None,
         kept: None,
@@ -347,6 +358,7 @@ pub(crate) fn series_rally(made: rc2k_core::programs::race_setup::MadeRally) {
         }
         rally.setup.made = Some(made);
         rally.stage = 0;
+        rally.race_player = None;
         rally.finished = 0;
         rally.last = None;
     }
@@ -394,8 +406,13 @@ pub(crate) fn keep_drivers(bytes: Vec<u8>, class: u32) {
 }
 
 /// A stage of the rally ended: how, and the gauges the car has; whether the player finished it.
+/// With several players taking turns, the first player's race alone is the rally's.
 pub(crate) fn stage_ended(outcome: Outcome, retirement: u8, gauges: [u32; DAMAGE_GAUGES]) {
-    if let Some(rally) = state().rally.as_mut() {
+    if let Some(rally) = state()
+        .rally
+        .as_mut()
+        .filter(|rally| rally.race_player.is_none_or(|player| player == 0))
+    {
         rally.finished += u32::from(outcome == Outcome::Finished);
         rally.last = Some(LastStage {
             outcome,
@@ -452,15 +469,16 @@ pub(crate) fn stop_waiting() {
     state().pending = None;
 }
 
-/// A race starts: the description that waits is taken, or none is and the race is the game's.
-/// Sets what the race's steps read; `rivals` makes the field's table from the stage
-/// (`rival_rows`).
+/// A race of player `player` (0 for the first) starts: the description that waits is taken, or
+/// none is and the race is the game's. Sets what the race's steps read; `rivals` makes the field's
+/// table from the stage (`rival_rows`).
 pub(crate) fn race_starting(
     rivals: impl FnOnce(&Field) -> Result<Vec<Rival>, String>,
     stage: Option<GivenStage>,
+    player: u32,
 ) -> Result<Option<Started>, String> {
     let mut state = state();
-    let started = state.race_starting(rivals, stage);
+    let started = state.race_starting(rivals, stage, player);
     BOOSTED.store(state.any_boost(), Ordering::Relaxed);
     started
 }
@@ -628,13 +646,13 @@ mod tests {
         let mut state = State::default();
         assert!(
             state
-                .race_starting(|_| Ok(Vec::new()), None)
+                .race_starting(|_| Ok(Vec::new()), None, 0)
                 .unwrap()
                 .is_none()
         );
         waiting(&mut state, Boosts::NEUTRAL, 9);
         let started = state
-            .race_starting(|_| Ok(Vec::new()), None)
+            .race_starting(|_| Ok(Vec::new()), None, 0)
             .unwrap()
             .unwrap();
         assert_eq!(started.setup.token, 9);
@@ -647,7 +665,7 @@ mod tests {
         // The next race of the same flow is the player's.
         assert!(
             state
-                .race_starting(|_| Ok(Vec::new()), None)
+                .race_starting(|_| Ok(Vec::new()), None, 0)
                 .unwrap()
                 .is_none()
         );
@@ -663,11 +681,11 @@ mod tests {
         };
         let mut state = State::default();
         waiting(&mut state, boosted, 3);
-        state.race_starting(|_| Ok(Vec::new()), None).unwrap();
+        state.race_starting(|_| Ok(Vec::new()), None, 0).unwrap();
         assert!(state.apart && state.any_boost());
         assert_eq!(state.play_record().unwrap().boosts, [boosted]);
         // A race after it that waits for nothing is the game's.
-        state.race_starting(|_| Ok(Vec::new()), None).unwrap();
+        state.race_starting(|_| Ok(Vec::new()), None, 0).unwrap();
         assert!(!state.apart && !state.any_boost());
         assert!(state.play_record().is_none());
         // A replay's boosts are the race's, and a replay without any clears them.
@@ -693,7 +711,7 @@ mod tests {
         let mut state = State::default();
         assert_eq!(state.durability(0), 1000);
         waiting(&mut state, durable, 4);
-        state.race_starting(|_| Ok(Vec::new()), None).unwrap();
+        state.race_starting(|_| Ok(Vec::new()), None, 0).unwrap();
         // The race is not the game's own, its replay keeps the durability, and a car the
         // description does not name (a rival's slot) is as it is.
         assert!(state.apart && state.any_boost());
@@ -701,7 +719,7 @@ mod tests {
         let record = state.play_record().expect("a record");
         assert_eq!(record.boosts, [durable]);
         // The next race is the game's; the replay opened after it plays as the race did.
-        state.race_starting(|_| Ok(Vec::new()), None).unwrap();
+        state.race_starting(|_| Ok(Vec::new()), None, 0).unwrap();
         assert_eq!(state.durability(0), 1000);
         let read = PlayRecord::from_bytes(&record.to_bytes()).unwrap();
         state.replay_opened(Some(&read), None);
@@ -731,7 +749,7 @@ mod tests {
             look: Some(look.clone()),
             owner: "prog_a".into(),
         });
-        state.race_starting(|_| Ok(Vec::new()), None).unwrap();
+        state.race_starting(|_| Ok(Vec::new()), None, 0).unwrap();
         // Out of the records, though no car is boosted.
         assert!(state.apart && !state.any_boost());
         let given = state.conditions().expect("conditions");
@@ -744,7 +762,7 @@ mod tests {
         );
         assert!(record.boosts.iter().all(Boosts::is_neutral));
         // The next race is the game's, in the stage's own look.
-        state.race_starting(|_| Ok(Vec::new()), None).unwrap();
+        state.race_starting(|_| Ok(Vec::new()), None, 0).unwrap();
         assert!(state.conditions().is_none() && state.play_record().is_none());
         // The replay of the race runs in them again.
         let read = PlayRecord::from_bytes(&record.to_bytes()).unwrap();
@@ -776,7 +794,7 @@ mod tests {
         let mut state = State::default();
         assert!(
             state
-                .race_starting(|_| Ok(Vec::new()), Some(given()))
+                .race_starting(|_| Ok(Vec::new()), Some(given()), 0)
                 .unwrap()
                 .is_none()
         );
@@ -797,7 +815,7 @@ mod tests {
             owner: "prog_a".into(),
         });
         state
-            .race_starting(|_| Ok(Vec::new()), Some(given()))
+            .race_starting(|_| Ok(Vec::new()), Some(given()), 0)
             .unwrap();
         assert!(!state.apart && state.conditions().is_some());
         // A program's race on such a stage giving its own fall: what it gives wins, the rest is
@@ -814,7 +832,7 @@ mod tests {
             owner: "prog_a".into(),
         });
         state
-            .race_starting(|_| Ok(Vec::new()), Some(given()))
+            .race_starting(|_| Ok(Vec::new()), Some(given()), 0)
             .unwrap();
         let record = state.play_record().expect("a record");
         assert_eq!(
@@ -823,7 +841,7 @@ mod tests {
         );
         assert!(state.apart);
         // The next race on a stage given nothing is the game's own again.
-        state.race_starting(|_| Ok(Vec::new()), None).unwrap();
+        state.race_starting(|_| Ok(Vec::new()), None, 0).unwrap();
         assert!(!state.apart && state.conditions().is_none() && state.play_record().is_none());
     }
 
@@ -841,7 +859,7 @@ mod tests {
             owner: "prog_a".into(),
         });
         let why = state
-            .race_starting(|_| Err("no times".into()), None)
+            .race_starting(|_| Err("no times".into()), None, 0)
             .err()
             .unwrap();
         assert_eq!(why, "no times");
@@ -1008,6 +1026,7 @@ mod tests {
                 look: None,
                 owner: "prog_a".into(),
                 stage: 0,
+                race_player: None,
                 finished: 0,
                 last: None,
                 kept: None,
@@ -1019,7 +1038,7 @@ mod tests {
         state.event_begun(&slots);
         assert_eq!(values(&slots), (4, 65, 0x46));
         state
-            .race_starting(|_| Err("a rally's stage makes no table".into()), None)
+            .race_starting(|_| Err("a rally's stage makes no table".into()), None, 0)
             .unwrap();
         // The service has changed the tyres; an event begun now leaves them.
         crate::game_data::player::player(&slots, 0)
@@ -1065,13 +1084,14 @@ mod tests {
                 look: None,
                 owner: "mod".to_owned(),
                 stage: 0,
+                race_player: None,
                 finished: 0,
                 last: None,
                 kept: None,
             }),
             ..State::default()
         };
-        assert!(rally.race_starting(refused, None).unwrap().is_some());
+        assert!(rally.race_starting(refused, None, 0).unwrap().is_some());
         assert!(rally.active.as_ref().unwrap().rivals.is_none());
         let mut single = State {
             pending: Some(Pending {
@@ -1081,7 +1101,7 @@ mod tests {
             }),
             ..State::default()
         };
-        assert!(single.race_starting(table, None).unwrap().is_some());
+        assert!(single.race_starting(table, None, 0).unwrap().is_some());
         assert_eq!(
             single
                 .active
@@ -1093,5 +1113,36 @@ mod tests {
                 .len(),
             90
         );
+    }
+
+    #[test]
+    fn players_taking_turns_start_a_stage_together_and_the_first_players_race_is_the_rallys() {
+        let mut state = State {
+            rally: Some(Rally {
+                setup: fielded(Some(RallyPlan {
+                    section: 0,
+                    stages: 3,
+                    mod_rally: None,
+                })),
+                look: None,
+                owner: "mod".to_owned(),
+                stage: 0,
+                race_player: None,
+                finished: 0,
+                last: None,
+                kept: None,
+            }),
+            ..State::default()
+        };
+        let none = |_: &Field| -> Result<Vec<Rival>, String> { Ok(Vec::new()) };
+        // Two players drive the first stage, then the second sits out the next, then both again.
+        for (player, stage) in [(0, 1), (1, 1), (0, 2), (0, 3), (1, 3)] {
+            state.race_starting(none, None, player).unwrap();
+            assert_eq!(
+                state.rally.as_ref().unwrap().stage,
+                stage,
+                "player {player}"
+            );
+        }
     }
 }

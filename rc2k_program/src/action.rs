@@ -149,7 +149,8 @@ impl MessageKind {
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Mode {
     /// The single rally: one stage as a race of its own ([`CourseRef::RallyStage`]) for 1 to 4
-    /// players, or a whole rally ([`CourseRef::Rally`]) for one player.
+    /// players, a whole rally ([`CourseRef::Rally`]) for one player, or a series of rallies
+    /// ([`CourseRef::Series`]) for 1 to 4 players taking turns.
     SingleRally = 1,
     /// The time trial: one stage ([`CourseRef::RallyStage`]) for 1 or 2 players.
     TimeTrial = 2,
@@ -249,6 +250,12 @@ pub struct SeriesRally {
     /// (`programs/forest_welcome.png`), 800 by 600 pixels (another size is stretched to the
     /// screen). `None`: no welcome screen for this rally.
     pub picture: Option<String>,
+    /// The speech played on the rally's welcome screen, as the game's co-driver names its own
+    /// rallies there: a WAVE sound of the mod's `programs/` folder (`programs/forest_speech.wav`),
+    /// mono, 16 bits, 8000 to 48000 samples a second, at most
+    /// [`MAX_SPEECH_FILE_BYTES`](crate::limits::MAX_SPEECH_FILE_BYTES). It needs the welcome
+    /// screen: a speech with no `picture` is refused. `None`: the screen is silent.
+    pub speech: Option<String>,
     /// The rally's head in the championship tables (the column of its points): a PNG of the
     /// mod's `programs/` folder, drawn in a box of 40 by 72 pixels of the 800 by 600 screen.
     /// `None`: the column has no head.
@@ -273,6 +280,7 @@ impl SeriesRally {
         SeriesRally {
             name: name.into(),
             picture: None,
+            speech: None,
             logo: None,
             finish_scene: None,
             legs: Vec::new(),
@@ -310,6 +318,8 @@ impl SeriesRally {
 /// // One rally: a 40 minute service, two stages of the game, a 15 minute service, a third.
 /// let mut forest = SeriesRally::new("text:forest_rally");
 /// forest.picture = Some("programs/forest_welcome.png".into());
+/// // The co-driver's words on that welcome screen.
+/// forest.speech = Some("programs/forest_speech.wav".into());
 /// forest.legs = vec![
 ///     Leg::Service { minutes: 40 },
 ///     Leg::Stage(StageRef::new(41, false)),
@@ -349,6 +359,18 @@ pub struct Series {
     /// championship's welcome: a PNG of the mod's `programs/` folder, 800 by 600 pixels. `None`:
     /// no welcome.
     pub welcome: Option<String>,
+    /// The speech played on the series' welcome, as the game's announcer opens its own
+    /// championship: a WAVE sound of the mod's `programs/` folder, as
+    /// [`SeriesRally::speech`]. It needs the welcome: a speech with no `welcome` is refused.
+    /// `None`: the welcome is silent.
+    pub welcome_speech: Option<String>,
+    /// The series' own best scores: at its end the game enters each player's points into the
+    /// table [`SeriesScores::key`] of the mod, as its championship enters the best scores (each
+    /// class's stage points, and the overall points), and the game's best scores page shows the
+    /// table beside the game's own pages. The table is kept in the mod's own file
+    /// (`var/mods/<id>/best_scores.toml`), never in the game's. `None`: the series keeps no
+    /// best scores.
+    pub best_scores: Option<SeriesScores>,
     /// Where to go on from: the state a [`SeriesProgressIn`](crate::results::SeriesProgressIn)
     /// gave for this same series (the same rallies and legs), as it was given. `None`: the series
     /// starts at its first rally. A state that is not one the game made, or not of this series, is
@@ -372,7 +394,34 @@ impl Series {
             points: GAME_POINTS.to_vec(),
             classes: alloc::vec![0, 1, 2, 3],
             welcome: None,
+            welcome_speech: None,
+            best_scores: None,
             resume: None,
+        }
+    }
+}
+
+/// The table of best scores a series enters its players' points into ([`Series::best_scores`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct SeriesScores {
+    /// The table's name among the mod's tables: 1 to
+    /// [`MAX_RECORDS_KEY_BYTES`](crate::limits::MAX_RECORDS_KEY_BYTES) bytes of letters, digits
+    /// and `_ - . /`, as a records key. Two series of one key share their table.
+    pub key: String,
+    /// The table's title on the best scores page, before the game's name of each page (the
+    /// class, or the overall): a `text:` key of the mod's language files or the words, 1 to
+    /// [`MAX_SERIES_NAME_BYTES`](crate::limits::MAX_SERIES_NAME_BYTES) bytes. The words of the
+    /// player's language at the series' end are kept.
+    pub title: String,
+}
+
+impl SeriesScores {
+    /// The table `key`, titled `title`.
+    pub fn new(key: impl Into<String>, title: impl Into<String>) -> SeriesScores {
+        SeriesScores {
+            key: key.into(),
+            title: title.into(),
         }
     }
 }
@@ -386,6 +435,7 @@ impl Series {
         for rally in &self.rallies {
             out.text(&rally.name);
             write_option_text(out, rally.picture.as_deref());
+            write_option_text(out, rally.speech.as_deref());
             write_option_text(out, rally.logo.as_deref());
             out.option_u8(rally.finish_scene);
             out.count(rally.legs.len());
@@ -410,6 +460,15 @@ impl Series {
             out.u8(*class);
         }
         write_option_text(out, self.welcome.as_deref());
+        write_option_text(out, self.welcome_speech.as_deref());
+        match &self.best_scores {
+            None => {
+                out.bool(false);
+            }
+            Some(scores) => {
+                out.bool(true).text(&scores.key).text(&scores.title);
+            }
+        }
         match &self.resume {
             None => {
                 out.bool(false);
@@ -426,6 +485,7 @@ impl Series {
         for _ in 0..n {
             let name = String::from(f.text()?);
             let picture = read_option_text(f)?;
+            let speech = read_option_text(f)?;
             let logo = read_option_text(f)?;
             let finish_scene = f.option_u8()?;
             let legs_n = usize::from(f.u16()?);
@@ -440,6 +500,7 @@ impl Series {
             rallies.push(SeriesRally {
                 name,
                 picture,
+                speech,
                 logo,
                 finish_scene,
                 legs,
@@ -456,6 +517,15 @@ impl Series {
             classes.push(f.u8()?);
         }
         let welcome = read_option_text(f)?;
+        let welcome_speech = read_option_text(f)?;
+        let best_scores = if f.bool()? {
+            Some(SeriesScores {
+                key: String::from(f.text()?),
+                title: String::from(f.text()?),
+            })
+        } else {
+            None
+        };
         let resume = if f.bool()? {
             Some(f.blob()?.to_vec())
         } else {
@@ -466,12 +536,14 @@ impl Series {
             points,
             classes,
             welcome,
+            welcome_speech,
+            best_scores,
             resume,
         })
     }
 }
 
-fn write_option_text(out: &mut Out, text: Option<&str>) {
+pub(crate) fn write_option_text(out: &mut Out, text: Option<&str>) {
     match text {
         None => {
             out.bool(false);
@@ -482,7 +554,7 @@ fn write_option_text(out: &mut Out, text: Option<&str>) {
     }
 }
 
-fn read_option_text(f: &mut Fields<'_>) -> Option<Option<String>> {
+pub(crate) fn read_option_text(f: &mut Fields<'_>) -> Option<Option<String>> {
     Some(if f.bool()? {
         Some(String::from(f.text()?))
     } else {
@@ -696,13 +768,20 @@ pub enum CourseRef {
     /// menu; after the last rally the finish of a player who leads the series and the end review.
     /// The game's screens show the series' names, pictures and points.
     ///
-    /// Only in [`Mode::SingleRally`], for one player, with no [`StartSpec::opponents`] (the
-    /// field is the game's own drivers of [`Series::classes`]) and an empty
+    /// Only in [`Mode::SingleRally`], with no [`StartSpec::opponents`] (the field is the game's
+    /// own drivers of [`Series::classes`]) and an empty
     /// [`StartSpec::records_key`] (a series keeps no records: its stages' best times and record
     /// holders are made up anew, as for [a rally made for the race](CourseRef#a-rally-made-for-the-race)).
-    /// The player's car is the one of [`PlayerSpec::car`], whose class must be one of
+    /// Each player's car is the one of its [`PlayerSpec::car`], whose class must be one of
     /// [`Series::classes`]; between two rallies it is repaired, as the game's championship
     /// repairs it.
+    ///
+    /// **Players.** One to [`MAX_PLAYERS`](crate::limits::MAX_PLAYERS), as in the game's own
+    /// championship: with more than one, the players drive each stage in turn, each alone on
+    /// the screen, in the order of [`StartSpec::players`]; each player has a row in the
+    /// standings and the tables, and is scored as the game scores its championship's players.
+    /// A series that goes on from a kept state ([`Series::resume`]) takes the players the state
+    /// was kept with: the same number of players is given again, or the race is refused.
     ///
     /// **What the program is told.** [`Event::RaceStarted`](crate::event::Event::RaceStarted) and
     /// [`Event::StageFinished`](crate::event::Event::StageFinished) for each stage;
@@ -718,8 +797,9 @@ pub enum CourseRef {
     /// [`Event::RallyService`](crate::event::Event::RallyService) is not raised in a series.
     ///
     /// Refused ([`Event::RaceRefused`](crate::event::Event::RaceRefused)): a stage that is not
-    /// there, a mode other than [`Mode::SingleRally`], opponents, more than one player, a records
-    /// key, a car of a class the series does not have, a picture file the mod does not have, and a
+    /// there, a mode other than [`Mode::SingleRally`], opponents, no player or more than
+    /// [`MAX_PLAYERS`](crate::limits::MAX_PLAYERS), a records key, a car of a class the series
+    /// does not have, a picture file the mod does not have, and a
     /// [`Series::resume`] that is not a state of this series. A series outside the limits of its
     /// fields' docs is refused when the game takes the answer, and the program is stopped
     /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
@@ -1099,8 +1179,9 @@ pub struct StartSpec {
     /// What the race is driven on. The rally of the course must be one that can be raced in
     /// the mode ([`RallyRecord::playable_in`](crate::query::RallyRecord::playable_in)).
     pub course: CourseRef,
-    /// The players, the first player first: as many as the mode has ([`Mode`]), and one for a
-    /// whole rally ([`CourseRef::Rally`], [`CourseRef::Stages`]).
+    /// The players, the first player first: as many as the mode has ([`Mode`]), one for a
+    /// whole rally ([`CourseRef::Rally`], [`CourseRef::Stages`]), and one to four taking turns
+    /// for a series ([`CourseRef::Series`]).
     pub players: Vec<PlayerSpec>,
     /// The conditions: the look and the rain or snow ([`Environment`]). [`StartSpec::new`]
     /// sets the stage's own.
@@ -1873,6 +1954,7 @@ pub(crate) mod tests {
             CourseRef::Series(Box::new({
                 let mut rally = SeriesRally::new("text:forest");
                 rally.picture = Some("programs/forest.png".into());
+                rally.speech = Some("programs/forest.wav".into());
                 rally.legs = alloc::vec![
                     Leg::Service { minutes: 40 },
                     Leg::Stage(StageRef::new(41, false)),
@@ -1885,6 +1967,8 @@ pub(crate) mod tests {
                 let mut series = Series::new(alloc::vec![rally, other]);
                 series.classes = alloc::vec![3, 2];
                 series.welcome = Some("programs/welcome.png".into());
+                series.welcome_speech = Some("programs/welcome.wav".into());
+                series.best_scores = Some(SeriesScores::new("cup", "text:cup"));
                 series.resume = Some(alloc::vec![9, 8, 7]);
                 series
             })),
@@ -1937,6 +2021,7 @@ pub(crate) mod tests {
                     choosable: true,
                     reason: String::new(),
                 }],
+                player: 1,
             })),
             Action::ShowScreen(Box::new(crate::screen::ScreenSpec::new(
                 9,

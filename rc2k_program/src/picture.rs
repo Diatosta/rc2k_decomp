@@ -57,7 +57,7 @@
 //!   is not drawn. Handing the same pixels again costs nothing: the game sees they did not
 //!   change.
 //! - The time a program spends painting counts as the handler's own
-//!   ([`HUD_FUEL_PER_CALL`] in a HUD handler, with the reserve of
+//!   ([`HUD_FUEL_PER_CALL`] in a HUD handler, with the piece's reserve of
 //!   [`HUD_FUEL_RESERVE`] for a call that has more to do once in a while).
 //!
 //! A file of a mod is only data to the game. It is read with the checks of every picture the
@@ -376,26 +376,9 @@ impl Pixels {
     /// replaces the pixel, a clear one leaves it, one in between mixes by its alpha. Outside
     /// the picture nothing happens.
     pub fn blend_pixel(&mut self, x: i32, y: i32, color: Rgba) {
-        let Some(at) = self.place(x, y) else {
-            return;
-        };
-        let over = u32::from(color[3]);
-        if over == 0 {
-            return;
+        if let Some(at) = self.place(x, y) {
+            blend(&mut self.rgba[at..at + BYTES_PER_PIXEL], color);
         }
-        let under = u32::from(self.rgba[at + 3]);
-        // The alpha of both together, and each colour weighed by what shows of it (all in
-        // 255ths, rounded).
-        let shows_under = under * (255 - over) / 255;
-        let alpha = over + shows_under;
-        for channel in 0..3 {
-            let mixed = (u32::from(color[channel]) * over
-                + u32::from(self.rgba[at + channel]) * shows_under
-                + alpha / 2)
-                / alpha;
-            self.rgba[at + channel] = mixed.min(255) as u8;
-        }
-        self.rgba[at + 3] = alpha.min(255) as u8;
     }
 
     /// Paints the picture `other` over this one with its top left corner at (x, y), each pixel
@@ -406,21 +389,100 @@ impl Pixels {
     /// This is how words from [`guest::text_pixels`](crate::guest::text_pixels), which are
     /// white, are painted in a colour.
     pub fn draw(&mut self, other: &Pixels, x: i32, y: i32, tint: Rgba) {
-        let scaled = |value: u8, by: u8| ((u32::from(value) * u32::from(by) + 127) / 255) as u8;
-        for row in 0..other.height as i32 {
-            for column in 0..other.width as i32 {
-                let Some(pixel) = other.pixel(column, row) else {
-                    continue;
-                };
-                let color = [
-                    scaled(pixel[0], tint[0]),
-                    scaled(pixel[1], tint[1]),
-                    scaled(pixel[2], tint[2]),
-                    scaled(pixel[3], tint[3]),
-                ];
-                self.blend_pixel(x + column, y + row, color);
+        if tint[3] == 0 {
+            return;
+        }
+        // Only the part of `other` that lands on this picture is looked at, a row at a time.
+        let (other_width, other_height) = (i64::from(other.width), i64::from(other.height));
+        let (x, y) = (i64::from(x), i64::from(y));
+        let first_column = (-x).max(0);
+        let end_column = other_width.min(i64::from(self.width) - x);
+        let first_row = (-y).max(0);
+        let end_row = other_height.min(i64::from(self.height) - y);
+        if first_column >= end_column {
+            return;
+        }
+        let (row_from, row_to) = (first_column as usize, end_column as usize);
+        for row in first_row..end_row {
+            // The row's part in both pictures; pixels `rgba` does not hold (it is shorter than
+            // the size says) are left out.
+            let from = (row * other_width) as usize;
+            let Some(over) = other
+                .rgba
+                .get((from + row_from) * BYTES_PER_PIXEL..(from + row_to) * BYTES_PER_PIXEL)
+            else {
+                break;
+            };
+            // Where the row's first pixel lands: inside this picture, by the ranges above.
+            let under_from = ((y + row) * i64::from(self.width) + x + first_column) as usize;
+            let Some(under) = self.rgba.get_mut(
+                under_from * BYTES_PER_PIXEL..(under_from + row_to - row_from) * BYTES_PER_PIXEL,
+            ) else {
+                break;
+            };
+            // The clear pixels (most of a picture of words) are passed over, and each run of
+            // pixels that are not is painted by a function of its own: the game counts a loop's
+            // instructions by its whole body each time round, the branches not taken with them,
+            // so the loop that looks for runs is kept short.
+            let alphas = over.iter().skip(3).step_by(BYTES_PER_PIXEL);
+            let mut run_start = None;
+            for (column, &alpha) in alphas.enumerate() {
+                match (alpha != 0, run_start) {
+                    (true, None) => run_start = Some(column),
+                    (false, Some(start)) => {
+                        blend_run(under, over, start, column, tint);
+                        run_start = None;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(start) = run_start {
+                blend_run(under, over, start, row_to - row_from, tint);
             }
         }
+    }
+}
+
+/// Paints `color` over the pixel `under` (its four bytes) as [`Pixels::blend_pixel`] does.
+fn blend(under: &mut [u8], color: Rgba) {
+    let over = u32::from(color[3]);
+    if over == 0 {
+        return;
+    }
+    let under_alpha = u32::from(under[3]);
+    // The alpha of both together, and each colour weighed by what shows of it (all in 255ths,
+    // rounded).
+    let shows_under = under_alpha * (255 - over) / 255;
+    let alpha = over + shows_under;
+    for channel in 0..3 {
+        let mixed = (u32::from(color[channel]) * over
+            + u32::from(under[channel]) * shows_under
+            + alpha / 2)
+            / alpha;
+        under[channel] = mixed.min(255) as u8;
+    }
+    under[3] = alpha.min(255) as u8;
+}
+
+/// Paints the pixels `start` to `end` (not included) of the row `over` over those of the row
+/// `under`, each multiplied by `tint` first, as [`Pixels::draw`] does.
+#[inline(never)]
+fn blend_run(under: &mut [u8], over: &[u8], start: usize, end: usize, tint: Rgba) {
+    let scaled = |value: u8, by: u8| ((u32::from(value) * u32::from(by) + 127) / 255) as u8;
+    let range = start * BYTES_PER_PIXEL..end * BYTES_PER_PIXEL;
+    let (Some(under), Some(over)) = (under.get_mut(range.clone()), over.get(range)) else {
+        return;
+    };
+    let (under, _) = under.as_chunks_mut::<BYTES_PER_PIXEL>();
+    let (over, _) = over.as_chunks::<BYTES_PER_PIXEL>();
+    for (under, over) in under.iter_mut().zip(over) {
+        let color = [
+            scaled(over[0], tint[0]),
+            scaled(over[1], tint[1]),
+            scaled(over[2], tint[2]),
+            scaled(over[3], tint[3]),
+        ];
+        blend(under, color);
     }
 }
 
@@ -525,5 +587,38 @@ mod tests {
         assert_eq!(under.pixel(1, 1), Some([0, 0, 0, 0]));
         under.draw(&over, -1, -1, [0, 255, 0, 255]);
         assert_eq!(under.pixel(0, 0), Some([0, 255, 0, 255]));
+    }
+
+    #[test]
+    fn a_picture_painted_anywhere_is_painted_pixel_by_pixel() {
+        // Painting a picture is painting each of its pixels, tinted, at its place: wherever it
+        // lands, over an edge or a corner or wholly outside.
+        let mut over = Pixels::new(5, 4);
+        for (n, byte) in over.rgba.iter_mut().enumerate() {
+            *byte = (n * 37 % 256) as u8;
+        }
+        let tint = [200, 120, 255, 180];
+        let scaled = |value: u8, by: u8| ((u32::from(value) * u32::from(by) + 127) / 255) as u8;
+        for (x, y) in [(0, 0), (-3, -2), (4, 5), (-6, 0), (7, 1), (2, -4), (1, 2)] {
+            let mut under = Pixels::new(7, 6);
+            for (n, byte) in under.rgba.iter_mut().enumerate() {
+                *byte = (n * 11 % 256) as u8;
+            }
+            let mut expected = under.clone();
+            for row in 0..4 {
+                for column in 0..5 {
+                    let p = over.pixel(column, row).unwrap();
+                    let color = [
+                        scaled(p[0], tint[0]),
+                        scaled(p[1], tint[1]),
+                        scaled(p[2], tint[2]),
+                        scaled(p[3], tint[3]),
+                    ];
+                    expected.blend_pixel(x + column, y + row, color);
+                }
+            }
+            under.draw(&over, x, y, tint);
+            assert_eq!(under, expected, "at ({x}, {y})");
+        }
     }
 }
