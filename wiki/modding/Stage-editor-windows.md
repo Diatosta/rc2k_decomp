@@ -325,7 +325,7 @@ The **Road network** box of the View section shows how the road builder reads th
 
 ### Corners at one place
 
-A place is picked once, however it is picked (a click, a box, a mod's command): points within a millimetre of each other are one place and one pick (so a point that several faces share is one pick), while points a few millimetres apart, as the two sides of a crack, are two places to merge. Where faces keep their own points at one spot, G moves every point within 2 cm of a picked place along with it, and the merge counts the place once (two corners already at one place are refused). The picks are numbered in the order they were made, one number to a place, and are dropped when a merge is made or the document of a mod's mode changes (undone, redone, reverted).
+A place is picked once, however it is picked (a click, a box, a mod's command): points within a millimetre of each other are one place and one pick (so a point that several faces share is one pick), while points a few millimetres apart, as the two sides of a crack, are two places to merge. Where faces keep their own points at one spot, G moves every point within 2 cm of a picked place along with it, and the merge counts the place once (corners exactly at one place are refused; corners a centimetre apart merge). The picks are numbered in the order they were made, one number to a place, and are dropped when a merge is made or the document of a mod's mode changes (undone, redone, reverted).
 
 ### Merging corners
 

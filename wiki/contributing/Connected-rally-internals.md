@@ -990,7 +990,13 @@ when the builder's rules change back). A merge whose face (named by its centre) 
 already named, takes
 the corner of a face the builder made, of the same picture, that lies within 0.3 m of the place the merge's other
 corners are at (the
-report says which corners were found so: `entry N: corner1 of the merge found by the corners' places`). The entries
+report says which corners were found so: `entry N: corner1 of the merge found by the corners' places`). Faces the
+builder made can lie on one another (a face and its twin, two slivers between the same two places) and so have one
+name; a merge's corner of such a face is written with where the corner is (`centre x y z kind K corner 2 at x y z`,
+to the millimetre), and the builder takes, of the faces the name finds, the one whose corner lies nearest that
+place (a face the entry has found already is not found again). A merge whose corners are all at one place already
+moves nothing and does not apply: it shows red with the reason, as an older entry naming the wrong one of such faces
+does. The entries
 are applied in the order of the document, each finding its faces in the course the entries before it left: a face a
 later entry names by its centre is named as the editor shows it after the earlier merges and moves, so a second merge
 on faces an earlier one moved still finds them, and so does a move or a delete of a face that a merge or a move

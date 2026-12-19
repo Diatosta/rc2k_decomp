@@ -139,6 +139,18 @@ pub fn merge_places(
             "the corners are the same point"
         }));
     }
+    // Corners exactly at one place have nothing to merge; corners a little apart (a centimetre,
+    // which the eye still sees) merge.
+    let first = place(points[0])?;
+    if points[1..]
+        .iter()
+        .map(|&p| place(p))
+        .collect::<Result<Vec<_>, _>>()?
+        .iter()
+        .all(|&p| p == first)
+    {
+        return Err(EditError::new("the corners are at one place already"));
+    }
     let mut groups = vec![points];
     // Upright faces at their end edges: tops together, feet together, whichever corners were picked.
     let partners: Vec<Option<u32>> = picks
@@ -338,6 +350,36 @@ mod tests {
         assert_eq!(merged_place(&[a, b, c], Place::First), a);
         assert_eq!(merged_place(&[a, b, c], Place::Last), c);
         assert_eq!(merged_place(&[a, b, c], Place::Middle), at(2, 1, 3));
+    }
+
+    /// Two faces lying on one another between the same two places, a corner of one kept a
+    /// centimetre and a half from the other's (the owner's fence at Clocaenog): the two corners
+    /// merge, and the faces' points left at either place go with them.
+    #[test]
+    fn corners_a_centimetre_apart_merge_and_corners_at_one_place_are_refused() {
+        use super::super::selection::with_coincident;
+        let mut image = course();
+        let off = UNIT / 100;
+        // 8, 9: the two places; 10: the second face's corner a little off the first place; 11: its
+        // own point at the second place.
+        image.points.extend([
+            at(0, 0, 5),
+            at(0, 1, 13),
+            [0, -off, 5 * UNIT - off],
+            at(0, 1, 13),
+        ]);
+        let a = quad(&mut image, [8, 9, 8, 9]);
+        let b = quad(&mut image, [8, 9, 10, 11]);
+        let picks = [Corner { face: a, point: 8 }, Corner { face: b, point: 10 }];
+        let moves = merge_places(&image, &picks, Place::First).unwrap();
+        let moves = with_coincident(&image.points, moves);
+        for (point, to) in &moves {
+            image.points[*point as usize] = *to;
+        }
+        assert_eq!(image.points[10], image.points[8]);
+        // Picked again, the corners are at one place: nothing to merge, said.
+        let again = merge_places(&image, &picks, Place::First).unwrap_err();
+        assert!(again.to_string().contains("one place already"), "{again}");
     }
 
     #[test]
