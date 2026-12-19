@@ -30,13 +30,13 @@ pub const MOST_EASE: f64 = 200.0;
 /// less than the ground the section lays.
 pub const AUTO_RUN: f64 = 3.0;
 /// The widest a face of eased ground is across the road, in metres.
-pub const GROUND_STEP: f64 = 12.0;
+pub const GROUND_STEP: f64 = 16.0;
 /// A road whose land is everywhere within this of the flat height, in metres, keeps the ground's
 /// two faces across each side (more would only lie flat).
 const LEVEL: f64 = 1.0e-3;
-/// Parts of one road farther from a place than its nearest part by less than this, in metres,
-/// still count towards the land there, less the farther they are: where two legs of one road are
-/// as near as each other the land is theirs alike, with no step where one becomes the nearer.
+/// The least distance along a road, in metres, over which two parts of it near a place are taken as
+/// one stretch of it (see `Land::height`); farther from the place, the distance is the place's own
+/// from the road.
 const BRANCH: f64 = 4.0;
 /// The side of a square of the index of the roads' parts, in metres.
 const SQUARE: f64 = 64.0;
@@ -314,6 +314,8 @@ pub fn ground_faces(cuts: &[LandCut], side: usize, widest: f64) -> usize {
 struct Seen {
     /// Where the place's foot is along the part: 0 at its first cut, 1 at its second.
     t: f64,
+    /// The way of the place's foot along the road, in metres.
+    way: f64,
     /// The distance from the road's middle.
     away: f64,
     /// The land's height at the edge it is beside.
@@ -326,6 +328,8 @@ struct Seen {
 #[derive(Clone, Debug)]
 pub struct Land {
     roads: Vec<Vec<LandCut>>,
+    /// The way along each road of each of its cuts, in metres.
+    ways: Vec<Vec<f64>>,
     /// The squares of the index: for each, the parts (road, first cut) whose land may reach it.
     squares: std::collections::HashMap<(i64, i64), Vec<(u32, u32)>>,
 }
@@ -357,7 +361,42 @@ impl Land {
                 }
             }
         }
-        Self { roads, squares }
+        let ways = roads
+            .iter()
+            .map(|cuts| {
+                let mut way = 0.0;
+                let mut out = Vec::with_capacity(cuts.len());
+                for (k, c) in cuts.iter().enumerate() {
+                    if k > 0 {
+                        way += dist(cuts[k - 1].place, c.place);
+                    }
+                    out.push(way);
+                }
+                out
+            })
+            .collect();
+        Self {
+            roads,
+            ways,
+            squares,
+        }
+    }
+
+    /// The corners (least x and z, most x and z) of a rectangle of the plan outside which the land
+    /// is at the flat height; none where there are no roads.
+    pub fn bounds(&self) -> Option<(V2, V2)> {
+        let mut out: Option<(V2, V2)> = None;
+        for cuts in &self.roads {
+            let reach = cuts.iter().map(LandCut::reach).fold(0.0, f64::max) + BRANCH;
+            for c in cuts {
+                let (low, high) = out.get_or_insert((c.place, c.place));
+                for axis in 0..2 {
+                    low[axis] = low[axis].min(c.place[axis] - reach);
+                    high[axis] = high[axis].max(c.place[axis] + reach);
+                }
+            }
+        }
+        out
     }
 
     /// What part `k` of road `r` (between its cuts `k` and `k + 1`) says of `p`; none where the two
@@ -374,16 +413,33 @@ impl Land {
         let away = dist(p, foot);
         let off = sub(p, foot);
         let s = side_of(d);
-        let side = usize::from(off[0] * s[0] + off[1] * s[1] < 0.0);
         let lerp = |x: f64, y: f64| x + (y - x) * t;
-        let inner = lerp(a.inner[side], b.inner[side]);
-        let beyond = away - inner;
-        let fall_of = |c: &LandCut| c.here.fall(share(beyond, c.ease[side]));
+        // How much of each side the place is on: wholly one beside the part; past the road's end,
+        // where the foot is its last cut, going over from one side to the other round it, so the
+        // land there has no step where the sides differ.
+        let across = if away > 0.0 {
+            ((off[0] * s[0] + off[1] * s[1]) / away).clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        let on = [(1.0 + across) / 2.0, (1.0 - across) / 2.0];
+        let (mut edge, mut fall) = (0.0, 0.0);
+        for side in 0..2 {
+            if on[side] == 0.0 {
+                continue;
+            }
+            let inner = lerp(a.inner[side], b.inner[side]);
+            let beyond = away - inner;
+            let fall_of = |c: &LandCut| c.here.fall(share(beyond, c.ease[side]));
+            edge += on[side] * lerp(a.edge[side], b.edge[side]);
+            fall += on[side] * lerp(fall_of(a), fall_of(b));
+        }
         Some(Seen {
             t,
+            way: lerp(self.ways[r][k], self.ways[r][k + 1]),
             away,
-            edge: lerp(a.edge[side], b.edge[side]),
-            fall: lerp(fall_of(a), fall_of(b)),
+            edge,
+            fall,
         })
     }
 
@@ -408,12 +464,20 @@ impl Land {
 
     /// The land's height at `p`, in metres over the flat ground: the flat ground's (0) where no
     /// road's land reaches.
+    ///
+    /// Each part of a road nearer to `p` than the road either side of it proposes its land there
+    /// (its edge's height, and how far down from it the land has come), weighted the more the
+    /// nearer it is to its edge (all at the edge, nothing where its ease ends), against the flat
+    /// ground's weight of one. Parts of one road whose feet lie near one another along it (within the
+    /// place's distance from them) are one stretch of it, counted once between them: inside a bend
+    /// the two parts either side of a cut are one, while the two legs of a hairpin are two, and their
+    /// lands blend as two roads' do, with no step where one leg becomes the nearer.
     pub fn height(&self, p: V2) -> f64 {
         let Some(parts) = self.squares.get(&(square_of(p[0]), square_of(p[1]))) else {
             return 0.0;
         };
         let (mut sum, mut weights) = (0.0, 1.0);
-        let (mut at_edge, mut edges) = (0.0, 0usize);
+        let (mut at_edge, mut edges) = (0.0, 0.0);
         let mut from = 0;
         while from < parts.len() {
             let r = parts[from].0;
@@ -427,36 +491,37 @@ impl Land {
                 })
                 .collect();
             from = to;
-            let nearest = seen.iter().map(|s| s.away).fold(f64::INFINITY, f64::min);
-            let (mut count, mut edge, mut fall) = (0.0, 0.0, 0.0);
-            for s in &seen {
-                let x = (s.away - nearest) / BRANCH;
-                if x >= 1.0 {
+            for (i, s) in seen.iter().enumerate() {
+                if s.fall >= 1.0 {
                     continue;
                 }
-                let phi = (1.0 - x) * (1.0 - x) * (1.0 - x);
-                count += phi;
-                edge += phi * s.edge;
-                fall += phi * s.fall;
+                // How many of the parts seen are this one's stretch of the road.
+                let alike: f64 = seen
+                    .iter()
+                    .map(|o| {
+                        let reach = BRANCH.max(0.5 * (s.away + o.away));
+                        let x = (s.way - o.way).abs() / reach;
+                        if x >= 1.0 {
+                            0.0
+                        } else {
+                            (1.0 - x) * (1.0 - x) * (1.0 - x)
+                        }
+                    })
+                    .sum();
+                debug_assert!(alike >= 1.0, "part {i} is alike itself");
+                let share = 1.0 / alike;
+                if s.fall <= 0.0 {
+                    at_edge += share * s.edge;
+                    edges += share;
+                    continue;
+                }
+                let weight = share * (1.0 - s.fall) / s.fall;
+                sum += weight * s.edge;
+                weights += weight;
             }
-            if count <= 0.0 {
-                continue;
-            }
-            let (edge, fall) = (edge / count, fall / count);
-            if fall >= 1.0 {
-                continue;
-            }
-            if fall <= 0.0 {
-                at_edge += edge;
-                edges += 1;
-                continue;
-            }
-            let weight = (1.0 - fall) / fall;
-            sum += weight * edge;
-            weights += weight;
         }
-        if edges > 0 {
-            return at_edge / edges as f64;
+        if edges > 0.0 {
+            return at_edge / edges;
         }
         sum / weights
     }
@@ -615,6 +680,61 @@ mod tests {
             let z = 6.0 + f64::from(k) * 0.05;
             let h = land.height([50.0, z]);
             assert!((h - last).abs() < 0.25, "a step at {z}: {last} to {h}");
+            last = h;
+        }
+    }
+
+    #[test]
+    fn the_legs_of_a_hairpin_at_different_heights_blend_with_no_cliff() {
+        // A road climbing to 30 m that turns back on itself at the flat height 60 m away: the land
+        // between the legs comes down from the high leg's to the low leg's as two roads' lands do,
+        // never in a cliff where the other leg becomes the nearer.
+        let mut cuts = straight([0.0, 0.0], [200.0, 0.0], 30.0, Here::DEFAULT);
+        let mut turn = straight([200.0, 0.0], [200.0, 60.0], 0.0, Here::DEFAULT);
+        for (k, c) in turn.iter_mut().enumerate() {
+            c.edge = [30.0 * (1.0 - k as f64 / 15.0); 2];
+        }
+        cuts.extend(turn.into_iter().skip(1));
+        cuts.extend(
+            straight([200.0, 60.0], [0.0, 60.0], 0.0, Here::DEFAULT)
+                .into_iter()
+                .skip(1),
+        );
+        let land = Land::new(vec![cuts.clone()]);
+        let apart = Land::new(vec![
+            cuts[..51].to_vec(),
+            straight([200.0, 60.0], [0.0, 60.0], 0.0, Here::DEFAULT),
+        ]);
+        let mut last = land.height([80.0, 6.0]);
+        assert_eq!(last, 30.0);
+        for k in 1..=960 {
+            let z = 6.0 + f64::from(k) * 0.05;
+            let h = land.height([80.0, z]);
+            // (Never steeper than 2 in 1: the land of the nearer leg alone fell 20 m in 4 m here.)
+            assert!((h - last).abs() < 0.1, "a cliff at {z}: {last} to {h}");
+            assert!((0.0..=30.0).contains(&h), "{z}: {h}");
+            // Far from the turn, the legs are as two roads.
+            let two = apart.height([80.0, z]);
+            assert!((h - two).abs() < 1.0e-9, "{z}: {h} against {two}");
+            last = h;
+        }
+    }
+
+    #[test]
+    fn past_a_road_s_end_the_land_goes_round_with_no_step_between_its_sides() {
+        let mut cuts = straight([0.0, 0.0], [100.0, 0.0], 12.0, Here::DEFAULT);
+        for c in &mut cuts {
+            c.edge = [12.0, 4.0];
+            c.ease = [40.0, 20.0];
+        }
+        let land = Land::new(vec![cuts]);
+        let mut last = land.height([110.0, 20.0]);
+        for k in 1..=800 {
+            let z = 20.0 - f64::from(k) * 0.05;
+            let h = land.height([110.0, z]);
+            // (The sides' edges are 8 m apart in height: it goes over in a slope no steeper than
+            // 2 in 1, where it stepped 8 m.)
+            assert!((h - last).abs() < 0.1, "a step at {z}: {last} to {h}");
             last = h;
         }
     }

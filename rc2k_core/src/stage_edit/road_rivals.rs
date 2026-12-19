@@ -43,7 +43,7 @@ pub(super) struct Footprint {
     /// Whether the cut is where a junction lays the ground.
     pub by_junction: Vec<bool>,
     /// On a stage whose land follows its roads: the land of each cut (its verges' edges as the
-    /// section lays them; each side's ground is as wide as the land's ease at least).
+    /// section lays them).
     pub land: Vec<LandCut>,
     squares: Squares,
     centre: Centre,
@@ -94,19 +94,13 @@ impl Footprint {
             .collect();
         let places: Vec<V2> = along.iter().map(|&s| prep.centre.at(s)).collect();
         let mut ways: Vec<V2> = along.iter().map(|&s| prep.centre.tangent(s)).collect();
-        // Where the land follows the road, the ground is laid as far as the land eases at least.
+        // Where the land follows the road: the land of each cut.
         let land: Vec<LandCut> = match &prep.land {
             Some(land) => (0..n)
                 .map(|i| land_cut(prep, land, along[i], places[i], inner[i], &cross[i]))
                 .collect(),
             None => Vec::new(),
         };
-        let mut cross = cross;
-        for (c, cut) in cross.iter_mut().zip(&land) {
-            for side in 0..2 {
-                c.ground[side] = c.ground[side].max(cut.ease[side]);
-            }
-        }
         if plan.split_corners {
             // A square corner is cut twice, once facing along each leg.
             for m in &prep.centre.mitres {

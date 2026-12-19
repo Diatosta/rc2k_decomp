@@ -77,7 +77,7 @@ impl PictureRecords {
     }
 
     /// The corners of the picture a face of `look` shows, in the face's corner order.
-    fn corners(&self, look: &Look) -> Option<PictureCorners> {
+    pub(super) fn corners(&self, look: &Look) -> Option<PictureCorners> {
         let (_, kind, record) = self.entries.iter().find(|e| e.0 == look.texture)?;
         tile_corners(record, look.kind & 7, *kind).ok()
     }
@@ -3244,11 +3244,9 @@ fn cell_ids(cell: &Cell) -> &[u32] {
     }
 }
 
-/// The corners of a cell (counter-clockwise) as the face's outline runs: clockwise, from the corner
-/// nearest `first`.
 /// Whether the diagonal between corners 1 and 3 of a clockwise ring of four lies inside it: the
 /// two triangles it cuts the ring into both run clockwise.
-fn inner_diagonal(ring: &[Pt]) -> bool {
+pub(super) fn inner_diagonal(ring: &[Pt]) -> bool {
     let turn = |p: Pt, q: Pt, r: Pt| {
         i128::from(q.x - p.x) * i128::from(r.y - p.y)
             - i128::from(q.y - p.y) * i128::from(r.x - p.x)
@@ -3256,7 +3254,9 @@ fn inner_diagonal(ring: &[Pt]) -> bool {
     turn(ring[0], ring[1], ring[3]) < 0 && turn(ring[2], ring[3], ring[1]) < 0
 }
 
-fn clockwise_from(ccw: &[Pt], first: Pt) -> Vec<Pt> {
+/// The corners of a cell (counter-clockwise) as the face's outline runs: clockwise, from the corner
+/// nearest `first`.
+pub(super) fn clockwise_from(ccw: &[Pt], first: Pt) -> Vec<Pt> {
     let mut ring: Vec<Pt> = ccw.iter().rev().copied().collect();
     let near = (0..ring.len())
         .min_by_key(|&k| {
@@ -3364,7 +3364,7 @@ fn mixed_opacity(tile: &Tile, (s, t): (f64, f64)) -> u8 {
 
 /// The picture corners of a part of a tile whose picture's corners are `whole`: the four places of
 /// the part's corners in the tile.
-fn window(
+pub(super) fn window(
     whole: PictureCorners,
     triangle: bool,
     at: [(f64, f64); 4],
@@ -4260,6 +4260,64 @@ mod tests {
             eprintln!("left: {c}");
         }
         assert!(cracks.len() <= 11, "{} cracks: {cracks:?}", cracks.len());
+    }
+
+    /// The owner's track of 19 December (roads raised up to 40 m over the flat ground, junctions of
+    /// every kind) with its land following the roads, laid with patches and with hubs: it is built
+    /// (the patch builder once refused a face of the wide eased ground more than 30 m across), its
+    /// land laid past the roads' ground with its pictures, and no edge of its ground is left in the
+    /// air but on a few faces of land steep enough to count as upright (where a high road's land
+    /// meets a low one's).
+    #[test]
+    fn the_owners_track_of_19_december_is_laid_on_eased_land() {
+        use super::super::road_line::LandBuild;
+        use super::super::road_line::tests::ground_in_the_air;
+        let list = crate::stage_edit::edits::EditList::parse(include_str!(
+            "testdata/owner_track_1219_lines.toml"
+        ))
+        .unwrap();
+        for junctions in [JunctionBuild::Patch, JunctionBuild::Hubs] {
+            let roads: Vec<(Line, Road)> = list
+                .lines
+                .iter()
+                .filter_map(|l| match &l.spec {
+                    Spec::Road(r) => {
+                        let road = Road {
+                            land: LandBuild::Eased,
+                            junctions,
+                            ..*r
+                        };
+                        Some((
+                            Line {
+                                spec: Spec::Road(road),
+                                ..l.clone()
+                            },
+                            road,
+                        ))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let b = build_all(&roads);
+            assert_eq!(course_problem(&b.image.pack()), None, "{junctions:?}");
+            assert!(
+                !b.notes.iter().any(|n| n.contains("whole of their picture")),
+                "{:?}",
+                b.notes
+            );
+            let air = ground_in_the_air(&b);
+            assert!(
+                air.len() <= 8,
+                "{junctions:?}: {} edges in the air: {air:?}",
+                air.len()
+            );
+            // About twice the banked stage's faces (13,186 with patches, 10,948 with hubs).
+            assert!(
+                b.image.faces.len() < 26_000,
+                "{junctions:?}: {}",
+                b.image.faces.len()
+            );
+        }
     }
 
     /// Picture records for every texture a test's roads may have (each a whole tile of one page).
