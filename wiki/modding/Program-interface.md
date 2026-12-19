@@ -1630,10 +1630,11 @@ pictures again). The bounds below are on what is held at once, so a program may 
 time.
 
 **The time painting takes.** The instructions a program spends painting count as the handler's own. A HUD call has
-`HUD_FUEL_PER_CALL` instructions and, on top, a reserve of `HUD_FUEL_RESERVE`: a call that runs longer takes the rest
-from the reserve, and a call that runs shorter puts back what it left (never above the reserve, which is full when the
-program starts). So a piece may do a larger job once in a while (painting a dial when the car changes) while its calls
-average no more than the allowance. A call that needs more than the allowance and the reserve together ran too long.
+`HUD_FUEL_PER_CALL` instructions and, on top, what its piece's reserve holds (`HUD_FUEL_RESERVE` when full): a call that
+runs longer takes the rest from the reserve, and a call that runs shorter puts back what it left (never above the full
+reserve). So a piece may do a larger job once in a while (painting a dial when the car changes) while its calls average
+no more than the allowance. A call that needs more than the allowance and the reserve together runs the reserve dry
+([HUD pieces at the limit](#hud-pieces-at-the-limit)).
 
 **What reaches the screen.** The game brings at most 1 MB of new pixels of a mod's made pictures to the screen's memory
 in one frame. A picture past that waits for the next frame (one picture always goes, however large): until then a
@@ -1661,7 +1662,7 @@ A file of a mod is only data to the game. It is read with the checks of every pi
 | Different font files the drawings and text pictures of a mod name | 4 |
 | A `text_pixels` line | 4 to 256 pixels high, 1 to 64 characters |
 | The game's fonts, `Font::Game(n)` | 0 and 1 |
-| Reserve of instructions for a HUD call | 8 000 000 |
+| Reserve of instructions of a HUD piece | 8 000 000; 2 000 000 at least after a restart ([at the limit](#hud-pieces-at-the-limit)) |
 | Route points, pace notes, message characters a HUD call is told of | 512, 4, 128 |
 
 The sample `dash_hud` (the mod in `mods/dash_hud`, and the program's source in `tools/programs/dash_hud` with a README
@@ -1690,7 +1691,7 @@ makes the race a teleported one: it does not count and its replay is not saved b
 | --- | --- | --- | --- |
 | Start-up (`rc2k_init`) | 200 million | 5 s | 256 KB |
 | A menu, page or debug call, a race's news | 20 million | 0.5 s | 256 KB |
-| A HUD frame | 400 000, and a reserve of 8 million (see [Pictures](#pictures-a-program-makes)) | 0.1 s | 16 KB |
+| A HUD frame | 400 000, and the piece's reserve of 8 million ([HUD pieces at the limit](#hud-pieces-at-the-limit)) | 0.1 s | 16 KB |
 
 The instance may grow to 64 MB. A program reads these numbers, and the store's, from `rc2k_program::limits`
 (`INIT_FUEL`, `INTERFACE_FUEL_PER_CALL`, `HUD_FUEL_PER_CALL`, `INTERFACE_MEMORY_BYTES`, `MAX_STORE_VALUE_BYTES`, ...). Queries: 8 and 256 KB a call; 64 and 4 MB at start-up.
@@ -1708,19 +1709,21 @@ whole of the loop's body, the branches not taken with them. So in a HUD handler 
 
 ### What stops a program
 
-- A trap, memory that runs out, a handler that returns `Err(Failure)` (not an editor handler: its failed call is only
-  refused and counted, see [Program editor modes](Program-editor-modes); and not a HUD handler, below), a start-up
-  that fails, or a reply the checks refuse (in any call but a HUD frame) stops the program at once.
-- A HUD frame that runs over its allowance, draws wrongly (a drawing the checks refuse, `Valid::UntilChange` of an input
-  the piece did not ask for, a picture or font file that is not there) or whose handler returns `Err` is skipped: nothing is drawn for it, and the earlier list
-  is not shown in its place. The third such frame among the last 120 HUD calls stops the program. A trap or a memory
-  fault in a HUD handler still stops the program at once.
+- A call of a menu, a page, a race's news or the debug window that fails in any way (a trap, memory that runs out, a
+  handler that returns `Err(Failure)`, a call over its allowance, a reply the checks refuse), or a start-up that fails,
+  stops the program at once.
+- The game's calls of a *piece* (a HUD piece, a handler of an editor mode: what it calls again and again on its own)
+  count against that piece alone. A piece that fails too often, or traps, is switched off until the mods are read
+  again; its program and the rest of it (menus, pages, other pieces, editor modes) go on. For a HUD piece see
+  [HUD pieces at the limit](#hud-pieces-at-the-limit); for an editor handler, [Program editor
+  modes](Program-editor-modes).
 - A call that is abandoned in the middle of a function (it ran out of instructions or of time) leaves the program's
   memory half changed, so the instance is thrown away: a fresh instance of the same program is made for the next call
   and what the program held in memory is lost (its `init` runs again). The player is told once per program per run
   (a notice that names the mod and the program: the call took too long and was stopped, the program was restarted and
-  lost what it held in memory) and the log says it every time. The restart does not clear the count: the policy above
-  (the third bad frame in 120, a handler switched off for failing too often) goes on across instances.
+  lost what it held in memory) and the log says it every time. The restart does not clear the count: the pieces'
+  failures, their reserves and the pieces switched off go on across instances. A piece's trap throws the instance away
+  in the same way (its memory cannot be trusted), without that notice: the piece's own says it was switched off.
 - A stopped program is off for the mod until the mods are read again (the rescan on the Mods page, or a change of the
   mods in force). The player sees a notice that names the mod and the reason, over the race for a few seconds; the log
   and the debug window's mods table keep it.
@@ -1729,6 +1732,47 @@ whole of the loop's body, the branches not taken with them. So in a HUD handler 
 - `--mod-dev` watches the program files of mods in folders. A file that changes is read, its instance dropped (its
   memory is lost) and made again from the new file at the next call, in a menu or in a race. A build that does not
   load shows a notice, and the mod's programs stay off until the file changes again.
+
+### HUD pieces at the limit
+
+Each HUD piece has its own reserve of instructions, and its own count of failures:
+
+| Rule | Number | In `rc2k_program::limits` |
+| --- | --- | --- |
+| A call's own allowance | 400 000 instructions | `HUD_FUEL_PER_CALL` |
+| The reserve, full when the program starts | 8 000 000 | `HUD_FUEL_RESERVE` |
+| The reserve after the program is made again, at least | 2 000 000 | `HUD_FUEL_RESERVE_AFTER_RESTART` |
+| Times the reserve may run dry before it has filled again | under 2 | `HUD_RESERVE_RUNS_DRY_TO_STOP` |
+| Failed calls that switch the piece off | 3 of its last 120 | `HUD_FAILURES_TO_STOP`, `HUD_FAILURE_WINDOW` |
+
+- **The reserve fills again.** A call that runs under the allowance puts back what it left, up to the full reserve. So
+  a piece whose calls average under the allowance never runs out, whatever its larger jobs once in a while.
+- **A call that needs more than the allowance and the reserve together** is stopped there: the frame is not drawn, the
+  reserve is dry, and the program is made again for its next call (it loses what it held in memory). Each piece's
+  reserve then holds at least 2 000 000, room for the once-only work the fresh instance does again (measuring its texts,
+  painting its pictures). A reserve that fills up again forgets that it ran dry.
+- **The piece is switched off** when its reserve runs dry a second time before it has filled again (its calls cost more
+  than the allowance on average, or one of them needs more than any reserve, every time), when 3 of its last 120 calls
+  failed (ran out of instructions or of time, its handler returned `Err`, its drawing was refused), or at once when
+  its handler traps or panics or the program runs out of memory. The program goes on: its menus, pages, other pieces
+  and editor modes. The game's own piece that it replaced comes back. The piece stays off until the mods are read
+  again.
+- **The player** reads a notice when a piece is switched off: "The mod *name*'s HUD piece \`*piece*\` was switched
+  off: *reason*. It stays off until the mods are read again; the rest of the mod goes on." The Mods page and the debug
+  window's mods table show "interface; HUD piece \`*piece*\` off: *reason*".
+- **The mod's author** reads a warning in the log (`rc2k.log`, the debug window's console) while a piece is steadily
+  over the allowance, before its reserve runs dry: when 45 of the piece's last 60 calls ran over it, and then once every
+  3600 calls of the piece (about a minute) while it stays so, 8 times at the most in a run of the program:
+
+  ```
+  mods: connected: its HUD piece `route` is steadily over a call's allowance of 400000 instructions: 60 of its last
+  60 calls ran over it, 405580 on average (101%), the last 405580; its reserve holds 7665200 of 8000000 and runs dry
+  in about 1373 calls at this rate; a piece whose reserve runs dry 2 times before it fills again is switched off
+  ```
+
+  The program's first 8 long calls are in the log too: "*mod*: a hud.frame call of the piece \`*piece*\` ran *n*
+  instructions, past a call's own 400000: the rest came from the piece's reserve, which now holds *left*". A piece that is warned is one to make cheaper: see [How instructions are
+  counted](#calls-allowances-and-what-stops-a-program) above.
 
 ### What a call costs
 

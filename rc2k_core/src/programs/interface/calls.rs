@@ -3,11 +3,11 @@
 //! on the clock of the machine except the clock limit itself, which is only ever a stop for a
 //! call that has run away.
 //!
-//! The policy has no silent step: a program that traps, runs out of memory, fails its set-up or
-//! gives what the interface does not take for an event that is not a frame is stopped at once; a
-//! HUD frame that runs over or draws wrongly is skipped (and counted), and a program that does it
-//! `BAD_FRAMES_TO_STOP` times in `BAD_FRAME_WINDOW` frames is stopped. Stopped means the mod's
-//! programs are off until the mods are read again, with a notice that names the mod.
+//! The policy has no silent step: a call of a menu, a page or a race's news that fails in any way
+//! stops the program at once (its mod's programs are off until the mods are read again, with a
+//! notice that names the mod). A call of a piece the game calls again and again on its own (a HUD
+//! piece, a handler of an editor mode) counts against that piece alone, which is switched off when
+//! it fails too often (`programs::pieces`).
 
 use rc2k_program::event::Event;
 use rc2k_program::limits::{
@@ -15,7 +15,6 @@ use rc2k_program::limits::{
     INTERFACE_MEMORY_BYTES, INTERFACE_MILLIS_PER_CALL, MAX_HUD_OUTPUT_BYTES,
     MAX_INTERFACE_OUTPUT_BYTES,
 };
-use std::collections::VecDeque;
 use std::time::Duration;
 
 /// The memory an interface program's instance may grow to.
@@ -61,135 +60,22 @@ pub const fn limits_of(event: Event) -> CallLimits {
     }
 }
 
-/// How many bad frames in the window stop a program.
-pub const BAD_FRAMES_TO_STOP: usize = 3;
-/// The number of HUD calls the bad frames are counted in.
-pub const BAD_FRAME_WINDOW: u64 = 120;
-
 /// What a call came to, as the policy sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// Done and checked.
     Fine,
-    /// A frame to skip: over its budget or drawing something the checks refuse. Only a HUD frame
-    /// is forgiven this; any other event stops the program.
+    /// Over its budget, an answer the checks refuse, a handler that gave up: a piece is forgiven
+    /// a few of these; any other call stops the program.
     Bad(String),
-    /// A trap, memory that ran out, a refused set-up or a host fault: stops the program whatever
-    /// the event.
+    /// A trap, memory that ran out, a refused set-up or a host fault: switches a piece off at once,
+    /// and stops the program for any other call.
     Fatal(String),
-}
-
-/// What the game does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Verdict {
-    Keep,
-    /// Skip this frame's drawing (the previous list is not reused).
-    Skip,
-    /// The program is stopped, for this reason.
-    Stop(String),
-}
-
-/// The record of one program's calls.
-#[derive(Debug, Default)]
-pub struct Health {
-    /// HUD calls so far.
-    frames: u64,
-    /// The call numbers of the bad frames still inside the window.
-    bad: VecDeque<u64>,
-}
-
-impl Health {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// How many bad frames are inside the window now.
-    pub fn bad_frames(&self) -> usize {
-        self.bad.len()
-    }
-
-    /// The call of `event` came to `outcome`.
-    pub fn record(&mut self, event: Event, outcome: Outcome) -> Verdict {
-        let hud = event == Event::HudFrame;
-        if hud {
-            self.frames += 1;
-        }
-        match outcome {
-            Outcome::Fine => Verdict::Keep,
-            Outcome::Fatal(why) => Verdict::Stop(why),
-            Outcome::Bad(why) if !hud => Verdict::Stop(why),
-            Outcome::Bad(why) => {
-                self.bad.push_back(self.frames);
-                while self
-                    .bad
-                    .front()
-                    .is_some_and(|&n| self.frames - n >= BAD_FRAME_WINDOW)
-                {
-                    self.bad.pop_front();
-                }
-                if self.bad.len() >= BAD_FRAMES_TO_STOP {
-                    Verdict::Stop(format!(
-                        "{BAD_FRAMES_TO_STOP} of its last {BAD_FRAME_WINDOW} HUD calls were refused, the last because it {why}"
-                    ))
-                } else {
-                    Verdict::Skip
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn bad() -> Outcome {
-        Outcome::Bad("ran too long".into())
-    }
-
-    #[test]
-    fn a_hud_frame_is_forgiven_until_the_third_in_the_window() {
-        let mut h = Health::new();
-        assert_eq!(h.record(Event::HudFrame, bad()), Verdict::Skip);
-        for _ in 0..50 {
-            assert_eq!(h.record(Event::HudFrame, Outcome::Fine), Verdict::Keep);
-        }
-        assert_eq!(h.record(Event::HudFrame, bad()), Verdict::Skip);
-        assert_eq!(h.bad_frames(), 2);
-        let Verdict::Stop(why) = h.record(Event::HudFrame, bad()) else {
-            panic!("the third bad frame stops the program");
-        };
-        assert!(why.contains("3 of its last 120 HUD calls"), "{why}");
-    }
-
-    #[test]
-    fn bad_frames_far_apart_are_forgotten() {
-        let mut h = Health::new();
-        for _ in 0..20 {
-            assert_eq!(h.record(Event::HudFrame, bad()), Verdict::Skip, "{h:?}");
-            for _ in 0..BAD_FRAME_WINDOW {
-                h.record(Event::HudFrame, Outcome::Fine);
-            }
-            assert_eq!(h.bad_frames(), 1);
-        }
-    }
-
-    #[test]
-    fn anything_but_a_hud_frame_stops_at_the_first_bad_call_and_a_fault_always_does() {
-        for event in [Event::MenuEntries, Event::MenuPick, Event::PageBuild] {
-            assert!(matches!(
-                Health::new().record(event, bad()),
-                Verdict::Stop(_)
-            ));
-        }
-        for event in Event::ALL {
-            assert_eq!(
-                Health::new().record(event, Outcome::Fatal("trapped".into())),
-                Verdict::Stop("trapped".into())
-            );
-            assert_eq!(Health::new().record(event, Outcome::Fine), Verdict::Keep);
-        }
-    }
 
     #[test]
     fn the_limits_are_the_designs_and_a_frame_is_the_smallest() {

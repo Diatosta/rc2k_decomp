@@ -300,7 +300,7 @@ struct PieceFacts<'a> {
     options: PieceOptions,
     /// Whether the race is one the piece is drawn in (`PieceRaces`).
     in_this_race: bool,
-    /// Whether the piece's program has stopped.
+    /// Whether the piece is gone: its program stopped, or the piece was switched off.
     stopped: bool,
 }
 
@@ -390,7 +390,7 @@ pub(crate) fn begin_frame(race: &Race) {
                 piece,
                 options: options_of(engine).get(&piece.mod_id, &piece.def.id, piece.def.default_on),
                 in_this_race: piece.def.races == PieceRaces::All || on_own_course(piece),
-                stopped: super::session::is_stopped(&piece.mod_id),
+                stopped: super::session::piece_is_gone(&piece.mod_id, &piece.def.id),
             })
             .collect();
         let flags = race.frame.panel.borrow().hud_flags;

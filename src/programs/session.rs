@@ -196,13 +196,12 @@ pub(crate) fn has_interface(mod_id: &str) -> bool {
     host().as_ref().is_some_and(|h| h.has_program(mod_id))
 }
 
-/// Whether the mod's interface program has stopped (a mod whose program is gone draws nothing, so it
-/// replaces nothing of the game's).
-pub(crate) fn is_stopped(mod_id: &str) -> bool {
-    matches!(
-        host().as_ref().and_then(|h| h.status(mod_id)),
-        Some(Status::Stopped(_))
-    )
+/// Whether the mod's HUD piece `piece` is gone: its program stopped or the piece was switched off.
+/// A piece that is gone draws nothing, so it replaces nothing of the game's.
+pub(crate) fn piece_is_gone(mod_id: &str, piece: &str) -> bool {
+    host().as_ref().is_some_and(|h| {
+        matches!(h.status(mod_id), Some(Status::Stopped(_))) || h.piece_is_off(mod_id, piece)
+    })
 }
 
 /// Stops the mod's program for an answer the game cannot do (see `InterfaceHost::refuse`).
@@ -262,8 +261,16 @@ pub fn set_watching(on: bool) {
 /// What the mods page says of the mod's program: none when it has no interface program.
 pub(crate) fn status_text(mod_id: &str) -> Option<String> {
     let guard = host();
-    Some(match guard.as_ref()?.status(mod_id)? {
-        Status::Waiting | Status::Running => "interface".to_owned(),
+    let host = guard.as_ref()?;
+    Some(match host.status(mod_id)? {
+        Status::Waiting | Status::Running => {
+            let off = host.pieces_off(mod_id);
+            if off.is_empty() {
+                "interface".to_owned()
+            } else {
+                format!("interface; {}", off.join("; "))
+            }
+        }
         Status::Stopped(why) => format!("interface, stopped: {why}"),
     })
 }

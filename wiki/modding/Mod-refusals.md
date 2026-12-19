@@ -408,7 +408,17 @@ reasons:
 | `` the mod's manifest lists the HUD piece `<id>`, which the program has no handler for `` | Same, the other way. |
 
 While it runs, a call that fails stops the program with `its <handler> ` and one of these (`<handler>` is the
-call's name, for example `hud.frame`):
+call's name, for example `menu.pick`). A call of a piece (a HUD piece, a handler of an editor mode) does not stop the
+program: the piece is switched off, after a few failures or at once for a trap, and the reason is one of these after
+`it ` ([HUD pieces at the limit](Program-interface#hud-pieces-at-the-limit)). A HUD piece also has these reasons of its
+own:
+
+| Reason | Cause and fix |
+| --- | --- |
+| `it failed 3 of its last 120 calls, the last because it <reason>` | The piece's calls ran out of instructions or time, gave up or drew what the checks refuse, three times close together. |
+| `it ran its reserve of instructions dry 2 times before it filled again: its calls cost more than 400000 instructions on average` | The piece's calls are steadily over a call's allowance (the log warned of it before), or one of them needs more than any reserve every time. Make the drawing cheaper, or do the large job once and keep it. |
+
+The reasons of a failed call:
 
 | Reason | Cause and fix |
 | --- | --- |

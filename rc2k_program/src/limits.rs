@@ -7,7 +7,8 @@
 //!   start) is refused, and the program is stopped: see
 //!   [When a handler fails](crate::event::Event#when-a-handler-fails). So is a list of handlers.
 //! - **A HUD drawing** over a limit is refused, and the frame is skipped: a HUD piece is forgiven
-//!   a few such frames ([`Event::HudFrame`](crate::event::Event::HudFrame)).
+//!   a few such frames, then that piece alone is switched off ([`HUD_FAILURES_TO_STOP`],
+//!   [`Event::HudFrame`](crate::event::Event::HudFrame)).
 //! - **A game function** asked past a limit answers an error and does nothing
 //!   ([`Error::TooBig`](crate::error::Error::TooBig),
 //!   [`Error::QuotaUsed`](crate::error::Error::QuotaUsed),
@@ -218,7 +219,7 @@ pub const MAX_VALID_FRAMES: u32 = 3600;
 /// it is refused: the frame is skipped and counted as a failed one
 /// ([`Event::HudFrame`](crate::event::Event::HudFrame)).
 pub const MAX_RATE_DIVISOR: u8 = 8;
-/// The instructions one HUD call may run, on top of what the program's reserve holds
+/// The instructions one HUD call may run, on top of what the piece's reserve holds
 /// ([`HUD_FUEL_RESERVE`]). A call that needs more than both is stopped and counted as a failed
 /// frame ([`Event::HudFrame`](crate::event::Event::HudFrame)).
 pub const HUD_FUEL_PER_CALL: u64 = 400_000;
@@ -226,16 +227,40 @@ pub const HUD_FUEL_PER_CALL: u64 = 400_000;
 /// is far past what they take, so a slow machine is not stopped for being slow but a stalled call
 /// is. Past it the call is stopped and counted as a failed frame.
 pub const HUD_MILLIS_PER_CALL: u32 = 100;
-/// The instructions a mod's HUD calls may run beyond [`HUD_FUEL_PER_CALL`], kept as a reserve.
+/// The instructions a HUD piece's calls may run beyond [`HUD_FUEL_PER_CALL`], kept as a reserve.
 ///
-/// Each HUD call of a program may run [`HUD_FUEL_PER_CALL`] instructions and, on top, what the
-/// program's reserve holds. The reserve is full when the program starts; a call that runs
-/// longer than [`HUD_FUEL_PER_CALL`] takes the rest from it, and a call that runs shorter puts
-/// back what it left (never above this). So a piece may do a larger job once in a while
-/// (painting a dial for the car when the car changes) while its calls average no more than
-/// [`HUD_FUEL_PER_CALL`]. A call that needs more than the allowance and the reserve together is
-/// a call that ran too long.
+/// Each HUD call of a piece may run [`HUD_FUEL_PER_CALL`] instructions and, on top, what the
+/// piece's reserve holds. The reserve is full when the program starts; a call that runs longer
+/// than [`HUD_FUEL_PER_CALL`] takes the rest from it, and a call that runs shorter puts back what
+/// it left (never above this). So a piece may do a larger job once in a while (painting a dial for
+/// the car when the car changes) while its calls average no more than [`HUD_FUEL_PER_CALL`]. A
+/// call that needs more than the allowance and the reserve together runs the reserve dry: it is
+/// stopped, counted as a failed frame, and the program is made again
+/// ([`HUD_FUEL_RESERVE_AFTER_RESTART`], [`HUD_RESERVE_RUNS_DRY_TO_STOP`]).
+///
+/// Each piece has a reserve of its own: one piece's long calls never cost another piece its
+/// frames.
 pub const HUD_FUEL_RESERVE: u64 = 8_000_000;
+/// What a piece's reserve holds at least when its program is made again after a call was stopped
+/// (a quarter of [`HUD_FUEL_RESERVE`], five calls' allowance).
+///
+/// A program made again has lost what it held in memory, so its first calls do its once-only work
+/// again (measuring texts, painting its pictures): this is room for that. It is small, so a piece
+/// whose calls run over [`HUD_FUEL_PER_CALL`] all the time runs it dry soon, and that is the
+/// second time ([`HUD_RESERVE_RUNS_DRY_TO_STOP`]).
+pub const HUD_FUEL_RESERVE_AFTER_RESTART: u64 = 2_000_000;
+/// A HUD piece whose reserve runs dry this many times before it has filled up again is switched
+/// off until the mods are read again: its calls cost more than [`HUD_FUEL_PER_CALL`] on average,
+/// or one of them needs more than the allowance and the reserve together, every time. A reserve
+/// that is full again forgets the times it ran dry.
+pub const HUD_RESERVE_RUNS_DRY_TO_STOP: u32 = 2;
+/// A HUD piece that fails this many of its last [`HUD_FAILURE_WINDOW`] calls is switched off until
+/// the mods are read again; its program and its other pieces go on. A call fails when it runs
+/// past its allowance of instructions or time, its handler returns `Err`, or its drawing is
+/// refused ([`Event::HudFrame`](crate::event::Event::HudFrame)).
+pub const HUD_FAILURES_TO_STOP: u32 = 3;
+/// The calls of a HUD piece [`HUD_FAILURES_TO_STOP`] counts failures in: the last this many.
+pub const HUD_FAILURE_WINDOW: u32 = 120;
 /// The fonts of the game a drawn text may name ([`Font::Game`](crate::draw::Font::Game)): the
 /// numbers 0 to this less one.
 pub const GAME_FONTS: u8 = 2;
@@ -536,7 +561,9 @@ pub const MAX_EDITOR_QUERY_ARGS: usize = MAX_EDITOR_QUERY_NUMBERS + 1;
 pub const MAX_EDITOR_QUERY_ARG_BYTES: usize = 8 * MAX_EDITOR_QUERY_ARGS + 1024;
 /// A handler of an editor mode that fails this many of its last [`EDITOR_FAILURE_WINDOW`] calls is
 /// switched off for the session. A call fails when it returns `Err`, runs past its allowance, asks
-/// a query that is refused or gives an answer the game refuses.
+/// a query that is refused or gives an answer the game refuses. A handler that traps, or whose
+/// program runs out of memory, is switched off at its first such call, and the program is made
+/// again for its next call; the mode's other handlers go on.
 pub const EDITOR_FAILURES_TO_STOP: u32 = 3;
 /// The calls of a handler of an editor mode [`EDITOR_FAILURES_TO_STOP`] counts failures in: the
 /// last this many.

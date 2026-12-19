@@ -57,7 +57,7 @@
 //!   is not drawn. Handing the same pixels again costs nothing: the game sees they did not
 //!   change.
 //! - The time a program spends painting counts as the handler's own
-//!   ([`HUD_FUEL_PER_CALL`] in a HUD handler, with the reserve of
+//!   ([`HUD_FUEL_PER_CALL`] in a HUD handler, with the piece's reserve of
 //!   [`HUD_FUEL_RESERVE`] for a call that has more to do once in a while).
 //!
 //! A file of a mod is only data to the game. It is read with the checks of every picture the
