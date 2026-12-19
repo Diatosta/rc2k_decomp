@@ -1781,7 +1781,13 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                         modifiers: held,
                     });
                 } else if editor.tool == Tool::Line {
-                    super::lines::click(editor, screen, begun.from, ui.current_font_size());
+                    super::lines::click(
+                        editor,
+                        screen,
+                        begun.from,
+                        ui.current_font_size(),
+                        ui.io().key_alt(),
+                    );
                 } else if editor.tool != Tool::Move {
                     add_corner(editor, &screen.projection, game_place(screen, begun.from));
                 } else if begun.combine == Combine::Subtract {
@@ -1946,25 +1952,21 @@ fn right_button(ui: &Ui, screen: &Screen, editor: &mut Editor, at: [f32; 2]) {
     let click = press.is_click();
     editor.context.press = None;
     if click {
-        editor.context.clicked = pick_for_menu(editor, screen, at);
+        editor.context.clicked = pick_for_menu(editor, screen, at, ui.current_font_size());
         editor.context.ask = true;
     }
 }
 
-/// What a right click is on, for the menu's favourites. With the Move tool (or a mode's), a right
-/// click on a face that is not selected picks it first (as Blender's does); one on a face of the
-/// selection, or on nothing, leaves the selection as it is.
-fn pick_for_menu(editor: &mut Editor, screen: &Screen, at: [f32; 2]) -> Clicked {
+/// What a right click is on, for the menu. With the Move tool (or a mode's), a right click on a face
+/// that is not selected picks it first (as Blender's does); one on a face of the selection, or on
+/// nothing, leaves the selection as it is. In the Lines tool it is a line's point, a line's curve
+/// or the ground (`lines::menu_target`).
+fn pick_for_menu(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f32) -> Clicked {
     if editor.map.is_some() {
         return Clicked::Ground;
     }
     if editor.tool == Tool::Line {
-        let point = editor.lines.current.is_some() && !editor.lines.selected.is_empty();
-        return if point {
-            Clicked::LinePoint
-        } else {
-            Clicked::Ground
-        };
+        return super::lines::menu_target(editor, screen, at, font);
     }
     let game = [
         f64::from(at[0] / screen.scale[0]),

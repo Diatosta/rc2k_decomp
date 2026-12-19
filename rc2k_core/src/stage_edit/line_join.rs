@@ -235,6 +235,7 @@ fn welded(first: &LinePoint, second: &LinePoint, section: Option<RoadSection>) -
         split: first.split || second.split,
         route_end: first.route_end.or(second.route_end),
         attach: None,
+        free: first.free,
         land: first.land.or(second.land),
     }
 }
