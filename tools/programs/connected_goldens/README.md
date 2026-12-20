@@ -12,7 +12,8 @@ One file for each check:
 - `connected_golden.rs`: for each of the game's six rallies, both ways, the builder program's output is the bytes
   the native build of `rc2k_joined` gives.
 - `connected_joins_golden.rs`: a document of entries of every kind gives, through the builder, the bytes the
-  joins file gives for the same entries.
+  joins file gives for the same entries; a saved document's two phases run in the program give the native bytes
+  and are timed (`RC2K_DOCS`, `RC2K_TARGET`; `RC2K_PROGRAM_ENGINE` chooses the engine).
 - `connected_overlay.rs`: no call of the join editor's overlay runs more instructions than a fraction of the
   allowance while a face is grabbed.
 - `connected_twins.rs`: twin faces (two drawn faces with the same corner points) in the connected courses.

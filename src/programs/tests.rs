@@ -2,8 +2,7 @@
 //! files it reads, the handlers' calls, the cancel, and a program written in Rust with
 //! `rc2k_program::guest`.
 
-use super::interpreter::Interpreter;
-use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance, ProgramRuntime};
+use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance};
 use super::worker::{Job, Running};
 use rc2k_core::programs::control::Control;
 use rc2k_core::programs::host::{FileError, Files, Host};
@@ -99,7 +98,12 @@ pub(super) fn instance(
     wasm: &[u8],
     limits: Limits,
 ) -> Result<Box<dyn ProgramInstance>, ProgramError> {
-    Interpreter::new().instantiate(wasm, 1, host_with(Arc::new(Control::new())), limits)
+    crate::programs::runtime::standard().instantiate(
+        wasm,
+        1,
+        host_with(Arc::new(Control::new())),
+        limits,
+    )
 }
 
 /// A module's first call as the course builder, set-up included.
@@ -187,7 +191,7 @@ fn a_file_that_cannot_be_read_ends_the_call_with_the_reason() {
         // A file that is not there is the program's to deal with.
         run(&wasm, b"programs/joins.toml", quick()).unwrap();
         let host = Host::new(Box::new(NoLeave), Arc::new(Control::new()));
-        let mut instance = Interpreter::new()
+        let mut instance = crate::programs::runtime::standard()
             .instantiate(&wasm, 1, host, quick())
             .unwrap();
         instance.init().unwrap();
@@ -445,7 +449,7 @@ fn the_api_a_module_was_built_for_is_the_manifests() {
     // An API the game does not have at all.
     let ok = module(INIT_OK, CALL_OK, "");
     assert!(matches!(
-        Interpreter::new()
+        crate::programs::runtime::standard()
             .instantiate(&ok, 3, host_with(Arc::new(Control::new())), quick())
             .err(),
         Some(ProgramError::UnknownApi(3))
@@ -534,7 +538,7 @@ fn a_failure_carries_the_reason_the_program_gave_and_its_log_stays() {
 fn the_worker_runs_a_job_and_gives_its_output() {
     let wasm = module(INIT_OK, CALL_OK, "");
     let running = Running::start(
-        Arc::new(Interpreter::new()),
+        crate::programs::runtime::standard(),
         Job {
             mod_id: "test".into(),
             module: wasm.clone(),
@@ -555,7 +559,7 @@ fn the_worker_runs_a_job_and_gives_its_output() {
 /// A job whose handler is `call`, with no limit the test would meet before it cancels.
 fn endless(call: &str) -> Running {
     Running::start(
-        Arc::new(Interpreter::new()),
+        crate::programs::runtime::standard(),
         Job {
             mod_id: "test".into(),
             module: module(INIT_OK, call, ""),

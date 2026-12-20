@@ -777,3 +777,109 @@ fn the_second_phase_in_the_interpreter_is_timed_by_the_kind_of_entry() {
     }
     crate::files::state::write_directory(0, &before, true, "test").unwrap();
 }
+
+/// A target's saved document (`RC2K_DOCS`/`<RC2K_TARGET>.toml`, `wales_fwd` by default) built as
+/// the editor builds it, in the program: the first phase on the entries before the build, then
+/// the second on the entries after it, the second phase run three times on the same module (the
+/// editor's wait after each edit, the module compiled once). Each phase gives the bytes the native
+/// build gives.
+#[test]
+#[ignore = "needs a game install (RC2K_GOLDEN_INSTALL), a joins file (RC2K_JOINS), the built program (RC2K_CONNECTED_WASM) and a folder of documents (RC2K_DOCS)"]
+fn a_documents_two_phases_in_the_program_are_the_native_ones_and_are_timed() {
+    let _lock = crate::test_support::test_lock();
+    let install = env("RC2K_GOLDEN_INSTALL");
+    let joins = std::fs::read(env("RC2K_JOINS")).unwrap();
+    let module = std::fs::read(env("RC2K_CONNECTED_WASM")).unwrap();
+    let target = std::env::var("RC2K_TARGET").unwrap_or_else(|_| "wales_fwd".to_owned());
+    let text = std::fs::read(format!("{}/{target}.toml", env("RC2K_DOCS"))).unwrap();
+    let base = format!("{}/", install.trim_end_matches('/'));
+    let before_dir = crate::files::state::directory_text(0, "test").unwrap();
+    crate::files::state::write_directory(0, base.as_bytes(), true, "test").unwrap();
+    let (places, direction) = doc_entries::legacy_stages_of(&target).unwrap();
+    let stages: Vec<StageInput> = places
+        .iter()
+        .map(|&place| StageInput::game(place, direction == Direction::Backward))
+        .collect();
+    let source = || Mod {
+        joins: joins.clone(),
+        docs: HashMap::from([(target.clone(), text.clone())]),
+    };
+    let plan = program::run(
+        &mut source(),
+        &course_builder_plan_input(program::REVISION, &stages, &[], None).unwrap(),
+    )
+    .unwrap();
+    let plan = RacePlan::read(&plan)
+        .unwrap()
+        .expect("the target has a document");
+    let entries = |phase| -> Vec<EntryInput> {
+        plan.entries
+            .iter()
+            .filter(|e| e.phase == phase)
+            .map(|e| EntryInput {
+                phase: e.phase.code(),
+                kind: e.kind,
+                id: e.id,
+                payload: e.payload.to_vec(),
+            })
+            .collect()
+    };
+    let before = entries(rc2k_program::editor::entry::Phase::BeforeBuild);
+    let after = entries(rc2k_program::editor::entry::Phase::AfterBuild);
+    let input = |base: Option<&[u8]>, entries: &[EntryInput]| {
+        let editor = EditorInput {
+            target: plan.target,
+            base,
+            pack: base.is_some(),
+            entries,
+        };
+        course_builder_input_for(program::REVISION, &stages, &[], Some(&editor)).unwrap()
+    };
+    let in_program = |input: Vec<u8>| {
+        let begun = Instant::now();
+        let built = course_build::run(
+            "connected",
+            module.clone(),
+            1,
+            input,
+            Box::new(source()),
+            Limits::standard(),
+        )
+        .unwrap_or_else(|e| panic!("the program was refused: {e}"));
+        (built, begun.elapsed())
+    };
+    let first_input = input(None, &before);
+    let native_first = program::run(&mut source(), &first_input).unwrap();
+    let (first, took) = in_program(first_input);
+    println!(
+        "{target}: first phase ({} entries) in the program {:.3} s, {} instructions, {}",
+        before.len(),
+        took.as_secs_f64(),
+        first.stats.fuel,
+        if first.output == native_first {
+            "SAME"
+        } else {
+            "DIFFERENT"
+        }
+    );
+    let second_input = input(Some(&first.output), &after);
+    let native_second = program::run(&mut source(), &second_input).unwrap();
+    let mut same = first.output == native_first;
+    for run in 1..=3 {
+        let (second, took) = in_program(second_input.clone());
+        println!(
+            "{target}: second phase ({} entries) run {run} in the program {:.3} s, {} instructions, {}",
+            after.len(),
+            took.as_secs_f64(),
+            second.stats.fuel,
+            if second.output == native_second {
+                "SAME"
+            } else {
+                "DIFFERENT"
+            }
+        );
+        same &= second.output == native_second;
+    }
+    crate::files::state::write_directory(0, &before_dir, true, "test").unwrap();
+    assert!(same, "the program's course differs from the native one");
+}

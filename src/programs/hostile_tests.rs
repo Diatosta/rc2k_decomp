@@ -2,8 +2,7 @@
 //! that runs them. Each is refused with its reason: no panic, no crash, memory and time bounded.
 //! The friendly cases and the first limits are in `tests`.
 
-use super::interpreter::Interpreter;
-use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance, ProgramRuntime};
+use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance};
 use super::tests::{CALL_OK, HANDLERS, INIT_OK, LEVEL, instance, module, module_with, quick, run};
 use rc2k_core::programs::control::Control;
 use rc2k_core::programs::host::{FileError, Files, Host};
@@ -121,7 +120,7 @@ fn instance_of(
     limits: Limits,
 ) -> Result<Box<dyn ProgramInstance>, ProgramError> {
     let host = Host::new(files, Arc::new(Control::new()));
-    Interpreter::new().instantiate(wasm, 1, host, limits)
+    crate::programs::runtime::standard().instantiate(wasm, 1, host, limits)
 }
 
 /// The status a call ended with (0 when it was taken).
@@ -479,7 +478,7 @@ fn a_memory_of_no_pages_leaves_no_room_for_the_games_input() {
     );
     // The module's own data does not fit either: it is refused when it is made.
     assert!(matches!(
-        Interpreter::new()
+        crate::programs::runtime::standard()
             .instantiate(
                 &wasm,
                 1,
@@ -650,7 +649,7 @@ fn the_games_work_for_a_program_stops_when_the_player_cancels() {
         loads: loads.clone(),
     });
     let host = Host::new(files, control.clone());
-    let mut made = Interpreter::new()
+    let mut made = crate::programs::runtime::standard()
         .instantiate(&guest.wasm(), 1, host, quick())
         .unwrap();
     made.init().unwrap();
@@ -682,7 +681,7 @@ fn instance_with_store(call: &str) -> (Box<dyn ProgramInstance>, SharedStore) {
     let store = SharedStore::new(ModStore::new());
     let mut host = Host::new(Box::new(NoFiles), Arc::new(Control::new()));
     host.set_store(store.clone());
-    let mut instance = Interpreter::new()
+    let mut instance = crate::programs::runtime::standard()
         .instantiate(&guest.wasm(), 1, host, quick())
         .unwrap();
     instance.init().unwrap();

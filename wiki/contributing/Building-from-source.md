@@ -342,6 +342,11 @@ No line is needed to build; each `--deploy` needs only its own target's.
 
 One more variable is read from the environment, not from the file: `RC2K_FEATURES` adds cargo
 features to a build (for example `RC2K_FEATURES=remote ./build.sh linux` for a test build).
+`RC2K_FEATURES=compiled-programs` adds a second engine for mods' programs beside the interpreter: wasmtime, which
+compiles a program into the machine's code (64-bit Windows, Linux and macOS only; a larger program). It is still a
+trial: the interpreter stays the engine unless the environment variable `RC2K_PROGRAM_ENGINE` names the other
+(`compiled`, or `compiled-counted` for the count of instructions written into the module itself); a name the build
+does not have refuses every program with that name.
 Steam network play ([Network play](Network-play)) is in every desktop build (Windows, Linux, macOS; not the
 handheld): Valve's library is not linked but loaded while the program runs, when it is there, so the same build
 starts and plays with or without it. `RC2K_STEAM=1 ./build.sh <target>` is for a release that offers Steam: it

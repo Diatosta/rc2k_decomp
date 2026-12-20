@@ -3,7 +3,6 @@
 //! module.
 
 use super::interface::{CallResult, EventCall, InterfaceHost, Spec, Status};
-use super::interpreter::Interpreter;
 use rc2k_core::content::registry::{GameCar, GameContent, GameStage, ModRows, Registry};
 use rc2k_core::programs::answers::Sources;
 use rc2k_core::programs::host::{FileError, Files};
@@ -225,7 +224,7 @@ fn sources(_: &str) -> Result<Arc<Sources>, String> {
 const EDITOR_TEST_TIME: Duration = Duration::from_secs(120);
 
 fn host(id: &str, wasm: Vec<u8>) -> InterfaceHost {
-    let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
+    let mut host = InterfaceHost::new(crate::programs::runtime::standard());
     host.reload(vec![spec(id, wasm)]);
     host
 }
@@ -388,7 +387,7 @@ fn the_programs_hud_handlers_are_the_manifests_pieces() {
             ),
         );
         s.pieces = pieces;
-        let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
+        let mut host = InterfaceHost::new(crate::programs::runtime::standard());
         host.reload(vec![s]);
         assert_eq!(
             host.call("p", &hud_call(), &mut sources),
@@ -870,7 +869,7 @@ fn a_watched_file_that_changes_drops_the_instance_and_a_failed_build_stops_it() 
     std::fs::write(&file, &first).unwrap();
     let mut s = spec("w", first.clone());
     s.watch = Some(file.clone());
-    let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
+    let mut host = InterfaceHost::new(crate::programs::runtime::standard());
     host.reload(vec![s]);
     assert!(matches!(
         host.call("w", &hud_call(), &mut sources),
@@ -3129,7 +3128,7 @@ mod store {
 
     fn host_with(file: &std::path::Path) -> InterfaceHost {
         let wasm = program();
-        let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
+        let mut host = InterfaceHost::new(crate::programs::runtime::standard());
         host.reload(vec![Spec {
             store: Some(StoreFile::at(file.to_owned())),
             ..spec("stored", wasm)

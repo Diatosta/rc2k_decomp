@@ -3,7 +3,6 @@
 //! of the game sees a byte of it. A program that stops, runs too long or returns what does not
 //! check is refused with its reason; nothing is substituted for it.
 
-use super::interpreter::Interpreter;
 use super::runtime::{Limits, ProgramError, Stats};
 use super::worker::{Finished, Job, Running};
 use rc2k_core::programs::course::CourseContext;
@@ -87,12 +86,12 @@ pub fn from_output(mod_id: &str, output: Vec<u8>) -> Result<Built, ProgramError>
 /// the module is one the game runs, it was built for `api`, and it registers the course builder's
 /// handler.
 pub fn load(module: &[u8], api: u32, files: Box<dyn Files>) -> Result<(), ProgramError> {
-    use crate::programs::runtime::ProgramRuntime;
     let host = rc2k_core::programs::host::Host::new(
         files,
         Arc::new(rc2k_core::programs::control::Control::new()),
     );
-    let mut instance = Interpreter::new().instantiate(module, api, host, limits_of_a_load())?;
+    let mut instance =
+        crate::programs::runtime::standard().instantiate(module, api, host, limits_of_a_load())?;
     let handlers = instance.init()?;
     match builder_jobs_problem(&handlers) {
         Some(why) => Err(ProgramError::Misbehaved(format!(
@@ -118,7 +117,7 @@ pub fn start(
     limits: Limits,
 ) -> Result<Building, ProgramError> {
     let running = Running::start(
-        Arc::new(Interpreter::new()),
+        crate::programs::runtime::standard(),
         Job {
             mod_id: mod_id.to_owned(),
             module,

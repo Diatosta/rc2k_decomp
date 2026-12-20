@@ -15,7 +15,6 @@
 //! runs with), `RC2K_TEMPLATE_CARGO_ARGS` (more words for cargo, as `-j4`).
 
 use super::interface::{CallResult, EventCall, InterfaceHost, Spec, Status};
-use super::interpreter::Interpreter;
 use rc2k_core::mods::new_mod::{FIRST_PIECE, Request};
 use rc2k_core::programs::answers::Sources;
 use rc2k_core::programs::interface::draw::DrawContext;
@@ -180,7 +179,7 @@ fn the_new_mods_project_builds_and_the_game_starts_its_program() {
 
     // The game starts the program and asks it for its HUD piece.
     let wasm = std::fs::read(&wasm_in_mod).unwrap();
-    let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
+    let mut host = InterfaceHost::new(crate::programs::runtime::standard());
     host.reload(vec![Spec {
         mod_id: ID.to_owned(),
         mod_name: accepted.manifest.name.clone(),

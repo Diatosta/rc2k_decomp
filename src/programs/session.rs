@@ -3,10 +3,9 @@
 //! raises, shown over the race while they are fresh.
 
 use super::interface::{CallResult, EventCall, InterfaceHost, OverlayResult, Spec, Status};
-use super::interpreter::Interpreter;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 static HOST: Mutex<Option<InterfaceHost>> = Mutex::new(None);
@@ -39,7 +38,8 @@ fn host() -> MutexGuard<'static, Option<InterfaceHost>> {
 /// `f` with the session's interface host, made on first use.
 pub(crate) fn with<T>(f: impl FnOnce(&mut InterfaceHost) -> T) -> T {
     let mut guard = host();
-    let host = guard.get_or_insert_with(|| InterfaceHost::new(Arc::new(Interpreter::new())));
+    let host =
+        guard.get_or_insert_with(|| InterfaceHost::new(crate::programs::runtime::standard()));
     f(host)
 }
 
