@@ -209,7 +209,21 @@ fn a_wall_drawn_from_one_side_is_near_and_two_faces_back_to_back_are_both_sides(
     one.wall(0.0, 6.0, 12, 8.0, false, |_| vec![(1, 0, 1.5)]);
     let kind = scan_near(&one.image, &road(100.0)).kinds[0].clone();
     assert_eq!(kind.one_sided, 100);
-    assert!(matches!(kind.preset("A", &game_picture).1, Fit::Near(_)));
+    // Laid as the game has it: one side only, which is exact.
+    let (preset, fit) = kind.preset("A", &game_picture);
+    assert!(preset.unwrap().one_sided);
+    assert_eq!(fit, Fit::Exact);
+    // Most of a kind one-sided is laid one-sided, the rest told; most of it two-sided is laid
+    // two-sided, the one-sided rest told.
+    let mut mostly = kind.clone();
+    mostly.one_sided = 75;
+    let (preset, fit) = mostly.preset("A", &game_picture);
+    assert!(preset.unwrap().one_sided);
+    assert!(matches!(&fit, Fit::Near(w) if w[0].contains("25% of it is drawn from both sides")));
+    mostly.one_sided = 20;
+    let (preset, fit) = mostly.preset("A", &game_picture);
+    assert!(!preset.unwrap().one_sided);
+    assert!(matches!(&fit, Fit::Near(w) if w[0].contains("20% of it is drawn from one side")));
     // The same faces again with their corners listed the other way round: the back of each.
     let mut both = Course::new();
     both.wall(0.0, 6.0, 12, 8.0, false, |_| vec![(1, 0, 1.5)]);
@@ -224,6 +238,9 @@ fn a_wall_drawn_from_one_side_is_near_and_two_faces_back_to_back_are_both_sides(
     assert_eq!(found.kinds.len(), 1, "{found:?}");
     assert_eq!(found.kinds[0].one_sided, 0);
     assert_eq!(found.kinds[0].pieces, 12);
+    let (preset, fit) = found.kinds[0].preset("A", &game_picture);
+    assert!(!preset.unwrap().one_sided);
+    assert_eq!(fit, Fit::Exact);
 }
 
 #[test]
@@ -327,7 +344,7 @@ fn the_entries_name_each_kind_once_and_count_the_fits() {
     assert!(words.contains(&"1.5 m, pic 6"), "{words:?}");
     assert!(words.contains(&"1.5 m, pic 6 #2"), "{words:?}");
     assert!(words.contains(&"3 m, pic 12"), "{words:?}");
-    assert_eq!(entry.counts(), [2, 1, 0]);
+    assert_eq!(entry.counts(), [3, 0, 0]);
 }
 
 #[test]

@@ -185,7 +185,7 @@ const TOPICS: [Topic; 28] = [
             Block::Heading("A wall"),
             Block::Bullets(&[
                 "Walls are lines: pick the Lines tool (4), start a wall line with a click on the ground and click point after point; Fence, Wall, Stands and Tree wall set its size and make, Apply (Enter) builds it.",
-                "Thickness 0 is a thin wall; above 0 it is a solid block that many metres thick, with a top and closed ends. Stands puts the block across the line or to its left or right, and Sides and Top are two pictures. Layers pile more heights and pictures on the first.",
+                "Thickness 0 is a thin wall; above 0 it is a solid block that many metres thick, with a top and closed ends. Stands puts the block across the line or to its left or right, and Sides and Top are two pictures. Layers pile more heights and pictures on the first. A thin wall can be One side only (as the game's walls are: one face towards the road, seen from the right of the way the line runs, or from the left with Face the other way).",
                 "Select a wall's face (Move tool) and press Take the layers from the picked wall to copy a tree wall's layers. Select faces and press Wall line from the picked faces' corners to start a wall line through their corners (a wall's faces: along its foot, with the wall's look).",
             ]),
             Block::Heading("Good to know"),
@@ -262,7 +262,7 @@ const TOPICS: [Topic; 28] = [
             Block::Bullets(&[
                 "A preset is the whole look of a wall: the layers' heights and the pictures along the wall (its columns), how each picture lies, the post spacing, the thickness and whether the car meets it. A picture the stage lacks is added to the stage.",
                 "The Wall presets section lists the ready-made ones in groups and, under Yours, the player's own; a click sets the wall line to it. Rename and Delete are beside each of yours.",
-                "From the game's stages lists the walls of the game's own stages, read from your install the first time the list is shown (kept in var/rc2k_game_walls.toml until the game's files change): by region, then stage, each kind of wall along the road named by its stage, its layers' heights, its picture and its columns. Hover one for what differs from the stage's (drawn from one side only, crowns the game leaves off some pieces, a few pictures mixed); kinds no wall line can make are counted under the stage with why. Read this stage's walls lists the walls along the road of the stage being edited, a mod's stage too.",
+                "From the game's stages lists the walls of the game's own stages, read from your install the first time the list is shown (kept in var/rc2k_game_walls.toml until the game's files change): by region, then stage (a header with its count of looks, closed at first), each kind of wall along the road shown by its pictures with its heights and columns in small letters. Hover one for its whole name and what differs from the stage's (drawn from one side only, crowns the game leaves off some pieces, a few pictures mixed); kinds no wall line can make are counted under the stage with why. Read this stage's walls lists the walls along the road of the stage being edited, a mod's stage too.",
                 "Save as a new preset: name it, then From this wall keeps the wall line's settings as they are now, with the pattern; From picked faces takes them from the wall's faces picked with the Move tool (one stack of faces, or up to four stacks side by side along the wall for a pattern).",
                 "Your presets are kept in a file of their own, apart from any stage.",
             ]),
@@ -343,7 +343,7 @@ const TOPICS: [Topic; 28] = [
             Block::Heading("The picture over a face's own"),
             Block::Bullets(&[
                 "\"A texture of the list is put on\" chooses which picture a click sets: \"Face's picture\" (the face's own) or \"Picture over it\" (the second picture, laid over the first).",
-                "With \"Picture over it\" the section offers the picture's opacity at the picked corners: a slider with Set (0 clear, 255 full), \"Fade along the picked corners\" (0 at the first corner picked, full at the last) and \"Remove picture over it\".",
+                "The section shows the face's two pictures in two boxes (crossed when none) and always offers the picture over's opacity at the picked corners (greyed while the picked face has none): a slider with Set (0 clear, 255 full), \"Fade along the picked corners\" (0 at the first corner picked, full at the last) and \"Remove picture over it\".",
                 "Tab picks corners; with faces selected, every corner of them is meant.",
             ]),
         ],

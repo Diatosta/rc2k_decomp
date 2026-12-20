@@ -452,53 +452,79 @@ fn picked_face(ui: &Ui, editor: &Editor, table: &[u32]) {
     let face_number = editor.picked_face().unwrap_or_default();
     let second = second_texture_of(face);
     let textures = [("texture", texture_of(face)), ("over it", second)];
-    for (what, texture) in textures {
-        if texture == 0 && what == "over it" {
-            continue;
+    // The two pictures' boxes side by side (crossed when a picture is not there), then the words.
+    let side = FACE_SIDE * scale;
+    for (n, (what, texture)) in textures.into_iter().enumerate() {
+        if n > 0 {
+            ui.same_line();
         }
         let _id = ui.push_id(what);
-        let side = FACE_SIDE * scale;
-        let id = id_of_texture(editor, table, texture);
-        match id.as_ref().map(thumbs::look) {
-            Some(Look::Ready {
-                page,
-                top_left,
-                bottom_right,
-            }) => ui
-                .image_config(page, [side, side])
-                .uv0(top_left)
-                .uv1(bottom_right)
-                .build(),
-            _ => placeholder(ui, [side, side], id.is_none()),
-        }
-        ui.same_line();
         ui.group(|| {
-            if texture == 0 {
-                ui.text(format!("Face's {what}: none"));
-                let _wrap = ui.push_text_wrap_pos(0.0);
-                ui.text_disabled("Only the picture over it is drawn (as the game's water faces).");
-                return;
-            }
-            ui.text(format!("Face's {what}: number {texture}"));
-            match id {
-                Some(ref id) => {
-                    let kind = table[usize::from(texture)];
-                    ui.text(format!("{} (kind {kind})", id_name(id)));
-                    let _wrap = ui.push_text_wrap_pos(0.0);
-                    ui.text_disabled(source_words(editor, face_number, kind));
-                    let surfaces = editor
-                        .textures
-                        .iter()
-                        .find(|e| e.texture == texture)
-                        .map(|e| surface_words(&e.surfaces));
-                    ui.text(format!("Surface: {}", surfaces.unwrap_or_default()));
-                    if let Some(mark) = drawn_mark(editor, id_of_texture(editor, table, texture)) {
-                        ui.text(mark);
-                    }
-                }
-                None => ui.text_disabled("Not in the stage's table."),
-            }
+            face_box(ui, editor, table, texture, side);
+            ui.text_disabled(what);
         });
+    }
+    for (what, texture) in textures {
+        let _id = ui.push_id(what);
+        if texture == 0 {
+            ui.text(format!("Face's {what}: none"));
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            if what == "texture" {
+                ui.text_disabled("Only the picture over it is drawn (as the game's water faces).");
+            }
+            continue;
+        }
+        ui.text(format!("Face's {what}: number {texture}"));
+        match id_of_texture(editor, table, texture) {
+            Some(id) => {
+                let kind = table[usize::from(texture)];
+                ui.text(format!("{} (kind {kind})", id_name(&id)));
+                let _wrap = ui.push_text_wrap_pos(0.0);
+                ui.text_disabled(source_words(editor, face_number, kind));
+                let surfaces = editor
+                    .textures
+                    .iter()
+                    .find(|e| e.texture == texture)
+                    .map(|e| surface_words(&e.surfaces));
+                ui.text(format!("Surface: {}", surfaces.unwrap_or_default()));
+                if let Some(mark) = drawn_mark(editor, Some(id)) {
+                    ui.text(mark);
+                }
+            }
+            None => ui.text_disabled("Not in the stage's table."),
+        }
+    }
+}
+
+/// The picked face's picture over its own: `None` when no drawn face is picked, else whether it has one.
+pub(super) fn picked_has_over(editor: &Editor) -> Option<bool> {
+    let face = editor
+        .image
+        .faces
+        .get(editor.picked_face()? as usize)
+        .filter(|f| f[0] < 0x10)?;
+    Some(second_texture_of(face) != 0)
+}
+
+/// A square with the texture's picture, or a grey one (crossed when the texture is none or not in
+/// the table).
+fn face_box(ui: &Ui, editor: &Editor, table: &[u32], texture: u16, side: f32) {
+    let id = if texture == 0 {
+        None
+    } else {
+        id_of_texture(editor, table, texture)
+    };
+    match id.as_ref().map(thumbs::look) {
+        Some(Look::Ready {
+            page,
+            top_left,
+            bottom_right,
+        }) => ui
+            .image_config(page, [side, side])
+            .uv0(top_left)
+            .uv1(bottom_right)
+            .build(),
+        _ => placeholder(ui, [side, side], id.is_none()),
     }
 }
 

@@ -65,8 +65,9 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   spruce wall with a white foot, tall spruce wall), each with the heights, the pictures and the repeat of them along the wall that the game's stages
   give it; the tooltip of each says its layers, columns, post spacing and whether it is a thin wall or a block. Each is laid with the make it needs: a
   thin wall (one face seen from both sides, its layers piled up) or, for the stone wall block and the hedge block, a block.
+  A thin wall can be **One side only** (a check box in the wall's settings; off for the ready-made looks, on for a look read from the game's stages when most of that kind of wall is so): one face seen from one side, as the game's own walls are (towards the road, nothing behind it), not one seen from both. It is seen from the right-hand side of the way the line runs; **Face the other way** (shown with it) turns it to the left-hand side. A block is always seen from both sides.
   **From the game's stages** lists the walls of every stage of the game, read from your install (the program brings none of them) the first time
-  the section is shown, under the region of the stage's rally (a header to open, with how many looks it has) and the stage's name. The editor finds
+  the section is shown, under the region of the stage's rally (a header to open, with how many looks it has) and then the stage (a header to open, closed at first, named by the stage with its count of looks; the pictures of a closed stage are not made). A look is a row of its pictures (up to three columns, each layer's picture piled up) with its technical words (heights, picture, columns) in small grey letters; the whole name is the first line of its tooltip. The editor finds
   them as follows: every stack of upright faces (four corners each, 0.5 m high or more, one stacked on another by the edges they share) whose foot
   stands within 40 m of the road the route runs on is a piece of wall; two faces back to back are one piece seen from both sides; pieces whose feet
   end at one place are neighbours, strung into rows (a row parts where three pieces meet). Each row is cut into the stretches whose pieces' pictures
@@ -77,11 +78,11 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   rounded to 1/16 m, and "Solid" when most of its pieces stand on ground the car meets as a wall; a kind of fewer than 12 pieces in the stage is
   left out. Each is named by the stage, its layers' heights, the game's picture its first column shows at the foot and its columns
   (the stage's name, cut to the room a name has, then "1.5 m, pic 181" or "10+4.2 m, pic 127 x2": a 1.5 m wall of picture 181, a wall of a 10 m layer under a 4.2 m one, two columns; a second kind of the same words has "#2"). Hover one for its
-  layers, columns and post spacing and how near it comes to the stage's wall: "As the stage has it", or what differs: a wall drawn from one side only
-  in the stage (a wall line's faces are seen from both), crowns the game leaves off some pieces (laid on every piece), pictures the game mixes along it
+  layers, columns and post spacing and how near it comes to the stage's wall: "As the stage has it", or what differs: a wall of which part is drawn from the other number of sides than the look is laid
+  (a look is laid from one side only when most of the kind's pieces are, else from both), crowns the game leaves off some pieces (laid on every piece), pictures the game mixes along it
   (the most common laid), a height that changes much along it (laid at the mean). A kind no wall line can make (a pattern of more than 4 columns, more
   than 4 layers, 20 m or more high, a picture of the stage's own) is not listed: the stage says how many with the reasons on hover. With a game
-  install of the 36 stages the editor finds 427 kinds: 98 laid as the stage has them, 298 near (201 of them only by being seen from both sides), 31
+  install of the 36 stages the editor finds 427 kinds: 265 laid as the stage has them, 131 near (11 of them only by their sides), 31
   that a wall line cannot make; no game wall's foot is a walled border of the ground, so none is Solid. While the stages are read (a second, on a thread of its own) the section says "reading the game's stages...";
   the walls are kept in `var/rc2k_game_walls.toml` and read from there, made again when a stage's course or settings file changes (deleting the
   file is harmless). **Read this stage's walls** lists the stage being edited (a mod's stage too) the same way under "This stage", its pictures named
@@ -126,6 +127,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   thickness = 0               # millimetres, 0 to 50000; above 0 the wall is a block this thick
   stands = "centred"          # centred, left or right (only with a thickness)
   solid = true                # true when left out
+  one_sided = true            # a thin wall drawn from one side only, as the game's walls are; false when left out
   # top = { texture = "game:2948" }   # a block's top (only with a thickness)
 
   [[preset.layer]]            # from the ground up, 1 to 4 layers
@@ -137,8 +139,8 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   columns = [{ texture = "game:2017", order = 1 }, { texture = "game:2016", order = 1 }]
   ```
 
-  `name`, `make`, `spacing` and at least one layer are needed; `thickness` (0), `stands` (centred) and `solid` (true) may be left out, and
-  `stands` other than centred and `top` are taken only with a thickness. A name is at most 40 characters, with no space at its start or end;
+  `name`, `make`, `spacing` and at least one layer are needed; `thickness` (0), `stands` (centred), `solid` (true) and `one_sided` (false) may be left out, and
+  `stands` other than centred and `top` are taken only with a thickness, and `one_sided` only without one. A name is at most 40 characters, with no space at its start or end;
   the layers together are less than 20000 millimetres high; the file holds at most 256 presets and 1 MB.
   Every layer has the same number of columns (1 to 4). A picture is `texture = "game:<number>"` (a texture kind of the game's own, 1 to 63999; any other number refuses the file) or `texture = "added:<mod>/<picture>"` (a picture a mod adds; it has no `record`) with an optional `order` (0 to 7, 0 when left
   out) and an optional `record` (the texture's own record, 256 hexadecimal digits, for a picture laid in a window of its own). A file that

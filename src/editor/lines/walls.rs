@@ -165,6 +165,28 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
             l.spec = Spec::Wall(Wall { stands, ..fence });
         });
     }
+    if !thick {
+        let mut one_sided = fence.one_sided;
+        if ui.checkbox("One side only", &mut one_sided) {
+            edit(editor, |l, _| {
+                l.spec = Spec::Wall(Wall { one_sided, ..fence });
+            });
+        }
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(ui, ONE_SIDED_HELP);
+        }
+        if one_sided {
+            let mut turned = fence.turned;
+            if ui.checkbox("Face the other way", &mut turned) {
+                edit(editor, |l, _| {
+                    l.spec = Spec::Wall(Wall { turned, ..fence });
+                });
+            }
+            if ui.is_item_hovered() {
+                crate::editor::hint::tip(ui, TURNED_HELP);
+            }
+        }
+    }
     let mut solid = fence.solid;
     if ui.checkbox("Solid: the car meets a wall", &mut solid) {
         edit(editor, |l, _| {
@@ -400,3 +422,10 @@ pub(super) fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
         }
     }
 }
+
+const ONE_SIDED_HELP: &str = "A thin wall is made of one face seen from both sides. With this on it is seen \
+     from one side only, as the game's own walls are (one face towards the road and nothing behind it): \
+     it has half the faces to draw and nothing shows through from the back. From behind it is not drawn.";
+
+const TURNED_HELP: &str = "A wall seen from one side is seen from the right-hand side of the way the line \
+     runs (the way its points were put down). Turned, it is seen from the left-hand side.";

@@ -825,7 +825,15 @@ impl WallKind {
                 self.varied
             ));
         }
-        if self.one_sided > 0 {
+        // The game's walls are one face towards the road: a kind most of whose pieces are is laid
+        // so, and the pieces drawn from both sides (back to back, or marked two-sided) are told.
+        let one_sided = self.one_sided * 2 > 100;
+        if one_sided && self.one_sided < 100 {
+            near.push(format!(
+                "{}% of it is drawn from both sides, laid drawn from one",
+                100 - self.one_sided
+            ));
+        } else if !one_sided && self.one_sided > 0 {
             near.push(format!(
                 "{}% of it is drawn from one side only, laid drawn from both",
                 self.one_sided
@@ -838,6 +846,7 @@ impl WallKind {
             thickness: 0,
             stands: Stands::Centred,
             solid: self.solid,
+            one_sided,
             top: None,
             layers,
         };
@@ -940,7 +949,7 @@ impl StageEntry {
 }
 
 /// The cache file's format.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 /// The most bytes the cache file may be, and walls it may hold.
 pub const MOST_BYTES: usize = 1 << 21;
 pub const MOST_WALLS: usize = 4096;

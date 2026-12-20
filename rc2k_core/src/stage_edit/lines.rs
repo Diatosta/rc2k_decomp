@@ -201,6 +201,14 @@ pub struct Wall {
     /// Where a block stands in relation to the line.
     #[serde(default)]
     pub stands: super::thick_wall::Stands,
+    /// Whether a thin wall's faces are drawn from one side only, as the game's own walls are (one
+    /// face towards the road, nothing behind), instead of from both. A block has no such choice.
+    #[serde(default)]
+    pub one_sided: bool,
+    /// Which side a one-sided wall is seen from: by default the right-hand side of the way the
+    /// line runs, turned the left-hand side.
+    #[serde(default)]
+    pub turned: bool,
     /// The bands above the first (which is `height` high with `texture`), from the ground up, like
     /// the game's tree walls; the first with no height ends the list.
     #[serde(default)]
@@ -249,6 +257,8 @@ impl Default for Wall {
             thickness: 0,
             top_texture: 0,
             stands: super::thick_wall::Stands::Centred,
+            one_sided: false,
+            turned: false,
             more: [WallBand::default(); MORE_BANDS],
             pattern: super::wall_pattern::Pattern::default(),
         }
@@ -1762,8 +1772,11 @@ fn build_wall_run(
             ..look
         }
     };
+    // A thin wall seen from one side only has its faces without the two-sided mark; a block's faces
+    // are always seen from both.
+    let one_sided = fence.one_sided && fence.thickness == 0;
     let look = Look {
-        kind: TWO_SIDED,
+        kind: if one_sided { 0 } else { TWO_SIDED },
         texture: fence.texture,
         switches: NOT_DRIVEN_ON,
         ..Look::default()
@@ -1840,13 +1853,21 @@ fn build_wall_run(
         }
         for k in 0..path.len() - 1 {
             for b in 0..bands.textures.len() {
+                // The corners listed top left, top right, bottom left, bottom right as seen from
+                // the side the face is drawn from: a one-sided face is seen from the right of the
+                // way the line runs, or the left when turned.
+                let (from, to) = if one_sided && fence.turned {
+                    (k + 1, k)
+                } else {
+                    (k, k + 1)
+                };
                 made.faces.push(unlit(
                     piece_look(look, b, k),
                     [
-                        rows[b + 1][k],
-                        rows[b + 1][k + 1],
-                        rows[b][k],
-                        rows[b][k + 1],
+                        rows[b + 1][from],
+                        rows[b + 1][to],
+                        rows[b][from],
+                        rows[b][to],
                     ],
                 ));
             }
@@ -2764,6 +2785,59 @@ mod tests {
         assert!(!under.is_empty() && !outside.is_empty());
         assert!(under.iter().all(under_block), "{under:?}");
         assert!(!outside.iter().any(under_block), "{outside:?}");
+    }
+
+    #[test]
+    fn a_one_sided_wall_is_seen_from_the_right_of_its_line_or_the_left_when_turned() {
+        let image = straight(8, 0, 0);
+        let ground = Ground::new(&image, |_| true);
+        let mut l = line(&[(5_000, 100), (30_000, 100)]);
+        let Spec::Wall(f) = l.spec else {
+            unreachable!()
+        };
+        let f = Wall {
+            snap: false,
+            solid: false,
+            ..f
+        };
+        l.spec = Spec::Wall(f);
+        let none = std::collections::HashSet::new();
+        let built = |wall: Wall| build_wall(&l, &wall, &ground, &image, &all, &none).unwrap();
+        // The line runs along +x, so its right is -z. A face is seen from the side its first
+        // triangle's normal points to; the normal's z share is x1*y2 - y1*x2 of two edges.
+        let normal_z = |made: &Made, face: &AddedFace| -> f64 {
+            let c: Vec<Point> = face.points[..3]
+                .iter()
+                .map(|&p| made.points[p as usize - image.points.len()])
+                .collect();
+            let v = |b: usize, k: usize| f64::from(c[b][k]) - f64::from(c[0][k]);
+            v(1, 0) * v(2, 1) - v(1, 1) * v(2, 0)
+        };
+        let both = built(f);
+        assert!(both.faces.iter().all(|f| f.look.kind & TWO_SIDED != 0));
+        let one = Wall {
+            one_sided: true,
+            ..f
+        };
+        let right = built(one);
+        let left = built(Wall {
+            turned: true,
+            ..one
+        });
+        assert_eq!(right.faces.len(), both.faces.len());
+        for (made, towards_right) in [(&right, true), (&left, false)] {
+            assert!(!made.faces.is_empty());
+            for face in &made.faces {
+                assert_eq!(face.look.kind & TWO_SIDED, 0);
+                assert_eq!(normal_z(made, face) < 0.0, towards_right);
+            }
+        }
+        // A block has no one-sided choice: its faces stay seen from both sides.
+        let block = built(Wall {
+            thickness: 2_000,
+            ..one
+        });
+        assert!(block.faces.iter().all(|f| f.look.kind & TWO_SIDED != 0));
     }
 
     #[test]

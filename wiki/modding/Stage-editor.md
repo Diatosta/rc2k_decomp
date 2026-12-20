@@ -789,7 +789,7 @@ showing by an opacity at each of the face's four corners (0 clear to 255 full; t
 are made so). The browser's switch "A click puts a texture on" chooses which picture a click sets: **Face's picture**
 sets only the face's own (a picture over it stays),
 **Picture over it** sets only the second picture of the selected faces (it shows whole at once on a face that showed none:
-full opacity at its corners), as one step. With that choice the section offers the opacity: a line saying what the picked corners show now (one value, or *mixed* lowest..highest, counting only the faces with a picture over their own; the slider starts at it, the lowest when they differ), a slider and **Set**, which gives every
+full opacity at its corners), as one step. The section shows the face's two pictures in two boxes side by side (a box is crossed when the face has none there) and always offers the opacity (greyed, with the reason on hover, while the picked face has no picture over its own): a line saying what the picked corners show now (one value, or *mixed* lowest..highest, counting only the faces with a picture over their own; the slider starts at it, the lowest when they differ), a slider and **Set**, which gives every
 picked corner (Tab picks corners; with faces selected, every corner of them) that opacity in the faces that use it;
 **Fade along the picked corners**, which makes the opacity go from 0 at the first corner picked to full (255) at the last,
 each picked corner taking how far along the way from the first to the last it stands (a corner beyond an end takes that
