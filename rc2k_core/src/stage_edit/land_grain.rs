@@ -1046,7 +1046,7 @@ pub(super) mod tests {
     use super::super::lines::{Line, Spec};
     use super::super::look::Look;
     use super::super::overlaps;
-    use super::super::road_line::{Built, JunctionBuild, Road, build_stage_pictured};
+    use super::super::road_line::{Built, Road, build_stage_pictured};
     use super::super::road_work::RoadWork;
     use super::*;
     use crate::race::extended_course::{ExtraTexture, Extras};
@@ -1073,18 +1073,13 @@ pub(super) mod tests {
         })
     }
 
-    /// The road lines of a lines file, with their junctions and the land's face size set.
-    fn roads_of(
-        list: &EditList,
-        junctions: JunctionBuild,
-        step: Option<(i32, Option<i32>)>,
-    ) -> Vec<(Line, Road)> {
+    /// The road lines of a lines file, with the land's face size set.
+    fn roads_of(list: &EditList, step: Option<(i32, Option<i32>)>) -> Vec<(Line, Road)> {
         list.lines
             .iter()
             .filter_map(|l| match &l.spec {
                 Spec::Road(r) => {
                     let road = Road {
-                        junctions,
                         land_step: step.map_or(r.land_step, |s| s.0),
                         land_reach: step.map_or(r.land_reach, |s| s.1),
                         ..*r
@@ -1208,7 +1203,7 @@ pub(super) mod tests {
     #[test]
     fn the_coarse_grain_lays_the_owners_tracks_byte_for_byte_as_before() {
         // The hashes of the courses the builder made before the land had a face size.
-        // The patch junctions' rows are taken again whenever the patch builder itself changes
+        // The rows are taken again whenever the junctions' builder itself changes
         // (the last times: the ground's faces made to meet at their corners at the coarse grain
         // too, which cuts a few faces of the 19 December track's ground; and the land hung from
         // the roads' edges as the junctions lay them, which moves the ground's heights by the
@@ -1220,31 +1215,25 @@ pub(super) mod tests {
         // they were but for that land (224 to 465 new faces of ground a stage, all but 4 to 25 of
         // them with a corner below the flat height) and 2 or 3 flat faces beside it cut another
         // way.
-        // The hubs rows were taken again when the holes a road leaves inside its own tight bends
-        // came to be closed: each track gains two faces of ground and nothing else (1214: slivers
-        // at x -499 m, z -138 m and -150 m, inside the sharp turn there; 1219: at x -696 m, z 413 m
-        // by the loop at the start and at x -603 m, z -580 m inside the bend there).
         // All four were taken again when the replay cameras came to be laid by the road kit's rule
         // (`rc2k_roadkit::camera::place`): the faces and points before the cameras are as they were.
+        // Both were taken again when the junctions came to be laid as middles the roads end at
+        // (the hubs' rows went with the hubs): the faces of every junction are others.
         let golden = [
-            ("1219", JunctionBuild::Patch, 0x2af8_b7e2_9bbc_e45c_u64),
-            ("1219", JunctionBuild::Hubs, 0xce36_7678_d658_5aee),
-            ("1214", JunctionBuild::Patch, 0xf578_1d19_b274_a797),
-            ("1214", JunctionBuild::Hubs, 0xa392_279d_a16f_518f),
+            ("1219", 0xd569_6326_2678_f710_u64),
+            ("1214", 0x92e2_a100_fece_39be),
         ];
         let mut changed = Vec::new();
-        for (name, junctions, hash) in golden {
+        for (name, hash) in golden {
             let text = match name {
                 "1219" => include_str!("testdata/owner_track_1219_lines.toml"),
                 _ => include_str!("testdata/owner_track_1214_lines.toml"),
             };
             let list = EditList::parse(text).unwrap();
-            let b = build(&roads_of(&list, junctions, None)).unwrap();
+            let b = build(&roads_of(&list, None)).unwrap();
             let got = fnv(&b.image.pack());
             if got != hash {
-                changed.push(format!(
-                    "{name} {junctions:?}: {got:#018x}, it was {hash:#018x}"
-                ));
+                changed.push(format!("{name}: {got:#018x}, it was {hash:#018x}"));
             }
         }
         assert!(changed.is_empty(), "{changed:#?}");
@@ -1254,7 +1243,7 @@ pub(super) mod tests {
     /// face size of `step` millimetres.
     fn raised_track(step: i32) -> Built {
         let list = EditList::parse(include_str!("testdata/owner_track_1214_lines.toml")).unwrap();
-        let mut roads = roads_of(&list, JunctionBuild::Patch, Some((step, Some(200_000))));
+        let mut roads = roads_of(&list, Some((step, Some(200_000))));
         for (line, road) in &mut roads {
             if road.main {
                 let n = line.points.len();
@@ -1511,14 +1500,6 @@ pub(super) mod tests {
         let path = std::env::var("RC2K_LAND_GRAIN_LINES").expect("RC2K_LAND_GRAIN_LINES");
         let list = EditList::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
         let checks = std::env::var("RC2K_LAND_GRAIN_CHECKS").is_ok();
-        let junctions = list
-            .lines
-            .iter()
-            .find_map(|l| match &l.spec {
-                Spec::Road(r) if r.main => Some(r.junctions),
-                _ => None,
-            })
-            .unwrap_or_default();
         let reaches: Vec<i32> = std::env::var("RC2K_LAND_GRAIN_REACHES").map_or_else(
             |_| vec![default_land_reach(DEFAULT_LAND_STEP)],
             |v| {
@@ -1535,7 +1516,7 @@ pub(super) mod tests {
                 continue;
             }
             let started = std::time::Instant::now();
-            let made = build(&roads_of(&list, junctions, Some((step, Some(reach)))));
+            let made = build(&roads_of(&list, Some((step, Some(reach)))));
             let took = started.elapsed().as_secs_f64();
             match made {
                 Err(e) => println!(
@@ -1648,7 +1629,7 @@ pub(super) mod tests {
     fn track_1214_at(step: i32) -> (Vec<Line>, Built, Extras, Vec<u8>) {
         use super::super::road_apply::course_file;
         let list = EditList::parse(include_str!("testdata/owner_track_1214_lines.toml")).unwrap();
-        let roads = roads_of(&list, JunctionBuild::Patch, Some((step, None)));
+        let roads = roads_of(&list, Some((step, None)));
         let built = build(&roads).unwrap();
         let extras = Extras {
             textures: (256..400)

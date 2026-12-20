@@ -223,8 +223,7 @@ pub fn lines() -> Vec<Line> {
     two[2].ford = Some(ford());
     two[3].ford = Some(ford());
     add(false, two);
-    // 11. A bend with a radius under the least, a hairpin whose arms are within their own width,
-    // (the square corner turning 142 degrees is the main road's end).
+    // 11. A bend with a radius under the least, a hairpin whose arms are within their own width.
     let mut tight = vec![
         point(-600.0, -550.0),
         point(-450.0, -550.0),
@@ -243,18 +242,6 @@ pub fn lines() -> Vec<Line> {
             point(-300.0, -538.0),
         ],
     );
-    // A square corner turning 142 degrees, 160 m along a road, with a leg of 200 m after it (the
-    // junction of a corner reaches up to 90 m along each leg).
-    let turn = 142.0f64.to_radians();
-    let mut mitre: Vec<LinePoint> = (0..5)
-        .map(|k| point(450.0 + 40.0 * f64::from(k), -700.0))
-        .collect();
-    mitre.push(point(
-        610.0 + 200.0 * portable::cos(turn),
-        -700.0 + 200.0 * portable::sin(turn),
-    ));
-    mitre[4].corner = Some(3000);
-    add(false, mitre);
     // 12. A stream passing under the main road 12 m from the junction at x = 620.
     let mut stream = Line::new(
         id,
@@ -315,18 +302,12 @@ mod tests {
         );
         let all: Vec<&str> = made.warnings.iter().map(|w| w.message.as_str()).collect();
         for want in [
-            "has a ford",
-            "are too close",
-            "slantwise",
-            "runs along",
-            "two junctions are",
-            "bends in its height too sharply",
+            "a ford lies in a junction",
             "needs 12 m of road",
             "too steep or uneven",
             "too near each other",
             "the bend's radius",
             "comes within",
-            "the square corner",
         ] {
             assert!(
                 all.iter().any(|w| w.contains(want)),

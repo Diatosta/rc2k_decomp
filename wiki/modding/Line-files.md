@@ -114,8 +114,7 @@ more. The line itself holds what is the whole line's:
 | `split_every` | at least 100 000 | needed | The spacing of the timed places along the main road. |
 | `kerb_radius` | 0 to 60 000 | 3000 | The radius, in millimetres, of the kerbs round the corners where the road starts or ends on another road: 0 is a sharp corner. A point's own `corner` overrides it. Not written when it is 3000. |
 | `blend_length` | 1000 to 60 000 | 8000 | The metres (in millimetres) the road keeps free for easing between two near junctions and its drawn curve. Not written when it is 8000. |
-| `junctions` | `"hubs"` or `"patch"` | `"hubs"` | How the stage's junctions are built; the **main road's** value is the stage's (the other roads' is ignored). `"hubs"`: the hubs and claims the builder has always laid. `"patch"`: the patch builder (see [Stage editor lines](Stage-editor-lines), "Patch junctions"). Not written when it is `"hubs"`. |
-| `corner_fill` | `"mirrored"` or `"arc"` | `"mirrored"` | With `junctions = "patch"`: what the road surface inside a rounded corner shows; the **main road's** value is the stage's. `"mirrored"`: the road's picture turned over the road's edge. `"arc"`: the edge of the picture along the corner's arc, piece by piece (see [Stage editor lines](Stage-editor-lines), "Rounded corners"). Not written when it is `"mirrored"`. |
+| `junctions`, `corner_fill` | (retired) | | Earlier files chose between two junction builders with `junctions` (`"hubs"` or `"patch"`) and, for one of them, what a rounded corner showed with `corner_fill` (`"mirrored"` or `"arc"`). There is one builder now (see [Stage editor lines](Stage-editor-lines), "How a junction is laid"): both keys are read and passed over, the editor says so when it opens the file, and the next save writes the line without them. A stage whose main road had either is to be applied again: its junctions are laid as the builder lays them now. |
 | `main` | true / false | true | The stage's main road (the route, the timed places, the cameras and the map are its); false: a secondary road that joins the roads it meets. |
 | `gates` | true / false | true | The main road stands the game's posts at the start line, the splits and the finish. |
 | `ends` | `"past_points"` or `"at_points"` | `"past_points"` | The main road: `"at_points"`, the road ends at its first and last points and the run-up and run-out (7 checkpoints each) are inside the line, the start line a run-up after the first point and the finish a run-out before the last unless a point's `route_end` places them; `"past_points"`, the start line is on the first point, the finish on the last, and the road goes on straight past them for the run-up and run-out (how every road line was built before the choice; a file that does not say is this). A new road line of the editor is `"at_points"`. Not written when it is `"past_points"`. |
@@ -191,9 +190,10 @@ ease = 30000
 
 A section without them has land that follows the road on both sides. The road's own `land` key of earlier files
 (`"banked"` or `"eased"`: every stage's land is one surface with its roads now) is retired: on a road line this
-one retired key is ignored when the file is read (a line of `rc2k.log` names the file, the line and the key) and
+retired key is ignored when the file is read (a line of `rc2k.log` names the file, the line and the key) and
 is not written when the file is saved, and every other key that is not listed is refused. A line that was built
-with `land = "eased"` stays built; one with `"banked"` is to be applied again.
+with `land = "eased"` stays built; one with `"banked"` is to be applied again. The retired keys `junctions` and
+`corner_fill` (in the table above) are passed over the same way.
 
 The **land** (`[line.points.land]`) from a point on (the settings ease straight to the next point that has them):
 

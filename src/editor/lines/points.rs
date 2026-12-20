@@ -286,7 +286,7 @@ pub(super) fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line,
 }
 
 /// The kerb radius of an end of a secondary road: where the road starts or ends on another road its
-/// mouth is a hub with kerbs of this radius (the junction palette's 3 m until it is set).
+/// corners are rounded with kerbs of this radius (the junction palette's 3 m until it is set).
 pub(super) fn end_kerb_option(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
     let mm = line_tool::kerb_field(line, &road, k).unwrap_or_default();
     let mut kerb = f64::from(mm) / 1000.0;

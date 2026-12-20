@@ -19,9 +19,7 @@ use super::lines::{LinePoint, Poles, Spec, Wall};
 use super::lines_tie::Tie;
 use super::look::Look;
 use super::road_blend::PictureBlend;
-use super::road_line::{
-    CornerFill, DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, JunctionBuild, Road,
-};
+use super::road_line::{DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, Road};
 use super::road_looks::PictureTurns;
 use super::road_over::Fades;
 use super::road_route::RoadEnds;
@@ -79,10 +77,14 @@ pub struct RoadText {
         skip_serializing_if = "is_default_blend_length"
     )]
     pub blend_length: i32,
-    #[serde(default, skip_serializing_if = "JunctionBuild::is_default")]
-    pub junctions: JunctionBuild,
-    #[serde(default, skip_serializing_if = "CornerFill::is_default")]
-    pub corner_fill: CornerFill,
+    /// Retired: which of two builders laid the stage's junctions, and what one of them showed in
+    /// its rounded corners (there is one builder now). Read, told (`Upgrade::JunctionKeys`) and
+    /// passed over: a line saved with either is not what its stage was made from, so its check
+    /// number stays the old one and the stage is built again.
+    #[serde(default, skip_serializing)]
+    pub junctions: Option<Retired>,
+    #[serde(default, skip_serializing)]
+    pub corner_fill: Option<Retired>,
     #[serde(default, skip_serializing_if = "RoadEnds::is_default")]
     pub ends: RoadEnds,
     /// Retired: how the whole road's land was laid (`"banked"` or `"eased"`; every stage's land is
@@ -100,6 +102,17 @@ pub struct RoadText {
     /// The first section of a line with no points (with points, the first point holds it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<RoadSection>,
+}
+
+/// The value of a retired key that is read and passed over: whatever text the file has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(from = "String")]
+pub struct Retired;
+
+impl From<String> for Retired {
+    fn from(_: String) -> Self {
+        Retired
+    }
 }
 
 /// The value of the retired key `land` of a road whose land followed its roads, as it is laid now.
@@ -155,8 +168,8 @@ impl RoadText {
             gates: road.gates,
             kerb_radius: road.kerb_radius,
             blend_length: road.blend_length,
-            junctions: road.junctions,
-            corner_fill: road.corner_fill,
+            junctions: None,
+            corner_fill: None,
             ends: road.ends,
             land: None,
             land_step: road.land_step,
@@ -198,8 +211,6 @@ impl RoadText {
             gates: self.gates,
             kerb_radius: self.kerb_radius,
             blend_length: self.blend_length,
-            junctions: self.junctions,
-            corner_fill: self.corner_fill,
             ends: self.ends,
             land_step: self.land_step,
             land_reach: self.land_reach,
@@ -255,6 +266,9 @@ pub enum Upgrade {
     },
     /// The line had the retired key `land`: it is passed over, and not written again.
     LandKey,
+    /// The line had a retired key of the junctions' builders (`junctions`, `corner_fill`): it is
+    /// passed over, and not written again.
+    JunctionKeys,
 }
 
 /// A line read in an older shape: its label and what there is to tell.
@@ -277,7 +291,7 @@ impl ReadNote {
 
     /// Whether it tells of a line written in the older shape (else of a retired key).
     pub fn older_shape(&self) -> bool {
-        self.upgrade != Upgrade::LandKey
+        !matches!(self.upgrade, Upgrade::LandKey | Upgrade::JunctionKeys)
     }
 }
 
@@ -287,6 +301,9 @@ impl Upgrade {
         match self {
             Upgrade::LandKey => format!(
                 "{label} has the retired key `land`: it is passed over (every stage's land is one surface with its roads) and the next save writes the line without it"
+            ),
+            Upgrade::JunctionKeys => format!(
+                "{label} has a retired key of the junctions' builders (`junctions` or `corner_fill`): it is passed over (every junction is laid as a middle the roads end at) and the next save writes the line without it; Apply builds the stage's junctions so"
             ),
             Upgrade::LooksMoved => format!(
                 "{label} was saved before every road line had a first section: its looks are the section at point 1 now (the road is built the same)"
@@ -322,6 +339,8 @@ pub struct Read {
     pub upgrade: Option<Upgrade>,
     /// Whether the line had the retired key `land` (`Upgrade::LandKey`).
     pub retired_land: bool,
+    /// Whether the line had a retired key of the junctions' builders (`Upgrade::JunctionKeys`).
+    pub retired_junctions: bool,
 }
 
 /// The line `label` as the file has it: `spec`, `points`, its check number `made_for` and its `tie`.
@@ -339,6 +358,7 @@ pub fn read(
         SpecText::Road(text) => text,
     };
     let retired_land = text.land.is_some();
+    let retired_junctions = text.junctions.is_some() || text.corner_fill.is_some();
     // A line saved with the land that followed its roads was made as it is made now.
     let same_land = text.land.as_deref() == Some(EASED_LAND);
     let legacy = text.legacy_section(label)?;
@@ -400,6 +420,7 @@ pub fn read(
         made_for,
         upgrade,
         retired_land,
+        retired_junctions,
     })
 }
 
@@ -410,6 +431,7 @@ fn plain(spec: Spec, points: Vec<LinePoint>, made_for: Option<u32>) -> Read {
         made_for,
         upgrade: None,
         retired_land: false,
+        retired_junctions: false,
     }
 }
 
@@ -536,8 +558,9 @@ z = 120000
 smooth = true
 "#;
 
-    /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines build.
-    const OLD_COURSE: (u64, usize) = (0xf291_bd08_6fd1_1b2d, 82928);
+    /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines build
+    /// (their junction as a middle the roads end at).
+    const OLD_COURSE: (u64, usize) = (0xed89_2cfe_9d4a_7c60, 75512);
 
     fn look(kind: u8, texture: u16) -> Look {
         Look {

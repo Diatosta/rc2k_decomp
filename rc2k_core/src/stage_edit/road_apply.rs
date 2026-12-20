@@ -808,45 +808,15 @@ pub fn message(label: &str, laid: &Laid, finished: &Finished) -> String {
     )
 }
 
-/// What marks a build's note as telling of a junction laid by claims (the other notes tell of
-/// junctions laid as hubs: sidewalks on one road only, and the like).
-const BY_CLAIMS: &str = "laid by claims";
-
-/// How many of a build's notes tell of a junction laid by claims.
-fn junctions_by_claims(notes: &[String]) -> usize {
-    notes.iter().filter(|n| n.contains(BY_CLAIMS)).count()
-}
-
-/// What an Apply's message says of the build's notes about junctions, none where there are none:
-/// plainer junctions only where some were laid by claims.
+/// What an Apply's message says of the build's notes, none where there are none.
 pub fn junction_notes_tail(notes: &[String]) -> Option<String> {
-    let plainer = junctions_by_claims(notes);
-    if notes.is_empty() {
-        None
-    } else if plainer == 0 {
-        Some(format!(
-            "{} note(s) about junctions (the Lines panel)",
-            notes.len()
-        ))
-    } else {
-        Some(format!(
-            "{plainer} junction(s) could not be laid as curved hubs and are plainer (why: the Lines panel)"
-        ))
-    }
+    (!notes.is_empty())
+        .then(|| format!("{} note(s) about the build (the Lines panel)", notes.len()))
 }
 
-/// The heading over the build's notes about junctions in the Lines panel: a warning of junctions
-/// that may look wrong only where some were laid by claims.
+/// The heading over the build's notes in the Lines panel.
 pub fn junction_notes_heading(notes: &[String]) -> String {
-    let plainer = junctions_by_claims(notes);
-    if plainer == 0 {
-        format!("{} note(s) about junctions:", notes.len())
-    } else {
-        format!(
-            "Warning: {} note(s) about junctions, {plainer} of them laid by claims, not as a curved hub (such a junction may look wrong at its corner; the stage still saves):",
-            notes.len()
-        )
-    }
+    format!("{} note(s) about the build:", notes.len())
 }
 
 #[cfg(test)]
@@ -1113,9 +1083,9 @@ mod tests {
         assert_eq!(
             applied.pin,
             Pin {
-                bytes: 58724,
-                check: 4_011_536_336,
-                message: "Road line 1 built: the stage is made again, 513 m between the start line and the finish line, 64 checkpoints, 2 split(s); 724 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 724 of 65536, at Road line 1, 0 m along it (Ctrl+Z takes it back)".to_owned(),
+                bytes: 58788,
+                check: 3_011_202_245,
+                message: "Road line 1 built: the stage is made again, 513 m between the start line and the finish line, 64 checkpoints, 2 split(s); 725 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 725 of 65536, at Road line 1, 0 m along it; 1 note(s) about the build (the Lines panel) (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert_eq!(applied.laid.sculpted, 0);
@@ -1142,9 +1112,9 @@ mod tests {
         assert_eq!(
             applied.pin,
             Pin {
-                bytes: 82240,
-                check: 2_402_548_090,
-                message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground; 958 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 958 of 65536, at Road line 1, 0 m along it (Ctrl+Z takes it back)".to_owned(),
+                bytes: 70364,
+                check: 5_691_844,
+                message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground; 881 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 881 of 65536, at Road line 1, 0 m along it; 2 note(s) about the build (the Lines panel) (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert_eq!(applied.finished.others, vec![4]);
@@ -1295,9 +1265,9 @@ mod tests {
         assert_eq!(
             again.pin,
             Pin {
-                bytes: 59388,
-                check: 1_631_218_922,
-                message: "Road line 1 built: the stage is made again, 519 m between the start line and the finish line, 65 checkpoints, 2 split(s); the stage's other 1 line(s) are applied again on the new ground; 732 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 732 of 65536, at Road line 1, 0 m along it; hand work kept: 1 look change(s), 1 removal(s) (Ctrl+Z takes it back)".to_owned(),
+                bytes: 59804,
+                check: 2_815_187_026,
+                message: "Road line 1 built: the stage is made again, 519 m between the start line and the finish line, 65 checkpoints, 2 split(s); the stage's other 1 line(s) are applied again on the new ground; 737 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 737 of 65536, at Road line 1, 0 m along it; hand work kept: 1 look change(s), 1 removal(s); 1 note(s) about the build (the Lines panel) (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert!(!again.laid.carried.unfit);
@@ -1699,32 +1669,6 @@ mod tests {
         let applied = apply(&image, &session, 1).unwrap();
         assert!(course_file(&applied.laid.built, &Extras::default(), "road line 1").is_ok());
         assert!(applied.finished.file.len() <= MOD_COURSE_ROOM);
-    }
-
-    #[test]
-    fn only_junctions_laid_by_claims_are_told_as_plainer() {
-        let sidewalks = "the junction on Secondary road line 2 62 m along it: Secondary road line 2 has sidewalks and Secondary road line 3 has none, so the kerb and the sidewalk follow the corners".to_owned();
-        let claims = "Secondary road line 2 forks off Road line 1 at 16 degrees, 349 m along it: that junction is laid by claims, not as a curved hub (a hub needs at least 30 degrees)".to_owned();
-        assert_eq!(junction_notes_tail(&[]), None);
-        // Notes of junctions that are hubs speak of no claims and no plainer junction.
-        let hubs = [sidewalks.clone(), sidewalks.clone()];
-        let tail = junction_notes_tail(&hubs).unwrap();
-        assert_eq!(tail, "2 note(s) about junctions (the Lines panel)");
-        let heading = junction_notes_heading(&hubs);
-        assert_eq!(heading, "2 note(s) about junctions:");
-        assert!(!heading.contains("claims") && !heading.contains("Warning"));
-        // One of three laid by claims: that one is counted.
-        let mixed = [sidewalks.clone(), claims, sidewalks];
-        let tail = junction_notes_tail(&mixed).unwrap();
-        assert!(
-            tail.starts_with("1 junction(s) could not be laid as curved hubs"),
-            "{tail}"
-        );
-        let heading = junction_notes_heading(&mixed);
-        assert!(
-            heading.starts_with("Warning: 3 note(s) about junctions, 1 of them laid by claims"),
-            "{heading}"
-        );
     }
 
     #[test]

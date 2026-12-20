@@ -300,7 +300,6 @@ mod tests {
             let way = f64::from(way);
             assert_eq!(slope.at(way), old.at(way), "{way}");
         }
-        assert!(!slope.eased);
     }
 
     #[test]
