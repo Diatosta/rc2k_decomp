@@ -94,13 +94,10 @@ impl Footprint {
             .collect();
         let places: Vec<V2> = along.iter().map(|&s| prep.centre.at(s)).collect();
         let mut ways: Vec<V2> = along.iter().map(|&s| prep.centre.tangent(s)).collect();
-        // Where the land follows the road: the land of each cut.
-        let land: Vec<LandCut> = match &prep.land {
-            Some(land) => (0..n)
-                .map(|i| land_cut(prep, land, along[i], places[i], inner[i], &cross[i]))
-                .collect(),
-            None => Vec::new(),
-        };
+        // The land of each cut.
+        let land: Vec<LandCut> = (0..n)
+            .map(|i| land_cut(prep, &prep.land, along[i], places[i], inner[i], &cross[i]))
+            .collect();
         if plan.split_corners {
             // A square corner is cut twice, once facing along each leg.
             for m in &prep.centre.mitres {

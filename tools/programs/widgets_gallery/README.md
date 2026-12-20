@@ -176,11 +176,11 @@ slideshow of a car), `Car` (the 3D model of a car, turning) and `Stage` (the rou
 its country or without). Left and right go from one to the next; the caption of the one in front is on the button
 at the foot of the screen.
 
-**10. `screens_page`** is page 5: eight buttons and a `Fact`. A page is the program's own (the game lays out its
+**10. `screens_page`** is page 5: nine buttons and a `Fact`. A page is the program's own (the game lays out its
 widgets); the buttons show **game screens** instead: the game's own screens, with the mod's words, picture or
 offer in place of the game's, and a line "mod: Widgets gallery" under their title. The buttons answer with
 `question_screen()`, `picture_screen()`, `players_screen()`, `ring_screen()`, `stage_screen()`,
-`stage_page_screen()`, `stage_pages_screen()` and `itinerary_screen()`:
+`stage_page_screen()`, `stage_pages_screen()`, `itinerary_screen()` and `results_screen()`:
 
 ```rust
 fn question_screen() -> Action {
@@ -243,12 +243,27 @@ ItineraryRow::Stage {
 },
 ```
 
+`GameScreen::Results` (in `results_screen`) is the championship's results table with the drivers of the mod's own
+rally: each `ResultRow` has a name, a flag's number, a car's id and a `ResultTime`, fastest first, then a driver who
+retired and one who did not finish; the player's row is `marked`, so the table opens on its page (rows 11 to 15). The
+title and the line over the table are required, as the game's own results always have them:
+
+```rust
+let mut player = ResultRow::new("text:rs_player", 0, "game:2", ResultTime::Time(3_995_010));
+player.marked = true;
+rows.insert(10, player);
+rows.push(ResultRow::new("Nils Berg", 12, "game:1", ResultTime::Retired));
+rows.push(ResultRow::new("Ann Kerr", 0, "game:5", ResultTime::NotFinished));
+let mut table = ResultsTable::new("text:rs_title", "text:sp_heading", rows);
+table.subheading = "text:rs_line".into();
+```
+
 `QUESTION_SCREEN`, `PICTURE_SCREEN`, `PLAYERS_SCREEN`, `RING_SCREEN`, `STAGE_SCREEN`, `STAGE_PAGE_SCREEN`,
-`STAGE_PAGES_SCREEN` and `ITINERARY_SCREEN` are the screens' tokens, numbers the program chooses.
+`STAGE_PAGES_SCREEN`, `ITINERARY_SCREEN` and `RESULTS_SCREEN` are the screens' tokens, numbers the program chooses.
 
 **11. `screen_closed`: a screen closed.** The game calls it when the player closes a game screen the program
 showed, with the screen's token and the player's answer (`ScreenAnswer`): `Yes` or `No` for the question,
-`Continue` for the picture, the stage pages and the itinerary, `Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
+`Continue` for the picture, the stage pages, the itinerary and the results table, `Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
 (its number and way, as `CourseRef::Stage` takes it), and `Back` when the player left with Escape or a choice's way
 back. The program keeps the words for it in `LAST_ANSWER`, for the line "Last answer" of page 5, and answers `Action::Nothing`: the player is back on page
 5, which the game builds again. The `match` ends with `_ =>`, since a later version of the game may add answers.

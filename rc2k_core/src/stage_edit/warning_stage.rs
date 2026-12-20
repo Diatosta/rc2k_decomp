@@ -57,6 +57,8 @@ fn section_of(half: i32) -> RoadSection {
         sidewalks: Sidewalks::default(),
         ground_right: DEFAULT_GROUND,
         ground_left: DEFAULT_GROUND,
+        land_right: None,
+        land_left: None,
         turns: Default::default(),
         fades: Default::default(),
     }

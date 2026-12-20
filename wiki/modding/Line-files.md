@@ -51,7 +51,7 @@ them.
 | `attach` | `{ road, point, from }` | none | A road's first or last point only: attached to the road line `road` (its `id`), anchored to that road's point number `point` (counted from 0 in its line) and `from` millimetres along the road from that point (negative: back from it; 0 is exactly on the point). The point is put on that road's middle at its height there each time the lines change, so it follows the anchor point when that is moved; the `x`, `z` and `height` are what it was last put at. Both ends of a line may be attached, to one road or to two. |
 | `section` | a table, below | none | A road: the section that starts here. |
 | `ford` | a table, below | none | A road: a ford centred on the point. |
-| `land` | a table, below | none | A road on a stage whose main road has `land = "eased"`: how the land beside the road looks from this point on. |
+| `land` | a table, below | none | A road: how the land beside the road looks from this point on. |
 
 ## A look
 
@@ -119,8 +119,7 @@ more. The line itself holds what is the whole line's:
 | `main` | true / false | true | The stage's main road (the route, the timed places, the cameras and the map are its); false: a secondary road that joins the roads it meets. |
 | `gates` | true / false | true | The main road stands the game's posts at the start line, the splits and the finish. |
 | `ends` | `"past_points"` or `"at_points"` | `"past_points"` | The main road: `"at_points"`, the road ends at its first and last points and the run-up and run-out (7 checkpoints each) are inside the line, the start line a run-up after the first point and the finish a run-out before the last unless a point's `route_end` places them; `"past_points"`, the start line is on the first point, the finish on the last, and the road goes on straight past them for the run-up and run-out (how every road line was built before the choice; a file that does not say is this). A new road line of the editor is `"at_points"`. Not written when it is `"past_points"`. |
-| `land` | `"banked"` or `"eased"` | `"banked"` | How the land beside the stage's roads is laid; the **main road's** value is the stage's. `"eased"`: the land takes the road's height at the verge's edge and eases to the flat ground over an ease distance, the land of near roads one surface (see [Stage editor lines](Stage-editor-lines), "The land beside the roads"); `"banked"`: the ground falls from the verge to the flat height at the ground's edge, as every road line was built before the choice (a file that does not say is this). A new road line of the editor is `"eased"`. Not written when it is `"banked"`. |
-| `land_step` | 16 000, 8000, 4000, 2000 or 1000 | 16 000 | The size, in millimetres, of the faces the land is laid in where it follows the roads (`land = "eased"`); the **main road's** value is the stage's. 16 000 is the land as it was always laid (16 m squares, smaller where the land bends; a file that does not say is this); a smaller size lays the roads' own ground and the land past it out to `land_reach` in faces no larger, so the Sculpt tool and its bumps can shape it finely (see [Stage editor lines](Stage-editor-lines), "Land face size"). Each halving takes about four times the faces. No effect on banked land. Not written when it is 16 000. |
+| `land_step` | 16 000, 8000, 4000, 2000 or 1000 | 16 000 | The size, in millimetres, of the faces the land beside the roads is laid in; the **main road's** value is the stage's. 16 000 is the land as it was always laid (16 m squares, smaller where the land bends; a file that does not say is this); a smaller size lays the roads' own ground and the land past it out to `land_reach` in faces no larger, so the Sculpt tool and its bumps can shape it finely (see [Stage editor lines](Stage-editor-lines), "Land face size"). Each halving takes about four times the faces. Not written when it is 16 000. |
 | `land_reach` | 0 to 200 000 | 50 000 | How far past the roads' edges (where the verge ends), in millimetres, the land is laid at `land_step`; past it the land is laid as at 16 000, joined with no gap. 200 000 is all the land. The main road's value is the stage's. Not written when it is 50 000. |
 | `blend` | `{ on, length }` | off, 6000 | Where a section gives the road, the verge or a sidewalk a different picture, the new picture fades in over `length` mm (500 to 40 000) before the section's start: it is laid over the faces' own with more of it at each cut across the road. A face with a picture over its own keeps it. |
 | `section` | a section, below | none | Only on a road line with **no points**: its first section, which a first point would hold (with points it is refused: the first point holds it). |
@@ -140,6 +139,7 @@ A **section** (`[line.points.section]`) starts at a point (the first point's is 
 | `half_width`, `verge_width` | 2000 to 10 000, 500 to 10 000 | needed | Half the road's width and the verge's width from here on (the first section's are checked when the file is read). |
 | `sidewalks` | a table | needed | The sidewalks, below. |
 | `ground_right`, `ground_left` | 0 to 48 000 | needed | The ground beyond the verge on the driver's right and left (0: none; 32 000 is the usual). |
+| `land_right`, `land_left` | `{ height, from, ease }`, below | none: the land follows the road | The land beyond the verge on the driver's right and left, set to a height from here on. Not written for a side that follows the road. |
 | `turns` | `{ verge, sidewalk, ground, kerb }` | `along` each | How each strip's picture is turned against the road from here on: `along`, `across`, `along_mirrored`, `across_mirrored`. |
 | `fades` | `{ road, verge, sidewalk, ground }` | none | How the picture over a strip fades from here on: each is `{ inner, outer }`, 0 (clear) to 255 (whole), 255 each. |
 
@@ -155,11 +155,51 @@ A **section** (`[line.points.section]`) starts at a point (the first point's is 
 | `kerb_look` | a look | the top's | The kerb's face. |
 | `left` | `{ kerb, kerb_angle, width, look, kerb_look, fade, turn, kerb_turn }` | none | The left side's own sidewalk when the sides differ (then the keys above, with the section's fade and turn, are the right side's). |
 
+`land_right`, `land_left` (a side **set to a height**: the land goes from the road's height at the verge's edge
+to the height over `ease`, and from the height back to the stage's flat height beyond (over 3 times the
+height over the flat ground, never short of the edge of the section's ground); where the next section
+has other values the height and the distance ease into them over the run the widths ease over; see
+[Stage editor lines](Stage-editor-lines), "The land beside the roads"):
+
+| Key | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `height` | -100 000 to 100 000 from `"road"`; any height a point may have from `"stage"` | needed | The height the land goes to: over the road where the land is (under it when negative), or the level itself. |
+| `from` | `"road"` or `"stage"` | `"road"` | What `height` is measured from: the road's own height at the place (the land follows the road up and down), or the stage (a fixed level on the scale of the points' `height`: the flat ground is 10 000). Not written when it is `"road"`. |
+| `ease` | 1000 to 200 000 | needed | How far from the verge's edge the land reaches the height. |
+
+A road cut into a hillside (the land 6 m over the road on the left within 12 m, 6 m under it on the right
+within 20 m), and a side kept at the level 18 m:
+
+<!-- example: toml -->
+```toml
+[line.points.section.land_left]
+height = 6000
+ease = 12000
+
+[line.points.section.land_right]
+height = -6000
+ease = 20000
+```
+
+<!-- example: toml -->
+```toml
+[line.points.section.land_left]
+height = 18000
+from = "stage"
+ease = 30000
+```
+
+A section without them has land that follows the road on both sides. The road's own `land` key of earlier files
+(`"banked"` or `"eased"`: every stage's land is one surface with its roads now) is retired: on a road line this
+one retired key is ignored when the file is read (a line of `rc2k.log` names the file, the line and the key) and
+is not written when the file is saved, and every other key that is not listed is refused. A line that was built
+with `land = "eased"` stays built; one with `"banked"` is to be applied again.
+
 The **land** (`[line.points.land]`) from a point on (the settings ease straight to the next point that has them):
 
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
-| `ease` | 1000 to 200 000 | none: 3 times the land's height over the flat ground at the edge, at least the section's ground, at most 200 000 | How far from the verge's edge the land reaches the flat ground. |
+| `ease` | 1000 to 200 000 | none: 3 times the land's height over the flat ground at the edge, at least the section's ground, at most 200 000 | How far from the verge's edge the land reaches the flat ground, on a side that follows the road (a side set to a height has its own `ease`). |
 | `shape` | `"smooth"`, `"linear"`, `"steep_first"`, `"gentle_first"` | `"smooth"` | The curve: level at both ends; an even slope; steep by the road, then flat; flat by the road, then steep. Not written when it is `"smooth"`. |
 | `offset` | -20 000 to 20 000 | 0 | The land's height at the verge's edge over the road's (negative: a ditch). Not written when it is 0. |
 
@@ -334,7 +374,6 @@ id = 1
 kind = "road"
 split_every = 240000
 gates = true
-land = "eased"
 land_step = 2000
 land_reach = 40000
 

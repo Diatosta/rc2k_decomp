@@ -423,6 +423,12 @@ const LINES_LAID: &str = "lines.laid";
 /// course.
 const LINES_FILE: &str = "lines.toml";
 
+/// The lines file of the stage `name` of the mod `mod_id`, as a path from the game's folder (for
+/// the log).
+pub fn lines_file_name(mod_id: &str, name: &str) -> String {
+    format!("{FOLDER}/{mod_id}/{LINES_FOLDER}/{name}/{LINES_FILE}")
+}
+
 /// The lines kept beside the stage `name` of the mod `mod_id`, if it has any. Refused, with the
 /// reason, a pair that cannot be read.
 pub fn read_lines(mod_id: &str, name: &str) -> Result<Option<Sidecar>, String> {

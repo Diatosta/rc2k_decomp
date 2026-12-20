@@ -413,22 +413,10 @@ const FIRST_TYPED_EASE: f64 = 40.0;
 /// distance (worked out from the road's height, or typed), its curve and its height at the road's
 /// edge.
 pub(super) fn land_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
-    let eased = editor
-        .session
-        .lines()
-        .iter()
-        .any(|l| matches!(l.spec, Spec::Road(r) if r.main && r.land == LandBuild::Eased));
     let Some(p) = chosen.first().and_then(|&k| line.points.get(k)).copied() else {
         return;
     };
     ui.new_line();
-    if !eased {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_disabled(
-            "The land beside the roads is banked: tick \"Land follows the roads\" in the main road's settings to shape it here.",
-        );
-        return;
-    }
     let mut set = p.land.is_some();
     if ui.checkbox("Land set here##landset", &mut set) {
         if set {
@@ -440,7 +428,7 @@ pub(super) fn land_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "On: the land beside the road takes these settings at this point, and eases to the next point's that sets them (or keeps them to the road's end). Off: the land here follows the points around it (the defaults where none sets it).",
+            "On: the land beside the road takes these settings at this point, and eases to the next point's that sets them (or keeps them to the road's end). Off: the land here follows the points around it (the defaults where none sets it). A side's own height and distance are its section's (Section tab, Land on the right / left).",
         );
     }
     let Some(land) = p.land else {
@@ -455,7 +443,7 @@ pub(super) fn land_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
         crate::editor::hint::tip(
             ui,
             format!(
-                "On: the land reaches the flat ground {:.0} times as far out as the road stands over (or under) it, never nearer than the section's ground, at most {:.0} m. Off: type how far.",
+                "On: the land reaches the flat ground {:.0} times as far out as the road stands over (or under) it, never nearer than the section's ground, at most {:.0} m. Off: type how far. (A side its section sets to a height has the section's distance.)",
                 land_ease::AUTO_RUN,
                 land_ease::MOST_EASE
             ),
@@ -484,7 +472,7 @@ pub(super) fn land_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "How the land comes down from the road's edge to the flat ground: smooth (level at both ends, steepest half way), an even slope, steep by the road then flat (a bank with a long foot), or flat by the road then steep (a shelf).",
+            "How the land comes down from the road's edge to the flat ground (and, on a side its section sets to a height, goes to that height and from it to the flat ground): smooth (level at both ends, steepest half way), an even slope, steep by the road then flat (a bank with a long foot), or flat by the road then steep (a shelf).",
         );
     }
     if let Some(typed) = metres_field(ui, "Land at the edge (m)##landoffset", land.offset) {
@@ -659,6 +647,118 @@ pub(in crate::editor) fn start_section_here(
     });
 }
 
+/// The land beyond the verge on one side of a section (0 the driver's right, 1 the left): whether
+/// it follows the road or is set to a height, and for a set side what the height is measured from,
+/// the height and the distance the land takes to reach it.
+fn side_land_options(
+    ui: &Ui,
+    editor: &mut Editor,
+    section: &RoadSection,
+    side: usize,
+    set: super::looks::SetSection,
+) {
+    let name = if side == 0 { "right" } else { "left" };
+    let land = section.land(side);
+    ui.text(format!("Land on the {name}:"));
+    ui.same_line();
+    if ui.radio_button_bool(format!("follows the road##secland{name}f"), land.is_none()) {
+        set(editor, &|s| s.set_land(side, None));
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            format!(
+                "The land beyond the verge takes the road's height at the verge's edge and eases to the stage's flat ground: by default over {:.0} times the road's height over the flat ground (never less than the section's ground, at most {:.0} m). A point's \"Land set here\" (Point tab) changes the distance and the curve.",
+                land_ease::AUTO_RUN,
+                land_ease::MOST_EASE
+            ),
+        );
+    }
+    ui.same_line();
+    if ui.radio_button_bool(format!("set height##secland{name}s"), land.is_some()) && land.is_none()
+    {
+        set(editor, &|s| s.set_land(side, Some(SetLand::default())));
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            format!(
+                "The land beyond the verge goes from the road's height at the verge's edge to a height you set, over a distance you set, and from that height back to the stage's flat ground beyond (over {:.0} times the height over the flat ground, never short of the section's ground). A cutting: both sides over the road. An embankment: both under it. A road along a hillside: one side over, the other under. Where the next section sets another height, the land eases from the one to the other over the run the widths ease over ({EASE:.0} m).",
+                land_ease::AUTO_RUN
+            ),
+        );
+    }
+    let Some(land) = land else {
+        return;
+    };
+    ui.indent();
+    for from in LandFrom::ALL {
+        if ui.radio_button_bool(
+            format!("{}##secland{name}{from:?}", from.name()),
+            land.from == from,
+        ) && land.from != from
+        {
+            // The number is kept as the same height beside a road at the flat ground's height.
+            let now = land.measured_from(from, new_stage::HEIGHT * 1000);
+            set(editor, &|s| s.set_land(side, Some(now)));
+        }
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                match from {
+                    LandFrom::Road => {
+                        "The height is metres over the road where the land is (under it when negative): the land follows the road up and down."
+                    }
+                    LandFrom::Stage => {
+                        "The height is a level of the stage, on the scale the points' heights are on (the flat ground is at 10 m): the land stays at it however the road climbs."
+                    }
+                },
+            );
+        }
+        ui.same_line();
+    }
+    ui.new_line();
+    let (least, most) = SetLand::heights(land.from).into_inner();
+    if let Some(mm) = metres_field(ui, &format!("Height (m)##secland{name}h"), land.height) {
+        let height = mm.clamp(least, most);
+        set(editor, &|s| {
+            s.set_land(side, Some(SetLand { height, ..land }));
+        });
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            format!(
+                "The height the land on the {name} goes to: {} ({:.0} to {:.0} m).",
+                match land.from {
+                    LandFrom::Road => "metres over the road, negative under it",
+                    LandFrom::Stage => "the level, as the points' heights are given",
+                },
+                f64::from(least) / 1000.0,
+                f64::from(most) / 1000.0
+            ),
+        );
+    }
+    let (nearest, furthest) = land_ease::EASES.into_inner();
+    if let Some(mm) = metres_field(ui, &format!("Distance (m)##secland{name}d"), land.ease) {
+        let ease = mm.clamp(nearest, furthest);
+        set(editor, &|s| {
+            s.set_land(side, Some(SetLand { ease, ..land }));
+        });
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            format!(
+                "How far from the verge's edge the land reaches the height ({:.0} to {:.0} m), on the curve the road's points give the land (smooth unless a point says otherwise): short is a steep bank, long a gentle slope.",
+                f64::from(nearest) / 1000.0,
+                f64::from(furthest) / 1000.0
+            ),
+        );
+    }
+    ui.unindent();
+}
+
 /// The section that starts at the chosen point of a road line: its looks, widths and sidewalks,
 /// and the button that takes it away (the first section, at point 1, is always there).
 fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
@@ -739,6 +839,9 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             f64::from(*GROUNDS.end()) / 1000.0
         ),
     );
+    for side in 0..2 {
+        side_land_options(ui, editor, &section, side, &set);
+    }
     ui.text("Sidewalks:");
     for sides in Sides::ALL {
         ui.same_line();

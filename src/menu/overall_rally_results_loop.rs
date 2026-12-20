@@ -4,7 +4,8 @@
 //! the stage results screen does; its background comes from `menu::load_background` (a failure
 //! is fatal error 0x80712345); leaving is asked about, and a "no" sets the screen up again.
 //! If `state.menus.standings_shown` is set when the screen is left, nothing more is done: no
-//! question, and the highlight is not saved.
+//! question, and the highlight is not saved. A program's results table (`menu::program_screen`)
+//! runs on this screen and is left by Escape without the question.
 
 use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
@@ -53,7 +54,11 @@ pub const SCREEN: Screen = Screen {
         &m.texts.overall_rally_results_picture
     }))],
     leave_at_once: Some(ScreenFlag::StandingsShown),
-    asking: Some(Asking { ..Asking::DEFAULT }),
+    asking: Some(Asking {
+        // A program's results table is left by Escape without the question.
+        unless: Some(|_| u32::from(crate::menu::program_screen::is_open())),
+        ..Asking::DEFAULT
+    }),
     ..Screen::new(
         module_path!(),
         |m| m.tables.menus.overall_rally_results.id(),

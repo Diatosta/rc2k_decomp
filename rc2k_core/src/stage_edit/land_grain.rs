@@ -944,7 +944,7 @@ pub(super) mod tests {
     use super::super::lines::{Line, Spec};
     use super::super::look::Look;
     use super::super::overlaps;
-    use super::super::road_line::{Built, JunctionBuild, LandBuild, Road, build_stage_pictured};
+    use super::super::road_line::{Built, JunctionBuild, Road, build_stage_pictured};
     use super::super::road_work::RoadWork;
     use super::*;
     use crate::race::extended_course::{ExtraTexture, Extras};
@@ -971,10 +971,9 @@ pub(super) mod tests {
         })
     }
 
-    /// The road lines of a lines file, with their land, junctions and the land's face size set.
+    /// The road lines of a lines file, with their junctions and the land's face size set.
     fn roads_of(
         list: &EditList,
-        land: LandBuild,
         junctions: JunctionBuild,
         step: Option<(i32, i32)>,
     ) -> Vec<(Line, Road)> {
@@ -983,7 +982,6 @@ pub(super) mod tests {
             .filter_map(|l| match &l.spec {
                 Spec::Road(r) => {
                     let road = Road {
-                        land,
                         junctions,
                         land_step: step.map_or(r.land_step, |s| s.0),
                         land_reach: step.map_or(r.land_reach, |s| s.1),
@@ -1108,77 +1106,41 @@ pub(super) mod tests {
     #[test]
     fn the_coarse_grain_lays_the_owners_tracks_byte_for_byte_as_before() {
         // The hashes of the courses the builder made before the land had a face size.
+        // The patch junctions' rows are taken again whenever the patch builder itself changes.
+        // All four were taken again when the land below the flat height came to be laid past the
+        // roads' own ground (its edge stood in the air there): by the faces, the stages are as
+        // they were but for that land (224 to 465 new faces of ground a stage, all but 4 to 25 of
+        // them with a corner below the flat height) and 2 or 3 flat faces beside it cut another
+        // way.
         let golden = [
-            (
-                "1219",
-                LandBuild::Banked,
-                JunctionBuild::Patch,
-                0xe447_88b3_c5b7_c34b_u64,
-            ),
-            (
-                "1219",
-                LandBuild::Banked,
-                JunctionBuild::Hubs,
-                0x7d1d_6b07_729c_6157,
-            ),
-            (
-                "1219",
-                LandBuild::Eased,
-                JunctionBuild::Patch,
-                0xecfa_3815_7459_8758,
-            ),
-            (
-                "1219",
-                LandBuild::Eased,
-                JunctionBuild::Hubs,
-                0x25b8_b86d_2806_5879,
-            ),
-            (
-                "1214",
-                LandBuild::Banked,
-                JunctionBuild::Patch,
-                0xcc95_fc1a_8b51_7dc4,
-            ),
-            (
-                "1214",
-                LandBuild::Eased,
-                JunctionBuild::Patch,
-                0x2513_1c80_9ea2_ddff,
-            ),
-            (
-                "1214",
-                LandBuild::Eased,
-                JunctionBuild::Hubs,
-                0x3e81_cd12_511a_e962,
-            ),
+            ("1219", JunctionBuild::Patch, 0xf002_1d6c_7134_8a3c_u64),
+            ("1219", JunctionBuild::Hubs, 0x25c6_80dd_3509_6f67),
+            ("1214", JunctionBuild::Patch, 0x27da_5ac3_2426_b6c1),
+            ("1214", JunctionBuild::Hubs, 0x5b43_3bee_dccf_3060),
         ];
-        // (Every course is built before any is refused, so that one run tells all that differ.)
-        let mut differ = Vec::new();
-        for (name, land, junctions, hash) in golden {
+        let mut changed = Vec::new();
+        for (name, junctions, hash) in golden {
             let text = match name {
                 "1219" => include_str!("testdata/owner_track_1219_lines.toml"),
                 _ => include_str!("testdata/owner_track_1214_lines.toml"),
             };
             let list = EditList::parse(text).unwrap();
-            let b = build(&roads_of(&list, land, junctions, None)).unwrap();
-            let found = fnv(&b.image.pack());
-            if found != hash {
-                differ.push(format!("{name} {land:?} {junctions:?}: {found:#018x}"));
+            let b = build(&roads_of(&list, junctions, None)).unwrap();
+            let got = fnv(&b.image.pack());
+            if got != hash {
+                changed.push(format!(
+                    "{name} {junctions:?}: {got:#018x}, it was {hash:#018x}"
+                ));
             }
         }
-        assert!(differ.is_empty(), "{}", differ.join("\n"));
+        assert!(changed.is_empty(), "{changed:#?}");
     }
 
     /// The owner's track of 14 December raised 12 m between its ends, its land following it at a
     /// face size of `step` millimetres.
     fn raised_track(step: i32) -> Built {
         let list = EditList::parse(include_str!("testdata/owner_track_1214_lines.toml")).unwrap();
-        let mut roads = roads_of(
-            &list,
-            LandBuild::Eased,
-            JunctionBuild::Patch,
-            Some((step, 200_000)),
-        );
+        let mut roads = roads_of(&list, JunctionBuild::Patch, Some((step, 200_000)));
         for (line, road) in &mut roads {
             if road.main {
                 let n = line.points.len();
@@ -1459,12 +1421,7 @@ pub(super) mod tests {
                 continue;
             }
             let started = std::time::Instant::now();
-            let made = build(&roads_of(
-                &list,
-                LandBuild::Eased,
-                junctions,
-                Some((step, reach)),
-            ));
+            let made = build(&roads_of(&list, junctions, Some((step, reach))));
             let took = started.elapsed().as_secs_f64();
             match made {
                 Err(e) => println!(
@@ -1579,7 +1536,6 @@ pub(super) mod tests {
         let list = EditList::parse(include_str!("testdata/owner_track_1214_lines.toml")).unwrap();
         let roads = roads_of(
             &list,
-            LandBuild::Eased,
             JunctionBuild::Patch,
             Some((step, DEFAULT_LAND_REACH)),
         );

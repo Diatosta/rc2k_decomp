@@ -13,6 +13,7 @@
 //! The way along is the road's own (metres from its first point); everything is worked out with the
 //! four basic operations, so the same line makes the same bytes everywhere.
 
+use super::land_ease::{SetLand, SideLandAt};
 use super::look::Look;
 use super::road_blend::{self, Ahead};
 use super::road_line::Road;
@@ -273,6 +274,12 @@ pub struct RoadSection {
     /// the left (0 is none).
     pub ground_right: i32,
     pub ground_left: i32,
+    /// The land beyond the verge on the driver's right and on the left: set to a height, or (none)
+    /// following the road (`land_ease`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land_right: Option<SetLand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land_left: Option<SetLand>,
     /// How the pictures of the verge, the sidewalks and the ground are turned against the road from
     /// here on.
     #[serde(default, skip_serializing_if = "PictureTurns::is_default")]
@@ -295,6 +302,8 @@ impl Default for RoadSection {
             sidewalks: Sidewalks::default(),
             ground_right: DEFAULT_GROUND,
             ground_left: DEFAULT_GROUND,
+            land_right: None,
+            land_left: None,
             turns: PictureTurns::default(),
             fades: Fades::default(),
         }
@@ -329,6 +338,25 @@ impl RoadSection {
             self.sidewalks.left.unwrap_or(shared)
         } else {
             shared
+        }
+    }
+
+    /// The land of `side` (0 the driver's right, 1 the left): what it is set to, or none where it
+    /// follows the road.
+    pub fn land(&self, side: usize) -> Option<SetLand> {
+        if side == 1 {
+            self.land_left
+        } else {
+            self.land_right
+        }
+    }
+
+    /// The land of `side` set to `land` (none: it follows the road).
+    pub fn set_land(&mut self, side: usize, land: Option<SetLand>) {
+        if side == 1 {
+            self.land_left = land;
+        } else {
+            self.land_right = land;
         }
     }
 
@@ -375,6 +403,7 @@ impl RoadSection {
         let differ = self.sides_differ();
         self.put_shared(left);
         self.sidewalks.left = differ.then_some(right);
+        std::mem::swap(&mut self.land_right, &mut self.land_left);
     }
 
     /// Why the section cannot be built, if it cannot (`label` names the section).
@@ -412,6 +441,11 @@ impl RoadSection {
                     GROUNDS.start(),
                     GROUNDS.end()
                 ));
+            }
+        }
+        for (name, land) in [("right", self.land_right), ("left", self.land_left)] {
+            if let Some(why) = land.and_then(|l| l.problem()) {
+                return Some(format!("{label}: on the {name}, {why}"));
             }
         }
         if self.sidewalks.sides != Sides::None {
@@ -507,6 +541,9 @@ pub struct Cross {
     pub verge_width: f64,
     /// The width of the flat ground beyond the verge, each side.
     pub ground: [f64; 2],
+    /// The land beyond the verge, each side: the section's and the one's before it, and how far
+    /// the ease between them has come.
+    pub land: [SideLandAt; 2],
     pub sides: [SideCross; 2],
     /// How the pictures beside the road are turned against it.
     pub turns: PictureTurns,
@@ -796,6 +833,11 @@ impl Along {
                     t,
                 ),
             ],
+            land: [0, 1].map(|n| SideLandAt {
+                before: before.land(n),
+                now: now.land(n),
+                t,
+            }),
             sides: [side(0), side(1)],
             turns: now.turns,
             fades: now.fades,
@@ -865,6 +907,8 @@ mod tests {
             },
             ground_right: DEFAULT_GROUND,
             ground_left: DEFAULT_GROUND,
+            land_right: None,
+            land_left: None,
             turns: PictureTurns::default(),
             fades: Fades::default(),
         }
