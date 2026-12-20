@@ -1,8 +1,8 @@
 //! Running a mod's program: a WebAssembly module in a sandbox that the game calls, never the other
 //! way round. The rules of what a program may do and what it may give back are `rc2k_core::programs`
 //! (the limits, the answers to its calls, the files it may read, the checks of its output); what
-//! the two sides say is `rc2k_program`. This is the runtime (`runtime`, with one interpreter behind
-//! it in `interpreter`), the files it reads from (`game_files`) and the thread it runs on
+//! the two sides say is `rc2k_program`. This is the runtime (`runtime`, with the interpreter behind
+//! it in `interpreter` and, where the build has it, a compiling engine in `compiled`), the files it reads from (`game_files`) and the thread it runs on
 //! (`worker`).
 //!
 //! An instance of a program lives as long as the session: it is made once, its `rc2k_init` names the
@@ -13,6 +13,8 @@
 pub(crate) mod answers;
 pub(crate) mod cache;
 pub(crate) mod car_picker;
+#[cfg(feature = "compiled-programs")]
+pub(crate) mod compiled;
 pub(crate) mod content;
 #[cfg(test)]
 mod dash_hud_cost;

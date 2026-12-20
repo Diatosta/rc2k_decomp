@@ -17,7 +17,6 @@
 //! to compare two builds' painting.
 
 use crate::programs::interface::{CallResult, EventCall, InterfaceHost, Spec};
-use crate::programs::interpreter::Interpreter;
 use rc2k_core::content::registry::{GameCar, GameContent, GameStage, ModRows, Registry};
 use rc2k_core::hud::anchor::BoxRatio;
 use rc2k_core::math::portable::{atan2, cosf, sinf};
@@ -105,7 +104,7 @@ fn sources(_: &str) -> Result<Arc<Sources>, String> {
 }
 
 fn host(wasm: Vec<u8>) -> InterfaceHost {
-    let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
+    let mut host = InterfaceHost::new(crate::programs::runtime::standard());
     host.reload(vec![Spec {
         mod_id: MOD.to_owned(),
         mod_name: "Dash HUD".to_owned(),

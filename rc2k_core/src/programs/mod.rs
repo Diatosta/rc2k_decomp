@@ -17,6 +17,10 @@ pub mod hud;
 pub mod interface;
 pub mod key;
 pub mod limits;
+#[cfg(feature = "module-tools")]
+pub mod metering;
+#[cfg(feature = "module-tools")]
+pub mod module_check;
 pub mod output;
 pub mod pictures;
 pub mod pieces;

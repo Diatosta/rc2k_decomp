@@ -12,13 +12,16 @@
 //!   engine's own limits, and the instructions of each call by fuel, which is given in slices so
 //!   the clock and the player's cancel are looked at between them.
 
-use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance, ProgramRuntime, Stats};
-use rc2k_core::programs::host::{Host, OutputError, guest_range, output_at};
+use super::runtime::{
+    CallOutput, CallOver, Limits, ProgramError, ProgramInstance, ProgramRuntime, Stats,
+    UNREADABLE_FILE, check_input, output_refusal, over,
+};
+use rc2k_core::programs::host::{Host, guest_range, output_at};
 #[cfg(test)]
 use rc2k_core::programs::key::ReadFile;
 use rc2k_core::programs::limits::{
-    FUEL_SLICE, MAX_CALL_DEPTH, MAX_DECLARED_MEMORY, MAX_EDITOR_INPUT_BYTES, MAX_MEMORIES,
-    MAX_MODULE_BYTES, MAX_TABLE_ELEMENTS, MAX_TABLES, MAX_VALUE_STACK_BYTES,
+    FUEL_SLICE, MAX_CALL_DEPTH, MAX_DECLARED_MEMORY, MAX_MEMORIES, MAX_MODULE_BYTES,
+    MAX_TABLE_ELEMENTS, MAX_TABLES, MAX_VALUE_STACK_BYTES,
 };
 use rc2k_core::programs::output::decode_jobs;
 use rc2k_program::api::{
@@ -282,16 +285,6 @@ fn check_memory(module: &Module, limits: Limits) -> Result<(), ProgramError> {
     Ok(())
 }
 
-/// What a host function ends the program's call with when the call is over already.
-#[derive(Debug)]
-struct CallOver;
-
-impl std::fmt::Display for CallOver {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the call is over")
-    }
-}
-
 impl wasmi::errors::HostError for CallOver {}
 
 /// The program's memory and the host together, from inside a host function.
@@ -306,9 +299,6 @@ fn with_host<T>(
     let (bytes, state) = memory.data_and_store_mut(&mut *caller);
     f(&mut state.host, bytes)
 }
-
-/// What ends a call whose file is there and could not be read; the reason stays in the host.
-const UNREADABLE_FILE: &str = "a file could not be read";
 
 /// `answer` for the program, unless the host met a file that is there and could not be read: the
 /// call then ends here (the reason is the host's), for the answer would say the file is missing.
@@ -686,11 +676,7 @@ impl Running {
                     if let Some(unreadable) = self.unreadable() {
                         return Err(unreadable);
                     }
-                    return Err(if self.store.data().host.control().is_cancelled() {
-                        ProgramError::Cancelled
-                    } else {
-                        ProgramError::TookTooLong(self.limits.time)
-                    });
+                    return Err(over(&self.store.data().host, &self.limits));
                 }
             }
         }
@@ -741,28 +727,11 @@ impl Running {
     fn take_output(&mut self, slot: u32) -> Result<Vec<u8>, ProgramError> {
         let memory = self.memory.data(&self.store);
         let most = self.limits.output;
-        let (range, (ptr, len)) = output_at(memory, slot, most).map_err(|e| {
-            ProgramError::Misbehaved(match e {
-                OutputError::NoAnswer => "did not say where its output is".into(),
-                OutputError::OutsideMemory => "gave an output outside its own memory".into(),
-                OutputError::TooLong(len) => {
-                    format!("gave an output of {len} bytes, more than {most}")
-                }
-            })
-        })?;
+        let (range, (ptr, len)) =
+            output_at(memory, slot, most).map_err(|e| output_refusal(e, most))?;
         let bytes = memory[range].to_vec();
         self.free(ptr, len)?;
         Ok(bytes)
-    }
-
-    fn check_input(&self, input: &[u8]) -> Result<(), ProgramError> {
-        if input.len() > MAX_EDITOR_INPUT_BYTES {
-            return Err(ProgramError::Internal(format!(
-                "an input of {} bytes, more than {MAX_EDITOR_INPUT_BYTES}",
-                input.len()
-            )));
-        }
-        Ok(())
     }
 
     /// What a finished call gives: the output with the files read, the log lines and the cost.
@@ -806,7 +775,7 @@ impl Running {
 
 impl ProgramInstance for Running {
     fn init_raw(&mut self, input: &[u8]) -> Result<CallOutput, ProgramError> {
-        self.check_input(input)?;
+        check_input(input)?;
         self.store.data_mut().host.begin_call(None);
         self.begin();
         let (in_ptr, in_len) = self.put(input)?;
@@ -830,7 +799,7 @@ impl ProgramInstance for Running {
         handler: u32,
         input: &[u8],
     ) -> Result<CallOutput, ProgramError> {
-        self.check_input(input)?;
+        check_input(input)?;
         self.store.data_mut().host.begin_call(Some(kind));
         self.begin();
         let (in_ptr, in_len) = self.put(input)?;

@@ -11,7 +11,7 @@ for people who make mods and name no source file; this page is their index into 
 | `src/mods/` | The game's side: reading the folders and archives (`scan.rs`), adding and replacing a mod (`install.rs`), the set in force and its reload, the mods of a network game (`online.rs`), a mod's store (`store.rs`). |
 | `rc2k_program/` | The crate a mod program is written against: types, limits, the `guest` side. |
 | `rc2k_core/src/programs/` | The limits of a program's run and every check of what a program returns. |
-| `src/programs/` | The interpreter, the worker thread and the calls a program can make. |
+| `src/programs/` | The interpreter (and the compiled engine of the `compiled-programs` feature, `compiled.rs`), the worker thread and the calls a program can make. |
 | `rc2k_core/src/stage_edit/` | The stage editor's rules: the course file in lists, the edit list, undo and redo, lines and roads, picking, the view's projection. |
 | `src/editor/` | The stage editor's windows, loop, loading and saving. |
 | `tools/programs/` | The sample programs' sources. |

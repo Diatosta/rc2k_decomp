@@ -9,7 +9,6 @@
 //! ```
 
 use crate::programs::interface::{InterfaceHost, OverlayResult, Spec};
-use crate::programs::interpreter::Interpreter;
 use rc2k_core::content::registry::{GameCar, GameContent, GameStage, ModRows, Registry};
 use rc2k_core::programs::answers::Sources;
 use rc2k_core::programs::editor::queries::{DocumentEntries, EditorSnapshot, Revisions};
@@ -227,7 +226,7 @@ fn snapshot(entries: Vec<EntryRecord>, revision: u32) -> EditorSnapshot {
 #[ignore = "needs the built program (RC2K_CONNECTED_EDITOR_WASM)"]
 fn the_overlay_stays_under_its_allowance_while_a_face_is_grabbed() {
     let wasm = std::fs::read(std::env::var("RC2K_CONNECTED_EDITOR_WASM").unwrap()).unwrap();
-    let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
+    let mut host = InterfaceHost::new(crate::programs::runtime::standard());
     host.reload(vec![Spec {
         mod_id: MOD.to_owned(),
         mod_name: "Connected rally".to_owned(),

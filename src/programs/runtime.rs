@@ -1,11 +1,11 @@
 //! What a runtime for programs is, whatever interprets the module: the trait, the limits a call is
 //! held to, what a call gives back and why one is refused.
 
-use rc2k_core::programs::host::{Host, LogLine};
+use rc2k_core::programs::host::{Host, LogLine, OutputError};
 #[cfg(test)]
 use rc2k_core::programs::key::ReadFile;
 use rc2k_core::programs::limits::{
-    MAX_CALL_SECONDS, MAX_FUEL_PER_CALL, MAX_MEMORY, MAX_OUTPUT_BYTES,
+    MAX_CALL_SECONDS, MAX_EDITOR_INPUT_BYTES, MAX_FUEL_PER_CALL, MAX_MEMORY, MAX_OUTPUT_BYTES,
 };
 use rc2k_program::api::API_VERSION;
 use rc2k_program::kind::Kind;
@@ -15,7 +15,8 @@ use std::time::Duration;
 /// What one call of a program (its set-up, or one handler) may use. A program cannot ask for more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// Instructions (the interpreter's fuel), counted the same on every machine.
+    /// Instructions, counted the same on every machine by one engine (each engine counts its own:
+    /// the interpreter its internal instructions, the compiled engine the module's operators).
     pub fuel: u64,
     /// The clock, from the call's start to its end.
     pub time: Duration,
@@ -169,6 +170,55 @@ impl fmt::Display for ProgramError {
     }
 }
 
+/// The refusal of an input larger than any call takes (the game's own fault, not the program's).
+pub(super) fn check_input(input: &[u8]) -> Result<(), ProgramError> {
+    if input.len() > MAX_EDITOR_INPUT_BYTES {
+        return Err(ProgramError::Internal(format!(
+            "an input of {} bytes, more than {MAX_EDITOR_INPUT_BYTES}",
+            input.len()
+        )));
+    }
+    Ok(())
+}
+
+/// The refusal of an output the program left where it may not (`most`: the bytes it may be).
+pub(super) fn output_refusal(e: OutputError, most: usize) -> ProgramError {
+    ProgramError::Misbehaved(match e {
+        OutputError::NoAnswer => "did not say where its output is".into(),
+        OutputError::OutsideMemory => "gave an output outside its own memory".into(),
+        OutputError::TooLong(len) => {
+            format!("gave an output of {len} bytes, more than {most}")
+        }
+    })
+}
+
+/// What the host functions say ends a call when the module asked for a file that is there and
+/// could not be read; the reason stays in the host.
+pub(super) const UNREADABLE_FILE: &str = "a file could not be read";
+
+/// What a host function ends the program's call with when the call is over already (cancelled,
+/// or past its time).
+#[derive(Debug)]
+pub(super) struct CallOver;
+
+impl fmt::Display for CallOver {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the call is over")
+    }
+}
+
+impl std::error::Error for CallOver {}
+
+/// The refusal of a call that a host function or the clock ended as over: the player's cancel, or
+/// the call's time spent.
+pub(super) fn over(host: &Host, limits: &Limits) -> ProgramError {
+    if host.control().is_cancelled() {
+        ProgramError::Cancelled
+    } else {
+        ProgramError::TookTooLong(limits.time)
+    }
+}
+
 /// An instance of a program: the module made ready, alive until it is dropped.
 pub trait ProgramInstance: Send {
     /// Runs `rc2k_init` with `input` and gives its output block as it is: the kind of program
@@ -197,8 +247,9 @@ pub trait ProgramInstance: Send {
     fn host(&mut self) -> &mut Host;
 }
 
-/// Something that makes instances of programs. One interpreter ships on every platform; the trait
-/// leaves room for another (a faster one on the machines that can have it).
+/// Something that makes instances of programs. The interpreter (`interpreter`) ships on every
+/// platform; a build with the feature `compiled-programs` has a compiling engine beside it
+/// (`compiled`), chosen by [`ENGINE_VARIABLE`].
 pub trait ProgramRuntime {
     /// Checks the module (`InvalidModule`, `UnknownImport`, `BadExport`) and makes an instance for
     /// the API `api` the manifest says it was built for, with `host` behind its calls and `limits`
@@ -210,6 +261,59 @@ pub trait ProgramRuntime {
         host: Host,
         limits: Limits,
     ) -> Result<Box<dyn ProgramInstance>, ProgramError>;
+}
+
+/// The environment variable that chooses the engine programs run on: `interpreter` (also when it
+/// is not set) or, in a build with the feature `compiled-programs`, `compiled` (the engine counts
+/// the instructions) or `compiled-counted` (the module counts them itself); the tests also take
+/// `compiled-unmetered` (no count at all, to measure what counting costs).
+pub const ENGINE_VARIABLE: &str = "RC2K_PROGRAM_ENGINE";
+
+/// The engines' names, for the refusal of another.
+const ENGINE_NAMES: &str = if cfg!(feature = "compiled-programs") {
+    "interpreter, compiled, compiled-counted"
+} else {
+    "interpreter (this build has no compiled engine)"
+};
+
+/// The engine that programs run on: the one [`ENGINE_VARIABLE`] names, else the interpreter.
+pub fn standard() -> std::sync::Arc<dyn ProgramRuntime + Send + Sync> {
+    use std::sync::Arc;
+    let named = std::env::var(ENGINE_VARIABLE).unwrap_or_default();
+    match named.as_str() {
+        "" | "interpreter" => Arc::new(super::interpreter::Interpreter::new()),
+        #[cfg(feature = "compiled-programs")]
+        "compiled" => Arc::new(super::compiled::Compiled::new(
+            super::compiled::Metering::Engine,
+        )),
+        #[cfg(feature = "compiled-programs")]
+        "compiled-counted" => Arc::new(super::compiled::Compiled::new(
+            super::compiled::Metering::Counted,
+        )),
+        #[cfg(all(test, feature = "compiled-programs"))]
+        "compiled-unmetered" => Arc::new(super::compiled::Compiled::new(
+            super::compiled::Metering::Unmetered,
+        )),
+        other => Arc::new(NoEngine(other.to_owned())),
+    }
+}
+
+/// The engine of a name no engine of this build has: every program is refused with the name.
+struct NoEngine(String);
+
+impl ProgramRuntime for NoEngine {
+    fn instantiate(
+        &self,
+        _module: &[u8],
+        _api: u32,
+        _host: Host,
+        _limits: Limits,
+    ) -> Result<Box<dyn ProgramInstance>, ProgramError> {
+        Err(ProgramError::Internal(format!(
+            "{ENGINE_VARIABLE} names the engine `{}`, which this build does not have (it has {ENGINE_NAMES})",
+            self.0
+        )))
+    }
 }
 
 #[cfg(test)]

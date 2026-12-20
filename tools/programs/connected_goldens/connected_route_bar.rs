@@ -12,7 +12,6 @@
 //! change meant to keep the bar's look).
 
 use crate::programs::interface::{CallResult, EventCall, InterfaceHost, Spec};
-use crate::programs::interpreter::Interpreter;
 use rc2k_core::content::registry::{GameCar, GameContent, GameStage, ModRows, Registry};
 use rc2k_core::hud::anchor::BoxRatio;
 use rc2k_core::programs::answers::Sources;
@@ -168,7 +167,7 @@ fn frame(places: &[CoursePlace], along: f64, (width, height): (u32, u32)) -> Vec
 /// A host running the program `wasm`.
 fn host(wasm: &[u8]) -> InterfaceHost {
     let wasm = wasm.to_vec();
-    let mut host = InterfaceHost::new(Arc::new(Interpreter::new()));
+    let mut host = InterfaceHost::new(crate::programs::runtime::standard());
     host.reload(vec![Spec {
         mod_id: MOD.to_owned(),
         mod_name: "Connected rally".to_owned(),
