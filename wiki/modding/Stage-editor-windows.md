@@ -259,7 +259,7 @@ drive is never ticked: it is done each time. **Fold** shortens the strip to a li
 again on it, at the camera and with the tool it had, when Escape leaves the race (Escape leaves at once, without the quit question; the undo history starts again from the
 saved stage). The car starts from the checkpoint nearest where the camera looks when that is within 60 m of the road, else from the start line. The race is the
 game's own on the saved files (a mod the editor made is switched on for it); it makes no record. It is refused with the reason for a stage not made yet, a mod that is
-switched off (press "5 Mod on") and a course a mod's program builds.
+switched off (the message names the way on: the strip's "5 Mod on" button for a stage of a mod, the options menu's mods page for a game stage's edits; the key 5 is the Sculpt tool's, not this step) and a course a mod's program builds.
 
 ## Blender-style keys
 
