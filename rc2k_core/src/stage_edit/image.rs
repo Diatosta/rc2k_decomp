@@ -117,9 +117,9 @@ impl CourseImage {
             + self.pictures.len() * (4 + std::mem::size_of::<PictureCorners>())
     }
 
-    /// The lists of a course file (the counts in its header say how many of each). Refused: a file
-    /// shorter than its counts, or a face naming a point that is not there.
-    pub fn parse(file: &[u8]) -> Result<Self, EditError> {
+    /// Where a course file's faces and points begin and where its points end (the counts in its
+    /// header say how many of each). Refused: a file shorter than its header or its counts.
+    fn lists_at(file: &[u8]) -> Result<(usize, usize, usize), EditError> {
         if file.len() < HEADER {
             return Err(EditError::new("a course file shorter than its header"));
         }
@@ -142,6 +142,25 @@ impl CourseImage {
                 file.len()
             )));
         }
+        Ok((faces_at, points_at, end))
+    }
+
+    /// The face records of a course file of either format, as the file has them: what the records
+    /// themselves say is read, not whether the points they name are there (`parse` checks that).
+    /// Refused: a file shorter than its counts, and a container that is not one.
+    pub fn face_records(file: &[u8]) -> Result<Vec<FaceBytes>, EditError> {
+        let parts = extended_course::split(file).map_err(|e| EditError::new(e.0))?;
+        let (faces_at, points_at, _) = Self::lists_at(parts.course)?;
+        Ok(parts.course[faces_at..points_at]
+            .as_chunks::<FACE>()
+            .0
+            .to_vec())
+    }
+
+    /// The lists of a course file (the counts in its header say how many of each). Refused: a file
+    /// shorter than its counts, or a face naming a point that is not there.
+    pub fn parse(file: &[u8]) -> Result<Self, EditError> {
+        let (faces_at, points_at, end) = Self::lists_at(file)?;
         let mut header = [0; HEADER];
         header.copy_from_slice(&file[..HEADER]);
         let faces_list: Vec<FaceBytes> = file[faces_at..points_at].as_chunks::<FACE>().0.to_vec();
@@ -848,6 +867,21 @@ pub(crate) mod tests {
         set_dword(&mut tree, 4, at);
         image.faces.push(tree);
         image
+    }
+
+    #[test]
+    fn the_face_records_are_read_whatever_points_they_name() {
+        let image = straight(2, 0, 0);
+        let mut file = image.pack_mapped().file;
+        let faces = CourseImage::parse(&file).unwrap().faces;
+        assert_eq!(CourseImage::face_records(&file).unwrap(), faces);
+        // A face naming a point past the course's: the course is refused, its records are read.
+        let first_face = HEADER + dword(&file, 4) as usize * RECORD;
+        set_dword(&mut file, first_face + 4, image.points.len() as u32 + 9);
+        assert!(CourseImage::parse(&file).is_err());
+        assert_eq!(CourseImage::face_records(&file).unwrap().len(), faces.len());
+        // A file shorter than its counts is refused all the same.
+        assert!(CourseImage::face_records(&file[..file.len() - 1]).is_err());
     }
 
     #[test]

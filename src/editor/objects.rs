@@ -101,7 +101,7 @@ pub struct Catalogue {
     pub entries: Vec<Entry>,
     /// Whether the models the mods add are listed.
     mods_listed: bool,
-    /// Why an object could not be listed (a model or a stage's course that could not be read).
+    /// What could not be read for the list, and why (a stage's course, or an object's model).
     pub unreadable: Vec<String>,
 }
 
@@ -231,15 +231,15 @@ impl Catalogue {
         let Ok(prefs) = super::load::stage_prefs_file(stage) else {
             return;
         };
-        match CourseImage::parse_file(&bytes) {
-            Ok((image, _)) => self.stages.push(StageObjects {
+        // Only the objects' records are wanted: a course some of whose faces name points that are
+        // not there (the game's unlisted test stages 11, 12, 14, 15 and 16) still gives them.
+        match CourseImage::face_records(&bytes) {
+            Ok(records) => self.stages.push(StageObjects {
                 stage,
                 prefs,
-                markers: image
-                    .faces
-                    .iter()
-                    .filter(|f| rc2k_core::stage_edit::look::is_object(f))
-                    .copied()
+                markers: records
+                    .into_iter()
+                    .filter(rc2k_core::stage_edit::look::is_object)
                     .collect(),
             }),
             Err(why) => {
