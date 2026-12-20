@@ -140,6 +140,7 @@ pub mod tour;
 pub mod trouble;
 pub mod ui_scale;
 pub mod view;
+pub mod view_room;
 pub mod wall_columns;
 pub mod wall_pattern;
 pub mod wall_preset;
