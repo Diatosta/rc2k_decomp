@@ -1847,9 +1847,11 @@ mod editor_overlay {
         };
         let (a, b) = (1000, 11_000);
         let (fa, fb) = (measure(a), measure(b));
-        let per_turn = (fb - fa) / u64::from(b - a);
-        let base = fa - per_turn * u64::from(a);
-        u32::try_from((fuel - base).div_ceil(per_turn)).unwrap()
+        // A turn may cost a fraction of an instruction in the game's units (the compiled engine's
+        // are turned into them at a rate): the line through the two is kept as a fraction.
+        let span = u64::from(b - a);
+        let base = fa - (fb - fa) * u64::from(a) / span;
+        u32::try_from(((fuel - base) * span).div_ceil(fb - fa)).unwrap()
     }
 
     #[test]

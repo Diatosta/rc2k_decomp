@@ -2138,9 +2138,12 @@ makes the race a teleported one: it does not count and its replay is not saved b
 The instance may grow to 64 MB. A program reads these numbers, and the store's, from `rc2k_program::limits`
 (`INIT_FUEL`, `INTERFACE_FUEL_PER_CALL`, `HUD_FUEL_PER_CALL`, `INTERFACE_MEMORY_BYTES`, `MAX_STORE_VALUE_BYTES`, ...). Queries: 8 and 256 KB a call; 64 and 4 MB at start-up.
 
-**How instructions are counted.** The game counts one for each WebAssembly instruction, but it counts them a stretch at
-a time: on entering a function it charges the whole of the function's straight-line code, and each time round a loop the
-whole of the loop's body, the branches not taken with them. So in a HUD handler that is drawn every frame:
+**How instructions are counted.** The game counts one for each WebAssembly instruction, but the interpreter (the
+handheld's, the phones', the browser's, 32-bit Windows') counts them a stretch at a time: on entering a function it
+charges the whole of the function's straight-line code, and each time round a loop the whole of the loop's body, the
+branches not taken with them. The compiled engine of the 64-bit desktops counts what runs, and each byte a bulk
+instruction touches, in units of its own turned into the interpreter's ([Program API](Program-API#limits)). So in a
+HUD handler that is drawn every frame:
 
 - Keep a loop's body small: put the work done for one item (a place, a rectangle) in a function of its own
   (`#[inline(never)]`), so a big `match` or a rarely taken branch is not paid for each time round.
@@ -2152,7 +2155,7 @@ whole of the loop's body, the branches not taken with them. So in a HUD handler 
   reserve (`HUD_FUEL_RESERVE_AFTER_RESTART`): a piece whose first call needs more fails again after every restart and
   is switched off. Look only at the pixels a shape may touch (the run of a row it crosses, not the square round it).
   The sample `dash_hud` paints its dial in about 1.4 million instructions, and its test `src/programs/dash_hud_cost.rs`
-  shows how to count a piece's calls in the game's interpreter.
+  shows how to count a piece's calls on either of the game's engines (`RC2K_PROGRAM_ENGINE`).
 
 ### What stops a program
 

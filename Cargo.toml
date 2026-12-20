@@ -23,9 +23,6 @@ edition = "2024"
 remote = ["rc2k_base/remote", "rc2k_platform/remote"]
 # iOS: build SDL from its source and link it in (needs Apple's iOS SDK; `./build.sh ios`).
 ios-sdl-source = ["rc2k_platform/ios-sdl-source"]
-# A compiling engine for mods' programs beside the interpreter (`src/programs/compiled.rs`), for the
-# 64-bit desktop machines; chosen by RC2K_PROGRAM_ENGINE (the interpreter stays the default).
-compiled-programs = ["dep:wasmtime", "rc2k_core/module-tools"]
 
 [lib]
 crate-type = ["rlib"]
@@ -50,12 +47,19 @@ smallvec = { version = "1", features = ["const_generics"] }
 # The interpreter that runs a mod's program (`src/programs`): pure Rust, no JIT and no machine code made at
 # run time, so it runs on every platform the game does. Without the text format (the tests have it), memory64 and SIMD.
 wasmi = { version = "=2.0.5", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
-# The compiling engine for a mod's program (feature `compiled-programs`): Cranelift turns the module into
-# the machine's code. Only the compiler and the runtime, no component model, GC, WASI or cache.
-wasmtime = { version = "=51.0.2", optional = true, default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"] }
 
 # A JPEG read for the editors' reference pictures (scalar code only, no unsafe).
 zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
+
+# The compiling engine for mods' programs (`src/programs/compiled.rs`), the engine of the 64-bit
+# desktop machines (Linux, Windows and macOS on x86-64; macOS on Arm): Cranelift turns the module
+# into the machine's code. Only the compiler and the runtime, no component model, GC, WASI or cache.
+# The other systems run programs in the interpreter alone. `build.rs` gives the same systems the
+# cfg `compiled_programs` (`rc2k_platform/system_cfgs.rs`): the two conditions must stay alike.
+[target.'cfg(any(all(target_arch = "x86_64", any(target_os = "linux", target_os = "windows", target_os = "macos")), all(target_arch = "aarch64", target_os = "macos")))'.dependencies]
+wasmtime = { version = "=51.0.2", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"] }
+# The bounds a module is held to before it is compiled (`rc2k_core::programs::module_check`).
+rc2k_core = { path = "rc2k_core", features = ["module-check"] }
 
 # The foundation's shared test parts (the lock, the frozen results, the recorded vectors).
 [dev-dependencies]
