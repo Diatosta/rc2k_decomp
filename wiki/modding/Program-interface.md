@@ -17,7 +17,7 @@ A program of this kind is presentation only. It cannot change a race, and nothin
 | A mod's own entries | `menu.entries`, `menu.pick` | The mod's page of the Mods list (place `mods.pages`) and the rally modes menu (place `rally.modes`) |
 | A mod's own pages | `page.build`, `page.event` | The page screen, opened by `OpenPage` ([Pages](#pages)) |
 | The game's own car choice screen, with the cars and notes the program names | `PickCar`, then `car.picked` | The car choice screen ([The car choice](#the-car-choice)) |
-| The game's own question, welcome picture, choice of players, ring of objects, stage choice, stage page, itinerary, results table, driver's result page, banner, players' results and best times, with the program's words, picture and offer | `ShowScreen`, then `screen.closed` | The screens themselves ([Showing the game's screens](#showing-the-games-screens)) |
+| The game's own question, welcome picture, choice of players, ring of objects, stage choice, stage page, itinerary, results table, driver's result page, banner, players' results, best times and best scores, with the program's words, picture and offer | `ShowScreen`, then `screen.closed` | The screens themselves ([Showing the game's screens](#showing-the-games-screens)) |
 | A piece of HUD | `hud.frame` | Each frame of a race or a replay, for each player's view |
 | A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
 | An editor mode | the editor events | The stage editor, in builds that have it |
@@ -412,7 +412,7 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
   is a switch's 0 or 1, a slider's value or a choice's place in its list; it is kept like a step on the settings page.
 - `StartRace`: a description the game cannot start as described (below).
 - `PickCar`: a car id the game does not have, or a starting car that is not one of the cars ("asked for a car choice the game cannot show"); no cars, more than 64, a car twice, a note over 18 characters, a reason over 48, a title over 40 (a `text:` key may be up to 64 characters long, the words it stands for are cut to fit where they are drawn); a program with no `car.picked` handler is stopped when the screen is left ("opened a car choice but registered no car.picked handler").
-- `ShowScreen`: a text over its length (a title over 32 characters, a question over 64, a `text:` key over 64), a question with no words or of two lines, a stage page with no heading, a results table with no title or no heading, with an empty points head or (without a points column) with its rows out of order, a driver's result page or players' results with no title or no heading, a banner with no words, players' results with an empty points head or their rows out of order, best times with no title or no heading, none or more than ten of them or out of order, a car's model as the picture, a picture the game cannot read ("asked for a game screen the game cannot show"); a program with no `screen.closed` handler is stopped when the screen is closed ("showed a game screen but registered no screen.closed handler").
+- `ShowScreen`: a text over its length (a title over 32 characters, a question over 64, a `text:` key over 64), a question with no words or of two lines, a stage page with no heading, a results table with no title or no heading, with an empty points head or (without a points column) with its rows out of order, a driver's result page or players' results with no title or no heading, a banner with no words, players' results with an empty points head or their rows out of order, best times or best scores with no title or no heading, none or more than ten of them or out of order, a car's model as the picture, a picture the game cannot read ("asked for a game screen the game cannot show"); a program with no `screen.closed` handler is stopped when the screen is closed ("showed a game screen but registered no screen.closed handler").
 - `OpenEditor`: see below.
 
 Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.finished`,
@@ -1276,6 +1276,7 @@ screen closes. `screen` is a `GameScreen`:
 | `GameScreen::Banner(Banner { title, text })` | the title (up to 32 characters, empty for none) and the words (required: 1 to 64 characters) | the arcade's "level lost" screen: the words in the game's large letters in the middle of the results background, cut to the screen's width | `Continue` for Enter; `Back` for Escape |
 | `GameScreen::PlayersResults(PlayersTable { title, heading, subheading, points_heading, rows })` | the title and the line over the rows (required, as a results table's), a second line (empty for none), the points column's head (`Some`, 1 to 16 characters; `None` for no points column) and 1 to 4 `PlayersRow { name, nation, car, time, top_speed, points }`: as a result page's driver, and the points (up to 99999, shown only with a points column). The rows with a time come first, fastest first | the results of the players of one stage: a row for each driver with its place ("1st", ...), flag, name, car, time, gap to the first row and top speed; without points the time trial's page, with them the single rally's page of three or four players | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
 | `GameScreen::BestTimes(BestTimesTable { title, heading, subheading, rows })` | the title and the line over the list (required, as a results table's), a second line (empty for none) and 1 to 10 `BestTimeRow { name, nation, car, time, marked }`: the driver's name, flag and car as a result page's, the time in milliseconds (required, up to just under ten hours) and whether the row is drawn in the marked colours. The best time comes first | the time trial's best times: a row for each time with its place (1, 2, 3 down the list), name, time, car and flag | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
+| `GameScreen::BestScores(BestScoresTable { title, heading, subheading, rows })` | the title and the line over the list (required, as a results table's), a second line (empty for none) and 1 to 10 `BestScoreRow { name, nation, car, score, marked }`: the driver's name, flag and car as a result page's, the score (the program's own figure, up to 9999999) and whether the row is drawn in the marked colours. The highest score comes first | the championship's best scores at its end: a row for each score with its place (1, 2, 3 down the list), name, score, car and flag | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
 | `GameScreen::Itinerary(Itinerary { title, heading, rows, marked })` | the title, the line over the list (up to 48 characters), 1 to 13 rows, `ItineraryRow::Stage { name, metres, start }` or `ItineraryRow::Service { name, start }` (names up to 32 characters; a service's empty name is the game's own, "service area A", "B", ... in turn; lengths 0 to 1 000 000 metres, 0 for none; times in minutes after midnight), and the row in the marked colours (a stage's, from 0; `None` for none) | the championship's itinerary before a rally: the rows over the map of Britain, each stage numbered 1, 2, 3 down the list with its name, its length in the player's units and its start, each service with its name and time | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
 
 Every text may be a `text:<key>` of the mod's texts, in the player's language, and is cut to fit its place. The title
@@ -1300,7 +1301,7 @@ one), its length, surface and temperature, and, with `records`, its best time an
 over the stage (required, given to `StagePage::new`: the page never shows the name the game gives the stage's rally, and an empty heading stops the program with "shows a stage page with no heading, ..."; a `text:` key whose words are empty leaves the line blank), the start (the finish moves with it), the weather's words and the
 description (wrapped into its box, as a mod stage's `description`). The stage's heading ("stage 2/6: ...") is the
 stage's own. The game's speech for its stages is not played. The itinerary's rows are the program's alone: nothing of
-them is read from a rally. On the stage choice, the stage page, the itinerary, the results table and the driver's result page the line "mod: ..." is at the top
+them is read from a rally. On the stage choice, the stage page, the itinerary, the results table, the driver's result page, the players' results, the best times and the best scores the line "mod: ..." is at the top
 left, where these screens have room.
 
 A results table's words and rows are the program's alone: the game ranks nothing and reads no record for it. Its
@@ -1333,6 +1334,24 @@ Best times are the program's list alone: the game keeps none of them and reads n
 title and the line over the list are required ("shows best times with no title, ..." or "... with no heading, ..."
 stops the program), and the times come in order, the best first ("gives best time 2 a time faster than the one before
 it ..." stops the program).
+
+Best scores are the same: the program's list and its own scores (the game works out none, keeps none and reads none of
+its tables of best scores for them), the title and the line over the list required ("shows best scores with no title,
+..." or "... with no heading, ..."), the highest score first ("gives best score 2 a score higher than the one before it
+..." stops the program).
+
+```rust
+// The program's own best scores, the player's new one marked.
+let mut mine = BestScoreRow::new("text:you", 0, "game:2", 112);
+mine.marked = true;
+let mut table = BestScoresTable::new(
+    "text:best_scores_title",
+    "text:cup",
+    vec![BestScoreRow::new("Ada Lindqvist", 12, "game:0", 120), mine],
+);
+table.subheading = "text:all_classes".into();
+Action::ShowScreen(Box::new(ScreenSpec::new(BEST_SCORES_TOKEN, GameScreen::BestScores(table))))
+```
 
 ```rust
 // The page before the program's next stage, in its own words; the best times left out.
@@ -2259,6 +2278,7 @@ cap of 1.5 ms.
 | A result page's top speed, a banner's words | 5000 tenths of a mile an hour (`MAX_TOP_SPEED`), 64 characters (`MAX_BANNER_CHARS`) |
 | A row's points (players' results, results table), a column's head | 99999 (`MAX_RESULT_POINTS`), 16 characters (`MAX_COLUMN_HEADING_CHARS`) |
 | Rows of a program's best times | 10 (`MAX_BEST_TIMES`) |
+| Rows of a program's best scores, a score | 10 (`MAX_BEST_SCORE_ROWS`), 9999999 (`MAX_BEST_SCORE`) |
 | Memory of the instance | 64 MB |
 
 The sandbox's own limits (memory, tables, instructions, reads) are on [Program API](Program-API).

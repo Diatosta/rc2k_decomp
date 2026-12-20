@@ -312,14 +312,23 @@ let mut own = BestTimeRow::new("text:rs_player", 0, "game:2", 189_310);
 own.marked = true;
 ```
 
+`GameScreen::BestScores` (in `best_scores_screen`) is the championship's best scores page with the mod's own list:
+up to ten `BestScoreRow`s, the highest score first, each with a name, a flag, a car and a score the program works
+out; `marked` draws a row in the game's highlight (the player's new score):
+
+```rust
+let mut own = BestScoreRow::new("text:rs_player", 0, "game:2", 112);
+own.marked = true;
+```
+
 `QUESTION_SCREEN`, `PICTURE_SCREEN`, `PLAYERS_SCREEN`, `RING_SCREEN`, `STAGE_SCREEN`, `STAGE_PAGE_SCREEN`,
 `STAGE_PAGES_SCREEN`, `ITINERARY_SCREEN`, `RESULTS_SCREEN`, `PLAYER_RESULT_SCREEN`, `BANNER_SCREEN`,
-`PLAYERS_RESULTS_SCREEN`, `BEST_TIMES_SCREEN` and `STANDINGS_SCREEN` are the screens' tokens, numbers the program chooses.
+`PLAYERS_RESULTS_SCREEN`, `BEST_TIMES_SCREEN`, `STANDINGS_SCREEN` and `BEST_SCORES_SCREEN` are the screens' tokens, numbers the program chooses.
 
 **11. `screen_closed`: a screen closed.** The game calls it when the player closes a game screen the program
 showed, with the screen's token and the player's answer (`ScreenAnswer`): `Yes` or `No` for the question,
 `Continue` for the picture, the stage pages, the itinerary, the results table (with points or not), the result page, the banner,
-the players' results and the best times,
+the players' results, the best times and the best scores,
 `Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
 (its number and way, as `CourseRef::Stage` takes it), and `Back` when the player left with Escape or a choice's way
 back. The program keeps the words for it in `LAST_ANSWER`, for the line "Last answer" of page 5, and answers `Action::Nothing`: the player is back on page

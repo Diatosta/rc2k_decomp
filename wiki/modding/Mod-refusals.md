@@ -442,6 +442,9 @@ The reasons of a failed call:
 | `gives row <n> of its players' results a time faster than the row before it: ...` / `... a time after a row without one: ...` / `... <n> points, and the most is 99999` | The rows of a `GameScreen::PlayersResults` are out of order (the rows with a time first, fastest first), or give points past the game's. |
 | `shows best times with no title, ...` / `... with no heading, ...` / `shows <n> best times, and the page shows 1 to 10` | A `GameScreen::BestTimes` whose `title` or `heading` is empty, or with no rows or more than ten. |
 | `gives best time <n> a time faster than the one before it: ...` / `gives best time <n> a time of <ms> ms, and the most is ...` | The rows of a `GameScreen::BestTimes` are out of order (the best first), or a time is past the game's. |
+| `asked for a game screen the game cannot show: the car <id> of its best scores is not in force` | A row of a `GameScreen::BestScores` names a car that is not in force. |
+| `shows best scores with no title, ...` / `... with no heading, ...` / `shows <n> best scores, and the page shows 1 to 10` | A `GameScreen::BestScores` whose `title` or `heading` is empty, or with no rows or more than ten. |
+| `gives best score <n> a score higher than the one before it: ...` / `gives best score <n> a score of <s>, and the most is 9999999` | The rows of a `GameScreen::BestScores` are out of order (the highest first), or a score is past `MAX_BEST_SCORE`. |
 | `shows a stage page with no heading, and a program's stage page names its own rally` | A `ShowScreen` of `GameScreen::StageDetails` whose `heading` is empty. A program's stage page never shows the name the game gives the stage's rally: give the line over the stage (`StagePage::new(stages, heading)`, [Showing the game's screens](Program-interface#showing-the-games-screens)). |
 
 An entry on the rally modes menu that chooses a model ([The object of an entry](Program-interface#the-object-of-an-entry))

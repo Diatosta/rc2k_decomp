@@ -3,9 +3,8 @@
 //! layout, the two-column layout and a carousel of pictures, and a fifth page whose buttons show
 //! the game's own screens (its question, its welcome picture, its choice of players, the rally
 //! modes menu's ring, the stage choice, the stage page, the itinerary, the results table (also
-//! with a points column), a
-//! driver's result page, the banner, the players' results with and without points) with the mod's
-//! words, picture and offer.
+//! with a points column), a driver's result page, the banner, the players' results with and
+//! without points, the best times and the best scores) with the mod's words, picture and offer.
 //!
 //! How the game and this program work together:
 //!
@@ -33,10 +32,10 @@ use rc2k_program::page::{
 };
 use rc2k_program::registration::InitIn;
 use rc2k_program::screen::{
-    Banner, BestTimeRow, BestTimesTable, GameScreen, Itinerary, ItineraryRow, PictureScreen,
-    PlayerResult, PlayersRow, PlayersScreen, PlayersTable, Question, ResultRow, ResultTime,
-    ResultsTable, RingItem, RingScreen, ScreenAnswer, ScreenClosedIn, ScreenSpec, StageChoice,
-    StagePage,
+    Banner, BestScoreRow, BestScoresTable, BestTimeRow, BestTimesTable, GameScreen, Itinerary,
+    ItineraryRow, PictureScreen, PlayerResult, PlayersRow, PlayersScreen, PlayersTable, Question,
+    ResultRow, ResultTime, ResultsTable, RingItem, RingScreen, ScreenAnswer, ScreenClosedIn,
+    ScreenSpec, StageChoice, StagePage,
 };
 use std::cell::{Cell, RefCell};
 
@@ -77,6 +76,7 @@ const SHOW_PLAYERS_RESULTS: u32 = 26;
 const SHOW_PLAYERS_POINTS: u32 = 27;
 const SHOW_BEST_TIMES: u32 = 28;
 const SHOW_STANDINGS: u32 = 29;
+const SHOW_BEST_SCORES: u32 = 30;
 const LIST_ROW_ON: u32 = 21;
 const LIST_ROW_OFF: u32 = 22;
 const TABLE_ROW_1: u32 = 101;
@@ -99,6 +99,7 @@ const BANNER_SCREEN: u64 = 11;
 const PLAYERS_RESULTS_SCREEN: u64 = 12;
 const BEST_TIMES_SCREEN: u64 = 13;
 const STANDINGS_SCREEN: u64 = 14;
+const BEST_SCORES_SCREEN: u64 = 15;
 
 // What the widgets show. The program runs for as long as the mod is on, so its statics keep
 // their values from one call to the next (they start again when the game starts).
@@ -207,6 +208,7 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
         (SHOW_PLAYERS_POINTS, PageValue::None) => return Ok(players_results_screen(true)),
         (SHOW_BEST_TIMES, PageValue::None) => return Ok(best_times_screen()),
         (SHOW_STANDINGS, PageValue::None) => return Ok(standings_screen()),
+        (SHOW_BEST_SCORES, PageValue::None) => return Ok(best_scores_screen()),
         // Anything else (a list or table row picked, a question answered no) changes nothing.
         _ => {}
     }
@@ -605,6 +607,7 @@ fn screens_page() -> Page {
             button(SHOW_PLAYERS_POINTS, "text:show_players_points"),
             button(SHOW_BEST_TIMES, "text:show_best_times"),
             button(SHOW_STANDINGS, "text:show_standings"),
+            button(SHOW_BEST_SCORES, "text:show_best_scores"),
             Widget::Fact {
                 label: "text:last_answer".into(),
                 value: LAST_ANSWER.with_borrow(Clone::clone),
@@ -975,6 +978,30 @@ fn best_times_screen() -> Action {
     )))
 }
 
+/// The game's best scores page with the mod's own list: four scores, the player's new one marked
+/// (in the game's highlight). `Continue` or `Back` comes to `screen_closed` with the token
+/// `BEST_SCORES_SCREEN`.
+fn best_scores_screen() -> Action {
+    // Name, nationality, car and score, the highest first: the program keeps its own list and
+    // works out its scores, the game keeps none of it.
+    let mut own = BestScoreRow::new("text:rs_player", 0, "game:2", 112);
+    own.marked = true;
+    let rows = vec![
+        BestScoreRow::new("Ada Lindqvist", 12, "game:0", 120),
+        own,
+        BestScoreRow::new("Tom Harker", 0, "game:3", 98),
+        BestScoreRow::new("Nils Berg", 12, "game:1", 64),
+    ];
+    // `bs_title` is "Best scores", `sp_heading` "The gallery's own rally", `bs_line` "All
+    // classes".
+    let mut table = BestScoresTable::new("text:bs_title", "text:sp_heading", rows);
+    table.subheading = "text:bs_line".into();
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        BEST_SCORES_SCREEN,
+        GameScreen::BestScores(table),
+    )))
+}
+
 /// The handler of `Event::ScreenClosed`: a game screen the program showed was closed. The
 /// program keeps how, for the line "Last answer" of page 5. `Action::Nothing` takes the player
 /// back to page 5, which the game builds again.
@@ -995,7 +1022,8 @@ fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
             | BANNER_SCREEN
             | PLAYERS_RESULTS_SCREEN
             | BEST_TIMES_SCREEN
-            | STANDINGS_SCREEN,
+            | STANDINGS_SCREEN
+            | BEST_SCORES_SCREEN,
             ScreenAnswer::Continue,
         ) => "text:answer_continue".to_owned(),
         // The choices give what the player took.

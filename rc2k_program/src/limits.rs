@@ -839,6 +839,14 @@ pub const MAX_COLUMN_HEADING_CHARS: usize = 16;
 /// ([`BestTimesTable::rows`](crate::screen::BestTimesTable::rows)): the ten of the game's page.
 /// An answer over it is refused, and the program is stopped.
 pub const MAX_BEST_TIMES: usize = 10;
+/// The most scores of a program's best scores
+/// ([`BestScoresTable::rows`](crate::screen::BestScoresTable::rows)): the ten of the game's page.
+/// An answer over it is refused, and the program is stopped.
+pub const MAX_BEST_SCORE_ROWS: usize = 10;
+/// The highest score of a program's best scores
+/// ([`BestScoreRow::score`](crate::screen::BestScoreRow::score)): seven figures, as many as the
+/// score's column holds. An answer over it is refused, and the program is stopped.
+pub const MAX_BEST_SCORE: u32 = 9_999_999;
 
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);

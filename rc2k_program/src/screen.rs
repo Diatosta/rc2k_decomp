@@ -275,6 +275,14 @@ pub enum GameScreen {
     /// Enter (or a click) gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`],
     /// without the game's "leave?" question.
     BestTimes(BestTimesTable),
+    /// The game's best scores: the page a championship shows at its end, the ten best scores with
+    /// each its place, flag, name, car's small picture and score, the player's own in the marked
+    /// colours. The title, the two lines over the list and the rows are the program's
+    /// ([`BestScoresTable`]): the game reads no record for it and keeps none from it.
+    ///
+    /// Enter (or a click) gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`],
+    /// without the game's "leave?" question.
+    BestScores(BestScoresTable),
 }
 
 impl GameScreen {
@@ -383,6 +391,20 @@ impl GameScreen {
                         .u8(row.nation)
                         .text(&row.car)
                         .u32(row.time)
+                        .bool(row.marked);
+                }
+            }
+            GameScreen::BestScores(table) => {
+                out.u8(12)
+                    .text(&table.title)
+                    .text(&table.heading)
+                    .text(&table.subheading);
+                out.count(table.rows.len());
+                for row in &table.rows {
+                    out.text(&row.name)
+                        .u8(row.nation)
+                        .text(&row.car)
+                        .u32(row.score)
                         .bool(row.marked);
                 }
             }
@@ -563,6 +585,28 @@ impl GameScreen {
                     });
                 }
                 GameScreen::BestTimes(BestTimesTable {
+                    title,
+                    heading,
+                    subheading,
+                    rows,
+                })
+            }
+            12 => {
+                let title = String::from(f.text()?);
+                let heading = String::from(f.text()?);
+                let subheading = String::from(f.text()?);
+                let count = f.u16()?;
+                let mut rows = Vec::new();
+                for _ in 0..count {
+                    rows.push(BestScoreRow {
+                        name: String::from(f.text()?),
+                        nation: f.u8()?,
+                        car: String::from(f.text()?),
+                        score: f.u32()?,
+                        marked: f.bool()?,
+                    });
+                }
+                GameScreen::BestScores(BestScoresTable {
                     title,
                     heading,
                     subheading,
@@ -1330,6 +1374,90 @@ impl BestTimeRow {
     }
 }
 
+/// What the game's best scores show ([`GameScreen::BestScores`]). Build one with
+/// [`BestScoresTable::new`].
+///
+/// Every text may be `text:<key>`. The title and the heading are the program's own and required:
+/// the page never shows the game's title or the name of a championship of the game's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct BestScoresTable {
+    /// The screen's title, in the title bar at the top right, in capitals: 1 to
+    /// [`MAX_SCREEN_TITLE_CHARS`](crate::limits::MAX_SCREEN_TITLE_CHARS) characters. Required:
+    /// an empty title stops the program.
+    pub title: String,
+    /// The first line over the list, where the game names the championship or the class: 1 to
+    /// [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, cut to its
+    /// place. Required: an empty heading stops the program.
+    pub heading: String,
+    /// The second line, under the heading: 0 to
+    /// [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, cut to its
+    /// place. Empty: no second line, as on the game's own page.
+    pub subheading: String,
+    /// The scores, the best (the highest) first: 1 to
+    /// [`MAX_BEST_SCORE_ROWS`](crate::limits::MAX_BEST_SCORE_ROWS), each no higher than the one before
+    /// it. They are numbered 1, 2, 3 down the list. A list out of that order stops the program.
+    pub rows: Vec<BestScoreRow>,
+}
+
+impl BestScoresTable {
+    /// The list of `rows` under the title `title` and the heading `heading`, with no second line.
+    /// Set the fields to change the rest.
+    pub fn new(
+        title: impl Into<String>,
+        heading: impl Into<String>,
+        rows: Vec<BestScoreRow>,
+    ) -> BestScoresTable {
+        BestScoresTable {
+            title: title.into(),
+            heading: heading.into(),
+            subheading: String::new(),
+            rows,
+        }
+    }
+}
+
+/// One score of a program's best scores ([`BestScoresTable::rows`]). Build one with
+/// [`BestScoreRow::new`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct BestScoreRow {
+    /// The driver's name: 1 to [`MAX_RESULT_NAME_CHARS`](crate::limits::MAX_RESULT_NAME_CHARS)
+    /// characters, or `text:<key>`, one line, cut to its column.
+    pub name: String,
+    /// The driver's nationality, by the game's number of it, 0 to
+    /// [`MAX_FLAG`](crate::page::MAX_FLAG), as [`ResultRow::nation`].
+    pub nation: u8,
+    /// The car, by its id ([`CarRecord::id`](crate::query::CarRecord::id)), such as `game:4`:
+    /// its small picture is drawn in the row. A car that is not in force stops the program.
+    pub car: String,
+    /// The score, the program's own figure: 0 to
+    /// [`MAX_BEST_SCORE`](crate::limits::MAX_BEST_SCORE). The game works out none.
+    pub score: u32,
+    /// `true`: the row is drawn in the game's marked colours, as the game marks the player's new
+    /// scores.
+    pub marked: bool,
+}
+
+impl BestScoreRow {
+    /// The score `score` of the driver `name` of the nationality `nation` in the car `car`, not
+    /// marked. Set the fields to change the rest.
+    pub fn new(
+        name: impl Into<String>,
+        nation: u8,
+        car: impl Into<String>,
+        score: u32,
+    ) -> BestScoreRow {
+        BestScoreRow {
+            name: name.into(),
+            nation,
+            car: car.into(),
+            score,
+            marked: false,
+        }
+    }
+}
+
 /// How the player closed a screen a program showed ([`ScreenClosedIn::answer`]). Which answers
 /// a screen gives is said at its variant of [`GameScreen`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1437,7 +1565,7 @@ impl ScreenClosedIn {
 mod tests {
     use super::*;
 
-    fn samples() -> [ScreenSpec; 16] {
+    fn samples() -> [ScreenSpec; 17] {
         let mut question = Question::new("Sure?");
         question.title = "Leave".into();
         let mut picture = PictureScreen::new(PictureSource::Own("programs/a.png".into()));
@@ -1518,6 +1646,14 @@ mod tests {
             alloc::vec![BestTimeRow::new("Ann", 0, "game:4", 61_230), mine],
         );
         best.subheading = "Stage 1/1".into();
+        let mut mine = BestScoreRow::new("text:me", 39, "sample:van", 120);
+        mine.marked = true;
+        let mut scores = BestScoresTable::new(
+            "Best scores",
+            "Cup",
+            alloc::vec![BestScoreRow::new("Ann", 0, "game:4", 9_999_999), mine],
+        );
+        scores.subheading = "Class A".into();
         [
             ScreenSpec::new(7, GameScreen::Question(question)),
             ScreenSpec::new(u64::MAX, GameScreen::Picture(picture)),
@@ -1550,6 +1686,7 @@ mod tests {
             ScreenSpec::new(12, GameScreen::Banner(banner)),
             ScreenSpec::new(13, GameScreen::PlayersResults(stage_players)),
             ScreenSpec::new(14, GameScreen::BestTimes(best)),
+            ScreenSpec::new(16, GameScreen::BestScores(scores)),
         ]
     }
 

@@ -234,8 +234,8 @@ pub fn own_heading<S: Screen<Font = Font, Work = Work>>(
     Ok(())
 }
 
-/// The most pixels a program's driver's name takes in a times list: its column, up to the car's
-/// picture.
+/// The most pixels a program's driver's name takes in a times or score list: its column, up to
+/// the car's picture.
 pub const NAME_ROOM: i32 = 0x1CC - 0xF0 - 4;
 
 /// The rows of a program's best times (its texts already in the player's language), as a times
@@ -288,6 +288,55 @@ where
         show_hours,
     )?;
     Ok(())
+}
+
+/// The rows of a program's best scores (its texts already in the player's language), as a score
+/// list draws them: `fit(text, font, room)` gives a text's bytes cut to `room` pixels in `font`,
+/// `row_of(row, name)` the row's name to draw and its car's sprite number (the game's look-ups).
+pub fn program_scores<T, E>(
+    table: &rc2k_program::screen::BestScoresTable,
+    fit: &mut dyn FnMut(&str, Font, i32) -> Vec<u8>,
+    row_of: &mut dyn FnMut(usize, Vec<u8>) -> Result<(T, u32), E>,
+) -> Result<Vec<Row<T>>, E> {
+    let mut rows = Vec::new();
+    for (at, row) in table.rows.iter().enumerate() {
+        let (name_font, _, _) = fonts(row.marked);
+        let (name, car) = row_of(at, fit(&row.name, name_font, NAME_ROOM))?;
+        rows.push(Row {
+            name,
+            figure: row.score,
+            nation: u32::from(row.nation),
+            car,
+            marked: row.marked,
+        });
+    }
+    Ok(rows)
+}
+
+/// A program's best scores page: its own heading lines, then its rows as a score list draws the
+/// game's (keeping nothing).
+pub fn program_scores_page<S, T>(
+    s: &mut S,
+    first: &[u8],
+    second: Option<&[u8]>,
+    rows: &[Row<T>],
+) -> Result<(), S::Error>
+where
+    S: Screen<Font = Font, Text = T, Work = Work>,
+    T: Copy,
+{
+    own_heading(s, first, second)?;
+    let row = |n: u32| rows[n as usize];
+    let ends_at = |n: u32| n as usize >= rows.len();
+    scores(
+        s,
+        &Rows {
+            row: &row,
+            ends_at: &ends_at,
+        },
+        false,
+        0,
+    )
 }
 
 /// The heading string of the event and overall best scores: the section's in event mode 0x13,
@@ -487,5 +536,60 @@ mod tests {
         assert_eq!(s.0[1], "text Name 3 240 240");
         assert_eq!(s.0.iter().filter(|l| l.starts_with("text ")).count(), 2);
         assert!(!s.0.iter().any(|l| l.starts_with("keep")));
+    }
+
+    #[test]
+    fn a_program_scores_page_has_its_own_lines_and_only_its_rows() {
+        use rc2k_program::screen::{BestScoreRow, BestScoresTable};
+        let mut mine = BestScoreRow::new("Me", 3, "game:2", 120);
+        mine.marked = true;
+        let mut table = BestScoresTable::new(
+            "Best",
+            "Cup",
+            vec![BestScoreRow::new("Ann", 2, "game:4", 9_999_999), mine],
+        );
+        table.subheading = "Class A".into();
+        let mut fonts_asked = Vec::new();
+        let rows = program_scores(
+            &table,
+            &mut |t, f, room| {
+                fonts_asked.push((f, room));
+                t.as_bytes().to_vec()
+            },
+            &mut |at, name| Ok::<_, Invalid>((name.len() as u32, 40 + at as u32)),
+        )
+        .unwrap();
+        assert_eq!(
+            fonts_asked,
+            [(Font::Name, NAME_ROOM), (Font::MarkedName, NAME_ROOM)]
+        );
+        assert_eq!(
+            (rows[0].figure, rows[1].figure, rows[1].car, rows[1].marked),
+            (9_999_999, 120, 41, true)
+        );
+        let mut s = Record::default();
+        program_scores_page(&mut s, b"Cup", Some(b"Class A"), &rows).unwrap();
+        assert_eq!(s.0[0], "line Heading Cup 747 119");
+        assert_eq!(s.0[1], "line Heading Class A 747 145");
+        assert_eq!(s.0[2], "text Name 3 240 240");
+        assert_eq!(s.0[3], "line Name 9999999 540 241");
+        assert_eq!(s.0[7], "text MarkedName 2 240 266");
+        assert_eq!(s.0.iter().filter(|l| l.starts_with("text ")).count(), 2);
+        assert!(!s.0.iter().any(|l| l.starts_with("keep")));
+        // The same rows as the game's score list draws them, but for the heading.
+        let row = |n: u32| rows[n as usize];
+        let ends_at = |n: u32| n as usize >= rows.len();
+        let mut game = Record::default();
+        scores(
+            &mut game,
+            &Rows {
+                row: &row,
+                ends_at: &ends_at,
+            },
+            false,
+            0,
+        )
+        .unwrap();
+        assert_eq!(s.0[2..], game.0[..]);
     }
 }
