@@ -201,15 +201,35 @@ where
     Ok(!(rows.ends_at)(10))
 }
 
+/// Where a page's heading ends (its font ends a text at the x it is given), and the y of its
+/// first and second lines.
+const HEADING_X: i32 = 0x2EB;
+const HEADING_Y: i32 = 0x77;
+const HEADING_SECOND_Y: i32 = 0x91;
+
 /// A page's heading string `id`, then the stage line when `line` gives one.
 pub fn heading<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     id: u32,
     line: Option<&dyn Fn() -> Result<Vec<u8>, S::Error>>,
 ) -> Result<(), S::Error> {
-    s.string(Font::Heading, id, 0x2EB, 0x77)?;
+    s.string(Font::Heading, id, HEADING_X, HEADING_Y)?;
     if let Some(line) = line {
-        s.line(Font::Heading, &line()?, 0x2EB, 0x91)?;
+        s.line(Font::Heading, &line()?, HEADING_X, HEADING_SECOND_Y)?;
+    }
+    Ok(())
+}
+
+/// A program's own heading (the game's bytes, no NUL) where `heading` draws the page's string and
+/// its stage line: `first`, then `second` when there is one.
+pub fn own_heading<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    first: &[u8],
+    second: Option<&[u8]>,
+) -> Result<(), S::Error> {
+    s.line(Font::Heading, first, HEADING_X, HEADING_Y)?;
+    if let Some(second) = second {
+        s.line(Font::Heading, second, HEADING_X, HEADING_SECOND_Y)?;
     }
     Ok(())
 }

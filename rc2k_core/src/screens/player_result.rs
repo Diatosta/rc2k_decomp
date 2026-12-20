@@ -24,6 +24,8 @@ pub enum Work {}
 /// The other family's heading, drawn in its place.
 pub type Heading<'a, S> = &'a mut dyn FnMut(&mut S) -> Result<(), <S as Screen>::Error>;
 
+/// What a driver's result page shows, the game's player's or a program's driver (with the
+/// heading drawn by the caller): the stage page draws only it.
 #[derive(Clone, Debug)]
 pub struct Player<T> {
     pub name: T,
@@ -31,8 +33,18 @@ pub struct Player<T> {
     pub car: u32,
     /// Hundredths.
     pub time: u32,
-    /// The top speed as formatted (no NUL).
+    /// The top speed as formatted (no NUL); empty for none (a program's page only).
     pub speed: Vec<u8>,
+}
+
+/// The most pixels a program's driver's name takes on the stage page: from the name's x to clear
+/// of the car's picture drawn after it, inside the page's panel.
+pub const NAME_ROOM: i32 = 0x2D0 - 0x221;
+
+/// A program's time on the stage page: its milliseconds in the hundredths the page shows, or the
+/// game's "no time" for none.
+pub fn program_time(ms: Option<u32>) -> u32 {
+    ms.map_or(crate::menu::event::NO_TIME, |ms| ms / 10)
 }
 
 /// The stage page: labels 0x206 .. 0x208, the heading, the time and the speed at x 0x1FE, the
@@ -53,7 +65,10 @@ pub fn stage_result<S: Screen<Font = Font, Work = Work>>(
         s.string(Font::Values, NO_TIME_STRING, 0x1FE, 0xFC)?;
     } else {
         s.line(Font::Values, &time(p.time, show_hours), 0x1FE, 0xFC)?;
-        s.line(Font::Values, &p.speed, 0x1FE, 0x12A)?;
+        // A program's page may give no top speed; the game's always has one.
+        if !p.speed.is_empty() {
+            s.line(Font::Values, &p.speed, 0x1FE, 0x12A)?;
+        }
     }
     s.sprite(flag_glyph(p.nation), 0x1FE, 0xCF)?;
     s.text(Font::Values, p.name, 0x221, 0xCF)?;
@@ -251,5 +266,25 @@ mod tests {
         let mut s = Record::default();
         stage_result(&mut s, &mut |_: &mut Record| Ok(()), &timed, false).unwrap();
         assert!(s.0.iter().any(|l| l.contains("0.0 km/h")));
+        let unspeeded = Player {
+            speed: Vec::new(),
+            ..timed
+        };
+        let mut s = Record::default();
+        stage_result(&mut s, &mut |_: &mut Record| Ok(()), &unspeeded, false).unwrap();
+        assert!(
+            !s.0.iter().any(|l| l.ends_with("0x1fe 0x12a")),
+            "no speed line"
+        );
+    }
+
+    #[test]
+    fn a_program_time_is_in_hundredths_and_none_is_no_time() {
+        assert_eq!(program_time(Some(61_239)), 6_123);
+        assert_eq!(program_time(Some(0)), 0);
+        assert!(is_no_time(program_time(None)));
+        assert!(!is_no_time(program_time(Some(
+            rc2k_program::limits::MAX_RESULT_TIME_MS
+        ))));
     }
 }

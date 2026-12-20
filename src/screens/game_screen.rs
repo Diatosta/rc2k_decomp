@@ -928,11 +928,22 @@ pub(super) fn draw_note(
     canvas: &mut dyn Canvas,
     note: &rc2k_core::screens::notes::Note,
 ) -> Result<rc2k_core::screens::screen::Drawn, Refused> {
+    draw_note_with(o, canvas, note, None)
+}
+
+/// The note, or a program's own words (the game's bytes, no NUL) in its place.
+pub(super) fn draw_note_with(
+    o: crate::owners::Owners<'static>,
+    canvas: &mut dyn Canvas,
+    note: &rc2k_core::screens::notes::Note,
+    own: Option<&[u8]>,
+) -> Result<rc2k_core::screens::screen::Drawn, Refused> {
     rc2k_core::screens::notes::note(
         &mut GameScreen::<rc2k_core::screens::notes::Font, rc2k_core::screens::notes::Work>::new(
             canvas, o,
         ),
         note,
+        own,
     )
 }
 

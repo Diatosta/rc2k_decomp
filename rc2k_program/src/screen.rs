@@ -239,6 +239,21 @@ pub enum GameScreen {
     /// "continue" gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`], without the
     /// game's "leave?" question.
     Results(ResultsTable),
+    /// The game's result page of one driver: the page a single rally shows after its stage, with
+    /// two lines over it (where the game names the rally and the stage), and under the game's
+    /// labels "driver", "time" and "top speed" the driver's flag, name and car's small picture,
+    /// the time and the top speed. The title, the two lines and the driver's figures are the
+    /// program's ([`PlayerResult`]).
+    ///
+    /// Enter (or a click) gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`],
+    /// without the game's "leave?" question.
+    PlayerResult(PlayerResult),
+    /// The game's banner: the page an arcade level ends on when it is lost, one line of large
+    /// words in the middle of the results background. The words are the program's
+    /// ([`Banner`]).
+    ///
+    /// Enter (or a click) gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`].
+    Banner(Banner),
 }
 
 impl GameScreen {
@@ -319,6 +334,20 @@ impl GameScreen {
                         .bool(row.marked);
                     row.time.write(out);
                 }
+            }
+            GameScreen::PlayerResult(result) => {
+                out.u8(8)
+                    .text(&result.title)
+                    .text(&result.heading)
+                    .text(&result.subheading)
+                    .text(&result.name)
+                    .u8(result.nation)
+                    .text(&result.car);
+                write_option_u32(out, result.time);
+                write_option_u32(out, result.top_speed);
+            }
+            GameScreen::Banner(banner) => {
+                out.u8(9).text(&banner.title).text(&banner.text);
             }
         }
     }
@@ -450,6 +479,20 @@ impl GameScreen {
                     rows,
                 })
             }
+            8 => GameScreen::PlayerResult(PlayerResult {
+                title: String::from(f.text()?),
+                heading: String::from(f.text()?),
+                subheading: String::from(f.text()?),
+                name: String::from(f.text()?),
+                nation: f.u8()?,
+                car: String::from(f.text()?),
+                time: read_option_u32(f)?,
+                top_speed: read_option_u32(f)?,
+            }),
+            9 => GameScreen::Banner(Banner {
+                title: String::from(f.text()?),
+                text: String::from(f.text()?),
+            }),
             _ => return None,
         })
     }
@@ -901,6 +944,95 @@ impl ResultTime {
     }
 }
 
+/// What the game's result page of one driver shows ([`GameScreen::PlayerResult`]). Build one
+/// with [`PlayerResult::new`].
+///
+/// Every text may be `text:<key>`. The title and the heading are the program's own and required:
+/// the page never shows the game's title or the name of a rally of the game's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct PlayerResult {
+    /// The screen's title, in the title bar at the top right, in capitals: 1 to
+    /// [`MAX_SCREEN_TITLE_CHARS`](crate::limits::MAX_SCREEN_TITLE_CHARS) characters. Required:
+    /// an empty title stops the program.
+    pub title: String,
+    /// The first line over the page, where the game names the rally: 1 to
+    /// [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, cut to its
+    /// place. Required: an empty heading stops the program.
+    pub heading: String,
+    /// The second line, under the heading, where the game names the stage ("stage 1/6: ..."): 0
+    /// to [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, cut to
+    /// its place. Empty: no second line.
+    pub subheading: String,
+    /// The driver's name: 1 to [`MAX_RESULT_NAME_CHARS`](crate::limits::MAX_RESULT_NAME_CHARS)
+    /// characters, or `text:<key>`, one line, cut to its place.
+    pub name: String,
+    /// The driver's nationality, by the game's number of it, 0 to
+    /// [`MAX_FLAG`](crate::page::MAX_FLAG), as [`ResultRow::nation`].
+    pub nation: u8,
+    /// The car, by its id ([`CarRecord::id`](crate::query::CarRecord::id)), such as `game:4`:
+    /// its small picture is drawn after the name. A car that is not in force stops the program.
+    pub car: String,
+    /// The time, in milliseconds: 0 to [`MAX_RESULT_TIME_MS`](crate::limits::MAX_RESULT_TIME_MS),
+    /// shown in hundredths of a second. `None`: no time; the page shows the game's words for it
+    /// ("retired" in the player's language) and no top speed, as the game's own page does.
+    pub time: Option<u32>,
+    /// The top speed, in tenths of a mile an hour (the game's own figure for it), shown in the
+    /// player's units: 0 to [`MAX_TOP_SPEED`](crate::limits::MAX_TOP_SPEED). `None`: no top
+    /// speed is shown.
+    pub top_speed: Option<u32>,
+}
+
+impl PlayerResult {
+    /// The page of the driver `name` of the nationality `nation` in the car `car`, under the
+    /// title `title` and the heading `heading`, with no second line, no time and no top speed.
+    /// Set the fields to change the rest.
+    pub fn new(
+        title: impl Into<String>,
+        heading: impl Into<String>,
+        name: impl Into<String>,
+        nation: u8,
+        car: impl Into<String>,
+    ) -> PlayerResult {
+        PlayerResult {
+            title: title.into(),
+            heading: heading.into(),
+            subheading: String::new(),
+            name: name.into(),
+            nation,
+            car: car.into(),
+            time: None,
+            top_speed: None,
+        }
+    }
+}
+
+/// What the game's banner shows ([`GameScreen::Banner`]). Build one with [`Banner::new`].
+///
+/// Every text may be `text:<key>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct Banner {
+    /// The screen's title, in the title bar at the top right, in capitals: 0 to
+    /// [`MAX_SCREEN_TITLE_CHARS`](crate::limits::MAX_SCREEN_TITLE_CHARS) characters. Empty: no
+    /// title, as on the game's own banner.
+    pub title: String,
+    /// The words, one line in the middle of the screen in the game's large letters: 1 to
+    /// [`MAX_BANNER_CHARS`](crate::limits::MAX_BANNER_CHARS) characters, cut to the screen's
+    /// width. Required: an empty banner stops the program.
+    pub text: String,
+}
+
+impl Banner {
+    /// The banner of the words `text`, with no title. Set the fields to change the rest.
+    pub fn new(text: impl Into<String>) -> Banner {
+        Banner {
+            title: String::new(),
+            text: text.into(),
+        }
+    }
+}
+
 /// How the player closed a screen a program showed ([`ScreenClosedIn::answer`]). Which answers
 /// a screen gives is said at its variant of [`GameScreen`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1008,7 +1140,7 @@ impl ScreenClosedIn {
 mod tests {
     use super::*;
 
-    fn samples() -> [ScreenSpec; 10] {
+    fn samples() -> [ScreenSpec; 13] {
         let mut question = Question::new("Sure?");
         question.title = "Leave".into();
         let mut picture = PictureScreen::new(PictureSource::Own("programs/a.png".into()));
@@ -1060,6 +1192,12 @@ mod tests {
             ],
         );
         results.subheading = "Stage 2/6: Quarry run".into();
+        let mut player = PlayerResult::new("Result", "Cup rally", "text:me", 3, "sample:van");
+        player.subheading = "Stage 1/1: Quarry run".into();
+        player.time = Some(183_450);
+        player.top_speed = Some(1_234);
+        let mut banner = Banner::new("text:lost");
+        banner.title = "Level 3".into();
         [
             ScreenSpec::new(7, GameScreen::Question(question)),
             ScreenSpec::new(u64::MAX, GameScreen::Picture(picture)),
@@ -1083,6 +1221,12 @@ mod tests {
             ),
             ScreenSpec::new(8, GameScreen::Itinerary(itinerary)),
             ScreenSpec::new(9, GameScreen::Results(results)),
+            ScreenSpec::new(10, GameScreen::PlayerResult(player)),
+            ScreenSpec::new(
+                11,
+                GameScreen::PlayerResult(PlayerResult::new("R", "H", "Bo", 0, "game:0")),
+            ),
+            ScreenSpec::new(12, GameScreen::Banner(banner)),
         ]
     }
 

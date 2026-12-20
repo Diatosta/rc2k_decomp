@@ -17560,7 +17560,7 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawArcadeStageTitle],
+        functions: &[ScreenFn::DrawArcadeStageTitle, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: false,
@@ -17572,7 +17572,7 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawPlayerStageResult],
+        functions: &[ScreenFn::DrawPlayerStageResult, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,

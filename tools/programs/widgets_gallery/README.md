@@ -176,11 +176,12 @@ slideshow of a car), `Car` (the 3D model of a car, turning) and `Stage` (the rou
 its country or without). Left and right go from one to the next; the caption of the one in front is on the button
 at the foot of the screen.
 
-**10. `screens_page`** is page 5: nine buttons and a `Fact`. A page is the program's own (the game lays out its
+**10. `screens_page`** is page 5: eleven buttons and a `Fact`, on two pages of the page selector. A page is the program's own (the game lays out its
 widgets); the buttons show **game screens** instead: the game's own screens, with the mod's words, picture or
 offer in place of the game's, and a line "mod: Widgets gallery" under their title. The buttons answer with
 `question_screen()`, `picture_screen()`, `players_screen()`, `ring_screen()`, `stage_screen()`,
-`stage_page_screen()`, `stage_pages_screen()`, `itinerary_screen()` and `results_screen()`:
+`stage_page_screen()`, `stage_pages_screen()`, `itinerary_screen()`, `results_screen()`,
+`player_result_screen()` and `banner_screen()`:
 
 ```rust
 fn question_screen() -> Action {
@@ -258,12 +259,35 @@ let mut table = ResultsTable::new("text:rs_title", "text:sp_heading", rows);
 table.subheading = "text:rs_line".into();
 ```
 
+`GameScreen::PlayerResult` (in `player_result_screen`) is the single rally's result page of one driver, the
+player of the mod's own rally: its title and heading (required, as on the results table), a second line, the name,
+flag and car, the time in milliseconds and the top speed in tenths of a mile an hour (the game shows it in the
+player's units). A page with no time (`None`) shows the game's words for it and no top speed:
+
+```rust
+let mut result = PlayerResult::new(
+    "text:pr_title",
+    "text:sp_heading",
+    "text:rs_player",
+    0,
+    "game:2",
+);
+result.subheading = "text:pr_line".into();
+result.time = Some(192_450);
+result.top_speed = Some(987);
+```
+
+`GameScreen::Banner` (in `banner_screen`) is the arcade's "level lost" screen with the mod's words
+`Banner::new("text:bn_text")` in the middle; its title may be left empty, as the game's own banner has none.
+
 `QUESTION_SCREEN`, `PICTURE_SCREEN`, `PLAYERS_SCREEN`, `RING_SCREEN`, `STAGE_SCREEN`, `STAGE_PAGE_SCREEN`,
-`STAGE_PAGES_SCREEN`, `ITINERARY_SCREEN` and `RESULTS_SCREEN` are the screens' tokens, numbers the program chooses.
+`STAGE_PAGES_SCREEN`, `ITINERARY_SCREEN`, `RESULTS_SCREEN`, `PLAYER_RESULT_SCREEN` and `BANNER_SCREEN` are the
+screens' tokens, numbers the program chooses.
 
 **11. `screen_closed`: a screen closed.** The game calls it when the player closes a game screen the program
 showed, with the screen's token and the player's answer (`ScreenAnswer`): `Yes` or `No` for the question,
-`Continue` for the picture, the stage pages, the itinerary and the results table, `Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
+`Continue` for the picture, the stage pages, the itinerary, the results table, the result page and the banner,
+`Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
 (its number and way, as `CourseRef::Stage` takes it), and `Back` when the player left with Escape or a choice's way
 back. The program keeps the words for it in `LAST_ANSWER`, for the line "Last answer" of page 5, and answers `Action::Nothing`: the player is back on page
 5, which the game builds again. The `match` ends with `_ =>`, since a later version of the game may add answers.

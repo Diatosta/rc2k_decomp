@@ -7,16 +7,17 @@ use super::text::{check_id, check_text};
 use crate::menu::event::MIN_SPLIT_PLAYERS;
 use crate::programs::Refusal;
 use rc2k_program::limits::{
-    MAX_ID_BYTES, MAX_ITINERARY_METRES, MAX_ITINERARY_NAME_CHARS, MAX_ITINERARY_ROWS,
-    MAX_LABEL_CHARS, MAX_PLAYERS, MAX_QUESTION_CHARS, MAX_REASON_CHARS, MAX_RESULT_NAME_CHARS,
-    MAX_RESULT_TIME_MS, MAX_RESULTS_ROWS, MAX_RING_ITEMS, MAX_SCREEN_TEXT_KEY_CHARS,
-    MAX_SCREEN_TITLE_CHARS, MAX_STAGE_CHOICE_RALLIES, MAX_STAGE_HEADING_CHARS,
-    MAX_STAGE_NOTE_CHARS, MAX_STAGE_PAGE_STAGES, MAX_STAGE_WEATHER_CHARS, MINUTES_IN_A_DAY,
+    MAX_BANNER_CHARS, MAX_ID_BYTES, MAX_ITINERARY_METRES, MAX_ITINERARY_NAME_CHARS,
+    MAX_ITINERARY_ROWS, MAX_LABEL_CHARS, MAX_PLAYERS, MAX_QUESTION_CHARS, MAX_REASON_CHARS,
+    MAX_RESULT_NAME_CHARS, MAX_RESULT_TIME_MS, MAX_RESULTS_ROWS, MAX_RING_ITEMS,
+    MAX_SCREEN_TEXT_KEY_CHARS, MAX_SCREEN_TITLE_CHARS, MAX_STAGE_CHOICE_RALLIES,
+    MAX_STAGE_HEADING_CHARS, MAX_STAGE_NOTE_CHARS, MAX_STAGE_PAGE_STAGES, MAX_STAGE_WEATHER_CHARS,
+    MAX_TOP_SPEED, MINUTES_IN_A_DAY,
 };
 use rc2k_program::page::{MAX_FLAG, PictureSource};
 use rc2k_program::screen::{
-    GameScreen, Itinerary, ItineraryRow, PlayersScreen, ResultTime, ResultsTable, RingScreen,
-    ScreenAnswer, ScreenSpec, StageChoice, StagePage,
+    GameScreen, Itinerary, ItineraryRow, PlayerResult, PlayersScreen, ResultTime, ResultsTable,
+    RingScreen, ScreenAnswer, ScreenSpec, StageChoice, StagePage,
 };
 
 /// A text of a screen: at most `most` characters, or a text key (resolved later into the
@@ -80,6 +81,11 @@ pub fn check_screen(spec: &ScreenSpec) -> Result<(), Refusal> {
         GameScreen::StageDetails(page) => check_stage_page(page)?,
         GameScreen::Itinerary(itinerary) => check_itinerary(itinerary)?,
         GameScreen::Results(table) => check_results(table)?,
+        GameScreen::PlayerResult(result) => check_player_result(result)?,
+        GameScreen::Banner(banner) => {
+            check_words("screen title", &banner.title, MAX_SCREEN_TITLE_CHARS, true)?;
+            check_words("banner", &banner.text, MAX_BANNER_CHARS, false)?;
+        }
         // A screen of a later version of the API than this game's.
         #[allow(unreachable_patterns, reason = "the list is closed for the game")]
         _ => {
@@ -347,6 +353,58 @@ fn check_results(table: &ResultsTable) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// A program's result page of one driver: its own title and heading, as a results table's; the
+/// driver named, of a nationality the game has a flag for, in a car named by a plain id; the time
+/// and the top speed within the game's.
+fn check_player_result(result: &PlayerResult) -> Result<(), Refusal> {
+    if result.title.is_empty() {
+        return Err(Refusal::new(
+            "shows a driver's result page with no title, and a program's result page gives its own",
+        ));
+    }
+    check_words("screen title", &result.title, MAX_SCREEN_TITLE_CHARS, false)?;
+    if result.heading.is_empty() {
+        return Err(Refusal::new(
+            "shows a driver's result page with no heading, and a program's result page names its own rally",
+        ));
+    }
+    check_words(
+        "result page's heading",
+        &result.heading,
+        MAX_STAGE_HEADING_CHARS,
+        false,
+    )?;
+    check_words(
+        "result page's second line",
+        &result.subheading,
+        MAX_STAGE_HEADING_CHARS,
+        true,
+    )?;
+    check_words("driver's name", &result.name, MAX_RESULT_NAME_CHARS, false)?;
+    if u32::from(result.nation) > MAX_FLAG {
+        return Err(Refusal::new(format!(
+            "gives the driver of its result page the nationality {}, and the game's are 0 to {MAX_FLAG}",
+            result.nation
+        )));
+    }
+    check_id("a car id", &result.car, MAX_ID_BYTES)?;
+    if let Some(ms) = result.time
+        && ms > MAX_RESULT_TIME_MS
+    {
+        return Err(Refusal::new(format!(
+            "gives its result page a time of {ms} ms, and the most is {MAX_RESULT_TIME_MS}"
+        )));
+    }
+    if let Some(speed) = result.top_speed
+        && speed > MAX_TOP_SPEED
+    {
+        return Err(Refusal::new(format!(
+            "gives its result page a top speed of {speed} tenths of a mile an hour, and the most is {MAX_TOP_SPEED}"
+        )));
+    }
+    Ok(())
+}
+
 /// How the player left the screen, as the program is told it: Escape is `Back` on every screen;
 /// otherwise what the player took on a choice (`taken`: the number of players, the ring's item,
 /// the stage), a question's answer chosen, `Continue` for a screen that only shows; a choice left
@@ -368,7 +426,9 @@ pub fn answer(
             GameScreen::Picture(_)
             | GameScreen::StageDetails(_)
             | GameScreen::Itinerary(_)
-            | GameScreen::Results(_),
+            | GameScreen::Results(_)
+            | GameScreen::PlayerResult(_)
+            | GameScreen::Banner(_),
             None,
         ) => ScreenAnswer::Continue,
         (_, None) => ScreenAnswer::Back,
@@ -665,6 +725,68 @@ mod tests {
                 None
             ),
             ScreenAnswer::Continue
+        );
+    }
+
+    #[test]
+    fn a_result_page_has_its_own_words_and_figures_in_range() {
+        let page = |edit: &dyn Fn(&mut PlayerResult)| {
+            let mut result = PlayerResult::new("Result", "Cup rally", "Ann", 0, "game:4");
+            result.time = Some(61_230);
+            result.top_speed = Some(1_200);
+            edit(&mut result);
+            check(GameScreen::PlayerResult(result))
+        };
+        assert!(page(&|_| {}).is_ok());
+        assert!(page(&|r| r.subheading = "text:stage_line".into()).is_ok());
+        assert!(
+            page(&|r| {
+                r.time = None;
+                r.top_speed = None;
+            })
+            .is_ok()
+        );
+        assert!(page(&|r| r.time = Some(MAX_RESULT_TIME_MS)).is_ok());
+        assert!(page(&|r| r.top_speed = Some(MAX_TOP_SPEED)).is_ok());
+        let why = |edit: &dyn Fn(&mut PlayerResult)| page(edit).unwrap_err().0;
+        assert!(why(&|r| r.title.clear()).contains("with no title"));
+        assert!(why(&|r| r.heading.clear()).contains("with no heading"));
+        assert!(page(&|r| r.name.clear()).is_err(), "no name");
+        assert!(page(&|r| r.subheading = "s".repeat(MAX_STAGE_HEADING_CHARS + 1)).is_err());
+        assert!(why(&|r| r.nation = MAX_FLAG as u8 + 1).contains("nationality"));
+        assert!(page(&|r| r.car = "Game 4".into()).is_err());
+        assert!(why(&|r| r.time = Some(MAX_RESULT_TIME_MS + 1)).contains("a time of"));
+        assert!(why(&|r| r.top_speed = Some(MAX_TOP_SPEED + 1)).contains("top speed"));
+        let result = PlayerResult::new("R", "H", "Bo", 0, "game:0");
+        assert_eq!(
+            answer(&GameScreen::PlayerResult(result), false, false, None),
+            ScreenAnswer::Continue
+        );
+    }
+
+    #[test]
+    fn a_banner_has_words() {
+        use rc2k_program::screen::Banner;
+        assert!(check(GameScreen::Banner(Banner::new("Level lost"))).is_ok());
+        let mut titled = Banner::new("text:lost");
+        titled.title = "Arcade".into();
+        assert!(check(GameScreen::Banner(titled)).is_ok());
+        assert!(check(GameScreen::Banner(Banner::new(""))).is_err());
+        assert!(
+            check(GameScreen::Banner(Banner::new(
+                "w".repeat(MAX_BANNER_CHARS + 1)
+            )))
+            .is_err()
+        );
+        assert!(
+            check(GameScreen::Banner(Banner::new(
+                "w".repeat(MAX_BANNER_CHARS)
+            )))
+            .is_ok()
+        );
+        assert_eq!(
+            answer(&GameScreen::Banner(Banner::new("w")), true, false, None),
+            ScreenAnswer::Back
         );
     }
 

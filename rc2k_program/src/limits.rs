@@ -817,6 +817,14 @@ pub const MAX_RESULT_NAME_CHARS: usize = 31;
 /// ([`ResultTime::Time`](crate::screen::ResultTime::Time)), in milliseconds: just under ten
 /// hours, the most the game's results show as a time.
 pub const MAX_RESULT_TIME_MS: u32 = 36_000_000 - 10;
+/// The highest top speed a program's result page may give
+/// ([`PlayerResult::top_speed`](crate::screen::PlayerResult::top_speed)), in tenths of a mile an
+/// hour: 500 miles an hour. An answer over it is refused, and the program is stopped.
+pub const MAX_TOP_SPEED: u32 = 5_000;
+/// The most characters of the words of the game's banner
+/// ([`Banner::text`](crate::screen::Banner::text)). An answer over it is refused, and the program
+/// is stopped. Words too wide for the screen are cut.
+pub const MAX_BANNER_CHARS: usize = 64;
 
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);

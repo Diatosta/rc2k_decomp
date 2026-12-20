@@ -118,6 +118,16 @@ pub fn resolve_texts(
                     each(&mut row.name)?;
                 }
             }
+            GameScreen::PlayerResult(result) => {
+                each(&mut result.title)?;
+                each(&mut result.heading)?;
+                each(&mut result.subheading)?;
+                each(&mut result.name)?;
+            }
+            GameScreen::Banner(banner) => {
+                each(&mut banner.title)?;
+                each(&mut banner.text)?;
+            }
         },
         Decoded::Page(page) => {
             each(&mut page.title)?;
