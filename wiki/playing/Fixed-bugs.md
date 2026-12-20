@@ -15,6 +15,15 @@ Each entry says:
 
 ---
 
+## The back of a two-sided triangle seen from behind drew a needle to the car
+
+*Fixed*: 2026-12-20.
+
+- **What**: a two-sided face's back is drawn with its two triangles' facings flipped. A triangle has no second triangle, which counts as facing away; flipped, it counted as facing the view, so when the triangle's back faced the eye both "triangles" seemed to face it and the face was drawn as one quad whose fourth corner is no point. The record that corner read was another thing's projected point, most often a corner of the car.
+- **In game**: a thin face in the triangle's picture (a hedge's, a tree wall's) stretched from the triangle to the car, swinging with the car as it moved, seen from hundreds of metres; never in the stage editor, which draws faces without the race's facing tests. The connected rally's built courses have many such triangles.
+- **Seen or read**: seen in play (the connected rally's arcade levels, Isle of Man and Ireland backwards), then traced to the face drawn.
+- **Fix**: a triangle's missing second keeps facing away on its back (`rc2k_core::race::face_drawing::back_facings`), so its back is drawn as the one triangle it is.
+
 ## A gap of ten minutes or more on the progress bar lost its tens of minutes
 
 *Fixed*: 2026-12-19.
