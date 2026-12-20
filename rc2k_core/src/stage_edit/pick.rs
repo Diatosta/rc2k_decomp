@@ -1,11 +1,12 @@
 //! Which face a ray meets: the editor's picking. A drawn face is two triangles (corners 0, 1, 2
 //! and 3, 2, 1, or one where it is a triangle), met from either side; an object is met on its
 //! model as it stands (turned, leant, sized: where the race draws it), every face of it whole, the
-//! see-through parts of its pictures too; an object whose model is not known is met within a small
-//! sphere about its place.
+//! see-through parts of its pictures too, but only from the side the race draws (a model's face is
+//! not drawn from behind: a crowd strip seen from its back is not there); an object whose model is
+//! not known is met within a small sphere about its place.
 
 use super::image::{CourseImage, FaceBytes, MARKER, Point, UNIT, is_drawn};
-use super::objects::{Model, Stance};
+use super::objects::{Facing, Model, Stance};
 
 /// The radius, in units, of the sphere an object marker is met in.
 pub const MARKER_RADIUS: f64 = 1.5;
@@ -118,10 +119,17 @@ fn is_object_marker(face: &FaceBytes) -> bool {
     face[0] == MARKER && (super::image::FIRST_OBJECT..=super::image::LAST_OBJECT).contains(&face[1])
 }
 
+/// Whether the ray sees the drawn side of the triangle: a model's face is drawn only where its
+/// corners turn one way on the screen, which is the side its corners' turn (by the right hand)
+/// points away from.
+fn sees_drawn_side(ray: &Ray, a: [f64; 3], b: [f64; 3], c: [f64; 3]) -> bool {
+    dot(ray.direction, cross(sub(b, a), sub(c, a))) < 0.0
+}
+
 /// How far along the ray `model` is met, its points placed at `placed` (course units, as
-/// `Model::placed` gives them): each face a fan of triangles from its first corner, from either
-/// side.
-pub fn hit_model(model: &Model, placed: &[Point], ray: &Ray) -> Option<f64> {
+/// `Model::placed` gives them): each face a fan of triangles from its first corner; `sided`: only
+/// from the side the race draws it.
+pub fn hit_model(model: &Model, placed: &[Point], ray: &Ray, sided: bool) -> Option<f64> {
     model
         .faces
         .iter()
@@ -133,15 +141,24 @@ pub fn hit_model(model: &Model, placed: &[Point], ray: &Ray) -> Option<f64> {
                 .collect();
             let corners = corners?;
             (2..corners.len())
+                .filter(|&k| !sided || sees_drawn_side(ray, corners[0], corners[k - 1], corners[k]))
                 .filter_map(|k| triangle(ray, corners[0], corners[k - 1], corners[k]))
                 .min_by(f64::total_cmp)
         })
         .min_by(f64::total_cmp)
 }
 
-/// How far along the ray the object `face` (a marker) standing at `at` is met on `model`.
-pub fn hit_object(model: &Model, at: Point, face: &FaceBytes, ray: &Ray) -> Option<f64> {
-    hit_model(model, &model.placed(at, &Stance::of(face)), ray)
+/// How far along the ray the object `face` (a marker) standing at `at` is met on `model`, which a
+/// race turns as `facing` says (one turned to the view is turned to the ray).
+pub fn hit_object(
+    model: &Model,
+    facing: Facing,
+    at: Point,
+    face: &FaceBytes,
+    ray: &Ray,
+) -> Option<f64> {
+    let placed = model.placed_facing(at, &Stance::of(face), facing, ray.direction);
+    hit_model(model, &placed, ray, facing.as_it_stands())
 }
 
 /// Whether a click, a box or a row pick may take a face: not one taken away (it is seen as an
@@ -174,7 +191,7 @@ pub fn pick_models<'m>(
     image: &CourseImage,
     ray: &Ray,
     wanted: impl Fn(u32) -> bool,
-    model_of: impl Fn(&FaceBytes) -> Option<&'m Model>,
+    model_of: impl Fn(&FaceBytes) -> Option<(&'m Model, Facing)>,
 ) -> Vec<Hit> {
     let mut hits: Vec<Hit> = image
         .faces
@@ -184,7 +201,9 @@ pub fn pick_models<'m>(
         .filter_map(|(n, face)| {
             let model = is_object_marker(face).then(|| model_of(face)).flatten();
             let distance = match model {
-                Some(model) => hit_object(model, image.corner(face, 0)?, face, ray),
+                Some((model, facing)) => {
+                    hit_object(model, facing, image.corner(face, 0)?, face, ray)
+                }
                 None => hit_face(image, face, ray),
             };
             distance.map(|distance| Hit {
@@ -395,15 +414,16 @@ mod tests {
         image.faces[tree as usize][super::super::look::OBJECT_YAW] = 0;
         let at = image.corner(&image.faces[tree as usize], 0).unwrap();
         let model = strip();
+        // Looking back along z at the side the strip is drawn on.
         let along = |x: f64, z: f64| Ray {
             origin: [
                 units(at)[0] + x,
                 units(at)[1] + 0.5,
-                units(at)[2] + z - 20.0,
+                units(at)[2] + z + 20.0,
             ],
-            direction: [0.0, 0.0, 1.0],
+            direction: [0.0, 0.0, -1.0],
         };
-        let models = |_: &FaceBytes| Some(&model);
+        let models = |_: &FaceBytes| Some((&model, Facing::Stance));
         // Far along the strip, away from its point: met on the model, not by the point's sphere.
         let far_end = along(8.0, 0.0);
         assert!(pick(&image, &far_end, |n| n == tree).is_empty());
@@ -431,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn a_model_is_met_from_either_side_and_nearest_first() {
+    fn a_model_is_met_from_its_drawn_side_unless_it_turns_to_the_view() {
         let model = strip();
         let placed: Vec<Point> = model
             .points
@@ -446,12 +466,41 @@ mod tests {
             origin: [5.0, 0.5, 3.0],
             direction: [0.0, 0.0, -1.0],
         };
-        assert_eq!(hit_model(&model, &placed, &towards), Some(3.0));
-        assert_eq!(hit_model(&model, &placed, &back), Some(3.0));
+        // Its corners turn about +z: it is drawn seen from +z only.
+        assert_eq!(hit_model(&model, &placed, &towards, true), None);
+        assert_eq!(hit_model(&model, &placed, &back, true), Some(3.0));
+        assert_eq!(hit_model(&model, &placed, &towards, false), Some(3.0));
         let over = Ray {
-            origin: [5.0, 2.0, -3.0],
-            direction: [0.0, 0.0, 1.0],
+            origin: [5.0, 2.0, 3.0],
+            direction: [0.0, 0.0, -1.0],
         };
-        assert_eq!(hit_model(&model, &placed, &over), None);
+        assert_eq!(hit_model(&model, &placed, &over, true), None);
+    }
+
+    #[test]
+    fn a_model_turned_to_the_view_is_met_face_on_from_any_way() {
+        let mut image = straight(2, 0, 0);
+        let tree = image.faces.len() as u32 - 1;
+        let record = &mut image.faces[tree as usize];
+        record[super::super::look::OBJECT_SIZE] = 16;
+        record[super::super::look::OBJECT_YAW] = 0;
+        let at = image.corner(&image.faces[tree as usize], 0).unwrap();
+        let model = strip();
+        // Looking along +x, a little down: the strip as it stands runs along x, edge on.
+        let across = Ray {
+            origin: [units(at)[0] - 20.0, units(at)[1] + 2.5, units(at)[2] - 5.0],
+            direction: [1.0, -0.1, 0.0],
+        };
+        let met = |facing: Facing| {
+            pick_models(&image, &across, |n| n == tree, |_| Some((&model, facing))).len()
+        };
+        assert_eq!(met(Facing::Stance), 0);
+        // Turned to the view its 10 m run across the view, to the left of its point (-z).
+        assert_eq!(met(Facing::View), 1);
+        assert_eq!(met(Facing::UprightToView), 1);
+        assert_eq!(Facing::of_material(1), Facing::View);
+        assert_eq!(Facing::of_material(2), Facing::View);
+        assert_eq!(Facing::of_material(5), Facing::UprightToView);
+        assert_eq!(Facing::of_material(0), Facing::Stance);
     }
 }

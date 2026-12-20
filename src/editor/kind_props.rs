@@ -42,6 +42,17 @@ pub struct State {
 }
 
 impl State {
+    /// The material of kind `kind` (how a race turns its model as it draws it), once the records
+    /// are read.
+    pub fn material(&self, kind: u32) -> Option<u8> {
+        self.records.as_ref()?.material(kind as usize).ok()
+    }
+
+    /// Whether the records are read (or could not be).
+    pub fn tried(&self) -> bool {
+        self.records.is_some() || self.unread.is_some()
+    }
+
     /// Whether a change is not written to its file yet.
     pub fn unsaved(&self) -> bool {
         self.now

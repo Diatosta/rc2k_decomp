@@ -103,20 +103,20 @@ fn hover_outline(ui: &Ui, screen: &Screen, editor: &Editor) {
     if busy || !matches!(editor.tool, Tool::Move | Tool::Mod) || ui.io().want_capture_mouse() {
         return;
     }
-    let Some(record) = editor
+    let Some((record, toward)) = editor
         .hover
         .object
-        .and_then(|face| editor.image.faces.get(face as usize))
+        .and_then(|(face, toward)| Some((editor.image.faces.get(face as usize)?, toward)))
     else {
         return;
     };
-    let (Some(model), Some(at)) = (
+    let (Some((model, facing)), Some(at)) = (
         editor.object_shapes.model_of(record),
         editor.shown_place(record),
     ) else {
         return;
     };
-    let placed = model.placed(at, &Stance::of(record));
+    let placed = model.placed_facing(at, &Stance::of(record), facing, toward);
     let list = ui.get_background_draw_list();
     for face in &model.faces {
         let corners: Vec<Point> = face

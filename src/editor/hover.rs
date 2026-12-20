@@ -18,8 +18,9 @@ pub struct Hover {
     found_for: Option<([f32; 2], u32)>,
     /// The place on the surface (course units), if the mouse is over it.
     place: Option<Point>,
-    /// The object a click would pick there, when the tool picks (its outline is drawn).
-    pub object: Option<u32>,
+    /// The object a click would pick there, when the tool picks (its outline is drawn), and the
+    /// way the view looks there (an object turned to the view is outlined so turned).
+    pub object: Option<(u32, [f64; 3])>,
 }
 
 /// Finds the place under the mouse (again only when the mouse or the course moved), unless the mouse
@@ -44,6 +45,7 @@ pub(super) fn update(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 .first()
                 .map(|hit| hit.face)
                 .filter(|&f| super::host_edits::is_object_face(editor, f))
+                .map(|f| (f, ray.direction))
         }
         _ => None,
     };
