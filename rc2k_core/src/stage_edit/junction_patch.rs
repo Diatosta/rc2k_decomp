@@ -2387,20 +2387,45 @@ pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Repo
     }
     let mut out_faces: Vec<LaidFace> = Vec::new();
     let mut sources: Vec<(usize, usize)> = Vec::new();
+    let mut report = Report::default();
+    let mut pictures: Vec<(usize, PictureCorners)> = Vec::new();
     for (road, laid) in input.laid.iter().enumerate() {
         for (f, face) in laid.faces.iter().enumerate() {
-            if !taken[road][f] {
-                out_faces.push(LaidFace {
-                    corners: face.corners.map(|c| c + offsets[road]),
-                    ..*face
-                });
-                sources.push((road, f));
+            if taken[road][f] {
+                continue;
             }
+            let mut kept_face = LaidFace {
+                corners: face.corners.map(|c| c + offsets[road]),
+                ..*face
+            };
+            // A face bent in at a corner (ground on the inside of a bend, where the road's edge
+            // turns more than the ground's rim) is drawn the right way up from its next corner
+            // on, and shows its picture as before.
+            if let Some(order) = bent_in_order(face.corners.map(|c| grid(laid.points[c as usize])))
+            {
+                kept_face.corners = order.map(|k| kept_face.corners[k]);
+                kept_face.opacity = order.map(|k| face.opacity[k]);
+                if !input.pictures.laid_from_world(&face.look) {
+                    match input.pictures.corners(&face.look) {
+                        Some(whole) => pictures.push((out_faces.len(), order.map(|k| whole[k]))),
+                        None => report.whole_picture += 1,
+                    }
+                    if face.look.second_texture != 0 {
+                        match input.pictures.over_corners(&face.look) {
+                            Some(whole) => pictures.push((
+                                out_faces.len() | OVER_PICTURE as usize,
+                                order.map(|k| whole[k]),
+                            )),
+                            None => report.over_whole += 1,
+                        }
+                    }
+                }
+            }
+            out_faces.push(kept_face);
+            sources.push((road, f));
         }
     }
     let nominal: Vec<f64> = input.laid.iter().map(|l| tile_length(&l.along)).collect();
-    let mut report = Report::default();
-    let mut pictures: Vec<(usize, PictureCorners)> = Vec::new();
     let mut made: Vec<Made> = Vec::new();
     for members in patches.values() {
         work.look()?;
@@ -4320,6 +4345,20 @@ pub(super) fn inner_diagonal(ring: &[Pt]) -> bool {
     turn(ring[0], ring[1], ring[3]) < 0 && turn(ring[2], ring[3], ring[1]) < 0
 }
 
+/// The order to tell a four-cornered face's corners in (as numbers of its corners now) for it to be
+/// drawn the right way up, where it is not: a face running clockwise, bent in at a corner so that
+/// the diagonal it is drawn across (between its corners 1 and 2) lies outside it, while its other
+/// diagonal lies inside. None for a face drawn rightly, a triangle, and a face no order cures.
+fn bent_in_order(at: [Pt; 4]) -> Option<[usize; 4]> {
+    // The ring from each corner on, in the face's order of corners.
+    const AS_TOLD: [usize; 4] = [0, 1, 3, 2];
+    const ONE_ON: [usize; 4] = [1, 3, 2, 0];
+    let ring = |order: [usize; 4]| order.map(|k| at[k]);
+    let whole = at[2] != at[3] && shoelace(&ring(AS_TOLD)) < 0;
+    (whole && !inner_diagonal(&ring(AS_TOLD)) && inner_diagonal(&ring(ONE_ON)))
+        .then_some([ONE_ON[0], ONE_ON[1], ONE_ON[3], ONE_ON[2]])
+}
+
 /// The corners of a cell (counter-clockwise) as the face's outline runs: clockwise, from the corner
 /// nearest `first`.
 pub(super) fn clockwise_from(ccw: &[Pt], first: Pt) -> Vec<Pt> {
@@ -5022,6 +5061,42 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// Whether a half of a face with its corners at `at` is drawn turned over (as `turned_over`
+    /// tells it of a stage built).
+    fn half_turned_over(at: [Pt; 4]) -> bool {
+        [[0, 1, 2], [3, 2, 1]].iter().any(|h| {
+            let (a, p, q) = (at[h[0]], at[h[1]], at[h[2]]);
+            (p.x - a.x) * (q.y - a.y) - (p.y - a.y) * (q.x - a.x) > 0
+        })
+    }
+
+    #[test]
+    fn a_face_bent_in_at_a_corner_is_told_from_its_next_corner_on() {
+        // Ground on the inside of a bend: its corner 3 lies inside the triangle of the others.
+        let bent = [
+            Pt::new(-69_090, 43_673),
+            Pt::new(-68_917, 44_276),
+            Pt::new(-68_759, 42_410),
+            Pt::new(-68_886, 43_542),
+        ];
+        assert!(half_turned_over(bent));
+        let order = bent_in_order(bent).expect("the face is bent in");
+        assert_eq!(order, [1, 3, 0, 2]);
+        let told = order.map(|k| bent[k]);
+        assert!(!half_turned_over(told));
+        assert_eq!(bent_in_order(told), None);
+        // A face drawn rightly and a triangle stay as they are told.
+        let square = [
+            Pt::new(0, 0),
+            Pt::new(0, 100),
+            Pt::new(100, 0),
+            Pt::new(100, 100),
+        ];
+        assert!(!half_turned_over(square));
+        assert_eq!(bent_in_order(square), None);
+        assert_eq!(bent_in_order([bent[0], bent[1], bent[2], bent[2]]), None);
     }
 
     #[test]
@@ -5740,9 +5815,9 @@ mod tests {
         // no gap within 40 m: the land goes on past the roads' ground, and the ground between two
         // roads at different levels hangs from the edges the junction lays, with no thin steep
         // face in it.
-        // (One thin face, a hand's width across, is left turned over.)
+        // No face is turned over, the ground bent in on the inside of a road's bend neither.
         let turned = turned_over(&b);
-        if turned.len() > 1 {
+        if !turned.is_empty() {
             bad.push(format!("{} faces turned over: {turned:?}", turned.len()));
         }
         let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
