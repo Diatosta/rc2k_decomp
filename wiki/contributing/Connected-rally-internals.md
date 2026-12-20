@@ -661,7 +661,8 @@ stage from outside, and from above, the eye sees past those ends, and the land s
 roads are laid, every open edge of the stage's land within 200 m behind a joined line (an edge only one level face
 has, the stage's own or ground the builder laid wholly behind the line; looking away from the route; with no land
 of any kind 1.5 m beyond it; not an edge along a wall's top, which is a hedge's cap or a wood's crown, nor of a
-face that lies a metre or more over other land) has land laid on from it straight out across the route, each end of the edge at its
+face that lies a metre or more over other land, nor an edge that runs so nearly along the way out that the land
+would be under half a metre wide: that was a hair of land over a hundred metres long, seen from afar as a needle) has land laid on from it straight out across the route, each end of the edge at its
 own height, as far as 140 m from the route or to a metre before any land in its way (the stage's own further out,
 a road, another stage; looked for every 2 m from the edge's middle and from half a metre within its ends). The
 land is made like the builder's land beyond a road's wall on that side (the nearest such face: its picture is

@@ -36,6 +36,12 @@ const STEP: f64 = 2.0;
 const BEFORE: f64 = 1.0;
 /// Land that would reach less far than this, in metres, is not laid.
 const LEAST: f64 = 4.0;
+/// Land whose faces would be narrower than this, in metres, across the way it runs out, is not
+/// laid: an edge that only just looks away from the route (it runs almost along the way out)
+/// would make a face a hair wide and over a hundred metres long, which the eye sees from afar as
+/// a needle. The neighbouring edges' land is laid as usual; what is left between is as wide as
+/// this at most.
+const NARROWEST: f64 = 0.5;
 /// A face to make the land like is looked for within this many metres of the line, along the
 /// route and across it.
 const MODEL_REACH: f64 = 400.0;
@@ -267,6 +273,10 @@ pub fn extend(
         if furthest < LEAST {
             continue;
         }
+        // How wide the land is across its way: the edge's part at a right angle to it.
+        if ((b[0] - a[0]) * way.1 - (b[2] - a[2]) * way.0).abs() < NARROWEST {
+            continue;
+        }
         let pieces = if model.is_some() {
             1
         } else {
@@ -444,6 +454,51 @@ mod tests {
             .map(|p| p[2])
             .collect();
         assert!(zs.iter().all(|z| (0.0..=16.0).contains(z)));
+    }
+
+    #[test]
+    fn an_edge_that_runs_almost_along_the_way_out_gives_no_needle_of_land() {
+        // The route runs along z; the stage's land is a quad from the route out to 20 m on its
+        // right (x > 0), its outer edge slanting: `slant` metres along z over 0.4 m across. A
+        // short slant looks away from the route only just, and land laid out from it would be a
+        // face a hair wide and over a hundred metres long.
+        let laid_with = |slant: f64| {
+            let mut image = CourseImage {
+                header: [0; HEADER],
+                points: Vec::new(),
+                faces: Vec::new(),
+                origin: Vec::new(),
+                pictures: Default::default(),
+            };
+            let mut face = [0u8; FACE_BYTES];
+            face[1] = 5;
+            face[0x14..0x18].copy_from_slice(&[200, 100, 200, 100]);
+            // The corners in the order a quad names them: its outline runs 0, 1, 3, 2.
+            for (k, (x, z)) in [
+                (0.0, 2.0),
+                (20.0, 2.0),
+                (0.0, 2.0 + slant),
+                (20.4, 2.0 + slant),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                image
+                    .points
+                    .push([x, 10.0, z].map(|v: f64| (v * f64::from(UNIT)).round() as i32));
+                set_dword(&mut face, 4 + 4 * k, (image.points.len() - 1) as u32);
+            }
+            image.faces.push(face);
+            extend(
+                &mut image,
+                &point(0.0, 0.0),
+                &point(0.0, 8.0),
+                |_| false,
+                &[],
+            )
+        };
+        assert_eq!(laid_with(0.15), 0);
+        assert!(laid_with(1.5) > 0);
     }
 
     #[test]
