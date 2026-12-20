@@ -52,6 +52,9 @@ pub struct OpenMode {
     /// The entries the last build left out because they did not apply, with the program's reason;
     /// the Entries section shows them in red.
     pub skipped: HashMap<u32, String>,
+    /// The before-build revision of the document that the mode's program said a status line
+    /// about (its ops changed the document to it): the editor does not say its own over it.
+    pub said_at: Option<u64>,
     /// Why the mod's documents could not be read when the mode opened, when they could not: the
     /// document then starts empty and is not saved, so the files that could not be read are not
     /// written over.
@@ -82,6 +85,7 @@ impl OpenMode {
             typing: None,
             popup_for: None,
             skipped: HashMap::new(),
+            said_at: None,
             unread: None,
         })
     }
