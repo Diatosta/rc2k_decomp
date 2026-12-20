@@ -1112,7 +1112,7 @@ pub(super) mod tests {
                 "1219",
                 LandBuild::Banked,
                 JunctionBuild::Patch,
-                0xf067_a32c_7844_769f_u64,
+                0xe447_88b3_c5b7_c34b_u64,
             ),
             (
                 "1219",
@@ -1124,7 +1124,7 @@ pub(super) mod tests {
                 "1219",
                 LandBuild::Eased,
                 JunctionBuild::Patch,
-                0x825d_f906_46bb_b970,
+                0xecfa_3815_7459_8758,
             ),
             (
                 "1219",
@@ -1136,13 +1136,13 @@ pub(super) mod tests {
                 "1214",
                 LandBuild::Banked,
                 JunctionBuild::Patch,
-                0x06e7_f53e_422d_f742,
+                0xcc95_fc1a_8b51_7dc4,
             ),
             (
                 "1214",
                 LandBuild::Eased,
                 JunctionBuild::Patch,
-                0xc065_4603_5c44_e2ed,
+                0x2513_1c80_9ea2_ddff,
             ),
             (
                 "1214",

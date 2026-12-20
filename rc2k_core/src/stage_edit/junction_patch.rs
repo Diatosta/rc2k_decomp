@@ -2485,7 +2485,7 @@ const BITE_EDGE: f64 = 10.0;
 const BITE_DEPTH: f64 = 0.05;
 /// The cosine of the least turn of the rim at a bite's corner (45 degrees: a rim that turns less
 /// is the inside of a road's bend).
-const BITE_TURN: f64 = 0.7071;
+const BITE_TURN: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 /// The ground tiles that fill the thin notches the tiles leave open: where an edge of ground and
 /// another run side by side, a little apart, with nothing between them (the edges of two legs of a
@@ -3218,24 +3218,80 @@ fn lay_patch(
             p.y as i32,
         ]);
     }
+    // The road surface of the patch, piece by piece, with the road it is of: a weaker road's
+    // surface fades into a stronger road's of another picture where it ends on it.
+    let surfaces: Vec<RoadPiece> = cells
+        .iter()
+        .filter(|(r, _)| {
+            let t = &tiles[*r as usize];
+            t.band == Band::Road && t.look.second_texture == 0
+        })
+        .flat_map(|(r, list)| {
+            let t = &tiles[*r as usize];
+            let vertices = &vertices;
+            list.iter().map(move |cell| RoadPiece {
+                rank: input.rank[t.road],
+                texture: t.look.texture,
+                ring: cell_ids(cell)
+                    .iter()
+                    .map(|&v| metres_of(vertices[v as usize]))
+                    .collect(),
+            })
+        })
+        .collect();
     for (r, list) in &cells {
         let tile = &tiles[*r as usize];
         let ring = tile.ring();
         let outline: Vec<Pt> = ring.iter().map(|&p| grid(p)).collect();
         // The pictures of the tile's look, its own and the one over it (a part of each is shown on
-        // each piece). A notch's fill is ground of no tile's shape: it shows its pictures whole.
-        // A square corner's wedge of ground (its picture run on past its tile) shows it whole too.
-        let framed = (tile.fill.is_empty() && !(tile.band == Band::Ground && tile.proto.is_some()))
+        // each piece of a tile, of a square corner's wedge or of a rounded corner).
+        // (A square corner's wedge that reaches further than its leg's picture lasts, a wide
+        // band's on the outside of a sharp corner, would show the picture's end drawn out over
+        // the rest of it, as a face's picture does not repeat: it has no frame.)
+        let outruns = tile.corner.is_none() && tile.proto.is_some() && {
+            let (like, run_on) = picture_tile(tile);
+            tile.pts.iter().any(|&p| {
+                let (s, _) = picture_place(&like, run_on, metres(p));
+                !(-PART_SLACK..=1.0 + PART_SLACK).contains(&s)
+            })
+        };
+        // (A tile of ground on the inside of a road's corner is a slice of a fan, one of its ends
+        // along the road a point beside the other: the whole picture on it is drawn out along
+        // the slice.)
+        let fanned = tile.band == Band::Ground
+            && tile.corner.is_none()
+            && tile.fill.is_empty()
+            && tile.proto.is_none()
+            && {
+                let p = tile.pts.map(metres);
+                let (near, far) = (dist(p[0], p[1]), dist(p[2], p[3]));
+                near.min(far) < FAN_ENDS * near.max(far)
+            };
+        let framed = (tile.fill.is_empty()
+            && !(tile.band == Band::Ground && tile.proto.is_some())
+            && !outruns
+            && !fanned)
             || tile.corner.is_some();
         let over = tile.look.second_texture != 0;
         let whole = framed.then(|| input.pictures.corners(&tile.look)).flatten();
-        let whole_over = (framed && over)
-            .then(|| input.pictures.over_corners(&tile.look))
-            .flatten();
+        // (The picture over a face is the tile's own, or the picture of the road its road ends
+        // on, which it fades into.)
+        let whole_over_of = |look: &Look| {
+            (framed && look.second_texture != 0)
+                .then(|| input.pictures.over_corners(look))
+                .flatten()
+        };
+        let fades = tile.band == Band::Road && !over;
         // A piece of ground that is no part of a tile (a square corner's wedge, a notch's or a
-        // bite's fill) shows the ground's picture evenly, along the tile it takes its look from.
-        let even = (!framed && tile.band == Band::Ground)
-            .then(|| input.pictures.corners(&tile.look).zip(tile.proto))
+        // bite's fill) shows the ground's picture evenly, along the tile it takes its look from;
+        // so does a wedge of any band that has no frame, and a fan's slice of ground.
+        let even = (!framed && (tile.band == Band::Ground || outruns))
+            .then(|| {
+                input
+                    .pictures
+                    .corners(&tile.look)
+                    .zip(tile.proto.or(fanned.then_some(tile.pts)))
+            })
             .flatten();
         let evenly = |at: &[V2; 4]| -> Option<PictureCorners> {
             let (whole, like) = even?;
@@ -3243,6 +3299,7 @@ fn lay_patch(
         };
         let windows =
             |tile: &Tile,
+             look: &Look,
              at: &[V2; 4],
              report: &mut Report|
              -> Result<(Option<PictureCorners>, Option<PictureCorners>), EditError> {
@@ -3264,7 +3321,7 @@ fn lay_patch(
                         None
                     }
                 };
-                let above = match (over, whole_over) {
+                let above = match (look.second_texture != 0, whole_over_of(look)) {
                     (true, Some(whole)) => Some(picture_of(tile, whole, at).map_err(fail)?),
                     (true, None) => {
                         report.over_whole += 1;
@@ -3321,9 +3378,14 @@ fn lay_patch(
                 // the road's: it shows the picture run on from the tile it carries on, not the whole
                 // picture squeezed onto it.
                 face.corners = tile.pts.map(|p| ids[&grid(p)]);
+                let at4 = tile.pts.map(metres);
+                if fades {
+                    fade_into(&mut face, &surfaces, input.rank[tile.road], &at4);
+                }
+                let whole_over = whole_over_of(&face.look);
                 if framed && (tile.proto.is_some() || tile.rows.is_some() || tile.corner.is_some())
                 {
-                    let (own, above) = windows(tile, &tile.pts.map(metres), report)?;
+                    let (own, above) = windows(tile, &face.look, &at4, report)?;
                     // A tile showing its picture as it is needs no corners of its own.
                     let changed = |part: Option<PictureCorners>, all: Option<PictureCorners>| {
                         part.filter(|&p| Some(p) != all || tile.proto.is_some())
@@ -3331,7 +3393,7 @@ fn lay_patch(
                     picture = changed(own, whole);
                     picture_over = changed(above, whole_over);
                 } else {
-                    picture = evenly(&tile.pts.map(metres));
+                    picture = evenly(&at4);
                 }
             } else {
                 let places: Vec<V2> = ring_cw
@@ -3358,8 +3420,11 @@ fn lay_patch(
                         }
                     });
                 }
+                if fades {
+                    fade_into(&mut face, &surfaces, input.rank[tile.road], &at4);
+                }
                 if framed {
-                    (picture, picture_over) = windows(tile, &at4, report)?;
+                    (picture, picture_over) = windows(tile, &face.look, &at4, report)?;
                 } else {
                     picture = evenly(&at4);
                 }
@@ -3371,6 +3436,67 @@ fn lay_patch(
         }
     }
     Ok(())
+}
+
+/// A piece of a patch's road surface: its road's place in the claim order, its picture and its
+/// outline in the plan.
+struct RoadPiece {
+    rank: usize,
+    texture: u16,
+    ring: Vec<V2>,
+}
+
+/// The length over which a road's surface fades into the picture of the stronger road it ends
+/// on, from that road's edge, in metres.
+const MOUTH_FADE: f64 = 4.0;
+
+/// Where a road ends on a stronger road whose surface has another picture, its own surface
+/// shows that picture over its own, whole at the stronger road's edge and less with the distance
+/// from it, none at `MOUTH_FADE`: the face `face` of the road of place `rank` in the claim order,
+/// its corners at `at`, is given the picture over it and each corner's opacity, if any of its
+/// corners is that near such a road's surface among `surfaces`. (The game blends two pictures on
+/// a face by a picture over it with an opacity at each corner: between the corners the fade is
+/// even, so a face longer than the fade fades over its own length.)
+fn fade_into(face: &mut LaidFace, surfaces: &[RoadPiece], rank: usize, at: &[V2; 4]) {
+    let far = |p: V2, piece: &RoadPiece| -> f64 {
+        (0..piece.ring.len())
+            .map(|i| {
+                let (a, b) = (piece.ring[i], piece.ring[(i + 1) % piece.ring.len()]);
+                dist(p, super::road_line::segment_nearest(p, a, b))
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    let own = face.look.texture;
+    let stronger = || {
+        surfaces
+            .iter()
+            .filter(move |s| s.rank < rank && s.texture != own)
+    };
+    // The picture is that of the piece nearest the face (of two as near, the one nearer all its
+    // corners together: a road whose tiles take two pictures in turn has both at its edge).
+    let nearest = stronger()
+        .map(|s| {
+            let ds = at.map(|p| far(p, s));
+            let least = ds.iter().copied().fold(f64::INFINITY, f64::min);
+            (least, ds.iter().sum::<f64>(), s.texture)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let Some((least, _, texture)) = nearest else {
+        return;
+    };
+    if least >= MOUTH_FADE {
+        return;
+    }
+    let opacity = at.map(|p| {
+        let d = stronger().map(|s| far(p, s)).fold(f64::INFINITY, f64::min);
+        (f64::from(u8::MAX) * (1.0 - d / MOUTH_FADE))
+            .round()
+            .clamp(0.0, f64::from(u8::MAX)) as u8
+    });
+    if opacity.iter().any(|&o| o > 0) {
+        face.look = face.look.with_second(texture);
+        face.opacity = opacity;
+    }
 }
 
 /// The tile (of the road's own faces, or the tile a square corner's wedge carries on) that a tile's
@@ -3429,6 +3555,10 @@ fn picture_of(
     });
     window(whole, like.is_triangle(), places)
 }
+
+/// A tile of ground one of whose ends along the road is shorter than this share of the other is a
+/// slice of a fan: it shows its picture evenly.
+const FAN_ENDS: f64 = 0.5;
 
 /// The side of the square one picture of the ground is laid over on a piece that is no part of
 /// a tile, in metres: a road's tile is as long.
@@ -5862,7 +5992,14 @@ mod tests {
                     if c.iter().any(|p| {
                         (p[0] - told[0]).abs() <= told[2] && (p[2] - told[1]).abs() <= told[2]
                     }) {
-                        eprintln!("  face {name} {n} {:?}: {c:?}", b.bands.get(n as usize));
+                        let look = Look::of(&b.image.faces[n as usize]);
+                        eprintln!(
+                            "  face {name} {n} {:?}: {c:?} texture {} over {} picture {:?}",
+                            b.bands.get(n as usize),
+                            look.texture,
+                            look.second_texture,
+                            b.image.pictures.get(&n)
+                        );
                     }
                 }
             }
@@ -6075,6 +6212,108 @@ mod tests {
         assert_eq!(parts[4], Some((0.0, 0.375)));
         assert_eq!(parts[5], Some((0.0, 0.75)));
         assert_eq!(parts[6], Some((0.0, 0.875)));
+    }
+
+    /// A side road of another picture ends on a road: its surface shows the road's picture
+    /// over its own, whole where it touches the road's surface and less with the distance from
+    /// it, none 4 m away; the road it ends on is as it is with nothing meeting it. A side road
+    /// of the road's own picture has no picture over its own.
+    #[test]
+    fn a_side_road_of_another_picture_fades_into_the_road_it_ends_on() {
+        use crate::stage_edit::over::opacity_of;
+        const OTHER: u16 = 0x45;
+        let side = |texture: Option<u16>| {
+            let mut side = road(2, &[(300.0, 0.0), (300.0, 120.0)], false);
+            if let (Some(texture), Some(section)) = (texture, &mut side.0.points[0].section) {
+                section.road.texture = texture;
+            }
+            side
+        };
+        let main = || road(1, &[(0.0, 0.0), (300.0, 0.0), (600.0, 0.0)], true);
+        let same = build(&patched(vec![main(), side(None)])).unwrap();
+        assert!(
+            (0..same.image.faces.len())
+                .filter(|&n| same.bands.get(n) == Some(&Band::Road))
+                .all(|n| Look::of(&same.image.faces[n]).second_texture == 0)
+        );
+        let b = build(&patched(vec![main(), side(Some(OTHER))])).unwrap();
+        assert_eq!(course_problem(&b.image.pack()), None);
+        // The road surface's faces by their picture: their corners in the plan, the picture
+        // over and the opacity at each corner.
+        type Piece = (Vec<V2>, u16, [u8; 4]);
+        let of = |texture: u16| -> Vec<Piece> {
+            (0..b.image.faces.len())
+                .filter(|&n| {
+                    let f = &b.image.faces[n];
+                    is_drawn(f)
+                        && b.bands.get(n) == Some(&Band::Road)
+                        && Look::of(f).texture == texture
+                })
+                .map(|n| {
+                    let f = &b.image.faces[n];
+                    let at = b
+                        .image
+                        .corner_numbers(f)
+                        .iter()
+                        .map(|&q| {
+                            let p = b.image.points[q as usize];
+                            [
+                                f64::from(p[0]) / f64::from(UNIT),
+                                f64::from(p[2]) / f64::from(UNIT),
+                            ]
+                        })
+                        .collect();
+                    (at, Look::of(f).second_texture, opacity_of(f))
+                })
+                .collect()
+        };
+        let (strong, weak) = (of(0x44), of(OTHER));
+        assert!(strong.iter().all(|p| p.1 == 0), "the road is faded");
+        let far = |p: V2| -> f64 {
+            strong
+                .iter()
+                .flat_map(|(ring, ..)| {
+                    // (A quad's outline runs through its corners 0, 1, 3, 2.)
+                    let ring: Vec<V2> = if ring.len() == 4 {
+                        vec![ring[0], ring[1], ring[3], ring[2]]
+                    } else {
+                        ring.clone()
+                    };
+                    (0..ring.len())
+                        .map(|i| {
+                            let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                            dist(p, super::super::road_line::segment_nearest(p, a, b))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        let (mut whole, mut faded) = (0, 0);
+        for (ring, over, opacity) in &weak {
+            let want: Vec<u8> = ring
+                .iter()
+                .map(|&p| {
+                    (255.0 * (1.0 - far(p) / MOUTH_FADE))
+                        .round()
+                        .clamp(0.0, 255.0) as u8
+                })
+                .collect();
+            if want.iter().all(|&o| o == 0) {
+                assert_eq!(*over, 0, "{ring:?}");
+                continue;
+            }
+            faded += 1;
+            assert_eq!(*over, 0x44, "{ring:?}");
+            // (The fourth corner's byte holds the face's way bits too.)
+            for k in 0..ring.len().min(3) {
+                assert!(
+                    opacity[k].abs_diff(want[k]) <= 1,
+                    "{ring:?}: {opacity:?} against {want:?}"
+                );
+                whole += usize::from(opacity[k] == 255);
+            }
+        }
+        assert!(faded >= 1 && whole >= 2, "{faded} faded, {whole} whole");
     }
 
     #[test]
