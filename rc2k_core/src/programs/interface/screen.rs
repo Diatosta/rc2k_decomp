@@ -7,7 +7,7 @@ use super::text::{check_id, check_text};
 use crate::menu::event::MIN_SPLIT_PLAYERS;
 use crate::programs::Refusal;
 use rc2k_program::limits::{
-    MAX_BANNER_CHARS, MAX_COLUMN_HEADING_CHARS, MAX_ID_BYTES, MAX_ITINERARY_METRES,
+    MAX_BANNER_CHARS, MAX_BEST_TIMES, MAX_COLUMN_HEADING_CHARS, MAX_ID_BYTES, MAX_ITINERARY_METRES,
     MAX_ITINERARY_NAME_CHARS, MAX_ITINERARY_ROWS, MAX_LABEL_CHARS, MAX_PLAYERS, MAX_QUESTION_CHARS,
     MAX_REASON_CHARS, MAX_RESULT_NAME_CHARS, MAX_RESULT_POINTS, MAX_RESULT_TIME_MS,
     MAX_RESULTS_ROWS, MAX_RING_ITEMS, MAX_SCREEN_TEXT_KEY_CHARS, MAX_SCREEN_TITLE_CHARS,
@@ -16,8 +16,8 @@ use rc2k_program::limits::{
 };
 use rc2k_program::page::{MAX_FLAG, PictureSource};
 use rc2k_program::screen::{
-    GameScreen, Itinerary, ItineraryRow, PlayerResult, PlayersScreen, PlayersTable, ResultTime,
-    ResultsTable, RingScreen, ScreenAnswer, ScreenSpec, StageChoice, StagePage,
+    BestTimesTable, GameScreen, Itinerary, ItineraryRow, PlayerResult, PlayersScreen, PlayersTable,
+    ResultTime, ResultsTable, RingScreen, ScreenAnswer, ScreenSpec, StageChoice, StagePage,
 };
 
 /// A text of a screen: at most `most` characters, or a text key (resolved later into the
@@ -83,6 +83,7 @@ pub fn check_screen(spec: &ScreenSpec) -> Result<(), Refusal> {
         GameScreen::Results(table) => check_results(table)?,
         GameScreen::PlayerResult(result) => check_player_result(result)?,
         GameScreen::PlayersResults(table) => check_players_results(table)?,
+        GameScreen::BestTimes(table) => check_best_times(table)?,
         GameScreen::Banner(banner) => {
             check_words("screen title", &banner.title, MAX_SCREEN_TITLE_CHARS, true)?;
             check_words("banner", &banner.text, MAX_BANNER_CHARS, false)?;
@@ -503,6 +504,64 @@ fn check_players_results(table: &PlayersTable) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// A program's best times: its own title and heading, as a results table's; one to ten times,
+/// each a driver as a result page's, the best first.
+fn check_best_times(table: &BestTimesTable) -> Result<(), Refusal> {
+    if table.title.is_empty() {
+        return Err(Refusal::new(
+            "shows best times with no title, and a program's best times give their own",
+        ));
+    }
+    check_words("screen title", &table.title, MAX_SCREEN_TITLE_CHARS, false)?;
+    if table.heading.is_empty() {
+        return Err(Refusal::new(
+            "shows best times with no heading, and a program's best times name their own rally",
+        ));
+    }
+    check_words(
+        "best times' heading",
+        &table.heading,
+        MAX_STAGE_HEADING_CHARS,
+        false,
+    )?;
+    check_words(
+        "best times' second line",
+        &table.subheading,
+        MAX_STAGE_HEADING_CHARS,
+        true,
+    )?;
+    let count = table.rows.len();
+    if count == 0 || count > MAX_BEST_TIMES {
+        return Err(Refusal::new(format!(
+            "shows {count} best times, and the page shows 1 to {MAX_BEST_TIMES}"
+        )));
+    }
+    let mut before = 0;
+    for (n, row) in table.rows.iter().enumerate() {
+        check_words("best time's name", &row.name, MAX_RESULT_NAME_CHARS, false)?;
+        if u32::from(row.nation) > MAX_FLAG {
+            return Err(Refusal::new(format!(
+                "gives best time {n} the nationality {}, and the game's are 0 to {MAX_FLAG}",
+                row.nation
+            )));
+        }
+        check_id("a car id", &row.car, MAX_ID_BYTES)?;
+        if row.time > MAX_RESULT_TIME_MS {
+            return Err(Refusal::new(format!(
+                "gives best time {n} a time of {} ms, and the most is {MAX_RESULT_TIME_MS}",
+                row.time
+            )));
+        }
+        if row.time < before {
+            return Err(Refusal::new(format!(
+                "gives best time {n} a time faster than the one before it: the times are in order, the best first"
+            )));
+        }
+        before = row.time;
+    }
+    Ok(())
+}
+
 /// How the player left the screen, as the program is told it: Escape is `Back` on every screen;
 /// otherwise what the player took on a choice (`taken`: the number of players, the ring's item,
 /// the stage), a question's answer chosen, `Continue` for a screen that only shows; a choice left
@@ -527,7 +586,8 @@ pub fn answer(
             | GameScreen::Results(_)
             | GameScreen::PlayerResult(_)
             | GameScreen::Banner(_)
-            | GameScreen::PlayersResults(_),
+            | GameScreen::PlayersResults(_)
+            | GameScreen::BestTimes(_),
             None,
         ) => ScreenAnswer::Continue,
         (_, None) => ScreenAnswer::Back,
@@ -920,6 +980,44 @@ mod tests {
         assert_eq!(
             answer(
                 &GameScreen::PlayersResults(PlayersTable::new("R", "H", one())),
+                false,
+                false,
+                None
+            ),
+            ScreenAnswer::Continue
+        );
+    }
+
+    #[test]
+    fn best_times_have_their_own_words_and_are_in_order() {
+        use rc2k_program::screen::BestTimeRow;
+        let row = |ms| BestTimeRow::new("Ann", 0, "game:4", ms);
+        let table = |rows: Vec<BestTimeRow>, edit: &dyn Fn(&mut BestTimesTable)| {
+            let mut table = BestTimesTable::new("Best times", "Cup rally", rows);
+            edit(&mut table);
+            check(GameScreen::BestTimes(table))
+        };
+        assert!(table(vec![row(1), row(1), row(MAX_RESULT_TIME_MS)], &|_| {}).is_ok());
+        assert!(
+            table(vec![row(0); MAX_BEST_TIMES], &|t| t.subheading =
+                "Stage".into())
+            .is_ok()
+        );
+        let why = |rows, edit: &dyn Fn(&mut BestTimesTable)| table(rows, edit).unwrap_err().0;
+        assert!(why(vec![row(1)], &|t| t.title.clear()).contains("with no title"));
+        assert!(why(vec![row(1)], &|t| t.heading.clear()).contains("with no heading"));
+        assert!(table(Vec::new(), &|_| {}).is_err(), "no time");
+        assert!(table(vec![row(0); MAX_BEST_TIMES + 1], &|_| {}).is_err());
+        assert!(why(vec![row(2), row(1)], &|_| {}).contains("faster than the one before"));
+        assert!(table(vec![row(MAX_RESULT_TIME_MS + 1)], &|_| {}).is_err());
+        assert!(
+            why(vec![row(1)], &|t| t.rows[0].nation = MAX_FLAG as u8 + 1).contains("nationality")
+        );
+        assert!(table(vec![row(1)], &|t| t.rows[0].car = "Game 4".into()).is_err());
+        assert!(table(vec![row(1)], &|t| t.rows[0].name.clear()).is_err());
+        assert_eq!(
+            answer(
+                &GameScreen::BestTimes(BestTimesTable::new("B", "H", vec![row(1)])),
                 false,
                 false,
                 None

@@ -176,12 +176,12 @@ slideshow of a car), `Car` (the 3D model of a car, turning) and `Stage` (the rou
 its country or without). Left and right go from one to the next; the caption of the one in front is on the button
 at the foot of the screen.
 
-**10. `screens_page`** is page 5: thirteen buttons and a `Fact`, on two pages of the page selector. A page is the program's own (the game lays out its
+**10. `screens_page`** is page 5: fourteen buttons and a `Fact`, on two pages of the page selector. A page is the program's own (the game lays out its
 widgets); the buttons show **game screens** instead: the game's own screens, with the mod's words, picture or
 offer in place of the game's, and a line "mod: Widgets gallery" under their title. The buttons answer with
 `question_screen()`, `picture_screen()`, `players_screen()`, `ring_screen()`, `stage_screen()`,
 `stage_page_screen()`, `stage_pages_screen()`, `itinerary_screen()`, `results_screen()`,
-`player_result_screen()`, `banner_screen()` and `players_results_screen(points)`:
+`player_result_screen()`, `banner_screen()`, `players_results_screen(points)` and `best_times_screen()`:
 
 ```rust
 fn question_screen() -> Action {
@@ -293,14 +293,23 @@ if points {
 }
 ```
 
+`GameScreen::BestTimes` (in `best_times_screen`) is the time trial's best times page with the mod's own list: up to
+ten `BestTimeRow`s, fastest first, each with a name, a flag, a car and a time; `marked` draws a row in the game's
+highlight (the player's own). The program keeps its list; the game keeps none of it:
+
+```rust
+let mut own = BestTimeRow::new("text:rs_player", 0, "game:2", 189_310);
+own.marked = true;
+```
+
 `QUESTION_SCREEN`, `PICTURE_SCREEN`, `PLAYERS_SCREEN`, `RING_SCREEN`, `STAGE_SCREEN`, `STAGE_PAGE_SCREEN`,
-`STAGE_PAGES_SCREEN`, `ITINERARY_SCREEN`, `RESULTS_SCREEN`, `PLAYER_RESULT_SCREEN`, `BANNER_SCREEN` and
-`PLAYERS_RESULTS_SCREEN` are the screens' tokens, numbers the program chooses.
+`STAGE_PAGES_SCREEN`, `ITINERARY_SCREEN`, `RESULTS_SCREEN`, `PLAYER_RESULT_SCREEN`, `BANNER_SCREEN`,
+`PLAYERS_RESULTS_SCREEN` and `BEST_TIMES_SCREEN` are the screens' tokens, numbers the program chooses.
 
 **11. `screen_closed`: a screen closed.** The game calls it when the player closes a game screen the program
 showed, with the screen's token and the player's answer (`ScreenAnswer`): `Yes` or `No` for the question,
-`Continue` for the picture, the stage pages, the itinerary, the results table, the result page, the banner and
-the players' results,
+`Continue` for the picture, the stage pages, the itinerary, the results table, the result page, the banner,
+the players' results and the best times,
 `Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
 (its number and way, as `CourseRef::Stage` takes it), and `Back` when the player left with Escape or a choice's way
 back. The program keeps the words for it in `LAST_ANSWER`, for the line "Last answer" of page 5, and answers `Action::Nothing`: the player is back on page

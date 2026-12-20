@@ -15,7 +15,8 @@ locked), the stage choice with two of the game's rallies, the page before a stag
 one of the game's stages, the same page turning through three stages, the itinerary of a rally of the mod's own, and
 the results table of that rally (fifteen drivers, the player's row marked, opened on its page of ten), the
 player's result page after that rally's stage (time and top speed), the arcade's banner with the mod's words, and
-the results of three players of that stage (as the time trial's, and with a points column of the mod's own).
+the results of three players of that stage (as the time trial's, and with a points column of the mod's own), and
+the time trial's best times with the mod's own list (the player's time marked).
 Each says "mod: Widgets gallery" under its title (at the top left on the stage choice, the stage pages, the
 itinerary and the result pages), and
 the page then shows how it was closed ("Last answer": the answer, the number of players, the ring's item, or the

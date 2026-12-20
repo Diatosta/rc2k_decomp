@@ -13,7 +13,8 @@
 //! game's own; the driver's result page is the single rally's result after its stage, with the
 //! program's lines and driver; the banner is the arcade's lost level, with the program's words;
 //! the players' results are the time trial's results (or, with a points column, the single
-//! rally's of three or four players), with the program's lines and rows.
+//! rally's of three or four players), with the program's lines and rows; the best times are the
+//! time trial's best times, with the program's lines and rows.
 //! While one is open the screen's own title is blank, and `DrawProgramScreen` draws
 //! the program's title, the mod's line ("mod: <name>") and the question's words. With none open
 //! the screens are as they always were.
@@ -74,6 +75,16 @@ pub enum Shown {
     Banner { text: String },
     /// The players' results with the program's lines and rows.
     PlayersResults(PlayersOffer),
+    /// The best times with the program's lines and rows.
+    BestTimes(BestTimesOffer),
+}
+
+/// A program's best times (its texts in the player's language) and the sprite number of each of
+/// its rows' cars, in the rows' order.
+#[derive(Clone)]
+pub struct BestTimesOffer {
+    pub table: rc2k_program::screen::BestTimesTable,
+    pub cars: Vec<u32>,
 }
 
 /// A program's players' results (its texts in the player's language) and the sprite number of
@@ -179,6 +190,7 @@ pub fn view() -> Option<View> {
                 | Shown::Results(_)
                 | Shown::PlayerResult(_)
                 | Shown::PlayersResults(_)
+                | Shown::BestTimes(_)
         ),
     })
 }
@@ -455,6 +467,14 @@ pub fn players_results() -> Option<PlayersOffer> {
     }
 }
 
+/// The program's best times, when they are open.
+pub fn best_times() -> Option<BestTimesOffer> {
+    match &open_screen().as_ref()?.shown {
+        Shown::BestTimes(offer) => Some(offer.clone()),
+        _ => None,
+    }
+}
+
 /// The program's banner's words, when one is open.
 pub fn banner() -> Option<String> {
     match &open_screen().as_ref()?.shown {
@@ -539,6 +559,7 @@ impl KeptChoice {
             | Shown::Itinerary(_)
             | Shown::PlayerResult(_)
             | Shown::PlayersResults(_)
+            | Shown::BestTimes(_)
             | Shown::Banner { .. } => KeptChoice::None,
             Shown::StagePage(_) => {
                 let mut event = screens.event.write();
@@ -723,6 +744,10 @@ pub fn show(
         Shown::PlayersResults(_) => (
             ScreenId::TimeTrialResults,
             &labels.time_trial_results_labels,
+        ),
+        Shown::BestTimes(_) => (
+            ScreenId::TimeTrialBestTimes,
+            &labels.time_trial_best_times_labels,
         ),
     };
     let label: &'static LabelList = label;

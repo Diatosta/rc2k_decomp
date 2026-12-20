@@ -32,9 +32,10 @@ use rc2k_program::page::{
 };
 use rc2k_program::registration::InitIn;
 use rc2k_program::screen::{
-    Banner, GameScreen, Itinerary, ItineraryRow, PictureScreen, PlayerResult, PlayersRow,
-    PlayersScreen, PlayersTable, Question, ResultRow, ResultTime, ResultsTable, RingItem,
-    RingScreen, ScreenAnswer, ScreenClosedIn, ScreenSpec, StageChoice, StagePage,
+    Banner, BestTimeRow, BestTimesTable, GameScreen, Itinerary, ItineraryRow, PictureScreen,
+    PlayerResult, PlayersRow, PlayersScreen, PlayersTable, Question, ResultRow, ResultTime,
+    ResultsTable, RingItem, RingScreen, ScreenAnswer, ScreenClosedIn, ScreenSpec, StageChoice,
+    StagePage,
 };
 use std::cell::{Cell, RefCell};
 
@@ -73,6 +74,7 @@ const SHOW_PLAYER_RESULT: u32 = 24;
 const SHOW_BANNER: u32 = 25;
 const SHOW_PLAYERS_RESULTS: u32 = 26;
 const SHOW_PLAYERS_POINTS: u32 = 27;
+const SHOW_BEST_TIMES: u32 = 28;
 const LIST_ROW_ON: u32 = 21;
 const LIST_ROW_OFF: u32 = 22;
 const TABLE_ROW_1: u32 = 101;
@@ -93,6 +95,7 @@ const RESULTS_SCREEN: u64 = 9;
 const PLAYER_RESULT_SCREEN: u64 = 10;
 const BANNER_SCREEN: u64 = 11;
 const PLAYERS_RESULTS_SCREEN: u64 = 12;
+const BEST_TIMES_SCREEN: u64 = 13;
 
 // What the widgets show. The program runs for as long as the mod is on, so its statics keep
 // their values from one call to the next (they start again when the game starts).
@@ -199,6 +202,7 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
         (SHOW_BANNER, PageValue::None) => return Ok(banner_screen()),
         (SHOW_PLAYERS_RESULTS, PageValue::None) => return Ok(players_results_screen(false)),
         (SHOW_PLAYERS_POINTS, PageValue::None) => return Ok(players_results_screen(true)),
+        (SHOW_BEST_TIMES, PageValue::None) => return Ok(best_times_screen()),
         // Anything else (a list or table row picked, a question answered no) changes nothing.
         _ => {}
     }
@@ -595,6 +599,7 @@ fn screens_page() -> Page {
             button(SHOW_BANNER, "text:show_banner"),
             button(SHOW_PLAYERS_RESULTS, "text:show_players_results"),
             button(SHOW_PLAYERS_POINTS, "text:show_players_points"),
+            button(SHOW_BEST_TIMES, "text:show_best_times"),
             Widget::Fact {
                 label: "text:last_answer".into(),
                 value: LAST_ANSWER.with_borrow(Clone::clone),
@@ -903,6 +908,29 @@ fn players_results_screen(points: bool) -> Action {
     )))
 }
 
+/// The game's best times page with the mod's own list: three times, the player's own marked (in
+/// the game's highlight). `Continue` or `Back` comes to `screen_closed` with the token
+/// `BEST_TIMES_SCREEN`.
+fn best_times_screen() -> Action {
+    // Name, nationality, car and time in milliseconds, fastest first: the program keeps its own
+    // list, the game keeps none of it.
+    let mut own = BestTimeRow::new("text:rs_player", 0, "game:2", 189_310);
+    own.marked = true;
+    let rows = vec![
+        own,
+        BestTimeRow::new("Ada Lindqvist", 12, "game:0", 192_450),
+        BestTimeRow::new("Nils Berg", 12, "game:1", 201_020),
+    ];
+    // `bt_title` is "Best times", `sp_heading` "The gallery's own rally", `pr_line` "Stage 1/1:
+    // the gallery's stage".
+    let mut table = BestTimesTable::new("text:bt_title", "text:sp_heading", rows);
+    table.subheading = "text:pr_line".into();
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        BEST_TIMES_SCREEN,
+        GameScreen::BestTimes(table),
+    )))
+}
+
 /// The handler of `Event::ScreenClosed`: a game screen the program showed was closed. The
 /// program keeps how, for the line "Last answer" of page 5. `Action::Nothing` takes the player
 /// back to page 5, which the game builds again.
@@ -921,7 +949,8 @@ fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
             | RESULTS_SCREEN
             | PLAYER_RESULT_SCREEN
             | BANNER_SCREEN
-            | PLAYERS_RESULTS_SCREEN,
+            | PLAYERS_RESULTS_SCREEN
+            | BEST_TIMES_SCREEN,
             ScreenAnswer::Continue,
         ) => "text:answer_continue".to_owned(),
         // The choices give what the player took.

@@ -17417,7 +17417,7 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawStageTimes],
+        functions: &[ScreenFn::DrawStageTimes, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,

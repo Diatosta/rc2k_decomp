@@ -833,6 +833,10 @@ pub const MAX_RESULT_POINTS: u32 = 99_999;
 /// ([`PlayersTable::points_heading`](crate::screen::PlayersTable::points_heading)). An answer
 /// over it is refused, and the program is stopped. A head too wide for its column is cut.
 pub const MAX_COLUMN_HEADING_CHARS: usize = 16;
+/// The most times of a program's best times
+/// ([`BestTimesTable::rows`](crate::screen::BestTimesTable::rows)): the ten of the game's page.
+/// An answer over it is refused, and the program is stopped.
+pub const MAX_BEST_TIMES: usize = 10;
 
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);

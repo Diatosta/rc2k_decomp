@@ -234,6 +234,62 @@ pub fn own_heading<S: Screen<Font = Font, Work = Work>>(
     Ok(())
 }
 
+/// The most pixels a program's driver's name takes in a times list: its column, up to the car's
+/// picture.
+pub const NAME_ROOM: i32 = 0x1CC - 0xF0 - 4;
+
+/// The rows of a program's best times (its texts already in the player's language), as a times
+/// list draws them: `fit(text, font, room)` gives a text's bytes cut to `room` pixels in `font`,
+/// `row_of(row, name)` the row's name to draw and its car's sprite number (the game's look-ups).
+/// A time is shown in hundredths of a second.
+pub fn program_times<T, E>(
+    table: &rc2k_program::screen::BestTimesTable,
+    fit: &mut dyn FnMut(&str, Font, i32) -> Vec<u8>,
+    row_of: &mut dyn FnMut(usize, Vec<u8>) -> Result<(T, u32), E>,
+) -> Result<Vec<Row<T>>, E> {
+    let mut rows = Vec::new();
+    for (at, row) in table.rows.iter().enumerate() {
+        let (name_font, _, _) = fonts(row.marked);
+        let (name, car) = row_of(at, fit(&row.name, name_font, NAME_ROOM))?;
+        rows.push(Row {
+            name,
+            figure: row.time / 10,
+            nation: u32::from(row.nation),
+            car,
+            marked: row.marked,
+        });
+    }
+    Ok(rows)
+}
+
+/// A program's best times page: its own heading lines, then its rows as a times list draws the
+/// game's (keeping nothing, as the time trial's best times).
+pub fn program_times_page<S, T>(
+    s: &mut S,
+    first: &[u8],
+    second: Option<&[u8]>,
+    rows: &[Row<T>],
+    show_hours: bool,
+) -> Result<(), S::Error>
+where
+    S: Screen<Font = Font, Text = T, Work = Work>,
+    T: Copy,
+{
+    own_heading(s, first, second)?;
+    let row = |n: u32| rows[n as usize];
+    let ends_at = |n: u32| n as usize >= rows.len();
+    time_rows(
+        s,
+        &Rows {
+            row: &row,
+            ends_at: &ends_at,
+        },
+        Keep::Nothing,
+        show_hours,
+    )?;
+    Ok(())
+}
+
 /// The heading string of the event and overall best scores: the section's in event mode 0x13,
 /// else string 0x35E + the group (event) or 0x362 (overall).
 pub fn scores_heading(section_string: Option<u32>, event_group: Option<u32>) -> u32 {
@@ -395,5 +451,41 @@ mod tests {
         assert_eq!(range_caption(2, b"Auto"), b"40-59");
         assert_eq!(range_caption(5, b"Auto"), b"Auto");
         assert_eq!(list_caption(1, 3), b"2/3");
+    }
+
+    #[test]
+    fn a_program_times_page_has_its_own_lines_and_only_its_rows() {
+        use rc2k_program::screen::{BestTimeRow, BestTimesTable};
+        let mut mine = BestTimeRow::new("Me", 3, "game:2", 61_239);
+        mine.marked = true;
+        let table = BestTimesTable::new(
+            "Best",
+            "Cup",
+            vec![BestTimeRow::new("Ann", 2, "game:4", 60_000), mine],
+        );
+        let mut fonts_asked = Vec::new();
+        let rows = program_times(
+            &table,
+            &mut |t, f, room| {
+                fonts_asked.push((f, room));
+                t.as_bytes().to_vec()
+            },
+            &mut |at, name| Ok::<_, Invalid>((name.len() as u32, 40 + at as u32)),
+        )
+        .unwrap();
+        assert_eq!(
+            fonts_asked,
+            [(Font::Name, NAME_ROOM), (Font::MarkedName, NAME_ROOM)]
+        );
+        assert_eq!(
+            (rows[1].figure, rows[1].car, rows[1].marked),
+            (6_123, 41, true)
+        );
+        let mut s = Record::default();
+        program_times_page(&mut s, b"Cup", None, &rows, false).unwrap();
+        assert_eq!(s.0[0], "line Heading Cup 747 119");
+        assert_eq!(s.0[1], "text Name 3 240 240");
+        assert_eq!(s.0.iter().filter(|l| l.starts_with("text ")).count(), 2);
+        assert!(!s.0.iter().any(|l| l.starts_with("keep")));
     }
 }

@@ -1,6 +1,6 @@
 //! A game screen a program shows (`ShowScreen`): what it names is read now (a picture of the mod's
 //! or of the game's, a ring's objects, a stage choice's rallies, a stage page's stages, a results
-//! table's, a result page's or the players' results' cars), the game's own screen runs with it (`menu::program_screen`), and the program is
+//! table's, a result page's, the players' results' or the best times' cars), the game's own screen runs with it (`menu::program_screen`), and the program is
 //! told how the player closed it (`screen.closed`); what it answers to that is run as the answer
 //! to any pick.
 //!
@@ -11,7 +11,8 @@ use super::interface::{CallResult, EventCall};
 use super::menus::{Picked, context};
 use crate::errors::Refused;
 use crate::menu::program_screen::{
-    PageStage, PlayerResultOffer, PlayersOffer, ResultsOffer, Shown, StageOffer, StagePageOffer,
+    BestTimesOffer, PageStage, PlayerResultOffer, PlayersOffer, ResultsOffer, Shown, StageOffer,
+    StagePageOffer,
 };
 use crate::owners::Owners;
 use rc2k_core::menu::places::{Origin, Row, entry_id};
@@ -204,6 +205,26 @@ fn shown_of(
                 }),
             ))
         }
+        GameScreen::BestTimes(table) => {
+            let cars = table
+                .rows
+                .iter()
+                .map(|row| {
+                    super::game_tables::car_number(o, &row.car)
+                        .map(crate::gfx::results_glyphs::row_car)
+                        .ok_or_else(|| {
+                            format!("the car {} of its best times is not in force", row.car)
+                        })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            Ok((
+                table.title.clone(),
+                Shown::BestTimes(BestTimesOffer {
+                    table: table.clone(),
+                    cars,
+                }),
+            ))
+        }
         GameScreen::Banner(banner) => Ok((
             banner.title.clone(),
             Shown::Banner {
@@ -254,6 +275,7 @@ fn name(screen: &GameScreen) -> &'static str {
         GameScreen::PlayerResult(_) => "result page",
         GameScreen::Banner(_) => "banner",
         GameScreen::PlayersResults(_) => "players' results",
+        GameScreen::BestTimes(_) => "best times",
         #[allow(unreachable_patterns, reason = "the list is closed for the game")]
         _ => "unknown",
     }
