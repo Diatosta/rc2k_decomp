@@ -761,6 +761,39 @@ pub const MAX_RING_ITEMS: usize = 64;
 /// ([`StageChoice::rallies`](crate::screen::StageChoice::rallies)). An answer over it is refused,
 /// and the program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_STAGE_CHOICE_RALLIES: usize = 64;
+/// The most stages a program's stage page turns through
+/// ([`StagePage::stages`](crate::screen::StagePage::stages)). An answer over it is refused, and
+/// the program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+pub const MAX_STAGE_PAGE_STAGES: usize = 64;
+/// The most characters of the line over a stage's heading on a program's stage page or
+/// itinerary ([`StagePage::heading`](crate::screen::StagePage::heading),
+/// [`Itinerary::heading`](crate::screen::Itinerary::heading)). An answer over it is refused, and
+/// the program is stopped. A line too wide for its place is cut.
+pub const MAX_STAGE_HEADING_CHARS: usize = 48;
+/// The most characters of the weather's words on a program's stage page
+/// ([`StagePage::weather`](crate::screen::StagePage::weather)). An answer over it is refused, and
+/// the program is stopped.
+pub const MAX_STAGE_WEATHER_CHARS: usize = 64;
+/// The most characters of the description on a program's stage page
+/// ([`StagePage::note`](crate::screen::StagePage::note)), line breaks included. An answer over it
+/// is refused, and the program is stopped. The page wraps it into its box, and what does not fit
+/// in the box's lines is cut.
+pub const MAX_STAGE_NOTE_CHARS: usize = 320;
+/// The most rows of a program's itinerary
+/// ([`Itinerary::rows`](crate::screen::Itinerary::rows)): as many as the screen has room for. An
+/// answer over it is refused, and the program is stopped.
+pub const MAX_ITINERARY_ROWS: usize = 13;
+/// The most characters of the name of a row of a program's itinerary
+/// ([`ItineraryRow`](crate::screen::ItineraryRow)). An answer over it is refused, and the program
+/// is stopped. A name too wide for its column is cut.
+pub const MAX_ITINERARY_NAME_CHARS: usize = 32;
+/// The most metres of a stage's length on a program's itinerary
+/// ([`ItineraryRow::Stage`](crate::screen::ItineraryRow::Stage)): 1000 km.
+pub const MAX_ITINERARY_METRES: u32 = 1_000_000;
+/// The minutes of a day: a time of day on a game screen a program shows
+/// ([`StagePage::start`](crate::screen::StagePage::start), the rows of an
+/// [`Itinerary`](crate::screen::Itinerary)) is 0 (midnight) to `MINUTES_IN_A_DAY - 1` (23:59).
+pub const MINUTES_IN_A_DAY: u32 = 24 * 60;
 
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);

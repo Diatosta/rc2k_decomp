@@ -1,5 +1,6 @@
 //! A game screen a program shows (`ShowScreen`): what it names is read now (a picture of the mod's
-//! or of the game's, a ring's objects, a stage choice's rallies), the game's own screen runs with it (`menu::program_screen`), and the program
+//! or of the game's, a ring's objects, a stage choice's rallies, a stage page's stages), the game's
+//! own screen runs with it (`menu::program_screen`), and the program
 //! is told how the player closed it (`screen.closed`); what it answers to that is run as the
 //! answer to any pick.
 //!
@@ -9,10 +10,10 @@
 use super::interface::{CallResult, EventCall};
 use super::menus::{Picked, context};
 use crate::errors::Refused;
-use crate::menu::program_screen::{Shown, StageOffer};
+use crate::menu::program_screen::{PageStage, Shown, StageOffer, StagePageOffer};
 use crate::owners::Owners;
 use rc2k_core::menu::places::{Origin, Row, entry_id};
-use rc2k_core::menu::program_choices::ChoiceRally;
+use rc2k_core::menu::program_choices::{ChoiceRally, choice_sub};
 use rc2k_core::programs::interface::reply::Decoded;
 use rc2k_core::programs::interface::screen::answer;
 use rc2k_program::event::Event;
@@ -107,6 +108,42 @@ fn shown_of(
                 }),
             ))
         }
+        GameScreen::StageDetails(page) => {
+            let registry = super::content::registry(o)?;
+            let stages = page
+                .stages
+                .iter()
+                .map(|stage| {
+                    registry
+                        .stage_place(*stage, rc2k_program::action::Mode::SingleRally)
+                        .map(|place| PageStage {
+                            group: place.set,
+                            sub: choice_sub(place.rally, place.set),
+                            number: place.stage,
+                        })
+                        .ok_or_else(|| {
+                            format!(
+                                "the stage {} is not one the stage choice offers",
+                                stage.place
+                            )
+                        })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            Ok((
+                page.title.clone(),
+                Shown::StagePage(StagePageOffer {
+                    stages,
+                    heading: page.heading.clone(),
+                    start: page.start,
+                    weather: page.weather.clone(),
+                    note: page.note.clone(),
+                    records: page.records,
+                }),
+            ))
+        }
+        GameScreen::Itinerary(itinerary) => {
+            Ok((itinerary.title.clone(), Shown::Itinerary(itinerary.clone())))
+        }
         // A screen of a later version of the API than this game's.
         #[allow(unreachable_patterns, reason = "the list is closed for the game")]
         _ => Err("a screen this game does not know".to_owned()),
@@ -144,6 +181,8 @@ fn name(screen: &GameScreen) -> &'static str {
         GameScreen::Players(_) => "players",
         GameScreen::Ring(_) => "ring",
         GameScreen::ChooseStage(_) => "stage choice",
+        GameScreen::StageDetails(_) => "stage page",
+        GameScreen::Itinerary(_) => "itinerary",
         #[allow(unreachable_patterns, reason = "the list is closed for the game")]
         _ => "unknown",
     }

@@ -151,6 +151,12 @@ pub fn metres_of_hundredths_of_a_mile(hundredths: u32) -> u32 {
     (f64::from(hundredths) * METRES_PER_MILE / 100.0).round() as u32
 }
 
+/// A length in metres in the hundredths of a mile the game's pages show lengths in.
+pub fn hundredths_of_a_mile_of_metres(metres: u32) -> u32 {
+    const METRES_PER_MILE: f64 = 1609.344;
+    (f64::from(metres) / METRES_PER_MILE * 100.0).round() as u32
+}
+
 /// The stage page's description as the editor edits it: the game's text on one line (runs of
 /// white space and control characters are one space), cut at `MOST_DESCRIPTION_LEN` characters.
 pub fn editable_description(text: &str) -> String {

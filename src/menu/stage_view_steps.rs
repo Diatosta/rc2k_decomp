@@ -58,6 +58,11 @@ fn small_section(menus: &Menus) -> Result<u32, Refused> {
 }
 
 pub fn count_stage_pages(screens: &Screens, system: &System) -> Result<(), Refused> {
+    // A program's stage page turns through its own stages.
+    if let Some(count) = crate::menu::program_screen::stage_page_count() {
+        screens.event.write().stage.pages = count.saturating_sub(1);
+        return Ok(());
+    }
     let stages = &system.records().stage_tables();
     let record = stage_record(screens, system)?;
     let fault = Fault::default();
@@ -72,6 +77,10 @@ pub fn count_stage_pages(screens: &Screens, system: &System) -> Result<(), Refus
 
 /// `menu::play_stage_speech`.
 pub fn play_stage_speech(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    // A program's screen has none of the game's speech: the game's names its own stages.
+    if crate::menu::program_screen::is_open() {
+        return Ok(());
+    }
     let (menus, sound, audio, system) = (o.menus, o.sound, o.audio, o.system);
     let record = stage_record(&menus.screens, system)?;
     if championship(&menus.play.champ_view) {
