@@ -23,6 +23,7 @@ pub mod favourites;
 pub mod format_reasons;
 pub mod free_corner;
 pub mod game_road_looks;
+pub mod game_walls;
 pub mod gaps;
 pub mod ground_bumps;
 pub mod handle;

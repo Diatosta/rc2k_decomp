@@ -150,6 +150,10 @@ mod test_drive;
 // Only the remote test driver asks the editor questions.
 #[cfg(debug_ui)]
 mod game_road_looks;
+#[cfg(debug_ui)]
+mod game_walls;
+#[cfg(test)]
+mod game_walls_survey;
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;
 #[cfg(debug_ui)]
