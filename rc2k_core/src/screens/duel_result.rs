@@ -2,7 +2,7 @@
 //! then per row the time and sprites and name, and by player 1 and 2 (not by order) the
 //! figures.
 
-use crate::menu::event::NO_TIME;
+use crate::menu::event::is_no_time;
 use crate::screens::best_scores::{car_glyph, flag_glyph};
 use crate::screens::player_result::Player;
 use crate::screens::screen::{Buffer, Screen};
@@ -77,14 +77,17 @@ pub fn duel_result<S: Screen<Font = Font, Work = Work>>(
     s.store(Buffer::Line, stage)?;
     s.draw(Font::Stage, Buffer::Line, 0x2EB, 0x91)?;
     for (p, y) in order.iter().zip([0xD0, 0xE7]) {
-        if p.time == NO_TIME {
+        if is_no_time(p.time) {
             s.string(Font::Time, 0x4FA, 0x281, y)?;
         } else {
             s.time_line(Font::Time, &time(p.time, show_hours), 0x2AD, y)?;
         }
     }
-    s.line(Font::Big, &players[0].speed, 0x135, 0x159)?;
-    s.line(Font::Big, &players[1].speed, 0x236, 0x159)?;
+    for (p, x) in players.iter().zip([0x135, 0x236]) {
+        if !is_no_time(p.time) {
+            s.line(Font::Big, &p.speed, x, 0x159)?;
+        }
+    }
     for (p, y) in order.iter().zip([0xD0, 0xE7]) {
         s.sprite(flag_glyph(p.nation), 0x135, y)?;
     }

@@ -215,11 +215,10 @@ pub fn hud_clash(mods: &[(&str, &[HudPieceDef])]) -> Option<(usize, String)> {
 /// The longest piece id.
 pub const MOST_PIECE_ID_BYTES: usize = crate::programs::interface::text::MOST_PIECE_ID_BYTES;
 
-/// The most rows a piece has on the mod's HUD page: its switch, its scale and its two offsets.
-pub const HUD_ROWS_PER_PIECE: usize = 4;
-
-/// The most pieces a mod has: the HUD page's rows hold this many.
-pub const MOST_HUD_PIECES: usize = crate::options::advanced::ROW_SLOTS / HUD_ROWS_PER_PIECE;
+/// The most pieces a mod has: each has at least one row, and the HUD page's rows hold this many
+/// (a piece with all of its four rows leaves room for fewer pieces: the rows together are checked
+/// as well).
+pub const MOST_HUD_PIECES: usize = crate::options::advanced::ROW_SLOTS;
 
 impl RawHudPiece {
     fn checked(self) -> Result<HudPieceDef, String> {
@@ -231,6 +230,11 @@ impl RawHudPiece {
             Some(id) => Some(replace::from_id(id).map_err(|why| bad(&why))?),
             None => None,
         };
+        if replaces == Some(Replaceable::OverviewMap) && self.per_player {
+            return Err(bad(
+                "`replaces = \"overview_map\"` needs `per_player = false`: the map is drawn once, in the quarter no player has",
+            ));
+        }
         let races = match self.races.as_deref() {
             None | Some("all") => PieceRaces::All,
             Some("own") => PieceRaces::Own,
@@ -798,6 +802,8 @@ mod tests {
         );
         for bad in [
             piece("bar", "speedometer"),
+            // The overview map is drawn once, in the quarter no player has.
+            format!("{}per_player = true\n", piece("map", "overview_map")),
             format!(
                 "{}{}",
                 piece("a", "progress_bar"),
@@ -902,5 +908,13 @@ mod tests {
                 .len(),
             3
         );
+        // A piece with one row leaves room for as many pieces as the page has rows; one more is
+        // refused.
+        let many = |count: usize| {
+            let pieces: String = (0..count).map(|n| few(&format!("p{n}"))).collect();
+            Manifest::parse(&format!("{GOOD}{UI}{pieces}"))
+        };
+        assert_eq!(many(12).unwrap().hud_pieces.len(), 12);
+        assert!(many(13).is_err());
     }
 }

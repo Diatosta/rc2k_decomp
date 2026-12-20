@@ -2,6 +2,7 @@
 //! the times heading of another family (drawn by the caller's closure, in its place), the
 //! player's values, the nationality's and the car's sprites.
 
+use crate::menu::event::is_no_time;
 use crate::screens::best_scores::{car_glyph, flag_glyph};
 use crate::screens::screen::Screen;
 use crate::strings::format::{Pad, decimal, time};
@@ -47,8 +48,13 @@ pub fn stage_result<S: Screen<Font = Font, Work = Work>>(
         s.string(Font::Labels, id, 0x1EC, 0xCF + 0x2D * n as i32)?;
     }
     heading(s)?;
-    s.line(Font::Values, &time(p.time, show_hours), 0x1FE, 0xFC)?;
-    s.line(Font::Values, &p.speed, 0x1FE, 0x12A)?;
+    if is_no_time(p.time) {
+        // No time and so no top speed: a race the computer drove or one never run.
+        s.string(Font::Values, NO_TIME_STRING, 0x1FE, 0xFC)?;
+    } else {
+        s.line(Font::Values, &time(p.time, show_hours), 0x1FE, 0xFC)?;
+        s.line(Font::Values, &p.speed, 0x1FE, 0x12A)?;
+    }
     s.sprite(flag_glyph(p.nation), 0x1FE, 0xCF)?;
     s.text(Font::Values, p.name, 0x221, 0xCF)?;
     let width = s.measure(Font::Measure, p.name, 0x221)?;
@@ -67,8 +73,11 @@ const RALLY_LABELS: [(u32, i32, i32, Font); 7] = [
     (0x212, 0x155, 0x1CD, Font::Labels),
 ];
 
-/// A player time of 0x980000: none (string 0x513).
-pub const NO_TIME: u32 = 0x98_0000;
+/// The string a stage page shows in place of a missing time.
+const NO_TIME_STRING: u32 = 0x4FA;
+
+/// The string the rally page shows in place of a missing time.
+const RALLY_NO_TIME_STRING: u32 = 0x513;
 
 /// The rally page's figures (`Results.positions[0]`, `Results.time_bonus[0]`, and the six at x
 /// 0x21C).
@@ -96,13 +105,16 @@ pub fn rally_result<S: Screen<Font = Font, Work = Work>>(
     }
     heading(s)?;
     s.line(Font::Values, &decimal(f.position, Pad::None), 0x18C, 0x12B)?;
-    if p.time == NO_TIME {
-        s.string(Font::Values, 0x513, 0x1CF, 0xE7)?;
-    } else {
+    let timed = !is_no_time(p.time);
+    if timed {
         s.line(Font::Values, &time(p.time, show_hours), 0x23A, 0xE7)?;
+    } else {
+        s.string(Font::Values, RALLY_NO_TIME_STRING, 0x1CF, 0xE7)?;
     }
     s.line(Font::Values, &time(f.best, show_hours), 0x18C, 0x142)?;
-    s.line(Font::Values, &p.speed, 0x18C, 0x159)?;
+    if timed {
+        s.line(Font::Values, &p.speed, 0x18C, 0x159)?;
+    }
     for (v, y) in f
         .column
         .into_iter()
@@ -209,10 +221,35 @@ mod tests {
             column: [1, 2, 3, 4, 5, 6],
         };
         let mut s = Record::default();
-        let none = Player { time: NO_TIME, ..p };
+        let none = Player {
+            time: crate::menu::event::NO_TIME,
+            ..p
+        };
         rally_result(&mut s, &mut |_: &mut Record| Ok(()), &none, &f, false).unwrap();
         assert!(s.0.contains(&"Values s513 0x1cf 0xe7".to_string()));
         assert!(s.0.contains(&"sprite 0x1e 0x146 0xe7".to_string()));
         assert_eq!(s.0.last().unwrap(), "sprite 0x5c 0x1fe 0xe7");
+    }
+
+    #[test]
+    fn a_stage_with_no_time_shows_the_marker_and_no_speed() {
+        let p = Player {
+            name: 7,
+            nation: 2,
+            car: 0x19,
+            time: crate::menu::event::NO_TIME,
+            speed: b"0.0 km/h".to_vec(),
+        };
+        let mut s = Record::default();
+        stage_result(&mut s, &mut |_: &mut Record| Ok(()), &p, false).unwrap();
+        assert!(s.0.contains(&"Values s4fa 0x1fe 0xfc".to_string()));
+        assert!(
+            !s.0.iter()
+                .any(|l| l.contains("0.0 km/h") || l.contains("10:00"))
+        );
+        let timed = Player { time: 1000, ..p };
+        let mut s = Record::default();
+        stage_result(&mut s, &mut |_: &mut Record| Ok(()), &timed, false).unwrap();
+        assert!(s.0.iter().any(|l| l.contains("0.0 km/h")));
     }
 }

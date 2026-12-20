@@ -299,7 +299,8 @@ impl LandCut {
 
 /// How many faces of ground side `side` of a road with the cuts `cuts` has across it, the ground
 /// that side as wide as `widest` at the most: two where the land is level everywhere (as the banked
-/// ground has), else enough that none is wider than `GROUND_STEP`.
+/// ground has), else enough that none is wider than `GROUND_STEP`. The faces are laid so at every
+/// grain (each shows the picture across it); a finer grain cuts them afterwards (`land_grain`).
 pub fn ground_faces(cuts: &[LandCut], side: usize, widest: f64) -> usize {
     let level = cuts.iter().all(|c| c.edge[side].abs() <= LEVEL);
     if level {
@@ -460,6 +461,35 @@ impl Land {
             Some(next) => next.t <= 0.0,
             None => true,
         }
+    }
+
+    /// How far `p` lies past the nearest road's edge (where its verge ends), in metres: 0 on a
+    /// road, infinite where no road's land reaches.
+    pub fn past_edge(&self, p: V2) -> f64 {
+        let Some(parts) = self.squares.get(&(square_of(p[0]), square_of(p[1]))) else {
+            return f64::INFINITY;
+        };
+        let mut least = f64::INFINITY;
+        for &(r, k) in parts {
+            let (a, b) = (
+                &self.roads[r as usize][k as usize],
+                &self.roads[r as usize][k as usize + 1],
+            );
+            let d = sub(b.place, a.place);
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let t = if l2 > 0.0 {
+                (((p[0] - a.place[0]) * d[0] + (p[1] - a.place[1]) * d[1]) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let foot = [a.place[0] + d[0] * t, a.place[1] + d[1] * t];
+            let off = sub(p, foot);
+            let s = side_of(d);
+            let side = usize::from(off[0] * s[0] + off[1] * s[1] < 0.0);
+            let inner = a.inner[side] + (b.inner[side] - a.inner[side]) * t;
+            least = least.min((dist(p, foot) - inner).max(0.0));
+        }
+        least
     }
 
     /// The land's height at `p`, in metres over the flat ground: the flat ground's (0) where no

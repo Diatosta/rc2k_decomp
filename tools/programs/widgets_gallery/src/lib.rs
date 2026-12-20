@@ -2,7 +2,8 @@
 //! opens a page with every widget a program's page can show, three more pages for the results
 //! layout, the two-column layout and a carousel of pictures, and a fifth page whose buttons show
 //! the game's own screens (its question, its welcome picture, its choice of players, the rally
-//! modes menu's ring, the stage choice) with the mod's words, picture and offer.
+//! modes menu's ring, the stage choice, the stage page, the itinerary) with the mod's words,
+//! picture and offer.
 //!
 //! How the game and this program work together:
 //!
@@ -20,7 +21,7 @@
 //! player's language. The mod has English only, so every player sees the English words.
 #![deny(unsafe_code)]
 
-use rc2k_program::action::Action;
+use rc2k_program::action::{Action, StageRef};
 use rc2k_program::guest::Failure;
 use rc2k_program::handlers::Handlers;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, MenuObject, PickIn, Place};
@@ -30,8 +31,8 @@ use rc2k_program::page::{
 };
 use rc2k_program::registration::InitIn;
 use rc2k_program::screen::{
-    GameScreen, PictureScreen, PlayersScreen, Question, RingItem, RingScreen, ScreenAnswer,
-    ScreenClosedIn, ScreenSpec, StageChoice,
+    GameScreen, Itinerary, ItineraryRow, PictureScreen, PlayersScreen, Question, RingItem,
+    RingScreen, ScreenAnswer, ScreenClosedIn, ScreenSpec, StageChoice, StagePage,
 };
 use std::cell::{Cell, RefCell};
 
@@ -62,6 +63,9 @@ const SHOW_PICTURE: u32 = 14;
 const CHOOSE_PLAYERS: u32 = 15;
 const SHOW_RING: u32 = 16;
 const CHOOSE_STAGE: u32 = 17;
+const SHOW_STAGE_PAGE: u32 = 18;
+const TURN_STAGE_PAGES: u32 = 19;
+const SHOW_ITINERARY: u32 = 20;
 const LIST_ROW_ON: u32 = 21;
 const LIST_ROW_OFF: u32 = 22;
 const TABLE_ROW_1: u32 = 101;
@@ -75,6 +79,9 @@ const PICTURE_SCREEN: u64 = 2;
 const PLAYERS_SCREEN: u64 = 3;
 const RING_SCREEN: u64 = 4;
 const STAGE_SCREEN: u64 = 5;
+const STAGE_PAGE_SCREEN: u64 = 6;
+const STAGE_PAGES_SCREEN: u64 = 7;
+const ITINERARY_SCREEN: u64 = 8;
 
 // What the widgets show. The program runs for as long as the mod is on, so its statics keep
 // their values from one call to the next (they start again when the game starts).
@@ -173,6 +180,9 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
         (CHOOSE_PLAYERS, PageValue::None) => return Ok(players_screen()),
         (SHOW_RING, PageValue::None) => return Ok(ring_screen()),
         (CHOOSE_STAGE, PageValue::None) => return Ok(stage_screen()),
+        (SHOW_STAGE_PAGE, PageValue::None) => return Ok(stage_page_screen()),
+        (TURN_STAGE_PAGES, PageValue::None) => return Ok(stage_pages_screen()),
+        (SHOW_ITINERARY, PageValue::None) => return Ok(itinerary_screen()),
         // Anything else (a list or table row picked, a question answered no) changes nothing.
         _ => {}
     }
@@ -561,6 +571,9 @@ fn screens_page() -> Page {
             button(CHOOSE_PLAYERS, "text:choose_players"),
             button(SHOW_RING, "text:show_ring"),
             button(CHOOSE_STAGE, "text:choose_stage"),
+            button(SHOW_STAGE_PAGE, "text:show_stage_page"),
+            button(TURN_STAGE_PAGES, "text:turn_stage_pages"),
+            button(SHOW_ITINERARY, "text:show_itinerary"),
             Widget::Fact {
                 label: "text:last_answer".into(),
                 value: LAST_ANSWER.with_borrow(Clone::clone),
@@ -656,6 +669,88 @@ fn stage_screen() -> Action {
     )))
 }
 
+/// The game's stage page for one stage, the game's stage 62 (the second stage of its second
+/// rally), with the mod's own words over it, start time, weather and description; its best time
+/// and top speed are left out. Its map, length, surface and temperature are the stage's own.
+/// `Continue` or `Back` comes to `screen_closed` with the token `STAGE_PAGE_SCREEN`.
+fn stage_page_screen() -> Action {
+    let mut page = StagePage::new(vec![StageRef::new(62, false)]);
+    // `sp_title` is "A stage page", `sp_heading` "The gallery's own rally".
+    page.title = "text:sp_title".into();
+    page.heading = "text:sp_heading".into();
+    // 7:45 in the morning, in minutes after midnight.
+    page.start = Some(7 * 60 + 45);
+    page.weather = "text:sp_weather".into();
+    // The page wraps the description into its box. Words given here may have line breaks
+    // (`\n`); a language file's words are one line.
+    page.note = "text:sp_note".into();
+    page.records = false;
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        STAGE_PAGE_SCREEN,
+        GameScreen::StageDetails(page),
+    )))
+}
+
+/// The game's stage page turning through three stages (the game's stages 41, 42 and 43, the first
+/// three of its first rally, the first driven backwards): with more than one stage, the stage's heading is a button whose arrows
+/// turn the page. Everything shown is the stages' own. `Continue` or `Back` comes to
+/// `screen_closed` with the token `STAGE_PAGES_SCREEN`.
+fn stage_pages_screen() -> Action {
+    let mut page = StagePage::new(vec![
+        StageRef::new(41, true),
+        StageRef::new(42, false),
+        StageRef::new(43, false),
+    ]);
+    // `sps_title` is "Stage pages".
+    page.title = "text:sps_title".into();
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        STAGE_PAGES_SCREEN,
+        GameScreen::StageDetails(page),
+    )))
+}
+
+/// The game's itinerary with the mod's own rally: two service areas (the first named by the mod,
+/// the second by the game's own name for a second service area) and three stages, the second
+/// marked as the next. Times are times of day in minutes after midnight, lengths in metres.
+/// `Continue` or `Back` comes to `screen_closed` with the token `ITINERARY_SCREEN`.
+fn itinerary_screen() -> Action {
+    let at = |hours: u32, minutes: u32| hours * 60 + minutes;
+    let mut itinerary = Itinerary::new(vec![
+        ItineraryRow::Service {
+            name: "text:it_camp".into(),
+            start: at(8, 30),
+        },
+        ItineraryRow::Stage {
+            name: "Quarry run".into(),
+            metres: 8_400,
+            start: at(9, 0),
+        },
+        ItineraryRow::Stage {
+            name: "Forest loop".into(),
+            metres: 12_750,
+            start: at(9, 40),
+        },
+        ItineraryRow::Service {
+            name: String::new(),
+            start: at(10, 30),
+        },
+        ItineraryRow::Stage {
+            name: "Hill climb".into(),
+            metres: 5_200,
+            start: at(11, 5),
+        },
+    ]);
+    // `it_title` is "An itinerary", `sp_heading` "The gallery's own rally".
+    itinerary.title = "text:it_title".into();
+    itinerary.heading = "text:sp_heading".into();
+    // "Forest loop", by its place in the rows (from 0).
+    itinerary.marked = Some(2);
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        ITINERARY_SCREEN,
+        GameScreen::Itinerary(itinerary),
+    )))
+}
+
 /// The handler of `Event::ScreenClosed`: a game screen the program showed was closed. The
 /// program keeps how, for the line "Last answer" of page 5. `Action::Nothing` takes the player
 /// back to page 5, which the game builds again.
@@ -664,8 +759,12 @@ fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
         // The question gives a yes or a no; Escape on any screen gives `Back`.
         (QUESTION_SCREEN, ScreenAnswer::Yes) => "text:answer_yes".to_owned(),
         (QUESTION_SCREEN, ScreenAnswer::No) => "text:answer_no".to_owned(),
-        // The picture gives `Continue` when the player goes on with Enter.
-        (PICTURE_SCREEN, ScreenAnswer::Continue) => "text:answer_continue".to_owned(),
+        // The picture, the stage pages and the itinerary give `Continue` when the player goes on
+        // with Enter.
+        (
+            PICTURE_SCREEN | STAGE_PAGE_SCREEN | STAGE_PAGES_SCREEN | ITINERARY_SCREEN,
+            ScreenAnswer::Continue,
+        ) => "text:answer_continue".to_owned(),
         // The choices give what the player took.
         (PLAYERS_SCREEN, ScreenAnswer::Count(players)) => format!("{players} players"),
         (RING_SCREEN, ScreenAnswer::Index(item)) => {

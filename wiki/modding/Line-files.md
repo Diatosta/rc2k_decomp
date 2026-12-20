@@ -119,6 +119,8 @@ more. The line itself holds what is the whole line's:
 | `gates` | true / false | true | The main road stands the game's posts at the start line, the splits and the finish. |
 | `ends` | `"past_points"` or `"at_points"` | `"past_points"` | The main road: `"at_points"`, the road ends at its first and last points and the run-up and run-out (7 checkpoints each) are inside the line, the start line a run-up after the first point and the finish a run-out before the last unless a point's `route_end` places them; `"past_points"`, the start line is on the first point, the finish on the last, and the road goes on straight past them for the run-up and run-out (how every road line was built before the choice; a file that does not say is this). A new road line of the editor is `"at_points"`. Not written when it is `"past_points"`. |
 | `land` | `"banked"` or `"eased"` | `"banked"` | How the land beside the stage's roads is laid; the **main road's** value is the stage's. `"eased"`: the land takes the road's height at the verge's edge and eases to the flat ground over an ease distance, the land of near roads one surface (see [Stage editor lines](Stage-editor-lines), "The land beside the roads"); `"banked"`: the ground falls from the verge to the flat height at the ground's edge, as every road line was built before the choice (a file that does not say is this). A new road line of the editor is `"eased"`. Not written when it is `"banked"`. |
+| `land_step` | 16 000, 8000, 4000, 2000 or 1000 | 16 000 | The size, in millimetres, of the faces the land is laid in where it follows the roads (`land = "eased"`); the **main road's** value is the stage's. 16 000 is the land as it was always laid (16 m squares, smaller where the land bends; a file that does not say is this); a smaller size lays the roads' own ground and the land past it out to `land_reach` in faces no larger, so the Sculpt tool and its bumps can shape it finely (see [Stage editor lines](Stage-editor-lines), "Land face size"). Each halving takes about four times the faces. No effect on banked land. Not written when it is 16 000. |
+| `land_reach` | 0 to 200 000 | 50 000 | How far past the roads' edges (where the verge ends), in millimetres, the land is laid at `land_step`; past it the land is laid as at 16 000, joined with no gap. 200 000 is all the land. The main road's value is the stage's. Not written when it is 50 000. |
 | `blend` | `{ on, length }` | off, 6000 | Where a section gives the road, the verge or a sidewalk a different picture, the new picture fades in over `length` mm (500 to 40 000) before the section's start: it is laid over the faces' own with more of it at each cut across the road. A face with a picture over its own keeps it. |
 | `section` | a section, below | none | Only on a road line with **no points**: its first section, which a first point would hold (with points it is refused: the first point holds it). |
 
@@ -302,7 +304,7 @@ smooth = true
 ```
 
 A road line whose first section (at its first point) has sidewalks on both sides, a kerb that leans, a run of road
-pictures, a fade over the verge and the ground turned across, with a ford, a wall tied to the road and a stream. The road is the stage's main road, so its first and last points are its start and finish.
+pictures, a fade over the verge and the ground turned across, with a ford, a wall tied to the road and a stream. The road is the stage's main road, so its first and last points are its start and finish; its land follows the roads, laid in 2 m faces out to 40 m past the roads' edges.
 
 <!-- example: edits -->
 
@@ -317,6 +319,9 @@ id = 1
 kind = "road"
 split_every = 240000
 gates = true
+land = "eased"
+land_step = 2000
+land_reach = 40000
 
 [line.ground]
 kind = 6

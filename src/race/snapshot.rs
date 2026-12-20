@@ -3,20 +3,30 @@
 //! changes nothing in the race.
 
 use crate::errors::BadInput;
+use crate::input::owner::Input;
 use crate::physics::car_store::Car;
 use crate::physics::reset_car_grades::gauge_bits;
 use crate::race::owner::Race;
+use rc2k_core::drive::race_ticks;
 use rc2k_core::hud::drivers::{Seat, Seats, seats};
+use rc2k_core::programs::hud::replace::{Replaceable, notice_piece};
 use rc2k_core::race::cars::DriverKind;
 use rc2k_core::race::snapshot::{
     BLOCK_SPLITS, CarSnapshot, RaceSnapshot, RawCar, RawEngine, ViewSnapshot, Weather,
 };
+use rc2k_core::race::tyre_change::Stage as TyreStageOf;
 use rc2k_core::words::optional_from_word;
-use rc2k_program::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_PACE_NOTES};
+use rc2k_program::hud::{TyreChange, TyreStage};
+use rc2k_program::limits::{DAMAGE_GAUGES, MAX_HUD_CARS, MAX_PACE_NOTES, WHEELS};
 
 /// The game's strings, for the words of a car's message.
 type Strings = crate::strings::append_string_by_id::StringOwners<'static>;
 
+/// A whole turn of the tyre change's wheel, in the gauge's units (the gauge keeps its low 16 bits).
+const GAUGE_TURN: u32 = 0x1_0000;
+const GAUGE_TURN_MASK: u32 = GAUGE_TURN - 1;
+/// A hundredth of a second, in milliseconds.
+const MS_PER_HUNDREDTH: u32 = 10;
 /// The run kind of the arcade mode, whose place is the car's own count of cars passed.
 const ARCADE_RUN_KIND: u32 = 2;
 
@@ -47,9 +57,9 @@ fn start_lights(car: &Car) -> Option<u32> {
     rc2k_core::race::start::lights(since).and_then(|lights| lights.lit)
 }
 
-/// The words of the message the game shows `car`'s driver now (the view's notice strip), in the
-/// game's language; none while it shows none.
-fn message(car: &Car, strings: Option<Strings>) -> Option<String> {
+/// What the car's view shows as a notice (its banner strip): the words in the game's language,
+/// by the piece of the game's HUD that draws them; none while it shows none.
+fn notice(car: &Car, strings: Option<Strings>) -> Option<(Replaceable, String)> {
     let strings = strings?;
     if car.view_covered || !car.notice_shown || car.notice_last == 0 {
         return None;
@@ -63,7 +73,49 @@ fn message(car: &Car, strings: Option<Strings>) -> Option<String> {
         .map(|&b| char::from(b))
         .filter(|c| !c.is_control())
         .collect();
-    (!words.trim().is_empty()).then(|| words.trim().to_owned())
+    let words = words.trim();
+    (!words.is_empty()).then(|| (notice_piece(car.notice_last), words.to_owned()))
+}
+
+/// The roadside tyre change `car` is under: only the first car's block changes tyres, its gauge
+/// kept with the first input device. None while no change is under way, in a replay (the game
+/// draws no change there), or without the input (a comparison with the panel's figures needs none).
+fn tyre_change(
+    block: usize,
+    car: &Car,
+    input: Option<&Input>,
+    replaying: bool,
+) -> Option<TyreChange> {
+    if replaying || block != 0 || !race_ticks::tyre_change_shown(car.tyre_change_state) {
+        return None;
+    }
+    let gauge = input?.devices.tyre_gauge(0).ok()?;
+    // Bits 1 to 4 of the parts present are the four tyres, in the wheels' order.
+    let wheel = (0..WHEELS)
+        .find(|&k| car.parts_present & (2 << k) == 0)
+        .map(|k| k as u8);
+    let (stage, time_ms) = match gauge.stage {
+        TyreStageOf::LetGo => (TyreStage::Waiting, 0),
+        TyreStageOf::Running => (TyreStage::Turning, 0),
+        // The clock then holds the time, in hundredths of a second.
+        TyreStageOf::Done => (
+            TyreStage::Done,
+            gauge.clock.saturating_mul(MS_PER_HUNDREDTH),
+        ),
+    };
+    Some(TyreChange {
+        wheel,
+        progress: (gauge.gauge & GAUGE_TURN_MASK) as f32 / GAUGE_TURN as f32,
+        stage,
+        time_ms,
+    })
+}
+
+/// The words of the notice `seen` when the piece `piece` of the game's HUD draws it.
+fn words_of(seen: &Option<(Replaceable, String)>, piece: Replaceable) -> Option<String> {
+    seen.as_ref()
+        .filter(|(drawn_by, _)| *drawn_by == piece)
+        .map(|(_, words)| words.clone())
 }
 
 /// The figures of block `block`'s car, as the HUD reads them.
@@ -72,6 +124,7 @@ fn raw_car(
     block: usize,
     seat: Seat,
     strings: Option<Strings>,
+    input: Option<&Input>,
 ) -> Result<RawCar, BadInput> {
     let blocks = race.car_blocks();
     let car: &Car = blocks
@@ -94,6 +147,7 @@ fn raw_car(
     // The rivals of the progress bar's caps: the one ahead with minus the car's second gap, the
     // one behind with its third (`race::frame_draw::panel::panel_half`), in thousandths.
     let rival = |number: u32, gap: u32| optional_from_word(number).map(|n| (n, gap as i32));
+    let seen = notice(car, strings);
     let marks =
         rc2k_core::race::frame::view_marks(car.car_event_position, car.car_event_count, |k| {
             car.car_event_codes.get(k as usize).copied().unwrap_or(0)
@@ -119,7 +173,10 @@ fn raw_car(
         behind: rival(car.split_gaps[4], car.split_gaps[2]),
         marks: std::array::from_fn::<u32, MAX_PACE_NOTES, _>(|k| marks[k]),
         start_lights: start_lights(car),
-        message: message(car, strings),
+        message: words_of(&seen, Replaceable::Messages),
+        pause: words_of(&seen, Replaceable::Pause),
+        quit_question: words_of(&seen, Replaceable::QuitQuestion),
+        tyre_change: tyre_change(block, car, input, race.course.replay_mode() == 2),
     })
 }
 
@@ -169,12 +226,13 @@ pub(crate) fn take(
     effects: &crate::effects::owner::Effects,
     player: usize,
     strings: Option<Strings>,
+    input: &Input,
 ) -> Result<RaceSnapshot, BadInput> {
     let viewed = race.shared.view().view_number(player)?;
     let cars = blocks_in_race(race)?
         .into_iter()
         .map(|(block, seat)| {
-            let raw = raw_car(race, block, seat, strings)?;
+            let raw = raw_car(race, block, seat, strings, Some(input))?;
             CarSnapshot::from_raw(&raw)
                 .map_err(|_| BadInput("a car's figures the snapshot cannot hold"))
         })
@@ -237,7 +295,7 @@ pub(crate) fn check_against_panel(race: &Race) {
             driver: rc2k_program::hud::Driver::Computer,
             marker: None,
         };
-        let car = raw_car(race, block, seat, None).map(|raw| CarSnapshot::from_raw(&raw));
+        let car = raw_car(race, block, seat, None, None).map(|raw| CarSnapshot::from_raw(&raw));
         let car = match car {
             Ok(Ok(car)) => car,
             Ok(Err(e)) => {

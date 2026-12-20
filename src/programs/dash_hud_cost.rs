@@ -1,6 +1,7 @@
-//! The sample mod dash_hud's three HUD pieces (`tools/programs/dash_hud`) at a wide screen and at
+//! The sample mod dash_hud's seven HUD pieces (`tools/programs/dash_hud`) at a wide screen and at
 //! 4:3: the instructions each call runs. A steady call (the needle turned, the gear written, the
-//! map drawn round a car going down a winding route) stays under half a HUD call's own
+//! map drawn round a car going down a winding route, the overview map of the whole route, the
+//! pause notice, the question, the wheel of a tyre change turning) stays under half a HUD call's own
 //! instructions (`HUD_FUEL_PER_CALL`). The dial's painting, the piece's work once for a car, may
 //! take from the piece's reserve, and stays under what a program made again has in it
 //! (`HUD_FUEL_RESERVE_AFTER_RESTART`), so a restart never switches the piece off. Needs the built
@@ -30,7 +31,7 @@ use rc2k_program::course::CourseIn;
 use rc2k_program::event::Event;
 use rc2k_program::hud::{
     CarState, Engine, HudBar, HudFrameIn, HudInput, HudInputs, HudScreen, HudView, MapCar, RaceMap,
-    ViewMode,
+    TyreChange, TyreStage, ViewMode,
 };
 use rc2k_program::limits::{HUD_FUEL_PER_CALL, HUD_FUEL_RESERVE_AFTER_RESTART};
 use rc2k_program::query::Settings;
@@ -40,7 +41,15 @@ use std::sync::Arc;
 
 const MOD: &str = "dash_hud";
 /// The pieces of the mod's manifest (mods/dash_hud/mod.toml).
-const PIECES: [&str; 3] = ["rev_counter", "gear", "minimap"];
+const PIECES: [&str; 7] = [
+    "rev_counter",
+    "gear",
+    "minimap",
+    "pause",
+    "quit_question",
+    "tyre_change",
+    "overview_map",
+];
 /// The calls of each piece measured, the car moving along the route between them.
 const STEPS: u32 = 600;
 /// Most a steady call may run: half a HUD call's own instructions.
@@ -135,10 +144,22 @@ fn route() -> Vec<rc2k_program::draw::Point> {
     points
 }
 
+/// What the game tells `piece`: only the inputs it asked for.
+fn inputs_of(piece: &str) -> HudInputs {
+    HudInputs::of(&[match piece {
+        "minimap" | "overview_map" => HudInput::Map,
+        "pause" => HudInput::Pause,
+        "quit_question" => HudInput::QuitQuestion,
+        "tyre_change" => HudInput::TyreChange,
+        _ => HudInput::Engine,
+    }])
+}
+
 /// A frame at `size` pixels: the viewed car (slot 0) at route point `at`, seven more cars along
-/// the route, its engine at `rpm` in `gear`; `max_rpm` sets the dial's scale. The map is there
-/// for `piece` "minimap" only and the engine for the others, as the game tells each piece only
-/// what it asked for.
+/// the route, its engine at `rpm` in `gear`; `max_rpm` sets the dial's scale. Each piece gets
+/// what it asked for (`inputs_of`) and no more. The overview map's view is the quarter of the
+/// screen a race of three players leaves free; the tyre change turns with the revs and is done
+/// in neutral.
 fn frame(
     piece: &str,
     route: &[rc2k_program::draw::Point],
@@ -146,12 +167,18 @@ fn frame(
     rpm: f32,
     gear: i8,
     max_rpm: f32,
-    (width, height): (u32, u32),
+    (screen_width, screen_height): (u32, u32),
 ) -> Vec<u8> {
+    let (width, height) = if piece == "overview_map" {
+        (screen_width / 2, screen_height / 2)
+    } else {
+        (screen_width, screen_height)
+    };
     let view = ViewBox::new([0, 0, width, height], [0, 0, width, height], BoxRatio::Full).unwrap();
     let [left, top, screen_width, screen_height] = view.screen_units();
     let (bar_left, bar_right) = view.bar_units(true);
-    let with_map = piece == "minimap";
+    let inputs = inputs_of(piece);
+    let with_map = inputs.has(HudInput::Map);
     let mut cars: Vec<CarState> = (0..8).map(CarState::new).collect();
     let engine = Some(Engine {
         rpm,
@@ -162,9 +189,25 @@ fn frame(
         gears: 5,
         car: 4,
     });
-    if !with_map {
+    if inputs.has(HudInput::Engine) {
         cars[0].engine = engine;
     }
+    cars[0].pause = inputs
+        .has(HudInput::Pause)
+        .then(|| "PAUSED - PRESS ANY KEY".to_owned());
+    cars[0].quit_question = inputs
+        .has(HudInput::QuitQuestion)
+        .then(|| "RETIRE? (Y/N)".to_owned());
+    cars[0].tyre_change = inputs.has(HudInput::TyreChange).then(|| TyreChange {
+        wheel: (gear != 0).then_some((rpm as u32 / 100 % 4) as u8),
+        progress: (rpm - 1000.0) / 7000.0,
+        stage: if gear == 0 {
+            TyreStage::Done
+        } else {
+            TyreStage::Turning
+        },
+        time_ms: if gear == 0 { 1840 } else { 0 },
+    });
     let mut map = RaceMap::new(0.096, 2048.0, 2048.0);
     map.route = route.to_vec();
     map.cars = (0..8u8)
@@ -215,11 +258,7 @@ fn frame(
 
 /// The instructions a call of `piece` ran; `None` when it drew nothing (it failed).
 fn call(host: &mut InterfaceHost, piece: &str, input: &[u8]) -> Option<u64> {
-    let inputs = if piece == "minimap" {
-        HudInputs::of(&[HudInput::Map])
-    } else {
-        HudInputs::of(&[HudInput::Engine])
-    };
+    let inputs = inputs_of(piece);
     let result = host.call(
         MOD,
         &EventCall {
@@ -258,7 +297,7 @@ fn keep_dial(host: &InterfaceHost, out: &std::path::Path) {
     std::fs::write(out, &made.picture.bytes[..]).unwrap();
 }
 
-/// The three pieces' calls with the car driven down the route, at a wide screen and at 4:3: each
+/// The pieces' calls with the car driven down the route, at a wide screen and at 4:3: each
 /// steady call under half a HUD call's instructions, the dial painted (for the first car and for
 /// a car of another scale) under what a program made again has in its reserve.
 #[test]

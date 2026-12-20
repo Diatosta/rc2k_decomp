@@ -21,6 +21,22 @@ fn flashing(shared: &crate::race::owner_shared::RaceShared, handle: u32) -> Resu
     .shown())
 }
 
+/// Whether a mod's piece stands in for the notice the view block `handle` shows in view `view`:
+/// the piece of the game's HUD that draws the notice (a message, the pause notice, the question
+/// to retire) is replaced.
+fn replaced(
+    shared: &crate::race::owner_shared::RaceShared,
+    handle: u32,
+    view: usize,
+) -> Result<bool, BadInput> {
+    let blocks = shared.car_blocks();
+    let car = blocks.of(handle).ok_or(BadInput("a view's block"))?;
+    Ok(crate::hud::replaced::is(
+        rc2k_core::programs::hud::replace::notice_piece(car.notice_last),
+        view,
+    ))
+}
+
 pub fn draw_view_strips(overlay: &Overlay) -> Result<(), Refused> {
     use crate::hud::draw_view_strip::{draw_view_strip, overlay_tail};
     let Overlay { race, scratch, .. } = *overlay;
@@ -30,15 +46,14 @@ pub fn draw_view_strips(overlay: &Overlay) -> Result<(), Refused> {
         return Ok(());
     }
     // A mod's piece may stand in for a view's notice strip.
-    let replaced =
-        |view| crate::hud::replaced::is(crate::hud::replaced::Replaceable::Messages, view);
-    if !replaced(0) && flashing(&race.shared, race.shared.view().view_blocks[0])? {
+    let blocks = race.shared.view().view_blocks;
+    if !replaced(&race.shared, blocks[0], 0)? && flashing(&race.shared, blocks[0])? {
         scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[0];
         draw_view_strip(overlay, shown_layout(&race.shared))?;
     }
     if shown_layout(&race.shared) != 0
-        && !replaced(1)
-        && flashing(&race.shared, race.shared.view().view_blocks[1])?
+        && !replaced(&race.shared, blocks[1], 1)?
+        && flashing(&race.shared, blocks[1])?
     {
         scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[1];
         draw_view_strip(

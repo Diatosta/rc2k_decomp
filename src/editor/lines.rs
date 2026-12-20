@@ -23,6 +23,7 @@ use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::item_tabs::{self, Chosen as TabChosen, Kind as TabKind, Tab, Tabs};
 use rc2k_core::stage_edit::land_ease::{self, EaseShape};
+use rc2k_core::stage_edit::land_grain::{DEFAULT_LAND_STEP, LAND_REACHES, LAND_STEPS};
 use rc2k_core::stage_edit::line_menu;
 use rc2k_core::stage_edit::line_tool::{self, Dragged, ReachSide, corner_of, snapping};
 use rc2k_core::stage_edit::lines::{
@@ -431,6 +432,34 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         }
         edit(editor, |l, _| line_tool::set_land_eased(l, on));
         return format!("land {how}");
+    }
+    // `land-face METRES [REACH]`: the size of the land's faces and how far past the roads' edges a
+    // finer size reaches, in metres, on the main road being edited.
+    if let Some(rest) = what.strip_prefix("land-face ") {
+        let mut words = rest.split_whitespace().map(str::parse::<f64>);
+        let (Some(Ok(face)), reach) = (words.next(), words.next()) else {
+            return "land-face METRES [REACH]".to_owned();
+        };
+        let Some(Spec::Road(road)) = current(editor).map(|l| l.spec) else {
+            return "edit the main road first".to_owned();
+        };
+        if !road.main {
+            return "edit the main road first".to_owned();
+        }
+        let mm = (face * 1000.0).round() as i32;
+        let reach_mm = match reach {
+            Some(Ok(r)) => (r * 1000.0).round() as i32,
+            Some(Err(_)) => return "land-face METRES [REACH]".to_owned(),
+            None => road.land_reach,
+        };
+        if let Some(why) = rc2k_core::stage_edit::land_grain::Grain::problem(mm, reach_mm) {
+            return why;
+        }
+        edit(editor, |l, _| line_tool::set_land_grain(l, mm, reach_mm));
+        return format!(
+            "land faces {face} m, reaching {} m",
+            f64::from(reach_mm) / 1000.0
+        );
     }
     if what == "reverse" {
         super::commands::run(editor, Cmd::ReverseLine);
@@ -2208,6 +2237,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         }
         ends_option(ui, editor, road);
         land_option(ui, editor, road);
+        land_grain_option(ui, editor, road);
     } else {
         {
             let _wrap = ui.push_text_wrap_pos(0.0);
@@ -2460,6 +2490,60 @@ fn land_option(ui: &Ui, editor: &mut Editor, road: Road) {
             ),
         );
     }
+}
+
+/// "Land face size": how finely the stage's land is laid (16 m as before, or finer, for the Sculpt
+/// tool to shape it finely), and how far past the roads' edges a finer size reaches. Only land that
+/// follows the roads is laid so.
+fn land_grain_option(ui: &Ui, editor: &mut Editor, road: Road) {
+    let off = ui.begin_disabled_with_cond(road.land != LandBuild::Eased);
+    let names: Vec<String> = LAND_STEPS
+        .iter()
+        .map(|&mm| {
+            if mm == DEFAULT_LAND_STEP {
+                format!("{} m (as before)", mm / 1000)
+            } else {
+                format!("{} m", mm / 1000)
+            }
+        })
+        .collect();
+    let mut at = LAND_STEPS
+        .iter()
+        .position(|&mm| mm == road.land_step)
+        .unwrap_or(0);
+    ui.set_next_item_width(ui.current_font_size() * 10.0);
+    if ui.combo_simple_string("Land face size##roadlandstep", &mut at, &names) {
+        let mm = LAND_STEPS[at];
+        edit(editor, |l, _| {
+            line_tool::set_land_grain(l, mm, road.land_reach);
+        });
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "The size of the faces the land beside the roads is laid in (the land follows the roads). The Sculpt tool and its Bumps move the land's points, so they cannot shape anything smaller than a face: a finer size shows smaller bumps and dips. 16 m is the land as it was laid before; each finer size has about four times the faces of the one before, 8 m about one and a half times the 16 m land's, 1 m about forty times. The picture on the land repeats as before. The roads' own ground is laid at the size wherever it reaches; the land past it out to the reach below. Apply tells how many faces the stage makes of the game's 524,287 and how much of the course's room it fills, and refuses a stage past either, with the reason.",
+        );
+    }
+    if road.land_step != DEFAULT_LAND_STEP {
+        let (low, high) = LAND_REACHES.into_inner();
+        ui.set_next_item_width(ui.current_font_size() * 14.0);
+        let reach = Field::new(
+            "Finer land reach (m)##roadlandreach",
+            Scale::Slider {
+                low: f64::from(low) / 1000.0,
+                high: f64::from(high) / 1000.0,
+            },
+            Format::metres(0),
+        )
+        .tip("How far past the roads' edges the land is laid at the finer face size: past it the land is laid as before (16 m faces, finer where it bends), joined with no gap or step. 200 m is all the land. A shorter reach keeps a long or high stage's faces within the game's room.");
+        if let Some(metres) = reach.finished(ui, f64::from(road.land_reach) / 1000.0) {
+            let mm = (metres * 1000.0).round() as i32;
+            edit(editor, |l, _| {
+                line_tool::set_land_grain(l, road.land_step, mm);
+            });
+        }
+    }
+    drop(off);
 }
 
 fn junction_settings(ui: &Ui, editor: &mut Editor, road: Road) {

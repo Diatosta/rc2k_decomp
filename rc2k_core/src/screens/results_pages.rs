@@ -3,6 +3,7 @@
 //! its list (`class_rows`).
 
 use crate::Invalid;
+use crate::menu::event::is_no_time;
 use crate::screens::best_scores::{car_glyph, flag_glyph};
 use crate::screens::screen::Screen;
 use crate::strings::format::{Pad, decimal, time};
@@ -30,6 +31,9 @@ pub enum Work {
     /// The championship row after the last.
     RowEnd,
 }
+
+/// The string a row shows in place of a missing time.
+const NO_TIME_STRING: u32 = 0x4FA;
 
 /// A time of 0x36EE8A: not timed (string 0x4FB in place of 0x4FA).
 pub const NOT_TIMED: u32 = 0x36EE8A;
@@ -92,7 +96,7 @@ pub fn results_page<S: Screen<Font = Font, Work = Work>>(
         };
         y = s.line(place, &decimal(r.position, Pad::None), 0xBE, y)?.y;
         y = s.text(name, r.name, 0xFA, y)?.y;
-        if !r.finished {
+        if !r.finished || is_no_time(r.time) {
             let id = if r.not_timed { 0x4FB } else { 0x4FA };
             y = s.string(name, id, 0x1EF, y)?.y;
         } else {
@@ -221,9 +225,13 @@ pub fn class_ranking<S: Screen<Font = Font, Work = RankingWork>>(
             Name::Text(t) => s.text(name, t, 0xFA, y)?,
         }
         .y;
-        s.time_line(time_font, &time(r.time, show_hours), 0x258, y)?;
+        if is_no_time(r.time) {
+            s.string(time_font, NO_TIME_STRING, 0x258, y)?;
+        } else {
+            s.time_line(time_font, &time(r.time, show_hours), 0x258, y)?;
+        }
         y = s.line(place, &decimal(r.place, Pad::None), 0xBE, y)?.y;
-        if r.place != 1 {
+        if r.place != 1 && !is_no_time(r.time) {
             let gap = r.time.wrapping_sub(first);
             y = s.string(place, 0x579, 0x276, y)?.y;
             s.time_line(time_font, &time(gap, show_hours), 0x2E4, y)?;

@@ -62,6 +62,9 @@ const MARGIN_SHARE: f64 = 1.0;
 pub struct PictureRecords {
     /// The texture number, its kind, and the first sixteen bytes of its record.
     entries: Vec<(u16, u32, [u8; 16])>,
+    /// The textures whose record lays their picture from the world's x and z (a part of a face
+    /// shows its part of it without picture corners of its own).
+    from_world: Vec<u16>,
 }
 
 impl PictureRecords {
@@ -74,6 +77,19 @@ impl PictureRecords {
         let mut first = [0u8; 16];
         first.copy_from_slice(&record[..16]);
         self.entries.push((texture, kind, first));
+        if rc2k_program::knife::laid_from_world(record) {
+            self.from_world.push(texture);
+        }
+    }
+
+    /// Whether a face of `look` shows a picture laid from the world's x and z.
+    pub(super) fn laid_from_world(&self, look: &Look) -> bool {
+        self.from_world.contains(&look.texture)
+    }
+
+    /// The corners of the picture over its own a face of `look` shows, where its texture is known.
+    pub(super) fn over_corners_of(&self, look: &Look) -> Option<PictureCorners> {
+        self.over_corners(look)
     }
 
     /// The corners of the picture a face of `look` shows, in the face's corner order.

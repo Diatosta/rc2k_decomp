@@ -85,6 +85,48 @@ pub struct OwnTexts<'a> {
     pub weather: Option<&'a [u8]>,
 }
 
+/// What a stage page shows in place of its stage's own: a program's page (`GameScreen::
+/// StageDetails`) gives it; the game's own pages show the stage's own throughout
+/// (`StagePageView::STAGES_OWN`). Texts are in the game's ANSI bytes, with no NUL.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StagePageView {
+    /// The line over the stage's heading, in place of the rally's name.
+    pub heading: Option<Vec<u8>>,
+    /// The start (hours * 100 + minutes), in place of the stage record's.
+    pub start: Option<u32>,
+    /// The weather's line.
+    pub weather: Option<Vec<u8>>,
+    /// The description's text (its lines broken as the description's box wants them).
+    pub description: Option<Vec<u8>>,
+    /// The best time and top speed rows are left out.
+    pub no_records: bool,
+}
+
+impl StagePageView {
+    /// The stage's own everything, as the game's own pages show it.
+    pub const STAGES_OWN: StagePageView = StagePageView {
+        heading: None,
+        start: None,
+        weather: None,
+        description: None,
+        no_records: false,
+    };
+
+    /// The start the page shows: the view's, else the stage record's `record_start`.
+    pub fn start_or(&self, record_start: u32) -> u32 {
+        self.start.unwrap_or(record_start)
+    }
+
+    /// The texts the page shows in place of the entry's: the view's, else the stage's own
+    /// (`stage`, a mod stage's or a race's look).
+    pub fn texts<'a>(&'a self, stage: OwnTexts<'a>) -> OwnTexts<'a> {
+        OwnTexts {
+            description: self.description.as_deref().or(stage.description),
+            weather: self.weather.as_deref().or(stage.weather),
+        }
+    }
+}
+
 /// The body for a stage starting at `start` (hours * 100 + minutes): `entry` reads the stage's
 /// entry when the page needs it. `units` is the game's setting (0 imperial). `own` are the texts
 /// the page has in place of the entry's.
@@ -316,6 +358,30 @@ pub fn records_none<S: Screen<Font = Font>>(s: &mut S, none: &[u8]) -> Result<bo
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_page_view_puts_its_own_over_the_stages() {
+        use super::{OwnTexts, StagePageView};
+        let own = StagePageView::STAGES_OWN;
+        assert_eq!(own.start_or(1300), 1300);
+        let stage = OwnTexts {
+            description: Some(b"mod's"),
+            weather: None,
+        };
+        let texts = own.texts(stage);
+        assert_eq!(texts.description, Some(&b"mod's"[..]));
+        assert_eq!(texts.weather, None);
+        let program = StagePageView {
+            start: Some(905),
+            weather: Some(b"Dry".to_vec()),
+            description: Some(b"Program's".to_vec()),
+            ..StagePageView::default()
+        };
+        assert_eq!(program.start_or(1300), 905);
+        let texts = program.texts(stage);
+        assert_eq!(texts.description, Some(&b"Program's"[..]));
+        assert_eq!(texts.weather, Some(&b"Dry"[..]));
+    }
+
     use super::*;
     use crate::screens::screen::Drawn;
 

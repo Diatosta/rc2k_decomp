@@ -1,7 +1,7 @@
 //! The players' stage results pages, with and without the points column, drawn by one loop over
 //! the rows each; their differences are the `Layout`. One row per player (up to four).
 
-use crate::menu::event::NO_TIME;
+use crate::menu::event::{NO_TIME, is_no_time};
 use crate::screens::best_scores::{car_glyph, flag_glyph};
 use crate::screens::screen::{Buffer, Screen};
 use crate::strings::format::{Pad, decimal, time};
@@ -99,6 +99,9 @@ pub fn players_results<S: Screen<Font = Font, Work = Work>>(
         s.text(Font::Rows, r.name, 0x9C + dx, y(row))?;
     }
     for (row, r) in rows.iter().enumerate() {
+        if is_no_time(r.time) {
+            continue;
+        }
         s.spaced(Font::Small, &r.speed, 0x25A + dx, y(row))?;
     }
     for (row, r) in rows.iter().enumerate() {
@@ -108,7 +111,7 @@ pub fn players_results<S: Screen<Font = Font, Work = Work>>(
         let none = if row == 0 && layout.first_time_signed {
             r.time as i32 >= NO_TIME as i32
         } else {
-            r.time == NO_TIME
+            is_no_time(r.time)
         };
         if none {
             s.string(Font::Small, 0x4FA, 0x1B8, y(row))?;
@@ -126,7 +129,7 @@ pub fn players_results<S: Screen<Font = Font, Work = Work>>(
     }
     let first = rows[0].time;
     for (row, r) in rows.iter().enumerate().skip(1) {
-        if r.time == NO_TIME {
+        if is_no_time(r.time) {
             continue;
         }
         let gap = r.time.wrapping_sub(first);

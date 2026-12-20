@@ -29,6 +29,9 @@ use crate::race::extended_course::Extras;
 use crate::race::loading::FIRST_PART;
 use std::collections::HashSet;
 
+/// Bytes in a megabyte, as the Apply's message tells a course's size.
+const MEGABYTE: f64 = 1024.0 * 1024.0;
+
 /// Why a road line is not applied on a stage whose roads were laid before and whose lines kept no
 /// record of it.
 pub const NO_RECORD: &str =
@@ -564,8 +567,13 @@ pub fn lay(
 pub fn course_file(built: &Built, extras: &Extras, label: &str) -> Result<Vec<u8>, String> {
     let file = built.image.to_file(extras).map_err(|e| e.0)?;
     if file.len() > FIRST_PART {
+        let finer = built.land_face.map_or(String::new(), |face| {
+            format!(
+                ", or lay the land in larger faces (they are {face} m) or bring the finer land's reach in"
+            )
+        });
         return Err(format!(
-            "{label} makes a course of {} bytes, the game's room for a course is {FIRST_PART}: shorten the road or space its bends out",
+            "{label} makes a course of {} bytes, the game's room for a course is {FIRST_PART}: shorten the road or space its bends out{finer}",
             file.len(),
         ));
     }
@@ -740,8 +748,18 @@ pub fn message(label: &str, laid: &Laid, finished: &Finished) -> String {
         Some(tail) => format!("{kept}; {tail}"),
         None => kept,
     };
+    // Land laid finer is told against the game's room, which it may come near.
+    let land = laid.built.land_face.map_or(String::new(), |face| {
+        format!(
+            "; the land laid in {face} m faces: {} faces of the game's {}, the course {:.1} MB of its {:.1} MB",
+            laid.built.image.faces.len(),
+            check::MOST_FACES,
+            finished.file.len() as f64 / MEGABYTE,
+            FIRST_PART as f64 / MEGABYTE
+        )
+    });
     format!(
-        "{label} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}{tied}{sculpt}{kept} (Ctrl+Z takes it back)",
+        "{label} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}{tied}{sculpt}{land}{kept} (Ctrl+Z takes it back)",
         laid.built.length, laid.built.span, laid.built.splits
     )
 }
