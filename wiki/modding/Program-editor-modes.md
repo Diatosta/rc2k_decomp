@@ -499,6 +499,7 @@ The second phase:
 What the game does with the second phase's result:
 
 - It reads it as an edit list over the first (`rc2k_core::stage_edit::rebuild`). Looks, moved points and hidden faces
+  (a hidden face whose look, light or fade an earlier entry changed is only hidden: its look does not show)
   change the scene as it is, with the camera and the selection kept; added faces make the scene again at the same
   camera.
 - A result that does not keep the numbers (or changes the textures past the 256th) is not an edit list: the editor
