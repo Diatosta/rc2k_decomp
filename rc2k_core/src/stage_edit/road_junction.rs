@@ -536,6 +536,7 @@ impl Patch {
             shape: Vec::new(),
             land: Vec::new(),
             kept: Vec::new(),
+            squeezes: Vec::new(),
         }
     }
 }

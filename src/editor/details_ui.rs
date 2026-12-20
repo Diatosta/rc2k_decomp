@@ -743,7 +743,8 @@ fn pictures_section(ui: &Ui, editor: &mut Editor) {
         "Draws the stage from above as the game's maps are drawn (paper land, water, side roads \
          yellow with a black casing, the route red with a glow) and shows it. Saved in the mod as \
          the race's minimap (map.sq) and as the stage page's picture (menu.png), which is the same \
-         map fitted to the page with a fading edge; the stage must be saved first. Needs the places \
+         map fitted to the page (a short road as large as a road of 400 m) with a fading edge; \
+         the stage must be saved first. Needs the places \
          a road line's route carries.",
     );
 }

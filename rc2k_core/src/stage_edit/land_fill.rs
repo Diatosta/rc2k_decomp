@@ -19,6 +19,10 @@
 //! small. The squares beside a tile cut its edge as they cut their own, so the pieces either side of
 //! a tile's edge share their corners.
 //!
+//! On flat land nothing is laid past the roads, but where a road comes back beside itself (a
+//! hairpin, a tight bend) the narrow holes its own room leaves between its faces are closed
+//! (`close_holes`).
+//!
 //! Every piece of a square shows its part of one picture laid over the square, so the land's
 //! picture runs on from piece to piece however the roads cut it (where the stage's pictures are at
 //! hand; else each piece shows the whole picture).
@@ -56,6 +60,12 @@ const TILE: i64 = 8;
 const ON_EDGE: f64 = 4.0;
 /// How many squares away the ground of a road is looked for to give a square its look.
 const LOOK_REACH: i64 = 16;
+/// How far past a squeezed place's reach the holes round it are looked for, in metres.
+const HOLE_MARGIN: f64 = 8.0;
+/// The widest hole closed (`hole_width`), in metres: the holes a road's room leaves inside its own
+/// bends are narrow (a slit between two legs' ground, the eye of a bend no wider than a few metres);
+/// land a loop of road closes round, wider, is the stage's as it was laid.
+const HOLE_MOST_WIDTH: f64 = 4.0;
 /// The planar map's region of the squares of land, and that of the roads' faces.
 const LAND: u32 = 1;
 const ROADS: u32 = 0;
@@ -623,6 +633,216 @@ pub(super) fn fill(
         }
     }
     Ok(filled)
+}
+
+/// A place where a road's own bends or another part of it cut its ground short: the road's middle
+/// there (metres on the plan) and how far its cross-section would reach (metres).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Squeeze {
+    pub at: V2,
+    pub reach: f64,
+}
+
+/// Closes the holes the roads' faces leave where a road's ground was cut short by the road itself
+/// (`squeezes`: inside a tight bend, between the legs of a hairpin): each part of the plan that the
+/// roads' faces enclose all round and do not cover, lying wholly near such a place, is laid as ground
+/// at the land's height (a corner on the edge of a road's face at the face's height there), with the
+/// look of the nearest ground and its part of the picture of the square of land it lies in. A place
+/// with land off the flat ground was laid already (`fill`); a hole never reaches past the roads'
+/// faces, so nothing beyond the roads' ground is laid.
+pub(super) fn close_holes(
+    resolved: &mut Resolved,
+    land: &Land,
+    squeezes: &[Squeeze],
+    fallback: Look,
+    pictures: &PictureRecords,
+    source: usize,
+    work: &RoadWork,
+) -> Result<Filled, EditError> {
+    let mut filled = Filled::default();
+    if squeezes.is_empty() {
+        return Ok(filled);
+    }
+    let unit = f64::from(UNIT);
+    let grid = |v: f64| (v * unit).round() as i64;
+    // The rectangles of the plan looked at: each squeeze's reach round it, those that meet as one.
+    let mut boxes: Vec<(Pt, Pt)> = squeezes
+        .iter()
+        .map(|q| {
+            let r = q.reach + HOLE_MARGIN;
+            (
+                Pt::new(grid(q.at[0] - r), grid(q.at[1] - r)),
+                Pt::new(grid(q.at[0] + r), grid(q.at[1] + r)),
+            )
+        })
+        .collect();
+    loop {
+        let mut merged = false;
+        let mut out: Vec<(Pt, Pt)> = Vec::with_capacity(boxes.len());
+        for b in boxes {
+            match out
+                .iter_mut()
+                .find(|o| o.0.x <= b.1.x && b.0.x <= o.1.x && o.0.y <= b.1.y && b.0.y <= o.1.y)
+            {
+                Some(o) => {
+                    *o = (
+                        Pt::new(o.0.x.min(b.0.x), o.0.y.min(b.0.y)),
+                        Pt::new(o.1.x.max(b.1.x), o.1.y.max(b.1.y)),
+                    );
+                    merged = true;
+                }
+                None => out.push(b),
+            }
+        }
+        boxes = out;
+        if !merged {
+            break;
+        }
+    }
+    let faces: Vec<RoadFace> = resolved
+        .faces
+        .iter()
+        .filter(|f| f.band != Band::Water)
+        .filter_map(|f| RoadFace::of(resolved, f))
+        .collect();
+    let edges = Edges::new(&faces, grid(CELL / 4.0));
+    let mut ids: BTreeMap<Pt, u32> = BTreeMap::new();
+    let count = boxes.len();
+    for (done, &(low, high)) in boxes.iter().enumerate() {
+        work.along(done, count)?;
+        // Every face that reaches into the rectangle: a hole inside it is then a hole of all the
+        // roads' faces (a face left out lies wholly outside it, so covers none of it).
+        let inside: Vec<&RoadFace> = faces
+            .iter()
+            .filter(|f| {
+                let (a, b) = f.frame();
+                a.x <= high.x && low.x <= b.x && a.y <= high.y && low.y <= b.y
+            })
+            .collect();
+        let mut segments: Vec<Segment> = Vec::new();
+        for f in &inside {
+            for k in 0..f.ring.len() {
+                segments.push(Segment {
+                    from: f.ring[k],
+                    to: f.ring[(k + 1) % f.ring.len()],
+                    region: Some(ROADS),
+                });
+            }
+        }
+        let map = plan_map::build(&segments).map_err(|e| hole_refusal(low, e))?;
+        let within = |p: Pt| p.x > low.x && p.x < high.x && p.y > low.y && p.y < high.y;
+        for (k, face) in map.faces.iter().enumerate() {
+            if face.covered_by(ROADS)
+                || !face.outer.iter().all(|&v| within(map.vertices[v as usize]))
+                || hole_width(&map, face) > HOLE_MOST_WIDTH
+            {
+                continue;
+            }
+            for cell in map.cells(k).map_err(|e| hole_refusal(low, e))? {
+                let at: Vec<Pt> = match &cell {
+                    Cell::Triangle(v) => v.iter().map(|&i| map.vertices[i as usize]).collect(),
+                    Cell::Quad(v) => v.iter().map(|&i| map.vertices[i as usize]).collect(),
+                };
+                let mut ring = clockwise_from(&at, at[0]);
+                if ring.len() == 4 && !inner_diagonal(&ring) {
+                    ring.rotate_left(1);
+                }
+                let middle = {
+                    let m = |axis: usize| {
+                        ring.iter().map(|p| metres_of(*p)[axis]).sum::<f64>() / ring.len() as f64
+                    };
+                    [m(0), m(1)]
+                };
+                let corner_ids: Vec<u32> = ring
+                    .iter()
+                    .map(|&p| point_id(resolved, &mut ids, &edges, land, p))
+                    .collect();
+                let order: [usize; 4] = if ring.len() == 3 {
+                    [0, 1, 2, 2]
+                } else {
+                    [0, 1, 3, 2]
+                };
+                let corners = order.map(|k| corner_ids[k]);
+                let look = nearest_ground(&inside, middle).unwrap_or(fallback);
+                // (The square of land the piece's least corner lies in, so that the piece's part of
+                // the picture runs from there on: a hole may be long and thin.)
+                let least = |axis: usize| {
+                    ring.iter()
+                        .map(|p| metres_of(*p)[axis])
+                        .fold(f64::MAX, f64::min)
+                };
+                let square = ((least(0) / CELL).floor(), (least(1) / CELL).floor());
+                let picture = match pictures.corners(&look) {
+                    Some(whole) => {
+                        let place = |p: Pt| {
+                            let m = metres_of(p);
+                            (m[0] / CELL - square.0, m[1] / CELL - square.1)
+                        };
+                        let places = order.map(|k| place(ring[k]));
+                        Some(window(whole, false, places).map_err(|e| {
+                            EditError::new(format!(
+                                "{} (the ground at x {:.0} m, z {:.0} m)",
+                                e.0, middle[0], middle[1]
+                            ))
+                        })?)
+                    }
+                    None => {
+                        filled.whole_picture += 1;
+                        None
+                    }
+                };
+                push_face(resolved, corners, look, picture, source);
+                filled.faces += 1;
+            }
+        }
+    }
+    Ok(filled)
+}
+
+/// How wide a hole is, in metres: twice its area over its outline's length (a strip's width, a
+/// round hole's radius).
+fn hole_width(map: &plan_map::PlanMap, face: &plan_map::Face) -> f64 {
+    let at = |v: u32| metres_of(map.vertices[v as usize]);
+    let n = face.outer.len();
+    let outline: f64 = (0..n)
+        .map(|k| {
+            let (a, b) = (at(face.outer[k]), at(face.outer[(k + 1) % n]));
+            ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+        })
+        .sum();
+    let area = face.area2 as f64 / 2.0 / f64::from(UNIT).powi(2);
+    if outline > 0.0 {
+        2.0 * area / outline
+    } else {
+        0.0
+    }
+}
+
+/// The look of the ground face whose middle is nearest `at` (its picture over its own left out).
+fn nearest_ground(faces: &[&RoadFace], at: V2) -> Option<Look> {
+    faces
+        .iter()
+        .filter(|f| f.band == Band::Ground)
+        .map(|f| {
+            let n = f.ring.len() as f64;
+            let m = |axis: usize| f.ring.iter().map(|p| metres_of(*p)[axis]).sum::<f64>() / n;
+            ((m(0) - at[0]).powi(2) + (m(1) - at[1]).powi(2), f.look)
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, look)| Look {
+            second_kind: 0,
+            second_texture: 0,
+            ..look
+        })
+}
+
+/// The refusal of the holes of the plan round `low` the planar map could not make.
+fn hole_refusal(low: Pt, e: plan_map::PlanError) -> EditError {
+    let at = metres_of(low);
+    EditError::new(format!(
+        "the ground between the roads near x {:.0} m, z {:.0} m could not be closed: {}",
+        at[0], at[1], e.0
+    ))
 }
 
 /// The refusal of a tile of land (of `tile` squares on a side) the planar map could not make.
