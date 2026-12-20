@@ -134,10 +134,27 @@ pub fn change_digest(inputs: HudInputs, cars: &[CarState], map: Option<&RaceMap>
         if inputs.has(HudInput::StartLights) {
             mix.word(car.start_lights.map_or(u32::MAX, u32::from));
         }
-        if inputs.has(HudInput::Messages) {
-            match &car.message {
+        for (input, text) in [
+            (HudInput::Messages, &car.message),
+            (HudInput::Pause, &car.pause),
+            (HudInput::QuitQuestion, &car.quit_question),
+        ] {
+            if inputs.has(input) {
+                match text {
+                    None => mix.word(u32::MAX),
+                    Some(text) => text.bytes().for_each(|b| mix.word(u32::from(b))),
+                }
+            }
+        }
+        if inputs.has(HudInput::TyreChange) {
+            match &car.tyre_change {
                 None => mix.word(u32::MAX),
-                Some(text) => text.bytes().for_each(|b| mix.word(u32::from(b))),
+                Some(change) => {
+                    mix.word(change.wheel.map_or(u32::MAX, u32::from));
+                    mix.word(change.progress.to_bits());
+                    mix.word(change.stage as u32);
+                    mix.word(change.time_ms);
+                }
             }
         }
     }
@@ -313,6 +330,34 @@ mod tests {
         let mut told = a.clone();
         told.message = Some("GO!".into());
         assert_ne!(one(HudInput::Messages, &a), one(HudInput::Messages, &told));
+        // The notices and the tyre change are told apart from the message.
+        let mut paused = a.clone();
+        paused.pause = Some("PAUSED".into());
+        assert_ne!(one(HudInput::Pause, &a), one(HudInput::Pause, &paused));
+        assert_eq!(
+            one(HudInput::Messages, &a),
+            one(HudInput::Messages, &paused)
+        );
+        let mut asked = a.clone();
+        asked.quit_question = Some("Retire? (y/n)".into());
+        assert_ne!(
+            one(HudInput::QuitQuestion, &a),
+            one(HudInput::QuitQuestion, &asked)
+        );
+        let mut changing = a.clone();
+        changing.tyre_change = Some(rc2k_program::hud::TyreChange {
+            wheel: Some(0),
+            progress: 0.5,
+            stage: rc2k_program::hud::TyreStage::Turning,
+            time_ms: 0,
+        });
+        let mut later = changing.clone();
+        later.tyre_change.as_mut().unwrap().progress = 0.6;
+        assert_ne!(
+            one(HudInput::TyreChange, &changing),
+            one(HudInput::TyreChange, &later)
+        );
+        assert_eq!(one(HudInput::Pause, &changing), one(HudInput::Pause, &a));
         assert_eq!(one(HudInput::Times, &a), one(HudInput::Times, &told));
         let mut map = RaceMap::new(0.096, 2048.0, 2048.0);
         let on_map = |map: &RaceMap| {

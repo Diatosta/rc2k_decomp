@@ -230,9 +230,21 @@ text that says which keys do the work.
   reads or finds what is not yet known within the limits above, and appends the kept records of each entry. A
   note says how many entries were not marked yet; the next change of the document marks more.
 
+**The mode's own commands.** `command(id)` runs one of the commands `rc2k_joined::editor_mode::COMMANDS` lists (a
+key, the menu, or its button of the panel: `panel_event(token)`, a button's token being its command's place in that
+list). `foot_to_ground` takes the two lowest corners of the picked face down to the ground under them
+(`rc2k_joined::ground_under`, among the faces `FacesNear` finds that have no corner at the foot), as corner entries
+for every corner at those places (`corner_entries`, which `move_places` uses too). `join_picked_ends` pairs the
+nearest ends of the two picked upright quads (`join_edit::join_ends`) and merges each pair at the middle
+(`merge_rungs`). `entry_here(kind)` makes a barrier run, tree wall, ground or light entry for the stretch of road
+about the picked face or the camera (`place_here`): `route_frame` asks the game for the route (`EditorQuery::Route`,
+in runs) and for the checkpoints' marker faces, whose sources say which stage each is of
+(`join_frame::spans_of_checkpoints`), and `Place::stretch` gives the stage's end, the side and the metres.
+
 **The events.** `opened(open)` keeps the target and answers a status line that names the keys: Ctrl+J merges
-places, Del deletes faces, Ctrl+T gives a picture. `answer(input)` reads the event and answers: `Open` runs
-`opened`; `Command`, `MenuPick` and `PanelEvent` answer a refused status line, since the mode has none; `Tool`
+places, Del deletes faces, Ctrl+G takes a foot to the ground, Ctrl+U joins ends. `answer(input)` reads the event and
+answers: `Open` runs `opened`; `Command` runs `command` and `PanelEvent` `panel_event`; `MenuPick` answers a refused
+status line, since the mode asks for no menu; `Tool`
 answers nothing; `Translate` runs `translate`; `Panel` answers `panel`; `Overlay` answers `drawing`. The last line
 of the file connects `init` to the game: `rc2k_program::interface_program!(init);`.
 

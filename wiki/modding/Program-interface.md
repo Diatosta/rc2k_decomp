@@ -17,7 +17,7 @@ A program of this kind is presentation only. It cannot change a race, and nothin
 | A mod's own entries | `menu.entries`, `menu.pick` | The mod's page of the Mods list (place `mods.pages`) and the rally modes menu (place `rally.modes`) |
 | A mod's own pages | `page.build`, `page.event` | The page screen, opened by `OpenPage` ([Pages](#pages)) |
 | The game's own car choice screen, with the cars and notes the program names | `PickCar`, then `car.picked` | The car choice screen ([The car choice](#the-car-choice)) |
-| The game's own question, welcome picture, choice of players, ring of objects and stage choice, with the program's words, picture and offer | `ShowScreen`, then `screen.closed` | The screens themselves ([Showing the game's screens](#showing-the-games-screens)) |
+| The game's own question, welcome picture, choice of players, ring of objects, stage choice, stage page and itinerary, with the program's words, picture and offer | `ShowScreen`, then `screen.closed` | The screens themselves ([Showing the game's screens](#showing-the-games-screens)) |
 | A piece of HUD | `hud.frame` | Each frame of a race or a replay, for each player's view |
 | A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
 | An editor mode | the editor events | The stage editor, in builds that have it |
@@ -1270,6 +1270,8 @@ screen closes. `screen` is a `GameScreen`:
 | `GameScreen::Players(PlayersScreen { title, fewest, most, split_screen })` | the title, the fewest and most players (1 to 4, the fewest first), and whether the split screens are offered (refused when `most` is 1) | the single rally's ring of helmets, with the numbers of players taking turns from `fewest` to `most` only, and with `split_screen` the split screens of two to four within them (for a series on one split screen) | `Count(n)` for Enter on players taking turns, `SplitScreen(n)` on a split screen; `Back` for Escape or the way back |
 | `GameScreen::Ring(RingScreen { title, items, start })` | the title, 1 to 64 `RingItem { label, object, locked }` (the label, the item's object as an entry's, `Some(reason)` for one that cannot be taken) and the item in front at first (from 0) | the rally modes menu's ring with the program's items in place of the game's objects, the label of the item in front at the bottom, and the way back | `Index(i)` for Enter on item `i` (a locked one plays the "closed" sound); `Back` for Escape or the way back |
 | `GameScreen::ChooseStage(StageChoice { title, rallies, backwards })` | the title, 1 to 64 rallies by their ids (`game:0`, `modid:name`), each once, and whether the stages may be driven backwards | the single rally's stage choice: the map, the length, the surface and the best times of the stage shown, its rally row turning through the program's rallies only; with `backwards` false the set row does not change | `Stage(StageRef { place, backwards })` for Enter, the stage as `CourseRef::Stage` takes it; `Back` for Escape, without the "leave?" question |
+| `GameScreen::StageDetails(StagePage { title, stages, heading, start, weather, note, records })` | the title, 1 to 64 stages (`StageRef`), the line over the stage (up to 48 characters), its start (minutes after midnight, 0 to 1439), the weather's words (up to 64 characters, one line), the description (up to 320 characters, line breaks allowed) and whether the best time and top speed are shown; an empty text or `None` leaves the stage's own | the championship's page before a stage: the stage on the map with its start and finish, its time and length, its surface and weather, its description, its best time and top speed. With one stage it is the page with the "continue" button; with more it is the page the service area opens, whose heading button's arrows (Left, Right) turn through the stages | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
+| `GameScreen::Itinerary(Itinerary { title, heading, rows, marked })` | the title, the line over the list (up to 48 characters), 1 to 13 rows, `ItineraryRow::Stage { name, metres, start }` or `ItineraryRow::Service { name, start }` (names up to 32 characters; a service's empty name is the game's own, "service area A", "B", ... in turn; lengths 0 to 1 000 000 metres, 0 for none; times in minutes after midnight), and the row in the marked colours (a stage's, from 0; `None` for none) | the championship's itinerary before a rally: the rows over the map of Britain, each stage numbered 1, 2, 3 down the list with its name, its length in the player's units and its start, each service with its name and time | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
 
 Every text may be a `text:<key>` of the mod's texts, in the player's language, and is cut to fit its place. The title
 is drawn in capitals, as the game's own titles are. A `Picture`'s source is any `PictureSource` a page takes but
@@ -1284,6 +1286,39 @@ modes menu does, one item at a time, however many items it has. The stage choice
 the single rally, and rallies of stages: a rally of drives, or of a course a program builds, has no stages to choose
 and stops the program. A screen of a choice changes nothing of the game's own choices: the next time the player opens
 the game's own players, rally modes or stage choice, they are as they were.
+
+A stage page's stages are those the single rally's stage choice offers: the game's stages, either way round, and the
+stages of the mods' rallies of stages. A number no such rally lists ("the stage N is not one the stage choice offers")
+stops the program. Each is shown as the game shows it on that choice: its map (a mod stage's own picture when it has
+one), its length, surface and temperature, and, with `records`, its best time and top speed from the game's tables
+(a stage driven the other way has that way's records, as the stage choice shows them). What the program gives replaces only its own line: the heading
+over the stage (empty: the stage's rally's name), the start (the finish moves with it), the weather's words and the
+description (wrapped into its box, as a mod stage's `description`). The stage's heading ("stage 2/6: ...") is the
+stage's own. The game's speech for its stages is not played. The itinerary's rows are the program's alone: nothing of
+them is read from a rally. On the stage choice, the stage page and the itinerary the line "mod: ..." is at the top
+left, where these screens have room.
+
+```rust
+// The page before the program's next stage, in its own words; the best times left out.
+let mut page = StagePage::new(vec![StageRef::new(62, false)]);
+page.heading = "text:cup_rally".into();
+page.start = Some(7 * 60 + 45); // 7:45
+page.weather = "text:cup_weather".into();
+page.records = false;
+Action::ShowScreen(Box::new(ScreenSpec::new(NEXT_STAGE_TOKEN, GameScreen::StageDetails(page))))
+```
+
+```rust
+// The program's rally as the game's itinerary lists it: a service, then two stages, the first marked.
+let mut itinerary = Itinerary::new(vec![
+    ItineraryRow::Service { name: String::new(), start: 8 * 60 + 30 }, // "service area A"
+    ItineraryRow::Stage { name: "Quarry run".into(), metres: 8_400, start: 9 * 60 },
+    ItineraryRow::Stage { name: "Forest loop".into(), metres: 12_750, start: 9 * 60 + 40 },
+]);
+itinerary.heading = "text:cup_rally".into();
+itinerary.marked = Some(1);
+Action::ShowScreen(Box::new(ScreenSpec::new(ITINERARY_TOKEN, GameScreen::Itinerary(itinerary))))
+```
 
 When the screen is closed the game calls `screen.closed` with `ScreenClosedIn { token, answer }`, and runs the verb
 the program answers, as for a pick: `Nothing` takes the player back where the verb came from (the menu, or the page,
@@ -1316,7 +1351,7 @@ What the game does not do:
 - **Nothing kept**: a screen changes nothing of the game's. It is not in a replay, and the game's records and saved
   games are never written from it (a mod keeps its own state in its [store](#the-programs-own-store)).
 
-The list of screens grows with the game (the results tables, the stage pages, ...); a `match` over `GameScreen` or
+The list of screens grows with the game (the results tables, the reviews, ...); a `match` over `GameScreen` or
 `ScreenAnswer` needs a `_ =>` arm. [Sample mods: widgets gallery](Sample-mods) shows every screen from its page
 "Game screens".
 
@@ -1520,12 +1555,13 @@ at its start.
 | `name` | The name on the HUD page. |
 | `per_player` | `true`: called for each view the piece is on for; `false` (the default): once, over the whole screen. |
 | `default_on` | Whether the piece is on until the player says otherwise (default `true`). |
-| `replaces` | The piece of the game's HUD this one is drawn instead of: one of the eleven below. |
+| `replaces` | The piece of the game's HUD this one is drawn instead of: one of the fifteen below. |
 | `races` | `"all"` (the default): every race and replay. `"own"`: only races on a course the mod's own program built, or a program of a mod that depends on it. |
 | `options` | The rows on the HUD page, from `players`, `scale`, `x`, `y`. All four when left out. |
 
-A piece with `replaces` has the `players` row alone when `options` is left out. A mod has at most 3 pieces (the HUD
-page has 12 rows, 4 for each), and no two pieces of one mod replace the same piece of the game. The manifest's keys are
+A piece with `replaces` has the `players` row alone when `options` is left out. A mod has at most 12 pieces, and their
+rows together at most 12 (the HUD page has 12 rows: a piece with all four takes four, a piece that replaces one of the
+game's takes one), and no two pieces of one mod replace the same piece of the game. The manifest's keys are
 on [mod.toml](Mod-manifest#hud_pieces).
 
 The program gives the piece's function and the inputs it draws from in one call:
@@ -1582,7 +1618,10 @@ asked for is 0, empty or `None`. Ask for what the piece draws and no more.
 | `Map` | `map` (`RaceMap`): `pixels_per_metre` (0.096 on the game's maps), `width` and `height` (map pixels, 2048 on the game's), `window` (the part of the map the game's picture `Map` holds now, 128 by 128 map pixels round the viewed car, north up), `route` (the middle of the road in map pixels, at most 512 points, thinned evenly when longer) and `cars` (each with `slot`, `x` and `y` in map pixels from the map's top left corner, `heading` in radians, 0 up the map, growing clockwise, and `driver` and `marker_color` as above) | the cars every frame; the route never during a race |
 | `PaceNotes` | `notes`: the signs of the notes the co-driver has called, the nearest first, at most 4, each 0 to 15 (the number of the game's picture `PaceNote`) | when the co-driver calls a note or one is passed |
 | `StartLights` | `start_lights`: the lights lit in the countdown, 0 to 5; `None` before the countdown, after the start and after a false start | during the countdown |
-| `Messages` | `message`: the message the game shows the car's driver now, in the game's language, at most 128 characters; `None` when there is none | when the game shows or takes away a message |
+| `Messages` | `message`: the message the game shows the car's driver now, in the game's language, at most 128 characters; `None` when there is none. Not the pause notice and the question to retire, which have inputs of their own | when the game shows or takes away a message |
+| `Pause` | `pause`: the words of the notice a paused race shows, in the game's language; `None` when the race is not paused | when the race is paused or goes on |
+| `QuitQuestion` | `quit_question`: the words of the question whether to retire ("Retire? (y/n)"), in the game's language; `None` when it is not asked | when the question is asked or answered |
+| `TyreChange` | `tyre_change` (`TyreChange`): `wheel` (the first wheel the change is for, 0 front left, 1 front right, 2 rear left, 3 rear right; `None` once the wheels are on and the time is shown), `progress` (0 to 1, how far the wheel has turned, 0 with its mark straight up), `stage` (`Waiting`, `Turning`, `Done`) and `time_ms` (the time of the change once it is `Done`; 0 before); `None` when the car is under no change | every frame of a change |
 
 A `CoursePlace` role is start (1), split (2) or finish (3). A car's `figures` are the figure it made at each place it
 crossed after the first (the place in the field, as the game's split colours are made). None of it depends on a mod: a
@@ -1651,7 +1690,7 @@ render is what it was.
 
 ### Replacing a piece of the game's HUD
 
-`replaces = "<id>"` makes the piece be drawn instead of one of the game's own. The game has eleven that a mod may
+`replaces = "<id>"` makes the piece be drawn instead of one of the game's own. The game has fifteen that a mod may
 replace.
 
 | `replaces` | Place (x, y) | Size | Kept to | Shows | Input that carries it |
@@ -1667,6 +1706,10 @@ replace.
 | `gear` | 9, 533 | 46 by 60 | bottom left | the gear in its frame | `Engine` |
 | `speed` | 67, 575 | 60 by 15 | bottom left | the speed in figures | `Speed` |
 | `minimap` | 642, 440 | 126 by 128 | bottom right | the map round the car, turning with it, and the other players' cars | `Map` |
+| `pause` | 220, 132 | 360 by 25 | centre | the notice of a paused race, while it lasts | `Pause` |
+| `quit_question` | 220, 132 | 360 by 25 | centre | the question whether to retire, while it is asked | `QuitQuestion` |
+| `tyre_change` | 0, 0 | the whole view | the whole view | the screen of a roadside tyre change: the wheel turning, what is written round it, the time | `TyreChange` |
+| `overview_map` | the free quarter | the quarter | the quarter no player has | the whole course's map, with a marker for each player | `Map` |
 
 The places are those of the game's piece with one player on the screen, in the units a drawing is made in (a view 600
 units high and 800 wide at 4:3), measured from the view's top left corner. The game keeps the pieces of the left to the
@@ -1698,7 +1741,142 @@ The rules:
   is not.
 - **The bar.** A piece that replaces `progress_bar` should read `bar` to draw between the same two places as the game's
   bar; the game's bar keeps its end caps at their size and stretches its middle.
-- An id that is none of the eleven is refused with the list.
+- An id that is none of the fifteen is refused with the list.
+- **Pieces of a moment.** The last four are drawn for a moment only, and the game calls the program for them only while
+  it lasts, so a piece need not look for it: `pause` while the race is paused, `quit_question` while the question is
+  asked, `tyre_change` while a change is under way, `overview_map` in a race of three players. A piece that replaces one
+  of them has no switch of the player's in the game's HUD options.
+- **Notices.** The pause notice and the question to retire are two of the game's notices (the strips `messages`
+  replaces): each notice is drawn by one piece. A mod that replaces `messages` and not `pause` or `quit_question` leaves
+  the game to draw those two, and `message` never holds their words (`pause` and `quit_question` do). The question's
+  keys, and the pictures of the controller's buttons the game draws beside it, are the game's: a piece that replaces
+  `quit_question` draws the question and the game's own hint and buttons are not drawn (the keys answer as ever).
+- **The tyre change.** The game's screen is a whole-screen drawing (the dark backdrop, the title, the turning wheel and
+  the prompt); the piece replaces all of it, so it draws a backdrop of its own. The change itself, its timing and its
+  result are the game's and a replay shows no different. The change follows a lost wheel once the car has stood still
+  for a while, in a race driven alone: the first car's view.
+- **The overview map.** In a race of three players the screen's fourth quarter is free, and the game shows the whole
+  course there. The piece is drawn once for the race (`per_player = false`; a manifest that says `true` is refused), and
+  its view is that quarter: `view.width` and `view.height` are the quarter's, 600 units high as ever, measured from its
+  top left corner. It is told `Map`: `map.route` in map pixels from the map's top left corner (the whole course, at most
+  512 points) and every car's place, so a piece fits the route's box into the quarter and moves the markers each frame.
+
+#### Example: the pieces of a moment and the overview map
+
+`mod.toml` of a mod that replaces the pause notice, the question to retire, the tyre change and the overview map (the
+sample [dash_hud](Sample-mods) has them all, drawn):
+
+<!-- example: manifest -->
+```toml
+id = "moments"
+name = "Moments"
+version = "1.0.0"
+author = "Your name"
+description = "Its own pause notice, question to retire, tyre change and overview map."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/moments.wasm"
+api = 1
+kind = "interface"
+
+[[hud_pieces]]
+id = "pause"
+name = "Pause notice"
+per_player = true
+replaces = "pause"
+
+[[hud_pieces]]
+id = "quit_question"
+name = "Question to retire"
+per_player = true
+replaces = "quit_question"
+
+[[hud_pieces]]
+id = "tyre_change"
+name = "Tyre change"
+per_player = true
+replaces = "tyre_change"
+
+[[hud_pieces]]
+id = "overview_map"
+name = "Overview map"
+per_player = false
+replaces = "overview_map"
+```
+
+The program asks for the input that carries each, and the handler is called only while its moment lasts:
+
+```rust
+handlers.hud_frame("pause", &[HudInput::Pause], draw_pause);
+handlers.hud_frame("tyre_change", &[HudInput::TyreChange], draw_tyre_change);
+handlers.hud_frame("overview_map", &[HudInput::Map], draw_overview);
+
+fn draw_pause(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
+    // The game's words in the player's language; `None` for a car that shows no pause.
+    let Some(words) = frame.viewed_car().and_then(|car| car.pause.clone()) else {
+        return Ok(Vec::new());
+    };
+    Ok(vec![
+        DrawCmd::Anchor(Anchor { h: HAnchor::Centre, v: VAnchor::Top }),
+        DrawCmd::Rect {
+            rect: RectF { x: -180.0, y: 124.0, w: 360.0, h: 50.0 },
+            color: [12, 18, 56, 235],
+        },
+        DrawCmd::Text {
+            font: Font::Game(1),
+            text: words,
+            at: Point { x: 0.0, y: 136.0 },
+            size: 26.0,
+            align: TextAlign::Centre,
+            color: [255, 255, 255, 255],
+        },
+    ])
+}
+
+fn draw_tyre_change(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
+    let Some(change) = frame.viewed_car().and_then(|car| car.tyre_change) else {
+        return Ok(Vec::new());
+    };
+    // `progress` is 0 with the wheel's mark straight up and 1 after a whole turn clockwise.
+    let angle = change.progress * core::f32::consts::TAU - core::f32::consts::FRAC_PI_2;
+    let (sin, cos) = angle.sin_cos();
+    Ok(vec![
+        DrawCmd::Anchor(Anchor { h: HAnchor::Centre, v: VAnchor::Middle }),
+        DrawCmd::Line {
+            from: Point { x: 0.0, y: 0.0 },
+            to: Point { x: 100.0 * cos, y: 100.0 * sin },
+            width: 8.0,
+            color: [255, 140, 30, 255],
+        },
+    ])
+}
+
+fn draw_overview(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
+    // `frame.view` is the free quarter: draw the route from its top left corner, fitted to the quarter.
+    let Some(map) = &frame.map else {
+        return Ok(Vec::new());
+    };
+    let (width, height) = (frame.view.width, frame.view.height);
+    let scale = width.min(height) * 0.9 / map.width.max(map.height);
+    let place = |x: f32, y: f32| Point { x: x * scale, y: y * scale };
+    let mut drawing = vec![DrawCmd::Anchor(Anchor { h: HAnchor::Left, v: VAnchor::Top })];
+    // Every sixth point of the route: at most 86 lines of 4 vertices.
+    let points: Vec<Point> = map.route.iter().step_by(6).map(|p| place(p.x, p.y)).collect();
+    for pair in points.windows(2) {
+        drawing.push(DrawCmd::Line {
+            from: pair[0],
+            to: pair[1],
+            width: 3.0,
+            color: [200, 205, 220, 255],
+        });
+    }
+    Ok(drawing)
+}
+```
+
+Each list must stay in the vertex budget (512 vertices, a line 4), so the overview thins a route of up to 512 points. The
+question to retire is drawn in the same way from `car.quit_question`.
 
 A piece that replaces one of the game's pictures a piece uses (the dial, the gear frame, the digits) can draw the game's
 own picture ([Pictures](#pictures)), so that only what changes is the mod's.

@@ -8,6 +8,7 @@
 //! The player's own switch of the game's piece (the HUD options of the player) goes on working:
 //! a piece switched off there is not drawn, and neither is what replaces it (`option_bit`).
 
+use crate::drive::race_ticks;
 use crate::hud::pieces;
 pub use rc2k_program::hud::GamePiece as Replaceable;
 
@@ -24,7 +25,8 @@ pub fn from_id(id: &str) -> Result<Replaceable, String> {
 
 /// The bit of a player's HUD options (`hud::pieces`) that switches the game's piece: with it off
 /// the game draws nothing there, and a mod's piece that replaces it is not drawn either. The start
-/// lights have no switch.
+/// lights, the pause notice, the question to retire, the tyre change and the overview map have no
+/// switch.
 pub fn option_bit(piece: Replaceable) -> Option<u32> {
     match piece {
         Replaceable::ProgressBar | Replaceable::Splits => Some(pieces::PROGRESS_BAR),
@@ -34,7 +36,21 @@ pub fn option_bit(piece: Replaceable) -> Option<u32> {
         Replaceable::Minimap => Some(pieces::MAP_AREA),
         Replaceable::Messages => Some(pieces::MESSAGE_DISPLAY),
         Replaceable::PaceNotes => Some(pieces::PACE_NOTES),
-        Replaceable::StartLights => None,
+        Replaceable::StartLights
+        | Replaceable::Pause
+        | Replaceable::QuitQuestion
+        | Replaceable::TyreChange
+        | Replaceable::OverviewMap => None,
+    }
+}
+
+/// The piece of the game's HUD that draws the notice `notice` of a car's block: the pause notice
+/// and the question to retire have pieces of their own, every other notice is a message.
+pub fn notice_piece(notice: u32) -> Replaceable {
+    match notice {
+        race_ticks::PAUSE_NOTICE => Replaceable::Pause,
+        race_ticks::QUIT_NOTICE | race_ticks::QUIT_NOTICE_THIRD => Replaceable::QuitQuestion,
+        _ => Replaceable::Messages,
     }
 }
 
@@ -105,6 +121,22 @@ mod tests {
     }
 
     #[test]
+    fn a_notice_belongs_to_the_piece_that_draws_it() {
+        assert_eq!(notice_piece(race_ticks::PAUSE_NOTICE), Replaceable::Pause);
+        assert_eq!(
+            notice_piece(race_ticks::quit_notice(false)),
+            Replaceable::QuitQuestion
+        );
+        assert_eq!(
+            notice_piece(race_ticks::quit_notice(true)),
+            Replaceable::QuitQuestion
+        );
+        // The start's words and a split time are messages.
+        assert_eq!(notice_piece(0x40), Replaceable::Messages);
+        assert_eq!(notice_piece(0), Replaceable::Messages);
+    }
+
+    #[test]
     fn a_set_holds_each_piece_by_view() {
         let mut set = ReplacedSet::NONE;
         set.set(Replaceable::RevCounter, 1);
@@ -122,7 +154,17 @@ mod tests {
         for piece in Replaceable::ALL {
             match option_bit(piece) {
                 Some(bit) => assert_eq!(bit.count_ones(), 1, "{piece:?}"),
-                None => assert_eq!(piece, Replaceable::StartLights),
+                None => assert!(
+                    matches!(
+                        piece,
+                        Replaceable::StartLights
+                            | Replaceable::Pause
+                            | Replaceable::QuitQuestion
+                            | Replaceable::TyreChange
+                            | Replaceable::OverviewMap
+                    ),
+                    "{piece:?}"
+                ),
             }
         }
     }

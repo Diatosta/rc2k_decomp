@@ -5,6 +5,7 @@
 
 use super::mod_ui::{carry_out, counts, focus};
 use super::mode::{OpenMode, Request};
+use super::program::FirstPhase;
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{StyleColor, TreeNodeFlags, Ui};
 use rc2k_core::programs::editor::ui::{section_header, section_shown};
@@ -287,6 +288,9 @@ enum Act {
     Delete(u32),
     /// The entries the last build left out, deleted in one step.
     DeleteLeftOut,
+    /// The course built again from the entries it is built from, and that build stopped.
+    BuildAgain,
+    StopBuild,
     GoTo([i32; 3]),
     Set {
         id: u32,
@@ -295,9 +299,46 @@ enum Act {
     },
 }
 
+/// The row of the course's own build, in a mode whose course a program builds: an entry the course
+/// is built from (not one applied to the built course) shows once the course is built again, which
+/// takes its time and so is asked for.
+fn first_phase_row(ui: &Ui, first: Option<FirstPhase>, acts: &mut Vec<Act>) {
+    let Some(first) = first else {
+        return;
+    };
+    match first {
+        FirstPhase::Building(percent) => {
+            ui.text(format!("Building the course again: {percent}%"));
+            if ui.button("Stop the build") {
+                acts.push(Act::StopBuild);
+            }
+            if ui.is_item_hovered() {
+                super::hint::tip(ui, "Stops the build: the course stays as it is shown.");
+            }
+        }
+        FirstPhase::Changed | FirstPhase::Current => {
+            if first == FirstPhase::Changed {
+                let warn = ui.push_style_color(StyleColor::Text, WARNING);
+                ui.text_wrapped("An entry the course is built from changed: the course shown is the one built before.");
+                drop(warn);
+            }
+            if ui.button("Build the course again") {
+                acts.push(Act::BuildAgain);
+            }
+            if ui.is_item_hovered() {
+                super::hint::tip(
+                    ui,
+                    "Builds the course from the document as it is now, with the entries the course is built from (the others are applied at once, as you edit). It can take a while; you can go on working, and what is picked is found again by its place.",
+                );
+            }
+        }
+    }
+}
+
 /// The document's entries, listed by the editor from the kinds' fields (no call of the program):
 /// choose, edit the numbers in place, delete, go to.
 fn entries_section(ui: &Ui, editor: &mut Editor) {
+    let first = super::program::first_phase(editor);
     let Some(open) = editor.modes.open.as_mut() else {
         return;
     };
@@ -330,6 +371,7 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
             "The outliner lists the entries by the kind that made them: a click chooses one and takes the camera to it.",
         );
     }
+    first_phase_row(ui, first, &mut acts);
     if !open.skipped.is_empty() {
         let red = ui.push_style_color(StyleColor::Text, SKIPPED);
         ui.text_wrapped(format!(
@@ -620,6 +662,8 @@ fn entry_act(editor: &mut Editor, act: Act) {
                 open.chosen.retain(|c| *c != id);
             }
         }
+        Act::BuildAgain => super::program::ask_first_phase(editor),
+        Act::StopBuild => super::program::stop_first_phase(editor),
         Act::DeleteLeftOut => {
             let Some(open) = editor.modes.open.as_ref() else {
                 return;

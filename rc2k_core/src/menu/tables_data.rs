@@ -17437,7 +17437,7 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawItinerary],
+        functions: &[ScreenFn::DrawItinerary, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
@@ -17461,11 +17461,11 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawStageInfo],
+        functions: &[ScreenFn::DrawStageInfo, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawServiceStageInfo],
+        functions: &[ScreenFn::DrawServiceStageInfo, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,

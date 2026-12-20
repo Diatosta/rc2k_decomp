@@ -914,6 +914,32 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::debug::dev_front_end::ask_ending(*which == "finale");
             Some("ok".to_string())
         }
+        // The viewed car's four tyres lost, as after punctures: a car that then stands in neutral
+        // for three seconds has its tyres changed at the roadside, `tools/remote.py puncture`.
+        ("puncture", []) => {
+            let viewed =
+                crate::race::blocks_store::CarBlocks::index_of(o.race.shared.view().view_blocks[0]);
+            match viewed {
+                Some(n) if course.in_race() => {
+                    let mut blocks = o.race.car_blocks_mut();
+                    let car = &mut blocks.cars[n];
+                    car.parts_present &= !0x1E;
+                    drop(blocks);
+                    // The roadside change is a championship rule: the race runs as an event's.
+                    o.race.shared.vars_mut().run_kind = 1;
+                    let blocks = o.race.car_blocks();
+                    let car = &blocks.cars[n];
+                    Some(format!("ok parts {:#x}", car.parts_present))
+                }
+                _ => Some("error: no race".to_string()),
+            }
+        }
+        // The race paused as when the window loses its focus: it waits for a key (`key Return`),
+        // `tools/remote.py pause`.
+        ("pause", []) => {
+            o.system.window_loop().paused.set(1);
+            Some("ok".to_string())
+        }
         ("quit", []) => {
             sdl_input::push_quit_event();
             Some("ok".to_string())

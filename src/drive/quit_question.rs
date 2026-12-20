@@ -12,6 +12,7 @@
 
 use crate::drive::race_parts::{stop_race_sounds, wake_car_sounds};
 use crate::errors::Refused;
+use crate::hud::replaced::Replaceable;
 use crate::race::owner::Race;
 use rc2k_core::drive::race_ticks;
 
@@ -58,7 +59,15 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
     // With pictures for the answers the question is drawn here, over the frame, with them in the
     // text; the race's own notice then stays off.
     let third = shared.vars().no_replay && shared.vars().run_kind != 2;
-    let inline = Inline::of(o, kind, third);
+    // A mod's piece that stands in for the question draws it from the notice's words: the
+    // controller's pictures and the hint under the line are the game's own drawing of it.
+    let replaced = (0..rc2k_core::programs::hud::replace::VIEWS)
+        .any(|view| crate::hud::replaced::is(Replaceable::QuitQuestion, view));
+    let inline = if replaced {
+        None
+    } else {
+        Inline::of(o, kind, third)
+    };
     for c in 0..8 {
         race.car_blocks_mut().cars[c as usize].notice_id = if inline.is_some() { 0 } else { kind };
     }
@@ -88,6 +97,7 @@ pub fn quit_question(race: &Race, o: crate::owners::Owners<'static>) -> Result<u
                 }
                 crate::drive::race_frame::race_frame_over(race, o, &|| match &inline {
                     Some(inline) => inline.draw(o),
+                    None if replaced => {}
                     None => answer_hint(o),
                 })?;
             }

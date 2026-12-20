@@ -33,7 +33,11 @@ pub const SCREEN: Screen = Screen {
     background: &[Step::Call(Callee::LoadBackground(|m| {
         &m.texts.rally_stages_picture
     }))],
-    asking: Some(Asking { ..Asking::DEFAULT }),
+    asking: Some(Asking {
+        // A program's itinerary is left by Escape without the question.
+        unless: Some(|_| u32::from(crate::menu::program_screen::is_open())),
+        ..Asking::DEFAULT
+    }),
     ..Screen::new(
         module_path!(),
         |m| m.tables.menus.rally_stages.id(),

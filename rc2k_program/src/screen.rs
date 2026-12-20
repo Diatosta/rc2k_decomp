@@ -205,6 +205,28 @@ pub enum GameScreen {
     /// ([`CourseRef::Stage`](crate::action::CourseRef::Stage)). Esc gives
     /// [`ScreenAnswer::Back`], without the game's "leave?" question.
     ChooseStage(StageChoice),
+    /// The game's stage page: the page a championship shows before each of its stages, with the
+    /// stage on the map of Britain, its start and finish, its time and length, its surface and
+    /// weather, its description, and the stage's best time and top speed. The stages are the
+    /// program's ([`StagePage::stages`]); the heading over the stage, the start, the weather and
+    /// the description are the program's where it gives them, the stage's own where it does not.
+    ///
+    /// With one stage it is the page before a stage, with its "continue" button. With several it
+    /// is the page the championship's service area opens: the stage's heading is a button whose
+    /// arrows (Left and Right) turn through the stages, round the ends.
+    ///
+    /// Enter (or a click on the button) gives [`ScreenAnswer::Continue`]; Esc gives
+    /// [`ScreenAnswer::Back`], without the game's "leave?" question.
+    StageDetails(StagePage),
+    /// The game's itinerary: the page a championship shows before a rally, with the rally's name
+    /// and its list of stages and service areas over the map of Britain, each stage with its
+    /// number, its name, its length and the time of day it starts, each service area with its
+    /// name and time. The rows are the program's ([`Itinerary::rows`]); the stages are numbered
+    /// 1, 2, 3 down the list, as the game numbers its own.
+    ///
+    /// Enter (or a click) gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`],
+    /// without the game's "leave?" question.
+    Itinerary(Itinerary),
 }
 
 impl GameScreen {
@@ -242,6 +264,34 @@ impl GameScreen {
                 out.count(choice.rallies.len());
                 for rally in &choice.rallies {
                     out.text(rally);
+                }
+            }
+            GameScreen::StageDetails(page) => {
+                out.u8(5)
+                    .text(&page.title)
+                    .text(&page.heading)
+                    .text(&page.weather)
+                    .text(&page.note)
+                    .bool(page.records);
+                write_option_u32(out, page.start);
+                out.count(page.stages.len());
+                for stage in &page.stages {
+                    stage.write(out);
+                }
+            }
+            GameScreen::Itinerary(itinerary) => {
+                out.u8(6).text(&itinerary.title).text(&itinerary.heading);
+                write_option_u32(out, itinerary.marked);
+                out.count(itinerary.rows.len());
+                for row in &itinerary.rows {
+                    match row {
+                        ItineraryRow::Stage {
+                            name,
+                            metres,
+                            start,
+                        } => out.u8(0).text(name).u32(*metres).u32(*start),
+                        ItineraryRow::Service { name, start } => out.u8(1).text(name).u32(*start),
+                    };
                 }
             }
         }
@@ -303,9 +353,70 @@ impl GameScreen {
                     backwards,
                 })
             }
+            5 => {
+                let title = String::from(f.text()?);
+                let heading = String::from(f.text()?);
+                let weather = String::from(f.text()?);
+                let note = String::from(f.text()?);
+                let records = f.bool()?;
+                let start = read_option_u32(f)?;
+                let count = f.u16()?;
+                let mut stages = Vec::new();
+                for _ in 0..count {
+                    stages.push(StageRef::read(f)?);
+                }
+                GameScreen::StageDetails(StagePage {
+                    title,
+                    stages,
+                    heading,
+                    start,
+                    weather,
+                    note,
+                    records,
+                })
+            }
+            6 => {
+                let title = String::from(f.text()?);
+                let heading = String::from(f.text()?);
+                let marked = read_option_u32(f)?;
+                let count = f.u16()?;
+                let mut rows = Vec::new();
+                for _ in 0..count {
+                    rows.push(match f.u8()? {
+                        0 => ItineraryRow::Stage {
+                            name: String::from(f.text()?),
+                            metres: f.u32()?,
+                            start: f.u32()?,
+                        },
+                        1 => ItineraryRow::Service {
+                            name: String::from(f.text()?),
+                            start: f.u32()?,
+                        },
+                        _ => return None,
+                    });
+                }
+                GameScreen::Itinerary(Itinerary {
+                    title,
+                    heading,
+                    rows,
+                    marked,
+                })
+            }
             _ => return None,
         })
     }
+}
+
+/// An optional number on the wire: a flag, then the number when there is one.
+fn write_option_u32(out: &mut Out, value: Option<u32>) {
+    match value {
+        None => out.bool(false),
+        Some(value) => out.bool(true).u32(value),
+    };
+}
+
+fn read_option_u32(f: &mut Fields<'_>) -> Option<Option<u32>> {
+    Some(if f.bool()? { Some(f.u32()?) } else { None })
 }
 
 /// What the game's question screen asks ([`GameScreen::Question`]). Build one with
@@ -498,6 +609,125 @@ impl StageChoice {
     }
 }
 
+/// What the game's stage page shows ([`GameScreen::StageDetails`]). Build one with
+/// [`StagePage::new`].
+///
+/// Every text may be `text:<key>`. An empty text, and a `None`, leave the stage's own in its
+/// place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct StagePage {
+    /// The screen's title, in the title bar at the top right, in capitals: 0 to
+    /// [`MAX_SCREEN_TITLE_CHARS`](crate::limits::MAX_SCREEN_TITLE_CHARS) characters. Empty: no
+    /// title.
+    pub title: String,
+    /// The stages the page shows, the first at first: 1 to
+    /// [`MAX_STAGE_PAGE_STAGES`](crate::limits::MAX_STAGE_PAGE_STAGES). Each is a stage the
+    /// single rally's stage choice offers (the game's stages, and the stages of the mods'
+    /// rallies of stages), driven the way it names: its map, figures and records are the game's
+    /// for it. A stage the choice does not offer (none of that number, or only a part of a
+    /// course a program builds) stops the program.
+    pub stages: Vec<StageRef>,
+    /// The line over the stage's heading, where the game names the rally: 0 to
+    /// [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, cut to
+    /// its place. Empty: the name of the stage's rally.
+    pub heading: String,
+    /// The time of day the stage starts, in minutes after midnight: 0 to
+    /// [`MINUTES_IN_A_DAY`](crate::limits::MINUTES_IN_A_DAY) less one. The finish shown is the
+    /// start and the stage's time. `None`: the stage's own start.
+    pub start: Option<u32>,
+    /// The words of the weather, under its temperature and wind: 0 to
+    /// [`MAX_STAGE_WEATHER_CHARS`](crate::limits::MAX_STAGE_WEATHER_CHARS) characters, one line.
+    /// Empty: the stage's own.
+    pub weather: String,
+    /// The description, in the small words over the best time: 0 to
+    /// [`MAX_STAGE_NOTE_CHARS`](crate::limits::MAX_STAGE_NOTE_CHARS) characters; a line break
+    /// (`\n`) starts a new line. The page wraps it into its box. Empty: the stage's own.
+    pub note: String,
+    /// `true`: the page shows the stage's best time and top speed, as the game keeps them.
+    /// `false`: those two rows are left out (a program's stage whose times the game's records
+    /// do not hold).
+    pub records: bool,
+}
+
+impl StagePage {
+    /// The page of `stages`, with the stages' own heading, start, weather and description and
+    /// their records, and no title. Set the fields to change the rest.
+    pub fn new(stages: Vec<StageRef>) -> StagePage {
+        StagePage {
+            title: String::new(),
+            stages,
+            heading: String::new(),
+            start: None,
+            weather: String::new(),
+            note: String::new(),
+            records: true,
+        }
+    }
+}
+
+/// What the game's itinerary lists ([`GameScreen::Itinerary`]). Build one with
+/// [`Itinerary::new`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct Itinerary {
+    /// The screen's title, in the title bar at the top right, in capitals: 0 to
+    /// [`MAX_SCREEN_TITLE_CHARS`](crate::limits::MAX_SCREEN_TITLE_CHARS) characters. Empty: no
+    /// title.
+    pub title: String,
+    /// The line over the list, where the game names the rally: 0 to
+    /// [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, or
+    /// `text:<key>`, cut to its place. Empty: none.
+    pub heading: String,
+    /// The rows, top to bottom: 1 to [`MAX_ITINERARY_ROWS`](crate::limits::MAX_ITINERARY_ROWS).
+    pub rows: Vec<ItineraryRow>,
+    /// The row drawn in the game's marked colours (the next stage, as the game marks its own),
+    /// by its place in [`Itinerary::rows`] (from 0). Only a stage's row is marked. `None`: no
+    /// row.
+    pub marked: Option<u32>,
+}
+
+impl Itinerary {
+    /// The itinerary of `rows`, with no title, no heading and no row marked. Set the fields to
+    /// change the rest.
+    pub fn new(rows: Vec<ItineraryRow>) -> Itinerary {
+        Itinerary {
+            title: String::new(),
+            heading: String::new(),
+            rows,
+            marked: None,
+        }
+    }
+}
+
+/// One row of a program's itinerary ([`Itinerary::rows`]).
+///
+/// A name is 0 to [`MAX_ITINERARY_NAME_CHARS`](crate::limits::MAX_ITINERARY_NAME_CHARS)
+/// characters, or `text:<key>`, cut to its column. A time is a time of day, in minutes after
+/// midnight: 0 to [`MINUTES_IN_A_DAY`](crate::limits::MINUTES_IN_A_DAY) less one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum ItineraryRow {
+    /// A stage: its number (counted down the list's stages), its name, its length and its start.
+    Stage {
+        /// The stage's name: 1 character or more.
+        name: String,
+        /// The stage's length, in metres, shown in the player's units: 0 to
+        /// [`MAX_ITINERARY_METRES`](crate::limits::MAX_ITINERARY_METRES). 0: no length shown.
+        metres: u32,
+        /// The time of day the stage starts.
+        start: u32,
+    },
+    /// A service area: its name and the time of day it opens.
+    Service {
+        /// The service area's name. Empty: the game's own names, in turn down the list
+        /// ("service area A", "service area B", and so on, in the player's language).
+        name: String,
+        /// The time of day the service area opens.
+        start: u32,
+    },
+}
+
 /// How the player closed a screen a program showed ([`ScreenClosedIn::answer`]). Which answers
 /// a screen gives is said at its variant of [`GameScreen`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -605,7 +835,7 @@ impl ScreenClosedIn {
 mod tests {
     use super::*;
 
-    fn samples() -> [ScreenSpec; 6] {
+    fn samples() -> [ScreenSpec; 9] {
         let mut question = Question::new("Sure?");
         question.title = "Leave".into();
         let mut picture = PictureScreen::new(PictureSource::Own("programs/a.png".into()));
@@ -623,6 +853,29 @@ mod tests {
         ring.start = 2;
         let mut choice = StageChoice::new(alloc::vec!["game:0".into(), "sample:cup".into()]);
         choice.backwards = false;
+        let mut page = StagePage::new(alloc::vec![
+            StageRef::new(3, false),
+            StageRef::new(1000, true)
+        ]);
+        page.title = "Next".into();
+        page.heading = "text:cup".into();
+        page.start = Some(13 * 60 + 5);
+        page.weather = "Dry and cold".into();
+        page.note = "Two\nlines".into();
+        page.records = false;
+        let mut itinerary = Itinerary::new(alloc::vec![
+            ItineraryRow::Service {
+                name: String::new(),
+                start: 9 * 60,
+            },
+            ItineraryRow::Stage {
+                name: "Cup stage".into(),
+                metres: 12_345,
+                start: 9 * 60 + 40,
+            },
+        ]);
+        itinerary.heading = "Cup rally".into();
+        itinerary.marked = Some(1);
         [
             ScreenSpec::new(7, GameScreen::Question(question)),
             ScreenSpec::new(u64::MAX, GameScreen::Picture(picture)),
@@ -636,6 +889,12 @@ mod tests {
             ScreenSpec::new(3, GameScreen::Players(players)),
             ScreenSpec::new(4, GameScreen::Ring(ring)),
             ScreenSpec::new(5, GameScreen::ChooseStage(choice)),
+            ScreenSpec::new(6, GameScreen::StageDetails(page)),
+            ScreenSpec::new(
+                7,
+                GameScreen::StageDetails(StagePage::new(alloc::vec![StageRef::new(0, false)])),
+            ),
+            ScreenSpec::new(8, GameScreen::Itinerary(itinerary)),
         ]
     }
 

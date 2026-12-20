@@ -26,6 +26,9 @@
 //! | [`HudInput::PaceNotes`] | [`CarState::notes`] | when the co-driver calls a note or one is passed |
 //! | [`HudInput::StartLights`] | [`CarState::start_lights`] | during the countdown of the start |
 //! | [`HudInput::Messages`] | [`CarState::message`] | when the game shows or takes away a message |
+//! | [`HudInput::Pause`] | [`CarState::pause`] | while the race is paused |
+//! | [`HudInput::QuitQuestion`] | [`CarState::quit_question`] | while the game asks whether to retire |
+//! | [`HudInput::TyreChange`] | [`CarState::tyre_change`] | during a roadside tyre change |
 //!
 //! # A whole piece
 //!
@@ -94,7 +97,7 @@ use crate::block::{BlockError, BlockWriter, Fields};
 use crate::draw::{Point, RectF};
 use crate::limits::{
     DAMAGE_GAUGES, MAX_HUD_CARS, MAX_HUD_MESSAGE_CHARS, MAX_MAP_ROUTE_POINTS, MAX_MOD_SETTINGS,
-    MAX_PACE_NOTES, MAX_SPLITS,
+    MAX_PACE_NOTES, MAX_SPLITS, WHEELS,
 };
 use crate::query::{SettingRecord, Settings};
 use crate::tags::interface as tag;
@@ -137,13 +140,20 @@ pub enum HudInput {
     PaceNotes = 7,
     /// The start lights of the countdown ([`CarState::start_lights`]).
     StartLights = 8,
-    /// The message the game shows the car's driver ([`CarState::message`]).
+    /// The message the game shows the car's driver ([`CarState::message`]); not the pause
+    /// notice and the question to retire, which have inputs of their own.
     Messages = 9,
+    /// The notice of a paused race ([`CarState::pause`]).
+    Pause = 10,
+    /// The question whether to retire ([`CarState::quit_question`]).
+    QuitQuestion = 11,
+    /// The roadside tyre change under way ([`CarState::tyre_change`]).
+    TyreChange = 12,
 }
 
 impl HudInput {
     /// Every input there is, in the order of their codes.
-    pub const ALL: [HudInput; 10] = [
+    pub const ALL: [HudInput; 13] = [
         HudInput::Damage,
         HudInput::Speed,
         HudInput::Times,
@@ -154,10 +164,14 @@ impl HudInput {
         HudInput::PaceNotes,
         HudInput::StartLights,
         HudInput::Messages,
+        HudInput::Pause,
+        HudInput::QuitQuestion,
+        HudInput::TyreChange,
     ];
 
     /// The input's name, as the game's messages write it: `damage`, `speed`, `times`,
-    /// `position`, `course`, `engine`, `map`, `pace_notes`, `start_lights`, `messages`.
+    /// `position`, `course`, `engine`, `map`, `pace_notes`, `start_lights`, `messages`, `pause`,
+    /// `quit_question`, `tyre_change`.
     pub fn name(self) -> &'static str {
         match self {
             HudInput::Damage => "damage",
@@ -170,6 +184,9 @@ impl HudInput {
             HudInput::PaceNotes => "pace_notes",
             HudInput::StartLights => "start_lights",
             HudInput::Messages => "messages",
+            HudInput::Pause => "pause",
+            HudInput::QuitQuestion => "quit_question",
+            HudInput::TyreChange => "tyre_change",
         }
     }
 }
@@ -282,6 +299,25 @@ impl From<&[HudInput]> for HudInputs {
 /// | [`Gear`](GamePiece::Gear) | `gear` | 9, 533 | 46 by 60 | bottom left | the gear in its frame | [`HudInput::Engine`] |
 /// | [`Speed`](GamePiece::Speed) | `speed` | 67, 575 | 60 by 15 | bottom left | the speed in figures | [`HudInput::Speed`] |
 /// | [`Minimap`](GamePiece::Minimap) | `minimap` | 642, 440 | 126 by 128 | bottom *right* | the map round the car, turning with it, and the other players' cars | [`HudInput::Map`] |
+/// | [`Pause`](GamePiece::Pause) | `pause` | 220, 132 | 360 by 25 | *centre* | the notice of a paused race, while it lasts | [`HudInput::Pause`] |
+/// | [`QuitQuestion`](GamePiece::QuitQuestion) | `quit_question` | 220, 132 | 360 by 25 | *centre* | the question whether to retire, while it is asked | [`HudInput::QuitQuestion`] |
+/// | [`TyreChange`](GamePiece::TyreChange) | `tyre_change` | 0, 0 | the whole view | whole view | the screen of a roadside tyre change: the wheel turning, the prompt, the time | [`HudInput::TyreChange`] |
+/// | [`OverviewMap`](GamePiece::OverviewMap) | `overview_map` | the free quarter | the quarter | see below | the whole course's map in the quarter that three players leave free | [`HudInput::Map`] |
+///
+/// The last three rows are drawn while their moment lasts only: the program is not called for
+/// `pause` while the race is not paused, for `quit_question` while the question is not asked, and
+/// for `tyre_change` while no change is under way, so a piece of the mod need not look for the
+/// moment. The pause notice and the question to retire are not part of the `messages` piece's
+/// [`CarState::message`] while their pieces exist; a mod that replaces `messages` and not them
+/// leaves the game to draw them.
+///
+/// The `overview_map` piece is made for the quarter of a three-player split screen that no
+/// player has. Its view *is* that quarter: [`HudView::width`] and `height` are the quarter's
+/// (the height is 600 units as ever), and it is drawn once for the race, not for each player
+/// (the manifest's `per_player = false`; the player is 0). It is called only in a race of three
+/// players. The game's own piece shows the course's map there with a square for each player's
+/// car; the piece's input [`HudInput::Map`] gives the route and every car in map pixels
+/// ([`RaceMap::width`], [`RaceMap::height`]).
 ///
 /// The game has no damage diagram of its own: damage is shown as messages. The rear mirror is a
 /// view of the scene, not a piece of the HUD, and cannot be replaced.
@@ -312,17 +348,28 @@ pub enum GamePiece {
     /// The car's picture and the car's place in the race.
     DriverPanel = 7,
     /// The message the game shows the driver: the countdown's words, a split time, a warning
-    /// of damage, the question to retire.
+    /// of damage. Not the notice of a paused race and the question to retire, which are the
+    /// pieces [`Pause`](GamePiece::Pause) and [`QuitQuestion`](GamePiece::QuitQuestion).
     Messages = 8,
     /// The signs of the co-driver's pace notes.
     PaceNotes = 9,
     /// The start lights of the countdown.
     StartLights = 10,
+    /// The notice of a paused race: its text on its plate.
+    Pause = 11,
+    /// The question whether to retire ("Retire? (y/n)"): what is drawn of it; the keys that
+    /// answer it stay the game's.
+    QuitQuestion = 12,
+    /// The screen of the roadside tyre change that follows a lost wheel: the wheel turning and
+    /// what is written round it.
+    TyreChange = 13,
+    /// The map of the whole course in the part of a three-player screen no player has.
+    OverviewMap = 14,
 }
 
 impl GamePiece {
     /// Every piece, in the order of the table.
-    pub const ALL: [GamePiece; 11] = [
+    pub const ALL: [GamePiece; 15] = [
         GamePiece::ProgressBar,
         GamePiece::RevCounter,
         GamePiece::Gear,
@@ -334,6 +381,10 @@ impl GamePiece {
         GamePiece::Messages,
         GamePiece::PaceNotes,
         GamePiece::StartLights,
+        GamePiece::Pause,
+        GamePiece::QuitQuestion,
+        GamePiece::TyreChange,
+        GamePiece::OverviewMap,
     ];
 
     /// The piece's id, as a manifest's `replaces` names it.
@@ -350,6 +401,10 @@ impl GamePiece {
             GamePiece::Messages => "messages",
             GamePiece::PaceNotes => "pace_notes",
             GamePiece::StartLights => "start_lights",
+            GamePiece::Pause => "pause",
+            GamePiece::QuitQuestion => "quit_question",
+            GamePiece::TyreChange => "tyre_change",
+            GamePiece::OverviewMap => "overview_map",
         }
     }
 
@@ -808,6 +863,86 @@ pub struct CarState {
     /// follows, and without [`HudInput::Messages`]. The game's own banner blinks; the text here
     /// is given for as long as the message lasts.
     pub message: Option<String>,
+    /// The words of the notice a paused race shows, in the game's language, for as long as the
+    /// pause lasts; `None` when the race is not paused, for a car no view follows, and without
+    /// [`HudInput::Pause`].
+    pub pause: Option<String>,
+    /// The words of the question whether to retire, in the game's language ("Retire? (y/n)"),
+    /// for as long as it is asked; `None` otherwise, for a car no view follows, and without
+    /// [`HudInput::QuitQuestion`].
+    pub quit_question: Option<String>,
+    /// The roadside tyre change this car is under, from its start until the game's screen of
+    /// it is gone; `None` when the car is in none and without [`HudInput::TyreChange`].
+    pub tyre_change: Option<TyreChange>,
+}
+
+/// What a roadside tyre change is at ([`CarState::tyre_change`]).
+///
+/// The change follows a lost wheel once the car has stood still for a while: the player presses
+/// the button while a wheel turns on the screen, and the nearer the press is to a whole turn
+/// the less time the change takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct TyreChange {
+    /// The first wheel the change is for, 0 front left, 1 front right, 2 rear left, 3 rear
+    /// right (the order of [`WHEELS`]); `None` once the wheels are on again, when the screen
+    /// shows the time.
+    pub wheel: Option<u8>,
+    /// How far the turning wheel is, 0 up to 1 for a whole turn, from its upright place: a
+    /// press is timed by how near it comes to 1. The wheel turns once in half a second, so
+    /// the drawing is asked for every frame.
+    pub progress: f32,
+    /// Where the change is.
+    pub stage: TyreStage,
+    /// The time the change took, in milliseconds, once it is [`TyreStage::Done`]; 0 before.
+    pub time_ms: u32,
+}
+
+/// Where a roadside tyre change is ([`TyreChange::stage`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum TyreStage {
+    /// The screen is up; the wheel waits for the button to be let go.
+    Waiting = 0,
+    /// The wheel turns, and the next press ends the change.
+    Turning = 1,
+    /// The button was pressed: the time is [`TyreChange::time_ms`].
+    Done = 2,
+}
+
+impl TyreStage {
+    #[doc(hidden)]
+    pub fn from_code(code: u8) -> Option<TyreStage> {
+        match code {
+            0 => Some(TyreStage::Waiting),
+            1 => Some(TyreStage::Turning),
+            2 => Some(TyreStage::Done),
+            _ => None,
+        }
+    }
+}
+
+impl TyreChange {
+    fn write(&self, out: &mut Out) {
+        out.option_u8(self.wheel)
+            .f32(self.progress)
+            .u8(self.stage as u8)
+            .u32(self.time_ms);
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<TyreChange> {
+        let wheel = f.option_u8()?;
+        if wheel.is_some_and(|w| usize::from(w) >= WHEELS) {
+            return None;
+        }
+        Some(TyreChange {
+            wheel,
+            progress: f.f32()?,
+            stage: TyreStage::from_code(f.u8()?)?,
+            time_ms: f.u32()?,
+        })
+    }
 }
 
 impl CarState {
@@ -837,6 +972,9 @@ impl CarState {
             notes: Vec::new(),
             start_lights: None,
             message: None,
+            pause: None,
+            quit_question: None,
+            tyre_change: None,
         }
     }
 
@@ -880,10 +1018,21 @@ impl CarState {
             out.u8(*note);
         }
         out.option_u8(self.start_lights);
-        match &self.message {
-            None => out.bool(false),
-            Some(text) => out.bool(true).text(text),
-        };
+        for text in [&self.message, &self.pause, &self.quit_question] {
+            match text {
+                None => out.bool(false),
+                Some(text) => out.bool(true).text(text),
+            };
+        }
+        match &self.tyre_change {
+            None => {
+                out.bool(false);
+            }
+            Some(change) => {
+                out.bool(true);
+                change.write(out);
+            }
+        }
     }
 
     /// Reads a car. The lists have their limits ([`MAX_SPLITS`], the gauges,
@@ -931,12 +1080,17 @@ impl CarState {
             car.notes.push(f.u8()?);
         }
         car.start_lights = f.option_u8()?;
-        if f.bool()? {
-            let text = f.text()?;
-            if text.chars().count() > MAX_HUD_MESSAGE_CHARS {
-                return None;
+        for place in [&mut car.message, &mut car.pause, &mut car.quit_question] {
+            if f.bool()? {
+                let text = f.text()?;
+                if text.chars().count() > MAX_HUD_MESSAGE_CHARS {
+                    return None;
+                }
+                *place = Some(String::from(text));
             }
-            car.message = Some(String::from(text));
+        }
+        if f.bool()? {
+            car.tyre_change = Some(TyreChange::read(f)?);
         }
         Some(car)
     }
@@ -1335,6 +1489,14 @@ mod tests {
             notes: alloc::vec![3, 12],
             start_lights: Some(2),
             message: Some("GO!".into()),
+            pause: Some("PAUSED".into()),
+            quit_question: Some("Retire? (y/n)".into()),
+            tyre_change: Some(TyreChange {
+                wheel: Some(3),
+                progress: 0.25,
+                stage: TyreStage::Turning,
+                time_ms: 0,
+            }),
             ..CarState::new(2)
         }
     }
@@ -1403,6 +1565,24 @@ mod tests {
             message: Some("x".repeat(MAX_HUD_MESSAGE_CHARS + 1)),
             ..sample_car()
         }));
+        assert!(unread(CarState {
+            pause: Some("x".repeat(MAX_HUD_MESSAGE_CHARS + 1)),
+            ..sample_car()
+        }));
+        assert!(unread(CarState {
+            quit_question: Some("x".repeat(MAX_HUD_MESSAGE_CHARS + 1)),
+            ..sample_car()
+        }));
+        // A tyre change of a wheel the car has not.
+        assert!(unread(CarState {
+            tyre_change: Some(TyreChange {
+                wheel: Some(WHEELS as u8),
+                progress: 0.0,
+                stage: TyreStage::Waiting,
+                time_ms: 0,
+            }),
+            ..sample_car()
+        }));
         let mut out = Out::new(1);
         sample_car().write(&mut out);
         let bytes = out.finish().unwrap();
@@ -1414,6 +1594,31 @@ mod tests {
             );
         }
         assert_eq!(ViewMode::from_code(2), None);
+        assert_eq!(TyreStage::from_code(3), None);
+    }
+
+    #[test]
+    fn a_tyre_change_keeps_each_stage_and_no_wheel() {
+        for (wheel, stage, time_ms) in [
+            (Some(0), TyreStage::Waiting, 0),
+            (Some(2), TyreStage::Turning, 0),
+            (None, TyreStage::Done, 1840),
+        ] {
+            let car = CarState {
+                tyre_change: Some(TyreChange {
+                    wheel,
+                    progress: 0.5,
+                    stage,
+                    time_ms,
+                }),
+                ..CarState::new(0)
+            };
+            let mut out = Out::new(1);
+            car.write(&mut out);
+            let bytes = out.finish().unwrap();
+            let mut rec = Rec::open(&bytes).unwrap();
+            assert_eq!(CarState::read(&mut rec.fields), Some(car));
+        }
     }
 
     #[test]

@@ -167,7 +167,7 @@ const TOPICS: [Topic; 28] = [
                 "Height: the most a place rises or falls. Size: about the width of a bump. Detail: layers of smaller bumps on the first. Seed: another seed, other bumps (Next seed). Shape: rolling (up and down), mounds (up only) or hollows (down only).",
                 "Edge: the bumps rise from nothing at the border of the box, the outline or the band over this many metres, so there is no step. Keep clear of the roads: they come down to nothing at the edge of what the roads lay.",
                 "The road, its verges and sidewalks, walls and fences never move; nor does the ground's edge they share, so the land stays joined to them. Objects rise and fall with the ground they stand on.",
-                "Enter (or Apply bumps) makes them one step of undo; Escape, the right button (or Drop) drops them. Bumps smaller than about twice the spacing of the ground's points do not show: the points move, nothing is added between them.",
+                "Enter (or Apply bumps) makes them one step of undo; Escape, the right button (or Drop) drops them. Bumps smaller than about twice the spacing of the ground's points do not show: the points move, nothing is added between them. On a stage made with a road line whose land follows the roads, the main road's Land face size (Line tab) lays the land finer, down to 1 m: Apply the road line again, then bump.",
                 "In a stage made with a road line, bump after Apply: a later Apply carries the bumps to the ground it lays again, as it carries sculpted ground.",
             ]),
         ],
@@ -308,6 +308,10 @@ const TOPICS: [Topic; 28] = [
             Block::Heading("Side roads and junctions"),
             Block::Text(
                 "\"Start a side road here\" on a chosen point starts a secondary road there (on the bend's arc at a bend), its first point attached to the point (it follows the point and takes the road's height there; the side road runs level from it until a point of it fixes a height). A click on any line's point or curve, or its row in the outliner (F4), chooses that line. Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel); when the road cannot be made as it is the preview keeps the last road that could and the panel says why. A stage has one main road (the first road line: the route, cameras and map are its) and any number of secondary roads with no route: where one ends on, meets or crosses another road a junction is made with no step or seam and the kerbs come down there (at 40 degrees or more, where the road is level and near the flat ground; \"Make this the main road\" changes the main one).",
+            ),
+            Block::Heading("Land face size"),
+            Block::Text(
+                "Where the land follows the roads (the main road's Line tab), Land face size lays the land in faces of 16 m (as before), 8, 4, 2 or 1 m, so the Sculpt tool and its Bumps can shape it finely: the roads' own ground at that size, and the land past it out to the Finer land reach (past it, as before). The picture repeats as before and the land stays one surface with the roads. Each halving is about four times the faces; Apply tells the faces and the course's size against the game's room, and refuses a stage past it with the reason.",
             ),
             Block::Heading("Fords"),
             Block::Text(
@@ -877,6 +881,18 @@ fn commands_table(ui: &Ui, marked: &Marked) {
     }
 }
 
+/// What the help says of a mode with entries its course is built from.
+const BUILT_AGAIN: &str = "Some of this mode's entries are what its course is built from: a change of one shows once the course is built again, with \"Build the course again\" in the Entries section of the Item panel (it can take a while; what is picked is kept).";
+
+/// `BUILT_AGAIN`, for a mode that has such entries.
+fn built_again_note(a: &super::mode::Available) -> Option<&'static str> {
+    a.spec
+        .kinds
+        .iter()
+        .any(|kind| kind.phase == rc2k_program::editor::entry::Phase::BeforeBuild)
+        .then_some(BUILT_AGAIN)
+}
+
 /// The topic of one mod mode: what it says about itself, its tools and its commands.
 fn mode_ui(ui: &Ui, a: &super::mode::Available) {
     let _wrap = ui.push_text_wrap_pos(0.0);
@@ -889,6 +905,10 @@ fn mode_ui(ui: &Ui, a: &super::mode::Available) {
             ui.same_line();
             ui.text_wrapped(line);
         }
+        ui.spacing();
+    }
+    if let Some(note) = built_again_note(a) {
+        ui.text_wrapped(note);
         ui.spacing();
     }
     if !a.spec.tools.is_empty() {
@@ -932,6 +952,7 @@ fn mode_ui(ui: &Ui, a: &super::mode::Available) {
 /// The paragraphs of a mod mode's topic: its help's lines, its tools and its commands.
 fn mode_paragraphs(a: &super::mode::Available) -> Vec<String> {
     let mut out: Vec<String> = a.spec.help.lines().map(str::to_owned).collect();
+    out.extend(built_again_note(a).map(str::to_owned));
     out.extend(
         a.spec
             .tools

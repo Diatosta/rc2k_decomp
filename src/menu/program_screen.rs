@@ -5,7 +5,10 @@
 //! rally's ring of helmets with the program's numbers only (and its split screen items when the
 //! program offers them); the ring is the rally modes menu with
 //! the program's items in place of the game's objects and the mods' entries; the stage choice is the
-//! single rally's, its rally row turning through the program's rallies. While one is open the
+//! single rally's, its rally row turning through the program's rallies; the stage page is the
+//! championship's page before a stage (one stage) or the service area's stage page (several, its
+//! arrows turning through them), with the program's stages and texts; the itinerary is the
+//! championship's list of a rally's stages, with the program's rows. While one is open the
 //! screen's own title is blank, and `DrawProgramScreen` draws the program's title, the mod's line
 //! ("mod: <name>") and the question's words. With none open the screens are as they always were.
 //!
@@ -52,6 +55,33 @@ pub enum Shown {
     },
     /// The single rally's stage choice with the program's rallies.
     Stage(StageOffer),
+    /// The stage page with the program's stages and texts: the next stage's page for one stage,
+    /// the service area's stage page, turning through them, for more.
+    StagePage(StagePageOffer),
+    /// The itinerary with the program's rows.
+    Itinerary(rc2k_program::screen::Itinerary),
+}
+
+/// A stage of a program's stage page, where the stage choice has it: its set (`group`), its rally
+/// in the set (`sub`) and its number in the rally (from 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageStage {
+    pub group: u32,
+    pub sub: u32,
+    pub number: u32,
+}
+
+/// A program's stage page: its stages, in its order, and its texts in the player's language
+/// (empty: the stage's own).
+#[derive(Clone)]
+pub struct StagePageOffer {
+    pub stages: Vec<PageStage>,
+    pub heading: String,
+    /// The start, in minutes after midnight.
+    pub start: Option<u32>,
+    pub weather: String,
+    pub note: String,
+    pub records: bool,
 }
 
 /// A program's stage choice: its rallies, in its order, and whether the stages may be driven the
@@ -89,8 +119,8 @@ pub struct View {
     pub title: String,
     /// The question's words; none on the other screens.
     pub question: Option<String>,
-    /// The mod's line stands at the top left: the stage choice has its first row where the line
-    /// stands on the other screens.
+    /// The mod's line stands at the top left: the stage choice has its first row, and the stage
+    /// page and the itinerary their heading, where the line stands on the other screens.
     pub mod_line_left: bool,
 }
 
@@ -102,7 +132,10 @@ pub fn view() -> Option<View> {
             Shown::Question { text } => Some(text.clone()),
             _ => None,
         },
-        mod_line_left: matches!(open.shown, Shown::Stage(_)),
+        mod_line_left: matches!(
+            open.shown,
+            Shown::Stage(_) | Shown::StagePage(_) | Shown::Itinerary(_)
+        ),
     })
 }
 
@@ -312,6 +345,48 @@ pub fn stage_taken(o: Owners<'static>) -> bool {
     true
 }
 
+// ---- The stage page and the itinerary ----
+
+/// The program's stage page, when one is open: the stage at `index` among its stages (the page
+/// turned to, kept in `event.stage_in_section` while the page is open) and the page's texts.
+pub fn stage_page(index: u32) -> Option<(PageStage, StagePageOffer)> {
+    match &open_screen().as_ref()?.shown {
+        Shown::StagePage(offer) => {
+            let stage = *offer.stages.get(index as usize)?;
+            Some((stage, offer.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// How many stages the program's stage page turns through, when one is open.
+pub fn stage_page_count() -> Option<u32> {
+    match &open_screen().as_ref()?.shown {
+        Shown::StagePage(offer) => Some(offer.stages.len() as u32),
+        _ => None,
+    }
+}
+
+/// The record of a stage of a program's stage page: the stage choice's.
+pub fn page_record(
+    stages: &crate::records::stages_store::StageTables,
+    stage: PageStage,
+) -> Result<crate::records::stages_store::RecordRef, crate::errors::BadInput> {
+    crate::records::stages_store::row(
+        stages,
+        stages.group_event_table(stage.group, stage.sub)?,
+        stage.number,
+    )
+}
+
+/// The program's itinerary, when one is open.
+pub fn itinerary() -> Option<rc2k_program::screen::Itinerary> {
+    match &open_screen().as_ref()?.shown {
+        Shown::Itinerary(itinerary) => Some(itinerary.clone()),
+        _ => None,
+    }
+}
+
 // ---- Running a screen ----
 
 /// The screen's own title (a label of the menus' tables) blank while the program's screen is open,
@@ -363,6 +438,13 @@ enum KeptChoice {
         number: u32,
         map: rc2k_core::menu::event::MapStage,
     },
+    StagePage {
+        stage_in_section: u32,
+        page: u32,
+        pages: u32,
+        first_on_page: u32,
+        map: rc2k_core::menu::event::MapStage,
+    },
 }
 
 impl KeptChoice {
@@ -370,7 +452,23 @@ impl KeptChoice {
     fn begin(o: Owners<'static>, shown: &Shown) -> KeptChoice {
         let screens = &o.menus.screens;
         match shown {
-            Shown::Question { .. } | Shown::Picture { .. } => KeptChoice::None,
+            Shown::Question { .. } | Shown::Picture { .. } | Shown::Itinerary(_) => {
+                KeptChoice::None
+            }
+            Shown::StagePage(_) => {
+                let mut event = screens.event.write();
+                let kept = KeptChoice::StagePage {
+                    stage_in_section: event.stage_in_section,
+                    page: event.stage.page,
+                    pages: event.stage.pages,
+                    first_on_page: event.stage.first_on_page,
+                    map: o.menus.play.champ_view.read().stage_mode,
+                };
+                // The page opens at the program's first stage.
+                event.stage_in_section = 0;
+                event.stage.page = 0;
+                kept
+            }
             Shown::Players {
                 fewest,
                 most,
@@ -450,6 +548,20 @@ impl KeptChoice {
                 EventWord::StageNumber.set(&screens.event, number);
                 o.menus.play.champ_view.write().stage_mode = map;
             }
+            KeptChoice::StagePage {
+                stage_in_section,
+                page,
+                pages,
+                first_on_page,
+                map,
+            } => {
+                let mut event = screens.event.write();
+                event.stage_in_section = stage_in_section;
+                event.stage.page = page;
+                event.stage.pages = pages;
+                event.stage.first_on_page = first_on_page;
+                o.menus.play.champ_view.write().stage_mode = map;
+            }
         }
         Ok(())
     }
@@ -467,7 +579,7 @@ pub fn show(
 ) -> Result<Left, Refused> {
     let menus = o.menus;
     let labels = &menus.tables.menus.labels;
-    let (id, label) = match shown {
+    let (id, label) = match &shown {
         Shown::Question { .. } => (ScreenId::LeaveQuestion, &labels.leave_question_labels),
         Shown::Picture { .. } => (ScreenId::Welcome, &labels.welcome_labels),
         Shown::Players { .. } => (
@@ -476,6 +588,11 @@ pub fn show(
         ),
         Shown::Ring { .. } => (ScreenId::StartRally, &labels.start_rally_labels),
         Shown::Stage(_) => (ScreenId::SelectStage, &labels.select_stage_labels),
+        Shown::StagePage(StagePageOffer { stages, .. }) if stages.len() == 1 => {
+            (ScreenId::NextStage, &labels.next_stage_labels)
+        }
+        Shown::StagePage(_) => (ScreenId::ViewStage, &labels.view_stage_labels),
+        Shown::Itinerary(_) => (ScreenId::RallyStages, &labels.rally_stages_labels),
     };
     let label: &'static LabelList = label;
     let kept_choice = KeptChoice::begin(o, &shown);

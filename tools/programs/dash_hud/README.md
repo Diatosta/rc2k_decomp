@@ -1,7 +1,7 @@
 # dash_hud: the program
 
 The source of the sample mod [dash_hud](../../../mods/dash_hud/README.md): an interface program that draws its own
-rev counter, gear and map in place of the game's. That page says what the player sees and how to try it; this one
+rev counter, gear, map, pause notice, question to retire, tyre change and overview map in place of the game's. That page says what the player sees and how to try it; this one
 walks through the mod's files and the program's code.
 
 ## The files
@@ -12,7 +12,7 @@ The mod has two halves: what the game loads, in `mods/dash_hud/`, and the progra
 
 | File | What it is for |
 | --- | --- |
-| `mods/dash_hud/mod.toml` | the manifest: the setting `show_computer_cars`, the program, and the three pieces of HUD whose ids `init` names (`rev_counter`, `gear`, `minimap`) |
+| `mods/dash_hud/mod.toml` | the manifest: the setting `show_computer_cars`, the program, and the seven pieces of HUD whose ids `init` names (`rev_counter`, `gear`, `minimap`, `pause`, `quit_question`, `tyre_change`, `overview_map`) |
 | `mods/dash_hud/programs/dial.png` | the dial's face with no scale on it, 256 by 256 pixels: `dial::DIAL_FILE`, read and painted with the car's scale |
 | `mods/dash_hud/programs/needle.png` | the needle, lying to the right of its pivot, 120 by 16 pixels: `rev_counter`'s `NEEDLE_FILE`, drawn turned |
 | `mods/dash_hud/programs/digits.ttf` | a small font of the digits and a few letters: `FONT_FILE`, for the gear and the dial's numbers |
@@ -25,6 +25,9 @@ The mod has two halves: what the game loads, in `mods/dash_hud/`, and the progra
 | `tools/programs/dash_hud/src/dial.rs` | painting a car's scale onto the blank dial |
 | `tools/programs/dash_hud/src/gear.rs` | the gear: a picture of the game's and a text in the mod's font |
 | `tools/programs/dash_hud/src/minimap.rs` | the map: the route as lines, cut to a circle, and the other cars as dots |
+| `tools/programs/dash_hud/src/notice.rs` | the pause notice and the question to retire: the game's words on a plate |
+| `tools/programs/dash_hud/src/tyre_change.rs` | the tyre change: a backdrop, the turning wheel, the car's four wheels and the time |
+| `tools/programs/dash_hud/src/overview_map.rs` | the overview map: the whole course fitted into the quarter, the cars as squares |
 
 The two pictures and the font are made by `assets/make_assets.py` from nothing but its own code: nothing in
 this mod comes from the game. The font, "Dash Digits", is part of this project and under its licence.
@@ -55,7 +58,9 @@ replaces = "rev_counter"
 - `per_player = true` makes the game ask for the piece once for each player of a split screen, so each has
   the dial of their own car.
 
-The manifest has three such tables: `rev_counter`, `gear` and `minimap`. Before them it declares one setting,
+The manifest has seven such tables: `rev_counter`, `gear`, `minimap`, `pause`, `quit_question`, `tyre_change` and
+`overview_map` (the last has `per_player = false`: it is drawn once, in the quarter of the screen that three players
+leave free). Before them it declares one setting,
 a switch the player finds on the mod's page of the Mods list:
 
 ```toml
@@ -77,6 +82,10 @@ changes only what is drawn: records, replays and network races do not depend on 
 handlers.hud_frame("rev_counter", &[HudInput::Engine], rev_counter::draw);
 handlers.hud_frame("gear", &[HudInput::Engine], gear::draw);
 handlers.hud_frame("minimap", &[HudInput::Map], minimap::draw);
+handlers.hud_frame("pause", &[HudInput::Pause], notice::pause);
+handlers.hud_frame("quit_question", &[HudInput::QuitQuestion], notice::quit_question);
+handlers.hud_frame("tyre_change", &[HudInput::TyreChange], tyre_change::draw);
+handlers.hud_frame("overview_map", &[HudInput::Map], overview_map::draw);
 ```
 
 Each line reads: "to draw the piece with this id, call this function, and tell it these parts of the race".
@@ -248,6 +257,37 @@ for a step, counted from the route's start, so the route keeps its shape as the 
 vertices. A call runs about 170 000 instructions on a winding route of 512 points, under half a HUD call's
 allowance; most of it is reading the route the game gives (`frame.map.route`) and looking at each stretch.
 
+### `src/notice.rs`: the game's words on a plate
+
+**`pause`** and **`quit_question`** are the handlers of the pieces of those names. The game calls them only while the
+pause notice is up or the question is asked, and tells them the notice's words in the player's language
+(`car.pause`, `car.quit_question`: `HudInput::Pause` and `HudInput::QuitQuestion`). Both make the same list
+(`plate`): a `Meta` that keeps it until the words change (`Valid::UntilChange`), the anchor (top centre), a
+rectangle in the notice's colour and over it the plate, and the words as a `DrawCmd::Text` in the game's font 1.
+
+The plate is as wide as the words: `guest::text_widths(FONT, &[words])` asks the game how wide they are in its
+font at the language in use, and `units(SIZE)` turns that into units. Where the game cannot measure, the plate
+is made for an estimate of the width (`ESTIMATED_LETTER` of the line's height a letter).
+
+### `src/tyre_change.rs`: a screen that replaces the game's
+
+The piece is called while a change is under way and told `car.tyre_change`: `progress` (0 to 1: how far the wheel
+has turned), `wheel` (the first wheel the change is for), `stage` and `time_ms`. It draws the whole screen: the
+backdrop over `frame.screen` (from the view's top left), a tyre as two arcs and a hub, a green target straight up, the
+mark at `on_wheel(progress, radius)` (a place on the wheel, clockwise from straight up), the car's four wheels as
+rectangles with the one being changed lit, and, once the change is done, the time as figures in the mod's font. The
+list is asked for every frame (the wheel turns once in half a second). Its vertices: about 230 of the 512 a drawing has.
+
+### `src/overview_map.rs`: the whole course in a quarter
+
+The piece's view is the free quarter of the screen (`frame.view.width` by `frame.view.height`, drawn once for the
+race: `per_player = false`). **`Fit::of(route)`** is the box round the route's points, made a square about its
+middle, so that the course keeps its shape; **`Fit::place(x, y, width, height)`** says where a map place falls in
+the view, the square centred in it and `FILL` of its shorter side. **`push_route`** adds a line for every `step`th
+point of the route (at most `MOST_ROUTE_LINES`, so the list stays in the vertex budget), and the last line
+reaches the route's last point. The cars are squares in the game's colours (`marker_color`; the computer's blue, and
+hidden with the same switch as the minimap's).
+
 ### `assets/make_assets.py`: the pictures and the font
 
 The script draws `dial.png` and `needle.png` four times as large and scales them down (`scaled_down`), which
@@ -274,7 +314,9 @@ The game's test `src/programs/dash_hud_cost.rs` runs the built program in the ga
 the instructions of each piece's calls, the car driven down a winding route at a wide screen and at 4:3:
 `cargo test --release --lib dash_hud_cost -- --ignored --nocapture` in the repository, after the build above.
 It fails a steady call over half a HUD call's allowance, and a painting of the dial over the reserve of a
-program made again.
+program made again. Measured (worst steady call, in instructions): rev counter 47 000, gear 49 000, map 173 000,
+pause 65 000, question to retire 60 000, tyre change 61 000, overview map 149 000. (The test's stand-in host
+does not answer the text width query, so the two notices are measured with their estimate of it.)
 
 ## Make your own
 

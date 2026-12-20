@@ -257,7 +257,7 @@ below). A `T` that is not the query's record is `Error::BadArgument`, and the ga
 let answer: EditorAnswer<SelectionRecord> = guest::editor_query(&EditorQuery::Selection, 64 * 1024)?;
 ```
 
-Outside a call of an editor event of the mode a query is refused with `Error::NotAllowed`. The topics are 32 to 44; lengths in arguments are whole millimetres, and places in answers are course units.
+Outside a call of an editor event of the mode a query is refused with `Error::NotAllowed`. The topics are 32 to 45; lengths in arguments are whole millimetres, and places in answers are course units.
 
 | Topic | Query | Answers | Limit |
 | --- | --- | --- | --- |
@@ -274,7 +274,12 @@ Outside a call of an editor event of the mode a query is refused with `Error::No
 | 42 | `FacesByNumber { numbers }` | The faces with the numbers listed, one record for each number, in the list's order | 32 768 numbers a query; the call's bytes |
 | 43 | `PointsByNumber { numbers }` | The points with the numbers listed (faces' corners), in the list's order | 32 768 numbers a query; the call's bytes |
 | 44 | `FacesNearPlaces { radius_mm, places_mm }` | The faces with a corner within the radius of any of the places (x and z), each face once, in the order of their numbers | 16 384 places a query; radius to 400 m; the call's bytes |
+| 45 | `Route { backward, start, count }` | A run of the checkpoints of the course's route in the order driven (the forwards route, or the backwards one): each its number along the route, its marker face's number and its place (`CheckpointRecord`). The header's total is the route's length; a course with no route answers none | 4096 a query |
 
+- `Route` is how a mode measures a place against the road: the checkpoints' places are the route on the plan, and a
+  checkpoint's marker face, asked for with `FacesByNumber`, says where it came from (its source), so a mode on a
+  course built of several stages can tell which stage each stretch of the route is. A route longer than one query
+  holds is asked for in runs (`start` at the count read so far, until the header's total is reached).
 - Each answer starts with a header record: how many times the course, the document and the selection changed, and how
   many items there are in all.
 - `Gaps` uses the editor's own distances unless `rules_mm` gives three: how far a wall must go down from a flat face's
@@ -460,6 +465,13 @@ The first phase:
 
 - is the heavy build, from the target and the entries of kinds with phase `BeforeBuild`;
 - is kept on disk by the programs' cache (the key holds the target and the entries);
+- runs again when the player asks: a change of a `BeforeBuild` entry is not shown at once (the build takes its time).
+  The editor says so in the status line (a status line the mode's own command said of the change it made stays) and in the Entries section, whose **Build the course again** button runs the
+  first phase on the worker for the document as it is (**Stop the build** leaves the course as it was), then the
+  second phase on its result, and makes the scene from that at the same camera; what was picked is found again by its
+  place. A mode with no `BeforeBuild` kind has no such button. A build that fails leaves the course shown and says
+  why; when it is the second phase that fails on the new course, the new course is shown without the document's
+  `AfterBuild` entries and the document is left as it is;
 - may carry an `Origins` part: a table of up to 64 sources (stage, road, ...) with a label of at most 64 bytes and,
   for each face in the course's order, its source and number there. The editor shows it in the picked face's facts and
   the queries answer with it.
@@ -484,6 +496,12 @@ What the game does with the second phase's result:
   camera.
 - A result that does not keep the numbers (or changes the textures past the 256th) is not an edit list: the editor
   begins again from its course, which costs the selection and a scene made again.
+- A document that has entries when the editor opens is held the same way from the start (the first phase's course and
+  the list of what the second phase did), and so is the course of a scene made again: the first edit after either is
+  shown in the scene as it is.
+- The entries a command of the mode or a control of its panel adds are chosen in the Entries section, for the player
+  to set their fields, unless the answer chooses entries itself (`Op::Select`). The editor's own edits that a mode
+  translates leave the choice alone.
 - A result the game refuses (a trap, a time out, a result that does not check) undoes the document's last step and
   says why in red; the scene keeps the last course that was good.
 - An entry the program cannot apply (it names a face the builder no longer makes, say) is not a refusal. The program
@@ -515,7 +533,7 @@ What the game does with the second phase's result:
 | Queries and bytes of a call | 64 and 8 MiB |
 | Faces, points of a query of a run or a circle | 2048, 4096 |
 | Numbers, places of a list query | 32 768, 16 384 (the faces and points they answer: the call's bytes) |
-| Entries of a `Document` query, pick hits, gaps | 512, 16, 4096 |
+| Entries of a `Document` query, pick hits, gaps, checkpoints of a `Route` query | 512, 16, 4096, 4096 |
 | Radius of `FacesNear`, of `Gaps` | 400 m, 200 m |
 | Sources of an origins table | 64 |
 | Skipped entries, reason | 64, 240 bytes |
