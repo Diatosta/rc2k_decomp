@@ -172,10 +172,32 @@ pub fn raced_course(stage: u32, file: Vec<u8>) -> Result<Vec<u8>, String> {
     }
 }
 
+/// `file` made `course` followed by zeros up to the room it had (as a course file is read into its
+/// room), or `course` whole where it is longer: its length. Refused: a course larger than the
+/// game's room for a mod's course.
+fn put(file: &mut Vec<u8>, course: &[u8], what: &str) -> Result<usize, Refused> {
+    use rc2k_core::race::loading::MOD_COURSE_ROOM;
+    if course.len() > MOD_COURSE_ROOM {
+        return Err(refuse(
+            what,
+            &format!(
+                "the edited course is {} bytes, larger than the game's room for a course ({MOD_COURSE_ROOM})",
+                course.len()
+            ),
+        ));
+    }
+    let room = file.len().max(course.len());
+    file.clear();
+    file.extend_from_slice(course);
+    file.resize(room, 0);
+    Ok(course.len())
+}
+
 /// The course file in `file[..length]` with its stage's edit list applied, if a mod has one: the
-/// file is changed in place and its new length given. Refused (the stage does not load): a list
-/// that does not fit the course, or the edited file not fitting `file`.
-pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize, Refused> {
+/// file is changed in place (grown past its room when the edits make it longer) and its new length
+/// given. Refused (the stage does not load): a list that does not fit the course, or the edited
+/// course larger than the game's room for a mod's course.
+pub fn apply(course_path: &[u8], file: &mut Vec<u8>, length: usize) -> Result<usize, Refused> {
     #[cfg(debug_ui)]
     if RAW.load(Ordering::Relaxed) {
         *LOADED
@@ -188,15 +210,11 @@ pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize
         let Some(given) = given else {
             return Ok(length);
         };
-        if given.len() > file.len() {
-            return Err(refuse(
-                &format!("of stage {}", stage_of(course_path)?),
-                "the edited course is larger than the course's room",
-            ));
-        }
-        file.fill(0);
-        file[..given.len()].copy_from_slice(&given);
-        return Ok(given.len());
+        return put(
+            file,
+            &given,
+            &format!("of stage {}", stage_of(course_path)?),
+        );
     }
     // A stage of a mod is a course of its own: the lists are for the game's stage of that number.
     if crate::mods::stage_redirect::current().is_some() {
@@ -210,12 +228,7 @@ pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize
     };
     let what = format!("of stage {stage}");
     let edited = edit(stage, &list, &file[..length]).map_err(|why| refuse(&what, &why))?;
-    if edited.len() > file.len() {
-        return Err(refuse(
-            &what,
-            "the edited course is larger than the course's room",
-        ));
-    }
+    let length = put(file, &edited, &what)?;
     crate::program_log::log(&format!(
         "editor: stage {stage}: by the mods' edit lists {} face(s) taken away, {} point(s) moved, \
          {} face(s) and {} point(s) added, {} face(s) changed",
@@ -225,7 +238,5 @@ pub fn apply(course_path: &[u8], file: &mut [u8], length: usize) -> Result<usize
         list.added_points.len(),
         list.changed.len()
     ));
-    file.fill(0);
-    file[..edited.len()].copy_from_slice(&edited);
-    Ok(edited.len())
+    Ok(length)
 }

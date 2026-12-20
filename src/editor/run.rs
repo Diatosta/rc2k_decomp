@@ -19,6 +19,7 @@ use rc2k_core::race::faces::{
     BYTE_TEXTURES, HIGH_TEXTURES_AT, MOST_TEXTURES, high_textures_byte, second_texture_of,
     texture_of,
 };
+use rc2k_core::race::loading::MOD_COURSE_ROOM;
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::describe::{classify, flatness, surface_name};
 use rc2k_core::stage_edit::edits::{Base, EditList};
@@ -1705,7 +1706,7 @@ fn prepare_reload(editor: &mut Editor) {
             return;
         }
     };
-    if packed.file.len() > course_room(editor) {
+    if packed.file.len() > MOD_COURSE_ROOM {
         editor.stale = false;
         editor.message =
             "the edited course is larger than the game's room for a course: not shown".to_owned();
@@ -1719,16 +1720,6 @@ fn prepare_reload(editor: &mut Editor) {
     ));
     load::give_engine_file(Some(packed.file));
     RELOAD.store(true, Ordering::Relaxed);
-}
-
-/// The most bytes the course the editor shows may have: a course file's room, or, for a course a
-/// mod's program built (held whole in memory, as a joined rally's is), the room the game gives those.
-fn course_room(editor: &Editor) -> usize {
-    if editor.program.is_some() {
-        rc2k_core::race::loading::MOST_WIDE
-    } else {
-        rc2k_core::race::loading::FIRST_PART
-    }
 }
 
 /// A stage of the mod made of the stage open, as the panel's form says; the line to tell the player.
@@ -1816,7 +1807,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         },
     };
     let (image, base, list, extras) = match opened {
-        Ok(opened) if file.len() <= course_room(editor) => opened,
+        Ok(opened) if file.len() <= MOD_COURSE_ROOM => opened,
         Ok(_) => {
             editor.message = "the saved course cannot be loaded again".to_owned();
             return false;

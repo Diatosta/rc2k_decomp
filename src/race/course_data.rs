@@ -6,7 +6,7 @@ use crate::errors::{BadInput, Refused};
 use crate::race::owner::Race;
 use crate::race::owner_course::{Course, PendingCourse};
 use crate::race::owner_physics::Physics;
-use rc2k_core::race::loading::{FIRST_PART, HEADER_WORDS};
+use rc2k_core::race::loading::{FIRST_PART, HEADER_WORDS, MOD_COURSE_ROOM, is_held_whole};
 
 const KINDS: u32 = 0x100;
 /// The records a course file's room (`FIRST_PART` bytes) can hold.
@@ -200,7 +200,8 @@ fn resolved_extras(
 }
 
 /// Reads the course file (cdat 0) into a buffer of `FIRST_PART` bytes (a failed read is a trouble
-/// the game goes back to the menu from), with the stage's edit list applied, and looks into it for
+/// the game goes back to the menu from; a mod's stage's file whole, up to `MOD_COURSE_ROOM`), with
+/// the stage's edit list applied (a mod's course past `FIRST_PART` is then held whole, `wide`), and looks into it for
 /// what an extended course adds (`Course::extras`: the pictures it needs are listed in the stage's
 /// settings before the textures are set up, so the file is read ahead of the course's load). The
 /// bytes wait in the course for `load_level`.
@@ -224,20 +225,42 @@ pub(super) fn read_ahead(race: &Race) -> Result<(), Refused> {
         });
         return Ok(());
     }
-    let mut data = vec![0u8; FIRST_PART];
+    // A stage of a mod has its own course file, which may be larger than the game's room for one:
+    // it is read whole, up to the room for a mod's course (one byte more tells a longer file).
+    let modded = crate::mods::stage_redirect::current().is_some();
+    let mut data = vec![
+        0u8;
+        if modded {
+            MOD_COURSE_ROOM + 1
+        } else {
+            FIRST_PART
+        }
+    ];
     crate::logfile::load_times::mark("read_level_file");
     let read = read_level_file::read_level_file(&course.level_paths().cdat_src_text(), &mut data)?;
-    if read.is_none() {
+    let Some(read) = read else {
         // The path named, for the reports.
         crate::program_log::log(&format!(
             "race::load_level: the course data \"{}\" could not be read",
             String::from_utf8_lossy(&course.level_paths().cdat_src_text())
         ));
         return Err(NOT_READ.into());
+    };
+    let read = read as usize;
+    if modded {
+        if read > MOD_COURSE_ROOM {
+            return Err(BadInput(
+                "the mod's stage has a course file larger than the game's room for a course",
+            )
+            .into());
+        }
+        // The buffer of a course the file's room holds, as the game's own are read into.
+        data.truncate(read.max(FIRST_PART));
+        data.shrink_to_fit();
     }
     // The stage's edit list of a mod, when it has one.
     let course_path = course.level_paths().cdat_src_text();
-    let length = crate::editor::load::apply(&course_path, &mut data, read.unwrap_or(0) as usize)?;
+    let length = crate::editor::load::apply(&course_path, &mut data, read)?;
     // A stage of a mod may be in the extended format: more textures than a byte names.
     let parts = rc2k_core::race::extended_course::split(&data[..length]).map_err(|e| {
         crate::program_log::log(&format!(
@@ -248,11 +271,12 @@ pub(super) fn read_ahead(race: &Race) -> Result<(), Refused> {
         NOT_READ
     })?;
     *course.extras_mut() = resolved_extras(parts.extras)?;
-    *course.pending_file() = Some(PendingCourse {
-        data,
-        length,
-        wide: false,
-    });
+    // A mod's course past the file's room is held whole, as a built course is.
+    let wide = is_held_whole(length);
+    if wide {
+        data.truncate(length);
+    }
+    *course.pending_file() = Some(PendingCourse { data, length, wide });
     Ok(())
 }
 

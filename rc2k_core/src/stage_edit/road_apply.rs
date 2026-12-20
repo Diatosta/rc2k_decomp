@@ -24,9 +24,10 @@ use super::road_looks::{Textures, strip_look};
 use super::road_network::PlaceOverride;
 use super::road_work::RoadWork;
 use super::session::Session;
+use super::view_room::{self, MostInView};
 use super::{check, sculpt};
 use crate::race::extended_course::Extras;
-use crate::race::loading::FIRST_PART;
+use crate::race::loading::MOD_COURSE_ROOM;
 use std::collections::HashSet;
 
 /// Bytes in a megabyte, as the Apply's message tells a course's size.
@@ -562,18 +563,18 @@ pub fn lay(
     Ok(lay_from(image, session, plan, built, before_built, laid))
 }
 
-/// The course file of the new stage; refused when it is larger than the game's room for a course
-/// (`label` names the line applied).
+/// The course file of the new stage; refused when it is larger than the game's room for a mod's
+/// course (`label` names the line applied).
 pub fn course_file(built: &Built, extras: &Extras, label: &str) -> Result<Vec<u8>, String> {
     let file = built.image.to_file(extras).map_err(|e| e.0)?;
-    if file.len() > FIRST_PART {
+    if file.len() > MOD_COURSE_ROOM {
         let finer = built.land_face.map_or(String::new(), |face| {
             format!(
                 ", or lay the land in larger faces (they are {face} m) or bring the finer land's reach in"
             )
         });
         return Err(format!(
-            "{label} makes a course of {} bytes, the game's room for a course is {FIRST_PART}: shorten the road or space its bends out{finer}",
+            "{label} makes a course of {} bytes, the game's room for a course is {MOD_COURSE_ROOM}: shorten the road or space its bends out{finer}",
             file.len(),
         ));
     }
@@ -677,19 +678,25 @@ pub struct Finished {
     pub others: Vec<u32>,
     /// What the tied lines have to tell.
     pub told: Vec<String>,
+    /// The most faces one view of the race holds, and where (none with no road).
+    pub most_in_view: Option<MostInView>,
 }
 
 /// The stage `laid` as a course file with the lines `lines` (the stage's, as they were) beside it.
 /// `stage` is the game's stage the course is of, `extras` what the course carries, `label` the name
-/// of the line applied.
+/// of the line applied, `reach` the most reach of the view's grid the stage's draw distance levels
+/// give (`view_room::most_reach`). Refused past the game's rooms: for the course, and for the faces
+/// one view holds (`in_view`).
 pub fn finish(
     laid: &Laid,
     lines: &[Line],
     stage: u32,
     extras: &Extras,
     label: &str,
+    reach: u32,
 ) -> Result<Finished, String> {
     let file = course_file(&laid.built, extras, label)?;
+    let most_in_view = in_view(&laid.built, &laid.roads, &file, reach, label)?;
     let others = others_in_order(lines);
     let (mut lines, told) = retied(lines.to_vec(), &laid.now, &laid.told)?;
     marked_built(&mut lines, &laid.roads);
@@ -705,7 +712,39 @@ pub fn finish(
         side,
         others,
         told,
+        most_in_view,
     })
+}
+
+/// The most faces one view of the race holds on the course file `file` built of `built`, from the
+/// places along the road lines `roads` (`view_room`). Refused, naming the place and what to do,
+/// past the view's room (`label` names the line applied).
+pub fn in_view(
+    built: &Built,
+    roads: &[Line],
+    file: &[u8],
+    reach: u32,
+    label: &str,
+) -> Result<Option<MostInView>, String> {
+    let course = crate::race::extended_course::split(file).map_err(|e| e.0.to_owned())?;
+    let places = view_room::places_along(view_room::roads_of(roads));
+    let most =
+        view_room::most_in_view(course.course, reach, &places).map_err(|e| e.0.to_owned())?;
+    if let Some(most) = most.as_ref().filter(|m| !m.fits()) {
+        let finer = built.land_face.map_or(String::new(), |face| {
+            format!(
+                ": lay the land in larger faces (they are {face} m) or bring the finer land's reach in"
+            )
+        });
+        return Err(format!(
+            "{label} makes a course whose view at {}, {:.0} m along it, may hold {} faces, and the game's view holds {}{finer}",
+            most.at.road,
+            most.at.along,
+            most.faces,
+            crate::race::faces::MOST_VIEW_ENTRIES,
+        ));
+    }
+    Ok(most)
 }
 
 /// What an Apply of the road line named `label` says when it is done.
@@ -748,16 +787,21 @@ pub fn message(label: &str, laid: &Laid, finished: &Finished) -> String {
         Some(tail) => format!("{kept}; {tail}"),
         None => kept,
     };
-    // Land laid finer is told against the game's room, which it may come near.
-    let land = laid.built.land_face.map_or(String::new(), |face| {
-        format!(
-            "; the land laid in {face} m faces: {} faces of the game's {}, the course {:.1} MB of its {:.1} MB",
-            laid.built.image.faces.len(),
-            check::MOST_FACES,
-            finished.file.len() as f64 / MEGABYTE,
-            FIRST_PART as f64 / MEGABYTE
-        )
+    // The stage's size against the game's rooms, which land laid finer may come near.
+    let laid_in = laid.built.land_face.map_or(String::new(), |face| {
+        format!(" (the land laid in {face} m faces)")
     });
+    let in_view = finished
+        .most_in_view
+        .as_ref()
+        .map_or(String::new(), |m| format!("; {}", m.told()));
+    let land = format!(
+        "; {} faces of the game's {}, the course {:.1} MB of its {:.0} MB{laid_in}{in_view}",
+        laid.built.image.faces.len(),
+        check::MOST_FACES,
+        finished.file.len() as f64 / MEGABYTE,
+        MOD_COURSE_ROOM as f64 / MEGABYTE
+    );
     format!(
         "{label} built: the stage is made again, {:.0} m between the start line and the finish line, {} checkpoints, {} split(s){note}{tied}{sculpt}{land}{kept} (Ctrl+Z takes it back)",
         laid.built.length, laid.built.span, laid.built.splits
@@ -816,6 +860,8 @@ mod tests {
     use crate::stage_edit::road_sections::RoadSection;
 
     const STAGE: u32 = 3;
+    /// The view's reach the tests' stage gives (the game's stages hold 4 to 12).
+    const TEST_REACH: u32 = 12;
 
     fn look(texture: u16) -> Look {
         Look {
@@ -993,7 +1039,7 @@ mod tests {
             textures: extras.clone(),
             ..Extras::default()
         };
-        let finished = finish(&laid, session.lines(), STAGE, &carried, &label)?;
+        let finished = finish(&laid, session.lines(), STAGE, &carried, &label, TEST_REACH)?;
         let pin = Pin {
             bytes: finished.file.len(),
             check: line_sidecar::check_number(&finished.file),
@@ -1069,7 +1115,7 @@ mod tests {
             Pin {
                 bytes: 58344,
                 check: 3_117_020_820,
-                message: "Road line 1 built: the stage is made again, 513 m between the start line and the finish line, 64 checkpoints, 2 split(s) (Ctrl+Z takes it back)".to_owned(),
+                message: "Road line 1 built: the stage is made again, 513 m between the start line and the finish line, 64 checkpoints, 2 split(s); 719 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 719 of 65536, at Road line 1, 0 m along it (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert_eq!(applied.laid.sculpted, 0);
@@ -1098,7 +1144,7 @@ mod tests {
             Pin {
                 bytes: 81936,
                 check: 1_264_543_572,
-                message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground (Ctrl+Z takes it back)".to_owned(),
+                message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground; 954 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 954 of 65536, at Road line 1, 0 m along it (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert_eq!(applied.finished.others, vec![4]);
@@ -1251,7 +1297,7 @@ mod tests {
             Pin {
                 bytes: 59008,
                 check: 2_559_429_568,
-                message: "Road line 1 built: the stage is made again, 519 m between the start line and the finish line, 65 checkpoints, 2 split(s); the stage's other 1 line(s) are applied again on the new ground; hand work kept: 1 look change(s), 1 removal(s) (Ctrl+Z takes it back)".to_owned(),
+                message: "Road line 1 built: the stage is made again, 519 m between the start line and the finish line, 65 checkpoints, 2 split(s); the stage's other 1 line(s) are applied again on the new ground; 727 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 727 of 65536, at Road line 1, 0 m along it; hand work kept: 1 look change(s), 1 removal(s) (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert!(!again.laid.carried.unfit);
@@ -1652,7 +1698,7 @@ mod tests {
         let (image, session) = stage(vec![curved()]);
         let applied = apply(&image, &session, 1).unwrap();
         assert!(course_file(&applied.laid.built, &Extras::default(), "road line 1").is_ok());
-        assert!(applied.finished.file.len() <= FIRST_PART);
+        assert!(applied.finished.file.len() <= MOD_COURSE_ROOM);
     }
 
     #[test]
