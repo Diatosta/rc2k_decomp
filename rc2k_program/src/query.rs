@@ -16,7 +16,7 @@
 //! | [`Topic::TextWidth`] | [`TextWidthRecord`] | the texts to measure as ids, and one number: the font |
 //! | [`Topic::ServiceTable`] | [`ServiceTable`](crate::service::ServiceTable) | one id: the car |
 //! | [`Topic::Mods`] | [`ModRecord`] | none |
-//! | [`Topic::Records`] | [`RecordRow`] | two numbers: the table and its group |
+//! | [`Topic::Records`] | [`RecordRow`] | two numbers: the table and its group; or a stage's best times ([`QueryArgs::stage_times`]) |
 //! | [`Topic::Standings`] | [`StandingRow`] | none (every class), or one number: the class |
 //! | [`Topic::Ranking`] | [`RankingRow`] | none (every class), or one number: the class |
 //! | [`Topic::ArcadeLevels`] | [`ArcadeLevelRecord`] | none |
@@ -113,11 +113,23 @@ pub enum Topic {
     /// The mods the player has installed, switched on or off ([`ModRecord`]), in the order of
     /// the game's Mods page. No argument.
     Mods = 9,
-    /// A table of the game's best scores ([`RecordRow`]), its first ten rows at most.
-    /// Arguments: two numbers, the table and its group: table 0 is the best scores, in groups
-    /// 0 to 4; table 1 is the arcade's scores, one group for each level, 0 to 6.
+    /// A table of the game's records ([`RecordRow`]), its first ten rows at most, the best
+    /// first. Arguments: two numbers, the table and its group: table 0
+    /// ([`RECORDS_BEST_SCORES`]) is the best scores, in groups 0 to 4; table 1
+    /// ([`RECORDS_ARCADE_LEVELS`]) is the arcade's scores, one group for each level, 0 to 6.
     /// A table or a group the game has not fails with
     /// [`Error::NotKept`](crate::error::Error::NotKept).
+    ///
+    /// Or a stage's best times, as the information menu's best times show them: four numbers,
+    /// table 2 ([`RECORDS_STAGE_TIMES`]), the stage's number ([`StageRef::place`]), 1 for the
+    /// stage driven backwards (0 forwards), and the list: 0 ([`STAGE_TIMES_NORMAL`]) the times
+    /// of the stage driven in a rally, 1 ([`STAGE_TIMES_TIME_TRIAL`]) the time trial's
+    /// ([`QueryArgs::stage_times`] makes them). Any stage the game's stage choice offers may
+    /// be asked for: the game's own and those of the mods' rallies of stages in force, each
+    /// way round (driven the other way it has that way's times). One no such rally lists
+    /// fails with [`Error::NotFound`](crate::error::Error::NotFound), a list the game has not
+    /// read with [`Error::NotKept`](crate::error::Error::NotKept). A stage nobody has driven
+    /// has the made-up times the game's pages show.
     Records = 10,
     /// The standings of the game's championship ([`StandingRow`]), one row for each driver, in
     /// the standings' order. Arguments: none for every class, or one number, the class wanted
@@ -334,7 +346,53 @@ impl QueryArgs {
             ints: numbers.to_vec(),
         }
     }
+
+    /// The arguments of [`Topic::Records`] for the best times of `stage`, driven the way it
+    /// names: the times of the stage driven in a rally, or with `time_trial` the time trial's.
+    ///
+    /// ```
+    /// # #[cfg(feature = "guest")] {
+    /// use rc2k_program::action::StageRef;
+    /// use rc2k_program::error::Error;
+    /// use rc2k_program::guest;
+    /// use rc2k_program::query::{QueryArgs, RecordRow};
+    ///
+    /// /// The most bytes this program takes as a list of times.
+    /// const TIMES_ROOM: usize = 4 * 1024;
+    ///
+    /// // The time trial's best times of the game's stage 41, driven forwards.
+    /// let args = QueryArgs::stage_times(StageRef::new(41, false), true);
+    /// // No game runs the documentation's examples.
+    /// assert_eq!(guest::query::<RecordRow>(&args, TIMES_ROOM), Err(Error::NoGame));
+    /// # }
+    /// ```
+    pub fn stage_times(stage: StageRef, time_trial: bool) -> QueryArgs {
+        let list = if time_trial {
+            STAGE_TIMES_TIME_TRIAL
+        } else {
+            STAGE_TIMES_NORMAL
+        };
+        QueryArgs::numbers(&[
+            RECORDS_STAGE_TIMES,
+            i64::from(stage.place),
+            i64::from(stage.backwards),
+            list,
+        ])
+    }
 }
+
+/// The table of [`Topic::Records`] that is the best scores (groups 0 to 4).
+pub const RECORDS_BEST_SCORES: i64 = 0;
+/// The table of [`Topic::Records`] that is the arcade's scores (a group for each level, 0 to 6).
+pub const RECORDS_ARCADE_LEVELS: i64 = 1;
+/// The table of [`Topic::Records`] that is a stage's best times
+/// ([`QueryArgs::stage_times`]).
+pub const RECORDS_STAGE_TIMES: i64 = 2;
+/// The list of a stage's best times that holds the times of the stage driven in a rally (the
+/// information menu's "normal").
+pub const STAGE_TIMES_NORMAL: i64 = 0;
+/// The list of a stage's best times that holds the time trial's.
+pub const STAGE_TIMES_TIME_TRIAL: i64 = 1;
 
 impl QueryArgs {
     #[doc(hidden)]
@@ -653,7 +711,7 @@ pub struct RecordRow {
     /// The driver's name, as the game's pages show it.
     pub name: String,
     /// What ranks the row: a score in the table of best scores (table 0), a time in hundredths
-    /// of a second in the arcade's tables (table 1).
+    /// of a second in the arcade's tables (table 1) and in a stage's best times (table 2).
     pub figure: u32,
     /// The driver's nationality, 0 to 39: the number of a flag, as a flag cell of a page's table
     /// takes it ([`ColumnKind::Flag`](crate::page::ColumnKind::Flag)).
@@ -1322,6 +1380,18 @@ mod tests {
             QueryArgs::write,
             QueryArgs::read,
         );
+    }
+
+    /// A stage's best times are asked for by the table, the stage's number and way, and the list.
+    #[test]
+    fn stage_times_name_the_table_the_stage_and_the_list() {
+        assert_eq!(
+            QueryArgs::stage_times(StageRef::new(41, true), false).ints,
+            vec![RECORDS_STAGE_TIMES, 41, 1, STAGE_TIMES_NORMAL]
+        );
+        let time_trial = QueryArgs::stage_times(StageRef::new(500, false), true);
+        assert_eq!(time_trial.ints, vec![2, 500, 0, 1]);
+        assert!(time_trial.ids.is_empty());
     }
 
     #[test]

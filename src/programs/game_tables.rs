@@ -1,9 +1,10 @@
-//! The game's tables a program may read (`Topic::Mods`, `Records`, `Standings`, `Ranking`): copied
-//! before a program is called, on the game's own thread, for `rc2k_core::programs::game_tables` to
-//! answer from. A table the game has not read now is left out, and a query for it is refused.
+//! The game's tables a program may read (`Topic::Mods`, `Records` with the stages' best times,
+//! `Standings`, `Ranking`): copied before a program is called, on the game's own thread, for
+//! `rc2k_core::programs::game_tables` to answer from. A table the game has not read now is left
+//! out, and a query for it is refused.
 
 use crate::owners::Owners;
-use rc2k_core::programs::game_tables::{self, Tables, name_text};
+use rc2k_core::programs::game_tables::{self, StageTimes, Tables, name_text};
 use rc2k_core::saves::rankings::HistoryEntry;
 use rc2k_program::query::{
     ArcadeLevelRecord, BindingRecord, ModRecord, RankingRow, RecordRow, StandingRow,
@@ -165,6 +166,76 @@ fn bindings(o: Owners<'static>) -> Vec<BindingRecord> {
         .collect()
 }
 
+/// Every stage the stage choice offers, each way round, with its two lists of best times (a
+/// rally's, the time trial's) as the information menu's best times show them
+/// (`screens::stage_results`): the stage is found where the stage choice finds it (the first
+/// rally of stages that lists it, raced in the single rally, else in the time trial), in the set
+/// that drives it that way. A list the game has not read, or a stage whose record cannot be
+/// walked, has none. The registry's cars name the rows' cars (`ids`).
+fn stage_times(o: Owners<'static>, ids: &mut Option<Vec<String>>) -> Vec<StageTimes> {
+    use rc2k_program::action::{Mode, StageRef};
+    let Ok(registry) = super::content::registry(o) else {
+        return Vec::new();
+    };
+    if ids.is_none() {
+        *ids = Some(registry.cars().iter().map(|c| c.id.clone()).collect());
+    }
+    let stages = o.system.records().stage_tables();
+    let mut all = Vec::new();
+    for row in registry.stages() {
+        for backwards in [false, true] {
+            let stage = StageRef::new(row.record.place, backwards);
+            let Some(place) = [Mode::SingleRally, Mode::TimeTrial]
+                .into_iter()
+                .find_map(|mode| registry.stage_place(stage, mode))
+            else {
+                continue;
+            };
+            let page = crate::menu::program_screen::PageStage {
+                group: place.set,
+                sub: rc2k_core::menu::program_choices::choice_sub(place.rally, place.set),
+                number: place.stage,
+            };
+            let slot = crate::menu::program_screen::page_record(&stages, page)
+                .and_then(|record| record.record(&stages).map(|r| r.event_slot() as usize));
+            let lists = [false, true].map(|alt| {
+                let slot = slot.as_ref().ok()?;
+                stage_rows(o, ids, &stages, place.set, alt, *slot)
+            });
+            all.push(StageTimes { stage, lists });
+        }
+    }
+    all
+}
+
+/// The rows of a stage's best times: of the stage set `set`'s table (the time trial's with `alt`),
+/// at the stage's `slot`; none when the table is not read or cannot be walked.
+fn stage_rows(
+    o: Owners<'static>,
+    ids: &mut Option<Vec<String>>,
+    stages: &crate::records::stages_store::StageTables,
+    set: u32,
+    alt: bool,
+    slot: usize,
+) -> Option<Vec<RecordRow>> {
+    use crate::screens::stage_results::{rows_of, times_table_of};
+    let table = times_table_of(stages, &o.saves.best_tables, set, alt).ok()??;
+    let ten = table.with(|t| t.at(slot).copied()).ok()??;
+    let count = rows_of(table, slot).ok()?;
+    Some(
+        ten.get(..count)?
+            .iter()
+            .map(|e| RecordRow {
+                name: e.name_text().map(|n| name_text(&n)).unwrap_or_default(),
+                figure: e.head.key,
+                nation: e.head.nation,
+                car: car_id(o, ids, e.head.car),
+                own: e.head.mark == 1,
+            })
+            .collect(),
+    )
+}
+
 /// Takes the tables as the game holds them now.
 pub(crate) fn refresh(o: Owners<'static>) {
     let mut ids = None;
@@ -244,6 +315,7 @@ pub(crate) fn refresh(o: Owners<'static>) {
         mods: mods(),
         scores,
         levels,
+        stage_times: stage_times(o, &mut ids),
         standings,
         ranking,
         arcade_levels: arcade_levels(o),

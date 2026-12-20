@@ -335,9 +335,23 @@ if next {
 }
 ```
 
+`stage_times_screen` reads the game's own best times of its stage 41 with a query: they are rows of
+`Topic::Records` (`RecordRow`), asked for by the stage and the list (`QueryArgs::stage_times`, `true` for the time
+trial's), each time in hundredths of a second. It shows them on the best times page, in milliseconds, the stage's
+name (a query of the stages) over the list; a row whose car is not in force is left out, since the page draws each
+row's car:
+
+```rust
+let stage = StageRef::new(TIMES_STAGE, false);
+let times = match guest::query::<RecordRow>(&QueryArgs::stage_times(stage, true), QUERY_ROOM) {
+    Ok(times) => times,
+    Err(e) => return message(format!("The stage's best times cannot be read: {e}")),
+};
+```
+
 `QUESTION_SCREEN`, `PICTURE_SCREEN`, `PLAYERS_SCREEN`, `RING_SCREEN`, `STAGE_SCREEN`, `STAGE_PAGE_SCREEN`,
 `STAGE_PAGES_SCREEN`, `ITINERARY_SCREEN`, `RESULTS_SCREEN`, `PLAYER_RESULT_SCREEN`, `BANNER_SCREEN`,
-`PLAYERS_RESULTS_SCREEN`, `BEST_TIMES_SCREEN`, `STANDINGS_SCREEN`, `BEST_SCORES_SCREEN` and `REVIEW_SCREEN` are the screens' tokens, numbers the program chooses.
+`PLAYERS_RESULTS_SCREEN`, `BEST_TIMES_SCREEN`, `STANDINGS_SCREEN`, `BEST_SCORES_SCREEN`, `REVIEW_SCREEN` and `STAGE_TIMES_SCREEN` are the screens' tokens, numbers the program chooses.
 
 **11. `screen_closed`: a screen closed.** The game calls it when the player closes a game screen the program
 showed, with the screen's token and the player's answer (`ScreenAnswer`): `Yes` or `No` for the question,

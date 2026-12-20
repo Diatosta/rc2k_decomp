@@ -1501,7 +1501,7 @@ appends fields. The topics:
 | 7 | `TextWidth` | in presentation calls (not the course builder's); refused (-8) until the game has its fonts | the texts as ids, and the font as the one number |
 | 8 | `ServiceTable` | in presentation calls; a car of the game only | the car's id (`game:N`): its service table (`rc2k_program::service::ServiceTable`): for each of the 14 parts the seconds of repair at the least damage and at the most, and the four flat times (gear ratio, tyre, ride height, stiffness) |
 | 9 | `Mods` | in presentation calls | none: every mod installed, in the Mods page's order (`ModRecord`: id, name, version, author, the switch, whether its files are in use) |
-| 10 | `Records` | in presentation calls; a table the game has not read is refused (-8) | two numbers: the table (0 the best scores, group 0 to 4; 1 the arcade levels' scores, level 0 to 6) and its group: the table's first ten rows (`RecordRow`: name, figure (a score, or a time in hundredths), nationality 0 to 39, car id, whether it is the player's own new entry) |
+| 10 | `Records` | in presentation calls; a table the game has not read is refused (-8); a stage no rally of stages in force lists is refused (-3) | two numbers: the table (0 the best scores, group 0 to 4; 1 the arcade levels' scores, level 0 to 6) and its group; or four numbers for a stage's best times ([below](#a-stages-best-times)): 2, the stage's number, 1 for backwards (0 forwards), the list (0 a rally's times, 1 the time trial's). The table's first ten rows (`RecordRow`: name, figure (a score, or a time in hundredths), nationality 0 to 39, car id, whether it is the player's own new entry) |
 | 11 | `Standings` | in presentation calls; refused (-8) while the game holds no championship history | none, or one number, the class (0 to 3) to keep: a row for each driver (`StandingRow`: place, name, nationality, car id, class, player's, the six rounds' overall points and their total, the six rounds' stage points and their total) |
 | 12 | `Ranking` | in presentation calls; refused (-8) while the game holds no ranked times | none, or the class to keep: the ranked times of the race or rally the game shows now (`RankingRow`: place, name, nationality, car id, class, player's, the stage time and the time over the rally, in hundredths of a second; a driver with no result, retired or left, has `NO_TIME`, 3 600 000, in both) |
 | 13 | `ArcadeLevels` | in presentation calls | none: the arcade's levels in the level choice's order (`ArcadeLevelRecord`: the level as `CourseRef::ArcadeLevel` names it, its name, how many stages it has, whether it is open now, the records key a race of it names) |
@@ -1524,6 +1524,38 @@ order asked, each a share of the line's height in thousandths (`TextWidthRecord`
 and spacing included, so it also holds at any screen size and split. In a program, `guest::text_widths(font, &texts)`
 asks and reads the answer. Ask once for every text the layout needs (a call may make 8 queries), and for the widest value
 a text can have ("BODY 100") rather than the one it has now, so the layout does not move as the figures change.
+
+### A stage's best times
+
+`Records` also tells a stage's best times: the game's record rows for the stage, the ones its information menu's best
+times page shows, for the game's own stages and the stages of the mods' rallies of stages in force (a mod's stage keeps
+its times for each combination of its mod's settings: the ones in force now are told). A stage is named as a race
+names it, by its number (`StageRecord::place`) and its way (`StageRef`), and has two lists, as on that page: the
+times of the stage driven in a rally (single rally, championship: the page's "normal") and the time trial's. Driven
+the other way a stage has that way's times. `QueryArgs::stage_times(stage, time_trial)` makes the four numbers (table
+`RECORDS_STAGE_TIMES`, 2). The rows are the best first, at most ten, each time in hundredths of a second (`figure`);
+a stage nobody has driven has the made-up times the game's pages show. Any stage the stage choice offers may be asked
+for: they are the player's to see on the game's own pages, and asking changes nothing.
+
+A program shows them on the game's best times page (`GameScreen::BestTimes`, whose times are milliseconds), or on a
+page of its own:
+
+```rust
+// The time trial's best times of the game's stage 41, forwards, on the game's best times page.
+let stage = StageRef::new(41, false);
+let times = guest::query::<RecordRow>(&QueryArgs::stage_times(stage, true), 4 * 1024)?;
+let rows = times
+    .into_iter()
+    .filter(|row| !row.car.is_empty()) // a car not in force: the page draws each row's car
+    .map(|row| {
+        let mut time = BestTimeRow::new(row.name, row.nation as u8, row.car, row.figure * 10);
+        time.marked = row.own;
+        time
+    })
+    .collect();
+let table = BestTimesTable::new("text:best_times", "text:stage_41", rows);
+Action::ShowScreen(Box::new(ScreenSpec::new(TIMES_TOKEN, GameScreen::BestTimes(table))))
+```
 
 A refused query gives the program a negative code and a line in the log; it never traps the program.
 
