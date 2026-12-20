@@ -737,10 +737,10 @@ fn pieces_of(sides: &[Vec<(u32, f64)>], plan: &[[f64; 2]]) -> Option<Vec<Vec<Cor
 
 /// `pieces` where they lie on the face as laid on the plan (`plan`) without folding over one
 /// another: each triangle they are drawn as turns the face's way and together they cover its area
-/// once. Rows taken from cuts
-/// far apart on the two sides can fold where the face's two triangles meet; then the triangles
-/// from a place inside the face (`middle`) to each part of its outline (`sides`, each from its
-/// first corner to its last, counter-clockwise), which never fold, as the face is convex.
+/// once. Rows taken from cuts far apart on the two sides can fold where the face's two triangles
+/// meet; then the triangles from a place inside the face (`middle`) to each part of its outline
+/// (`sides`, each from its first corner to its last, counter-clockwise), which never fold, as the
+/// face is convex.
 fn flat_or_fan(
     pieces: Vec<Vec<Corner>>,
     sides: &[Vec<Corner>],
@@ -1547,9 +1547,9 @@ pub(super) mod tests {
                         print!(
                             "; gaps {} inside ({:.1} m), {} on the rim ({:.1} m)",
                             inner.len(),
-                            inner.iter().map(|g| long(g)).sum::<f64>(),
+                            inner.iter().copied().map(long).sum::<f64>(),
                             outer.len(),
-                            outer.iter().map(|g| long(g)).sum::<f64>()
+                            outer.iter().copied().map(long).sum::<f64>()
                         );
                         for g in inner.iter().take(6) {
                             print!(" [{:?} {:?}]", g.from, g.to);
