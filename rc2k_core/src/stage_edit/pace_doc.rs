@@ -21,6 +21,7 @@
 use super::image::{CourseImage, UNIT, dword};
 use super::lines::{Line, LinePoint, Spec};
 use super::road_line::{self, Road};
+use crate::race::pace_file::CourseRoute;
 use crate::race::pace_file::{
     Anchor, Direction, FILE, Note, PaceFile, PlaceError, Route, alone_problems, note_problem,
     notes_problem, place,

@@ -75,15 +75,19 @@ pub struct Corner {
     pub remainder: u32,
 }
 
+/// The last place (a checkpoint and a slot) of the checkpoints the tables have room for.
+const LAST_PLACE: u32 = crate::race::checkpoints::MOST_CHECKS * SLOTS - 1;
+
 /// The checkpoint a corner's turn is measured from: the next note's start less one, held to
-/// 0 ..= 0x1869F, as a checkpoint (>> 3).
+/// 0 ..= `LAST_PLACE`, as a checkpoint (>> 3). (A bound below the tables' room would measure
+/// every corner of a long course past it from the one checkpoint at the bound.)
 pub(crate) fn corner_start(start: u32) -> u32 {
     let mut s = start.wrapping_sub(1);
     if (s as i32) < 0 {
         s = 0;
     }
-    if (s.wrapping_sub(0x1869F) as i32) >= 0 {
-        s = 0x1869F;
+    if (s.wrapping_sub(LAST_PLACE) as i32) >= 0 {
+        s = LAST_PLACE;
     }
     s >> 3
 }
@@ -155,7 +159,10 @@ mod tests {
     fn corners() {
         assert_eq!(corner_start(0), 0);
         assert_eq!(corner_start(0x20), 3);
-        assert_eq!(corner_start(0x20_0000), 0x1869F >> 3);
+        assert_eq!(corner_start(0x20_0000), LAST_PLACE >> 3);
+        // A corner of a course longer than 12 500 checkpoints is measured from its own start.
+        assert_eq!(corner_start(14_000 << 3), 14_000 - 1);
+        assert_eq!(LAST_PLACE >> 3, crate::race::checkpoints::MOST_CHECKS - 1);
         let c = corner(0x10_0000, 0x1000);
         assert_eq!((c.length, c.flags), (0x3C_0000, 0x10));
         assert_eq!(c.code, 1 + 0x10);

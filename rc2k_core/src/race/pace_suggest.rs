@@ -10,6 +10,7 @@
 //! game's load places it (`pace_file::place`), and one it cannot place is left out and told.
 
 use super::pace_file::{Direction, Note, Route, notes_problem, place};
+use crate::race::pace_file::CourseRoute;
 use crate::stage_edit::check::{CHECK, TIMED, route};
 use crate::stage_edit::image::{CourseImage, dword};
 use rc2k_roadkit::pace_finder::{self as finder};
@@ -90,7 +91,7 @@ fn fitted(found: Vec<finder::Suggestion>, route: &Route, direction: Direction) -
     let mut out = Suggestions::default();
     for s in found {
         let codes = s.codes();
-        let (call, then) = match super::pace_import::phrases_of(&codes) {
+        let (call, then) = match super::pace_file::phrases_of(&codes) {
             Ok(phrases) => phrases,
             Err(why) => {
                 out.left_out.push(format!(

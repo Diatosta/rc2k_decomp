@@ -3,7 +3,8 @@
 //! stage's course file (`course`, `inspect`), measures its ground (`land`, `cut`), reads the stage's
 //! road looks into a `profile` (cross-sections, barriers, `sides`, `roadside`), and finishes what a
 //! builder made (`stitch`, `seam`, `foot`, `shade`, `wall_ends`, `bow_tie`), with the cameras (`camera`) and
-//! the stage's map picture (`stage_map`, `map_raster`, `resample`). It reads and writes no file and
+//! the stage's map picture (`stage_map`, `map_raster`, `resample`); the co-driver's calls of a mod
+//! stage's pace notes file (`pace_file`) and suggested from a route's shape (`pace_finder`). It reads and writes no file and
 //! calls nothing of the game.
 
 pub mod barrier_line;
@@ -17,7 +18,9 @@ pub mod inspect;
 pub mod land;
 pub mod land_repeat;
 pub mod map_raster;
+pub mod mod_text;
 pub mod outland;
+pub mod pace_file;
 pub mod pace_finder;
 pub mod portable;
 pub mod profile;
@@ -29,6 +32,7 @@ pub mod sides;
 pub mod stage_map;
 pub mod stitch;
 pub mod strip;
+pub mod toml_error;
 pub mod twins;
 pub mod wall_ends;
 

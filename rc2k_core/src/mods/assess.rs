@@ -15,6 +15,7 @@ use super::texts::{self, Texts};
 use crate::programs::key::{Digest, ModuleHash};
 use crate::programs::limits::MAX_MODULE_BYTES;
 use crate::race::car_def::{CarFile, CarPatch, NewCar, stem_of_key};
+use crate::race::pace_file::CourseRoute;
 use crate::stage_edit::image::CourseImage;
 use rc2k_program::kind::Kind;
 

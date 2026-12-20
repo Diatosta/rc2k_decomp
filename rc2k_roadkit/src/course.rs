@@ -388,6 +388,30 @@ impl CourseImage {
         self.points[dword(face, 4 + 4 * k) as usize]
     }
 
+    /// The route of the markers of kind `kind` (`CHAIN`, `CHAIN_BACK`) as the game's load follows
+    /// it: from the first of them with the start mark's check byte, each the next the last names,
+    /// until a link names no marker of the kind or one already met. Empty when none has the mark.
+    pub fn route_of(&self, kind: u8) -> Vec<usize> {
+        let Some(first) = self
+            .faces
+            .iter()
+            .position(|f| is_marker(f, kind) && f[0x26] == START_MARK)
+        else {
+            return Vec::new();
+        };
+        let mut out = vec![first];
+        let mut seen = vec![false; self.faces.len()];
+        seen[first] = true;
+        loop {
+            let next = dword(&self.faces[out[out.len() - 1]], 0x0C) as usize;
+            if next >= self.faces.len() || !is_marker(&self.faces[next], kind) || seen[next] {
+                return out;
+            }
+            seen[next] = true;
+            out.push(next);
+        }
+    }
+
     /// The route chain's faces in order: from the route's first marker along the next links. The
     /// first marker is the one whose check byte is 1 (the start mark); a route cut at its start
     /// line (`cut_route`) has none before its first timed line, and begins at the one marker

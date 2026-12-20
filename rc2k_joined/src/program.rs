@@ -303,6 +303,22 @@ fn stage_files(
         Some(name) => may(source, &format!("stages/{name}/map.sq"))?,
         None => None,
     };
+    let pace_notes = match own {
+        Some(name) => {
+            let key = format!("stages/{name}/{}", rc2k_roadkit::pace_file::FILE);
+            may(source, &key)?
+                .map(|bytes| {
+                    String::from_utf8(bytes)
+                        .map(|text| crate::calls::PaceText {
+                            stage: name.clone(),
+                            text,
+                        })
+                        .map_err(|_| format!("the file {key} is not UTF-8 text"))
+                })
+                .transpose()?
+        }
+        None => None,
+    };
     let map = match own_map {
         Some(map) => map,
         None => may(source, &format!("files/maps/map{base:02}.sq"))?.unwrap_or_default(),
@@ -312,6 +328,7 @@ fn stage_files(
         course,
         prefs,
         map,
+        pace_notes,
     })
 }
 

@@ -697,6 +697,50 @@ Item panel and status line too. Another mod's edit list therefore changes the co
 kept build; the connected goldens run with no other mod on and are unchanged
 ([Course builders](Program-course-builders#the-stages-as-they-will-be-raced)).
 
+## The co-driver's calls
+
+The co-driver calls the whole drive (`rc2k_joined::calls`). A stage's calls are the codes in its route markers' eight
+slots ([Course files](Course-files#checkpoints-the-route)); the markers come into the joined course with the stage's
+faces, and a stage driven backwards brings its backwards route's markers, so the joined route carries the calls of
+the way it is driven. A mod's stage with a `pacenotes.toml` has the file's notes placed on its routes first, by the
+same placer the game uses when the stage is driven alone ([Pace notes](Mod-stages#pace-notes)); a file the route
+cannot take refuses the build with its direction and note (`stages/<id>/pacenotes.toml: forward note 3: ...`).
+
+What the builder changes, by rule (no stage has a case of its own):
+
+- **Finish calls.** Every stage ends with a call at its finish line ("finish"). Only the drive's last finish is an
+  end, so each finish call of the other stages is taken out, wherever it is (most stages say it alone at the line,
+  some after a word of the note before, "through gate, finish").
+- **Notes cut at a finish.** A note whose end lay in the run-out after the line, which the joined course leaves out,
+  is ended where the road begins: it is said as the stage alone says it, and does not swallow the road's first call.
+  Its `auto` corner is graded to the road's first link, so it can be a grade off what the stage alone says (two notes
+  in the twelve drives).
+- **Before a stage's walk.** A stage alone says nothing of its start line's checkpoint and the next (its walk of the
+  notes begins two checkpoints after the line); in the joined route the walk runs on through them, so their slots
+  are cleared.
+- **The roads.** Each road between two stages gets the calls the road kit's finder suggests from its shape (bends as
+  `auto` corners the game grades itself, squares, hairpins, crests), placed as a pace file's notes are, from the
+  road's third checkpoint to the next stage's start line. The joins file's `road_calls` chooses: `"shape"`, the
+  default, or `"none"`, silent from a stage's finish to the next start. The default is `"shape"` because a road of
+  a few hundred metres to a few kilometres driven blind at rally speed is where a call helps most, and the finder's
+  calls are the ones the stage editor offers for a new stage; most roads are gentle and get none (0 to 5 a drive).
+- **Room.** The game's tables hold 4094 notes and 65536 bytes of their words for a course. The stages' own notes
+  that do not fit refuse the build (`the stages' co-driver calls are <n> notes and up to <b> bytes of words along the joined route; the game's tables hold 4094 notes and 65536 bytes`); the roads' calls are laid only while
+  they fit, and those left out are named in the report. The twelve drives have 358 to 1617 notes (Kielder
+  backwards the most) and under 5000 bytes, well within both.
+
+The build's report says what was done: the files placed, the codes cleared, the notes ended at a finish, each road's
+calls (what and where, and any left out with why), and the drive's total against the tables' room.
+
+A check (`src/race/pace_notes_check.rs`, `connected_rallies_say_each_stages_calls`, ignored: it needs a game
+install) builds the twelve drives and compares, stage by stage, what the co-driver says along the joined course
+(`rc2k_core::race::pace_said`) with what the stage says alone: the same notes, in the same order, at the same
+checkpoints, the finish calls and the first note's distance word aside. All 72 stage stretches agree, but for the
+cut notes' grades above.
+
+One bug of the game showed only here: past checkpoint 12 500 every `auto` corner was graded from that checkpoint
+([Fixed bugs](Fixed-bugs)); eight of the twelve drives are longer (Kielder's 22 400 checkpoints).
+
 ## The connected rally's join editor
 
 `tools/programs/connected_editor` is the mode `connected:joins` of the connected rally's mod (`mods/connected`),

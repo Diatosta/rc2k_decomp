@@ -4,6 +4,11 @@ version = 1
 # Connected-rally page). One entry per road between two stages. The commented example below is
 # kept as a reminder of the fields.
 #
+# road_calls = "shape"            # optional, before any [[join]]: the co-driver calls the roads' bends
+#                                 # ("shape", the default: auto corners, squares, hairpins and crests
+#                                 # from each road's shape), or "none" (silent from a stage's finish to
+#                                 # the next stage's start)
+#
 # [[join]]
 # stages = [41, 42]               # the road from stage 41 to stage 42
 # ease = { from = 80.0, to = 80.0 }  # metres the wall and ground take to turn into the road's

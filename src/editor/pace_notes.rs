@@ -12,6 +12,7 @@
 //! mod the game refuses.
 
 use super::state::{Editor, Target};
+use rc2k_core::race::pace_file::CourseRoute;
 #[cfg(feature = "remote")]
 use rc2k_core::race::pace_file::{Anchor, Corner, Phrase};
 use rc2k_core::race::pace_file::{Direction, FILE, Note, Route};

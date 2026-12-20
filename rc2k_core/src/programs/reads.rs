@@ -31,14 +31,15 @@ fn is_level_file(key: &str) -> bool {
     }
 }
 
-/// A mod's stage's files (`stages/<name>/cdat00c`, `stages/<name>/localdat`, `stages/<name>/map.sq`).
+/// A mod's stage's files (`stages/<name>/cdat00c`, `stages/<name>/localdat`, `stages/<name>/map.sq`,
+/// `stages/<name>/pacenotes.toml`).
 fn is_mod_stage_file(key: &str) -> bool {
     key.strip_prefix("stages/")
         .and_then(|rest| rest.split_once('/'))
         .is_some_and(|(name, file)| {
             !name.is_empty()
                 && !name.contains('/')
-                && ["cdat00c", "localdat", "map.sq"].contains(&file)
+                && ["cdat00c", "localdat", "map.sq", "pacenotes.toml"].contains(&file)
         })
 }
 
@@ -55,7 +56,8 @@ fn is_model_file(key: &str) -> bool {
 /// Whether a job of `kind` may read the file with this overlay key (`mods::overlay::checked_key`).
 ///
 /// A course builder reads exactly what a build of a rally's stages needs: the stages' courses,
-/// preferences and maps of the game's own stages and of the mods' stages, the texture info, the
+/// preferences and maps of the game's own stages and of the mods' stages (and a mod stage's pace
+/// notes), the texture info, the
 /// object models and the mod's own data. The key is already checked, so `..` and the like cannot
 /// be in it.
 pub fn may_read(kind: Kind, key: &str) -> bool {
@@ -94,6 +96,7 @@ mod tests {
             "stages/flat/cdat00c",
             "stages/flat/localdat",
             "stages/flat/map.sq",
+            "stages/flat/pacenotes.toml",
             "programs/data.bin",
             "programs/joins.toml",
         ] {

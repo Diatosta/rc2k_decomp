@@ -14,6 +14,7 @@ use super::state::{Editor, Target};
 use crate::platform::ffi::imgui::ui::{
     MouseButton, TabItemFlags, TableColumnFlags, TableFlags, TreeNodeFlags, Ui,
 };
+use rc2k_core::race::pace_file::CourseRoute;
 use rc2k_core::race::pace_file::{Corner, Direction, Note, PaceFile, Phrase, PlaceError, phrases};
 use rc2k_core::race::pace_said::{self, Said};
 use rc2k_core::stage_edit::image::{CourseImage, Point, UNIT, dword};
