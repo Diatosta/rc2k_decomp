@@ -20,9 +20,12 @@ const TILE: usize = 16;
 /// Tiles kept around the route (the game draws a window of eight tiles around the car).
 const MARGIN_TILES: i64 = 5;
 /// How far the land reaches round the route on the page's copy of the map, as a share of the
-/// route's long side, and the most pixels a metre of it is drawn at.
+/// route's long side.
 const PAGE_REACH: f64 = 0.12;
-const PAGE_MOST_SCALE: f64 = 0.5;
+/// The fewest metres the page's copy of the map fits into its room along its longer side (the
+/// route and the land round it): a route shorter than that is drawn as large as one this long,
+/// so a short road fills much of the page and a very short one is not blown up to a few strokes.
+const PAGE_LEAST_SPAN: f64 = 400.0;
 /// How much wider the page's copy draws its lines: it is shrunk further on the page.
 const PAGE_LINE_SCALE: f64 = 2.6;
 /// The file's marker word and version.
@@ -315,7 +318,7 @@ fn picture_of(
 }
 
 /// The page's copy of the map: the same art drawn at the scale that fits the route into the room
-/// the page fits its maps from, over the tiles within a blob's reach of the route, with the route's
+/// the page fits its maps from (a short route as large as one of `PAGE_LEAST_SPAN` metres), over the tiles within a blob's reach of the route, with the route's
 /// two ends placed. The game's page maps are its minimap's art at another scale too.
 fn page_map(drawn: &RouteDrawn, land: &Land) -> Result<Map, EditError> {
     let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
@@ -332,9 +335,8 @@ fn page_map(drawn: &RouteDrawn, land: &Land) -> Result<Map, EditError> {
     // The land reaches this far round the route, in metres.
     let reach = wide.max(tall) * PAGE_REACH;
     let room = crate::programs::route_picture::SOURCE_ROOM;
-    let scale = (room.0 as f64 / (wide + 2.0 * reach))
-        .min(room.1 as f64 / (tall + 2.0 * reach))
-        .min(PAGE_MOST_SCALE);
+    let scale = (room.0 as f64 / (wide + 2.0 * reach).max(PAGE_LEAST_SPAN))
+        .min(room.1 as f64 / (tall + 2.0 * reach).max(PAGE_LEAST_SPAN));
     let tiles = [
         (((wide + 2.0 * reach) * scale / TILE as f64).ceil() as usize).max(1),
         (((tall + 2.0 * reach) * scale / TILE as f64).ceil() as usize).max(1),
@@ -514,6 +516,63 @@ mod tests {
         assert!((found.origin[0] - frame.origin[0]).abs() < 0.13);
         assert!((found.origin[1] - frame.origin[1]).abs() < 0.13);
         assert_eq!(frame_from_markers(&[]), None);
+    }
+
+    /// The page's copy of the map of a straight route `length` metres long, and the pixels between
+    /// its two ends on it.
+    fn page_of_straight(length: f64) -> (Map, f64) {
+        let n = (length / 8.0).round() as usize;
+        let route: Vec<[f64; 2]> = (0..=n)
+            .map(|k| [length * k as f64 / n as f64, 0.0])
+            .collect();
+        let frame = frame_for(&route).unwrap();
+        let timed = [route[0], route[n]];
+        let made = picture_with_land(
+            &frame,
+            &RouteDrawn {
+                route: &route,
+                timed: &timed,
+            },
+            &Land {
+                patches: &[],
+                roads: &[],
+            },
+        )
+        .unwrap();
+        let ends = &made.page.places;
+        assert_eq!(ends.len(), 2);
+        let apart = f64::from(ends[1].x.abs_diff(ends[0].x)) / 4.0;
+        (made.page, apart)
+    }
+
+    #[test]
+    fn a_short_road_is_drawn_on_the_page_as_large_as_a_road_of_the_least_span() {
+        let room = crate::programs::route_picture::SOURCE_ROOM.0 as f64;
+        let most = room / PAGE_LEAST_SPAN;
+        for length in [60.0, 150.0, 300.0] {
+            let (_, apart) = page_of_straight(length);
+            assert!(
+                (apart / length - most).abs() < 0.02,
+                "{length} m: {apart} px"
+            );
+        }
+        // On the stage page the 150 m road runs across most of the picture's width (it took
+        // 75 pixels of 401 when the page's map was drawn at half a pixel a metre at the most).
+        let (page, _) = page_of_straight(150.0);
+        let picture = super::super::menu_picture::render(&page).unwrap();
+        let [start, finish] = picture.markers.unwrap();
+        let apart = f64::from(start.0 - finish.0).hypot(f64::from(start.1 - finish.1));
+        assert!(apart > 200.0, "{apart}");
+    }
+
+    #[test]
+    fn a_long_road_is_fitted_into_the_pages_room() {
+        let room = crate::programs::route_picture::SOURCE_ROOM.0 as f64;
+        let length = 3000.0;
+        let (page, apart) = page_of_straight(length);
+        let fitted = room / (length * (1.0 + 2.0 * PAGE_REACH));
+        assert!((apart / length - fitted).abs() < 0.002, "{apart} px");
+        assert!(page.width as usize * TILE <= crate::programs::route_picture::SOURCE_ROOM.0 + TILE);
     }
 
     #[test]

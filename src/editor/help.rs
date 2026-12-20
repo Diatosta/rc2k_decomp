@@ -379,6 +379,7 @@ const TOPICS: [Topic; 28] = [
             "The editor opens on blank flat ground, in the look (textures, sky, light, weather) of a game stage; the New stage window has \"Look from\" to choose that stage (the scene is the preview).",
             "Name it in the window, and create it: flat ground with a straight road, or a copy of the blank stage as it is now. The Lines tool is then up, ready for the road.",
             "It is saved in the mod at once. The Tools window's \"Stage details\" shows what its page shows (description, length, road surfaces, temperature) and the time of day it starts at, from the stage itself or its base stage, and the figures that differ from the base's are set.",
+            "Its Make the map button draws the stage from above and keeps it as the race's minimap and as the stage page's picture: the whole route fitted to the page, a short road drawn as large as a road of 400 m (so it fills much of the page and is not a speck).",
         ])],
     },
     Topic {
