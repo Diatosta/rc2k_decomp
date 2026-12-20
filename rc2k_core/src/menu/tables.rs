@@ -140,9 +140,13 @@ mod tests {
     // asked of `AdvancedPart`). The lists' hash changed with `DrawProgramScreen` at the end of
     // the stage pages' (the next stage's and the service area's) and the itinerary's draw lists
     // (a program's stage page and itinerary), and again with it at the end of the overall rally
-    // results' draw list (a program's results table).
+    // results' draw list (a program's results table), and again with it at the end of the stage
+    // result's and the arcade's level end's draw lists (a program's result page and banner), and
+    // again with it at the end of the players' results' draw lists, with points and without (a
+    // program's players' results), and again with it at the end of the time trial's best times'
+    // draw list (a program's best times).
     const FROZEN_MENUS: u64 = 0xd143_76d7_df1c_0a5d;
-    const FROZEN_LISTS: u64 = 0x46df_96a7_31ae_817b;
+    const FROZEN_LISTS: u64 = 0x1856_8e07_2d97_7557;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
     /// step by saving, the others by loading.

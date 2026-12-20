@@ -10,7 +10,12 @@
 //! arrows turning through them), with the program's stages and texts; the itinerary is the
 //! championship's list of a rally's stages, with the program's rows; the results table is the
 //! championship's overall results of a rally, with the program's lines and rows, paged as the
-//! game's own. While one is open the screen's own title is blank, and `DrawProgramScreen` draws
+//! game's own; the driver's result page is the single rally's result after its stage, with the
+//! program's lines and driver; the banner is the arcade's lost level, with the program's words;
+//! the players' results are the time trial's results (or, with a points column, the single
+//! rally's of three or four players), with the program's lines and rows; the best times are the
+//! time trial's best times, with the program's lines and rows.
+//! While one is open the screen's own title is blank, and `DrawProgramScreen` draws
 //! the program's title, the mod's line ("mod: <name>") and the question's words. With none open
 //! the screens are as they always were.
 //!
@@ -64,6 +69,38 @@ pub enum Shown {
     Itinerary(rc2k_program::screen::Itinerary),
     /// The results table with the program's lines and rows.
     Results(ResultsOffer),
+    /// The driver's result page with the program's lines and driver.
+    PlayerResult(PlayerResultOffer),
+    /// The banner with the program's words.
+    Banner { text: String },
+    /// The players' results with the program's lines and rows.
+    PlayersResults(PlayersOffer),
+    /// The best times with the program's lines and rows.
+    BestTimes(BestTimesOffer),
+}
+
+/// A program's best times (its texts in the player's language) and the sprite number of each of
+/// its rows' cars, in the rows' order.
+#[derive(Clone)]
+pub struct BestTimesOffer {
+    pub table: rc2k_program::screen::BestTimesTable,
+    pub cars: Vec<u32>,
+}
+
+/// A program's players' results (its texts in the player's language) and the sprite number of
+/// each of its rows' cars, in the rows' order.
+#[derive(Clone)]
+pub struct PlayersOffer {
+    pub table: rc2k_program::screen::PlayersTable,
+    pub cars: Vec<u32>,
+}
+
+/// A program's result page of one driver (its texts in the player's language) and the sprite
+/// number of its car.
+#[derive(Clone)]
+pub struct PlayerResultOffer {
+    pub result: rc2k_program::screen::PlayerResult,
+    pub car: u32,
 }
 
 /// A program's results table (its texts in the player's language) and the sprite number of each
@@ -132,7 +169,7 @@ pub struct View {
     /// The question's words; none on the other screens.
     pub question: Option<String>,
     /// The mod's line stands at the top left: the stage choice has its first row, and the stage
-    /// page, the itinerary and the results table their heading, where the line stands on the
+    /// page, the itinerary and the result pages their heading, where the line stands on the
     /// other screens.
     pub mod_line_left: bool,
 }
@@ -147,7 +184,13 @@ pub fn view() -> Option<View> {
         },
         mod_line_left: matches!(
             open.shown,
-            Shown::Stage(_) | Shown::StagePage(_) | Shown::Itinerary(_) | Shown::Results(_)
+            Shown::Stage(_)
+                | Shown::StagePage(_)
+                | Shown::Itinerary(_)
+                | Shown::Results(_)
+                | Shown::PlayerResult(_)
+                | Shown::PlayersResults(_)
+                | Shown::BestTimes(_)
         ),
     })
 }
@@ -358,7 +401,7 @@ pub fn stage_taken(o: Owners<'static>) -> bool {
     true
 }
 
-// ---- The stage page, the itinerary and the results table ----
+// ---- The stage page, the itinerary and the result pages ----
 
 /// The program's stage page, when one is open: the stage at `index` among its stages (the page
 /// turned to, kept in `event.stage_in_section` while the page is open) and the page's texts.
@@ -404,6 +447,38 @@ pub fn itinerary() -> Option<rc2k_program::screen::Itinerary> {
 pub fn results() -> Option<ResultsOffer> {
     match &open_screen().as_ref()?.shown {
         Shown::Results(offer) => Some(offer.clone()),
+        _ => None,
+    }
+}
+
+/// The program's result page of one driver, when one is open.
+pub fn player_result() -> Option<PlayerResultOffer> {
+    match &open_screen().as_ref()?.shown {
+        Shown::PlayerResult(offer) => Some(offer.clone()),
+        _ => None,
+    }
+}
+
+/// The program's players' results, when they are open.
+pub fn players_results() -> Option<PlayersOffer> {
+    match &open_screen().as_ref()?.shown {
+        Shown::PlayersResults(offer) => Some(offer.clone()),
+        _ => None,
+    }
+}
+
+/// The program's best times, when they are open.
+pub fn best_times() -> Option<BestTimesOffer> {
+    match &open_screen().as_ref()?.shown {
+        Shown::BestTimes(offer) => Some(offer.clone()),
+        _ => None,
+    }
+}
+
+/// The program's banner's words, when one is open.
+pub fn banner() -> Option<String> {
+    match &open_screen().as_ref()?.shown {
+        Shown::Banner { text } => Some(text.clone()),
         _ => None,
     }
 }
@@ -479,9 +554,13 @@ impl KeptChoice {
     fn begin(o: Owners<'static>, shown: &Shown) -> KeptChoice {
         let screens = &o.menus.screens;
         match shown {
-            Shown::Question { .. } | Shown::Picture { .. } | Shown::Itinerary(_) => {
-                KeptChoice::None
-            }
+            Shown::Question { .. }
+            | Shown::Picture { .. }
+            | Shown::Itinerary(_)
+            | Shown::PlayerResult(_)
+            | Shown::PlayersResults(_)
+            | Shown::BestTimes(_)
+            | Shown::Banner { .. } => KeptChoice::None,
             Shown::StagePage(_) => {
                 let mut event = screens.event.write();
                 let kept = KeptChoice::StagePage {
@@ -652,6 +731,23 @@ pub fn show(
         Shown::Results(_) => (
             ScreenId::OverallRallyResults,
             &labels.overall_rally_results_labels,
+        ),
+        Shown::PlayerResult(_) => (ScreenId::StageResult, &labels.stage_result_labels),
+        Shown::Banner { .. } => (
+            ScreenId::ArcadeLevelEndResults,
+            &labels.arcade_level_end_results_labels,
+        ),
+        Shown::PlayersResults(offer) if offer.table.points_heading.is_some() => (
+            ScreenId::SingleRallyThreeFourResults,
+            &labels.single_rally_three_four_results_labels,
+        ),
+        Shown::PlayersResults(_) => (
+            ScreenId::TimeTrialResults,
+            &labels.time_trial_results_labels,
+        ),
+        Shown::BestTimes(_) => (
+            ScreenId::TimeTrialBestTimes,
+            &labels.time_trial_best_times_labels,
         ),
     };
     let label: &'static LabelList = label;
