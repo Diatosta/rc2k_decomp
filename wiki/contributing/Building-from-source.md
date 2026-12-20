@@ -344,7 +344,7 @@ One more variable is read from the environment, not from the file: `RC2K_FEATURE
 features to a build (for example `RC2K_FEATURES=remote ./build.sh linux` for a test build).
 Mods' programs run on one of two engines, chosen by the target, not by a feature: the 64-bit desktop builds
 (`linux`, `windows-x64`, `deck`, `mac`: x86-64 Linux, Windows and macOS, and macOS on Arm) compile a program into the
-machine's code with wasmtime (Cranelift), about eight times faster than the interpreter and about 11 MB more program;
+machine's code with wasmtime (Cranelift), about eight times faster than the interpreter, for about 10 MB more program;
 the others (`windows`, the 32-bit one; `handheld`, `web`, `ios`, `android`) have only the interpreter (wasmi). The
 target table in `Cargo.toml` that links wasmtime and the cfg `compiled_programs` (`rc2k_platform/system_cfgs.rs`) name
 the same systems. For tests and measurements the environment variable `RC2K_PROGRAM_ENGINE` chooses the engine
