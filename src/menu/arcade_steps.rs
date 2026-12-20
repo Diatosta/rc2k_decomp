@@ -100,6 +100,11 @@ pub fn keep_arcade_stage_best(
     record: RecordRef,
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
+    // A mod's level keeps its records in the mods' own store, never in the game's rows, so there
+    // is no stage best to write.
+    if record.table.mod_rally().is_some() {
+        return Ok(());
+    }
     let (_, player) = current(menus, data)?;
     let figure = player.get().figure;
     let speed = record
