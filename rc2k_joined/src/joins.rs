@@ -147,6 +147,8 @@ struct JoinText {
     #[serde(default)]
     corner_opacity: Vec<Spanned<join_edit::CornerLightText>>,
     #[serde(default)]
+    corner_lamp: Vec<Spanned<join_edit::CornerLightText>>,
+    #[serde(default)]
     object: Vec<Spanned<ObjectText>>,
     #[serde(default)]
     lay: Vec<Spanned<join_edit::LayText>>,
@@ -704,6 +706,12 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
                 .map_err(|w| bad("a corner opacity", w))?;
             entries.push(Entry::CornerOpacity(c.get_ref().clone()));
         }
+        for c in &join.corner_lamp {
+            c.get_ref()
+                .lamp_edit()
+                .map_err(|w| bad("a corner lamp", w))?;
+            entries.push(Entry::CornerLamp(c.get_ref().clone()));
+        }
         entries.extend(join.run.iter().map(|r| Entry::Run(r.get_ref().clone())));
         entries.extend(
             join.ground
@@ -1149,6 +1157,10 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
             for c in &join.corner_opacity {
                 let l = line_of(source, c.span().start);
                 out.edits.push(edit(l, c.get_ref().opacity_edit())?);
+            }
+            for c in &join.corner_lamp {
+                let l = line_of(source, c.span().start);
+                out.edits.push(edit(l, c.get_ref().lamp_edit())?);
             }
             for t in &join.lay {
                 let l = line_of(source, t.span().start);

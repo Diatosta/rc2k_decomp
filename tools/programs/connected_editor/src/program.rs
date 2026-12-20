@@ -747,8 +747,9 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::ObjectsAway { at } => objects_away(at),
         HostEditIn::ObjectsMoved { at, by, turn } => objects_moved(at, *by, *turn),
         HostEditIn::Sculpted { moves } => sculpted(moves),
-        HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
-        HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
+        HostEditIn::LightTo(value) => light_places(LightBy::To(*value), Lit::Light),
+        HostEditIn::LightStep(by) => light_places(LightBy::Step(*by), Lit::Light),
+        HostEditIn::LampTo(value) => light_places(LightBy::To(*value), Lit::Lamp),
         HostEditIn::LightCorners { lights, faces } => {
             corners_as_taken(TakenCorners::Light, *lights, faces)
         }
@@ -1518,9 +1519,19 @@ fn places_of_picked_faces(points: &mut Points) -> Result<Vec<PlaceCorners>, Stri
     Ok(found)
 }
 
-/// The picked places' corners lit; with no place picked, every corner of the picked faces. A few
-/// places or faces make an entry each (of the corners there), a selection entries of many corners.
-fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
+/// Which light of corners an edit changes.
+#[derive(Clone, Copy, PartialEq)]
+enum Lit {
+    /// Their own light.
+    Light,
+    /// Their lamp light: how much of the stage's lamps' light is added to it at night.
+    Lamp,
+}
+
+/// The picked places' corners lit (or given lamp light); with no place picked, every corner of the
+/// picked faces. A few places or faces make an entry each (of the corners there), a selection
+/// entries of many corners.
+fn light_places(light: LightBy, lit: Lit) -> Result<Vec<Op>, String> {
     let mut points = Points::default();
     let sources = info()?.sources;
     // The corners at the picked places; with no place picked, every corner of the picked faces.
@@ -1550,12 +1561,16 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
         LightBy::Step(v) => (None, Some(v)),
     };
     let make = |corners, runs| {
-        Entry::CornerLight(CornerLightText {
+        let text = CornerLightText {
             corners,
             to,
             step,
             runs,
-        })
+        };
+        match lit {
+            Lit::Light => Entry::CornerLight(text),
+            Lit::Lamp => Entry::CornerLamp(text),
+        }
     };
     let mut names = Names::default();
     let mut named = |here: &[(FaceRecord, usize)]| {
@@ -1573,18 +1588,23 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
         let all: Vec<(FaceRecord, usize)> = places.into_iter().flatten().collect();
         ops = corner_ops(named(&all)?, make)?;
     }
-    let words = match light {
-        LightBy::To(v) => format!("set to {v}"),
-        LightBy::Step(v) if v < 0 => format!("darkened by {}", -v),
-        LightBy::Step(v) => format!("lightened by {v}"),
+    let words = match (light, lit) {
+        (LightBy::To(0), Lit::Lamp) => "taken off".to_owned(),
+        (LightBy::To(v), _) => format!("set to {v}"),
+        (LightBy::Step(v), _) if v < 0 => format!("darkened by {}", -v),
+        (LightBy::Step(v), _) => format!("lightened by {v}"),
+    };
+    let (label, what) = match lit {
+        Lit::Light => ("light corners", "light"),
+        Lit::Lamp => ("lamp light of corners", "lamp light"),
     };
     Ok(vec![
         Op::Group {
-            label: "light corners".into(),
+            label: label.into(),
             ops,
         },
         status(
-            format!("the light of {corners_lit} corner(s) {words}"),
+            format!("the {what} of {corners_lit} corner(s) {words}"),
             false,
         ),
     ])
@@ -1743,7 +1763,7 @@ fn panel() -> Result<Page, String> {
                 value: total.to_string(),
             },
             Widget::Text(
-                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates, G and the handle move places or faces whole, the Light section lights them."
+                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates, G and the handle move places or faces whole, the Light section lights them (and sets or clears their lamp light, the light of a night stage's street lamps)."
                     .into(),
             ),
         ]))
@@ -1769,6 +1789,11 @@ fn names_of(entry: &Entry) -> Vec<(&'static str, FaceRef, [u8; 4])> {
             .corners
             .iter()
             .map(|k| ("faded", k.face.clone(), YELLOW))
+            .collect(),
+        Entry::CornerLamp(c) => c
+            .corners
+            .iter()
+            .map(|k| ("lamp", k.face.clone(), YELLOW))
             .collect(),
         Entry::FacesOver(o) => o
             .faces

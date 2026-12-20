@@ -594,6 +594,9 @@ the section says the light the corners have now, or "mixed" with the least and t
 are saved in the edit list as `[[light]]` tables, one for each face (`face`, `from`: the four lights the file has, `to`: the four it
 gets), checked against the file as a look is; a list without any is read as one with none. In a mod's mode that builds the course the mode has its own
 entry kind (see [Mod programs](Connected-rally-internals#the-connected-rallys-join-editor)) and the panel here refuses, saying so.
+In the connected rally's join editor the section also sets and clears the picked corners' **lamp light** (the light of a night
+stage's street lamps, added to a lamp-lit face's corners by an amount at each; *Lamp light of corners* entries, see
+[the join editor](Connected-rally-internals#the-connected-rallys-join-editor)).
 
 **In a mod's mode every tool works.** In a course a mod's program builds (the connected rally's join editor) the tools of the stage editor all work as in a stage, and each of them is kept as entries of the mode's document instead of the stage's edit list: moving faces and single corners (with the handle, G or the coordinates), Del, Ctrl+J, Ctrl+T, the texture list, the switches, the Light section, the picture over a face, New face, the Lines tool (walls too), and New object (an object put; an object moved, turned or deleted as any face is, by picking it). A tool's step is one step of undo (two when one move takes faces and objects together). [Mod programs](Connected-rally-internals#the-connected-rallys-join-editor) has the entries.
 
