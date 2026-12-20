@@ -1425,7 +1425,7 @@ pub(super) mod tests {
     #[ignore = "builds the lines file RC2K_LAND_GRAIN_LINES names at every face size of the land"]
     fn every_land_face_size_of_a_lines_file() {
         use super::super::check::MOST_FACES;
-        use crate::race::loading::FIRST_PART;
+        use crate::race::loading::MOD_COURSE_ROOM;
         let path = std::env::var("RC2K_LAND_GRAIN_LINES").expect("RC2K_LAND_GRAIN_LINES");
         let list = EditList::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
         let checks = std::env::var("RC2K_LAND_GRAIN_CHECKS").is_ok();
@@ -1470,14 +1470,14 @@ pub(super) mod tests {
                 Ok(b) => {
                     let bytes = b.image.pack().len();
                     print!(
-                        "GRAIN {} m reach {} m: {} faces ({:.1} % of {MOST_FACES}), {} points, {} bytes ({:.1} % of {FIRST_PART}), built in {took:.1} s",
+                        "GRAIN {} m reach {} m: {} faces ({:.1} % of {MOST_FACES}), {} points, {} bytes ({:.1} % of {MOD_COURSE_ROOM}), built in {took:.1} s",
                         step / 1000,
                         reach / 1000,
                         b.image.faces.len(),
                         100.0 * b.image.faces.len() as f64 / MOST_FACES as f64,
                         b.image.points.len(),
                         bytes,
-                        100.0 * bytes as f64 / FIRST_PART as f64,
+                        100.0 * bytes as f64 / MOD_COURSE_ROOM as f64,
                     );
                     if std::env::var("RC2K_LAND_GRAIN_CRACKS").is_ok() {
                         let at = |p: u32| {
@@ -1560,6 +1560,73 @@ pub(super) mod tests {
                 }
             }
         }
+    }
+
+    /// A mod's stage past the course file's room: the owner's track of 14 December with its land in
+    /// 1 m faces is applied, passes the checks a saved stage is held to, and is read back as the
+    /// race holds such a course (whole) and as the editor opens it, equal to what was made.
+    #[test]
+    fn a_stage_past_the_course_files_room_applies_saves_and_reads_back_equal() {
+        use super::super::check::course_problem;
+        use super::super::road_apply::course_file;
+        use crate::race::extended_course::{ExtraTexture, Extras, split};
+        use crate::race::loading::{
+            FIRST_PART, MOD_COURSE_ROOM, is_held_whole, read_course, read_wide_course,
+        };
+        let list = EditList::parse(include_str!("testdata/owner_track_1214_lines.toml")).unwrap();
+        let roads = roads_of(
+            &list,
+            LandBuild::Eased,
+            JunctionBuild::Patch,
+            Some((1_000, DEFAULT_LAND_REACH)),
+        );
+        let built = build(&roads).unwrap();
+        // The textures past the first 256 the roads use, listed with a kind each (the test's picture
+        // records have 400).
+        let extras = Extras {
+            textures: (256..400)
+                .map(|_| ExtraTexture {
+                    kind: 1,
+                    ..ExtraTexture::default()
+                })
+                .collect(),
+            ..Extras::default()
+        };
+        let file = course_file(&built, &extras, "road line 1").unwrap();
+        assert!(
+            file.len() > FIRST_PART && file.len() <= MOD_COURSE_ROOM,
+            "{} bytes",
+            file.len()
+        );
+        assert_eq!(course_problem(&file), None);
+        // `RC2K_PAST_ROOM_COURSE` names a file the course is written into (a stage to race it on).
+        if let Ok(out) = std::env::var("RC2K_PAST_ROOM_COURSE") {
+            std::fs::write(out, &file).unwrap();
+        }
+        // The race: past the file's room the course is held whole, not read as the game's own.
+        assert!(is_held_whole(file.len()));
+        let parts = split(&file).unwrap();
+        assert!(parts.extended);
+        let course_bytes = parts.course;
+        assert!(read_course(course_bytes).is_err());
+        let course = read_wide_course(course_bytes).unwrap();
+        let (faces, points) = (built.image.faces.len(), built.image.points.len());
+        assert_eq!(course.header[2] as usize, faces);
+        assert_eq!(course.header[3] as usize, points);
+        let records_end = 0x100 + course.records.len();
+        assert_eq!(course.records, course_bytes[0x100..records_end]);
+        assert_eq!(
+            course.faces,
+            course_bytes[records_end..records_end + faces * 0x40]
+        );
+        let points_at = records_end + faces * 0x40;
+        assert_eq!(course.points[..points * 12], course_bytes[points_at..]);
+        // The editor: the file opens as the course it was made of.
+        let (opened, opened_extras) = CourseImage::parse_file(&file).unwrap();
+        // The faces' own picture corners go into the image (`CourseImage::pictures`).
+        assert_eq!(opened_extras.textures, parts.extras.textures);
+        assert_eq!(opened.to_file(&opened_extras).unwrap(), file);
+        assert_eq!((opened.faces.len(), opened.points.len()), (faces, points));
     }
 
     #[test]

@@ -74,15 +74,26 @@ pub fn read_course(file: &[u8]) -> Result<Course, Invalid> {
     })
 }
 
-/// The most bytes a course made by a program may fill (`programs::limits::MAX_COURSE_BYTES`).
-pub const MOST_WIDE: usize = 64 << 20;
+/// The most bytes a mod's course may fill: one a program builds (`programs::limits::MAX_COURSE_BYTES`)
+/// and a stage the stage editor makes or edits alike. The game's own stages keep `FIRST_PART`. A
+/// course reaches the most faces the game holds (`faces::ROOM_FACES`, 32 MB of faces) well before
+/// this room in practice.
+pub const MOD_COURSE_ROOM: usize = crate::programs::limits::MAX_COURSE_BYTES;
 
-/// A course held whole in memory, as a program builds it (a joined rally's course is larger than a
-/// course file's room): taken apart by the counts in its header as `read_course` does, but not held
-/// to `FIRST_PART` bytes. The scene points keep a room of `FIRST_PART` bytes for the points the
-/// drawing makes. Refused: a course longer than `MOST_WIDE` and the counts `read_course` refuses.
+/// Whether a mod's course of `length` bytes is held whole in memory (`read_wide_course`): one past
+/// the course file's room. One that fits it is read as the game's own are (`read_course`), so what
+/// loaded before loads the same.
+pub fn is_held_whole(length: usize) -> bool {
+    length > FIRST_PART
+}
+
+/// A course held whole in memory, as a program builds it or a mod's stage past the course file's
+/// room: taken apart by the counts in its header as `read_course` does, but not held to
+/// `FIRST_PART` bytes. The scene points keep a room of `FIRST_PART` bytes for the points the
+/// drawing makes. Refused: a course longer than `MOD_COURSE_ROOM` and the counts `read_course`
+/// refuses.
 pub fn read_wide_course(file: &[u8]) -> Result<Course, Invalid> {
-    if file.len() > MOST_WIDE {
+    if file.len() > MOD_COURSE_ROOM {
         return Err(Invalid("a built course larger than the game takes"));
     }
     let mut header = [0u32; HEADER_WORDS];
@@ -328,7 +339,7 @@ mod tests {
         let mut wrapped = file(0, 0, 0);
         wrapped[4..8].copy_from_slice(&0x0800_0000u32.to_le_bytes());
         assert!(read_wide_course(&wrapped).is_err());
-        assert!(read_wide_course(&vec![0; MOST_WIDE + 1]).is_err());
-        assert!(read_wide_course(&vec![0; MOST_WIDE]).is_ok());
+        assert!(read_wide_course(&vec![0; MOD_COURSE_ROOM + 1]).is_err());
+        assert!(read_wide_course(&vec![0; MOD_COURSE_ROOM]).is_ok());
     }
 }

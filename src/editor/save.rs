@@ -218,6 +218,15 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
     }
     let parent = file.parent().ok_or("the edit list has no folder")?;
     let text = list.to_text_with(&crate::mods::assets()).map_err(|e| e.0)?;
+    // A list the stage load could not read back is not written.
+    let most = rc2k_core::stage_edit::edits::MOST_BYTES;
+    if text.len() >= most {
+        return Err(format!(
+            "the edits of stage {} make a list of {} bytes, and the game reads lists of less than {most}: make it a stage of the mod instead (New stage of a mod from this one)",
+            super::words::stage(list.stage),
+            text.len()
+        ));
+    }
     std::fs::create_dir_all(parent)
         .and_then(|()| write_atomic(&file, text))
         .map_err(|e| format!("{}: {e}", file.display()))?;

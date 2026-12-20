@@ -4,7 +4,7 @@
 use super::image::{CHAIN, CHAIN_BACK, CourseImage, FaceBytes, MARKER, dword};
 use crate::race::checkpoints::MOST_CHECKS;
 use crate::race::faces::{BYTE_TEXTURES, second_texture_of, texture_of};
-use crate::race::loading::FIRST_PART;
+use crate::race::loading::MOD_COURSE_ROOM;
 
 /// The most faces a course has (the header's count must be below the room faces are held in).
 pub const MOST_FACES: usize = crate::race::faces::ROOM_FACES - 1;
@@ -78,9 +78,9 @@ pub fn texture_problem(image: &CourseImage, table: &[u32]) -> Option<String> {
 /// The first reason `file` is not a course the game can run as a stage, or `None`. The game's own
 /// files are all right; the reasons are what a made file can get wrong.
 pub fn course_problem(file: &[u8]) -> Option<String> {
-    if file.len() > FIRST_PART {
+    if file.len() > MOD_COURSE_ROOM {
         return Some(format!(
-            "the course is {} bytes, more than the {FIRST_PART} the game has room for",
+            "the course is {} bytes, more than the {MOD_COURSE_ROOM} the game has room for",
             file.len()
         ));
     }
@@ -304,7 +304,7 @@ mod tests {
             })
             .contains("no timed place")
         );
-        let big = vec![0u8; FIRST_PART + 1];
+        let big = vec![0u8; MOD_COURSE_ROOM + 1];
         assert!(course_problem(&big).unwrap().contains("room"));
     }
 
