@@ -21,6 +21,7 @@
 use super::EditError;
 use super::face_pictures::tile_corners;
 use super::image::{Point, UNIT};
+use super::land_ease::{LandAlong, LandCut};
 use super::lines::Line;
 use super::look::Look;
 use super::new_stage::HEIGHT;
@@ -28,7 +29,7 @@ use super::patch_corner::{Corner, MOST_NOSE_REACH};
 use super::plan_map::{self, Cell, Pt, Segment};
 use super::road_junction::Resolved;
 use super::road_line::{
-    Band, CornerFill, Laid, LaidFace, Mitre, Prep, Road, V2, dist, side_of, sub,
+    Band, CornerFill, Laid, LaidFace, Mitre, Prep, Road, V2, dist, side_of, sub, unit,
 };
 use super::road_network::{NetRoad, Network, PlaceOverride, RoadEnd};
 use super::road_rivals::Footprint;
@@ -350,6 +351,97 @@ pub(super) fn surface_of(
         })
         .collect();
     Surface::new(roads)
+}
+
+/// How far apart the edge of a road's land is looked at between two cuts of the road for what
+/// the junctions' surface does to it, in metres (`land_on_surface`).
+const LAND_EDGE_STEP: f64 = 1.0;
+/// How far the junctions' surface may leave the straight between two cuts' edges, in metres,
+/// before the road's land is given cuts between them (`land_on_surface`).
+const LAND_EDGE_OFF: f64 = 0.005;
+
+/// The land of a road hung from the roads' edges as the junctions lay them: its cuts `cuts` (at
+/// the ways `ways` along the road, whose points set the land `along`), each side's edge moved
+/// from the height the road has alone to the height the corners of the patches have at the end
+/// of its verge (`surface`'s level there; `road` is the road's place in the order of strength).
+/// The two differ where a road gives way to a stronger one over the blend length, and on the
+/// inside of a square corner of a climbing road, where the level turns from the one leg's to the
+/// other's: the land beside the road would hang from a height the verge is not laid at, and the
+/// ground in the gore between the two roads (or legs) would step up or down to the verge in a
+/// thin steep face. Between two cuts the land's edge runs straight, so where the surface does
+/// not (it gives way along a curve) the land is given cuts between them, `LAND_EDGE_STEP`
+/// apart. Where the road is alone and turns no square corner, the cuts are as they were.
+pub(super) fn land_on_surface(
+    surface: &Surface,
+    road: usize,
+    cuts: &[LandCut],
+    ways: &[f64],
+    along: &LandAlong,
+) -> Result<Vec<LandCut>, EditError> {
+    if cuts.len() != ways.len() {
+        return Err(EditError::new(format!(
+            "a road's land has {} cuts and the road {}",
+            cuts.len(),
+            ways.len()
+        )));
+    }
+    // The way across the road at each cut: square to the road where it runs straight through the
+    // cut, and along the line that halves the turn where it turns there (the places before and
+    // after the cut are the nearest that are not its own place).
+    let across = |k: usize| -> Result<V2, EditError> {
+        let here = cuts[k].place;
+        let before = cuts[..k].iter().rev().find(|c| c.place != here);
+        let after = cuts[k + 1..].iter().find(|c| c.place != here);
+        let along = match (
+            before.map(|c| unit(sub(here, c.place))),
+            after.map(|c| unit(sub(c.place, here))),
+        ) {
+            (Some(u), Some(v)) if u[0] + v[0] != 0.0 || u[1] + v[1] != 0.0 => {
+                unit([u[0] + v[0], u[1] + v[1]])
+            }
+            (Some(u), _) => u,
+            (None, Some(v)) => v,
+            (None, None) => {
+                return Err(EditError::new(
+                    "a road's land has all its cuts at one place: it has no way across",
+                ));
+            }
+        };
+        Ok(side_of(along))
+    };
+    let mut out: Vec<LandCut> = Vec::with_capacity(cuts.len());
+    for k in 0..cuts.len() {
+        let off = surface.edges_off_own(road, cuts[k].place, across(k)?, cuts[k].inner);
+        out.push(cuts[k].raised(off));
+        let Some(next) = cuts.get(k + 1) else {
+            break;
+        };
+        let length = dist(cuts[k].place, next.place);
+        let parts = (length / LAND_EDGE_STEP).ceil() as usize;
+        if parts < 2 {
+            continue;
+        }
+        let end = surface.edges_off_own(road, next.place, across(k + 1)?, next.inner);
+        let way = side_of(unit(sub(next.place, cuts[k].place)));
+        let between: Vec<(f64, LandCut, [f64; 2])> = (1..parts)
+            .map(|j| {
+                let t = j as f64 / parts as f64;
+                let here = along.at(ways[k] + (ways[k + 1] - ways[k]) * t);
+                let cut = LandCut::between(&cuts[k], next, t, here);
+                let off = surface.edges_off_own(road, cut.place, way, cut.inner);
+                (t, cut, off)
+            })
+            .collect();
+        let straight = between.iter().all(|(t, _, by)| {
+            (0..2).all(|side| {
+                (by[side] - (off[side] + (end[side] - off[side]) * t)).abs() <= LAND_EDGE_OFF
+            })
+        });
+        if !straight {
+            out.extend(between.into_iter().map(|(_, cut, by)| cut.raised(by)));
+        }
+    }
+    Ok(out)
 }
 
 /// The lines with the heights of the ends that lie on a stronger road filled in: a secondary road
@@ -2295,20 +2387,45 @@ pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Repo
     }
     let mut out_faces: Vec<LaidFace> = Vec::new();
     let mut sources: Vec<(usize, usize)> = Vec::new();
+    let mut report = Report::default();
+    let mut pictures: Vec<(usize, PictureCorners)> = Vec::new();
     for (road, laid) in input.laid.iter().enumerate() {
         for (f, face) in laid.faces.iter().enumerate() {
-            if !taken[road][f] {
-                out_faces.push(LaidFace {
-                    corners: face.corners.map(|c| c + offsets[road]),
-                    ..*face
-                });
-                sources.push((road, f));
+            if taken[road][f] {
+                continue;
             }
+            let mut kept_face = LaidFace {
+                corners: face.corners.map(|c| c + offsets[road]),
+                ..*face
+            };
+            // A face bent in at a corner (ground on the inside of a bend, where the road's edge
+            // turns more than the ground's rim) is drawn the right way up from its next corner
+            // on, and shows its picture as before.
+            if let Some(order) = bent_in_order(face.corners.map(|c| grid(laid.points[c as usize])))
+            {
+                kept_face.corners = order.map(|k| kept_face.corners[k]);
+                kept_face.opacity = order.map(|k| face.opacity[k]);
+                if !input.pictures.laid_from_world(&face.look) {
+                    match input.pictures.corners(&face.look) {
+                        Some(whole) => pictures.push((out_faces.len(), order.map(|k| whole[k]))),
+                        None => report.whole_picture += 1,
+                    }
+                    if face.look.second_texture != 0 {
+                        match input.pictures.over_corners(&face.look) {
+                            Some(whole) => pictures.push((
+                                out_faces.len() | OVER_PICTURE as usize,
+                                order.map(|k| whole[k]),
+                            )),
+                            None => report.over_whole += 1,
+                        }
+                    }
+                }
+            }
+            out_faces.push(kept_face);
+            sources.push((road, f));
         }
     }
     let nominal: Vec<f64> = input.laid.iter().map(|l| tile_length(&l.along)).collect();
-    let mut report = Report::default();
-    let mut pictures: Vec<(usize, PictureCorners)> = Vec::new();
     let mut made: Vec<Made> = Vec::new();
     for members in patches.values() {
         work.look()?;
@@ -4228,6 +4345,20 @@ pub(super) fn inner_diagonal(ring: &[Pt]) -> bool {
     turn(ring[0], ring[1], ring[3]) < 0 && turn(ring[2], ring[3], ring[1]) < 0
 }
 
+/// The order to tell a four-cornered face's corners in (as numbers of its corners now) for it to be
+/// drawn the right way up, where it is not: a face running clockwise, bent in at a corner so that
+/// the diagonal it is drawn across (between its corners 1 and 2) lies outside it, while its other
+/// diagonal lies inside. None for a face drawn rightly, a triangle, and a face no order cures.
+fn bent_in_order(at: [Pt; 4]) -> Option<[usize; 4]> {
+    // The ring from each corner on, in the face's order of corners.
+    const AS_TOLD: [usize; 4] = [0, 1, 3, 2];
+    const ONE_ON: [usize; 4] = [1, 3, 2, 0];
+    let ring = |order: [usize; 4]| order.map(|k| at[k]);
+    let whole = at[2] != at[3] && shoelace(&ring(AS_TOLD)) < 0;
+    (whole && !inner_diagonal(&ring(AS_TOLD)) && inner_diagonal(&ring(ONE_ON)))
+        .then_some([ONE_ON[0], ONE_ON[1], ONE_ON[3], ONE_ON[2]])
+}
+
 /// The corners of a cell (counter-clockwise) as the face's outline runs: clockwise, from the corner
 /// nearest `first`.
 pub(super) fn clockwise_from(ccw: &[Pt], first: Pt) -> Vec<Pt> {
@@ -4932,25 +5063,52 @@ mod tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
+    /// Whether a half of a face with its corners at `at` is drawn turned over (as `turned_over`
+    /// tells it of a stage built).
+    fn half_turned_over(at: [Pt; 4]) -> bool {
+        [[0, 1, 2], [3, 2, 1]].iter().any(|h| {
+            let (a, p, q) = (at[h[0]], at[h[1]], at[h[2]]);
+            (p.x - a.x) * (q.y - a.y) - (p.y - a.y) * (q.x - a.x) > 0
+        })
+    }
+
+    #[test]
+    fn a_face_bent_in_at_a_corner_is_told_from_its_next_corner_on() {
+        // Ground on the inside of a bend: its corner 3 lies inside the triangle of the others.
+        let bent = [
+            Pt::new(-69_090, 43_673),
+            Pt::new(-68_917, 44_276),
+            Pt::new(-68_759, 42_410),
+            Pt::new(-68_886, 43_542),
+        ];
+        assert!(half_turned_over(bent));
+        let order = bent_in_order(bent).expect("the face is bent in");
+        assert_eq!(order, [1, 3, 0, 2]);
+        let told = order.map(|k| bent[k]);
+        assert!(!half_turned_over(told));
+        assert_eq!(bent_in_order(told), None);
+        // A face drawn rightly and a triangle stay as they are told.
+        let square = [
+            Pt::new(0, 0),
+            Pt::new(0, 100),
+            Pt::new(100, 0),
+            Pt::new(100, 100),
+        ];
+        assert!(!half_turned_over(square));
+        assert_eq!(bent_in_order(square), None);
+        assert_eq!(bent_in_order([bent[0], bent[1], bent[2], bent[2]]), None);
+    }
+
     #[test]
     fn a_crossroads_on_a_slope_is_laid() {
         let mut main = j::sloping_main(60.0);
         main.0.points.truncate(3);
         let cross = road(2, &[(300.0, -120.0), (300.0, 120.0)], false);
         let bad = report("crossroads on 20 %", vec![main, cross], [300.0, 0.0], 0);
-        // Known, and the junction builder's to cure: with the land past the roads' ground laid
-        // below the flat height too, the tiles of the crossing road's ground along the outer edge
-        // of the main road's (z -40 m and 40 m, x 323 to 339 m) take the land's height at their
-        // corners only, while the main road's ground has its cuts' points on that edge: 4 T
-        // cracks, of 0.124 m at the first and at most 0.32 m. Nothing else is reported.
-        assert_eq!(bad.len(), 1, "{}", bad.join("\n"));
-        assert!(
-            bad[0].starts_with("crossroads on 20 %: 4 T cracks, the first: face 588")
-                && bad[0]
-                    .ends_with("corner at x 328.00, z -40.00 is -0.124 m off the edge's height"),
-            "{}",
-            bad[0]
-        );
+        // (The land past the roads' ground is no plane on a slope: where the crossing road's ground
+        // lies along the outer edge of the main road's, whose cuts have their points on that edge,
+        // its faces are cut at those points and no corner lies on an edge off its height.)
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
     #[test]
@@ -5373,16 +5531,52 @@ mod tests {
                 "{junctions:?}: {} edges in the air: {air:?}",
                 air.len()
             );
-            // No face of a road, a sidewalk or a verge stands up from the surface anywhere on the
-            // stage (the hubs' corners do, on this land).
+            // With patches the surface has no gap within 40 m of any junction: the ground in the
+            // gore between two roads (or the two legs of a square corner) at different levels
+            // hangs from the roads' edges as the junction lays them, so no face of it stands steep
+            // beside a verge (the gap finder takes a face that steep for a wall, and its
+            // neighbour's edge for open).
             if junctions == JunctionBuild::Patch {
-                // (The eased land is laid by its own rule, with its own rises: the ground's
-                // peaks are not told of it.)
+                let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+                let net = super::super::road_network::of_lines(&refs, &[]).unwrap();
+                let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
+                    .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+                    .collect();
+                for place in net.places.iter().filter(|p| p.is_meeting()) {
+                    let gaps = crate::stage_edit::gaps::gaps(
+                        &b.image,
+                        (place.at[0], place.at[1]),
+                        40.0,
+                        &drawn,
+                    );
+                    assert!(
+                        gaps.is_empty(),
+                        "{} gaps at {:?}: {:?}",
+                        gaps.len(),
+                        place.at,
+                        gaps[0]
+                    );
+                }
+                // No face of a road, a sidewalk or a verge stands up from the surface anywhere
+                // on the stage (the hubs' corners do, on this land), and the ground has no peak
+                // and no hollow.
+                // (The land past the roads' ground is laid by its own rule, with its own rises:
+                // the ground's peaks and hollows are looked for round the junctions.)
                 let stood: Vec<_> = upright(&b, [0.0, 0.0], f64::INFINITY)
                     .into_iter()
-                    .filter(|s| s.1 != Band::Ground)
+                    .filter(|s| {
+                        s.1 != Band::Ground
+                            || net.places.iter().filter(|p| p.is_meeting()).any(|p| {
+                                (s.3[0] - p.at[0]).abs() <= 40.0 && (s.3[2] - p.at[1]).abs() <= 40.0
+                            })
+                    })
                     .collect();
-                assert!(stood.is_empty(), "faces standing up: {stood:?}");
+                assert!(
+                    stood.is_empty(),
+                    "faces standing up, peaks and hollows: {stood:?}"
+                );
+                let cracks = t_cracks(&b);
+                assert!(cracks.is_empty(), "{} cracks: {cracks:?}", cracks.len());
             }
             // About twice the banked stage's faces (13,186 with patches, 10,948 with hubs).
             assert!(
@@ -5592,14 +5786,13 @@ mod tests {
         );
         let b = build_all(&roads);
         // No face of a road, a sidewalk or a verge stands up from the surface anywhere on the
-        // stage. Of the ground's corners three are left hollows, the junction builder's to cure:
-        // where two roads lie in cuttings by a junction the ground between them, as the surface
-        // gives it, dips under the corners round it (0.37 m in the roads' own ground; 0.34 m and
-        // 0.31 m at two places of the land laid past it, below the flat height).
+        // stage, and the ground has no peak and no hollow of its own (where two roads lie in
+        // cuttings by a junction the ground between them hangs from the edges the junction lays).
         let stood = upright(&b, [0.0, 0.0], f64::INFINITY);
-        let (ground, hard): (Vec<_>, Vec<_>) = stood.into_iter().partition(|s| s.1 == Band::Ground);
-        assert!(hard.is_empty(), "faces standing up: {hard:?}");
-        assert!(ground.len() <= 3, "the ground's peaks and pits: {ground:?}");
+        assert!(
+            stood.is_empty(),
+            "faces standing up, peaks and hollows: {stood:?}"
+        );
         // Every cut face shows its part of its tile's picture: no picture is missing.
         assert!(
             !b.notes.iter().any(|n| n.contains("whole picture")),
@@ -5616,30 +5809,15 @@ mod tests {
             .map(|p| p.at)
             .collect();
         assert_eq!(places.len(), 15);
-        // What is left at each place: (squeezed pictures, gaps); nothing at a place not named. No
-        // picture is squeezed: a rounded corner's fill shows its road's picture turned over the
-        // road's edge, as large as the road shows it (faces too small to see, under a hundredth of
-        // a square metre, are not counted). The gaps are edges of the ground: its own rim where it
-        // runs within the 40 m looked at (a road's end, the inside of a bend), and thin steep
-        // faces in the ground between two roads that lie at different levels.
-        let allowed = |at: [f64; 2]| -> (usize, usize) {
-            let near = |x: f64, z: f64| (at[0] - x).abs() < 1.0 && (at[1] - z).abs() < 1.0;
-            let table = [
-                (-452.4, -175.0, 0, 1),
-                (-746.9, -650.4, 0, 3),
-                (50.6, -72.6, 0, 2),
-                (-720.3, 352.2, 0, 2),
-                (-785.7, 406.3, 0, 1),
-                (-607.3, -469.4, 0, 5),
-            ];
-            table
-                .iter()
-                .find(|t| near(t.0, t.1))
-                .map_or((0, 0), |t| (t.2, t.3))
-        };
-        // (One thin face, a hand's width across, is left turned over.)
+        // Nothing is left at any place. No picture is squeezed: a rounded corner's fill shows its
+        // road's picture turned over the road's edge, as large as the road shows it (faces too
+        // small to see, under a hundredth of a square metre, are not counted). And the surface has
+        // no gap within 40 m: the land goes on past the roads' ground, and the ground between two
+        // roads at different levels hangs from the edges the junction lays, with no thin steep
+        // face in it.
+        // No face is turned over, the ground bent in on the inside of a road's bend neither.
         let turned = turned_over(&b);
-        if turned.len() > 1 {
+        if !turned.is_empty() {
             bad.push(format!("{} faces turned over: {turned:?}", turned.len()));
         }
         let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
@@ -5647,7 +5825,7 @@ mod tests {
             .collect();
         for at in &places {
             let gaps = crate::stage_edit::gaps::gaps(&b.image, (at[0], at[1]), 40.0, &drawn);
-            if gaps.len() > allowed(*at).1 {
+            if !gaps.is_empty() {
                 bad.push(format!("{} gaps at {at:?}: {:?}", gaps.len(), gaps[0]));
             }
             {
@@ -5674,7 +5852,7 @@ mod tests {
             }
             let wrong = squeezed(&b, *at, 20.0);
             eprintln!("place {at:?}: squeezed {} gaps {}", wrong.len(), gaps.len());
-            if wrong.len() > allowed(*at).0 {
+            if !wrong.is_empty() {
                 bad.push(format!(
                     "{} squeezed pictures at {at:?}: {wrong:?}",
                     wrong.len()
@@ -5865,28 +6043,35 @@ mod tests {
         }
         // The ground's peaks and pits: by each corner that only the ground's faces have, the
         // lowest and the highest of the other corners of its faces, and one of its faces.
-        let mut round: BTreeMap<u32, (bool, [f64; 2], u32)> = BTreeMap::new();
+        // (A corner is a place: the land past the roads' ground has points of its own at the
+        // places of the ground's rim, and the faces of both meet there.)
+        let mut round: BTreeMap<Point, (bool, [f64; 2], u32)> = BTreeMap::new();
         for (n, f) in b.image.faces.iter().enumerate() {
             if !is_drawn(f) {
                 continue;
             }
             let ground = b.bands.get(n) == Some(&Band::Ground);
-            let ids = b.image.corner_numbers(f);
-            for &q in &ids {
+            let at: Vec<Point> = b
+                .image
+                .corner_numbers(f)
+                .iter()
+                .map(|&q| b.image.points[q as usize])
+                .collect();
+            for &q in &at {
                 let seen =
                     round
                         .entry(q)
                         .or_insert((true, [f64::INFINITY, f64::NEG_INFINITY], n as u32));
                 seen.0 &= ground;
-                for &o in ids.iter().filter(|&&o| o != q) {
-                    let up = f64::from(b.image.points[o as usize][1]) / f64::from(UNIT);
+                for o in at.iter().filter(|&&o| o != q) {
+                    let up = f64::from(o[1]) / f64::from(UNIT);
                     seen.1 = [seen.1[0].min(up), seen.1[1].max(up)];
                 }
             }
         }
         let flat = f64::from(HEIGHT);
         for (q, (ground, [lowest, highest], n)) in round {
-            let p = b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT));
+            let p = q.map(|v| f64::from(v) / f64::from(UNIT));
             if !ground || (p[0] - near[0]).abs() > reach || (p[2] - near[1]).abs() > reach {
                 continue;
             }

@@ -488,6 +488,28 @@ impl LandCut {
         self
     }
 
+    /// The cut a share `t` of the way from the cut `a` to the cut `b` of one road, its settings
+    /// `here`: its place and its measures on the straight between theirs.
+    pub fn between(a: &LandCut, b: &LandCut, t: f64, here: Here) -> Self {
+        let mix = |x: [f64; 2], y: [f64; 2]| [x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t];
+        Self {
+            place: mix(a.place, b.place),
+            inner: mix(a.inner, b.inner),
+            edge: mix(a.edge, b.edge),
+            ease: mix(a.ease, b.ease),
+            target: mix(a.target, b.target),
+            set: mix(a.set, b.set),
+            ground: mix(a.ground, b.ground),
+            here,
+        }
+    }
+
+    /// The cut with the land at each side's edge `by` metres higher (the ease distances stay).
+    pub fn raised(mut self, by: [f64; 2]) -> Self {
+        self.edge = [self.edge[0] + by[0], self.edge[1] + by[1]];
+        self
+    }
+
     /// What the cut says of the land `beyond` metres out from the verge's edge on `side`: the
     /// height it proposes, how much of its say is gone there (0 at the edge, 1 where its land
     /// ends; alone, the land is the height times what is left of the say), and how much of its
