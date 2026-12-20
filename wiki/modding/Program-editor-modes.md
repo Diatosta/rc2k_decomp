@@ -178,6 +178,7 @@ does not take is refused with "not changed: this course is built by a mod's prog
 | `OBJECTS` | Objects put, moved, turned and taken away |
 | `SWITCHES` | The switches of faces (solid wall, no driving, wet surface) |
 | `LIGHT` | The light of corners |
+| `LAMP` | The lamp light of corners (the Light section's Set lamp light and Clear lamp light, `HostEditIn::LampTo`: 1 to 255 sets, 0 clears): how much of a night stage's lamp colours a lamp-lit face adds to its corners' light. The section shows the lamp controls only to a mode that takes this |
 | `OVER` | The picture over a face's own and its opacity |
 | `SPLIT` | Faces split off the faces they share corners with (`HostEditIn::Split`; `rc2k_program::face_copy::split_points`) |
 | `CUT` | The knife: faces cut in two along a line (`HostEditIn::Cut`: a place on the cut, a direction square to it, the faces, and whether the exact look is kept; `rc2k_program::knife` works out the pieces as the editor does) |
@@ -212,7 +213,7 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
 - Only `open`, `tool`, `command`, `menu_pick`, `translate` and `panel_event` may return ops (`Vec<Op>`). Panel pages are the
   widgets of [Program interface](Program-interface#pages), under the same limits.
 - `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
-  `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `OverCorners`, `LightTo`, `LightStep`, `LightCorners`, `Hide`, `Merge`, `MergePairs`,
+  `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `OverCorners`, `LightTo`, `LightStep`, `LightCorners`, `LampTo`, `Hide`, `Merge`, `MergePairs`,
   `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `Placed`, `TextureAdd`, `Sculpted`).
   An `ObjectsAway` or `ObjectsMoved` edit names up to 1024 objects (`MOST_OBJECTS`: an entry for each object fits half
   a call's 2048 ops), and the editor refuses a step of more; a `Laid` edit holds 64 faces of each of its lists, and a
@@ -251,13 +252,17 @@ place within 16 384 m either way (`1 << 30` course units).
 During an editor call the program asks the game about the open course with `rc2k_program::guest::editor_query(&query,
 room)`, which gives an `EditorAnswer<T>`: the `header` (the revisions the answer is of, and the count of all items)
 and the `items`, read as records of the type `T` (`FaceRecord`, `SelectionRecord`, `EntryRecord`, ...: the table
-below). A `T` that is not the query's record is `Error::BadArgument`, and the game is not asked:
+below). `room` is the most bytes the answer may take, and `query.answer_room()` a room that holds any answer the
+game may give to the query (an answer past the room is `Error::TooBig`). The room is reserved in the program's memory
+for the question alone, not filled, and freed when the answer is read: a room of a whole call's 8 MiB costs the program
+that much of its 64 MiB once, however many questions it asks. A `T` that is not the query's record is
+`Error::BadArgument`, and the game is not asked:
 
 ```rust
-let answer: EditorAnswer<SelectionRecord> = guest::editor_query(&EditorQuery::Selection, 64 * 1024)?;
+let answer: EditorAnswer<SelectionRecord> = guest::editor_query(&EditorQuery::Selection, EditorQuery::Selection.answer_room())?;
 ```
 
-Outside a call of an editor event of the mode a query is refused with `Error::NotAllowed`. The topics are 32 to 44; lengths in arguments are whole millimetres, and places in answers are course units.
+Outside a call of an editor event of the mode a query is refused with `Error::NotAllowed`. The topics are 32 to 45; lengths in arguments are whole millimetres, and places in answers are course units.
 
 | Topic | Query | Answers | Limit |
 | --- | --- | --- | --- |
@@ -274,7 +279,12 @@ Outside a call of an editor event of the mode a query is refused with `Error::No
 | 42 | `FacesByNumber { numbers }` | The faces with the numbers listed, one record for each number, in the list's order | 32 768 numbers a query; the call's bytes |
 | 43 | `PointsByNumber { numbers }` | The points with the numbers listed (faces' corners), in the list's order | 32 768 numbers a query; the call's bytes |
 | 44 | `FacesNearPlaces { radius_mm, places_mm }` | The faces with a corner within the radius of any of the places (x and z), each face once, in the order of their numbers | 16 384 places a query; radius to 400 m; the call's bytes |
+| 45 | `Route { backward, start, count }` | A run of the checkpoints of the course's route in the order driven (the forwards route, or the backwards one): each its number along the route, its marker face's number and its place (`CheckpointRecord`). The header's total is the route's length; a course with no route answers none | 4096 a query |
 
+- `Route` is how a mode measures a place against the road: the checkpoints' places are the route on the plan, and a
+  checkpoint's marker face, asked for with `FacesByNumber`, says where it came from (its source), so a mode on a
+  course built of several stages can tell which stage each stretch of the route is. A route longer than one query
+  holds is asked for in runs (`start` at the count read so far, until the header's total is reached).
 - Each answer starts with a header record: how many times the course, the document and the selection changed, and how
   many items there are in all.
 - `Gaps` uses the editor's own distances unless `rules_mm` gives three: how far a wall must go down from a flat face's
@@ -296,8 +306,9 @@ A command works on what the player selected, and that may be thousands of faces 
 of a larger selection is refused with `Error::TooBig`, and the command can tell the player to select fewer). Ask about them with
 the three list queries, which answer a whole list in one question: the count of questions never bounds a command.
 What bounds it is the bytes of the call's answers, 8 MiB together. A face's record takes 46 bytes of an answer and a
-point's 24 (and each answer 64 bytes or less besides: `EditorQuery::answer_room` is the room to give a by-number
-query), so the largest selection (8192 faces, 0.4 MiB), its points (four a face, 0.8 MiB) and the faces round all its
+point's 24 (and each answer 32 bytes besides: `EditorQuery::answer_room` is the room to give any query: the whole
+answer of a by-number one, the most records of a circle, a pick or the gaps, and the call's 8 MiB for the questions
+whose answers only the course bounds), so the largest selection (8192 faces, 0.4 MiB), its points (four a face, 0.8 MiB) and the faces round all its
 corners with their points fit in one call several times over. A list longer than one query takes (32 768 numbers,
 16 384 places) is asked in parts.
 
@@ -311,7 +322,7 @@ use rc2k_program::guest;
 /// Every selected face and the places of its corners, in three questions.
 fn selected() -> Result<(Vec<FaceRecord>, Vec<PointRecord>), Error> {
     let picked: EditorAnswer<SelectionRecord> =
-        guest::editor_query(&EditorQuery::Selection, 64 << 10)?;
+        guest::editor_query(&EditorQuery::Selection, EditorQuery::Selection.answer_room())?;
     let numbers = picked.items.first().map(|s| s.faces.clone()).unwrap_or_default();
 
     let query = EditorQuery::FacesByNumber { numbers };
@@ -331,8 +342,9 @@ fn selected() -> Result<(Vec<FaceRecord>, Vec<PointRecord>), Error> {
 
 `FacesNearPlaces` finds the faces that meet at the corners a command moves or lights, for all the corners at once
 (a radius of a few millimetres finds the faces with a corner at the place itself). Its answer does not say which
-place a face is near: tell it from the corners' points. How many faces it finds is the course's to say, so give its
-answer room generously (a dozen faces a place is more than a course of quads has).
+place a face is near: tell it from the corners' points. How many faces it finds is the course's to say (where walls
+and pieces added by entries meet, a dozen faces or more share a corner), so give it `query.answer_room()`, the room
+that holds any answer; a smaller guess fails with `Error::TooBig` at such a corner.
 
 The other end of a command is its ops: 2048 a call and 1 MB of output. A command over thousands of faces should
 keep them in few entries (a kind whose text fields hold a packed list of faces, as the connected rally's *Delete
@@ -460,6 +472,13 @@ The first phase:
 
 - is the heavy build, from the target and the entries of kinds with phase `BeforeBuild`;
 - is kept on disk by the programs' cache (the key holds the target and the entries);
+- runs again when the player asks: a change of a `BeforeBuild` entry is not shown at once (the build takes its time).
+  The editor says so in the status line (a status line the mode's own command said of the change it made stays) and in the Entries section, whose **Build the course again** button runs the
+  first phase on the worker for the document as it is (**Stop the build** leaves the course as it was), then the
+  second phase on its result, and makes the scene from that at the same camera; what was picked is found again by its
+  place. A mode with no `BeforeBuild` kind has no such button. A build that fails leaves the course shown and says
+  why; when it is the second phase that fails on the new course, the new course is shown without the document's
+  `AfterBuild` entries and the document is left as it is;
 - may carry an `Origins` part: a table of up to 64 sources (stage, road, ...) with a label of at most 64 bytes and,
   for each face in the course's order, its source and number there. The editor shows it in the picked face's facts and
   the queries answer with it.
@@ -484,6 +503,12 @@ What the game does with the second phase's result:
   camera.
 - A result that does not keep the numbers (or changes the textures past the 256th) is not an edit list: the editor
   begins again from its course, which costs the selection and a scene made again.
+- A document that has entries when the editor opens is held the same way from the start (the first phase's course and
+  the list of what the second phase did), and so is the course of a scene made again: the first edit after either is
+  shown in the scene as it is.
+- The entries a command of the mode or a control of its panel adds are chosen in the Entries section, for the player
+  to set their fields, unless the answer chooses entries itself (`Op::Select`). The editor's own edits that a mode
+  translates leave the choice alone.
 - A result the game refuses (a trap, a time out, a result that does not check) undoes the document's last step and
   says why in red; the scene keeps the last course that was good.
 - An entry the program cannot apply (it names a face the builder no longer makes, say) is not a refusal. The program
@@ -515,7 +540,7 @@ What the game does with the second phase's result:
 | Queries and bytes of a call | 64 and 8 MiB |
 | Faces, points of a query of a run or a circle | 2048, 4096 |
 | Numbers, places of a list query | 32 768, 16 384 (the faces and points they answer: the call's bytes) |
-| Entries of a `Document` query, pick hits, gaps | 512, 16, 4096 |
+| Entries of a `Document` query, pick hits, gaps, checkpoints of a `Route` query | 512, 16, 4096, 4096 |
 | Radius of `FacesNear`, of `Gaps` | 400 m, 200 m |
 | Sources of an origins table | 64 |
 | Skipped entries, reason | 64, 240 bytes |

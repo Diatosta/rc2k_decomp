@@ -332,6 +332,9 @@ pub struct SeriesPlan {
     /// The table of the mod's best scores the players' points go into at the end (its key and
     /// its title, the mod's text resolved).
     pub best_scores: Option<rc2k_program::action::SeriesScores>,
+    /// The players race together on one split screen (two to four of them); otherwise they take
+    /// turns.
+    pub split_screen: bool,
     /// The kept state to go on from.
     pub resume: Option<Vec<u8>>,
 }
@@ -417,6 +420,39 @@ pub fn series_section(legs: &[rc2k_program::action::Leg]) -> Vec<SeriesSlot> {
             },
         }))
         .collect()
+}
+
+/// Why a series' kept state cannot go on with the start that gives it back: it was kept with
+/// `kept_players` players on an event of `kept_kind` (as its saved game's head has them), and
+/// the series is started with `players` players, on one split screen when `split`. None: the
+/// state goes on.
+pub fn resume_problem(
+    kept_players: u32,
+    kept_kind: crate::menu::event::EventKind,
+    players: u32,
+    split: bool,
+) -> Option<String> {
+    if kept_players != players {
+        return Some(format!(
+            "the state was kept with {kept_players} players, and the series is started with {players}"
+        ));
+    }
+    let way = |split: bool| {
+        if split {
+            "on one split screen"
+        } else {
+            "taking turns"
+        }
+    };
+    // One player is alone on the screen either way.
+    let kept_split = kept_kind.split_players(kept_players).is_some();
+    (players > 1 && kept_split != split).then(|| {
+        format!(
+            "the state was kept with the players {}, and the series is started with them {}",
+            way(kept_split),
+            way(split)
+        )
+    })
 }
 
 /// The minutes from one stage's start to the next's in a series' rally, a service between them
@@ -1816,5 +1852,33 @@ mod tests {
             let why = PlayRecord::from_bytes(&unknown_fall).unwrap_err();
             assert!(why.contains("rain or snow"), "{why}");
         }
+    }
+
+    #[test]
+    fn a_kept_state_goes_on_only_with_its_players_raced_the_same_way() {
+        use crate::menu::event::EventKind;
+        assert_eq!(
+            resume_problem(1, EventKind::ChampionshipOne, 1, false),
+            None
+        );
+        assert_eq!(
+            resume_problem(3, EventKind::ChampionshipThree, 3, false),
+            None
+        );
+        assert_eq!(
+            resume_problem(4, EventKind::ChampionshipSplit, 4, true),
+            None
+        );
+        assert!(
+            resume_problem(2, EventKind::ChampionshipTwo, 3, false)
+                .unwrap()
+                .contains("with 2 players")
+        );
+        assert!(
+            resume_problem(2, EventKind::ChampionshipSplit, 2, false)
+                .unwrap()
+                .contains("on one split screen, and the series is started with them taking turns")
+        );
+        assert!(resume_problem(4, EventKind::ChampionshipFour, 4, true).is_some());
     }
 }

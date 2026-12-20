@@ -340,6 +340,7 @@ pub mod query {
     pub const ANSWER_EDITOR_HIT: u16 = 0x0326;
     pub const ANSWER_EDITOR_GAP: u16 = 0x0327;
     pub const ANSWER_EDITOR_ENTRY: u16 = 0x0328;
+    pub const ANSWER_EDITOR_CHECKPOINT: u16 = 0x0329;
 }
 
 /// A record's tag with the name it has in this file.
@@ -481,6 +482,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(query::ANSWER_EDITOR_HIT),
     named!(query::ANSWER_EDITOR_GAP),
     named!(query::ANSWER_EDITOR_ENTRY),
+    named!(query::ANSWER_EDITOR_CHECKPOINT),
 ];
 
 /// The name `tag` has in this file (`OUT_ENTRY_ADD`), for a message about a record: none for a
@@ -642,6 +644,7 @@ mod tests {
             ANSWER_EDITOR_HIT,
             ANSWER_EDITOR_GAP,
             ANSWER_EDITOR_ENTRY,
+            ANSWER_EDITOR_CHECKPOINT,
         ];
         for (n, tag) in all.into_iter().enumerate() {
             assert_eq!(tag >> 8, 3);

@@ -1271,6 +1271,22 @@ pub fn own_file(mod_id: &str, key: &str, most: u64) -> Result<Option<Vec<u8>>, S
     }
 }
 
+/// The file of mod `mod_id` (in force) that stands for its file `key` in the player's language:
+/// its version in a language (`lang/<code>/<key>`) or the file itself, as
+/// `rc2k_core::mods::texts::Texts::version_of` orders them. `Ok(None)`: the mod has it in no form.
+pub fn own_version(mod_id: &str, key: &str) -> Result<Option<String>, String> {
+    let guard = state();
+    let s = guard.as_ref().ok_or("the mods are not read yet")?;
+    if !s.in_force.iter().any(|id| id == mod_id) {
+        return Err(format!("the mod {mod_id} is not switched on"));
+    }
+    let accepted = accepted_of(&s.folders, mod_id).ok_or_else(|| format!("no mod {mod_id}"))?;
+    let language = crate::language::own_texts::game_language_name();
+    Ok(accepted.texts.version_of(&language, key, |version| {
+        accepted.keys.iter().any(|k| k == version)
+    }))
+}
+
 /// The game's path of the file `key` of mod `mod_id` (in force), as the game's own file reads
 /// open it (`mods\<id>\programs\speech.wav`, or inside its archive), for a stream to play.
 pub fn own_game_path(mod_id: &str, key: &str) -> Result<Vec<u8>, String> {

@@ -20,26 +20,35 @@ pub const SINGLE_RALLY_SEATS: [Seats; 7] = [
 /// The players' way back.
 pub const PLAYERS_BACK_ITEM: u32 = SINGLE_RALLY_SEATS.len() as u32 + 1;
 
-/// How many players race in turn on `seats`; none for a split screen, which a program's race does
-/// not have.
-pub fn players_in_turn(seats: Seats) -> Option<u32> {
+/// The players' choice a single rally's players' item stands for: how many race, and whether
+/// together on one split screen (`true`) or taking turns.
+pub fn seats_choice(seats: Seats) -> (u32, bool) {
     match seats {
-        Seats::One => Some(1),
-        Seats::Two => Some(2),
-        Seats::Three => Some(3),
-        Seats::Four => Some(4),
-        Seats::Split | Seats::SplitThree | Seats::SplitFour => None,
+        Seats::One => (1, false),
+        Seats::Two => (2, false),
+        Seats::Three => (3, false),
+        Seats::Four => (4, false),
+        Seats::Split => (2, true),
+        Seats::SplitThree => (3, true),
+        Seats::SplitFour => (4, true),
     }
 }
 
-/// The players' items a program's choice of `fewest` to `most` players shows: those of players
-/// in turn within the range, and the way back, in the menu's order.
-pub fn players_items(fewest: u8, most: u8) -> Vec<u32> {
-    let range = u32::from(fewest)..=u32::from(most);
+/// Whether a program's choice of `fewest` to `most` players offers the item of `seats`: its
+/// number is within the range, and a split screen's only when the choice offers the split screen
+/// (`split`).
+pub fn seats_offered(seats: Seats, fewest: u8, most: u8, split: bool) -> bool {
+    let (count, on_split) = seats_choice(seats);
+    (u32::from(fewest)..=u32::from(most)).contains(&count) && (split || !on_split)
+}
+
+/// The players' items a program's choice of `fewest` to `most` players shows: those it offers
+/// (`seats_offered`), and the way back, in the menu's order.
+pub fn players_items(fewest: u8, most: u8, split: bool) -> Vec<u32> {
     SINGLE_RALLY_SEATS
         .iter()
         .zip(1..)
-        .filter(|(seats, _)| players_in_turn(**seats).is_some_and(|n| range.contains(&n)))
+        .filter(|(seats, _)| seats_offered(**seats, fewest, most, split))
         .map(|(_, item)| item)
         .chain([PLAYERS_BACK_ITEM])
         .collect()
@@ -120,14 +129,27 @@ mod tests {
 
     #[test]
     fn a_choice_of_players_shows_the_players_in_turn_within_its_range() {
-        assert_eq!(players_items(1, 4), [1, 3, 4, 5, 8]);
-        assert_eq!(players_items(2, 3), [3, 4, 8]);
-        assert_eq!(players_items(4, 4), [5, 8]);
-        let shown = players_items(2, 4);
+        assert_eq!(players_items(1, 4, false), [1, 3, 4, 5, 8]);
+        assert_eq!(players_items(2, 3, false), [3, 4, 8]);
+        assert_eq!(players_items(4, 4, false), [5, 8]);
+        let shown = players_items(2, 4, false);
         assert_eq!(players_entry(&shown, 3), 0);
         assert_eq!(players_entry(&shown, 5), 2);
         assert_eq!(players_entry(&shown, PLAYERS_BACK_ITEM), 3);
         assert_eq!(players_entry(&shown, 1), 0);
+    }
+
+    #[test]
+    fn a_choice_with_the_split_screen_shows_its_items_within_the_range_too() {
+        // The menu's order: one, two split, two to four in turn, three and four split.
+        assert_eq!(players_items(1, 4, true), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(players_items(3, 4, true), [4, 5, 6, 7, 8]);
+        assert_eq!(players_items(1, 1, true), [1, 8]);
+        assert!(seats_offered(Seats::SplitFour, 2, 4, true));
+        assert!(!seats_offered(Seats::SplitFour, 2, 4, false));
+        assert!(!seats_offered(Seats::Split, 3, 4, true));
+        assert_eq!(seats_choice(Seats::SplitThree), (3, true));
+        assert_eq!(seats_choice(Seats::Three), (3, false));
     }
 
     #[test]

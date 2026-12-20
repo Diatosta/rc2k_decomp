@@ -406,13 +406,8 @@ fn run_championship(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> 
         } else {
             Championship::First
         },
-        match (launch.players, launch.in_turn) {
-            (1, _) => Seats::One,
-            (2, true) => Seats::Two,
-            (3, true) => Seats::Three,
-            (4, true) => Seats::Four,
-            _ => Seats::Split,
-        },
+        Seats::of(launch.players, launch.in_turn)
+            .ok_or(BadInput("a championship of other than one to four players"))?,
     );
     let answers = GameAnswers {
         o,

@@ -2676,6 +2676,39 @@ mod editor_markers {
             [Op::Status { refused: true, .. }]
         ));
     }
+
+    #[test]
+    fn queries_given_room_for_a_whole_calls_answers_leave_the_memory_as_it_was() {
+        // The selection and the document are asked with room for all of a call's answers
+        // (8 MiB); the room is the guest's for the question alone, freed and used again, so the
+        // module's memory stays what one such room takes, far under its allowance.
+        use rc2k_core::programs::interface::calls::MEMORY_BYTES;
+        use rc2k_program::limits::MAX_EDITOR_QUERY_BYTES_PER_CALL;
+        let mut rig = Rig::new();
+        rig.places = vec![[3 * UNIT, UNIT, 3 * UNIT]];
+        let mut memory = Vec::new();
+        for _ in 0..40 {
+            for name in ["at_corner", "clear"] {
+                rig.ops(
+                    EditorEvent::Command,
+                    EditorCallIn::Command(CommandIn {
+                        command: name.into(),
+                        modifiers: 0,
+                        entries: Vec::new(),
+                    }),
+                );
+                memory.push(rig.host.last_editor_memory("markers").unwrap());
+            }
+            rig.drawing();
+            memory.push(rig.host.last_editor_memory("markers").unwrap());
+        }
+        assert!(rig.names().is_empty());
+        let most = *memory.iter().max().unwrap();
+        assert!(most >= MAX_EDITOR_QUERY_BYTES_PER_CALL as u64, "{most}");
+        assert!(most < MEMORY_BYTES / 4, "{most}");
+        // After the first round, nothing grows: forty rounds of rooms take what one did.
+        assert!(memory[3..].iter().all(|&m| m == most), "{memory:?}");
+    }
 }
 
 /// The race events and the race a program starts, against a program written in Rust

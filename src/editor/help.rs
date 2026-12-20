@@ -267,7 +267,7 @@ const TOPICS: [Topic; 28] = [
             ]),
             Block::Heading("Tied to a road"),
             Block::Text(
-                "In a stage made with New stage, a wall or a row of poles can be tied to a road line (\"Along the road\": the road, its side, the stretch of road and the distance from its edge, or from its sidewalk's outer edge): its points are then worked out from the road, three green circles on the road drag its start, its end and its distance, the line is made again along the road when the road is applied again (moved sideways or up, the wall goes with it), it is cut where another road meets its road and at a ford (it stops short of them and goes on beyond), and Untie lets its points stay where they are.",
+                "In a stage made with New stage, a wall or a row of poles can be tied to a road line (\"Along the road\": the road, its side or both sides, the stretch of road or the whole road, and the distance from its edge, or from its sidewalk's outer edge; a road line's right-click menu has \"Wall along this road\", a new wall tied along all of it on the side clicked): its points are then worked out from the road, three green circles on the road drag its start, its end and its distance, the line is made again along the road when the road is applied again (moved sideways or up, the wall goes with it), it is cut where another road meets its road and at a ford (it stops short of them and goes on beyond), and Untie lets its points stay where they are.",
             ),
         ],
     },
@@ -881,6 +881,18 @@ fn commands_table(ui: &Ui, marked: &Marked) {
     }
 }
 
+/// What the help says of a mode with entries its course is built from.
+const BUILT_AGAIN: &str = "Some of this mode's entries are what its course is built from: a change of one shows once the course is built again, with \"Build the course again\" in the Entries section of the Item panel (it can take a while; what is picked is kept).";
+
+/// `BUILT_AGAIN`, for a mode that has such entries.
+fn built_again_note(a: &super::mode::Available) -> Option<&'static str> {
+    a.spec
+        .kinds
+        .iter()
+        .any(|kind| kind.phase == rc2k_program::editor::entry::Phase::BeforeBuild)
+        .then_some(BUILT_AGAIN)
+}
+
 /// The topic of one mod mode: what it says about itself, its tools and its commands.
 fn mode_ui(ui: &Ui, a: &super::mode::Available) {
     let _wrap = ui.push_text_wrap_pos(0.0);
@@ -893,6 +905,10 @@ fn mode_ui(ui: &Ui, a: &super::mode::Available) {
             ui.same_line();
             ui.text_wrapped(line);
         }
+        ui.spacing();
+    }
+    if let Some(note) = built_again_note(a) {
+        ui.text_wrapped(note);
         ui.spacing();
     }
     if !a.spec.tools.is_empty() {
@@ -936,6 +952,7 @@ fn mode_ui(ui: &Ui, a: &super::mode::Available) {
 /// The paragraphs of a mod mode's topic: its help's lines, its tools and its commands.
 fn mode_paragraphs(a: &super::mode::Available) -> Vec<String> {
     let mut out: Vec<String> = a.spec.help.lines().map(str::to_owned).collect();
+    out.extend(built_again_note(a).map(str::to_owned));
     out.extend(
         a.spec
             .tools

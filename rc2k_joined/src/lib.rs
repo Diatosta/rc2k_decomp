@@ -21,10 +21,12 @@ pub mod entries;
 pub mod face_runs;
 pub mod floating;
 pub mod game;
+pub mod ground_under;
 pub mod join_doc;
 pub mod join_edit;
 pub mod join_frame;
 pub mod joins;
+pub mod lamp_fade;
 pub mod land_pictures;
 pub mod laying;
 pub mod layout;
@@ -249,6 +251,8 @@ pub struct Report {
     /// The land corners at the feet of tree walls darkened as the stages' are, and those left for
     /// want of any dark foot in the course to read the dark from (`shade::shade_feet`).
     pub foot_shade: shade::Shaded,
+    /// The builder's faces given the lamp light of a stage's lamp-lit end (`lamp_fade::carry`).
+    pub lamp_lit: usize,
     /// The edits that did not apply and were left out, as lines for the report (the line of the
     /// edit in the joins text and the reason), and how the others found their faces.
     pub edit_notes: Vec<String>,
@@ -413,6 +417,12 @@ impl Report {
             out.push(format!(
                 "  {} land corners at tree walls' feet darkened as the stages' are ({} left: the course has no shade at its feet to read), {} faces cut along them",
                 self.foot_shade.corners, self.foot_shade.unmeasured, self.foot_shade.split_faces
+            ));
+        }
+        if self.lamp_lit > 0 {
+            out.push(format!(
+                "  {} faces at lamp-lit ends of stages given the stages' lamp light, fading along the roads",
+                self.lamp_lit
             ));
         }
         for s in &self.stages {
@@ -1166,6 +1176,8 @@ pub fn build_course(
     // stage's first.
     let mut road_inputs: Vec<rally_map::RoadInput> = Vec::new();
     let mut swaps_pending: Vec<(usize, Vec<road::Swap>)> = Vec::new();
+    // Each road's two ends, where a stage's lamp light may go on onto the road (`lamp_fade`).
+    let mut lamp_ends: Vec<lamp_fade::End> = Vec::new();
     for i in 1..images.len() {
         let before_end = *whole
             .last()
@@ -1266,6 +1278,20 @@ pub fn build_course(
             bank: i - 1,
             faces: road_start..combined.faces.len(),
         });
+        // The road leaves the first stage along its heading and arrives at the second along the
+        // second's: into the road is the other way there.
+        for (place, stage, into_road) in [
+            (spec.from, numbers[i - 1], spec.from.heading),
+            (spec.to, numbers[i], spec.to.heading + std::f64::consts::PI),
+        ] {
+            lamp_ends.push(lamp_fade::End {
+                x: place.x,
+                y: place.y,
+                z: place.z,
+                into_road,
+                stage,
+            });
+        }
         swaps_pending.push((i - 1, made.swaps.clone()));
         far_land.extend(&made.far_land);
         stage_walls.extend(&made.stage_walls);
@@ -1552,6 +1578,13 @@ pub fn build_course(
     // No two drawn faces of the builder's lie on each other, nor on a stage's: of two with the same
     // corners (laid twice, or made so by welded points or by a cut) the later is taken away.
     twins::drop_made(&mut combined);
+    // The builder's faces at a stage's lamp-lit end take its lamp light, fading along the road.
+    {
+        let made: Vec<bool> = (0..combined.faces.len())
+            .map(|n| combined.origin.get(n).copied().flatten().is_none())
+            .collect();
+        report.lamp_lit = lamp_fade::carry(&mut combined, &lamp_ends, |face| made[face]);
+    }
     // The replay cameras: both sets along each road, a stage's whose view a road changed taken
     // away. The checkpoints' face numbers are no good after it.
     {

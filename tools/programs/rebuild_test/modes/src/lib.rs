@@ -39,9 +39,8 @@ use rebuild_kinds::{
 /// a name.
 const MODE: &str = "rebuild_test:course";
 
-/// The most bytes of the document's file, and of the answer to the selection query.
+/// The most bytes of the document's file.
 const DOCUMENT_BYTES: u32 = 64 << 10;
-const SELECTION_BYTES: usize = 64 << 10;
 
 /// What the texture command puts on a face, and how far the lift command lifts one, in
 /// thousandths of a metre.
@@ -140,9 +139,11 @@ fn mode_opened(_opened: OpenIn) -> Result<Vec<Op>, Failure> {
 /// line in the status bar.
 fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
     // Ask the editor what is picked: the faces, and the places of the picked corners.
-    let answer: EditorAnswer<SelectionRecord> =
-        guest::editor_query(&EditorQuery::Selection, SELECTION_BYTES)
-            .map_err(|e| Failure(format!("the selection: {e}")))?;
+    let answer: EditorAnswer<SelectionRecord> = guest::editor_query(
+        &EditorQuery::Selection,
+        EditorQuery::Selection.answer_room(),
+    )
+    .map_err(|e| Failure(format!("the selection: {e}")))?;
     let picked = answer
         .items
         .into_iter()

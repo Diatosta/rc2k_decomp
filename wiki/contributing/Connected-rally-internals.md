@@ -249,6 +249,20 @@ cut under them; a face a foot crosses with no corner within 3.5 m of it is cut a
 report says how many
 corners were darkened and faces cut.
 
+**Lamp light at lit stage ends.** A night stage's faces under its street lamps are *lamp lit*: switch bit 4 of the
+face, and at each corner two amounts, 0 to 255, of the stage's two lamp colours (bytes 0x28 to 0x2B and 0x2C to 0x2F,
+where a face drawn from both sides keeps its back's light and fog instead, so it has no lamp light), added to the
+corner's own light at night. The amounts are baked for the place the face stands at, so the faces the builder copies
+from a stage leave the bit off; a road leaving a stage's lamp-lit end used to start black against the stage's bright
+road. After every other rule (`rc2k_joined::lamp_fade`, `carry`) the builder reads the light across each joined end's
+line, a metre into the stage, every half metre up to 60 m either side (of the stage's faces over each place, the one
+nearest the end's height, within 15 m; none where the faces there are not lamp lit), and gives each corner of its own
+faces within 20 m of the line (`LAMP_FADE_LENGTH`; the faces drawn from both sides left out) the light across from it,
+eased out along the road to none at 20 m (all of it at the line and behind it). The amounts are per corner, so the
+light fades over the faces with no edge; a face with any is lamp lit. A face near two ends takes the more of each.
+Nothing changes at an end whose stage's faces there are not lamp lit. The build's report says how many faces were
+given lamp light.
+
 Four more rules keep the road's look close to the stages': the floor behind the road's walls takes the land's own
 light (the middle of
 the stage's land light at no curvature, eased from the stage's measured light beside a join), where it had the one
@@ -838,7 +852,59 @@ A document is a rally driven one way, of the kinds of entries a rally's joins ha
 | Kind | Phase | What it does |
 | --- | --- | --- |
 | Delete a face (the `[[join.hide]]` table of old files), Delete faces (`[[join.hide_faces]]`), Move a corner, Move corners (`[[join.move_corners]]`), Lay a face, Take a picture, Merge corners, Light of corners, Texture of faces, Switches of faces, Picture over faces, Opacity of the picture over corners, Face laid by a tool (`[[join.lay]]`), Object put on the course (`[[join.object]]`), Ground sculpted (`[[join.sculpt]]`), Cut faces (`[[join.knife]]`), Split faces off (`[[join.split]]`) | after the build | change the finished course's faces and objects (the second phase) |
-| Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change takes effect when the editor is opened again) |
+| Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change shows once the course is built again: **Build the course again** in the Entries section) |
+
+
+**The entries the course is built from.** Each is about a stretch of the road beside a stage's end at a join: the
+`stage` whose end it is at (`stage_id` for a mod's stage), the `side` of the route (`left` or `right`, in the
+direction driven) and `from` and `to`, metres along the road from that end (written in millimetres in the document).
+The Joins section's buttons (and the same commands in the editor's menus) make one for the 20 m of road about the
+picked face, or about the camera when no face is picked: at the end of the stage that is nearer, on the side the
+place lies, with values to begin from. The entry made is chosen in the Entries section, where its fields are set, and
+the course shows it once it is built again. As the document holds them:
+
+<!-- example: toml -->
+```toml
+[[entry]]
+kind = 6     # Barrier run: a barrier, wall or bank along the road's edge
+join = 21
+stage = 21
+side = "right"
+from = 0
+to = 20000
+picture = "barrier"   # the stage's own barrier; or "wall", "terrain", or a texture number
+# height = 1200       # optional: how high, and how far from the road's middle
+# distance = 6000
+
+[[entry]]
+kind = 7     # Road's land: the land beside the road made wider or lower
+join = 21
+stage = 21
+side = "left"
+from = 5000
+to = 25000
+widen = 4000
+lower = 0
+
+[[entry]]
+kind = 8     # Wall of trees: moved away from the road, or dropped
+join = 21
+stage = 22
+side = "left"
+from = 0
+to = 20000
+action = "drop"       # or "move", with distance
+# part = "wall"       # optional, of a drop: "wall", "backdrop" or "both"
+
+[[entry]]
+kind = 9     # Light of the land beside the road, 0 dark to 255 full
+join = 21
+stage = 21
+side = "right"
+from = 1660
+to = 21660
+value = 200
+```
 
 **Faces cut by the knife** (`[[join.knife]]`: `at`, a place on the cut, x, y, z in metres of the finished course;
 `across`, a direction square to the cut; `exact_look = true` when the editor's option *Knife: keep the exact look*
@@ -941,7 +1007,22 @@ its place). Ctrl+Shift+J (*Merge in pairs*: two rows of picked places, each plac
 of the other) and the Edit section's *Collapse the faces* (a strip of picked faces, each shorter edge collapsing to
 its top, bottom or middle) make a *Delete a face* entry for each face left with no area and then the *Merge corners*
 entries of the faces beyond them, one step of undo; the stage editor's own pairing rule is `rc2k_program::pairing`.
-The mode has no commands or panel buttons of its own. The editor's Light section (**Set**, **Darken**, **Lighten**)
+The mode's own commands are in the editor's menus, the command palette and the Joins section's buttons:
+
+- **Foot to the ground** (Ctrl+G, one picked face): the two lowest corners of the picked wall or fence go straight
+  down to the ground under them (the highest lying face not above the corner, within 14 m of the face), as *Move a
+  corner* entries for them and for the corners of the faces that meet the wall there. The ground is looked for among
+  the faces that have no corner at the foot (those go down with it); a foot nearer than 2 cm to the ground, or with no
+  ground under it, is left, and the command says so. The rule is `rc2k_joined::ground_under`.
+- **Join the ends** (Ctrl+U, two picked faces): two upright quads (fences, walls) are joined end to end: the tops of
+  their nearest ends merge at the middle between them and so do the feet (`join_edit::join_ends` pairs the corners),
+  as *Merge corners* entries, with a *Delete a face* entry for a face between them that is left with no area. One step
+  of undo.
+- **Barrier run here**, **Drop the wall of trees here**, **Widen the road's land here**, **Light of the land here**:
+  the entries the course is built from, above. The place is measured against the route (`join_frame::RouteFrame`),
+  which the program asks the game for (`EditorQuery::Route`; the stage of each checkpoint is its marker face's source).
+
+The editor's Light section (**Set**, **Darken**, **Lighten**)
 makes a *Light of corners* entry for the corners of the faces at each picked place (a face's own corner: the light 0
 dark to 255 full that the corner is drawn with, set `to` a value, or `step`ped by an amount, kept within 0 to 255; the
 entry is the table `[[join.corner_light]]` with `to` or `step` and a `[[join.corner_light.corner]]` for each corner,
@@ -976,6 +1057,35 @@ the builder's own fades set it (the fourth corner's byte also holds the face's d
 opacity is within a few of what is asked). The fade runs from 0 at the first place picked to full at the last
 (`rc2k_program::editor::fade::along`, the rule the stage editor uses too). The faces the entries name are marked
 "picture over" and "faded". Every edit is of the whole selection, however many faces that is, and one step of undo.
+
+**Lamp light.** In this mode the Light section also has **Set lamp light** (with its field, 1 to 255) and **Clear
+lamp light**, and says what lamp light is and how much the picked corners have (host edit bit `LAMP`, call `LampTo` of
+`editor.translate`; 0 clears). Lamp light is the light of a night stage's street lamps: a lamp-lit face adds the
+stage's two lamp colours to its corners' light by an amount at each corner (see "Lamp light at lit stage ends"
+above). Each makes *Lamp light of corners* entries (`[[join.corner_lamp]]`, the fields of a corner light: `to` or
+`step`, 0 none to 255 full, and a `[[join.corner_lamp.corner]]` for each face's own corner), for the picked places'
+corners or, with faces picked and no place, every corner of the faces. The amount is of the first lamp colour (the
+game's lamp-lit faces have the second at none, or next to none; a face newly lit has none of it); a face that was not
+lamp lit starts with none at its other corners, a face given some at any corner is lamp
+lit, and one left with none at any corner is not. A face drawn from both sides refuses the entry (those bytes are its
+back's light). The faces the entries name are marked "lamp". Lamp light shows only at night, on a stage whose look has
+lamps. For example, two corners of a road face the builder made (named by its centre and picture) given lamp light 150:
+
+<!-- example: toml -->
+```toml
+[[join.corner_lamp]]
+to = 150
+[[join.corner_lamp.corner]]
+centre = [-15742.5, 61.25, 6203.75]
+kind = 31
+corner = 0
+[[join.corner_lamp.corner]]
+centre = [-15742.5, 61.25, 6203.75]
+kind = 31
+corner = 1
+```
+
+and the same entry with `to = 0` takes it off those corners again.
 
 **A selection in few entries.** A command is not held to a number of faces: the mode asks the game about all of them
 in a handful of questions (the list queries of [Program editor modes](Program-editor-modes)) and keeps them in few
@@ -1021,9 +1131,10 @@ points included, so a move,
 a merge, a picture over a face or a change of light shows within about 0.2 s of the edit, with no new load. A new
 scene is made only when an entry lays
 a face (the scene has no room for a face), when the points added are more than the room, or when a face has moved to
-another cell of the course. A document that already has entries when the editor is opened is applied to the course the
-game loads, whose faces are numbered afresh, so the first edit made after opening makes the scene again once (the
-scene made then has the room).
+another cell of the course. A document that already has entries when the editor is opened is applied before the stage
+loads; the editor then holds that course as the first phase's with the list of what the entries did, and makes its
+scene with the room, so the first edit made after opening is shown in place too (and so is the first edit after a
+scene made again).
 An entry that cannot apply (it names a face the builder no longer makes, a corner a face does not have, a move past
 200 m) does not
 fail the build: it is left out, the rest apply, the result lists it (`OUT_SKIPPED`: [Editor modes](Program-editor-modes)) and the editor shows it

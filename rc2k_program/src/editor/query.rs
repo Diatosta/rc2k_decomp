@@ -28,7 +28,7 @@
 //!     let mut faces = Vec::new();
 //!     loop {
 //!         let run = EditorQuery::Faces { start: faces.len() as u32, count: 1024 };
-//!         let answer: EditorAnswer<FaceRecord> = guest::editor_query(&run, 128 * 1024)?;
+//!         let answer: EditorAnswer<FaceRecord> = guest::editor_query(&run, run.answer_room())?;
 //!         let done = answer.items.is_empty() || faces.len() + answer.items.len() >= answer.header.total as usize;
 //!         faces.extend(answer.items);
 //!         if done {
@@ -70,7 +70,7 @@
 //! /// questions.
 //! fn selected() -> Result<(Vec<FaceRecord>, Vec<PointRecord>), Error> {
 //!     let picked: EditorAnswer<SelectionRecord> =
-//!         guest::editor_query(&EditorQuery::Selection, 64 << 10)?;
+//!         guest::editor_query(&EditorQuery::Selection, EditorQuery::Selection.answer_room())?;
 //!     let numbers = picked.items.first().map(|s| s.faces.clone()).unwrap_or_default();
 //!
 //!     let query = EditorQuery::FacesByNumber { numbers };
@@ -132,11 +132,13 @@ pub enum EditorTopic {
     /// The faces with a corner near any of the places listed:
     /// [`EditorQuery::FacesNearPlaces`].
     FacesNearPlaces = 44,
+    /// A run of the checkpoints of the course's route: [`EditorQuery::Route`].
+    Route = 45,
 }
 
 impl EditorTopic {
     /// Every topic.
-    pub const ALL: [EditorTopic; 13] = [
+    pub const ALL: [EditorTopic; 14] = [
         EditorTopic::Info,
         EditorTopic::Faces,
         EditorTopic::Points,
@@ -150,6 +152,7 @@ impl EditorTopic {
         EditorTopic::FacesByNumber,
         EditorTopic::PointsByNumber,
         EditorTopic::FacesNearPlaces,
+        EditorTopic::Route,
     ];
 
     /// The topic's code.
@@ -183,6 +186,7 @@ impl EditorTopic {
             EditorTopic::Pick => tag::ANSWER_EDITOR_HIT,
             EditorTopic::Gaps => tag::ANSWER_EDITOR_GAP,
             EditorTopic::Document => tag::ANSWER_EDITOR_ENTRY,
+            EditorTopic::Route => tag::ANSWER_EDITOR_CHECKPOINT,
         }
     }
 }
@@ -286,8 +290,8 @@ pub enum EditorQuery {
     ///   number listed twice is answered twice). [`Header::total`] is how many faces the course
     ///   has.
     /// - **Limits:** at most [`MAX_EDITOR_QUERY_NUMBERS`] numbers in one question (a longer list
-    ///   is asked in parts); the answer is 12 bytes and 46 for each face
-    ///   ([`EditorQuery::answer_room`] is the room to give it), counted in the call's
+    ///   is asked in parts); the answer is [`ANSWER_HEAD_BYTES`] and [`ANSWER_FACE_BYTES`] for
+    ///   each face ([`EditorQuery::answer_room`] is the room to give it), counted in the call's
     ///   [`MAX_EDITOR_QUERY_BYTES_PER_CALL`]. No number of faces is too many but by those two.
     /// - **Failures:** a number the course has no face of, or a list that is too long, is
     ///   [`Error::BadArgument`](crate::error::Error::BadArgument) (nothing is answered for the
@@ -304,7 +308,7 @@ pub enum EditorQuery {
     /// - **The answer** (an [`EditorAnswer`] of [`PointRecord`]): one record for each number, in the order of the list.
     ///   [`Header::total`] is how many points the course has.
     /// - **Limits:** at most [`MAX_EDITOR_QUERY_NUMBERS`] numbers in one question; the answer is
-    ///   12 bytes and 24 for each point, counted in the call's
+    ///   [`ANSWER_HEAD_BYTES`] and [`ANSWER_POINT_BYTES`] for each point, counted in the call's
     ///   [`MAX_EDITOR_QUERY_BYTES_PER_CALL`].
     /// - **Failures:** as [`EditorQuery::FacesByNumber`]'s; [`NO_CORNER`] is not a point's number
     ///   (leave it out of the list).
@@ -325,11 +329,12 @@ pub enum EditorQuery {
     ///   number of the places it is near; which place a face's corner is at is for the program to
     ///   tell from the corners' points. [`Header::total`] is how many faces were found.
     /// - **Limits:** at most [`MAX_EDITOR_QUERY_PLACES`] places in one question; the answer is
-    ///   12 bytes and 46 for each face found, counted in the call's
-    ///   [`MAX_EDITOR_QUERY_BYTES_PER_CALL`]. How many faces lie round the places is the
-    ///   course's to say, so the program cannot work the answer's size out: give it room
-    ///   generously (a dozen faces a place is more than a course of quads has). An answer that
-    ///   does not fit the room given is [`Error::TooBig`](crate::error::Error::TooBig).
+    ///   [`ANSWER_HEAD_BYTES`] and [`ANSWER_FACE_BYTES`] for each face found, counted in the
+    ///   call's [`MAX_EDITOR_QUERY_BYTES_PER_CALL`]. How many faces lie round the places is the
+    ///   course's to say (where walls and pieces added by entries meet, a dozen faces or more
+    ///   share a corner), so the program cannot work the answer's size out:
+    ///   [`EditorQuery::answer_room`] is a room that holds any answer. An answer that does not
+    ///   fit the room given is [`Error::TooBig`](crate::error::Error::TooBig).
     /// - **Failures:** a radius out of its range, a place outside the course or a list that is
     ///   too long is [`Error::BadArgument`](crate::error::Error::BadArgument); answers past the
     ///   call's bytes are [`Error::QuotaUsed`](crate::error::Error::QuotaUsed).
@@ -340,14 +345,51 @@ pub enum EditorQuery {
         /// The places' x and z, in millimetres.
         places_mm: Vec<[i64; 2]>,
     },
+    /// A run of the checkpoints of the course's route, in the order a car passes them
+    /// ([`CheckpointRecord`]): where the road goes. A mode measures a place against the road with
+    /// them (how far along it, which side of it); the face of each is its marker, whose
+    /// [`FaceRecord`] says where it came from.
+    ///
+    /// - **Who asks:** an editor handler of a mode.
+    /// - **The answer** (an [`EditorAnswer`] of [`CheckpointRecord`]): the checkpoints `start`,
+    ///   `start + 1`, ... of the route; the run ends at the route's last. [`Header::total`] is how
+    ///   many checkpoints the route has (0 for a course with no route that way).
+    /// - **Limits:** at most [`MAX_EDITOR_QUERY_CHECKPOINTS`] checkpoints in one question (a longer
+    ///   route is asked in parts); each takes [`ANSWER_CHECKPOINT_BYTES`] bytes of the answer.
+    Route {
+        /// The route driven the other way (a stage of the game has one each way); `false` for the
+        /// way a course is driven forwards.
+        backward: bool,
+        /// The first checkpoint's place in the route, from 0.
+        start: u32,
+        /// How many, at most [`MAX_EDITOR_QUERY_CHECKPOINTS`].
+        count: u32,
+    },
 }
 
-/// The bytes of an answer besides its items: the block's and the [`Header`] record's.
-pub const ANSWER_HEAD_BYTES: usize = 64;
-/// The bytes one [`FaceRecord`] takes in an answer.
-pub const ANSWER_FACE_BYTES: usize = 46;
-/// The bytes one [`PointRecord`] takes in an answer.
-pub const ANSWER_POINT_BYTES: usize = 24;
+/// The bytes every record of an answer takes besides its fields: the record's tag and length,
+/// and its contents' version.
+const RECORD_BYTES: usize = crate::block::RECORD_HEADER_BYTES + 2;
+/// The bytes of a place's three `i32`s.
+const PLACE_BYTES: usize = 3 * 4;
+
+/// The bytes of an answer besides its items: the block's and the [`Header`] record's (four
+/// `u32`s).
+pub const ANSWER_HEAD_BYTES: usize = crate::block::HEADER_BYTES + RECORD_BYTES + 4 * 4;
+/// The bytes one [`FaceRecord`] takes in an answer: its number, kind, texture, second texture,
+/// switches, four corners, four lights, origin's source and number, and whether it is hidden.
+pub const ANSWER_FACE_BYTES: usize = RECORD_BYTES + 4 + 1 + 2 + 2 + 2 + 4 * 4 + 4 + 2 + 4 + 1;
+/// The bytes one [`PointRecord`] takes in an answer: its number and place.
+pub const ANSWER_POINT_BYTES: usize = RECORD_BYTES + 4 + PLACE_BYTES;
+/// The bytes one [`HitRecord`] takes in an answer: its face, distance, place and normal.
+pub const ANSWER_HIT_BYTES: usize = RECORD_BYTES + 4 + 4 + PLACE_BYTES + 3 * 4;
+/// The bytes one [`GapRecord`] takes in an answer: its face and its two ends.
+pub const ANSWER_GAP_BYTES: usize = RECORD_BYTES + 4 + 2 * PLACE_BYTES;
+/// The bytes the [`CameraRecord`] takes in an answer: its place, yaw, pitch, speed, matrix,
+/// scale, centre and screen.
+pub const ANSWER_CAMERA_BYTES: usize = RECORD_BYTES + PLACE_BYTES + 3 * 4 + 16 * 4 + 3 * 4 + 2 * 4;
+/// The bytes one [`CheckpointRecord`] takes in an answer: its number, face and place.
+pub const ANSWER_CHECKPOINT_BYTES: usize = RECORD_BYTES + 4 + 4 + PLACE_BYTES;
 
 impl EditorQuery {
     /// The topic the game is asked.
@@ -367,23 +409,39 @@ impl EditorQuery {
             EditorQuery::FacesByNumber { .. } => EditorTopic::FacesByNumber,
             EditorQuery::PointsByNumber { .. } => EditorTopic::PointsByNumber,
             EditorQuery::FacesNearPlaces { .. } => EditorTopic::FacesNearPlaces,
+            EditorQuery::Route { .. } => EditorTopic::Route,
         }
     }
 
-    /// The room, in bytes, that holds the whole answer of a query whose answer's size its
-    /// arguments say: the two by-number lists and the runs of faces and points (what
-    /// `guest::editor_query` takes as `room`). For every other query it is the room of the
-    /// answer's head alone: how much such an answer holds is the course's to say, and the
-    /// program chooses the room.
+    /// The room, in bytes, that holds every answer the game may give to the query (what
+    /// `guest::editor_query` takes as `room`): the size of the whole answer for the by-number
+    /// lists, the runs (of faces, points and checkpoints) and the camera; the most records the game answers with for the circles,
+    /// the picks and the gaps; and for the questions whose answers only the course or the
+    /// documents bound (the course's facts, the selection, a document's entries, the faces near
+    /// places) the bytes one call's answers may take, [`MAX_EDITOR_QUERY_BYTES_PER_CALL`], which
+    /// no answer is more than. The room is never more than those bytes.
     pub fn answer_room(&self) -> usize {
+        let items = |count: usize, bytes: usize| count.saturating_mul(bytes);
         let items = match self {
-            EditorQuery::FacesByNumber { numbers } => numbers.len() * ANSWER_FACE_BYTES,
-            EditorQuery::PointsByNumber { numbers } => numbers.len() * ANSWER_POINT_BYTES,
-            EditorQuery::Faces { count, .. } => *count as usize * ANSWER_FACE_BYTES,
-            EditorQuery::Points { count, .. } => *count as usize * ANSWER_POINT_BYTES,
-            _ => 0,
+            EditorQuery::FacesByNumber { numbers } => items(numbers.len(), ANSWER_FACE_BYTES),
+            EditorQuery::PointsByNumber { numbers } => items(numbers.len(), ANSWER_POINT_BYTES),
+            EditorQuery::Faces { count, .. } => items(*count as usize, ANSWER_FACE_BYTES),
+            EditorQuery::Points { count, .. } => items(*count as usize, ANSWER_POINT_BYTES),
+            EditorQuery::Route { count, .. } => items(*count as usize, ANSWER_CHECKPOINT_BYTES),
+            EditorQuery::FacesNear { .. } | EditorQuery::FacesOfOrigin { .. } => {
+                items(MAX_EDITOR_QUERY_FACES, ANSWER_FACE_BYTES)
+            }
+            EditorQuery::Pick { .. } => items(MAX_EDITOR_PICK_HITS, ANSWER_HIT_BYTES),
+            EditorQuery::Gaps { .. } => items(MAX_EDITOR_QUERY_GAPS, ANSWER_GAP_BYTES),
+            EditorQuery::Camera => ANSWER_CAMERA_BYTES,
+            EditorQuery::Info
+            | EditorQuery::Selection
+            | EditorQuery::Document { .. }
+            | EditorQuery::FacesNearPlaces { .. } => MAX_EDITOR_QUERY_BYTES_PER_CALL,
         };
-        ANSWER_HEAD_BYTES + items
+        ANSWER_HEAD_BYTES
+            .saturating_add(items)
+            .min(MAX_EDITOR_QUERY_BYTES_PER_CALL)
     }
 
     /// The arguments as the `query` import takes them.
@@ -440,6 +498,11 @@ impl EditorQuery {
                 v.extend(places_mm.iter().flatten());
                 ints(&v)
             }
+            EditorQuery::Route {
+                backward,
+                start,
+                count,
+            } => ints(&[i64::from(*backward), i64::from(*start), i64::from(*count)]),
         }
     }
 
@@ -478,6 +541,22 @@ impl EditorQuery {
                     EditorQuery::Faces { start, count }
                 } else {
                     EditorQuery::Points { start, count }
+                })
+            }
+            EditorTopic::Route => {
+                none_of_ids()?;
+                let &[backward, start, count] = ints else {
+                    return Err(
+                        "are not three numbers: the way (0 or 1), where to start and how many",
+                    );
+                };
+                if !(0..=1).contains(&backward) {
+                    return Err("name a way that is not 0 (forwards) or 1 (backwards)");
+                }
+                Ok(EditorQuery::Route {
+                    backward: backward == 1,
+                    start: number(start)?,
+                    count: number(count)?,
                 })
             }
             EditorTopic::FacesNear => {
@@ -648,6 +727,7 @@ mod sealed {
 /// | [`HitRecord`] | [`EditorQuery::Pick`] |
 /// | [`GapRecord`] | [`EditorQuery::Gaps`] |
 /// | [`EntryRecord`] | [`EditorQuery::Document`] |
+/// | [`CheckpointRecord`] | [`EditorQuery::Route`] |
 ///
 /// The list is the crate's: a program cannot add a record type of its own.
 pub trait EditorItem: Sized + sealed::Sealed {
@@ -694,6 +774,7 @@ item_of!(CameraRecord, EditorTopic::Camera);
 item_of!(HitRecord, EditorTopic::Pick);
 item_of!(GapRecord, EditorTopic::Gaps);
 item_of!(EntryRecord, EditorTopic::Document);
+item_of!(CheckpointRecord, EditorTopic::Route);
 
 /// The answer of `topic` in `bytes`, its items read as `T`. `None`: not an answer of the topic.
 #[doc(hidden)]
@@ -889,6 +970,35 @@ impl PointRecord {
     pub fn read(f: &mut Fields<'_>) -> Option<PointRecord> {
         Some(PointRecord {
             number: f.u32()?,
+            place: read_place(f)?,
+        })
+    }
+}
+
+/// A checkpoint of the course's route ([`EditorQuery::Route`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct CheckpointRecord {
+    /// The checkpoint's place in the route, from 0.
+    pub number: u32,
+    /// The number of the course's face that is its marker.
+    pub face: u32,
+    /// Where it is, in course units.
+    pub place: [i32; 3],
+}
+
+impl CheckpointRecord {
+    #[doc(hidden)]
+    pub fn write(&self, out: &mut Out) {
+        out.u32(self.number).u32(self.face);
+        write_place(out, &self.place);
+    }
+
+    #[doc(hidden)]
+    pub fn read(f: &mut Fields<'_>) -> Option<CheckpointRecord> {
+        Some(CheckpointRecord {
+            number: f.u32()?,
+            face: f.u32()?,
             place: read_place(f)?,
         })
     }
@@ -1134,7 +1244,7 @@ mod tests {
             assert_eq!(t.item_tag() >> 8, 3);
         }
         assert_eq!(EditorTopic::from_code(31), None);
-        assert_eq!(EditorTopic::from_code(45), None);
+        assert_eq!(EditorTopic::from_code(46), None);
     }
 
     #[test]
@@ -1192,6 +1302,16 @@ mod tests {
                 radius_mm: 0,
                 places_mm: vec![[7, 8]; MAX_EDITOR_QUERY_PLACES],
             },
+            EditorQuery::Route {
+                backward: false,
+                start: 0,
+                count: 4096,
+            },
+            EditorQuery::Route {
+                backward: true,
+                start: 300,
+                count: 2,
+            },
         ];
         for q in all {
             assert_eq!(
@@ -1224,6 +1344,36 @@ mod tests {
         // No radius, and half a place.
         assert!(EditorQuery::from_args(EditorTopic::FacesNearPlaces, &ints(&[])).is_err());
         assert!(EditorQuery::from_args(EditorTopic::FacesNearPlaces, &ints(&[40, 1])).is_err());
+        // No way, and a way that is neither.
+        assert!(EditorQuery::from_args(EditorTopic::Route, &ints(&[0, 5])).is_err());
+        assert!(EditorQuery::from_args(EditorTopic::Route, &ints(&[2, 0, 5])).is_err());
+    }
+
+    #[test]
+    fn a_checkpoint_takes_the_bytes_the_room_counts_for_it() {
+        let checkpoint = CheckpointRecord {
+            number: 3,
+            face: 70_000,
+            place: [-5, 6, 7],
+        };
+        let mut block = crate::block::BlockWriter::new();
+        let empty = block.clone().finish().len();
+        let mut out = Out::new(1);
+        checkpoint.write(&mut out);
+        block
+            .record_out(EditorTopic::Route.item_tag(), out)
+            .unwrap();
+        let bytes = block.finish();
+        assert_eq!(bytes.len() - empty, ANSWER_CHECKPOINT_BYTES);
+        let query = EditorQuery::Route {
+            backward: false,
+            start: 0,
+            count: 10,
+        };
+        assert_eq!(
+            query.answer_room(),
+            ANSWER_HEAD_BYTES + 10 * ANSWER_CHECKPOINT_BYTES
+        );
     }
 
     #[test]
@@ -1388,5 +1538,134 @@ mod tests {
             let bytes = n.to_le_bytes();
             assert!(SelectionRecord::read(&mut Fields::new(&bytes)).is_none());
         }
+    }
+
+    /// The bytes `write` takes as one record of an answer, as the game writes it.
+    fn record_bytes(write: impl Fn(&mut Out)) -> usize {
+        let mut out = Out::new(1);
+        write(&mut out);
+        let mut block = crate::block::BlockWriter::new();
+        block.record(1, &out.finish().unwrap()).unwrap();
+        block.finish().len() - crate::block::HEADER_BYTES
+    }
+
+    #[test]
+    fn the_answers_sizes_are_the_records_largest_encodings() {
+        // Every field at its largest: a wall added by an entry (its source and number in it
+        // set), hidden, with four corners. A field added to a record fails here until the
+        // record's constant counts it.
+        let face = FaceRecord {
+            number: u32::MAX,
+            kind: u8::MAX,
+            texture: u16::MAX,
+            second_texture: u16::MAX,
+            switches: u16::MAX,
+            corners: [u32::MAX - 1; 4],
+            lights: [u8::MAX; 4],
+            origin_source: u16::MAX,
+            origin_number: u32::MAX,
+            hidden: true,
+        };
+        assert_eq!(record_bytes(|o| face.write(o)), ANSWER_FACE_BYTES);
+        let point = PointRecord {
+            number: u32::MAX,
+            place: [i32::MIN; 3],
+        };
+        assert_eq!(record_bytes(|o| point.write(o)), ANSWER_POINT_BYTES);
+        let hit = HitRecord {
+            face: u32::MAX,
+            distance: f32::MAX,
+            place: [i32::MAX; 3],
+            normal: [1.0; 3],
+        };
+        assert_eq!(record_bytes(|o| hit.write(o)), ANSWER_HIT_BYTES);
+        let gap = GapRecord {
+            face: u32::MAX,
+            from: [i32::MAX; 3],
+            to: [i32::MIN; 3],
+        };
+        assert_eq!(record_bytes(|o| gap.write(o)), ANSWER_GAP_BYTES);
+        let camera = CameraRecord {
+            place: [i32::MAX; 3],
+            yaw: 1.0,
+            pitch: 1.0,
+            speed: 1.0,
+            matrix: [1.0; 16],
+            scale: 1.0,
+            centre: [1.0; 2],
+            screen: [u32::MAX; 2],
+        };
+        assert_eq!(record_bytes(|o| camera.write(o)), ANSWER_CAMERA_BYTES);
+        let checkpoint = CheckpointRecord {
+            number: u32::MAX,
+            face: u32::MAX,
+            place: [i32::MIN; 3],
+        };
+        assert_eq!(
+            record_bytes(|o| checkpoint.write(o)),
+            ANSWER_CHECKPOINT_BYTES
+        );
+        let header = Header {
+            course_revision: u32::MAX,
+            document_revision: u32::MAX,
+            selection_revision: u32::MAX,
+            total: u32::MAX,
+        };
+        assert_eq!(
+            crate::block::HEADER_BYTES + record_bytes(|o| header.write(o)),
+            ANSWER_HEAD_BYTES
+        );
+    }
+
+    #[test]
+    fn the_room_holds_every_answer_and_never_more_than_a_call_takes() {
+        // The faces near places (as many as the course has round them), the selection, the
+        // documents and the course's facts are bounded only by a call's bytes.
+        let unbounded = [
+            EditorQuery::FacesNearPlaces {
+                radius_mm: 40,
+                places_mm: vec![[0, 0]],
+            },
+            EditorQuery::Selection,
+            EditorQuery::Info,
+            EditorQuery::Document {
+                name: "joins".into(),
+                start: 0,
+                count: 1,
+            },
+        ];
+        for query in unbounded {
+            assert_eq!(query.answer_room(), MAX_EDITOR_QUERY_BYTES_PER_CALL);
+        }
+        let near = EditorQuery::FacesNear {
+            x_mm: 0,
+            z_mm: 0,
+            radius_mm: 40,
+        };
+        assert_eq!(
+            near.answer_room(),
+            ANSWER_HEAD_BYTES + MAX_EDITOR_QUERY_FACES * ANSWER_FACE_BYTES
+        );
+        let thirteen = EditorQuery::FacesByNumber {
+            numbers: vec![7; 13],
+        };
+        assert_eq!(
+            thirteen.answer_room(),
+            ANSWER_HEAD_BYTES + 13 * ANSWER_FACE_BYTES
+        );
+        let all = EditorQuery::Faces {
+            start: 0,
+            count: u32::MAX,
+        };
+        assert_eq!(all.answer_room(), MAX_EDITOR_QUERY_BYTES_PER_CALL);
+        let route = EditorQuery::Route {
+            backward: true,
+            start: 0,
+            count: MAX_EDITOR_QUERY_CHECKPOINTS as u32,
+        };
+        assert_eq!(
+            route.answer_room(),
+            ANSWER_HEAD_BYTES + MAX_EDITOR_QUERY_CHECKPOINTS * ANSWER_CHECKPOINT_BYTES
+        );
     }
 }

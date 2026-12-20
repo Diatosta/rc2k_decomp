@@ -25,6 +25,9 @@ const CELL: f64 = 8.0;
 const WELD_HEIGHT: f64 = 0.05;
 /// The millimetres in a metre.
 const MM_IN_METRE: f64 = 1000.0;
+/// How much longer than the shortest way in the corridor (a share of it) a way may be and still be
+/// taken for keeping nearer the drawn line.
+const NEAR_SHORTEST: f64 = 0.01;
 
 /// The corner of `corners` (number and place in metres) that a line of sight passes nearest to, within
 /// `reach` metres of the line, among those `seen` says can be seen from the eye (a corner behind or
@@ -259,8 +262,12 @@ impl CornerGraph {
 
     /// The corners along the way over `edges` from corner `from` to corner `to` (ends included)
     /// that stays nearest to the stretch `a` .. `b` of the drawn line inside the corridor of `reach`
-    /// metres each side of it: of the ways whose farthest corner is nearest the stretch, the
-    /// shortest. Zigzags along edges are allowed. `None` when no way lies in the corridor.
+    /// metres each side of it, without going out of its way: of the ways whose farthest corner is
+    /// as near the stretch as can be and still no more than `NEAR_SHORTEST` longer than the
+    /// shortest way in the corridor, the shortest. Zigzags along edges are allowed where they are
+    /// as short (a staircase over square faces), but a way does not cross over to a nearer row of
+    /// corners and back for a little nearness (the band of triangles beside a road). `None` when
+    /// no way lies in the corridor.
     fn corridor_way(
         &self,
         edges: &HashMap<u32, Vec<u32>>,
@@ -280,22 +287,25 @@ impl CornerGraph {
         let mut steps: Vec<f64> = inside.values().copied().collect();
         steps.sort_by(f64::total_cmp);
         steps.dedup();
+        let way = |width: f64| self.shortest(edges, (from, to), &inside, width);
+        let length_at = |width: f64| way(width).map(|w| self.length(&w));
         // The least width the corridor can be narrowed to and still hold a way (a way existing is
         // monotonic in the width): binary search over the corners' distances.
-        let (mut low, mut high) = (0, steps.len());
-        while low < high {
-            let mid = (low + high) / 2;
-            if self
-                .shortest(edges, (from, to), &inside, steps[mid])
-                .is_some()
-            {
-                high = mid;
-            } else {
-                low = mid + 1;
-            }
-        }
-        let width = *steps.get(low)?;
-        self.shortest(edges, (from, to), &inside, width)
+        let narrowest = steps.partition_point(|&w| way(w).is_none());
+        let widest = *steps.last()?;
+        let shortest = length_at(widest)?;
+        // The shortest way only grows as the corridor narrows: the narrowest from there on whose
+        // way is near enough the shortest.
+        let fits = |w: f64| length_at(w).is_some_and(|l| l <= shortest * (1.0 + NEAR_SHORTEST));
+        let chosen = narrowest + steps[narrowest..].partition_point(|&w| !fits(w));
+        way(*steps.get(chosen)?)
+    }
+
+    /// The length of a way over corners, in metres.
+    fn length(&self, way: &[u32]) -> f64 {
+        way.windows(2)
+            .map(|w| distance(self.at[&w[0]], self.at[&w[1]]))
+            .sum()
     }
 
     /// The shortest way over `edges` from `from` to `to` using only corners of `inside` no farther
@@ -586,6 +596,83 @@ mod tests {
         assert_eq!(
             loose.corridor_way(&loose.next, (origin, inner), stretch, 20.0),
             None
+        );
+    }
+
+    /// Ground beside a road: a row of corners every 20 m at z = 0 with the ground above it, a band
+    /// of long triangles down to the road's edge at z = -2.5 (its corners at x = 0, 10, 30 and 40),
+    /// as the ground fanned round a junction has them, and the road below that.
+    fn band_beside_a_road() -> CourseImage {
+        let mut image = CourseImage {
+            pictures: Default::default(),
+            header: [0; HEADER],
+            points: Vec::new(),
+            faces: Vec::new(),
+        };
+        let mut corner = |x: f64, z: f64| {
+            image.points.push([
+                (x * f64::from(UNIT)) as i32,
+                50 * UNIT,
+                (z * f64::from(UNIT)) as i32,
+            ]);
+            image.points.len() as u32 - 1
+        };
+        let [t0, t20, t40] = [0.0, 20.0, 40.0].map(|x| corner(x, 0.0));
+        let [u0, u20, u40] = [0.0, 20.0, 40.0].map(|x| corner(x, 10.0));
+        let [b0, b10, b30, b40] = [0.0, 10.0, 30.0, 40.0].map(|x| corner(x, -2.5));
+        let [r0, r40] = [0.0, 40.0].map(|x| corner(x, -10.0));
+        let mut face = |corners: [u32; 4]| {
+            let mut quad = [0u8; FACE];
+            quad[1] = 3;
+            for (k, n) in corners.into_iter().enumerate() {
+                set_dword(&mut quad, 4 + 4 * k, n);
+            }
+            image.faces.push(quad);
+        };
+        // The ground above the row (quads), the band, and the road (triangles: the last corner
+        // named twice).
+        face([t0, t20, u0, u20]);
+        face([t20, t40, u20, u40]);
+        for [a, b, c] in [
+            [t0, b0, b10],
+            [t0, b10, t20],
+            [t20, b10, b30],
+            [t20, b30, t40],
+            [t40, b30, b40],
+            [b0, r0, b10],
+            [b10, r0, r40],
+            [b10, r40, b30],
+            [b30, r40, b40],
+        ] {
+            face([a, b, c, c]);
+        }
+        image
+    }
+
+    /// A wall drawn between the row and the road's edge, a little nearer the edge, keeps to the
+    /// row: the way out to the road's edge and back is nearer the line but longer than the
+    /// straight way along the row.
+    #[test]
+    fn a_snapped_wall_beside_a_band_of_triangles_goes_straight_along_the_row() {
+        let image = band_beside_a_road();
+        let g = graph(&image);
+        let at = |x: f64, z: f64| g.corner_near([x, z], 0.1).unwrap().0;
+        let (t0, t20, t40) = (at(0.0, 0.0), at(20.0, 0.0), at(40.0, 0.0));
+        let stretch = ([0.0, -1.5], [40.0, -1.5]);
+        assert_eq!(
+            g.corridor_way(&g.next, (t0, t40), stretch, 3.0),
+            Some(vec![t0, t20, t40])
+        );
+        // Drawn along the road's edge, the wall keeps to it.
+        let (b0, b10, b30, b40) = (
+            at(0.0, -2.5),
+            at(10.0, -2.5),
+            at(30.0, -2.5),
+            at(40.0, -2.5),
+        );
+        assert_eq!(
+            g.corridor_way(&g.next, (b0, b40), ([0.0, -2.5], [40.0, -2.5]), 3.0),
+            Some(vec![b0, b10, b30, b40])
         );
     }
 

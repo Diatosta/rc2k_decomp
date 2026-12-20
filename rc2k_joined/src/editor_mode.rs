@@ -3,9 +3,10 @@
 //! from its init; the game checks it, and a test of the game checks it too.
 
 use crate::doc_entries::{self, MODE, TEMPLATE};
+use rc2k_program::editor::keys::{CTRL, Key, KeyCode};
 use rc2k_program::editor::mode::{
-    CHANGE_COURSE, CHANGE_DOCUMENT, DocumentSpec, HostEdits, ModeCourse, ModeSpec, OverlaySpec,
-    OverlayValidity, PanelSpec, PanelWhen,
+    CHANGE_COURSE, CHANGE_DOCUMENT, CommandSpec, DocumentSpec, HostEdits, ModeCourse, ModeSpec,
+    OverlaySpec, OverlayValidity, PanelSpec, PanelWhen, SelectionRule,
 };
 
 /// The number of the handler of the mode's editor events.
@@ -14,15 +15,59 @@ pub const EDITOR: u32 = 1;
 /// The panel section's id.
 pub const SECTION: &str = "join";
 
+/// The mode's commands' ids.
+pub const FOOT: &str = "foot";
+pub const JOIN_ENDS: &str = "join_ends";
+pub const RUN_HERE: &str = "run_here";
+pub const TREE_WALL_HERE: &str = "tree_wall_here";
+pub const GROUND_HERE: &str = "ground_here";
+pub const LIGHT_HERE: &str = "light_here";
+
+/// The commands, with their names in the menus and on the panel's buttons (a button's token is
+/// its command's place here).
+pub const COMMANDS: [(&str, &str); 6] = [
+    (FOOT, "Foot to the ground"),
+    (JOIN_ENDS, "Join the ends"),
+    (RUN_HERE, "Barrier run here"),
+    (TREE_WALL_HERE, "Drop the wall of trees here"),
+    (GROUND_HERE, "Widen the road's land here"),
+    (LIGHT_HERE, "Light of the land here"),
+];
+/// The place in `COMMANDS` of the first that makes an entry the course is built from.
+pub const FIRST_HERE: usize = 2;
+
+fn commands() -> Vec<CommandSpec> {
+    COMMANDS
+        .iter()
+        .map(|&(id, label)| {
+            let mut command = CommandSpec::new(id, label);
+            match id {
+                FOOT => {
+                    command.key = Some(Key::with(KeyCode::Char(b'G'), CTRL));
+                    command.enabled_when = SelectionRule::Faces(1);
+                }
+                JOIN_ENDS => {
+                    command.key = Some(Key::with(KeyCode::Char(b'U'), CTRL));
+                    command.enabled_when = SelectionRule::Faces(2);
+                }
+                _ => {}
+            }
+            command
+        })
+        .collect()
+}
+
 pub fn mode() -> ModeSpec {
     let mut mode = ModeSpec::new(MODE, "Connected rally joins");
     mode.course = ModeCourse::BuiltInTwoPhases;
     mode.handler = EDITOR;
     mode.help = "Pick faces and corner places (Tab switches), then use the editor's own keys and panels; each becomes an entry of the rally's joins:\n\
-               Del deletes the picked faces from the built course (no drawing, no collision).\n\
-               Ctrl+J merges the picked places (at the first, the last or the middle).\n\
+               Del deletes the picked faces from the built course.\n\
+               Ctrl+J merges the picked places.\n\
                Ctrl+T gives the other selected faces the picture of the one clicked last.\n\
-               The coordinates, the arrow keys, G and the handle move the picked places, or the picked faces whole (the faces that meet them at their corners follow); the Light section sets, darkens or lightens their light; the texture list, picture over it (and its opacity at the picked corners) and face switches (solid wall, no driving, wet) act on the picked faces too.\n\
+               The coordinates, the arrows, G and the handle move the picked places, or the picked faces whole; the Light section (light, and lamp light: a night stage's street lamps), the texture list, the picture over and the face switches act on them too.\n\
+               Ctrl+G takes the picked wall's foot down to the ground; Ctrl+U joins two picked fences or walls end to end.\n\
+               The Joins section's buttons make a barrier run, drop the wall of trees, widen the road's land or light it about the picked face: these show once the course is built again (Entries section).\n\
                Ctrl+S saves the joins of this rally."
             .into();
     mode.documents = vec![DocumentSpec::new(
@@ -32,8 +77,9 @@ pub fn mode() -> ModeSpec {
     )];
     mode.kinds = doc_entries::kinds();
     // The editor's own tools, keys and buttons (New face, New wall, New object, Del, Ctrl+J, Ctrl+T,
-    // the move and light fields) do the work, as entries (`host_edits`): the mode has no tools or
-    // commands of its own.
+    // the move and light fields) do most of the work, as entries (`host_edits`); the mode's own
+    // commands do what is the joins' alone.
+    mode.commands = commands();
     let mut panel = PanelSpec::new(SECTION, "Joins", PanelWhen::Always);
     panel.order = 1;
     mode.panels = vec![panel];
@@ -48,6 +94,7 @@ pub fn mode() -> ModeSpec {
         HostEdits::TEXTURE
             | HostEdits::SWITCHES
             | HostEdits::LIGHT
+            | HostEdits::LAMP
             | HostEdits::OVER
             | HostEdits::HIDE
             | HostEdits::MOVE_CORNERS
