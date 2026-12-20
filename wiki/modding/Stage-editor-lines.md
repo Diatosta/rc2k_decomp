@@ -47,7 +47,10 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   **Limits of the numbers**: what is typed in a line's panel is clamped to the limits the edit list's loader holds, so the editor never saves a value its own loader refuses: height 1 mm to 20 m, a layer's height 1 mm to 20 m, post or pole spacing 0.5 m to 200 m, thickness 0 to 20 m, a pole's offset 100 m either side, the snap's reach 0.1 m to 20 m, and a tie's "From" and "To" (along the road, at least 1 m apart, at most 100 km) and "From the road's edge" (0 to 100 m). A file (`lines.toml`, the edit list) with a number past them is refused when read, with the number and its limit.
   **Stands** says where the block is in relation to the line as it was clicked, first to last: centred on the line, to its left or to its
   right, shown by a small picture (the arrow is the line walked, the grey block beside it); to one side, the block's inner face is on the
-  line, so the ground's wall bits, which are on the line's edges, are where the car meets the wall's face (not inside the block).
+  line. **A solid block is met at its own faces**: the ground under its foot is cut along the foot's outline (both sides and both ends,
+  whatever the thickness and wherever it stands; with Snap on too, the block's line still keeping to the ground's corners), the ground
+  outside the block carrying one wall bit and the ground under it the other, so a car driving into it from either side or an end stops
+  at the face it sees, never half inside the block. A thin wall (thickness 0) is met at its line, as below.
   **Sides** and **Top** are two pictures, each with its thumbnail, a "Pick..." button and a number field: the top is "like the
   sides" until one is chosen (the **Top like the sides** button, greyed while it is so, takes the top's own picture away again); a texture clicked in the list does not change a thick wall, it goes to the sides or the top with their "Pick..." buttons.
   **Layers**: the wall's height is its first layer's; "Add a layer" puts a layer with its own height and
