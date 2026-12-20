@@ -575,10 +575,21 @@ fn game_section(
     chosen
 }
 
-/// A stage's looks under its name, those no wall line lays named after them: the one clicked.
+/// A stage's looks under its name and their count in a head that opens and closes (closed at first:
+/// the pictures of a closed stage are not made), those no wall line lays named after them: the one
+/// clicked.
 fn stage_grid(ui: &Ui, stage: &super::game_walls::Stage, last: Option<&str>) -> Option<Preset> {
     let _id = ui.push_id(stage.course as i32);
-    ui.text_disabled(&stage.name);
+    let open = last.is_some_and(|l| stage.presets.iter().any(|p| p.name == l));
+    let head = format!("{} ({})", stage.name, stage.presets.len());
+    let flags = if open {
+        TreeNodeFlags::DEFAULT_OPEN
+    } else {
+        TreeNodeFlags::empty()
+    };
+    if !ui.collapsing_header(head, flags) {
+        return None;
+    }
     let members: Vec<&Preset> = stage.presets.iter().collect();
     let notes: Vec<String> = stage
         .near
@@ -588,7 +599,7 @@ fn stage_grid(ui: &Ui, stage: &super::game_walls::Stage, last: Option<&str>) -> 
             Some(why) => format!("Near the stage's: {}.", why.join("; ")),
         })
         .collect();
-    let chosen = noted_grid(ui, &members, last, &notes).map(|at| members[at].clone());
+    let chosen = noted_grid(ui, &members, last, &notes, true).map(|at| members[at].clone());
     if !stage.not.is_empty() {
         let words: Vec<String> = stage
             .not
@@ -666,12 +677,19 @@ const EMPTY_CELL: [f32; 4] = [0.2, 0.2, 0.2, 1.0];
 /// each as tall as its layer) with its whole name beside it, wrapped to the panel's width. The one
 /// clicked, if any; the look named `last` is rimmed.
 fn picture_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>) -> Option<usize> {
-    noted_grid(ui, presets, last, &[])
+    noted_grid(ui, presets, last, &[], false)
 }
 
 /// `picture_grid` with a note for each look (said under its description when hovered; none past
-/// the notes given).
-fn noted_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>, notes: &[String]) -> Option<usize> {
+/// the notes given). Of a stage's looks (`of_stage`) the stage's name is the list's head, so a row
+/// says only the words after it, small, and the whole name is the tooltip's first line.
+fn noted_grid(
+    ui: &Ui,
+    presets: &[&Preset],
+    last: Option<&str>,
+    notes: &[String],
+    of_stage: bool,
+) -> Option<usize> {
     let size = ui.current_font_size();
     let side = size * CELL_EMS;
     let gap = size * CELL_GAP_EMS;
@@ -679,16 +697,34 @@ fn noted_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>, notes: &[String]
     let line_height = ui.text_line_height();
     let mut clicked = None;
     for (n, preset) in presets.iter().enumerate() {
-        let lines = super::status::wrap(ui, &preset.name, total - side - gap * 2.0);
+        let columns = columns_shown(preset);
+        let wide = side * columns as f32 + gap * (columns - 1) as f32;
+        let words = if of_stage {
+            preset
+                .name
+                .rsplit_once(": ")
+                .map_or(preset.name.as_str(), |(_, w)| w)
+        } else {
+            preset.name.as_str()
+        };
+        let lines = super::status::wrap(ui, words, total - wide - gap * 2.0);
         let row_h = side.max(line_height * lines.len() as f32);
         let pos = ui.cursor_screen_pos();
-        draw_stack(ui, preset, pos, side);
+        for column in 0..columns {
+            draw_stack(
+                ui,
+                preset,
+                [pos[0] + column as f32 * (side + gap), pos[1]],
+                side,
+                column,
+            );
+        }
         ui.set_cursor_screen_pos(pos);
         let _id = ui.push_id(n as i32);
         let pressed = ui.invisible_button("##look", [total, row_h]);
         let hovered = ui.is_item_hovered();
         let list = ui.get_window_draw_list();
-        let end = [pos[0] + side, pos[1] + side];
+        let end = [pos[0] + wide, pos[1] + side];
         if last == Some(preset.name.as_str()) {
             list.add_rect(pos, end, CHOSEN_RIM).thickness(2.0).build();
         } else if hovered {
@@ -697,8 +733,12 @@ fn noted_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>, notes: &[String]
         let top = pos[1] + (row_h - line_height * lines.len() as f32) / 2.0;
         for (k, line) in lines.iter().enumerate() {
             list.add_text(
-                [pos[0] + side + gap, top + k as f32 * line_height],
-                [0.9, 0.9, 0.9, 1.0],
+                [pos[0] + wide + gap, top + k as f32 * line_height],
+                if of_stage {
+                    [0.65, 0.65, 0.65, 1.0]
+                } else {
+                    [0.9, 0.9, 0.9, 1.0]
+                },
                 line,
             );
         }
@@ -719,8 +759,24 @@ fn noted_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>, notes: &[String]
     clicked
 }
 
-/// A look's picture at `pos`: its layers' first pictures piled up, the top layer at the top.
-fn draw_stack(ui: &Ui, preset: &Preset, pos: [f32; 2], side: f32) {
+/// The most columns of a look a row shows pictures of.
+const MOST_SHOWN_COLUMNS: usize = 3;
+
+/// How many columns of pictures a look's row shows: the most any layer has, up to
+/// `MOST_SHOWN_COLUMNS`, and at least one.
+fn columns_shown(preset: &Preset) -> usize {
+    preset
+        .layers
+        .iter()
+        .map(|l| l.columns.len())
+        .max()
+        .unwrap_or(1)
+        .clamp(1, MOST_SHOWN_COLUMNS)
+}
+
+/// A look's picture at `pos`: its layers' pictures of one column piled up (a layer with fewer
+/// columns shows its last), the top layer at the top.
+fn draw_stack(ui: &Ui, preset: &Preset, pos: [f32; 2], side: f32, column: usize) {
     let layers: Vec<&rc2k_core::stage_edit::wall_preset::Layer> = preset
         .layers
         .iter()
@@ -733,7 +789,7 @@ fn draw_stack(ui: &Ui, preset: &Preset, pos: [f32; 2], side: f32) {
     let mut y = pos[1];
     for layer in layers.iter().rev() {
         let high = side * layer.height.max(1) as f32 / total;
-        let picture = &layer.columns[0];
+        let picture = &layer.columns[column.min(layer.columns.len() - 1)];
         match super::thumbs::look(&picture.texture) {
             super::thumbs::Look::Ready {
                 page,

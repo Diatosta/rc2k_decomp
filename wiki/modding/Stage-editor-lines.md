@@ -66,7 +66,7 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   give it; the tooltip of each says its layers, columns, post spacing and whether it is a thin wall or a block. Each is laid with the make it needs: a
   thin wall (one face seen from both sides, its layers piled up) or, for the stone wall block and the hedge block, a block.
   **From the game's stages** lists the walls of every stage of the game, read from your install (the program brings none of them) the first time
-  the section is shown, under the region of the stage's rally (a header to open, with how many looks it has) and the stage's name. The editor finds
+  the section is shown, under the region of the stage's rally (a header to open, with how many looks it has) and then the stage (a header to open, closed at first, named by the stage with its count of looks; the pictures of a closed stage are not made). A look is a row of its pictures (up to three columns, each layer's picture piled up) with its technical words (heights, picture, columns) in small grey letters; the whole name is the first line of its tooltip. The editor finds
   them as follows: every stack of upright faces (four corners each, 0.5 m high or more, one stacked on another by the edges they share) whose foot
   stands within 40 m of the road the route runs on is a piece of wall; two faces back to back are one piece seen from both sides; pieces whose feet
   end at one place are neighbours, strung into rows (a row parts where three pieces meet). Each row is cut into the stretches whose pieces' pictures
