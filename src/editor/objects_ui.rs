@@ -112,7 +112,8 @@ pub(super) fn item_part(ui: &Ui, editor: &mut Editor) {
     }
 }
 
-/// The unreadable objects, named once in the Messages window when the list is complete.
+/// The stages and models that could not be read, named once in the Messages window when the list
+/// is complete.
 fn tell_unreadable(editor: &mut Editor) {
     let window = &mut editor.objects_window;
     let catalogue = &editor.objects.catalogue;
@@ -124,8 +125,7 @@ fn tell_unreadable(editor: &mut Editor) {
         return;
     }
     editor.message = format!(
-        "{} of the game could not be read for the Objects window: {}",
-        super::words::count(catalogue.unreadable.len(), "object"),
+        "The Objects window lists no objects from what could not be read: {}",
         catalogue.unreadable.join("; ")
     );
 }
