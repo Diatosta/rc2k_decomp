@@ -152,11 +152,11 @@ A mod that lists pieces must have an interface program, and the program must hav
 | `races` | no | The races the piece is drawn in: `"all"` (when left out), every race and replay, or `"own"`, only races on a course the mod's own builder made, or a builder of a mod that needs this one. |
 | `options` | no | The rows the piece has on the HUD page, from `"players"`, `"scale"`, `"x"`, `"y"`. Left out: all four, or `"players"` alone for a piece that `replaces` one, which sits where that one sits. An empty list is refused. |
 
-A mod has at most 3 pieces, and their rows together at most 12.
+A mod has at most 12 pieces, and their rows together at most 12 (a piece that replaces one of the game's has one row).
 
 ### The game's pieces a piece may replace
 
-`replaces` takes one of eleven ids. Where each piece sits, how large it is and which input carries what it shows are in [Interface programs](Program-interface#replacing-a-piece-of-the-games-hud).
+`replaces` takes one of fifteen ids. Where each piece sits, how large it is and which input carries what it shows are in [Interface programs](Program-interface#replacing-a-piece-of-the-games-hud).
 
 | `replaces` | The game's piece |
 | --- | --- |
@@ -168,14 +168,19 @@ A mod has at most 3 pieces, and their rows together at most 12.
 | `splits` | The two clocks on the progress bar's end caps: the rival behind and the rival ahead, with the time between each and the car. |
 | `minimap` | The round map at the bottom right, its frame and the markers of the other cars. |
 | `driver_panel` | The car's picture and the car's place in the race. |
-| `messages` | The message the game shows the driver: the countdown's words, a split time, a warning of damage, the question to retire. |
+| `messages` | The message the game shows the driver: the countdown's words, a split time, a warning of damage. Not the pause notice and the question to retire, which are `pause` and `quit_question`. |
 | `pace_notes` | The signs of the co-driver's pace notes. |
 | `start_lights` | The start lights of the countdown. |
+| `pause` | The notice of a paused race: its words and its plate. |
+| `quit_question` | The question whether to retire ("Retire? (y/n)"): what is drawn of it; the keys that answer it stay the game's. |
+| `tyre_change` | The screen of a roadside tyre change: the backdrop, the wheel turning, what is written round it and the time. |
+| `overview_map` | The map of the whole course in the quarter of the screen that a race of three players leaves free. A piece that replaces it needs `per_player = false`. |
 
 **The player's own switch.** A piece that replaces one of the game's is drawn only where the player has the game's own
 piece switched on, in the game's HUD options. A piece switched off there is not drawn by the game, and neither is the
-piece that stands in for it. The start lights have no switch of their own, so a piece that replaces them is drawn
-whenever the player has the mod's piece on.
+piece that stands in for it. The start lights, the pause notice, the question to retire, the tyre change and the overview map have no switch of their
+own, so a piece that replaces one of them is drawn whenever the player has the mod's piece on. The last four are drawn
+for a moment only: the program is called for them only while it lasts ([Interface programs](Program-interface#replacing-a-piece-of-the-games-hud)).
 
 **Two mods and one piece.** Only one mod can replace a piece of the game's HUD in every race. When two mods in force
 have a piece with `replaces` of the same id and `races = "all"`, the mod later in the order is refused on the Mods page
