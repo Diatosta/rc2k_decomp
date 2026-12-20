@@ -42,9 +42,12 @@ pub const LAND_REACHES: std::ops::RangeInclusive<i32> = 0..=200_000;
 /// The reach unless a road line sets another.
 pub const DEFAULT_LAND_REACH: i32 = 50_000;
 
-/// A piece may be this share larger than the grain across before it is cut again (the ground's
-/// faces across are as wide as the grain, give or take the plan's rounding).
+/// An edge may be this share of the grain longer than the grain before it is cut in more parts
+/// (an edge as long as a step, give or take the plan's rounding, is cut in one).
 const SLACK: f64 = 0.05;
+/// A face narrower than this on the plan, in metres (twice its area over its longest edge), is a
+/// sliver: it is left whole, as there is nothing in it to shape and pieces of it would be needles.
+const SLIVER: f64 = 0.25;
 /// A point this near an edge on the plan, in metres, lies on it.
 const ON_EDGE: f64 = 0.01;
 /// A point lying on an edge on the plan but further above or below it than this, in metres, is of
@@ -301,11 +304,14 @@ pub(super) fn divide(
         return Ok(divided);
     }
     let points = &resolved.points;
-    // The faces that may be cut.
+    // The faces that may be cut, and of them the slivers (cut only where points lie on their edges
+    // already, so as to meet them: never into rows of new points).
+    let mut slivers: HashSet<usize> = HashSet::new();
     let cuttable: Vec<Option<Vec<u32>>> = resolved
         .faces
         .iter()
-        .map(|face| {
+        .enumerate()
+        .map(|(n, face)| {
             if face.band != Band::Ground || face.look.switches & switch::WET != 0 {
                 return None;
             }
@@ -320,13 +326,24 @@ pub(super) fn divide(
                 .iter()
                 .map(|&k| metres(points[corners[k] as usize]))
                 .collect();
-            (twice_area(&ring).abs() > 0.0 && convex(&ring)).then_some(corners)
+            let longest = (0..ring.len())
+                .map(|k| {
+                    let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                    ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+                })
+                .fold(0.0, f64::max);
+            let area = twice_area(&ring).abs();
+            if area < SLIVER * longest {
+                slivers.insert(n);
+            }
+            (area > 0.0 && convex(&ring)).then_some(corners)
         })
         .collect();
-    // The edges every face along which may be cut.
+    // The edges every face along which may be cut, and those along a sliver.
     let mut free: HashMap<(u32, u32), bool> = HashMap::new();
+    let mut thin: HashSet<(u32, u32)> = HashSet::new();
     let mut used: HashSet<u32> = HashSet::new();
-    for (face, cut) in resolved.faces.iter().zip(&cuttable) {
+    for (n_face, (face, cut)) in resolved.faces.iter().zip(&cuttable).enumerate() {
         let mut corners: Vec<u32> = face.corners.to_vec();
         corners.dedup();
         if corners.len() > 1 && corners.first() == corners.last() {
@@ -348,6 +365,9 @@ pub(super) fn divide(
                 continue;
             }
             let yes = cut.is_some();
+            if slivers.contains(&n_face) {
+                thin.insert(edge_key(a, b));
+            }
             free.entry(edge_key(a, b))
                 .and_modify(|f| *f &= yes)
                 .or_insert(yes);
@@ -392,7 +412,11 @@ pub(super) fn divide(
         let mut list: Vec<(u32, f64)> = Vec::new();
         for pair in stops.windows(2) {
             let ((t0, _), (t1, end)) = (pair[0], pair[1]);
-            let parts = grain.parts(length * (t1 - t0));
+            let parts = if thin.contains(&(a, b)) {
+                1
+            } else {
+                grain.parts(length * (t1 - t0))
+            };
             for k in 1..parts {
                 let t = t0 + (t1 - t0) * k as f64 / parts as f64;
                 let id = add_point(
@@ -624,7 +648,6 @@ fn pieces_of(sides: &[Vec<(u32, f64)>], plan: &[[f64; 2]]) -> Option<Vec<Vec<Cor
     if parts.iter().all(|&p| p == 1) {
         return None;
     }
-    let mut rows: Vec<Vec<Corner>> = Vec::new();
     if plan.len() == 4 {
         // Edges: 0 bottom (0 -> 1), 1 right (1 -> 3), 2 top (3 -> 2), 3 left (2 -> 0).
         let bottom = line(0, [0.0, 0.0], [1.0, 0.0]);
@@ -642,39 +665,32 @@ fn pieces_of(sides: &[Vec<(u32, f64)>], plan: &[[f64; 2]]) -> Option<Vec<Vec<Cor
         };
         // Rows from the bottom to the top where the left and right edges are cut alike, else
         // (swapping s and t) from the left to the right where the bottom and top are.
-        let (lo, hi, side_a, side_b, swapped) = if l == r {
+        // Where neither pair is cut alike, the rows run between the pair cut into fewer parts
+        // (across a long, thin face), from each cut on either side in turn.
+        let unflipped = l == r || (b != t && l + r <= b + t);
+        let around = [
+            bottom.clone(),
+            right.clone(),
+            reversed(top.clone()),
+            reversed(left.clone()),
+        ];
+        let (lo, hi, side_a, side_b, swapped) = if unflipped {
             (bottom, top, left, right, false)
-        } else if b == t {
-            (flip(&left), flip(&right), flip(&bottom), flip(&top), true)
         } else {
-            return Some(fan(
-                &[bottom, right, reversed(top), reversed(left)],
-                [0.5, 0.5],
-            ));
+            (flip(&left), flip(&right), flip(&bottom), flip(&top), true)
         };
-        let m = side_a.len() - 1;
         let across = (lo.len() - 1).max(hi.len() - 1);
-        rows.push(lo);
-        for j in 1..m {
-            let (a, b) = (side_a[j], side_b[j]);
-            let (pa, pb) = (a.at(), b.at());
-            let mut row = vec![a];
-            for i in 1..across {
-                let f = i as f64 / across as f64;
-                row.push(Corner::Inside([
-                    pa[0] + (pb[0] - pa[0]) * f,
-                    pa[1] + (pb[1] - pa[1]) * f,
-                ]));
-            }
-            row.push(b);
-            rows.push(row);
-        }
-        rows.push(hi);
+        let rows = rows_between(lo, hi, &side_a, &side_b, |at| at[1], |_| across);
         let mut pieces = zip_rows(&rows);
         if swapped {
             pieces = pieces.iter().map(|p| reversed(flip(p))).collect();
         }
-        Some(split_bent(pieces, plan))
+        Some(flat_or_fan(
+            split_bent(pieces, plan),
+            &around,
+            [0.5, 0.5],
+            plan,
+        ))
     } else {
         // Edges: 0 (0 -> 1), 1 (1 -> 2), 2 (2 -> 0). Rows from the edge facing a corner whose two
         // edges are cut alike, towards that corner.
@@ -682,38 +698,151 @@ fn pieces_of(sides: &[Vec<(u32, f64)>], plan: &[[f64; 2]]) -> Option<Vec<Vec<Cor
         let e1 = line(1, [1.0, 0.0], [0.0, 1.0]);
         let e2 = line(2, [0.0, 1.0], [0.0, 0.0]);
         let (n0, n1, n2) = (parts[0], parts[1], parts[2]);
+        let around = [e0.clone(), e1.clone(), e2.clone()];
         // (The base, the side from the base's first end to the corner, the one from its last.)
-        let (base, side_a, side_b) = if n2 == n1 {
-            (e0, reversed(e2), e1)
+        // Where no two edges are cut alike, the rows run along the edge cut into the most parts.
+        let base_of = if n2 == n1 {
+            0
         } else if n0 == n2 {
-            (e1, reversed(e0), e2)
+            1
         } else if n0 == n1 {
-            (e2, reversed(e1), e0)
+            2
+        } else if n0 >= n1 && n0 >= n2 {
+            0
+        } else if n1 >= n2 {
+            1
         } else {
-            return Some(fan(&[e0, e1, e2], [1.0 / 3.0, 1.0 / 3.0]));
+            2
         };
-        let k = side_a.len() - 1;
+        // How near a place lies to the corner facing the base: 0 on the base, 1 at the corner.
+        let (base, side_a, side_b, level): (_, _, _, fn(At) -> f64) = match base_of {
+            0 => (e0, reversed(e2), e1, |at| at[1]),
+            1 => (e1, reversed(e0), e2, |at| 1.0 - at[0] - at[1]),
+            _ => (e2, reversed(e1), e0, |at| at[0]),
+        };
         let base_parts = base.len() - 1;
-        rows.push(base);
-        for j in 1..k {
-            let (a, b) = (side_a[j], side_b[j]);
-            let (pa, pb) = (a.at(), b.at());
-            let across = ((base_parts * (k - j)) as f64 / k as f64).round().max(1.0) as usize;
-            let mut row = vec![a];
-            for i in 1..across {
-                let f = i as f64 / across as f64;
-                row.push(Corner::Inside([
-                    pa[0] + (pb[0] - pa[0]) * f,
-                    pa[1] + (pb[1] - pa[1]) * f,
-                ]));
-            }
-            row.push(b);
-            rows.push(row);
-        }
-        rows.push(vec![side_a[k]]);
+        let apex = vec![side_a[side_a.len() - 1]];
+        let rows = rows_between(base, apex, &side_a, &side_b, level, |to_apex| {
+            (base_parts as f64 * (1.0 - to_apex)).round().max(1.0) as usize
+        });
         let pieces = zip_rows(&rows);
-        Some(split_bent(pieces, plan))
+        Some(flat_or_fan(
+            split_bent(pieces, plan),
+            &around,
+            [1.0 / 3.0, 1.0 / 3.0],
+            plan,
+        ))
     }
+}
+
+/// `pieces` where they lie on the face as laid on the plan (`plan`) without folding over one
+/// another: each triangle they are drawn as turns the face's way and together they cover its area
+/// once. Rows taken from cuts
+/// far apart on the two sides can fold where the face's two triangles meet; then the triangles
+/// from a place inside the face (`middle`) to each part of its outline (`sides`, each from its
+/// first corner to its last, counter-clockwise), which never fold, as the face is convex.
+fn flat_or_fan(
+    pieces: Vec<Vec<Corner>>,
+    sides: &[Vec<Corner>],
+    middle: At,
+    plan: &[[f64; 2]],
+) -> Vec<Vec<Corner>> {
+    let ring: Vec<[f64; 2]> = if plan.len() == 4 {
+        vec![plan[0], plan[1], plan[3], plan[2]]
+    } else {
+        plan.to_vec()
+    };
+    let whole = twice_area(&ring);
+    let mut covered = 0.0;
+    // Each piece is drawn as triangles (a four-cornered one, its corners round its outline
+    // 0, 1, 2, 3, as 0, 1, 3 and 1, 2, 3): every one must turn the face's way.
+    let flat = pieces.iter().all(|piece| {
+        let laid: Vec<[f64; 2]> = piece.iter().map(|c| mapped(plan, c.at())).collect();
+        let triangles: &[[usize; 3]] = if laid.len() == 4 {
+            &[[0, 1, 3], [1, 2, 3]]
+        } else {
+            &[[0, 1, 2]]
+        };
+        triangles.iter().all(|t| {
+            let area = twice_area(&t.map(|k| laid[k])) * whole.signum();
+            covered += area;
+            area > 0.0
+        })
+    });
+    if flat && (covered - whole.abs()).abs() <= 1.0e-6 * whole.abs() {
+        return pieces;
+    }
+    let mut around: Vec<Corner> = Vec::new();
+    for side in sides {
+        around.extend(side[..side.len() - 1].iter().copied());
+    }
+    let centre = Corner::Inside(middle);
+    (0..around.len())
+        .map(|k| vec![centre, around[k], around[(k + 1) % around.len()]])
+        .collect()
+}
+
+/// The rows of corners across a face from `lo` to `hi`, between its sides `side_a` (from `lo`'s
+/// first corner to `hi`'s) and `side_b` (from `lo`'s last to `hi`'s): one row at each cut of either
+/// side, cut across into `across(level)` parts (`level` how far from `lo` to `hi` the row lies, as
+/// `level` measures a place). Sides cut alike pair their cuts in order; others take them in turn by
+/// level, so a row may run from a cut on one side to the corner it last passed on the other.
+fn rows_between(
+    lo: Vec<Corner>,
+    hi: Vec<Corner>,
+    side_a: &[Corner],
+    side_b: &[Corner],
+    level: impl Fn(At) -> f64,
+    across: impl Fn(f64) -> usize,
+) -> Vec<Vec<Corner>> {
+    let (ma, mb) = (side_a.len() - 1, side_b.len() - 1);
+    let mut rows = vec![lo];
+    let (mut i, mut j) = (0, 0);
+    loop {
+        if ma == mb {
+            i += 1;
+            j += 1;
+        } else {
+            let next = |side: &[Corner], k: usize, most: usize| {
+                if k < most {
+                    level(side[k + 1].at())
+                } else {
+                    f64::INFINITY
+                }
+            };
+            let (na, nb) = (next(side_a, i, ma), next(side_b, j, mb));
+            if (na - nb).abs() < 1.0e-9 {
+                i += 1;
+                j += 1;
+            } else if na < nb {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        if i >= ma && j >= mb {
+            break;
+        }
+        let (a, b) = (side_a[i.min(ma)], side_b[j.min(mb)]);
+        let (pa, pb) = (a.at(), b.at());
+        let parts = if ma == mb {
+            across(i as f64 / ma as f64)
+        } else {
+            across((level(pa) + level(pb)) / 2.0)
+        };
+        let mut row = vec![a];
+        for k in 1..parts {
+            let f = k as f64 / parts as f64;
+            row.push(Corner::Inside([
+                pa[0] + (pb[0] - pa[0]) * f,
+                pa[1] + (pb[1] - pa[1]) * f,
+            ]));
+        }
+        row.push(b);
+        rows.push(row);
+    }
+    rows.push(hi);
+    rows
 }
 
 /// The pieces between each two rows of `rows` (each row's corners in order along it, the rows in
@@ -762,8 +891,23 @@ fn zip_rows(rows: &[Vec<Corner>]) -> Vec<Vec<Corner>> {
             }
         }
     }
+    // Two rows that end at one corner make a piece with that corner twice: it is a triangle, or
+    // nothing where only two corners are left.
+    let same = |a: &Corner, b: &Corner| match (a, b) {
+        (Corner::Point(x, _), Corner::Point(y, _)) => x == y,
+        (Corner::Inside(x), Corner::Inside(y)) => x == y,
+        _ => false,
+    };
     pieces
         .into_iter()
+        .filter_map(|piece| {
+            let n = piece.len();
+            let kept: Vec<Corner> = (0..n)
+                .filter(|&k| !same(&piece[k], &piece[(k + 1) % n]))
+                .map(|k| piece[k])
+                .collect();
+            (kept.len() >= 3).then_some(kept)
+        })
         .map(|piece| {
             let ats: Vec<[f64; 2]> = piece.iter().map(Corner::at).collect();
             if twice_area(&ats) < 0.0 {
@@ -772,20 +916,6 @@ fn zip_rows(rows: &[Vec<Corner>]) -> Vec<Vec<Corner>> {
                 piece
             }
         })
-        .collect()
-}
-
-/// The triangles from a place inside the face (`middle`) to each part of its outline (`sides`, each
-/// from its first corner to its last, the outline counter-clockwise), for a face whose edges are cut
-/// in no way rows can follow.
-fn fan(sides: &[Vec<Corner>], middle: At) -> Vec<Vec<Corner>> {
-    let mut ring: Vec<Corner> = Vec::new();
-    for side in sides {
-        ring.extend(side[..side.len() - 1].iter().copied());
-    }
-    let centre = Corner::Inside(middle);
-    (0..ring.len())
-        .map(|k| vec![centre, ring[k], ring[(k + 1) % ring.len()]])
         .collect()
 }
 
@@ -1183,9 +1313,113 @@ pub(super) mod tests {
         }
     }
 
+    /// Where on its picture the ground shows at `at` (metres on the plan), in the unit of picture
+    /// corners: the ground face over it, its picture's corners (its own, else its look's whole
+    /// picture) taken across the triangle it is drawn with there. `None` off the ground.
+    fn picture_at(b: &Built, faces: &[u32], at: [f64; 2]) -> Option<[f64; 2]> {
+        let records = records();
+        for &n in faces {
+            let face = &b.image.faces[n as usize];
+            let ids = b.image.corner_numbers(face);
+            let corners: Vec<[f64; 2]> = ids
+                .iter()
+                .map(|&c| metres(b.image.points[c as usize]))
+                .collect();
+            let picture = match b.image.pictures.get(&n) {
+                Some(&p) => p,
+                None => records.corners(&Look::of(face))?,
+            };
+            let triangles: &[[usize; 3]] = if ids.len() == 4 {
+                &[[0, 1, 2], [1, 3, 2]]
+            } else {
+                &[[0, 1, 2]]
+            };
+            for t in triangles {
+                let [a, b2, c] = t.map(|k| corners[k]);
+                let area = (b2[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b2[1] - a[1]);
+                if area.abs() < 1.0e-9 {
+                    continue;
+                }
+                let wb = ((at[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (at[1] - a[1])) / area;
+                let wc = ((b2[0] - a[0]) * (at[1] - a[1]) - (at[0] - a[0]) * (b2[1] - a[1])) / area;
+                let wa = 1.0 - wb - wc;
+                if wa < -1.0e-9 || wb < -1.0e-9 || wc < -1.0e-9 {
+                    continue;
+                }
+                let p = |k: usize| picture[k].map(f64::from);
+                let [pa, pb, pc] = t.map(p);
+                return Some(std::array::from_fn(|i| {
+                    wa * pa[i] + wb * pb[i] + wc * pc[i]
+                }));
+            }
+        }
+        None
+    }
+
+    /// The drawn ground faces of a build in squares of 8 m on the plan, by the squares their
+    /// outlines' boxes touch.
+    fn ground_index(b: &Built) -> HashMap<(i64, i64), Vec<u32>> {
+        let mut index: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
+        for (n, face) in b.image.faces.iter().enumerate() {
+            if b.bands.get(n) != Some(&Band::Ground) || !is_drawn(face) {
+                continue;
+            }
+            let c: Vec<[f64; 2]> = b
+                .image
+                .corner_numbers(face)
+                .iter()
+                .map(|&k| metres(b.image.points[k as usize]))
+                .collect();
+            let low =
+                |i: usize| (c.iter().map(|p| p[i]).fold(f64::MAX, f64::min) / 8.0).floor() as i64;
+            let high =
+                |i: usize| (c.iter().map(|p| p[i]).fold(f64::MIN, f64::max) / 8.0).floor() as i64;
+            for x in low(0)..=high(0) {
+                for z in low(1)..=high(1) {
+                    index.entry((x, z)).or_default().push(n as u32);
+                }
+            }
+        }
+        index
+    }
+
+    #[test]
+    fn the_picture_lies_on_finer_land_where_it_lay_on_the_coarse() {
+        let coarse = raised_track(DEFAULT_LAND_STEP);
+        let fine = raised_track(2_000);
+        let (ci, fi) = (ground_index(&coarse), ground_index(&fine));
+        let (mut same, mut differ) = (0usize, 0usize);
+        let one = f64::from(1u32 << 24);
+        for (&(x, z), faces) in &ci {
+            // Four places in each 8 m square, off the grid's lines.
+            for (dx, dz) in [(1.3, 2.1), (5.7, 1.1), (2.9, 6.3), (6.1, 5.3)] {
+                let at = [x as f64 * 8.0 + dx, z as f64 * 8.0 + dz];
+                let (Some(was), Some(is)) = (
+                    picture_at(&coarse, faces, at),
+                    fi.get(&(x, z)).and_then(|f| picture_at(&fine, f, at)),
+                ) else {
+                    continue;
+                };
+                if (was[0] - is[0]).abs() < 0.002 * one && (was[1] - is[1]).abs() < 0.002 * one {
+                    same += 1;
+                } else {
+                    differ += 1;
+                }
+            }
+        }
+        assert!(same > 1000, "{same} places compared");
+        assert!(
+            differ * 50 < same,
+            "{differ} places show another part of the picture, {same} the same"
+        );
+    }
+
     /// Builds the lines file `RC2K_LAND_GRAIN_LINES` names with its land following the roads at
-    /// every face size and tells what each makes: its faces and points, its course's bytes, against
-    /// the game's room, and its gaps, cracks and overlaps.
+    /// every face size and tells what each makes: its faces and points and its course's bytes,
+    /// against the game's room. `RC2K_LAND_GRAIN_REACHES` (metres, by commas) the reaches to try;
+    /// `RC2K_LAND_GRAIN_CHECKS` adds the ground's edges in the air, cracks and overlaps,
+    /// `RC2K_LAND_GRAIN_CRACKS` the first cracks, `RC2K_LAND_GRAIN_OVERLAPS` every overlap,
+    /// `RC2K_LAND_GRAIN_GAPS` the Gaps view's finding (inside the land and on its rim).
     #[test]
     #[ignore = "builds the lines file RC2K_LAND_GRAIN_LINES names at every face size of the land"]
     fn every_land_face_size_of_a_lines_file() {
@@ -1274,6 +1508,52 @@ pub(super) mod tests {
                             cracks(&b).len(),
                             overlapping(&b)
                         );
+                    }
+                    if std::env::var("RC2K_LAND_GRAIN_OVERLAPS").is_ok() {
+                        let all: Vec<u32> = (0..b.bands.len() as u32)
+                            .filter(|&n| b.bands[n as usize] != Band::Water)
+                            .collect();
+                        for o in overlaps::overlaps(&b.image, (0.0, 0.0), 1.0e6, &all) {
+                            let face = |f: u32| {
+                                let ids = b.image.corner_numbers(&b.image.faces[f as usize]);
+                                let at: Vec<[f64; 2]> = ids
+                                    .iter()
+                                    .map(|&c| metres(b.image.points[c as usize]))
+                                    .collect();
+                                (b.bands[f as usize], ids, at)
+                            };
+                            println!(
+                                "  overlap {:.3} m2 at {:?}: {:?} / {:?}",
+                                o.area,
+                                o.at,
+                                face(o.lower),
+                                face(o.upper)
+                            );
+                        }
+                    }
+                    if std::env::var("RC2K_LAND_GRAIN_GAPS").is_ok() {
+                        // The Gaps overlay's finding over the whole stage, the stretches along the
+                        // flat height (the land's outer rim, open by its nature) told apart.
+                        let all: Vec<u32> = (0..b.image.faces.len() as u32).collect();
+                        let found = super::super::gaps::gaps(&b.image, (0.0, 0.0), 1.0e6, &all);
+                        let flat = f64::from(HEIGHT);
+                        let rim = |g: &super::super::gaps::Gap| {
+                            (g.from[1] - flat).abs() < 0.01 && (g.to[1] - flat).abs() < 0.01
+                        };
+                        let long = |g: &super::super::gaps::Gap| {
+                            ((g.to[0] - g.from[0]).powi(2) + (g.to[2] - g.from[2]).powi(2)).sqrt()
+                        };
+                        let (inner, outer): (Vec<_>, Vec<_>) = found.iter().partition(|g| !rim(g));
+                        print!(
+                            "; gaps {} inside ({:.1} m), {} on the rim ({:.1} m)",
+                            inner.len(),
+                            inner.iter().map(|g| long(g)).sum::<f64>(),
+                            outer.len(),
+                            outer.iter().map(|g| long(g)).sum::<f64>()
+                        );
+                        for g in inner.iter().take(6) {
+                            print!(" [{:?} {:?}]", g.from, g.to);
+                        }
                     }
                     println!();
                 }

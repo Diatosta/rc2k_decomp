@@ -15,7 +15,6 @@
 //! Heights are metres above the stage's flat ground; everything is worked out with the four basic
 //! operations and square roots, so the same roads make the same land on every machine.
 
-use super::land_grain::Grain;
 use super::road_line::{V2, dist, side_of, sub};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
@@ -225,28 +224,12 @@ fn share(beyond: f64, ease: f64) -> f64 {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LandAlong {
     knots: Vec<(f64, PointLand)>,
-    /// How finely the stage's land is laid.
-    grain: Grain,
 }
 
 impl LandAlong {
-    /// The settings of the points that set them, at their ways along the road (ascending), the
-    /// land laid as it always was.
+    /// The settings of the points that set them, at their ways along the road (ascending).
     pub fn new(knots: Vec<(f64, PointLand)>) -> Self {
-        Self {
-            knots,
-            grain: Grain::COARSE,
-        }
-    }
-
-    /// The same settings, the stage's land laid at `grain`.
-    pub fn with_grain(self, grain: Grain) -> Self {
-        Self { grain, ..self }
-    }
-
-    /// How finely the stage's land is laid.
-    pub fn grain(&self) -> Grain {
-        self.grain
+        Self { knots }
     }
 
     /// The settings at `way` metres along the road: the knot's own at one, eased straight between
@@ -315,14 +298,10 @@ impl LandCut {
 }
 
 /// How many faces of ground side `side` of a road with the cuts `cuts` has across it, the ground
-/// that side as wide as `widest` at the most, the land laid at `grain`: in the coarse grain, two
-/// where the land is level everywhere (as the banked ground has), else enough that none is wider
-/// than `GROUND_STEP`; in a finer grain, enough that none is wider than the grain (level land is
-/// shaped as finely as any).
-pub fn ground_faces(cuts: &[LandCut], side: usize, widest: f64, grain: Grain) -> usize {
-    if !grain.is_coarse() {
-        return ((widest / grain.step()).ceil() as usize).max(2);
-    }
+/// that side as wide as `widest` at the most: two where the land is level everywhere (as the banked
+/// ground has), else enough that none is wider than `GROUND_STEP`. The faces are laid so at every
+/// grain (each shows the picture across it); a finer grain cuts them afterwards (`land_grain`).
+pub fn ground_faces(cuts: &[LandCut], side: usize, widest: f64) -> usize {
     let level = cuts.iter().all(|c| c.edge[side].abs() <= LEVEL);
     if level {
         2

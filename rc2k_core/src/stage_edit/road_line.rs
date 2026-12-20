@@ -1665,15 +1665,14 @@ pub(super) struct BankCut {
     water: Option<(f64, f64)>,
 }
 
-/// How many faces of ground each side of a road whose land is `land` (laid at `grain`) has across
-/// it, its ground as wide as `ground` at its cuts.
-fn faces_across(land: &[LandCut], ground: &[[f64; 2]], grain: Grain) -> [usize; 2] {
+/// How many faces of ground each side of a road whose land is `land` has across it, its ground as
+/// wide as `ground` at its cuts.
+fn faces_across(land: &[LandCut], ground: &[[f64; 2]]) -> [usize; 2] {
     std::array::from_fn(|side| {
         land_ease::ground_faces(
             land,
             side,
             ground.iter().map(|g| g[side]).fold(0.0, f64::max),
-            grain,
         )
     })
 }
@@ -2241,18 +2240,17 @@ fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditE
         preps.push(prep);
     }
     // The land is the stage's: the main road's setting.
-    if let Some(main) = roads
+    if roads
         .iter()
-        .find(|r| r.1.main && r.1.land == LandBuild::Eased)
+        .any(|r| r.1.main && r.1.land == LandBuild::Eased)
     {
-        let grain = Grain::of(main.1.land_step, main.1.land_reach);
         for (prep, line) in preps.iter_mut().zip(&lines) {
             let knots = point_ways(&line.points, &prep.centre)
                 .into_iter()
                 .zip(&line.points)
                 .filter_map(|(way, p)| p.land.map(|land| (way, land)))
                 .collect();
-            prep.land = Some(LandAlong::new(knots).with_grain(grain));
+            prep.land = Some(LandAlong::new(knots));
         }
     }
     Ok(preps)
@@ -3280,8 +3278,7 @@ pub(super) fn lay(
     )?;
     // Where the land follows the road its ground is laid as wide as the section lays it (the land
     // past it is laid with the stage's, `land_fill`), in faces no wider than the land's step.
-    let grain = prep.land.as_ref().map_or(Grain::COARSE, LandAlong::grain);
-    let faces_across = faces_across(&foot.land, &ground, grain);
+    let faces_across = faces_across(&foot.land, &ground);
     // The cross-sections: the points of each cut (eight, and two more for each side that has a
     // sidewalk), the one side's ground (positive) and the other's (negative) as wide as each cut has
     // room for.
@@ -10146,8 +10143,8 @@ pub(super) mod tests {
 
     /// The faces of a built stage's ground and land, and how far each of those that share no point
     /// with the roads, verges, sidewalks and kerbs (whose edges the ground does not cut) spans, in
-    /// metres.
-    fn ground_faces_and_spans(made: &Built) -> (usize, Vec<f64>) {
+    /// metres, with its area on the plan in square metres.
+    fn ground_faces_and_spans(made: &Built) -> (usize, Vec<(f64, f64)>) {
         let roads: std::collections::HashSet<u32> = made
             .image
             .faces
@@ -10173,7 +10170,21 @@ pub(super) mod tests {
                 .flat_map(|a| c.iter().map(move |b| (a, b)))
                 .map(|(a, b)| ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt())
                 .fold(0.0, f64::max);
-            spans.push(span);
+            // The plan's area, round the outline (a quad's corners 0, 1, 3, 2).
+            let ring: Vec<[f64; 3]> = if c.len() == 4 {
+                vec![c[0], c[1], c[3], c[2]]
+            } else {
+                c.clone()
+            };
+            let area = (0..ring.len())
+                .map(|k| {
+                    let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                    a[0] * b[2] - b[0] * a[2]
+                })
+                .sum::<f64>()
+                .abs()
+                / 2.0;
+            spans.push((span, area));
         }
         (count, spans)
     }
@@ -10237,14 +10248,15 @@ pub(super) mod tests {
                 let (faces, spans) = ground_faces_and_spans(&fine);
                 assert!(faces > coarse_faces, "{name} {step}: {faces} faces");
                 // The faces of ground away from the roads span about the grain's diagonal (a piece
-                // bent round a hairpin a little more; a few pieces fanned to an edge that is not
-                // cut, where the ground meets a junction's, more).
+                // bent round a hairpin a little more; thin pieces fanned to an edge that is not
+                // cut, where the ground meets a junction's, more): all but a little of the land can
+                // be shaped at the grain.
                 let most = f64::from(step) / 1000.0 * 1.75;
-                let over = spans.iter().filter(|&&s| s > most).count();
+                let area: f64 = spans.iter().map(|s| s.1).sum();
+                let over: f64 = spans.iter().filter(|s| s.0 > most).map(|s| s.1).sum();
                 assert!(
-                    over * 50 <= spans.len(),
-                    "{name} {step}: {over} of {} faces span more than {most} m",
-                    spans.len()
+                    over * 50.0 <= area,
+                    "{name} {step}: {over:.0} m2 of {area:.0} in faces spanning more than {most} m",
                 );
                 let fine_air = ground_in_the_air(&fine);
                 assert!(
