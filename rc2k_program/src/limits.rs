@@ -582,6 +582,10 @@ pub const MAX_EDITOR_QUERY_FACES: usize = 2048;
 /// the call's bytes instead). A query that would answer more is answered
 /// [`Error::TooBig`](crate::error::Error::TooBig).
 pub const MAX_EDITOR_QUERY_POINTS: usize = 4096;
+/// The most checkpoints one [`EditorQuery::Route`](crate::editor::query::EditorQuery::Route)
+/// answers: a longer route is asked in parts. A query that would answer more is answered
+/// [`Error::TooBig`](crate::error::Error::TooBig).
+pub const MAX_EDITOR_QUERY_CHECKPOINTS: usize = 4096;
 /// The most hits the editor's pick query answers.
 pub const MAX_EDITOR_PICK_HITS: usize = 16;
 /// The most gap stretches the editor's gaps query answers. A query that would answer more is
