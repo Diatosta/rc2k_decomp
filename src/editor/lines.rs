@@ -389,6 +389,37 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     {
         return done;
     }
+    // `wallway`: the way the wall line being edited takes over the ground's edges, as Apply would
+    // build it: its length against the straight line through its places' ends, and the places.
+    if what == "wallway" {
+        let Some(line) = current(editor).cloned() else {
+            return "no line is being edited".to_owned();
+        };
+        let Some(fence) = snapping(&line) else {
+            return "the line is not a wall that snaps".to_owned();
+        };
+        let graph = graph_of(editor, &line);
+        let way = wall_follow(&line, &fence, &graph);
+        let places: Vec<[f64; 2]> = way.places.iter().map(|p| p.1).collect();
+        let length: f64 = places
+            .windows(2)
+            .map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt())
+            .sum();
+        let straight = match (places.first(), places.last()) {
+            (Some(a), Some(b)) => ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt(),
+            _ => 0.0,
+        };
+        let listed: Vec<String> = places
+            .iter()
+            .map(|p| format!("{:.2},{:.2}", p[0], p[1]))
+            .collect();
+        return format!(
+            "{} places, {length:.2} m over the ground, {straight:.2} m end to end, {} refused: {}",
+            places.len(),
+            way.refused.len(),
+            listed.join(" ")
+        );
+    }
     if what == "section" {
         let (Some(line), Some(&k)) = (current(editor), editor.lines.selected.iter().next()) else {
             return "choose a point of a road line first".to_owned();
