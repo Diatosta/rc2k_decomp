@@ -12,10 +12,10 @@ use rc2k_joined::doc_entries;
 use rc2k_joined::inspect;
 use rc2k_joined::program::{self, JOINS_FILE, ReadError, Request, Source};
 
-/// The longest edge, in metres, above which a face may be a needle.
-const NEEDLE_LONGEST_EDGE: f64 = 100.0;
-/// The mean width (twice the area over the longest edge), in metres, below which a long face is a needle.
-const NEEDLE_MEAN_WIDTH: f64 = 2.0;
+/// The longest edge, in metres, above which a triangle of a face may be a needle.
+const NEEDLE_LONGEST_EDGE: f64 = 60.0;
+/// A triangle is a needle where its longest edge is more than this many times its height over that edge.
+const NEEDLE_SLENDERNESS: f64 = 15.0;
 
 struct Files {
     record: String,
@@ -94,13 +94,32 @@ fn main() {
             let Some(info) = inspect::describe(&image, &built.course.origins, n) else {
                 continue;
             };
-            let ring = inspect::ring(&info.corners);
-            let longest = (0..ring.len())
-                .map(|k| dist(ring[k], ring[(k + 1) % ring.len()]))
-                .fold(0.0, f64::max);
-            if longest <= NEEDLE_LONGEST_EDGE || 2.0 * info.area / longest >= NEEDLE_MEAN_WIDTH {
+            // Each triangle of the face (a quad's two) on its own: a thin one is a needle even
+            // when the other half is not.
+            let ring = &info.corners;
+            let triangles: Vec<[[f64; 3]; 3]> = if ring.len() == 4 {
+                vec![[ring[0], ring[1], ring[2]], [ring[3], ring[2], ring[1]]]
+            } else {
+                vec![[ring[0], ring[1], ring[2]]]
+            };
+            let thin = triangles.iter().find_map(|t| {
+                let edges = [dist(t[0], t[1]), dist(t[1], t[2]), dist(t[2], t[0])];
+                let longest = edges.iter().copied().fold(0.0, f64::max);
+                let u = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+                let v = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+                let cross = [
+                    u[1] * v[2] - u[2] * v[1],
+                    u[2] * v[0] - u[0] * v[2],
+                    u[0] * v[1] - u[1] * v[0],
+                ];
+                let area = (cross[0].powi(2) + cross[1].powi(2) + cross[2].powi(2)).sqrt() / 2.0;
+                let height = 2.0 * area / longest.max(1e-9);
+                (longest > NEEDLE_LONGEST_EDGE && longest > NEEDLE_SLENDERNESS * height)
+                    .then_some((longest, height))
+            });
+            let Some((longest, height)) = thin else {
                 continue;
-            }
+            };
             let who = match (info.origin, info.made) {
                 (Some(o), _) => {
                     own += 1;
@@ -129,7 +148,7 @@ fn main() {
                 info.second_texture,
                 info.switches,
                 info.class,
-                2.0 * info.area / longest,
+                height,
                 info.centre[0],
                 info.centre[1],
                 info.centre[2],
