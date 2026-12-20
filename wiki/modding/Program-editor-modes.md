@@ -252,7 +252,9 @@ During an editor call the program asks the game about the open course with `rc2k
 room)`, which gives an `EditorAnswer<T>`: the `header` (the revisions the answer is of, and the count of all items)
 and the `items`, read as records of the type `T` (`FaceRecord`, `SelectionRecord`, `EntryRecord`, ...: the table
 below). `room` is the most bytes the answer may take, and `query.answer_room()` a room that holds any answer the
-game may give to the query (an answer past the room is `Error::TooBig`). A `T` that is not the query's record is
+game may give to the query (an answer past the room is `Error::TooBig`). The room is reserved in the program's memory
+for the question alone, not filled, and freed when the answer is read: a room of a whole call's 8 MiB costs the program
+that much of its 64 MiB once, however many questions it asks. A `T` that is not the query's record is
 `Error::BadArgument`, and the game is not asked:
 
 ```rust
