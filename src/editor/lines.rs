@@ -23,7 +23,9 @@ use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::item_tabs::{self, Chosen as TabChosen, Kind as TabKind, Tab, Tabs};
 use rc2k_core::stage_edit::land_ease::{self, EaseShape, LandFrom, SetLand};
-use rc2k_core::stage_edit::land_grain::{DEFAULT_LAND_STEP, LAND_REACHES, LAND_STEPS};
+use rc2k_core::stage_edit::land_grain::{
+    DEFAULT_LAND_STEP, LAND_REACHES, LAND_STEPS, default_land_reach, land_reach_in_force,
+};
 use rc2k_core::stage_edit::line_menu;
 use rc2k_core::stage_edit::line_tool::{self, Dragged, ReachSide, corner_of, snapping};
 use rc2k_core::stage_edit::lines::{
@@ -483,12 +485,17 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         let reach_mm = match reach {
             Some(Ok(r)) => (r * 1000.0).round() as i32,
             Some(Err(_)) => return "land-face METRES [REACH]".to_owned(),
-            None => road.land_reach,
+            None => land_reach_in_force(mm, road.land_reach),
         };
         if let Some(why) = rc2k_core::stage_edit::land_grain::Grain::problem(mm, reach_mm) {
             return why;
         }
-        edit(editor, |l, _| line_tool::set_land_grain(l, mm, reach_mm));
+        // A reach said is kept as said; one not said stays the size's default.
+        let set = match reach {
+            Some(_) => Some(reach_mm),
+            None => road.land_reach,
+        };
+        edit(editor, |l, _| line_tool::set_land_grain(l, mm, set));
         return format!(
             "land faces {face} m, reaching {} m",
             f64::from(reach_mm) / 1000.0
@@ -2581,6 +2588,10 @@ fn land_grain_option(ui: &Ui, editor: &mut Editor, road: Road) {
     if road.land_step != DEFAULT_LAND_STEP {
         let (low, high) = LAND_REACHES.into_inner();
         ui.set_next_item_width(ui.current_font_size() * 14.0);
+        let reach_tip = format!(
+            "How far past the roads' edges the land is laid at the finer face size: past it the land is laid as before (16 m faces, finer where it bends), joined with no gap or step. 200 m is all the land. A shorter reach keeps a long or high stage's faces within the game's room. Not set, it is {} m at this face size (50 m at 8 m and 4 m, 20 m at 2 m, 10 m at 1 m); setting it keeps it as set.",
+            default_land_reach(road.land_step) / 1000
+        );
         let reach = Field::new(
             "Finer land reach (m)##roadlandreach",
             Scale::Slider {
@@ -2589,12 +2600,20 @@ fn land_grain_option(ui: &Ui, editor: &mut Editor, road: Road) {
             },
             Format::metres(0),
         )
-        .tip("How far past the roads' edges the land is laid at the finer face size: past it the land is laid as before (16 m faces, finer where it bends), joined with no gap or step. 200 m is all the land. A shorter reach keeps a long or high stage's faces within the game's room.");
-        if let Some(metres) = reach.finished(ui, f64::from(road.land_reach) / 1000.0) {
+        .tip(&reach_tip);
+
+        let shown = land_reach_in_force(road.land_step, road.land_reach);
+        if let Some(metres) = reach.finished(ui, f64::from(shown) / 1000.0) {
             let mm = (metres * 1000.0).round() as i32;
             edit(editor, |l, _| {
-                line_tool::set_land_grain(l, road.land_step, mm);
+                line_tool::set_land_grain(l, road.land_step, Some(mm));
             });
+        }
+        if road.land_reach.is_none() {
+            ui.text_disabled(format!(
+                "Not set: the default of {} m at this size is in force.",
+                shown / 1000
+            ));
         }
     }
 }

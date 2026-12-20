@@ -34,7 +34,7 @@ use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, 
 use super::junction_patch::{self, PictureRecords};
 use super::land_ease::{self, LandAlong, LandCut};
 use super::land_fill;
-use super::land_grain::{self, DEFAULT_LAND_REACH, DEFAULT_LAND_STEP, Grain};
+use super::land_grain::{self, DEFAULT_LAND_STEP, Grain, land_reach_in_force};
 use super::lines::{Line, LinePoint, Spec, bends, curve_tagged};
 use super::look::{AddedFace, Look, switch};
 use super::new_stage::{
@@ -205,8 +205,9 @@ pub struct Road {
     pub land_step: i32,
     /// How far past the roads' edges the land is laid at a finer face size, in millimetres
     /// (`land_grain::LAND_REACHES`; the main road's setting is the stage's): the ground the roads lay
-    /// is laid so wherever it reaches.
-    pub land_reach: i32,
+    /// is laid so wherever it reaches. `None`: the reach the face size has by default
+    /// (`land_grain::default_land_reach`).
+    pub land_reach: Option<i32>,
 }
 
 /// How a stage's junctions are built.
@@ -264,7 +265,7 @@ impl Default for Road {
             corner_fill: CornerFill::default(),
             ends: RoadEnds::default(),
             land_step: DEFAULT_LAND_STEP,
-            land_reach: DEFAULT_LAND_REACH,
+            land_reach: None,
         }
     }
 }
@@ -302,7 +303,10 @@ impl Road {
         if let Some(problem) = self.blend.problem(label) {
             return Some(problem);
         }
-        if let Some(problem) = Grain::problem(self.land_step, self.land_reach) {
+        if let Some(problem) = Grain::problem(
+            self.land_step,
+            land_reach_in_force(self.land_step, self.land_reach),
+        ) {
             return Some(format!("{label}: {problem}"));
         }
         if !KERB_RADII.contains(&self.kerb_radius) {
@@ -4193,7 +4197,10 @@ pub fn build_stage_pictured(
         .flat_map(|r| r.kept.iter().copied())
         .collect();
     let land = settle_land(&mut resolved, &laid[..roads], &kept);
-    let grain = Grain::of(preps[main].road.land_step, preps[main].road.land_reach);
+    let grain = Grain::of(
+        preps[main].road.land_step,
+        land_reach_in_force(preps[main].road.land_step, preps[main].road.land_reach),
+    );
     // The roads' own ground cut as finely as the land is laid; with patch junctions its faces
     // meet at their corners at every face size.
     let divided = land_grain::divide(&mut resolved, &land, grain, pictures, &kept, patch)?;
@@ -10086,7 +10093,7 @@ pub(super) mod tests {
             .map(|(l, r)| {
                 let road = Road {
                     land_step: step,
-                    land_reach: reach,
+                    land_reach: Some(reach),
                     ..*r
                 };
                 let mut line = l.clone();

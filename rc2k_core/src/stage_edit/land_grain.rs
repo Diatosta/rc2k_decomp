@@ -39,8 +39,27 @@ pub const DEFAULT_LAND_STEP: i32 = LAND_STEPS[0];
 /// How far past the roads' edges the land is laid at a finer face size, in millimetres: from none
 /// (only the ground the roads lay) to as far as any land reaches (`land_ease::MOST_EASE`).
 pub const LAND_REACHES: std::ops::RangeInclusive<i32> = 0..=200_000;
-/// The reach unless a road line sets another.
-pub const DEFAULT_LAND_REACH: i32 = 50_000;
+/// The reach of the finer face sizes down to 4 m unless a road line sets another, in millimetres.
+const WIDE_LAND_REACH: i32 = 50_000;
+/// The reach at 2 m faces unless a road line sets another, in millimetres.
+const REACH_AT_2_M: i32 = 20_000;
+/// The reach at 1 m faces unless a road line sets another, in millimetres.
+const REACH_AT_1_M: i32 = 10_000;
+
+/// The reach a road line has at the face size `step_mm` when it sets none: the finer the faces,
+/// the nearer the roads they stop, so that a finer size keeps the stage within the game's room.
+pub fn default_land_reach(step_mm: i32) -> i32 {
+    match step_mm {
+        i32::MIN..=1_000 => REACH_AT_1_M,
+        1_001..=2_000 => REACH_AT_2_M,
+        _ => WIDE_LAND_REACH,
+    }
+}
+
+/// The reach in force at the face size `step_mm`: the one a road line sets, else the default.
+pub fn land_reach_in_force(step_mm: i32, set: Option<i32>) -> i32 {
+    set.unwrap_or_else(|| default_land_reach(step_mm))
+}
 
 /// An edge may be this share of the grain longer than the grain before it is cut in more parts
 /// (an edge as long as a step, give or take the plan's rounding, is cut in one).
@@ -1058,7 +1077,7 @@ pub(super) mod tests {
     fn roads_of(
         list: &EditList,
         junctions: JunctionBuild,
-        step: Option<(i32, i32)>,
+        step: Option<(i32, Option<i32>)>,
     ) -> Vec<(Line, Road)> {
         list.lines
             .iter()
@@ -1229,7 +1248,7 @@ pub(super) mod tests {
     /// face size of `step` millimetres.
     fn raised_track(step: i32) -> Built {
         let list = EditList::parse(include_str!("testdata/owner_track_1214_lines.toml")).unwrap();
-        let mut roads = roads_of(&list, JunctionBuild::Patch, Some((step, 200_000)));
+        let mut roads = roads_of(&list, JunctionBuild::Patch, Some((step, Some(200_000))));
         for (line, road) in &mut roads {
             if road.main {
                 let n = line.points.len();
@@ -1495,7 +1514,7 @@ pub(super) mod tests {
             })
             .unwrap_or_default();
         let reaches: Vec<i32> = std::env::var("RC2K_LAND_GRAIN_REACHES").map_or_else(
-            |_| vec![DEFAULT_LAND_REACH],
+            |_| vec![default_land_reach(DEFAULT_LAND_STEP)],
             |v| {
                 v.split(',')
                     .map(|r| r.trim().parse::<i32>().unwrap() * 1000)
@@ -1510,7 +1529,7 @@ pub(super) mod tests {
                 continue;
             }
             let started = std::time::Instant::now();
-            let made = build(&roads_of(&list, junctions, Some((step, reach))));
+            let made = build(&roads_of(&list, junctions, Some((step, Some(reach)))));
             let took = started.elapsed().as_secs_f64();
             match made {
                 Err(e) => println!(
@@ -1623,11 +1642,7 @@ pub(super) mod tests {
     fn track_1214_at(step: i32) -> (Vec<Line>, Built, Extras, Vec<u8>) {
         use super::super::road_apply::course_file;
         let list = EditList::parse(include_str!("testdata/owner_track_1214_lines.toml")).unwrap();
-        let roads = roads_of(
-            &list,
-            JunctionBuild::Patch,
-            Some((step, DEFAULT_LAND_REACH)),
-        );
+        let roads = roads_of(&list, JunctionBuild::Patch, Some((step, None)));
         let built = build(&roads).unwrap();
         let extras = Extras {
             textures: (256..400)
@@ -1725,15 +1740,27 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn the_reach_not_set_shrinks_with_the_face_size_and_one_set_stays() {
+        let defaults: Vec<i32> = LAND_STEPS.iter().map(|&s| default_land_reach(s)).collect();
+        assert_eq!(defaults, [50_000, 50_000, 50_000, 20_000, 10_000]);
+        assert_eq!(land_reach_in_force(1_000, None), 10_000);
+        assert_eq!(land_reach_in_force(1_000, Some(50_000)), 50_000);
+        assert_eq!(land_reach_in_force(2_000, Some(0)), 0);
+        for default in defaults {
+            assert!(LAND_REACHES.contains(&default));
+        }
+    }
+
+    #[test]
     fn the_land_steps_are_halvings_of_the_coarse_square() {
         for pair in LAND_STEPS.windows(2) {
             assert_eq!(pair[0], 2 * pair[1]);
         }
-        assert!(Grain::of(DEFAULT_LAND_STEP, DEFAULT_LAND_REACH).is_coarse());
+        assert!(Grain::of(DEFAULT_LAND_STEP, default_land_reach(DEFAULT_LAND_STEP)).is_coarse());
         assert!(Grain::of(DEFAULT_LAND_STEP, 0).is_coarse());
-        assert_eq!(Grain::problem(4_000, DEFAULT_LAND_REACH), None);
+        assert_eq!(Grain::problem(4_000, default_land_reach(4_000)), None);
         assert!(
-            Grain::problem(3_000, DEFAULT_LAND_REACH)
+            Grain::problem(3_000, default_land_reach(3_000))
                 .unwrap()
                 .contains("16, 8, 4, 2, 1")
         );
@@ -1784,7 +1811,7 @@ pub(super) mod tests {
         divide(
             &mut ground,
             &land,
-            Grain::of(2_000, DEFAULT_LAND_REACH),
+            Grain::of(2_000, default_land_reach(2_000)),
             &records(),
             &HashSet::new(),
             true,
