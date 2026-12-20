@@ -11,6 +11,7 @@
 
 use super::state::Editor;
 use crate::programs::course_build::{Building, Built};
+use crate::race::program_course::FirstPhaseAgain;
 use rc2k_core::programs::output::EntryInput;
 use rc2k_core::programs::prepared::Prepared;
 use rc2k_core::race::extended_course::Extras;
@@ -54,10 +55,18 @@ pub struct ProgramCourse {
     refused: Option<u64>,
     /// How the last build went.
     pub last: Option<Timing>,
-    /// The before-build revision of the document the first phase was built for: a change of such
-    /// an entry takes effect when the editor is opened again.
-    first_for: u64,
-    told_first: bool,
+    /// The before-build entries the first phase's course was built for.
+    first_entries: Vec<EntryInput>,
+    /// Whether the document's before-build entries are other than those, and the before-build
+    /// revision of the document that was worked out for (`None`: not yet).
+    first_differs: bool,
+    first_seen: Option<u64>,
+    /// The player asked for the first phase to be built again.
+    first_wanted: bool,
+    first_running: Option<FirstRunning>,
+    /// The first phase was built again since the scene was made: the next second phase's course
+    /// is shown by a new scene whatever it did.
+    new_base: bool,
     /// The after-build entries the course opened already has applied (the build did it): the
     /// document the mode opens is the one shown if its entries are these.
     applied_at_opening: Option<Vec<EntryInput>>,
@@ -91,6 +100,71 @@ struct Running {
     building: Building,
     started: Instant,
     revision: u64,
+}
+
+/// The first phase being built again.
+struct FirstRunning {
+    building: FirstPhaseAgain,
+    started: Instant,
+    /// The before-build entries it is built for.
+    entries: Vec<EntryInput>,
+}
+
+/// How the first phase's course stands against the document's before-build entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstPhase {
+    /// Built for the entries as they are.
+    Current,
+    /// An entry changed since: the course shown is not what the document makes.
+    Changed,
+    /// Being built again: how far, in hundredths.
+    Building(u32),
+}
+
+/// The first phase's state, for the panel (`None`: the course is no program's, no mode is open, or
+/// the mode has no kind of entry the course is built from).
+pub(super) fn first_phase(editor: &Editor) -> Option<FirstPhase> {
+    let open = editor.modes.open.as_ref()?;
+    open.document
+        .schema()
+        .kinds()
+        .iter()
+        .any(|kind| kind.phase == Phase::BeforeBuild)
+        .then_some(())?;
+    let program = editor.program.as_ref()?;
+    Some(match &program.first_running {
+        Some(run) => FirstPhase::Building((run.building.progress().clamp(0.0, 1.0) * 100.0) as u32),
+        None if program.first_differs || program.first_wanted => FirstPhase::Changed,
+        None => FirstPhase::Current,
+    })
+}
+
+/// The player asks for the course to be built again from the document's before-build entries.
+pub(super) fn ask_first_phase(editor: &mut Editor) {
+    if let Some(program) = editor.program.as_mut() {
+        program.first_wanted = true;
+    }
+}
+
+/// The player stops the first phase that is being built: the course shown stays.
+pub(super) fn stop_first_phase(editor: &mut Editor) {
+    if let Some(run) = editor
+        .program
+        .as_mut()
+        .and_then(|program| program.first_running.take())
+    {
+        run.building.cancel();
+        editor.message = "the build was stopped: the course is as it was".to_owned();
+    }
+}
+
+/// The first phase's course is the one the document's before-build entries make, as they are now
+/// (the mode's document was just read from the files the build read).
+pub(super) fn first_phase_is_current(editor: &mut Editor) {
+    let entries = entries_of(editor, Phase::BeforeBuild);
+    if let Some(program) = editor.program.as_mut() {
+        program.first_built_for(entries);
+    }
 }
 
 /// What the last second phase cost and did.
@@ -132,8 +206,12 @@ impl ProgramCourse {
             due: None,
             refused: None,
             last: None,
-            first_for: 0,
-            told_first: false,
+            first_entries: Vec::new(),
+            first_differs: false,
+            first_seen: None,
+            first_wanted: false,
+            first_running: None,
+            new_base: false,
             applied_at_opening: None,
             tables: Tables::default(),
         }
@@ -145,18 +223,25 @@ impl ProgramCourse {
         self
     }
 
-    /// The course the editor opened has the document's after-build entries applied, and its scene
-    /// is numbered as the second phase's (so a later second phase makes the scene again unless it
-    /// changes looks, places and hidden faces only).
+    /// The course the editor opened has the document's after-build entries applied: until
+    /// `adopt_opened` has made the first phase's course and a list of it, the editor holds it whole
+    /// (a second phase then marks every face and point of the scene to be shown again).
     pub fn applied_at_opening(mut self, entries: Vec<EntryInput>) -> Self {
         self.applied_at_opening = Some(entries);
         self.exact = false;
         self
     }
 
-    /// The first phase was built for the document as it is now (its files were read).
-    pub fn first_built_for(&mut self, before_build_revision: u64) {
-        self.first_for = before_build_revision;
+    /// Whether `extras` are the first phase's textures past the first 256.
+    pub fn has_extras(&self, extras: &Extras) -> bool {
+        self.extras == *extras
+    }
+
+    /// The first phase was built for these before-build entries.
+    fn first_built_for(&mut self, entries: Vec<EntryInput>) {
+        self.first_entries = entries;
+        self.first_differs = false;
+        self.first_seen = None;
     }
 
     /// Where face `face` came from: its source's label (a stage of the game, a road) and its number
@@ -240,15 +325,26 @@ pub(super) fn poll(editor: &mut Editor) {
             program.shown = revision;
         }
     }
-    let Some(program) = editor.program.as_mut() else {
+    // An entry that is an input of the first phase is shown once the course is built again, which
+    // the player asks for (the build takes its time): told when the entries first differ.
+    if editor
+        .program
+        .as_ref()
+        .is_some_and(|p| p.first_seen != Some(before))
+    {
+        let now = entries_of(editor, Phase::BeforeBuild);
+        if let Some(program) = editor.program.as_mut() {
+            let differs = !same_entries(&program.first_entries, &now);
+            let news = differs && !program.first_differs;
+            program.first_differs = differs;
+            program.first_seen = Some(before);
+            if news && program.first_running.is_none() {
+                editor.message = CHANGED_BEFORE_BUILD.to_owned();
+            }
+        }
+    }
+    if first_phase_step(editor) {
         return;
-    };
-    // An entry that is an input of the first phase waits for the next time the editor is opened.
-    if before != program.first_for && !program.told_first {
-        program.told_first = true;
-        editor.message =
-            "an entry of the first phase changed: it takes effect when the editor is opened again"
-                .to_owned();
     }
     let Some(program) = editor.program.as_mut() else {
         return;
@@ -313,6 +409,132 @@ pub(super) fn poll(editor: &mut Editor) {
         Err(why) => refuse(editor, revision, &why),
     }
 }
+
+/// What the status line says when a before-build entry has changed.
+const CHANGED_BEFORE_BUILD: &str = "an entry the course is built from changed: \"Build the course again\" in the Entries section shows it";
+
+/// One frame of the first phase's build: a build asked for is started, a finished one is taken.
+/// True while the first phase is being built (no second phase is asked for meanwhile).
+fn first_phase_step(editor: &mut Editor) -> bool {
+    let Some(program) = editor.program.as_mut() else {
+        return false;
+    };
+    if let Some(run) = &program.first_running {
+        if run.building.is_finished() {
+            if let Some(run) = program.first_running.take() {
+                first_finished(editor, run);
+            }
+            return false;
+        }
+        editor.message = format!(
+            "building the course again: {}% (\"Stop the build\" in the Entries section stops it)",
+            (run.building.progress().clamp(0.0, 1.0) * 100.0) as u32
+        );
+        return true;
+    }
+    if !std::mem::take(&mut program.first_wanted) {
+        return false;
+    }
+    // The second phase that runs is of the course being replaced.
+    if let Some(run) = program.running.take() {
+        run.building.cancel();
+    }
+    program.due = None;
+    let entries = entries_of(editor, Phase::BeforeBuild);
+    match crate::race::program_course::start_first_phase(&entries) {
+        Ok(building) => {
+            if let Some(program) = editor.program.as_mut() {
+                program.first_running = Some(FirstRunning {
+                    building,
+                    started: Instant::now(),
+                    entries,
+                });
+            }
+            editor.message = "building the course again...".to_owned();
+            true
+        }
+        Err(why) => {
+            crate::program_log::log(&format!(
+                "editor: the first phase is not built again: {why}"
+            ));
+            editor.refuse(format!("the course is not built again: {why}"));
+            false
+        }
+    }
+}
+
+/// The first phase was built again: its course is the one the second phases are of from now on,
+/// and the scene is made from it (at once when the document has no after-build entries, else
+/// once they are applied to it). A build that failed leaves the course as it was and says why.
+fn first_finished(editor: &mut Editor, run: FirstRunning) {
+    let FirstRunning {
+        building,
+        started,
+        entries,
+    } = run;
+    let finished = building.finish(|prepared| {
+        CourseImage::parse_file(&prepared.file)
+            .map_err(|e| format!("returned a course the editor cannot read: {}", e.0))
+    });
+    let (prepared, (base, extras)) = match finished {
+        Ok(finished) => finished,
+        Err(why) => {
+            crate::program_log::log(&format!(
+                "editor: the first phase is not built again: {why}"
+            ));
+            editor.refuse(format!(
+                "the course is not built again, and is as it was: {why}"
+            ));
+            return;
+        }
+    };
+    let tables = Tables::of(&prepared.result.parts);
+    if let Some(prefs) = &tables.prefs {
+        editor.prefs_bytes.clone_from(prefs);
+    }
+    let after = entries_of(editor, Phase::AfterBuild);
+    let revision = editor
+        .modes
+        .open
+        .as_ref()
+        .map_or(0, |open| open.document.phase_revision(Phase::AfterBuild));
+    let Some(program) = editor.program.as_mut() else {
+        return;
+    };
+    program.base = base;
+    program.extras = extras;
+    program.origins = prepared.result.parts.origins.clone();
+    program.tables = tables;
+    program.first_built_for(entries);
+    program.exact = false;
+    program.refused = None;
+    program.applied_at_opening = None;
+    program.due = None;
+    let seconds = started.elapsed().as_secs_f64();
+    crate::program_log::log(&format!(
+        "editor: first phase of {} built again in {seconds:.1} s",
+        program.mode
+    ));
+    if after.is_empty() {
+        program.shown = revision;
+        program.new_base = false;
+        editor.message = format!("the course was built again in {seconds:.1} s");
+        editor.keep_message = true;
+        begin_again(editor, prepared.file.clone());
+    } else {
+        // The document's after-build entries are applied to the new course, and the scene is made
+        // of what they give.
+        program.shown = NOT_SHOWN;
+        program.new_base = true;
+        editor.message = format!(
+            "the course was built again in {seconds:.1} s: its entries are being applied..."
+        );
+    }
+}
+
+/// The revision of no document: the shown course is of none (the next frame asks for a second
+/// phase).
+const NOT_SHOWN: u64 = u64::MAX;
 
 /// A second phase ended: its course is shown, or the step that asked for it is undone.
 fn finished(editor: &mut Editor, run: Running) {
@@ -428,6 +650,21 @@ fn refuse(editor: &mut Editor, revision: u64, why: &str) {
     }
     editor.settling = None;
     editor.points_stale = true;
+    // The course was built again and it is its entries that fail on it, not the last edit: the
+    // new course is shown without them, and the document stays as it is.
+    if editor.program.as_ref().is_some_and(|p| p.new_base) {
+        if let Some(program) = editor.program.as_mut() {
+            program.new_base = false;
+        }
+        if let Some(built) = crate::race::program_course::built() {
+            begin_again(editor, built.file.clone());
+        }
+        editor.refuse(format!(
+            "the course was built again, but the document's entries could not be applied to it: {why}"
+        ));
+        editor.keep_message = true;
+        return;
+    }
     if super::mod_ui::undo_newest_document(editor) {
         editor.refuse(format!(
             "the last edit makes the build fail, so it was undone: {why}"
@@ -467,7 +704,11 @@ fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
     let forced = FORCE_NEW_SCENE.load(std::sync::atomic::Ordering::Relaxed);
     #[cfg(not(feature = "remote"))]
     let forced = false;
-    let listed = if extras == program.extras && !forced {
+    // A scene made before the first phase was built again shows another course.
+    let new_base = std::mem::take(&mut program.new_base);
+    let listed = if new_base {
+        Err("the first phase was built again".to_owned())
+    } else if extras == program.extras && !forced {
         rebuild_between(&program.base, &image).map_err(|e| e.0)
     } else {
         Err("the second phase changed the course's textures past the first 256".to_owned())
@@ -511,6 +752,43 @@ fn show(editor: &mut Editor, built: Built) -> Result<&'static str, String> {
             ));
             begin_again(editor, prepared.file);
             Ok("scene made again")
+        }
+    }
+}
+
+/// The course the editor opened has the document's second phase applied (`applied_at_opening`): it
+/// is held as the first phase's course and the list of what the second phase did (`hold_as_list`).
+pub(super) fn adopt_opened(editor: &mut Editor) -> bool {
+    editor
+        .program
+        .as_ref()
+        .is_some_and(|program| program.applied_at_opening.is_some())
+        && hold_as_list(editor)
+}
+
+/// The course the editor holds whole (`editor.image`: a second phase's, as the editor opened it or
+/// began again from it) is held as the first phase's course and the list of what the second phase
+/// did, as `show_list` holds every later second phase: an edit made from then on is shown in the
+/// scene as it is, once the scene is made from the course so held. False: the course is not such a
+/// list over the first phase's (the editor goes on holding it whole, and the next edit makes the
+/// scene again).
+pub(super) fn hold_as_list(editor: &mut Editor) -> bool {
+    let Some(program) = editor.program.as_ref() else {
+        return false;
+    };
+    let message = editor.message.clone();
+    let held = rebuild_between(&program.base, &editor.image)
+        .map_err(|e| e.0)
+        .and_then(|rebuilt| show_list(editor, rebuilt));
+    // What the editor was saying stays on the status line.
+    editor.message = message;
+    match held {
+        Ok(()) => true,
+        Err(why) => {
+            crate::program_log::log(&format!(
+                "editor: the course is not an edit list over the first phase's: {why}"
+            ));
+            false
         }
     }
 }
@@ -591,6 +869,14 @@ fn show_list(editor: &mut Editor, rebuilt: Rebuilt) -> Result<(), String> {
         program.exact = true;
     }
     Ok(())
+}
+
+/// The scene is made from the second phase's own file after all, numbered its way: not from the
+/// course held as a list.
+pub(super) fn scene_is_of_the_file(editor: &mut Editor) {
+    if let Some(program) = editor.program.as_mut() {
+        program.exact = false;
+    }
 }
 
 /// The scene is to show what the image now is, at once.

@@ -1029,6 +1029,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         let tables = crate::race::program_course::built()
             .map(|built| super::program::Tables::of(&built.result.parts))
             .unwrap_or_default();
+        // Whether the opened course has the first phase's textures past the first 256 (a second
+        // phase that changed them is not an edit list over the first).
+        let mut same_textures = false;
         let program = match crate::race::program_course::first_phase() {
             Some((first, applied)) => {
                 let (base, base_extras) = CourseImage::parse_file(&first.file).map_err(|e| {
@@ -1037,6 +1040,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
                         "The course of the stage cannot be edited (see rc2k.log).",
                     )
                 })?;
+                same_textures = base_extras == file_extras;
                 super::program::ProgramCourse::new(
                     request.mod_id.clone(),
                     request.mode.clone(),
@@ -1061,7 +1065,11 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         // the course the editor holds, which lists them.
         let added = program.is_grown_in(&editor.image);
         editor.program = Some(program.with_tables(tables));
-        if added {
+        // The opened course is held as every later second phase's is, the first phase's course and
+        // the list of what the document's entries did to it, and the scene is made from that: the
+        // first edit made is then shown in the scene as it is, like the ones after it.
+        let adopted = same_textures && super::program::adopt_opened(&mut editor);
+        if added || adopted {
             editor.reload = true;
         }
         editor.message = format!(
@@ -1072,7 +1080,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
                 .map_or_else(String::new, |note| format!("; {}", lower_first(&note)))
         );
     }
-    if !editor.session.list().is_empty() {
+    if !editor.session.list().is_empty() && editor.program.is_none() {
         let list = editor.session.list();
         editor.message = format!(
             "a mod's edits are in: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} face(s) changed",
@@ -1615,12 +1623,23 @@ pub(super) fn reload_reason(editor: &Editor) -> Option<String> {
         editor.session.list().removed.keys().copied(),
     );
     if !editor.built.shows(&signature) {
-        return Some(format!(
-            "faces or points added past the room the scene has ({} points against {} and {} spare)",
-            signature.points,
-            editor.built.points.len(),
-            editor.built.spare.len()
-        ));
+        let shown = &editor.built.signature;
+        return Some(if signature.markers_away != shown.markers_away {
+            "an object was taken away or put back".to_owned()
+        } else if signature.added_faces != shown.added_faces {
+            format!(
+                "the added faces are not the scene's ({} against {})",
+                signature.added_faces.len(),
+                shown.added_faces.len()
+            )
+        } else {
+            format!(
+                "points added past the room the scene has ({} points against {} and {} spare)",
+                signature.points,
+                editor.built.points.len(),
+                editor.built.spare.len()
+            )
+        });
     }
     editor
         .image
@@ -1799,6 +1818,13 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
             return false;
         }
     };
+    // A program's course whose textures are the first phase's can be held as that course and a
+    // list of changes (below).
+    let listable = unpacked
+        && editor
+            .program
+            .as_ref()
+            .is_some_and(|program| program.has_extras(&extras));
     editor.users = image.point_users();
     // A program's second phase keeps the first phase's numbers, so the faces it added are in no cell's
     // run: the engine gets the course packed (its scene numbers follow `Packed`), and the editor
@@ -1867,6 +1893,18 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         // The scene is made from the course the editor holds, whose faces the lines' are among.
         prepare_reload(editor);
         return RELOAD.load(Ordering::Relaxed);
+    }
+    if listable && super::program::hold_as_list(editor) {
+        // The scene is made from the first phase's course with the second phase's changes, as the
+        // editor now holds it (with room for the points a later edit adds): the next edit is shown
+        // in this scene.
+        prepare_reload(editor);
+        if RELOAD.load(Ordering::Relaxed) {
+            return true;
+        }
+        // The course so held could not be made a scene of: the scene is made from the second
+        // phase's own file, and the next edit makes it again.
+        super::program::scene_is_of_the_file(editor);
     }
     load::give_engine_file(Some(engine_file));
     RELOAD.store(true, Ordering::Relaxed);
