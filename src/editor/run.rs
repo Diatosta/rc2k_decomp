@@ -766,7 +766,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     let mut lines_note = None;
     let mut lines_unread = None;
     let mut kept_laid = None;
+    let mut lines_file = String::new();
     if let (Target::Stage(of), Some(mod_id)) = (target, mod_id) {
+        lines_file = super::save::lines_file_name(mod_id, &of.name);
         let found = super::save::read_lines(mod_id, &of.name);
         match found {
             Ok(Some(side)) => match rc2k_core::stage_edit::line_sidecar::open(&side, &raw) {
@@ -1107,7 +1109,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
             editor.session.list().lines.len()
         );
         let notes = editor.session.take_read_notes();
-        if let Some(said) = super::lines::note_old_shape(&mut editor, notes) {
+        if let Some(said) = super::lines::note_old_shape(&mut editor, &lines_file, notes) {
             editor.message = format!("{}; {said}", editor.message);
             editor.keep_message = true;
         }

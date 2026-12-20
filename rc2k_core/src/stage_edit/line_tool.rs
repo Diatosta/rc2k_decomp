@@ -16,7 +16,7 @@ use super::lines_follow::CornerGraph;
 use super::look::Look;
 use super::new_stage;
 use super::road_height;
-use super::road_line::{self, LandBuild, Road};
+use super::road_line::{self, Road};
 use super::road_looks::{PictureTurn, Strip};
 use super::road_over;
 use super::road_route::{RoadEnds, RouteEnd};
@@ -820,40 +820,15 @@ pub fn new_road(image: &CourseImage, lines: &[Line]) -> Road {
     // A new road ends at its points: the road the player draws is the whole road.
     let mut road = Road {
         ends: RoadEnds::AtPoints,
-        land: LandBuild::Eased,
         ..Road::default()
     };
     if let Some((r, v, g)) = new_stage::looks_of_three(image) {
         (road.first.road, road.first.verge, road.ground) = (r, v, g);
     }
-    // The land is the stage's: a road laid on a stage that has a main road takes its way.
-    match lines.iter().find_map(|l| match l.spec {
-        Spec::Road(r) if r.main => Some(r),
-        _ => None,
-    }) {
-        Some(main) => {
-            road.main = false;
-            road.land = main.land;
-        }
-        None => road.main = true,
-    }
+    road.main = !lines
+        .iter()
+        .any(|l| matches!(l.spec, Spec::Road(r) if r.main));
     road
-}
-
-/// Whether the land beside the stage's roads follows them (`on`, `LandBuild::Eased`) or is banked as
-/// before; the main road's setting is the stage's.
-pub fn set_land_eased(line: &mut Line, on: bool) {
-    let Spec::Road(road) = line.spec else {
-        return;
-    };
-    line.spec = Spec::Road(Road {
-        land: if on {
-            LandBuild::Eased
-        } else {
-            LandBuild::Banked
-        },
-        ..road
-    });
 }
 
 /// The size of the faces the stage's land is laid in (`mm`, one of `land_grain::LAND_STEPS`) and how

@@ -13,10 +13,15 @@
 //! ground. Fords are not part of the surface (a ford's dip is the builder's, laid over it).
 
 use super::EditError;
-use super::road_line::{BANK_MIDDLE, MOST_BANK, Profile, V2, dist, side_of, sub};
+use super::road_line::{Profile, V2, dist, side_of, sub};
 use super::road_over;
 use super::road_sections::Cross;
 
+/// The steepest a bank may fall or rise from a verge to its ground's edge (rise over run): about 63
+/// degrees.
+const MOST_BANK: f64 = 2.0;
+/// Of the way from the verge's height to the ground's edge's, the share a bank's middle has.
+const BANK_MIDDLE: f64 = 0.35;
 /// The blend length a road has unless its line says otherwise, in metres.
 pub const DEFAULT_BLEND: f64 = 8.0;
 /// Two roads whose regions are this close or closer meet, in metres.
@@ -657,9 +662,10 @@ pub(super) fn bank(edge: f64, u: f64, wide: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::land_ease::{Here, LandCut};
     use super::super::look::Look;
     use super::super::new_stage::HEIGHT;
-    use super::super::road_line::{Road, cross_section};
+    use super::super::road_line::{CutLand, Road, cross_section};
     use super::super::road_sections::{Along, Sides, Sidewalks};
     use super::*;
 
@@ -771,7 +777,7 @@ mod tests {
     }
 
     #[test]
-    fn one_road_alone_is_the_cross_section_and_its_bank_exactly() {
+    fn one_road_alone_is_the_cross_section_out_to_its_verges_exactly() {
         for (walk, ground) in [(false, GROUND), (true, GROUND), (true, 3.0), (false, 2.0)] {
             let sec = Section {
                 ground: [ground, ground],
@@ -811,9 +817,23 @@ mod tests {
                     sec.ground,
                     level,
                     None,
-                    None,
+                    CutLand {
+                        cut: LandCut::new(
+                            [s, 0.0],
+                            sec.inner,
+                            [level; 2],
+                            sec.ground,
+                            Here::DEFAULT,
+                        ),
+                        faces: [2; 2],
+                    },
                 );
+                // (The ground beyond the verges is the stage's land's, not the surface's.)
+                let on_road = |d: f64| d >= -sec.inner[1] - 1.0e-9 && d <= sec.inner[0] + 1.0e-9;
                 for pair in layout.points.windows(2) {
+                    if !on_road(pair[0].0) || !on_road(pair[1].0) {
+                        continue;
+                    }
                     for k in 0..=6 {
                         let t = f64::from(k) / 6.0;
                         let (d, up) = (
