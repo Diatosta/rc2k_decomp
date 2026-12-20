@@ -13,7 +13,7 @@
 pub(crate) mod answers;
 pub(crate) mod cache;
 pub(crate) mod car_picker;
-#[cfg(feature = "compiled-programs")]
+#[cfg(compiled_programs)]
 pub(crate) mod compiled;
 pub(crate) mod content;
 #[cfg(test)]

@@ -1,23 +1,21 @@
 //! The compiled engine for a mod's program: wasmtime, which turns the module into the machine's own
-//! code (Cranelift) once, when it is first made, and runs that. Only in a build with the feature
-//! `compiled-programs` (the 64-bit desktop machines); the interpreter (`interpreter`) runs programs
-//! everywhere else, and is chosen there unless [`ENGINE_VARIABLE`](super::runtime::ENGINE_VARIABLE)
-//! names this engine.
+//! code (Cranelift) once, when it is first made, and runs that. The engine of the 64-bit desktop
+//! machines (the cfg `compiled_programs`), unless [`ENGINE_VARIABLE`](super::runtime::ENGINE_VARIABLE)
+//! names the interpreter (`interpreter`), which runs programs everywhere else.
 //!
 //! The sandbox is the interpreter's, set here in this order:
-//! - the feature set is the game's (`rc2k_core::programs::metering::features`), and the module's
+//! - the feature set is the game's (`rc2k_core::programs::module_check::features`), and the module's
 //!   sections are bounded before it is compiled (`rc2k_core::programs::module_check`, the bounds the
 //!   interpreter keeps while it reads a module, with no start function);
 //! - the game gives nothing but the functions of the API (`rc2k_program::api`): a module that imports
 //!   anything else is refused naming the import;
 //! - memory and tables are bounded by the store's limiter, the depth of calls by the native stack the
 //!   module's code may take ([`MAX_NATIVE_STACK_BYTES`]);
-//! - the instructions of each call are counted either by the engine ([`Metering::Engine`]) or by the
-//!   module itself, a count written into it when it is compiled ([`Metering::Counted`],
-//!   `rc2k_core::programs::metering`); both count the module's operators (and the bytes, pages or
-//!   elements of its bulk instructions), so the two give the same
-//!   number for the same call (and another number than the interpreter, which counts its own
-//!   internal instructions);
+//! - the instructions of each call are counted by the engine (its fuel: the module's operators, one
+//!   more for each function that runs, and the bytes, pages or elements of its bulk instructions),
+//!   another count than the interpreter's (its own internal instructions); allowances and costs are
+//!   the interpreter's units, turned into the engine's and back at a measured rate
+//!   ([`GAME_UNITS_PER_OPERATORS`]);
 //! - the clock and the player's cancel are looked at whenever the engine's epoch has moved on, at
 //!   the start of each function and the head of each loop: a thread moves it on every [`TICK`] while
 //!   a call runs, and sleeps while none does.
@@ -32,7 +30,6 @@ use rc2k_core::programs::key::ReadFile;
 use rc2k_core::programs::limits::{
     MAX_DECLARED_MEMORY, MAX_MEMORIES, MAX_MODULE_BYTES, MAX_TABLE_ELEMENTS, MAX_TABLES,
 };
-use rc2k_core::programs::metering::{self, FUEL_EXPORT};
 use rc2k_core::programs::module_check;
 use rc2k_core::programs::output::decode_jobs;
 use rc2k_program::api::{
@@ -43,9 +40,9 @@ use rc2k_program::kind::Kind;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use wasmtime::{
-    Caller, Config, Engine, Error, ExternType, FuncType, Global, Linker, Memory, Module, OptLevel,
-    Store, StoreLimits, StoreLimitsBuilder, Strategy, Trap, TypedFunc, UpdateDeadline, Val,
-    ValType, WasmFeatures, WasmParams, WasmResults,
+    Caller, Config, Engine, Error, ExternType, FuncType, Linker, Memory, Module, OptLevel, Store,
+    StoreLimits, StoreLimitsBuilder, Strategy, Trap, TypedFunc, UpdateDeadline, ValType,
+    WasmFeatures, WasmParams, WasmResults,
 };
 
 /// A WebAssembly page.
@@ -59,13 +56,37 @@ const MAX_NATIVE_STACK_BYTES: usize = 1 << 20;
 /// How often the clock and the cancel are looked at while a call runs.
 const TICK: Duration = Duration::from_millis(10);
 
+/// What this engine's units (its fuel) are worth in the game's, the interpreter's instructions:
+/// `GAME_UNITS_PER_OPERATORS.0` of the game's for `.1` of the engine's. Every allowance is given in
+/// the game's units (`rc2k_program::limits`) and every call's cost is reported in them, so the
+/// HUD's reserves and the log read alike on either engine. The two counts differ by program: the
+/// connected rally's builder runs 3.3 to 4.1 of the interpreter's instructions for one of this
+/// engine's units on a full build and 1.3 to 3.1 on an edit, its editor's overlay 1.7 to 1.9 and
+/// the sample HUD pieces 1.4 to 2.9; painting a picture with bulk memory instructions (the sample
+/// dial's 1.4 million of the interpreter's) only 0.85, since this engine counts each byte they
+/// touch. The rate is that lowest one, rounded down: no program the game ships has less room
+/// here than in the interpreter, and most have more.
+const GAME_UNITS_PER_OPERATORS: (u64, u64) = (4, 5);
+
+/// An allowance in the game's units, in the engine's (rounded down).
+fn to_operators(game: u64) -> u64 {
+    let (units, operators) = GAME_UNITS_PER_OPERATORS;
+    let scaled = u128::from(game) * u128::from(operators) / u128::from(units);
+    u64::try_from(scaled).unwrap_or(u64::MAX)
+}
+
+/// The engine's units a call ran, in the game's (rounded down).
+fn to_game_units(operators: u64) -> u64 {
+    let (units, per) = GAME_UNITS_PER_OPERATORS;
+    let scaled = u128::from(operators) * u128::from(units) / u128::from(per);
+    u64::try_from(scaled).unwrap_or(u64::MAX)
+}
+
 /// How the instructions of a call are counted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Metering {
     /// By the engine (its fuel): the compiled code keeps the count.
     Engine,
-    /// By the module: a count written into it before it is compiled.
-    Counted,
     /// Not at all (only the clock stops a call): what counting costs is measured against it.
     #[cfg(test)]
     Unmetered,
@@ -92,12 +113,10 @@ struct Shared {
 /// The process's engine for `metering` (each way of counting compiles its own code).
 fn shared(metering: Metering) -> Result<Shared, ProgramError> {
     static ENGINE: OnceLock<Result<Shared, String>> = OnceLock::new();
-    static COUNTED: OnceLock<Result<Shared, String>> = OnceLock::new();
     #[cfg(test)]
     static UNMETERED: OnceLock<Result<Shared, String>> = OnceLock::new();
     let cell = match metering {
         Metering::Engine => &ENGINE,
-        Metering::Counted => &COUNTED,
         #[cfg(test)]
         Metering::Unmetered => &UNMETERED,
     };
@@ -122,7 +141,7 @@ fn engine_config(metering: Metering) -> Config {
         // `externref` is refused here.
         .wasm_features(WasmFeatures::all(), false)
         .wasm_features(
-            metering::features().difference(WasmFeatures::GC_TYPES),
+            module_check::features().difference(WasmFeatures::GC_TYPES),
             true,
         )
         .consume_fuel(metering == Metering::Engine)
@@ -209,7 +228,7 @@ fn compiled(shared: &Shared, metering: Metering, bytes: &[u8]) -> Result<Module,
         kept.push(found);
         return Ok(module);
     }
-    let module = compile(&shared.engine, metering, bytes)?;
+    let module = compile(&shared.engine, bytes)?;
     if kept.len() >= KEPT_MODULES {
         kept.remove(0);
     }
@@ -217,17 +236,10 @@ fn compiled(shared: &Shared, metering: Metering, bytes: &[u8]) -> Result<Module,
     Ok(module)
 }
 
-/// The module checked (and with its count written in, if it counts) and compiled.
-fn compile(engine: &Engine, metering: Metering, bytes: &[u8]) -> Result<Module, ProgramError> {
-    let shape = module_check::check(bytes).map_err(ProgramError::InvalidModule)?;
-    let made = |code: &[u8]| {
-        Module::new(engine, code).map_err(|e| ProgramError::InvalidModule(format!("{e:#}")))
-    };
-    if metering == Metering::Counted {
-        let counted = metering::instrument(bytes, &shape).map_err(ProgramError::InvalidModule)?;
-        return made(&counted);
-    }
-    made(bytes)
+/// The module checked and compiled.
+fn compile(engine: &Engine, bytes: &[u8]) -> Result<Module, ProgramError> {
+    module_check::check(bytes).map_err(ProgramError::InvalidModule)?;
+    Module::new(engine, bytes).map_err(|e| ProgramError::InvalidModule(format!("{e:#}")))
 }
 
 /// What the host functions find in the store.
@@ -299,12 +311,6 @@ impl ProgramRuntime for Compiled {
             .get_memory(&mut store, EXPORT_MEMORY)
             .ok_or_else(|| ProgramError::BadExport(EXPORT_MEMORY.into()))?;
         store.data_mut().memory = Some(memory);
-        let counter = match self.metering {
-            Metering::Counted => Some(instance.get_global(&mut store, FUEL_EXPORT).ok_or_else(
-                || ProgramError::Internal(format!("the counted module has no {FUEL_EXPORT}")),
-            )?),
-            _ => None,
-        };
         let export = |name: &str| ProgramError::BadExport(name.to_owned());
         let mut running = Running {
             api_fn: instance
@@ -325,7 +331,6 @@ impl ProgramRuntime for Compiled {
             store,
             memory,
             metering: self.metering,
-            counter,
             clock: shared.clock,
             limits,
             budget: Budget::default(),
@@ -673,11 +678,11 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
     Ok(())
 }
 
-/// What one call of the program has left to spend.
+/// What one call of the program has left to spend, in the engine's units.
 #[derive(Default)]
 struct Budget {
     started: Option<Instant>,
-    /// Instructions the call may still run.
+    /// Units the call may still run.
     left: u64,
     used: u64,
 }
@@ -692,8 +697,6 @@ struct Running {
     init: TypedFunc<(u32, u32, u32), i32>,
     call: TypedFunc<(u32, u32, u32, u32), i32>,
     metering: Metering,
-    /// The module's own count of the instructions it has left ([`Metering::Counted`]).
-    counter: Option<Global>,
     clock: Arc<Clock>,
     limits: Limits,
     budget: Budget,
@@ -708,7 +711,7 @@ impl Running {
         self.store.data_mut().deadline = now.checked_add(self.limits.time);
         self.budget = Budget {
             started: Some(now),
-            left: self.limits.fuel,
+            left: to_operators(self.limits.fuel),
             used: 0,
         };
     }
@@ -717,47 +720,25 @@ impl Running {
         self.budget.started.map_or(Duration::ZERO, |s| s.elapsed())
     }
 
-    /// Puts what the call has left into the count, before the module runs.
+    /// Puts what the call has left into the engine's count, before the module runs.
     fn fill(&mut self) -> Result<(), ProgramError> {
-        let left = self.budget.left;
-        match (self.metering, self.counter) {
-            (Metering::Engine, _) => self.store.set_fuel(left).map_err(internal),
-            (Metering::Counted, Some(counter)) => {
-                // The count is signed in the module: an allowance past its range is as good as
-                // no end.
-                let left = i64::try_from(left).unwrap_or(i64::MAX);
-                counter
-                    .set(&mut self.store, Val::I64(left))
-                    .map_err(internal)
-            }
-            _ => Ok(()),
+        match self.metering {
+            Metering::Engine => self.store.set_fuel(self.budget.left).map_err(internal),
+            #[cfg(test)]
+            Metering::Unmetered => Ok(()),
         }
     }
 
-    /// What the count has left after the module ran (below zero: it ran past its allowance).
-    fn remaining(&mut self) -> Result<i64, ProgramError> {
-        match (self.metering, self.counter) {
-            (Metering::Engine, _) => {
-                let left = self.store.get_fuel().map_err(internal)?;
-                Ok(i64::try_from(left).unwrap_or(i64::MAX))
-            }
-            (Metering::Counted, Some(counter)) => match counter.get(&mut self.store) {
-                Val::I64(left) => Ok(left),
-                _ => Err(ProgramError::Internal(format!(
-                    "{FUEL_EXPORT} is not a 64-bit count"
-                ))),
-            },
-            _ => Ok(i64::try_from(self.budget.left).unwrap_or(i64::MAX)),
-        }
-    }
-
-    /// What the module ran is counted; `false` when it ran past what the call has.
-    fn settle(&mut self) -> Result<bool, ProgramError> {
-        let remaining = self.remaining()?;
-        let left = u64::try_from(remaining).unwrap_or(0);
+    /// What the module ran is counted, from what the engine's count has left.
+    fn settle(&mut self) -> Result<(), ProgramError> {
+        let left = match self.metering {
+            Metering::Engine => self.store.get_fuel().map_err(internal)?,
+            #[cfg(test)]
+            Metering::Unmetered => self.budget.left,
+        };
         self.budget.used += self.budget.left.saturating_sub(left);
         self.budget.left = left;
-        Ok(remaining >= 0)
+        Ok(())
     }
 
     /// The refusal of a call the host ended for a file that is there and could not be read.
@@ -768,8 +749,7 @@ impl Running {
 
     /// Why a call that did not finish stopped: the unreadable file the host ended it for, the
     /// call's end (cancelled, or past its time), its instructions spent, else the module's own
-    /// trap. A module that counts itself traps at `unreachable` when its count runs out, so any
-    /// trap with the count below zero is that (the module ran past its allowance in any case).
+    /// trap.
     fn stopped(&mut self, e: &Error) -> ProgramError {
         if let Some(unreadable) = self.unreadable() {
             return unreadable;
@@ -777,10 +757,11 @@ impl Running {
         if e.is::<CallOver>() {
             return over(&self.store.data().host, &self.limits);
         }
-        let spent = matches!(self.settle(), Ok(false));
+        if let Err(e) = self.settle() {
+            return e;
+        }
         match e.downcast_ref::<Trap>() {
             Some(Trap::OutOfFuel) => ProgramError::OutOfFuel,
-            Some(_) if spent && self.metering == Metering::Counted => ProgramError::OutOfFuel,
             Some(trap) => ProgramError::Trap(trap.to_string()),
             None => ProgramError::Trap(format!("{e:#}")),
         }
@@ -810,9 +791,7 @@ impl Running {
         };
         match result {
             Ok(result) => {
-                if !self.settle()? {
-                    return Err(ProgramError::OutOfFuel);
-                }
+                self.settle()?;
                 Ok(result)
             }
             Err(e) => Err(self.stopped(&e)),
@@ -901,7 +880,7 @@ impl Running {
     fn stats(&self) -> Stats {
         let (reads, bytes_read) = self.store.data().host.read_counts();
         Stats {
-            fuel: self.budget.used,
+            fuel: to_game_units(self.budget.used),
             memory: self.memory.data_size(&self.store) as u64,
             millis: u64::try_from(self.elapsed().as_millis()).unwrap_or(u64::MAX),
             reads,
@@ -1028,69 +1007,47 @@ mod tests {
     }
 
     #[test]
-    fn the_engine_and_the_modules_own_count_are_the_same_number() {
-        let plain = LOOPING.replace(
-            "(call $less (local.get $n))",
-            "(i32.sub (local.get $n) (i32.const 1))",
-        );
-        let called = LOOPING.replace(
-            "(call $less (local.get $n))",
-            "(call $minus (local.get $n))",
-        );
-        let minus = "(func $minus (param i32) (result i32) (i32.sub (local.get 0) (i32.const 1)))";
-        let copying = LOOPING.replace(
-            "(local.set $n (call $less (local.get $n)))",
-            "(memory.copy (i32.const 8192) (i32.const 4096) (i32.const 1000)) (local.set $n (call $less (local.get $n)))",
-        );
-        // A length only known as the call runs, and a memory that grows by nothing.
-        let filling = LOOPING.replace(
-            "(local.set $n (call $less (local.get $n)))",
-            "(memory.fill (i32.const 8192) (i32.const 7) (local.get $n)) (drop (memory.grow (i32.const 0))) (local.set $n (call $less (local.get $n)))",
-        );
-        let mut differ = Vec::new();
-        for (name, call, extra) in [
-            ("plain loop", plain.as_str(), ""),
-            ("a call", called.as_str(), minus),
-            ("a call with if/else", LOOPING, LESS),
-            ("memory.copy", copying.as_str(), LESS),
-            ("memory.fill and memory.grow", filling.as_str(), LESS),
-        ] {
-            for input in [&b"a"[..], b"abc"] {
-                let engine = fuel_of(Metering::Engine, call, extra, input);
-                let counted = fuel_of(Metering::Counted, call, extra, input);
-                println!(
-                    "{name}, {} bytes: engine {engine}, counted {counted}",
-                    input.len()
-                );
-                assert!(engine > 1000 * input.len() as u64, "{engine}");
-                if engine != counted {
-                    differ.push(name);
-                }
-            }
+    fn a_calls_cost_is_the_engines_count_in_the_games_units() {
+        for input in [&b"a"[..], b"abc"] {
+            let cost = fuel_of(Metering::Engine, LOOPING, LESS, input);
+            // Each time round the loop runs a dozen operators or more.
+            let operators = 1000 * input.len() as u64 * 12;
+            assert!(cost >= to_game_units(operators), "{cost}");
         }
         assert_eq!(fuel_of(Metering::Unmetered, LOOPING, LESS, b"abc"), 0);
-        assert!(differ.is_empty(), "the counts differ: {differ:?}");
     }
 
     #[test]
-    fn a_call_past_its_instructions_is_refused_by_either_count() {
-        for metering in [Metering::Engine, Metering::Counted] {
-            let wasm = module(INIT_OK, LOOPING, LESS);
-            let limits = Limits {
-                fuel: 50_000,
-                ..quick()
-            };
-            let mut instance = made(metering, &wasm, limits, Arc::new(Control::new())).unwrap();
-            let refused = instance.call(Kind::CourseBuilder, &[0; 100]).unwrap_err();
-            assert_eq!(refused, ProgramError::OutOfFuel, "{metering:?}");
-            // The next call has its own allowance.
-            instance.call(Kind::CourseBuilder, b"a").unwrap();
+    fn the_games_units_turn_into_the_engines_and_back() {
+        let (units, operators) = GAME_UNITS_PER_OPERATORS;
+        assert_eq!(to_operators(units * 1000), operators * 1000);
+        assert_eq!(to_game_units(operators * 1000), units * 1000);
+        // Rounded down both ways: what a call reports never exceeds the allowance it was given.
+        for allowance in [1, 399_999, 400_000, u64::MAX / 2, u64::MAX] {
+            assert!(
+                to_game_units(to_operators(allowance)) <= allowance,
+                "{allowance}"
+            );
         }
+    }
+
+    #[test]
+    fn a_call_past_its_instructions_is_refused() {
+        let wasm = module(INIT_OK, LOOPING, LESS);
+        let limits = Limits {
+            fuel: 50_000,
+            ..quick()
+        };
+        let mut instance = made(Metering::Engine, &wasm, limits, Arc::new(Control::new())).unwrap();
+        let refused = instance.call(Kind::CourseBuilder, &[0; 100]).unwrap_err();
+        assert_eq!(refused, ProgramError::OutOfFuel);
+        // The next call has its own allowance.
+        instance.call(Kind::CourseBuilder, b"a").unwrap();
     }
 
     #[test]
     fn a_call_past_its_time_is_stopped_by_the_clock() {
-        for metering in [Metering::Engine, Metering::Counted, Metering::Unmetered] {
+        for metering in [Metering::Engine, Metering::Unmetered] {
             let wasm = module(INIT_OK, "(loop $ever (br $ever)) (i32.const 0)", "");
             let limits = Limits {
                 fuel: u64::MAX / 2,
@@ -1132,16 +1089,14 @@ mod tests {
     #[test]
     fn a_module_the_interpreter_refuses_for_its_shape_is_refused_here_too() {
         let with_start = module(INIT_OK, CALL_OK, "(func $s) (start $s)");
-        for metering in [Metering::Engine, Metering::Counted] {
-            let refused = Compiled::new(metering)
-                .instantiate(&with_start, 1, host_with(Arc::new(Control::new())), quick())
-                .err()
-                .expect("refused");
-            assert!(
-                matches!(&refused, ProgramError::InvalidModule(why) if why.contains("start function")),
-                "{refused:?}"
-            );
-        }
+        let refused = Compiled::new(Metering::Engine)
+            .instantiate(&with_start, 1, host_with(Arc::new(Control::new())), quick())
+            .err()
+            .expect("refused");
+        assert!(
+            matches!(&refused, ProgramError::InvalidModule(why) if why.contains("start function")),
+            "{refused:?}"
+        );
     }
 
     #[test]
@@ -1151,36 +1106,26 @@ mod tests {
             "(drop (call $deep (i32.const 0))) (i32.const 0)",
             "(func $deep (param i32) (result i32) (call $deep (i32.add (local.get 0) (i32.const 1))))",
         );
-        for metering in [Metering::Engine, Metering::Counted] {
-            let mut instance = made(metering, &wasm, quick(), Arc::new(Control::new())).unwrap();
-            let refused = instance.call(Kind::CourseBuilder, b"").unwrap_err();
-            assert!(
-                matches!(&refused, ProgramError::Trap(what) if what.contains("stack")),
-                "{metering:?}: {refused:?}"
-            );
-        }
+        let mut instance =
+            made(Metering::Engine, &wasm, quick(), Arc::new(Control::new())).unwrap();
+        let refused = instance.call(Kind::CourseBuilder, b"").unwrap_err();
+        assert!(
+            matches!(&refused, ProgramError::Trap(what) if what.contains("stack")),
+            "{refused:?}"
+        );
     }
 
-    /// How long a module (`RC2K_CONNECTED_WASM`) takes to be compiled with each way of counting,
-    /// and to have its count written in.
+    /// How long a module (`RC2K_CONNECTED_WASM`) takes to be compiled, with and without the count.
     #[test]
     #[ignore = "needs a built program (RC2K_CONNECTED_WASM)"]
     fn the_time_a_large_module_takes_to_compile() {
         let path = std::env::var("RC2K_CONNECTED_WASM").expect("RC2K_CONNECTED_WASM is not set");
         let bytes = std::fs::read(path).unwrap();
-        let shape = module_check::check(&bytes).unwrap();
-        let begun = Instant::now();
-        let counted = metering::instrument(&bytes, &shape).unwrap();
-        println!(
-            "module {} bytes; count written in {:.3} s ({} bytes)",
-            bytes.len(),
-            begun.elapsed().as_secs_f64(),
-            counted.len()
-        );
-        for metering in [Metering::Unmetered, Metering::Engine, Metering::Counted] {
+        println!("module {} bytes", bytes.len());
+        for metering in [Metering::Unmetered, Metering::Engine] {
             let shared = shared(metering).unwrap();
             let begun = Instant::now();
-            compile(&shared.engine, metering, &bytes).unwrap();
+            compile(&shared.engine, &bytes).unwrap();
             println!(
                 "{metering:?}: compiled in {:.3} s",
                 begun.elapsed().as_secs_f64()
