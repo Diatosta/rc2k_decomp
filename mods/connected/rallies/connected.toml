@@ -5,7 +5,10 @@ name = "Connected"
 
 # The arcade's rivals for every drive: the game's last level's (85 rivals, the first on the grid at the full pace and
 # the last at 0.8 of it). A drive is a whole country joined, as long as a level's six stages together, so no drive is
-# given an easier level's field.
+# given an easier level's field. Each drive's `[drive.arcade]` gives a share of the game's clock that takes away the
+# time the game adds to each stage's clock for its difficulty (of the seconds the drive is given: Isle of Man 16%,
+# Ireland 15%, Jim Clark 12%, Scotland 9%, Kielder 8%, Wales 4%), which a drive of six stages carries along on one
+# clock. The drive is then given about its stages' own seconds: the pace of the game's fastest class.
 [arcade]
 rivals = 85
 pace_first = 1.0
@@ -22,6 +25,9 @@ document = "wales"
 
 [drive.course.rules]
 damage = "@damage"
+
+[drive.arcade]
+clock = 0.96
 
 [[drive.stage]]
 course = 41
@@ -51,6 +57,9 @@ document = "kielder"
 [drive.course.rules]
 damage = "@damage"
 
+[drive.arcade]
+clock = 0.92
+
 [[drive.stage]]
 course = 61
 
@@ -78,6 +87,9 @@ document = "scotland"
 
 [drive.course.rules]
 damage = "@damage"
+
+[drive.arcade]
+clock = 0.91
 
 [[drive.stage]]
 course = 31
@@ -107,6 +119,9 @@ document = "jimclark"
 [drive.course.rules]
 damage = "@damage"
 
+[drive.arcade]
+clock = 0.88
+
 [[drive.stage]]
 course = 71
 
@@ -135,6 +150,9 @@ document = "ireland"
 [drive.course.rules]
 damage = "@damage"
 
+[drive.arcade]
+clock = 0.85
+
 [[drive.stage]]
 course = 51
 
@@ -162,6 +180,9 @@ document = "manx"
 
 [drive.course.rules]
 damage = "@damage"
+
+[drive.arcade]
+clock = 0.84
 
 [[drive.stage]]
 course = 21

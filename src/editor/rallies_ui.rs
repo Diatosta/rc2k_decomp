@@ -11,7 +11,7 @@ use super::foreign_mod::{Resume, held_back};
 use super::state::{Editor, Target};
 use crate::platform::ffi::imgui::ui::{DragDropTargetFlags, StyleColor, Ui};
 use rc2k_core::mods::id::{ContentId, ModId};
-use rc2k_core::mods::rally::ArcadeRivals;
+use rc2k_core::mods::rally::ArcadeLevel;
 use rc2k_core::mods::rally::{Direction, ENDING, Place, Rally, STAGES};
 use rc2k_core::stage_edit::rally_draft::{
     Draft, filter, game_stages, label, new_rally_problem, suggest_id, suggest_name,
@@ -49,8 +49,8 @@ struct Open {
     existed: bool,
     /// What was last saved or read: the rally is changed when the draft differs.
     saved: Draft,
-    /// The rivals' fields as typed (rivals, pace of the first, pace of the last).
-    arcade_text: [String; 3],
+    /// The arcade level's fields as typed (rivals, pace of the first, pace of the last, clock).
+    arcade_text: [String; 4],
 }
 
 /// What a question put to the player is about, resumed when it is answered yes.
@@ -408,13 +408,17 @@ fn rally(ui: &Ui, editor: &mut Editor, mod_id: ModId) {
     ui.input_text("##open_name", &mut open.draft.name)
         .hint("name")
         .build();
-    // The arcade level's rivals: blank is the game's level of the rally of the first stage.
-    ui.text_disabled("Arcade level (blank: the game's level of the first stage's rally)");
+    // The arcade level's rivals and clock: blank is the game's level of the rally of the first
+    // stage, and the game's clock.
+    ui.text_disabled(
+        "Arcade level (blank: the game's level of the first stage's rally, the game's clock)",
+    );
     let size = ui.current_font_size();
     for (k, (label, hint)) in [
         ("Rivals##arcade_rivals", "1 to 89"),
         ("Pace of the first##arcade_first", "0.6 to 1"),
         ("Pace of the last##arcade_last", "0.6 to 1"),
+        ("Clock##arcade_clock", "0.25 to 2"),
     ]
     .into_iter()
     .enumerate()
@@ -425,7 +429,7 @@ fn rally(ui: &Ui, editor: &mut Editor, mod_id: ModId) {
             .build();
         open.arcade_text[k].truncate(8);
     }
-    let arcade_problem = match ArcadeRivals::from_fields(&open.arcade_text) {
+    let arcade_problem = match ArcadeLevel::from_fields(&open.arcade_text) {
         Ok(now) => {
             open.draft.arcade = now;
             None

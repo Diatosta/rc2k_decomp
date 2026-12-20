@@ -43,7 +43,12 @@
 //! [[drive.stage]]                       # 2 to 64, in the order driven
 //! course = 21
 //! reversed = true                       # optional: this stage goes backwards in the listed way
+//! [drive.arcade]                        # optional: the drive's arcade level over the rally's
+//! clock = 0.84
 //! ```
+//!
+//! A rally's `[arcade]` (`ArcadeLevel`) sets its arcade level's rivals and the share of the game's
+//! clock it gives; a drive's `[drive.arcade]` sets the drive's level, each key over the rally's.
 //!
 //! A rally may name a course program (`[course]`): the rally's race then asks that program for
 //! the course, built from the six stages, and drives it in place of the stages' own files.
@@ -455,6 +460,8 @@ pub struct Drive {
     /// `MOST_COURSE_STAGES`. Each stage's `direction` is the way it goes when the stage set is
     /// the simulation's; the arcade's set turns every stage the other way.
     pub stages: Vec<Stage>,
+    /// What the drive sets of its arcade level, over what the rally sets (`ArcadeLevel::over`).
+    pub arcade: ArcadeLevel,
 }
 
 /// The most rivals an arcade level of a rally may have (the arcade's tables hold 89 cars).
@@ -462,17 +469,26 @@ pub const MOST_ARCADE_RIVALS: u32 = 89;
 /// The shares of its pace a computer driver of the arcade may start with, in thousandths (the game's
 /// own levels run from 0.6 to 1.0).
 pub const ARCADE_PACE: std::ops::RangeInclusive<u32> = 600..=1000;
+/// The shares of the game's arcade clock a level may give, in thousandths: from a quarter of its
+/// seconds to twice them.
+pub const ARCADE_CLOCK: std::ops::RangeInclusive<u32> = 250..=2000;
+/// A share of 1 in thousandths: the game's own clock.
+const WHOLE: u32 = 1000;
 
-/// What a rally of a mod sets of its arcade level's rivals (`[arcade]` of the rally's file); what it
-/// leaves out is the game's arcade level of the rally its first stage is in.
+/// What a rally of a mod, or one drive of a rally of drives, sets of its arcade level (`[arcade]`
+/// of the rally's file, `[drive.arcade]` of a drive's): its rivals and its clock. What it leaves out
+/// is the game's arcade level of the rally its first stage is in, and the game's clock.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ArcadeRivals {
+pub struct ArcadeLevel {
     /// How many computer drivers the level has (1 to `MOST_ARCADE_RIVALS`).
     pub rivals: Option<u32>,
     /// The pace share, in thousandths, of the computer driver on the first start place and of
     /// the one on the last (each `ARCADE_PACE`, the first not below the last): the others between.
     /// The drivers' strength: 1000 is a driver who drives the stage as fast as the game lets one.
     pub pace: Option<(u32, u32)>,
+    /// The share, in thousandths (`ARCADE_CLOCK`), of the seconds the game's clock gives at the
+    /// start and at each split: what the level's races are given instead.
+    pub clock: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -481,12 +497,37 @@ struct RawArcade {
     rivals: Option<u32>,
     pace_first: Option<f64>,
     pace_last: Option<f64>,
+    clock: Option<f64>,
 }
 
-impl ArcadeRivals {
-    fn of(raw: Option<&RawArcade>) -> Result<ArcadeRivals, String> {
+/// `v` in thousandths, when it is within `range`; the refusal names `arcade.<name>` and says what
+/// the number is (`what`).
+fn thousandths(
+    name: &str,
+    what: &str,
+    v: f64,
+    range: &std::ops::RangeInclusive<u32>,
+) -> Result<u32, String> {
+    let m = (v * 1000.0).round();
+    if !m.is_finite() || m < 0.0 || !range.contains(&(m as u32)) {
+        return Err(format!(
+            "`arcade.{name}` is {v}: {what} is {} to {}",
+            f64::from(*range.start()) / 1000.0,
+            f64::from(*range.end()) / 1000.0
+        ));
+    }
+    Ok(m as u32)
+}
+
+/// A share in thousandths as a rally's file writes it.
+fn share_text(m: u32) -> String {
+    format!("{}", f64::from(m) / 1000.0)
+}
+
+impl ArcadeLevel {
+    fn of(raw: Option<&RawArcade>) -> Result<ArcadeLevel, String> {
         let Some(raw) = raw else {
-            return Ok(ArcadeRivals::default());
+            return Ok(ArcadeLevel::default());
         };
         if let Some(n) = raw.rivals
             && !(1..=MOST_ARCADE_RIVALS).contains(&n)
@@ -495,17 +536,7 @@ impl ArcadeRivals {
                 "`arcade.rivals` is {n}: a level has 1 to {MOST_ARCADE_RIVALS} rivals"
             ));
         }
-        let permille = |name: &str, v: f64| -> Result<u32, String> {
-            let m = (v * 1000.0).round();
-            if !m.is_finite() || !ARCADE_PACE.contains(&(m as u32)) || m < 0.0 {
-                return Err(format!(
-                    "`arcade.{name}` is {v}: a pace share is {} to {}",
-                    f64::from(*ARCADE_PACE.start()) / 1000.0,
-                    f64::from(*ARCADE_PACE.end()) / 1000.0
-                ));
-            }
-            Ok(m as u32)
-        };
+        let permille = |name: &str, v: f64| thousandths(name, "a pace share", v, &ARCADE_PACE);
         let pace = match (raw.pace_first, raw.pace_last) {
             (None, None) => None,
             (Some(first), Some(last)) => {
@@ -526,26 +557,61 @@ impl ArcadeRivals {
                 );
             }
         };
-        Ok(ArcadeRivals {
+        let clock = raw
+            .clock
+            .map(|v| thousandths("clock", "a share of the clock", v, &ARCADE_CLOCK))
+            .transpose()?;
+        Ok(ArcadeLevel {
             rivals: raw.rivals,
             pace,
+            clock,
         })
     }
 
-    /// The three fields of the editor (rivals, pace of the first, pace of the last) as text: blank
-    /// for what is not set.
-    pub fn fields(&self) -> [String; 3] {
-        let share = |m: u32| format!("{}", f64::from(m) / 1000.0);
+    /// A drive's level: what the drive sets (`self`), and for what it leaves out what its rally
+    /// sets (`rally`). The pace's two shares go together.
+    pub fn over(self, rally: ArcadeLevel) -> ArcadeLevel {
+        ArcadeLevel {
+            rivals: self.rivals.or(rally.rivals),
+            pace: self.pace.or(rally.pace),
+            clock: self.clock.or(rally.clock),
+        }
+    }
+
+    /// The seconds the level's clock gives, from the game's (`numbers`: the start time, then what
+    /// each split gives): each scaled by the level's share and rounded, a number that gave time
+    /// still giving at least a second. The game's own when the level sets no share.
+    pub fn clock_numbers(&self, numbers: &[u32]) -> Vec<u32> {
+        let Some(share) = self.clock.filter(|&share| share != WHOLE) else {
+            return numbers.to_vec();
+        };
+        numbers
+            .iter()
+            .map(|&n| {
+                if n == 0 {
+                    return 0;
+                }
+                let scaled =
+                    (u64::from(n) * u64::from(share) + u64::from(WHOLE / 2)) / u64::from(WHOLE);
+                u32::try_from(scaled).unwrap_or(u32::MAX).max(1)
+            })
+            .collect()
+    }
+
+    /// The four fields of the editor (rivals, pace of the first, pace of the last, clock) as text:
+    /// blank for what is not set.
+    pub fn fields(&self) -> [String; 4] {
         [
             self.rivals.map_or_else(String::new, |n| n.to_string()),
-            self.pace.map_or_else(String::new, |(f, _)| share(f)),
-            self.pace.map_or_else(String::new, |(_, l)| share(l)),
+            self.pace.map_or_else(String::new, |(f, _)| share_text(f)),
+            self.pace.map_or_else(String::new, |(_, l)| share_text(l)),
+            self.clock.map_or_else(String::new, share_text),
         ]
     }
 
-    /// What the editor's three fields (see `fields`) set; the reason when they are not a level's.
-    pub fn from_fields(fields: &[String; 3]) -> Result<ArcadeRivals, String> {
-        let [rivals, first, last] = fields.each_ref().map(|t| t.trim());
+    /// What the editor's four fields (see `fields`) set; the reason when they are not a level's.
+    pub fn from_fields(fields: &[String; 4]) -> Result<ArcadeLevel, String> {
+        let [rivals, first, last, clock] = fields.each_ref().map(|t| t.trim());
         let number = |name: &str, t: &str| -> Result<Option<f64>, String> {
             if t.is_empty() {
                 return Ok(None);
@@ -564,13 +630,14 @@ impl ArcadeRivals {
             rivals,
             pace_first: number("Pace of the first", first)?,
             pace_last: number("Pace of the last", last)?,
+            clock: number("Clock", clock)?,
         };
-        ArcadeRivals::of(Some(&raw))
+        ArcadeLevel::of(Some(&raw))
     }
 
     /// Whether nothing is set.
     pub fn is_default(&self) -> bool {
-        *self == ArcadeRivals::default()
+        *self == ArcadeLevel::default()
     }
 
     /// The `[arcade]` table as a rally's file holds it (empty when nothing is set).
@@ -578,7 +645,6 @@ impl ArcadeRivals {
         if self.is_default() {
             return String::new();
         }
-        let share = |m: u32| format!("{}", f64::from(m) / 1000.0);
         let mut text = String::from("\n[arcade]\n");
         if let Some(n) = self.rivals {
             text.push_str(&format!("rivals = {n}\n"));
@@ -586,9 +652,12 @@ impl ArcadeRivals {
         if let Some((first, last)) = self.pace {
             text.push_str(&format!(
                 "pace_first = {}\npace_last = {}\n",
-                share(first),
-                share(last)
+                share_text(first),
+                share_text(last)
             ));
+        }
+        if let Some(clock) = self.clock {
+            text.push_str(&format!("clock = {}\n", share_text(clock)));
         }
         text
     }
@@ -614,8 +683,9 @@ pub struct Rally {
     /// The six drives of a rally of drives: each of the rally's six stages is a course a program
     /// builds. Empty for any other rally.
     pub drives: Vec<Drive>,
-    /// What the rally sets of its arcade level's rivals.
-    pub arcade: ArcadeRivals,
+    /// What the rally sets of its arcade level (of each drive's, for a rally of drives, unless the
+    /// drive sets it).
+    pub arcade: ArcadeLevel,
 }
 
 /// What a stage of a rally is, when its course is one a program builds.
@@ -669,6 +739,7 @@ struct RawDrive {
     course: RawCourse,
     #[serde(default)]
     stage: Vec<RawStage>,
+    arcade: Option<RawArcade>,
 }
 
 #[derive(Deserialize)]
@@ -1125,7 +1196,7 @@ impl Rally {
             course,
             description,
             drives: Vec::new(),
-            arcade: ArcadeRivals::of(raw.arcade.as_ref()).map_err(&fail)?,
+            arcade: ArcadeLevel::of(raw.arcade.as_ref()).map_err(&fail)?,
         })
     }
 
@@ -1158,6 +1229,8 @@ impl Rally {
                 description: checked_description(d.description.as_deref(), &scope)?,
                 course: course_program(&d.course).map_err(|why| format!("{scope}{why}"))?,
                 stages,
+                arcade: ArcadeLevel::of(d.arcade.as_ref())
+                    .map_err(|why| format!("{scope}{why}"))?,
             });
         }
         Ok(Rally {
@@ -1168,7 +1241,7 @@ impl Rally {
             course: None,
             description: None,
             drives,
-            arcade: ArcadeRivals::of(raw.arcade.as_ref())?,
+            arcade: ArcadeLevel::of(raw.arcade.as_ref())?,
         })
     }
 
@@ -1269,21 +1342,90 @@ mod arcade_tests {
                 .arcade,
             set
         );
-        assert_eq!(ArcadeRivals::from_fields(&set.fields()).unwrap(), set);
+        assert_eq!(ArcadeLevel::from_fields(&set.fields()).unwrap(), set);
         assert!(
-            ArcadeRivals::from_fields(&Default::default())
+            ArcadeLevel::from_fields(&Default::default())
                 .unwrap()
                 .is_default()
         );
     }
 
     #[test]
-    fn the_connected_rally_gives_its_drives_the_games_last_level_of_rivals() {
+    fn the_connected_rally_sets_each_drives_rivals_and_clock() {
         let text = include_str!("../../../mods/connected/rallies/connected.toml");
         let rally = Rally::parse(&ModId::new("connected").unwrap(), "connected", text).unwrap();
         assert_eq!(rally.drives.len(), STAGES);
         assert_eq!(rally.arcade.rivals, Some(85));
         assert_eq!(rally.arcade.pace, Some((1000, 800)));
+        // Each drive's clock takes away its stages' difficulty time (the file's order: Wales to
+        // the Isle of Man).
+        let clocks: Vec<Option<u32>> = rally
+            .drives
+            .iter()
+            .map(|d| d.arcade.over(rally.arcade).clock)
+            .collect();
+        let want = [960, 920, 910, 880, 850, 840].map(Some);
+        assert_eq!(clocks, want);
+    }
+
+    #[test]
+    fn a_level_gives_a_share_of_the_clock_rounded_and_never_less_than_a_second() {
+        let level = read("[arcade]\nclock = 0.5\n").unwrap().arcade;
+        assert_eq!(level.clock, Some(500));
+        assert_eq!(
+            level.clock_numbers(&[102, 27, 3, 1, 0]),
+            vec![51, 14, 2, 1, 0]
+        );
+        let twice = ArcadeLevel {
+            clock: Some(2000),
+            ..ArcadeLevel::default()
+        };
+        assert_eq!(twice.clock_numbers(&[999]), vec![1998]);
+        // No share, or a share of 1, is the game's clock.
+        assert_eq!(
+            ArcadeLevel::default().clock_numbers(&[53, 47]),
+            vec![53, 47]
+        );
+        let whole = read("[arcade]\nclock = 1.0\n").unwrap().arcade;
+        assert_eq!(whole.clock_numbers(&[53, 47]), vec![53, 47]);
+        assert_eq!(ArcadeLevel::from_fields(&level.fields()).unwrap(), level);
+        let back = format!("name = \"R\"\n[[stage]]\ncourse = 41\n{}", level.text());
+        assert_eq!(
+            Rally::parse(&ModId::new("m").unwrap(), "r", &back)
+                .unwrap()
+                .arcade,
+            level
+        );
+    }
+
+    #[test]
+    fn a_drive_sets_its_own_level_over_its_rallys() {
+        let mut text = String::from(
+            "name = \"D\"\n[arcade]\nrivals = 85\npace_first = 1.0\npace_last = 0.8\nclock = 0.9\n",
+        );
+        for n in 0..STAGES as u32 {
+            text.push_str(&format!(
+                "[[drive]]\n[drive.course]\nprogram = \"j:course_builder\"\n[[drive.stage]]\ncourse = {}\n[[drive.stage]]\ncourse = {}\n",
+                21 + n,
+                31 + n
+            ));
+            if n == 2 {
+                text.push_str("[drive.arcade]\nclock = 0.84\nrivals = 40\n");
+            }
+        }
+        let rally = Rally::parse(&ModId::new("m").unwrap(), "d", &text).unwrap();
+        let third = rally.drives[2].arcade.over(rally.arcade);
+        assert_eq!(third.clock, Some(840));
+        assert_eq!(third.rivals, Some(40));
+        assert_eq!(third.pace, Some((1000, 800)));
+        let first = rally.drives[0].arcade.over(rally.arcade);
+        assert_eq!(first, rally.arcade);
+        let bad = text.replace("clock = 0.84", "clock = 3");
+        let why = Rally::parse(&ModId::new("m").unwrap(), "d", &bad).unwrap_err();
+        assert!(
+            why.ends_with("drive 3: `arcade.clock` is 3: a share of the clock is 0.25 to 2"),
+            "{why}"
+        );
     }
 
     #[test]
@@ -1295,9 +1437,11 @@ mod arcade_tests {
         assert!(why("[arcade]\npace_first = 1.2\npace_last = 0.7").contains("0.6 to 1"));
         assert!(why("[arcade]\npace_first = 0.6\npace_last = 0.8").contains("strongest"));
         assert!(why("[arcade]\nspeed = 1").contains("unknown field"));
-        let fields = ["x".to_owned(), String::new(), String::new()];
+        assert!(why("[arcade]\nclock = 0.2").contains("a share of the clock is 0.25 to 2"));
+        assert!(why("[arcade]\nclock = 2.5").contains("a share of the clock is 0.25 to 2"));
+        let fields = ["x".to_owned(), String::new(), String::new(), String::new()];
         assert!(
-            ArcadeRivals::from_fields(&fields)
+            ArcadeLevel::from_fields(&fields)
                 .unwrap_err()
                 .contains("Rivals")
         );

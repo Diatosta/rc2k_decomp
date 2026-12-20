@@ -24,18 +24,19 @@ pub fn clear() {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_mod_level_leaves_no_shift_or_rivals_behind() {
+    fn a_mod_level_leaves_no_shift_or_level_behind() {
         super::set(3);
-        crate::race::arcade_rivals::set(rc2k_core::mods::rally::ArcadeRivals {
+        crate::race::arcade_level::set(rc2k_core::mods::rally::ArcadeLevel {
             rivals: Some(5),
             pace: Some((400, 900)),
+            clock: Some(500),
         });
         super::clear();
-        crate::race::arcade_rivals::clear();
+        crate::race::arcade_level::clear();
         assert_eq!(super::get(), 0);
         assert_eq!(
-            crate::race::arcade_rivals::get(),
-            rc2k_core::mods::rally::ArcadeRivals::default()
+            crate::race::arcade_level::get(),
+            rc2k_core::mods::rally::ArcadeLevel::default()
         );
     }
 }
