@@ -22,6 +22,7 @@ pub(crate) mod car_specs_store;
 pub(crate) mod car_starts;
 pub(crate) mod checkpoints_store;
 mod clock_ticks_store;
+pub(crate) mod course_best_place;
 pub(crate) mod course_data;
 mod course_faces;
 #[cfg(any(test, feature = "remote"))]

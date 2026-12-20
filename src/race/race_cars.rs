@@ -649,11 +649,22 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     {
         race.shared.tables_mut().start_place = cars;
     }
-    // A short level of a mod reads the tables back from the last of six.
-    race.shared.tables_mut().best_place = pick(
-        Listed::BestPlaceByStage,
-        stage_in + crate::race::arcade_shift::get(),
-    )?;
+    // A course of several stages starts at its first joined stage's best place (the race moves it
+    // on as the player crosses into the next); a course with no places known has the last
+    // stage's of a level, the first place; a short level of a mod reads the tables back from the
+    // last of six.
+    let best_place = match crate::race::course_best_place::set_up(race)? {
+        Some(first) => first,
+        None if crate::race::program_course::is_active() => pick(
+            Listed::BestPlaceByStage,
+            rc2k_core::race::route_best_place::STEPS as u32 - 1,
+        )?,
+        None => pick(
+            Listed::BestPlaceByStage,
+            stage_in + crate::race::arcade_shift::get(),
+        )?,
+    };
+    race.shared.tables_mut().best_place = best_place;
     text(w(3), false);
     number(cars, false);
     text(w(4), false);
