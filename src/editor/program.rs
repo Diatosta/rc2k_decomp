@@ -338,7 +338,14 @@ pub(super) fn poll(editor: &mut Editor) {
             let news = differs && !program.first_differs;
             program.first_differs = differs;
             program.first_seen = Some(before);
-            if news && program.first_running.is_none() {
+            // What the mode's program said of the change it made stays on the status line (the
+            // Entries section says the course is to be built again).
+            let said = editor
+                .modes
+                .open
+                .as_ref()
+                .is_some_and(|open| open.said_at == Some(before));
+            if news && !said && program.first_running.is_none() {
                 editor.message = CHANGED_BEFORE_BUILD.to_owned();
             }
         }

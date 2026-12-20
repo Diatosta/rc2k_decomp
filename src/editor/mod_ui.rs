@@ -523,6 +523,15 @@ fn carry_out_adding(editor: &mut Editor, ops: Vec<Op>) -> Vec<u32> {
             _ => {}
         }
     }
+    if said
+        && applied.steps > 0
+        && let Some(open) = editor.modes.open.as_mut()
+    {
+        open.said_at = Some(
+            open.document
+                .phase_revision(rc2k_program::editor::entry::Phase::BeforeBuild),
+        );
+    }
     if applied.steps > 0 {
         // The picks stay: the rebuild that shows the entries keeps the points' numbers, and the
         // picks are made again from it.

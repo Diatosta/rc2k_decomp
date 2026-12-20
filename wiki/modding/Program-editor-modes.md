@@ -466,7 +466,7 @@ The first phase:
 - is the heavy build, from the target and the entries of kinds with phase `BeforeBuild`;
 - is kept on disk by the programs' cache (the key holds the target and the entries);
 - runs again when the player asks: a change of a `BeforeBuild` entry is not shown at once (the build takes its time).
-  The editor says so in the status line and in the Entries section, whose **Build the course again** button runs the
+  The editor says so in the status line (a status line the mode's own command said of the change it made stays) and in the Entries section, whose **Build the course again** button runs the
   first phase on the worker for the document as it is (**Stop the build** leaves the course as it was), then the
   second phase on its result, and makes the scene from that at the same camera; what was picked is found again by its
   place. A mode with no `BeforeBuild` kind has no such button. A build that fails leaves the course shown and says
