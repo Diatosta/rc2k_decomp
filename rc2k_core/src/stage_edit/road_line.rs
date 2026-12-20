@@ -4523,7 +4523,8 @@ pub fn build_stage_pictured(
     let checkpoints: Vec<Point> = (0..count)
         .map(|k| image.points[dword(&image.faces[route_start + k], 4) as usize])
         .collect();
-    let placed = camera::place(&scene, &checkpoints, &[0..count]);
+    // The whole route is the one road the cameras are laid along.
+    let placed = camera::place(&scene, &checkpoints, std::slice::from_ref(&(0..count)));
     for &(set, at, k) in &placed.laid {
         image.points.push(at);
         let point = (image.points.len() - 1) as u32;
