@@ -255,6 +255,12 @@ pub struct SeriesRally {
     /// mono, 16 bits, 8000 to 48000 samples a second, at most
     /// [`MAX_SPEECH_FILE_BYTES`](crate::limits::MAX_SPEECH_FILE_BYTES). It needs the welcome
     /// screen: a speech with no `picture` is refused. `None`: the screen is silent.
+    ///
+    /// A speech may be given in several languages, as the mod's texts are: its version in a
+    /// language is the same path under that language's folder, `lang/<code>/` (the Portuguese
+    /// of `programs/forest_speech.wav` is `lang/pt/programs/forest_speech.wav`). The game plays
+    /// the version in the player's language, else in the mod's default language, else the file
+    /// itself, else any other language's; one file with no language is enough.
     pub speech: Option<String>,
     /// The rally's head in the championship tables (the column of its points): a PNG of the
     /// mod's `programs/` folder, drawn in a box of 40 by 72 pixels of the 800 by 600 screen.
@@ -361,7 +367,8 @@ pub struct Series {
     pub welcome: Option<String>,
     /// The speech played on the series' welcome, as the game's announcer opens its own
     /// championship: a WAVE sound of the mod's `programs/` folder, as
-    /// [`SeriesRally::speech`]. It needs the welcome: a speech with no `welcome` is refused.
+    /// [`SeriesRally::speech`] (in several languages as it may be). It needs the welcome: a
+    /// speech with no `welcome` is refused.
     /// `None`: the welcome is silent.
     pub welcome_speech: Option<String>,
     /// The series' own best scores: at its end the game enters each player's points into the

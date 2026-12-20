@@ -355,7 +355,9 @@ pub struct PictureScreen {
     /// screens: a WAVE sound of the mod's `programs/` folder (`programs/welcome.wav`), mono, 16
     /// bits, 8000 to 48000 samples a second, at most
     /// [`MAX_SPEECH_FILE_BYTES`](crate::limits::MAX_SPEECH_FILE_BYTES). A sound the game cannot
-    /// play stops the program, as a picture it cannot read does. `None`: the screen is silent.
+    /// play stops the program, as a picture it cannot read does. It may be given in several
+    /// languages, as [`SeriesRally::speech`](crate::action::SeriesRally::speech) says. `None`:
+    /// the screen is silent.
     pub speech: Option<String>,
 }
 
