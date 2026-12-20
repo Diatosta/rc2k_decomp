@@ -1190,17 +1190,19 @@ pub(super) mod tests {
     fn the_coarse_grain_lays_the_owners_tracks_byte_for_byte_as_before() {
         // The hashes of the courses the builder made before the land had a face size.
         // The patch junctions' rows are taken again whenever the patch builder itself changes
-        // (the last time: the ground's faces made to meet at their corners at the coarse grain
-        // too, which cuts a few faces of the 19 December track's ground).
+        // (the last times: the ground's faces made to meet at their corners at the coarse grain
+        // too, which cuts a few faces of the 19 December track's ground; and the land hung from
+        // the roads' edges as the junctions lay them, which moves the ground's heights by the
+        // junctions and on the inside of the square corners of both tracks).
         // All four were taken again when the land below the flat height came to be laid past the
         // roads' own ground (its edge stood in the air there): by the faces, the stages are as
         // they were but for that land (224 to 465 new faces of ground a stage, all but 4 to 25 of
         // them with a corner below the flat height) and 2 or 3 flat faces beside it cut another
         // way.
         let golden = [
-            ("1219", JunctionBuild::Patch, 0xcb02_ab31_994c_06ac_u64),
+            ("1219", JunctionBuild::Patch, 0x84bc_f0f7_88c6_c496_u64),
             ("1219", JunctionBuild::Hubs, 0x25c6_80dd_3509_6f67),
-            ("1214", JunctionBuild::Patch, 0x27da_5ac3_2426_b6c1),
+            ("1214", JunctionBuild::Patch, 0xf6dd_d90a_99f2_51e6),
             ("1214", JunctionBuild::Hubs, 0x5b43_3bee_dccf_3060),
         ];
         let mut changed = Vec::new();

@@ -4076,6 +4076,16 @@ pub fn build_stage_pictured(
     let mut patch_report: Option<junction_patch::Report> = None;
     let patched = if patch {
         let surface = junction_patch::surface_of(&rank, &preps, &rivals.feet, &laid)?;
+        // The land hangs from the roads' edges as the junctions lay them.
+        for (k, road) in laid.iter_mut().enumerate() {
+            road.land = junction_patch::land_on_surface(
+                &surface,
+                rank[k],
+                &road.land,
+                &road.along,
+                &preps[k].land,
+            )?;
+        }
         let margin: Vec<f64> = preps
             .iter()
             .map(|p| f64::from(p.road.blend_length) / MM)
