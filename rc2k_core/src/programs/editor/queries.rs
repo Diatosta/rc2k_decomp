@@ -1446,6 +1446,46 @@ mod tests {
     }
 
     #[test]
+    fn the_faces_where_a_dozen_walls_meet_fit_the_room_the_api_gives() {
+        // Faces 1 and 2 of a straight have a corner at x = 16 m, z = -4 m; twelve walls added by
+        // an entry (its face 119 in the document's source), one hidden, share it: fourteen faces
+        // at one place, more than a dozen a place.
+        use rc2k_program::editor::query::{ANSWER_FACE_BYTES, ANSWER_HEAD_BYTES};
+        let mut image = straight(40, 0, 0);
+        let first_added = image.faces.len() as u32;
+        let wall = image.faces[1];
+        image.faces.extend(std::iter::repeat_n(wall, 12));
+        let mut s = snapshot(image);
+        s.origins = (0..first_added)
+            .map(|n| (0, n))
+            .chain(std::iter::repeat_n((1, 119), 12))
+            .collect();
+        s.hidden.insert(first_added + 11);
+        let query = EditorQuery::FacesNearPlaces {
+            radius_mm: 40,
+            places_mm: vec![[16_000, -4000]],
+        };
+        let bytes = answer(&query, &s, &mut Budget::default()).unwrap();
+        let (header, faces) = read_answer(&bytes, EditorTopic::FacesNearPlaces, FaceRecord::read)
+            .expect("the faces read");
+        assert_eq!(header.total, 14);
+        assert_eq!(faces.len(), 14);
+        let added: Vec<&FaceRecord> = faces.iter().filter(|f| f.number >= first_added).collect();
+        assert_eq!(added.len(), 12);
+        assert!(
+            added
+                .iter()
+                .all(|f| (f.origin_source, f.origin_number) == (1, 119))
+        );
+        assert!(added.iter().any(|f| f.hidden));
+        // Each record takes what the API says, and the room it gives holds the answer, where a
+        // dozen faces a place did not.
+        assert_eq!(bytes.len(), ANSWER_HEAD_BYTES + 14 * ANSWER_FACE_BYTES);
+        assert!(bytes.len() > ANSWER_HEAD_BYTES + 12 * ANSWER_FACE_BYTES);
+        assert!(bytes.len() <= query.answer_room());
+    }
+
+    #[test]
     fn a_whole_selection_its_points_and_the_faces_round_it_fit_one_call() {
         // The largest selection: every face of it, the four points of each, and the faces at
         // their corners, asked in three questions. A record takes what the API says it does.
