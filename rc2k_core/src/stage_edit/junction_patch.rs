@@ -4938,19 +4938,10 @@ mod tests {
         main.0.points.truncate(3);
         let cross = road(2, &[(300.0, -120.0), (300.0, 120.0)], false);
         let bad = report("crossroads on 20 %", vec![main, cross], [300.0, 0.0], 0);
-        // Known, and the junction builder's to cure: with the land past the roads' ground laid
-        // below the flat height too, the tiles of the crossing road's ground along the outer edge
-        // of the main road's (z -40 m and 40 m, x 323 to 339 m) take the land's height at their
-        // corners only, while the main road's ground has its cuts' points on that edge: 4 T
-        // cracks, of 0.124 m at the first and at most 0.32 m. Nothing else is reported.
-        assert_eq!(bad.len(), 1, "{}", bad.join("\n"));
-        assert!(
-            bad[0].starts_with("crossroads on 20 %: 4 T cracks, the first: face 588")
-                && bad[0]
-                    .ends_with("corner at x 328.00, z -40.00 is -0.124 m off the edge's height"),
-            "{}",
-            bad[0]
-        );
+        // (The land past the roads' ground is no plane on a slope: where the crossing road's ground
+        // lies along the outer edge of the main road's, whose cuts have their points on that edge,
+        // its faces are cut at those points and no corner lies on an edge off its height.)
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
     #[test]

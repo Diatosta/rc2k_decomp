@@ -4184,8 +4184,9 @@ pub fn build_stage_pictured(
         .collect();
     let land = settle_land(&mut resolved, &laid[..roads], &kept);
     let grain = Grain::of(preps[main].road.land_step, preps[main].road.land_reach);
-    // The roads' own ground cut as finely as the land is laid.
-    let divided = land_grain::divide(&mut resolved, &land, grain, pictures, &kept)?;
+    // The roads' own ground cut as finely as the land is laid; with patch junctions its faces
+    // meet at their corners at every face size.
+    let divided = land_grain::divide(&mut resolved, &land, grain, pictures, &kept, patch)?;
     // The land past the roads' own ground, as one surface with it.
     let filled = land_fill::fill(
         &mut resolved,
