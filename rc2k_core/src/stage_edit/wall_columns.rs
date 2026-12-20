@@ -24,6 +24,8 @@ pub struct Picked {
     pub heights: Vec<i32>,
     /// By column along the wall, the texture and order of each layer.
     pub cells: Vec<Vec<(u16, u8)>>,
+    /// Whether no picked face is drawn from both sides.
+    pub one_sided: bool,
 }
 
 impl Picked {
@@ -35,6 +37,7 @@ impl Picked {
             more: [WallBand::default(); super::lines::MORE_BANDS],
             pattern: Pattern::default(),
             height: self.heights[0],
+            one_sided: self.one_sided,
             ..base
         };
         for (n, &height) in self.heights.iter().enumerate().skip(1) {
@@ -154,9 +157,14 @@ pub fn columns_of(
         }
         cells.push(column);
     }
+    let one_sided = stacks
+        .iter()
+        .flat_map(|s| &s.faces)
+        .all(|&f| image.faces[f as usize][0] & super::build::TWO_SIDED == 0);
     Ok(Picked {
         heights: first,
         cells,
+        one_sided,
     })
 }
 

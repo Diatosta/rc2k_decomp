@@ -21,6 +21,7 @@
 //! thickness = 0
 //! stands = "centred"          # centred, left or right
 //! solid = true
+//! one_sided = true            # a thin wall drawn from one side only, as the game's walls are (default false)
 //!
 //! [[preset.layer]]
 //! height = 3000
@@ -148,6 +149,9 @@ pub struct Preset {
     pub thickness: i32,
     pub stands: Stands,
     pub solid: bool,
+    /// Whether a thin wall is drawn from one side only, as the game's own walls are (one face
+    /// towards the road, nothing behind), not from both. Which side is the wall line's (`Wall::turned`).
+    pub one_sided: bool,
     /// The picture of a block's top; `None` is the first layer's.
     pub top: Option<Picture>,
     /// From the ground up.
@@ -213,6 +217,9 @@ impl Preset {
         }
         if self.thickness == 0 && (self.top.is_some() || self.stands != Stands::Centred) {
             return bad("a top picture and a side to stand on need a thickness".to_owned());
+        }
+        if self.thickness > 0 && self.one_sided {
+            return bad("only a thin wall can be drawn from one side".to_owned());
         }
         if self.layers.is_empty() || self.layers.len() > LAYERS {
             return bad(format!("it has 1 to {LAYERS} layers"));
@@ -284,6 +291,7 @@ impl Preset {
             thickness: self.thickness,
             stands: self.stands,
             solid: self.solid,
+            one_sided: self.one_sided,
             top_texture: match &self.top {
                 Some(top) => slot_of(top)?,
                 None => 0,
@@ -352,6 +360,7 @@ impl Preset {
             thickness: wall.thickness,
             stands: wall.stands,
             solid: wall.solid,
+            one_sided: wall.one_sided && wall.thickness == 0,
             top: if wall.thickness > 0 { top } else { None },
             layers: out,
         };
@@ -378,6 +387,8 @@ impl Preset {
                     f64::from(self.thickness) / 1000.0,
                     self.stands.label()
                 )
+            } else if self.one_sided {
+                ", thin, one side".to_owned()
             } else {
                 ", thin".to_owned()
             }
@@ -466,6 +477,8 @@ pub(super) struct PresetText {
     pub(super) stands: StandsText,
     #[serde(default = "yes")]
     pub(super) solid: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(super) one_sided: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) top: Option<PictureText>,
     pub(super) layer: Vec<LayerText>,
@@ -473,6 +486,10 @@ pub(super) struct PresetText {
 
 fn yes() -> bool {
     true
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
@@ -589,6 +606,7 @@ pub(super) fn read_preset(p: PresetText) -> Result<Preset, EditError> {
         thickness: p.thickness,
         stands: p.stands.into(),
         solid: p.solid,
+        one_sided: p.one_sided,
         top: p.top.as_ref().map(|t| t.read(&p.name)).transpose()?,
         layers,
         name: p.name,
@@ -606,6 +624,7 @@ pub(super) fn preset_text(p: &Preset) -> PresetText {
         thickness: p.thickness,
         stands: p.stands.into(),
         solid: p.solid,
+        one_sided: p.one_sided,
         top: p.top.as_ref().map(PictureText::of),
         layer: p
             .layers
@@ -731,6 +750,7 @@ fn game_wall(name: &str, spacing: i32, layers: &[i32], columns: &[&[u32]]) -> Pr
         thickness: 0,
         stands: Stands::Centred,
         solid: true,
+        one_sided: false,
         top: None,
         layers,
     }
@@ -1076,6 +1096,38 @@ mod tests {
             let e = PresetFile::parse(bad).unwrap_err();
             assert!(e.0.contains(why), "{bad}: {}", e.0);
         }
+    }
+
+    #[test]
+    fn a_thin_look_can_be_one_sided_and_is_kept_laid_and_read_back_so() {
+        let mut one = tree();
+        one.one_sided = true;
+        one.check().unwrap();
+        let table = table(&[100, 200, 101, 201]);
+        let wall = one.laid_on(Wall::default(), &table).unwrap();
+        assert!(wall.one_sided);
+        assert!(!tree().laid_on(Wall::default(), &table).unwrap().one_sided);
+        // Read back from a wall line.
+        let back = Preset::of_wall("Back", &wall, &|t| {
+            Ok((TextureId::Game(table[usize::from(t)].kind), None))
+        })
+        .unwrap();
+        assert!(back.one_sided);
+        assert!(one.describe().ends_with(", thin, one side"));
+        // The file keeps it, and an old file without the key reads two-sided.
+        let mut file = PresetFile::default();
+        file.add(one.clone()).unwrap();
+        let text = file.to_text().unwrap();
+        assert!(text.contains("one_sided = true"));
+        assert_eq!(PresetFile::parse(&text).unwrap(), file);
+        let mut plain = PresetFile::default();
+        plain.add(tree()).unwrap();
+        assert!(!plain.to_text().unwrap().contains("one_sided"));
+        // A block is seen from both sides, whatever is asked.
+        let mut block = one;
+        block.thickness = 400;
+        block.make = Make::Wall;
+        assert!(block.check().unwrap_err().0.contains("one side"));
     }
 
     #[test]
