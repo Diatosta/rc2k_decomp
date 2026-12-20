@@ -466,7 +466,12 @@ The first phase:
 - is the heavy build, from the target and the entries of kinds with phase `BeforeBuild`;
 - is kept on disk by the programs' cache (the key holds the target and the entries);
 - runs again when the player asks: a change of a `BeforeBuild` entry is not shown at once (the build takes its time).
-  The editor says so in the status line (a status line the mode's own command said of the change it made stays) and in the Entries section, whose **Build the course again** button runs the
+  The editor says so in the status line (a status line the mode's own command said of the change it made stays) and,
+  until the course is built again, counts the changes not built yet in a banner at the top of the view ("3 changes
+  are not built yet: the view may be out of date", with the button), in the Entries section and at the right of the
+  status line ("3 changes not built"). The count compares the document's entries of the phase with those the course
+  was built with, by kind and values (an entry's id does not count): an entry changed is one change, one added or
+  taken away one, and a new order of the same entries one. The Entries section's (and the banner's) **Build the course again** button runs the
   first phase on the worker for the document as it is (**Stop the build** leaves the course as it was), then the
   second phase on its result, and makes the scene from that at the same camera; what was picked is found again by its
   place. A mode with no `BeforeBuild` kind has no such button. A build that fails leaves the course shown and says
@@ -487,7 +492,7 @@ The second phase:
 - is told, when it is a race's second phase (`pack`), that the numbers need not be kept;
 - is run once when the editor opens, with the document's entries, before the stage loads, so the first frame shows the
   course the document makes (a second phase that fails there leaves the first phase's course; the editor asks again
-  and says why).
+  and says why); the entries that build left out are shown red and counted as soon as the mode opens.
 
 What the game does with the second phase's result:
 

@@ -329,6 +329,7 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     super::point_box::windows(ui, editor, free);
     super::network_overlay::window(ui, editor);
     status_bar(ui, editor, &frame);
+    waiting_banner(ui, editor, &frame);
     if editor.sections.open {
         sections(ui, editor, &frame, refit);
     }
@@ -1113,6 +1114,58 @@ fn tool_keys(editor: &Editor) -> String {
     .to_owned()
 }
 
+/// The colour of the banner over the view while changes wait for the course's build.
+const BANNER_FILL: [f32; 4] = [0.30, 0.20, 0.02, 0.92];
+
+/// While entries the course is built from have changed and the course is not built again, a banner
+/// at the top of the view says so, with the button that builds it: what the view shows may be out
+/// of date.
+fn waiting_banner(ui: &Ui, editor: &mut Editor, frame: &Frame) {
+    let Some(notice) = super::program::waiting_notice(editor) else {
+        return;
+    };
+    let button = "Build the course again";
+    let style = ui.clone_style();
+    let wide = ui.calc_text_size(&notice)[0]
+        + ui.calc_text_size(button)[0]
+        + style.frame_padding()[0] * 2.0
+        + style.item_spacing()[0]
+        + style.window_padding()[0] * 2.0;
+    let right = if editor.panels.item {
+        frame.width - frame.item_width() - frame.gap
+    } else {
+        frame.width
+    };
+    let x = ((right - wide) / 2.0).max(frame.gap);
+    let flags = WindowFlags::NO_TITLE_BAR
+        | WindowFlags::NO_RESIZE
+        | WindowFlags::NO_MOVE
+        | WindowFlags::NO_SCROLLBAR
+        | WindowFlags::NO_COLLAPSE
+        | WindowFlags::NO_SAVED_SETTINGS
+        | WindowFlags::ALWAYS_AUTO_RESIZE;
+    let fill = ui.push_style_color(StyleColor::WindowBg, BANNER_FILL);
+    let mut build = false;
+    ui.window("Not built##waiting_banner")
+        .flags(flags)
+        .position([x, frame.top + frame.gap], Condition::Always)
+        .build(|| {
+            ui.text_colored(UNSAVED, &notice);
+            ui.same_line();
+            build = ui.small_button(button);
+            if ui.is_item_hovered() {
+                super::hint::tip(
+                    ui,
+                    "Builds the course from the document as it is now (it can take a while; you can go on working). Until then the course shown is the one built before these changes.",
+                );
+            }
+        });
+    drop(fill);
+    if build {
+        super::program::ask_first_phase(editor);
+    }
+}
+
 /// The status bar along the bottom: the last message (a refusal in red) and the tool's keys.
 fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
     let flags = WindowFlags::NO_TITLE_BAR
@@ -1139,11 +1192,18 @@ fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
             };
             let line = if line.is_empty() { "Ready" } else { line };
             let mark = "unsaved *";
-            let room = if editor.unsaved() {
-                wide - ui.calc_text_size(mark)[0] - ui.current_font_size()
-            } else {
-                wide
-            };
+            // The changes the course shown is not built with yet, while they wait for its build.
+            let waiting = super::program::waiting_note(editor);
+            let marks = [
+                waiting.as_deref(),
+                editor.unsaved().then_some(mark),
+            ];
+            let marks_wide: f32 = marks
+                .iter()
+                .flatten()
+                .map(|m| ui.calc_text_size(m)[0] + ui.current_font_size())
+                .sum();
+            let room = wide - marks_wide;
             let shown = fitted(ui, line, room);
             ui.text_colored(colour, &shown);
             // A refusal that names a place on a road line: a click shows it, a right click opens
@@ -1175,9 +1235,18 @@ fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
             } else {
                 ui.is_item_clicked()
             };
-            if editor.unsaved() {
-                ui.same_line_with_pos(wide - ui.calc_text_size(mark)[0]);
-                ui.text_colored(UNSAVED, mark);
+            let mut right = wide;
+            for m in marks.iter().rev().flatten() {
+                right -= ui.calc_text_size(m)[0];
+                ui.same_line_with_pos(right);
+                ui.text_colored(UNSAVED, m);
+                if *m != mark && ui.is_item_hovered() {
+                    super::hint::tip(
+                        ui,
+                        "The course shown is the one built before these changes of the entries it is built from: what the view shows may be out of date. \"Build the course again\" in the Entries section (or over the view) builds it.",
+                    );
+                }
+                right -= ui.current_font_size();
             }
             if opened {
                 editor.status.window = !editor.status.window;

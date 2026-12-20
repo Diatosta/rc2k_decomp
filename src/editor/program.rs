@@ -12,6 +12,7 @@
 use super::state::Editor;
 use crate::programs::course_build::{Building, Built};
 use crate::race::program_course::FirstPhaseAgain;
+use rc2k_core::programs::editor::waiting::Waiting;
 use rc2k_core::programs::output::EntryInput;
 use rc2k_core::programs::prepared::Prepared;
 use rc2k_core::race::extended_course::Extras;
@@ -57,9 +58,9 @@ pub struct ProgramCourse {
     pub last: Option<Timing>,
     /// The before-build entries the first phase's course was built for.
     first_entries: Vec<EntryInput>,
-    /// Whether the document's before-build entries are other than those, and the before-build
-    /// revision of the document that was worked out for (`None`: not yet).
-    first_differs: bool,
+    /// How the document's before-build entries differ from those, and the before-build revision
+    /// of the document that was worked out for (`None`: not yet).
+    first_waiting: Waiting,
     first_seen: Option<u64>,
     /// The player asked for the first phase to be built again.
     first_wanted: bool,
@@ -115,8 +116,8 @@ struct FirstRunning {
 pub enum FirstPhase {
     /// Built for the entries as they are.
     Current,
-    /// An entry changed since: the course shown is not what the document makes.
-    Changed,
+    /// Entries changed since (how many changes): the course shown is not what the document makes.
+    Changed(usize),
     /// Being built again: how far, in hundredths.
     Building(u32),
 }
@@ -134,9 +135,44 @@ pub(super) fn first_phase(editor: &Editor) -> Option<FirstPhase> {
     let program = editor.program.as_ref()?;
     Some(match &program.first_running {
         Some(run) => FirstPhase::Building((run.building.progress().clamp(0.0, 1.0) * 100.0) as u32),
-        None if program.first_differs || program.first_wanted => FirstPhase::Changed,
+        None if !program.first_waiting.is_empty() || program.first_wanted => {
+            FirstPhase::Changed(program.first_waiting.changes())
+        }
         None => FirstPhase::Current,
     })
+}
+
+/// The notice of the changes the course shown is not built with: "3 changes are not built yet: the
+/// view may be out of date". `None` when nothing waits for the build (or it is being built).
+pub(super) fn waiting_notice(editor: &Editor) -> Option<String> {
+    let n = waiting_changes(editor)?;
+    Some(format!(
+        "{} {} not built yet: the view may be out of date",
+        changes(n),
+        if n == 1 { "is" } else { "are" }
+    ))
+}
+
+/// The status line's short mark of the same: "3 changes not built".
+pub(super) fn waiting_note(editor: &Editor) -> Option<String> {
+    waiting_changes(editor).map(|n| format!("{} not built", changes(n)))
+}
+
+/// How many changes wait for the course's build (`None`: none, or it is being built).
+fn waiting_changes(editor: &Editor) -> Option<usize> {
+    match first_phase(editor)? {
+        FirstPhase::Changed(n) if n > 0 => Some(n),
+        _ => None,
+    }
+}
+
+/// "1 change", "3 changes".
+fn changes(n: usize) -> String {
+    if n == 1 {
+        "1 change".to_owned()
+    } else {
+        format!("{n} changes")
+    }
 }
 
 /// The player asks for the course to be built again from the document's before-build entries.
@@ -207,7 +243,7 @@ impl ProgramCourse {
             refused: None,
             last: None,
             first_entries: Vec::new(),
-            first_differs: false,
+            first_waiting: Waiting::default(),
             first_seen: None,
             first_wanted: false,
             first_running: None,
@@ -240,7 +276,7 @@ impl ProgramCourse {
     /// The first phase was built for these before-build entries.
     fn first_built_for(&mut self, entries: Vec<EntryInput>) {
         self.first_entries = entries;
-        self.first_differs = false;
+        self.first_waiting = Waiting::default();
         self.first_seen = None;
     }
 
@@ -323,6 +359,15 @@ pub(super) fn poll(editor: &mut Editor) {
             && same_entries(&applied, &now)
         {
             program.shown = revision;
+            // The entries the build left out are told as a second phase's are: the build's
+            // numbers are of the document it read, the same entries in the same order.
+            let left_out = crate::race::program_course::built()
+                .map(|built| opened_left_out(&built.result.parts.skipped, &applied, &now))
+                .unwrap_or_default();
+            let count = note_skipped(editor, left_out);
+            if let Some(note) = skipped_note(count) {
+                editor.message = format!("{}; {note}", editor.message);
+            }
         }
     }
     // An entry that is an input of the first phase is shown once the course is built again, which
@@ -334,9 +379,9 @@ pub(super) fn poll(editor: &mut Editor) {
     {
         let now = entries_of(editor, Phase::BeforeBuild);
         if let Some(program) = editor.program.as_mut() {
-            let differs = !same_entries(&program.first_entries, &now);
-            let news = differs && !program.first_differs;
-            program.first_differs = differs;
+            let waiting = Waiting::of(&program.first_entries, &now);
+            let news = !waiting.is_empty() && program.first_waiting.is_empty();
+            program.first_waiting = waiting;
             program.first_seen = Some(before);
             // What the mode's program said of the change it made stays on the status line (the
             // Entries section says the course is to be built again).
@@ -635,6 +680,26 @@ fn note_skipped(editor: &mut Editor, list: Vec<Skipped>) -> usize {
         .map(|s| (s.entry, s.reason))
         .collect();
     open.skipped.len()
+}
+
+/// The entries the build of the opened course left out, named by the ids of the document the mode
+/// opened: `applied` are the entries the build was given (under the ids it read them with) and
+/// `now` the same entries as the open document holds them.
+fn opened_left_out(
+    left_out: &[Skipped],
+    applied: &[EntryInput],
+    now: &[EntryInput],
+) -> Vec<Skipped> {
+    left_out
+        .iter()
+        .filter_map(|s| {
+            let at = applied.iter().position(|e| e.id == s.entry)?;
+            Some(Skipped {
+                entry: now.get(at)?.id,
+                reason: s.reason.clone(),
+            })
+        })
+        .collect()
 }
 
 /// What the status line says of the entries a build left out (`None` when there are none).
@@ -942,6 +1007,30 @@ mod tests {
             skipped_note(3)
                 .unwrap()
                 .starts_with("3 entries did not apply")
+        );
+    }
+
+    #[test]
+    fn the_entries_the_opening_build_left_out_are_named_by_the_open_documents_ids() {
+        let applied = [entry(5, 1, b"a"), entry(5, 2, b"b"), entry(5, 3, b"c")];
+        let now = [entry(5, 11, b"a"), entry(5, 12, b"b"), entry(5, 13, b"c")];
+        let left_out = [
+            Skipped {
+                entry: 3,
+                reason: "no such face".to_owned(),
+            },
+            // A number the build was not given names nothing.
+            Skipped {
+                entry: 9,
+                reason: "?".to_owned(),
+            },
+        ];
+        assert_eq!(
+            opened_left_out(&left_out, &applied, &now),
+            [Skipped {
+                entry: 13,
+                reason: "no such face".to_owned(),
+            }]
         );
     }
 
