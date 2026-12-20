@@ -102,7 +102,7 @@ pub fn places_along<'a>(roads: impl IntoIterator<Item = (String, &'a [LinePoint]
         for pair in points.windows(2) {
             let (a, b) = (&pair[0], &pair[1]);
             let (dx, dz) = (f64::from(b.x - a.x), f64::from(b.z - a.z));
-            let long = dx.hypot(dz);
+            let long = (dx * dx + dz * dz).sqrt();
             let steps = (long / f64::from(PLACE_STEP)).ceil().max(1.0) as usize;
             for k in 0..steps {
                 let t = k as f64 / steps as f64;
@@ -121,9 +121,12 @@ pub fn places_along<'a>(roads: impl IntoIterator<Item = (String, &'a [LinePoint]
     places
 }
 
+/// A count for each cell.
+type ByCell = HashMap<(u32, u32), u32>;
+
 /// The faces a view gathers in each cell of the course (`course` in the game's own layout: the
 /// course section of an extended file), and those of the last record, which every view gathers.
-fn gathered_by_cell(course: &[u8]) -> Result<(HashMap<(u32, u32), u32>, u32), Invalid> {
+fn gathered_by_cell(course: &[u8]) -> Result<(ByCell, u32), Invalid> {
     if course.len() < HEADER {
         return Err(Invalid("a course shorter than its header"));
     }
@@ -146,7 +149,7 @@ fn gathered_by_cell(course: &[u8]) -> Result<(HashMap<(u32, u32), u32>, u32), In
             .filter(|&n| gathered(kinds[n as usize * FACE]) != Gathered::No)
             .count() as u32
     };
-    let mut cells: HashMap<(u32, u32), u32> = HashMap::new();
+    let mut cells = ByCell::new();
     let mut last = 0;
     for n in 0..records {
         let at = HEADER + n * RECORD;
