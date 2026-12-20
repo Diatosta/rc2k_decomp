@@ -2941,6 +2941,13 @@ fn lay_patch(
             }
         }
     }
+    // (The corners of the kerbs' faces: a kerb's foot and its top are two, however near.)
+    let by_kerb: BTreeSet<Pt> = cells
+        .iter()
+        .filter(|(r, _)| tiles[*r as usize].band == Band::Kerb)
+        .flat_map(|(_, list)| list.iter().flat_map(|c| cell_ids(c).to_vec()))
+        .map(|v| second.vertices[v as usize])
+        .collect();
     let kerbs: BTreeSet<u32> = cells
         .iter()
         .map(|(r, _)| *r)
@@ -2967,7 +2974,7 @@ fn lay_patch(
         &second.vertices,
         &mut cells,
         (fixed_at, &lifts),
-        &open,
+        (&open, &by_kerb),
         &kerbs,
         (WELD, THIN),
         &mut joins,
@@ -2980,7 +2987,7 @@ fn lay_patch(
             &second.vertices,
             &mut cells,
             (fixed_at, &lifts),
-            &open,
+            (&open, &by_kerb),
             &kerbs,
             (WELD, WELD),
             &mut joins,
@@ -3338,14 +3345,14 @@ type FixedAt = BTreeMap<Pt, (usize, u32)>;
 /// Welds the corners of `cells` that an edge shorter than `limit` metres joins into one, and those
 /// an edge under `thin` joins where no outline or kerb holds them (a corner of `fixed` stays where
 /// it is); two corners that are lifted differently above the roads' level (`lifts`, by the corner's
-/// number; none for a corner only the ground has) are never joined, so a weld moves no corner to
-/// another height. The cells that have fewer than three corners left are dropped. Returns the
+/// number; none for a corner only the ground has) are not joined where a kerb's face has either
+/// (`by_kerb`), so a weld takes no kerb's height away; elsewhere the higher goes into the lower. The cells that have fewer than three corners left are dropped. Returns the
 /// corners' places (those of the map's, with the welded ones at the place they were welded to).
 fn weld(
     vertices: &[Pt],
     cells: &mut [(u32, Vec<Cell>)],
     (fixed, lifts): (&FixedAt, &[Option<f64>]),
-    open: &BTreeSet<Pt>,
+    (open, by_kerb): (&BTreeSet<Pt>, &BTreeSet<Pt>),
     kerbs: &BTreeSet<u32>,
     (limit, thin): (f64, f64),
     joined: &mut Vec<(Pt, Pt)>,
@@ -3355,6 +3362,7 @@ fn weld(
     let mut into: Vec<u32> = (0..vertices.len() as u32).collect();
     let mut lift = lifts.to_vec();
     let mut held: Vec<bool> = vertices.iter().map(|p| open.contains(p)).collect();
+    let mut kerbed: Vec<bool> = vertices.iter().map(|p| by_kerb.contains(p)).collect();
     // (The corner a corner was welded into is looked up with nothing changed: a weld that is tried
     // and taken back must leave every corner welded into the one that went where it was.)
     fn root(into: &mut [u32], mut v: u32) -> u32 {
@@ -3442,16 +3450,27 @@ fn weld(
         if d2 > most * most {
             continue;
         }
-        if matches!((lift[ra as usize], lift[rb as usize]), (Some(x), Some(y)) if (x - y).abs() > SAME_LIFT)
-        {
+        // (Two corners lifted differently are a kerb's foot and its top where a kerb has either;
+        // where none has, the higher is a sidewalk's or a verge's corner beside a road's with no
+        // kerb between them, and it comes down to the road's.)
+        let steps = matches!((lift[ra as usize], lift[rb as usize]), (Some(x), Some(y)) if (x - y).abs() > SAME_LIFT);
+        if steps && (kerbed[ra as usize] || kerbed[rb as usize]) {
             continue;
         }
         let (fa, fb) = (
             fixed.contains_key(&vertices[ra as usize]),
             fixed.contains_key(&vertices[rb as usize]),
         );
+        let lower_first = lift[ra as usize] < lift[rb as usize];
         // The corner that goes into the other, and the one that stays.
         let (gone, stays) = match (fa, fb) {
+            (false, false) if steps => {
+                if lower_first {
+                    (rb, ra)
+                } else {
+                    (ra, rb)
+                }
+            }
             // Two corners of the roads' own faces are one when they are this near.
             (true, true) => {
                 fixed_pair.push((ra.max(rb), ra.min(rb)));
@@ -3549,6 +3568,7 @@ fn weld(
         } else {
             lift[stays as usize] = lift[stays as usize].or(lift[gone as usize]);
             held[stays as usize] |= held[gone as usize];
+            kerbed[stays as usize] |= kerbed[gone as usize];
         }
     }
     for &(gone, stays) in &fixed_pair {
@@ -3629,61 +3649,67 @@ fn give_slivers(vertices: &[Pt], tiles: &[Tile], cells: &mut [(u32, Vec<Cell>)])
                 if busy.contains(&(l, c)) {
                     continue;
                 }
-                // Its longest edge runs from `u` to `v`; `m` is the corner off it.
+                // A long edge of it runs from `u` to `v`; `m` is the corner off it. The longest is
+                // tried first, then the next (a needle's two long edges are all but one length, and
+                // the cell across the longest may be of another band).
                 let long2 = |k: usize| {
                     let (p, q) = (at(ids[k]), at(ids[(k + 1) % 3]));
                     i128::from(q.x - p.x).pow(2) + i128::from(q.y - p.y).pow(2)
                 };
-                let k = (0..3).max_by_key(|&k| (long2(k), Reverse(k))).unwrap_or(0);
-                let (u, v, m) = (ids[k], ids[(k + 1) % 3], ids[(k + 2) % 3]);
-                let twice = {
-                    let (p, q, o) = (at(u), at(v), at(m));
-                    i128::from(q.x - p.x) * i128::from(o.y - p.y)
-                        - i128::from(q.y - p.y) * i128::from(o.x - p.x)
-                };
-                // (A needle: the angle at an end of its longest edge is under `NEEDLE`'s.)
-                let needle = [(u, v), (v, u)].iter().any(|&(e, f)| {
-                    let (p, q, o) = (at(e), at(f), at(m));
-                    let along = i128::from(q.x - p.x) * i128::from(o.x - p.x)
-                        + i128::from(q.y - p.y) * i128::from(o.y - p.y);
-                    (twice.abs() as f64) < NEEDLE * along as f64
+                let mut by_length = [0usize, 1, 2];
+                by_length.sort_by_key(|&k| (Reverse(long2(k)), k));
+                let given = by_length[..2].iter().find_map(|&k| {
+                    let (u, v, m) = (ids[k], ids[(k + 1) % 3], ids[(k + 2) % 3]);
+                    let twice = {
+                        let (p, q, o) = (at(u), at(v), at(m));
+                        i128::from(q.x - p.x) * i128::from(o.y - p.y)
+                            - i128::from(q.y - p.y) * i128::from(o.x - p.x)
+                    };
+                    // (A needle: the angle at an end of the edge is under `NEEDLE`'s.)
+                    let needle = [(u, v), (v, u)].iter().any(|&(e, f)| {
+                        let (p, q, o) = (at(e), at(f), at(m));
+                        let along = i128::from(q.x - p.x) * i128::from(o.x - p.x)
+                            + i128::from(q.y - p.y) * i128::from(o.y - p.y);
+                        (twice.abs() as f64) < NEEDLE * along as f64
+                    });
+                    if twice * twice > limit * limit * long2(k) && !needle {
+                        return None;
+                    }
+                    let &(nl, nc) = beside.get(&(v, u))?;
+                    if busy.contains(&(nl, nc)) || tiles[cells[nl].0 as usize].band != band {
+                        return None;
+                    }
+                    // The neighbour's corners from `u` round to `v`, and the fan from `m` over them.
+                    let ring = cell_ids(&cells[nl].1[nc]);
+                    let start = ring.iter().position(|&x| x == u)?;
+                    let round: Vec<u32> = (0..ring.len())
+                        .map(|i| ring[(start + i) % ring.len()])
+                        .collect();
+                    if round.windows(2).any(|w| turn(m, w[0], w[1]) <= 0) {
+                        return None;
+                    }
+                    let convex = |q: [u32; 4]| {
+                        (0..4).all(|i| turn(q[i], q[(i + 1) % 4], q[(i + 2) % 4]) > 0)
+                    };
+                    let fan: Vec<Cell> = match round[..] {
+                        [a, b, c] => vec![Cell::Triangle([m, a, b]), Cell::Triangle([m, b, c])],
+                        [a, b, c, d] if convex([m, a, b, c]) => {
+                            vec![Cell::Quad([m, a, b, c]), Cell::Triangle([m, c, d])]
+                        }
+                        [a, b, c, d] if convex([m, b, c, d]) => {
+                            vec![Cell::Triangle([m, a, b]), Cell::Quad([m, b, c, d])]
+                        }
+                        [a, b, c, d] => vec![
+                            Cell::Triangle([m, a, b]),
+                            Cell::Triangle([m, b, c]),
+                            Cell::Triangle([m, c, d]),
+                        ],
+                        _ => return None,
+                    };
+                    Some(((nl, nc), fan))
                 });
-                if twice * twice > limit * limit * long2(k) && !needle {
+                let Some(((nl, nc), fan)) = given else {
                     continue;
-                }
-                let Some(&(nl, nc)) = beside.get(&(v, u)) else {
-                    continue;
-                };
-                if busy.contains(&(nl, nc)) || tiles[cells[nl].0 as usize].band != band {
-                    continue;
-                }
-                // The neighbour's corners from `u` round to `v`, and the fan from `m` over them.
-                let ring = cell_ids(&cells[nl].1[nc]);
-                let Some(start) = ring.iter().position(|&x| x == u) else {
-                    continue;
-                };
-                let round: Vec<u32> = (0..ring.len())
-                    .map(|i| ring[(start + i) % ring.len()])
-                    .collect();
-                if round.windows(2).any(|w| turn(m, w[0], w[1]) <= 0) {
-                    continue;
-                }
-                let convex =
-                    |q: [u32; 4]| (0..4).all(|i| turn(q[i], q[(i + 1) % 4], q[(i + 2) % 4]) > 0);
-                let fan: Vec<Cell> = match round[..] {
-                    [a, b, c] => vec![Cell::Triangle([m, a, b]), Cell::Triangle([m, b, c])],
-                    [a, b, c, d] if convex([m, a, b, c]) => {
-                        vec![Cell::Quad([m, a, b, c]), Cell::Triangle([m, c, d])]
-                    }
-                    [a, b, c, d] if convex([m, b, c, d]) => {
-                        vec![Cell::Triangle([m, a, b]), Cell::Quad([m, b, c, d])]
-                    }
-                    [a, b, c, d] => vec![
-                        Cell::Triangle([m, a, b]),
-                        Cell::Triangle([m, b, c]),
-                        Cell::Triangle([m, c, d]),
-                    ],
-                    _ => continue,
                 };
                 busy.insert((l, c));
                 busy.insert((nl, nc));
@@ -3751,6 +3777,12 @@ struct OutlineEdge {
     right: Option<u32>,
 }
 
+/// How far off the straight line between its two neighbours a corner of an outline may lie and
+/// be no corner, in units of the plan's grid: where another tile's edge crosses an outline the
+/// plan puts a corner at the nearest place of its grid, up to a unit off the outline, and each
+/// further crossing near it may bend it again.
+const STRAIGHT_OFF: i128 = 4;
+
 /// Joins the edges that meet in a corner nothing else meets at and that run straight on, between
 /// the same two tiles, into one: a corner the faces would otherwise all have (a flat one where
 /// another tile's edge was crossed and is gone) is not one. The corners of `keep` stay.
@@ -3793,12 +3825,17 @@ fn straighten(edges: &mut [Option<OutlineEdge>], keep: &BTreeMap<Pt, (usize, u32
                 (v.x - e1.from.x, v.y - e1.from.y),
                 (e2.to.x - v.x, e2.to.y - v.y),
             );
-            let straight = i128::from(d1.0) * i128::from(d2.1)
-                == i128::from(d1.1) * i128::from(d2.0)
+            // (The corner is no further than `STRAIGHT_OFF` from the line between the far ends:
+            // its twice the triangle's area over that line's length.)
+            let whole = (
+                i128::from(e2.to.x - e1.from.x),
+                i128::from(e2.to.y - e1.from.y),
+            );
+            let length2 = whole.0 * whole.0 + whole.1 * whole.1;
+            let off = i128::from(d1.0) * whole.1 - i128::from(d1.1) * whole.0;
+            let straight = off * off <= STRAIGHT_OFF * STRAIGHT_OFF * length2
                 && i128::from(d1.0) * i128::from(d2.0) + i128::from(d1.1) * i128::from(d2.1) > 0;
-            let long = (i128::from(e2.to.x - e1.from.x).pow(2)
-                + i128::from(e2.to.y - e1.from.y).pow(2)) as f64
-                > (LONGEST_EDGE * f64::from(UNIT)).powi(2);
+            let long = length2 as f64 > (LONGEST_EDGE * f64::from(UNIT)).powi(2);
             if !straight || long || e1.left != e2.left || e1.right != e2.right || e1.from == e2.to {
                 continue;
             }
@@ -5484,6 +5521,27 @@ mod tests {
                     })
                     .count();
                 let gaps = crate::stage_edit::gaps::gaps(&b.image, (at[0], at[1]), 40.0, &drawn);
+                if std::env::var("P1_DETAIL").is_ok() {
+                    // (The faces by what they are faces of.)
+                    let mut by_band: BTreeMap<String, usize> = BTreeMap::new();
+                    for &n in &drawn {
+                        let near = b
+                            .image
+                            .corner_numbers(&b.image.faces[n as usize])
+                            .iter()
+                            .any(|&q| {
+                                let p = b.image.points[q as usize]
+                                    .map(|v| f64::from(v) / f64::from(UNIT));
+                                within(p[0], p[2], 40.0)
+                            });
+                        if near {
+                            *by_band
+                                .entry(format!("{:?}", b.bands.get(n as usize)))
+                                .or_default() += 1;
+                        }
+                    }
+                    eprintln!("  bands {name} [{:.1},{:.1}]: {by_band:?}", at[0], at[1]);
+                }
                 let over: Vec<f64> = overlaps
                     .iter()
                     .filter(|o| within(o.at[0], o.at[2], 40.0))
