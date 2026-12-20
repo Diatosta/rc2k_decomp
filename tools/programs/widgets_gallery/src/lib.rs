@@ -3,7 +3,8 @@
 //! layout, the two-column layout and a carousel of pictures, and a fifth page whose buttons show
 //! the game's own screens (its question, its welcome picture, its choice of players, the rally
 //! modes menu's ring, the stage choice, the stage page, the itinerary, the results table, a
-//! driver's result page, the banner) with the mod's words, picture and offer.
+//! driver's result page, the banner, the players' results with and without points) with the mod's
+//! words, picture and offer.
 //!
 //! How the game and this program work together:
 //!
@@ -31,9 +32,9 @@ use rc2k_program::page::{
 };
 use rc2k_program::registration::InitIn;
 use rc2k_program::screen::{
-    Banner, GameScreen, Itinerary, ItineraryRow, PictureScreen, PlayerResult, PlayersScreen,
-    Question, ResultRow, ResultTime, ResultsTable, RingItem, RingScreen, ScreenAnswer,
-    ScreenClosedIn, ScreenSpec, StageChoice, StagePage,
+    Banner, GameScreen, Itinerary, ItineraryRow, PictureScreen, PlayerResult, PlayersRow,
+    PlayersScreen, PlayersTable, Question, ResultRow, ResultTime, ResultsTable, RingItem,
+    RingScreen, ScreenAnswer, ScreenClosedIn, ScreenSpec, StageChoice, StagePage,
 };
 use std::cell::{Cell, RefCell};
 
@@ -70,6 +71,8 @@ const SHOW_ITINERARY: u32 = 20;
 const SHOW_RESULTS: u32 = 23;
 const SHOW_PLAYER_RESULT: u32 = 24;
 const SHOW_BANNER: u32 = 25;
+const SHOW_PLAYERS_RESULTS: u32 = 26;
+const SHOW_PLAYERS_POINTS: u32 = 27;
 const LIST_ROW_ON: u32 = 21;
 const LIST_ROW_OFF: u32 = 22;
 const TABLE_ROW_1: u32 = 101;
@@ -89,6 +92,7 @@ const ITINERARY_SCREEN: u64 = 8;
 const RESULTS_SCREEN: u64 = 9;
 const PLAYER_RESULT_SCREEN: u64 = 10;
 const BANNER_SCREEN: u64 = 11;
+const PLAYERS_RESULTS_SCREEN: u64 = 12;
 
 // What the widgets show. The program runs for as long as the mod is on, so its statics keep
 // their values from one call to the next (they start again when the game starts).
@@ -193,6 +197,8 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
         (SHOW_RESULTS, PageValue::None) => return Ok(results_screen()),
         (SHOW_PLAYER_RESULT, PageValue::None) => return Ok(player_result_screen()),
         (SHOW_BANNER, PageValue::None) => return Ok(banner_screen()),
+        (SHOW_PLAYERS_RESULTS, PageValue::None) => return Ok(players_results_screen(false)),
+        (SHOW_PLAYERS_POINTS, PageValue::None) => return Ok(players_results_screen(true)),
         // Anything else (a list or table row picked, a question answered no) changes nothing.
         _ => {}
     }
@@ -587,6 +593,8 @@ fn screens_page() -> Page {
             button(SHOW_RESULTS, "text:show_results"),
             button(SHOW_PLAYER_RESULT, "text:show_player_result"),
             button(SHOW_BANNER, "text:show_banner"),
+            button(SHOW_PLAYERS_RESULTS, "text:show_players_results"),
+            button(SHOW_PLAYERS_POINTS, "text:show_players_points"),
             Widget::Fact {
                 label: "text:last_answer".into(),
                 value: LAST_ANSWER.with_borrow(Clone::clone),
@@ -856,6 +864,45 @@ fn banner_screen() -> Action {
     )))
 }
 
+/// The game's results of the players of one stage with the mod's own rally: three drivers, the
+/// third without a time. With `points` the page has a points column headed with the mod's own
+/// word (the single rally's page of three or four players); without, it is the time trial's page.
+/// `Continue` or `Back` comes to `screen_closed` with the token `PLAYERS_RESULTS_SCREEN`.
+fn players_results_screen(points: bool) -> Action {
+    // Name, nationality, car, time in milliseconds, top speed in tenths of a mile an hour and
+    // points: the program gives every figure, the game works out none.
+    let row = |name: &str, nation: u8, car: &str, time: Option<u32>, speed: Option<u32>, score| {
+        let mut row = PlayersRow::new(name, nation, car);
+        row.time = time;
+        row.top_speed = speed;
+        row.points = score;
+        row
+    };
+    let rows = vec![
+        row(
+            "Ada Lindqvist",
+            12,
+            "game:0",
+            Some(192_450),
+            Some(1_012),
+            10,
+        ),
+        row("text:rs_player", 0, "game:2", Some(195_080), Some(987), 8),
+        row("Nils Berg", 12, "game:1", None, None, 0),
+    ];
+    // `pp_title` is "Players", `sp_heading` "The gallery's own rally", `pr_line` "Stage 1/1: the
+    // gallery's stage", `pp_points` "Score".
+    let mut table = PlayersTable::new("text:pp_title", "text:sp_heading", rows);
+    table.subheading = "text:pr_line".into();
+    if points {
+        table.points_heading = Some("text:pp_points".into());
+    }
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        PLAYERS_RESULTS_SCREEN,
+        GameScreen::PlayersResults(table),
+    )))
+}
+
 /// The handler of `Event::ScreenClosed`: a game screen the program showed was closed. The
 /// program keeps how, for the line "Last answer" of page 5. `Action::Nothing` takes the player
 /// back to page 5, which the game builds again.
@@ -864,11 +911,17 @@ fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
         // The question gives a yes or a no; Escape on any screen gives `Back`.
         (QUESTION_SCREEN, ScreenAnswer::Yes) => "text:answer_yes".to_owned(),
         (QUESTION_SCREEN, ScreenAnswer::No) => "text:answer_no".to_owned(),
-        // The picture, the stage pages, the itinerary, the results, the result page and the
-        // banner give `Continue` when the player goes on with Enter.
+        // The picture, the stage pages, the itinerary and the result pages and the banner give
+        // `Continue` when the player goes on with Enter.
         (
-            PICTURE_SCREEN | STAGE_PAGE_SCREEN | STAGE_PAGES_SCREEN | ITINERARY_SCREEN
-            | RESULTS_SCREEN | PLAYER_RESULT_SCREEN | BANNER_SCREEN,
+            PICTURE_SCREEN
+            | STAGE_PAGE_SCREEN
+            | STAGE_PAGES_SCREEN
+            | ITINERARY_SCREEN
+            | RESULTS_SCREEN
+            | PLAYER_RESULT_SCREEN
+            | BANNER_SCREEN
+            | PLAYERS_RESULTS_SCREEN,
             ScreenAnswer::Continue,
         ) => "text:answer_continue".to_owned(),
         // The choices give what the player took.

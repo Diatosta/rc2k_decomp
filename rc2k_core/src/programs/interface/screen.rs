@@ -7,17 +7,17 @@ use super::text::{check_id, check_text};
 use crate::menu::event::MIN_SPLIT_PLAYERS;
 use crate::programs::Refusal;
 use rc2k_program::limits::{
-    MAX_BANNER_CHARS, MAX_ID_BYTES, MAX_ITINERARY_METRES, MAX_ITINERARY_NAME_CHARS,
-    MAX_ITINERARY_ROWS, MAX_LABEL_CHARS, MAX_PLAYERS, MAX_QUESTION_CHARS, MAX_REASON_CHARS,
-    MAX_RESULT_NAME_CHARS, MAX_RESULT_TIME_MS, MAX_RESULTS_ROWS, MAX_RING_ITEMS,
-    MAX_SCREEN_TEXT_KEY_CHARS, MAX_SCREEN_TITLE_CHARS, MAX_STAGE_CHOICE_RALLIES,
-    MAX_STAGE_HEADING_CHARS, MAX_STAGE_NOTE_CHARS, MAX_STAGE_PAGE_STAGES, MAX_STAGE_WEATHER_CHARS,
-    MAX_TOP_SPEED, MINUTES_IN_A_DAY,
+    MAX_BANNER_CHARS, MAX_COLUMN_HEADING_CHARS, MAX_ID_BYTES, MAX_ITINERARY_METRES,
+    MAX_ITINERARY_NAME_CHARS, MAX_ITINERARY_ROWS, MAX_LABEL_CHARS, MAX_PLAYERS, MAX_QUESTION_CHARS,
+    MAX_REASON_CHARS, MAX_RESULT_NAME_CHARS, MAX_RESULT_POINTS, MAX_RESULT_TIME_MS,
+    MAX_RESULTS_ROWS, MAX_RING_ITEMS, MAX_SCREEN_TEXT_KEY_CHARS, MAX_SCREEN_TITLE_CHARS,
+    MAX_STAGE_CHOICE_RALLIES, MAX_STAGE_HEADING_CHARS, MAX_STAGE_NOTE_CHARS, MAX_STAGE_PAGE_STAGES,
+    MAX_STAGE_WEATHER_CHARS, MAX_TOP_SPEED, MINUTES_IN_A_DAY,
 };
 use rc2k_program::page::{MAX_FLAG, PictureSource};
 use rc2k_program::screen::{
-    GameScreen, Itinerary, ItineraryRow, PlayerResult, PlayersScreen, ResultTime, ResultsTable,
-    RingScreen, ScreenAnswer, ScreenSpec, StageChoice, StagePage,
+    GameScreen, Itinerary, ItineraryRow, PlayerResult, PlayersScreen, PlayersTable, ResultTime,
+    ResultsTable, RingScreen, ScreenAnswer, ScreenSpec, StageChoice, StagePage,
 };
 
 /// A text of a screen: at most `most` characters, or a text key (resolved later into the
@@ -82,6 +82,7 @@ pub fn check_screen(spec: &ScreenSpec) -> Result<(), Refusal> {
         GameScreen::Itinerary(itinerary) => check_itinerary(itinerary)?,
         GameScreen::Results(table) => check_results(table)?,
         GameScreen::PlayerResult(result) => check_player_result(result)?,
+        GameScreen::PlayersResults(table) => check_players_results(table)?,
         GameScreen::Banner(banner) => {
             check_words("screen title", &banner.title, MAX_SCREEN_TITLE_CHARS, true)?;
             check_words("banner", &banner.text, MAX_BANNER_CHARS, false)?;
@@ -405,6 +406,103 @@ fn check_player_result(result: &PlayerResult) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// A program's players' results: its own title and heading, as a results table's; one to four
+/// rows, each a driver as a result page's, the timed rows first in order, as a results table's;
+/// points within the game's; the points column's head, when there is one, of words.
+fn check_players_results(table: &PlayersTable) -> Result<(), Refusal> {
+    if table.title.is_empty() {
+        return Err(Refusal::new(
+            "shows the players' results with no title, and a program's results give their own",
+        ));
+    }
+    check_words("screen title", &table.title, MAX_SCREEN_TITLE_CHARS, false)?;
+    if table.heading.is_empty() {
+        return Err(Refusal::new(
+            "shows the players' results with no heading, and a program's results name their own rally",
+        ));
+    }
+    check_words(
+        "players' results' heading",
+        &table.heading,
+        MAX_STAGE_HEADING_CHARS,
+        false,
+    )?;
+    check_words(
+        "players' results' second line",
+        &table.subheading,
+        MAX_STAGE_HEADING_CHARS,
+        true,
+    )?;
+    if let Some(head) = &table.points_heading {
+        if head.is_empty() {
+            return Err(Refusal::new(
+                "gives the points column of its players' results an empty head: no column is None",
+            ));
+        }
+        check_words(
+            "points column's head",
+            head,
+            MAX_COLUMN_HEADING_CHARS,
+            false,
+        )?;
+    }
+    let count = table.rows.len();
+    if count == 0 || count > MAX_PLAYERS {
+        return Err(Refusal::new(format!(
+            "shows the players' results of {count} rows, and they have 1 to {MAX_PLAYERS}"
+        )));
+    }
+    let mut last_time: Option<u32> = Some(0);
+    for (n, row) in table.rows.iter().enumerate() {
+        check_words(
+            "players' row's name",
+            &row.name,
+            MAX_RESULT_NAME_CHARS,
+            false,
+        )?;
+        if u32::from(row.nation) > MAX_FLAG {
+            return Err(Refusal::new(format!(
+                "gives row {n} of its players' results the nationality {}, and the game's are 0 to {MAX_FLAG}",
+                row.nation
+            )));
+        }
+        check_id("a car id", &row.car, MAX_ID_BYTES)?;
+        match (row.time, last_time) {
+            (Some(ms), _) if ms > MAX_RESULT_TIME_MS => {
+                return Err(Refusal::new(format!(
+                    "gives row {n} of its players' results a time of {ms} ms, and the most is {MAX_RESULT_TIME_MS}"
+                )));
+            }
+            (Some(_), None) => {
+                return Err(Refusal::new(format!(
+                    "gives row {n} of its players' results a time after a row without one: the rows with a time come first"
+                )));
+            }
+            (Some(ms), Some(before)) if ms < before => {
+                return Err(Refusal::new(format!(
+                    "gives row {n} of its players' results a time faster than the row before it: the rows are in order, the fastest first"
+                )));
+            }
+            (Some(ms), Some(_)) => last_time = Some(ms),
+            (None, _) => last_time = None,
+        }
+        if let Some(speed) = row.top_speed
+            && speed > MAX_TOP_SPEED
+        {
+            return Err(Refusal::new(format!(
+                "gives row {n} of its players' results a top speed of {speed} tenths of a mile an hour, and the most is {MAX_TOP_SPEED}"
+            )));
+        }
+        if row.points > MAX_RESULT_POINTS {
+            return Err(Refusal::new(format!(
+                "gives row {n} of its players' results {} points, and the most is {MAX_RESULT_POINTS}",
+                row.points
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// How the player left the screen, as the program is told it: Escape is `Back` on every screen;
 /// otherwise what the player took on a choice (`taken`: the number of players, the ring's item,
 /// the stage), a question's answer chosen, `Continue` for a screen that only shows; a choice left
@@ -428,7 +526,8 @@ pub fn answer(
             | GameScreen::Itinerary(_)
             | GameScreen::Results(_)
             | GameScreen::PlayerResult(_)
-            | GameScreen::Banner(_),
+            | GameScreen::Banner(_)
+            | GameScreen::PlayersResults(_),
             None,
         ) => ScreenAnswer::Continue,
         (_, None) => ScreenAnswer::Back,
@@ -760,6 +859,71 @@ mod tests {
         let result = PlayerResult::new("R", "H", "Bo", 0, "game:0");
         assert_eq!(
             answer(&GameScreen::PlayerResult(result), false, false, None),
+            ScreenAnswer::Continue
+        );
+    }
+
+    #[test]
+    fn the_players_results_have_their_own_words_and_their_rows_in_order() {
+        use rc2k_program::screen::PlayersRow;
+        let row = |time: Option<u32>| {
+            let mut row = PlayersRow::new("Ann", 0, "game:4");
+            row.time = time;
+            row
+        };
+        let table = |rows: Vec<PlayersRow>, edit: &dyn Fn(&mut PlayersTable)| {
+            let mut table = PlayersTable::new("Results", "Cup rally", rows);
+            edit(&mut table);
+            check(GameScreen::PlayersResults(table))
+        };
+        let ordered = vec![
+            row(Some(60_000)),
+            row(Some(60_000)),
+            row(Some(MAX_RESULT_TIME_MS)),
+            row(None),
+        ];
+        assert!(table(ordered.clone(), &|_| {}).is_ok());
+        assert!(
+            table(ordered.clone(), &|t| t.points_heading =
+                Some("Points".into()))
+            .is_ok()
+        );
+        assert!(table(ordered, &|t| t.rows[0].points = MAX_RESULT_POINTS).is_ok());
+        let why = |rows, edit: &dyn Fn(&mut PlayersTable)| table(rows, edit).unwrap_err().0;
+        let one = || vec![row(Some(1))];
+        assert!(why(one(), &|t| t.title.clear()).contains("with no title"));
+        assert!(why(one(), &|t| t.heading.clear()).contains("with no heading"));
+        assert!(why(one(), &|t| t.points_heading = Some(String::new())).contains("empty head"));
+        assert!(
+            table(one(), &|t| t.points_heading =
+                Some("p".repeat(MAX_COLUMN_HEADING_CHARS + 1)))
+            .is_err()
+        );
+        assert!(table(Vec::new(), &|_| {}).is_err(), "no row");
+        assert!(table(vec![row(None); MAX_PLAYERS + 1], &|_| {}).is_err());
+        assert!(table(vec![row(None); MAX_PLAYERS], &|_| {}).is_ok());
+        assert!(
+            table(one(), &|t| t.rows[0].name.clear()).is_err(),
+            "no name"
+        );
+        assert!(why(one(), &|t| t.rows[0].nation = MAX_FLAG as u8 + 1).contains("nationality"));
+        assert!(table(one(), &|t| t.rows[0].car = "Game 4".into()).is_err());
+        assert!(why(one(), &|t| t.rows[0].points = MAX_RESULT_POINTS + 1).contains("points"));
+        assert!(
+            why(one(), &|t| t.rows[0].top_speed = Some(MAX_TOP_SPEED + 1)).contains("top speed")
+        );
+        assert!(table(vec![row(Some(MAX_RESULT_TIME_MS + 1))], &|_| {}).is_err());
+        let slower_first = vec![row(Some(2)), row(Some(1))];
+        assert!(why(slower_first, &|_| {}).contains("faster than the row before"));
+        let untimed_first = vec![row(None), row(Some(1))];
+        assert!(why(untimed_first, &|_| {}).contains("after a row without one"));
+        assert_eq!(
+            answer(
+                &GameScreen::PlayersResults(PlayersTable::new("R", "H", one())),
+                false,
+                false,
+                None
+            ),
             ScreenAnswer::Continue
         );
     }

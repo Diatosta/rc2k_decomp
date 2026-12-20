@@ -11,7 +11,9 @@
 //! championship's list of a rally's stages, with the program's rows; the results table is the
 //! championship's overall results of a rally, with the program's lines and rows, paged as the
 //! game's own; the driver's result page is the single rally's result after its stage, with the
-//! program's lines and driver; the banner is the arcade's lost level, with the program's words.
+//! program's lines and driver; the banner is the arcade's lost level, with the program's words;
+//! the players' results are the time trial's results (or, with a points column, the single
+//! rally's of three or four players), with the program's lines and rows.
 //! While one is open the screen's own title is blank, and `DrawProgramScreen` draws
 //! the program's title, the mod's line ("mod: <name>") and the question's words. With none open
 //! the screens are as they always were.
@@ -70,6 +72,16 @@ pub enum Shown {
     PlayerResult(PlayerResultOffer),
     /// The banner with the program's words.
     Banner { text: String },
+    /// The players' results with the program's lines and rows.
+    PlayersResults(PlayersOffer),
+}
+
+/// A program's players' results (its texts in the player's language) and the sprite number of
+/// each of its rows' cars, in the rows' order.
+#[derive(Clone)]
+pub struct PlayersOffer {
+    pub table: rc2k_program::screen::PlayersTable,
+    pub cars: Vec<u32>,
 }
 
 /// A program's result page of one driver (its texts in the player's language) and the sprite
@@ -146,8 +158,8 @@ pub struct View {
     /// The question's words; none on the other screens.
     pub question: Option<String>,
     /// The mod's line stands at the top left: the stage choice has its first row, and the stage
-    /// page, the itinerary, the results table and the driver's result page their heading, where
-    /// the line stands on the other screens.
+    /// page, the itinerary and the result pages their heading, where the line stands on the
+    /// other screens.
     pub mod_line_left: bool,
 }
 
@@ -166,6 +178,7 @@ pub fn view() -> Option<View> {
                 | Shown::Itinerary(_)
                 | Shown::Results(_)
                 | Shown::PlayerResult(_)
+                | Shown::PlayersResults(_)
         ),
     })
 }
@@ -434,6 +447,14 @@ pub fn player_result() -> Option<PlayerResultOffer> {
     }
 }
 
+/// The program's players' results, when they are open.
+pub fn players_results() -> Option<PlayersOffer> {
+    match &open_screen().as_ref()?.shown {
+        Shown::PlayersResults(offer) => Some(offer.clone()),
+        _ => None,
+    }
+}
+
 /// The program's banner's words, when one is open.
 pub fn banner() -> Option<String> {
     match &open_screen().as_ref()?.shown {
@@ -517,6 +538,7 @@ impl KeptChoice {
             | Shown::Picture { .. }
             | Shown::Itinerary(_)
             | Shown::PlayerResult(_)
+            | Shown::PlayersResults(_)
             | Shown::Banner { .. } => KeptChoice::None,
             Shown::StagePage(_) => {
                 let mut event = screens.event.write();
@@ -693,6 +715,14 @@ pub fn show(
         Shown::Banner { .. } => (
             ScreenId::ArcadeLevelEndResults,
             &labels.arcade_level_end_results_labels,
+        ),
+        Shown::PlayersResults(offer) if offer.table.points_heading.is_some() => (
+            ScreenId::SingleRallyThreeFourResults,
+            &labels.single_rally_three_four_results_labels,
+        ),
+        Shown::PlayersResults(_) => (
+            ScreenId::TimeTrialResults,
+            &labels.time_trial_results_labels,
         ),
     };
     let label: &'static LabelList = label;

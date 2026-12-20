@@ -948,6 +948,9 @@ impl Callee {
                     crate::system::pause::hold(entry.owners, 250);
                 }
             }
+            // A program's players' results rank and score nothing of the game's players.
+            Self::RankStageTimes | Self::ScoreFourPlayers
+                if crate::menu::program_screen::is_open() => {}
             Self::RankStageTimes => rs::rank_stage_times(menus, data)?,
             Self::RankTotals => rs::rank_totals(menus, data)?,
             Self::ScoreFourPlayers => rs::score_four_players(menus, entry.owners.system, data)?,

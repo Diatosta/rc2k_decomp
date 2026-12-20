@@ -17580,11 +17580,14 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawPlayersResultsPoints],
+        functions: &[
+            ScreenFn::DrawPlayersResultsPoints,
+            ScreenFn::DrawProgramScreen,
+        ],
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawPlayersResults],
+        functions: &[ScreenFn::DrawPlayersResults, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,

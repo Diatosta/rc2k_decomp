@@ -141,9 +141,11 @@ mod tests {
     // the stage pages' (the next stage's and the service area's) and the itinerary's draw lists
     // (a program's stage page and itinerary), and again with it at the end of the overall rally
     // results' draw list (a program's results table), and again with it at the end of the stage
-    // result's and the arcade's level end's draw lists (a program's result page and banner).
+    // result's and the arcade's level end's draw lists (a program's result page and banner), and
+    // again with it at the end of the players' results' draw lists, with points and without (a
+    // program's players' results).
     const FROZEN_MENUS: u64 = 0xd143_76d7_df1c_0a5d;
-    const FROZEN_LISTS: u64 = 0x497f_a418_babe_78e7;
+    const FROZEN_LISTS: u64 = 0x905d_4696_d71f_fc0b;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
     /// step by saving, the others by loading.
