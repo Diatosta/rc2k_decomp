@@ -245,7 +245,8 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
 pub(super) const THICKNESS_HELP: &str = "How thick the wall is, in metres. 0: a thin wall, one face seen from both \
      sides. Above 0: a solid block this many metres thick, with a top and closed ends; at a bend the two pieces \
      meet cleanly. Stands says where the block is: across the line, or all to one side of it with its inner face \
-     on the line (the ground's wall bits are on the line, so a car meets that face, not the inside of the block).";
+     on the line. A solid block is met at its faces: the ground is cut along its foot's outline, so a car stops at \
+     the face it drives into, from either side or an end.";
 
 /// The Stands choice of a block: three radio buttons and a small picture of the line (an arrow, drawn \
 /// as it is walked from its first point, pointing up) with the block beside it. `automatic` says the \

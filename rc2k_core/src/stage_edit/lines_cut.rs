@@ -15,6 +15,11 @@
 //! so a wall may have a gap there: gentle curves are what it is for. A straight stretch is one
 //! segment (the line is simplified first), so a face is cut once by it, not once for every few metres.
 //!
+//! A thick wall (a block) is a wall for the car at its own sides, not along its line: the ground
+//! under its foot is cut along the ring of the foot (`cut_footprint`), and the pieces against the
+//! ring carry one wall bit outside the block and the other under it, so that a car meets the block
+//! where its faces stand, from either side or an end.
+//!
 //! A piece's picture is its face's, drawn over the piece's three corners, so the picture of a cut
 //! triangle is squeezed to fit its pieces.
 
@@ -372,6 +377,215 @@ pub fn cut_ground(
         &snapped.edges,
         &along_edges,
         &|tri| cut_by_runs(&runs, tri),
+    )
+}
+
+/// How near, in metres, a piece's edge is to a side of a block's foot for the piece to lie against it.
+const FOOT_REACH: f64 = 1.0e-6;
+
+/// A side of a block's foot: its ends, its way (a unit vector) and the left normal with the
+/// constant of its line.
+struct FootSide {
+    from: [f64; 2],
+    to: [f64; 2],
+    way: [f64; 2],
+    normal: [f64; 2],
+    constant: f64,
+}
+
+impl FootSide {
+    fn along(&self, v: &Vertex) -> f64 {
+        self.way[0] * v.x + self.way[1] * v.z
+    }
+
+    /// Whether the edge from `p` to `q` lies on this side (on its line, between its ends).
+    fn holds(&self, p: &Vertex, q: &Vertex) -> bool {
+        let (low, high) = (
+            self.way[0] * self.from[0] + self.way[1] * self.from[1] - FOOT_REACH,
+            self.way[0] * self.to[0] + self.way[1] * self.to[1] + FOOT_REACH,
+        );
+        let length = ((q.x - p.x).powi(2) + (q.z - p.z).powi(2)).sqrt();
+        length > FOOT_REACH
+            && [p, q].iter().all(|v| {
+                side(v, self.normal, self.constant).abs() < FOOT_REACH
+                    && (low..=high).contains(&self.along(v))
+            })
+    }
+}
+
+/// The ring of a block's foot (places in metres), as the cut takes it.
+struct Foot {
+    ring: Vec<[f64; 2]>,
+    sides: Vec<FootSide>,
+}
+
+impl Foot {
+    /// The foot whose corners are `ring` (in either turn); `None` for a ring of less than three
+    /// different places.
+    fn of(ring: &[[f64; 2]]) -> Option<Self> {
+        let mut at: Vec<[f64; 2]> = Vec::with_capacity(ring.len());
+        for p in ring {
+            if at
+                .last()
+                .is_none_or(|l| ((l[0] - p[0]).powi(2) + (l[1] - p[1]).powi(2)).sqrt() > 1.0e-9)
+            {
+                at.push(*p);
+            }
+        }
+        while at.len() > 1
+            && ((at[0][0] - at[at.len() - 1][0]).powi(2) + (at[0][1] - at[at.len() - 1][1]).powi(2))
+                .sqrt()
+                <= 1.0e-9
+        {
+            at.pop();
+        }
+        if at.len() < 3 {
+            return None;
+        }
+        let turn: f64 = (0..at.len())
+            .map(|k| {
+                let (a, b) = (at[k], at[(k + 1) % at.len()]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum();
+        // Walked so that the outside is on the left of every side.
+        if turn > 0.0 {
+            at.reverse();
+        }
+        let sides = (0..at.len())
+            .map(|k| {
+                let (from, to) = (at[k], at[(k + 1) % at.len()]);
+                let d = [to[0] - from[0], to[1] - from[1]];
+                let length = (d[0] * d[0] + d[1] * d[1]).sqrt();
+                let way = [d[0] / length, d[1] / length];
+                let normal = [-way[1], way[0]];
+                FootSide {
+                    from,
+                    to,
+                    way,
+                    normal,
+                    constant: normal[0] * from[0] + normal[1] * from[1],
+                }
+            })
+            .collect();
+        Some(Self { ring: at, sides })
+    }
+
+    /// Whether the place is inside the ring (crossings of a ray along +x).
+    fn inside(&self, p: [f64; 2]) -> bool {
+        let mut inside = false;
+        for k in 0..self.ring.len() {
+            let (a, b) = (self.ring[k], self.ring[(k + 1) % self.ring.len()]);
+            if (a[1] > p[1]) != (b[1] > p[1]) {
+                let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                if p[0] < x {
+                    inside = !inside;
+                }
+            }
+        }
+        inside
+    }
+
+    /// The triangle cut along the sides of the foot (each side cuts within the strip between its
+    /// ends, and a piece it runs along the edge of is cut at its ends), and the pieces that lie
+    /// against a side given the wall bits: the one outside, the other under the block; the rest
+    /// none. `None` when the foot neither cuts the triangle nor runs along its edges.
+    fn cut(&self, tri: &Triangle) -> Option<Pieces> {
+        let mut pieces: Vec<Vec<Vertex>> = whole(tri).into_iter().map(|p| p.0).collect();
+        let mut changed = false;
+        for s in &self.sides {
+            let (start, end) = (
+                s.way[0] * s.from[0] + s.way[1] * s.from[1],
+                s.way[0] * s.to[0] + s.way[1] * s.to[1],
+            );
+            let mut next = Vec::with_capacity(pieces.len() + 4);
+            for poly in pieces {
+                let rest = clip(&poly, tri, s.way, start, true);
+                let within = clip(&rest, tri, s.way, end, false);
+                if area(&within) <= LEAST_AREA {
+                    next.push(poly);
+                    continue;
+                }
+                let (l, r) = (
+                    clip(&within, tri, s.normal, s.constant, true),
+                    clip(&within, tri, s.normal, s.constant, false),
+                );
+                let crossed = area(&l) > LEAST_AREA && area(&r) > LEAST_AREA;
+                let along =
+                    (0..within.len()).any(|k| s.holds(&within[k], &within[(k + 1) % within.len()]));
+                if !crossed && !along {
+                    next.push(poly);
+                    continue;
+                }
+                changed = true;
+                let before = clip(&poly, tri, s.way, start, false);
+                let after = clip(&rest, tri, s.way, end, true);
+                let parts = if crossed {
+                    vec![before, after, l, r]
+                } else {
+                    vec![before, after, within]
+                };
+                next.extend(parts.into_iter().filter(|p| area(p) > LEAST_AREA));
+            }
+            pieces = next;
+        }
+        let pieces: Pieces = pieces
+            .into_iter()
+            .map(|poly| {
+                let against = (0..poly.len()).any(|k| {
+                    let (p, q) = (&poly[k], &poly[(k + 1) % poly.len()]);
+                    self.sides.iter().any(|s| s.holds(p, q))
+                });
+                let bit = if !against {
+                    Bit::None
+                } else {
+                    let n = poly.len() as f64;
+                    let middle = [
+                        poly.iter().map(|v| v.x).sum::<f64>() / n,
+                        poly.iter().map(|v| v.z).sum::<f64>() / n,
+                    ];
+                    if self.inside(middle) {
+                        Bit::Right
+                    } else {
+                        Bit::Left
+                    }
+                };
+                (poly, bit)
+            })
+            .collect();
+        (changed || pieces.iter().any(|p| p.1 != Bit::None)).then_some(pieces)
+    }
+}
+
+/// Makes the foot of a thick wall a wall for the car at the block's own sides: the ground faces
+/// `candidates` (numbers of faces of `image` that may be changed) that the foot's ring `ring`
+/// (places in metres, the block's lower corners in order round it) crosses are cut along it, and
+/// the pieces against the ring carry the wall bits, one outside the block and the other under it,
+/// so that a car meets the wall where its faces stand, whichever side (or end) it comes from.
+/// `made` gets the new faces and the faces replaced in `replaces`; the pieces' new points are
+/// numbered from `first_point`. `named` holds the faces the markers of the course name.
+pub fn cut_footprint(
+    ring: &[[f64; 2]],
+    candidates: &[u32],
+    image: &CourseImage,
+    named: &std::collections::HashSet<u32>,
+    first_point: u32,
+    made: &mut Made,
+) -> Cut {
+    let Some(foot) = Foot::of(ring) else {
+        return Cut::default();
+    };
+    let mut places = places_of(made, first_point);
+    replace_faces(
+        candidates,
+        image,
+        named,
+        first_point,
+        made,
+        &mut places,
+        &[],
+        &HashMap::new(),
+        &|tri| foot.cut(tri),
     )
 }
 
@@ -797,5 +1011,104 @@ mod tests {
                 .count()
         };
         assert!(bits(WALL_A) > 0 && bits(WALL_B) > 0);
+    }
+
+    /// The pairs of `made`'s faces that share an edge and carry the two wall bits between them (a
+    /// wall for the car): the edge's ends, in metres on the plan.
+    fn walls_met(image: &CourseImage, made: &Made) -> Vec<[[f64; 2]; 2]> {
+        let at = |n: u32| -> [f64; 2] {
+            let p = image
+                .points
+                .get(n as usize)
+                .copied()
+                .unwrap_or_else(|| made.points[n as usize - image.points.len()]);
+            [
+                f64::from(p[0]) / f64::from(UNIT),
+                f64::from(p[2]) / f64::from(UNIT),
+            ]
+        };
+        let edges = |f: &AddedFace| -> Vec<(u32, u32)> {
+            let mut c: Vec<u32> = f.points.to_vec();
+            c.dedup();
+            if c.len() == 4 {
+                // A quad's corners run (0, 1, 3, 2) round it.
+                c = vec![c[0], c[1], c[3], c[2]];
+            }
+            (0..c.len())
+                .map(|k| {
+                    let (a, b) = (c[k], c[(k + 1) % c.len()]);
+                    (a.min(b), a.max(b))
+                })
+                .collect()
+        };
+        let mut met = Vec::new();
+        for (i, f) in made.faces.iter().enumerate() {
+            for g in &made.faces[i + 1..] {
+                if (f.look.switches | g.look.switches) & (WALL_A | WALL_B) != WALL_A | WALL_B {
+                    continue;
+                }
+                for e in edges(f) {
+                    if edges(g).contains(&e) {
+                        met.push([at(e.0), at(e.1)]);
+                    }
+                }
+            }
+        }
+        met
+    }
+
+    #[test]
+    fn a_block_is_met_at_its_sides_and_ends_not_along_its_middle() {
+        let image = grid(3, 3);
+        // A block 2 m thick along z 15, from x 5 to x 25: its foot's ring.
+        let ring = [[5.0, 16.0], [25.0, 16.0], [25.0, 14.0], [5.0, 14.0]];
+        let candidates: Vec<u32> = (0..image.faces.len() as u32).collect();
+        let mut made = Made::default();
+        let cut = cut_footprint(
+            &ring,
+            &candidates,
+            &image,
+            &std::collections::HashSet::new(),
+            image.points.len() as u32,
+            &mut made,
+        );
+        assert_eq!(cut.faces, 3, "the three quads the block stands on");
+        let met = walls_met(&image, &made);
+        assert!(!met.is_empty());
+        let on_ring = |p: [f64; 2]| {
+            let near = |a: f64, b: f64| (a - b).abs() < 1.0e-3;
+            ((near(p[1], 14.0) || near(p[1], 16.0))
+                && (5.0 - 1.0e-3..=25.0 + 1.0e-3).contains(&p[0]))
+                || ((near(p[0], 5.0) || near(p[0], 25.0))
+                    && (14.0 - 1.0e-3..=16.0 + 1.0e-3).contains(&p[1]))
+        };
+        for [a, b] in &met {
+            assert!(on_ring(*a) && on_ring(*b), "a wall met at {a:?} .. {b:?}");
+        }
+        // Both long sides and both ends are walls, all along.
+        let length = |pick: &dyn Fn([f64; 2], [f64; 2]) -> bool| -> f64 {
+            met.iter()
+                .filter(|[a, b]| pick(*a, *b))
+                .map(|[a, b]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt())
+                .sum()
+        };
+        let near = |a: f64, b: f64| (a - b).abs() < 1.0e-3;
+        assert!((length(&|a, b| near(a[1], 16.0) && near(b[1], 16.0)) - 20.0).abs() < 1.0e-3);
+        assert!((length(&|a, b| near(a[1], 14.0) && near(b[1], 14.0)) - 20.0).abs() < 1.0e-3);
+        assert!((length(&|a, b| near(a[0], 5.0) && near(b[0], 5.0)) - 2.0).abs() < 1.0e-3);
+        assert!((length(&|a, b| near(a[0], 25.0) && near(b[0], 25.0)) - 2.0).abs() < 1.0e-3);
+        // A ring given the other way round is the same foot.
+        let mut again = Made::default();
+        let mut turned = ring;
+        turned.reverse();
+        cut_footprint(
+            &turned,
+            &candidates,
+            &image,
+            &std::collections::HashSet::new(),
+            image.points.len() as u32,
+            &mut again,
+        );
+        assert_eq!(walls_met(&image, &again).len(), met.len());
     }
 }
