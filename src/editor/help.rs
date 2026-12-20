@@ -167,7 +167,7 @@ const TOPICS: [Topic; 28] = [
                 "Height: the most a place rises or falls. Size: about the width of a bump. Detail: layers of smaller bumps on the first. Seed: another seed, other bumps (Next seed). Shape: rolling (up and down), mounds (up only) or hollows (down only).",
                 "Edge: the bumps rise from nothing at the border of the box, the outline or the band over this many metres, so there is no step. Keep clear of the roads: they come down to nothing at the edge of what the roads lay.",
                 "The road, its verges and sidewalks, walls and fences never move; nor does the ground's edge they share, so the land stays joined to them. Objects rise and fall with the ground they stand on.",
-                "Enter (or Apply bumps) makes them one step of undo; Escape, the right button (or Drop) drops them. Bumps smaller than about twice the spacing of the ground's points do not show: the points move, nothing is added between them.",
+                "Enter (or Apply bumps) makes them one step of undo; Escape, the right button (or Drop) drops them. Bumps smaller than about twice the spacing of the ground's points do not show: the points move, nothing is added between them. On a stage made with a road line whose land follows the roads, the main road's Land face size (Line tab) lays the land finer, down to 1 m: Apply the road line again, then bump.",
                 "In a stage made with a road line, bump after Apply: a later Apply carries the bumps to the ground it lays again, as it carries sculpted ground.",
             ]),
         ],
@@ -308,6 +308,10 @@ const TOPICS: [Topic; 28] = [
             Block::Heading("Side roads and junctions"),
             Block::Text(
                 "\"Start a side road here\" on a chosen point starts a secondary road there (on the bend's arc at a bend), its first point attached to the point (it follows the point and takes the road's height there; the side road runs level from it until a point of it fixes a height). A click on any line's point or curve, or its row in the outliner (F4), chooses that line. Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel); when the road cannot be made as it is the preview keeps the last road that could and the panel says why. A stage has one main road (the first road line: the route, cameras and map are its) and any number of secondary roads with no route: where one ends on, meets or crosses another road a junction is made with no step or seam and the kerbs come down there (at 40 degrees or more, where the road is level and near the flat ground; \"Make this the main road\" changes the main one).",
+            ),
+            Block::Heading("Land face size"),
+            Block::Text(
+                "Where the land follows the roads (the main road's Line tab), Land face size lays the land in faces of 16 m (as before), 8, 4, 2 or 1 m, so the Sculpt tool and its Bumps can shape it finely: the roads' own ground at that size, and the land past it out to the Finer land reach (past it, as before). The picture repeats as before and the land stays one surface with the roads. Each halving is about four times the faces; Apply tells the faces and the course's size against the game's room, and refuses a stage past it with the reason.",
             ),
             Block::Heading("Fords"),
             Block::Text(

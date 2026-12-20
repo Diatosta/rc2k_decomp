@@ -14,6 +14,7 @@
 //! matched the old one, so that a line read so is still built.
 
 use super::EditError;
+use super::land_grain::{DEFAULT_LAND_REACH, DEFAULT_LAND_STEP};
 use super::lines::{LinePoint, Poles, Spec, Wall};
 use super::lines_tie::Tie;
 use super::look::Look;
@@ -81,6 +82,16 @@ pub struct RoadText {
     pub ends: RoadEnds,
     #[serde(default, skip_serializing_if = "LandBuild::is_default")]
     pub land: LandBuild,
+    #[serde(
+        default = "default_land_step",
+        skip_serializing_if = "is_default_land_step"
+    )]
+    pub land_step: i32,
+    #[serde(
+        default = "default_land_reach",
+        skip_serializing_if = "is_default_land_reach"
+    )]
+    pub land_reach: i32,
     /// The first section of a line with no points (with points, the first point holds it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<RoadSection>,
@@ -100,6 +111,22 @@ fn default_kerb_radius() -> i32 {
 
 fn is_default_kerb_radius(mm: &i32) -> bool {
     *mm == DEFAULT_KERB_RADIUS
+}
+
+fn default_land_step() -> i32 {
+    DEFAULT_LAND_STEP
+}
+
+fn is_default_land_step(mm: &i32) -> bool {
+    *mm == DEFAULT_LAND_STEP
+}
+
+fn default_land_reach() -> i32 {
+    DEFAULT_LAND_REACH
+}
+
+fn is_default_land_reach(mm: &i32) -> bool {
+    *mm == DEFAULT_LAND_REACH
 }
 
 fn default_blend_length() -> i32 {
@@ -131,6 +158,8 @@ impl RoadText {
             junctions: road.junctions,
             ends: road.ends,
             land: road.land,
+            land_step: road.land_step,
+            land_reach: road.land_reach,
             section: None,
         }
     }
@@ -171,6 +200,8 @@ impl RoadText {
             junctions: self.junctions,
             ends: self.ends,
             land: self.land,
+            land_step: self.land_step,
+            land_reach: self.land_reach,
         }
     }
 

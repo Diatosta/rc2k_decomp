@@ -856,6 +856,21 @@ pub fn set_land_eased(line: &mut Line, on: bool) {
     });
 }
 
+/// The size of the faces the stage's land is laid in (`mm`, one of `land_grain::LAND_STEPS`) and how
+/// far past the roads' edges a finer size reaches (`reach_mm`, within `land_grain::LAND_REACHES`), on
+/// a road line (the main road's is the stage's).
+pub fn set_land_grain(line: &mut Line, mm: i32, reach_mm: i32) {
+    let Spec::Road(road) = line.spec else {
+        return;
+    };
+    let (least, most) = super::land_grain::LAND_REACHES.into_inner();
+    line.spec = Spec::Road(Road {
+        land_step: mm,
+        land_reach: reach_mm.clamp(least, most),
+        ..road
+    });
+}
+
 /// The chosen points set the land beside the road from them on: `change` is given each one's
 /// settings (the defaults where it had none) to change.
 pub fn change_land(line: &mut Line, selected: &BTreeSet<usize>, change: impl Fn(&mut PointLand)) {
