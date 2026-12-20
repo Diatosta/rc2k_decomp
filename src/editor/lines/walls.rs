@@ -242,7 +242,7 @@ pub(in crate::editor) fn picked_faces(editor: &Editor) -> Vec<u32> {
 
 /// The settings of a new wall line: the look of the wall whose faces are picked when there is one
 /// (said in the second part), else the chosen picture or the new faces' picture.
-pub(super) fn new_wall(editor: &Editor) -> (Wall, Option<String>) {
+pub(in crate::editor) fn new_wall(editor: &Editor) -> (Wall, Option<String>) {
     let plain = Wall {
         texture: editor.chosen_texture.unwrap_or(editor.new_look.texture),
         ..Wall::default()

@@ -505,6 +505,7 @@ whole-stage view.
 | Delete the point |  | takes the point out of its line |
 | Take the line away |  | takes the right-clicked line away (one undo step) |
 | Select the whole line |  | picks every point of the right-clicked line |
+| Wall along this road |  | a new wall line tied along the whole right-clicked road line, on the side clicked, 4 m from its edge (Apply builds it) |
 
 **Light**
 

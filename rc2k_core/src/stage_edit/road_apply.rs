@@ -1571,7 +1571,7 @@ mod tests {
     fn tie(road: u32) -> super::super::lines_tie::Tie {
         super::super::lines_tie::Tie {
             road,
-            side: super::super::road_line::RoadSide::Left,
+            side: super::super::lines_tie::TieSide::Left,
             from: 20_000,
             to: 120_000,
             distance: 2000,

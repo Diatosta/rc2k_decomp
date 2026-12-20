@@ -27,7 +27,9 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
     **Crossroads**, **Start a side road here**, **Start a section here**, **Bend radius of the point** (opens the
     point's box with the cursor in its bend radius), **Delete the point** and the point's box (F2).
   - **On a line's curve** (that line is chosen): **Join these lines**, **Reverse the race direction**, **Apply the
-    line**, **Take the line away** and **Select the whole line**.
+    line**, **Take the line away**, **Select the whole line** and, on a road line, **Wall along this road** (a new
+    wall line tied along the whole road on the side you right-clicked, 4 m from its edge, with the wall look the
+    next wall would have; see Along the road).
   - **On the ground**: **Start a road line here**, **Start a wall line here**, **Start a pole line here**, **Start a
     stream line here**: the new line's first point is where you right-clicked.
   Each is greyed when it cannot be done, with the reason in its hover (a split on a secondary road, a start line on a
@@ -127,10 +129,12 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   (stacked layers count once; end caps and fins, faces standing square across the wall with a foot of at most 5 m and no longer than the wall's own edge they meet, are left out, so picking a wall with its caps gives the same line; a wall that forks or whose pieces are apart falls back to the strung corners). The new line **takes the picked wall's
   look at once** (height, picture, layers, as a thin wall, as "Take the layers from the picked wall" does) and the status line says so; starting a
   wall line by a click does the same while a wall's faces are picked. The line's points are corners (it runs straight between them, not as a curve) and **Snap to the ground's corners is off**, so it keeps to the picked corners and does not wander along the ground's edges to other corners; switch Snap on to have it follow the ground's edges instead. A wall line with no picture says in its panel which buttons give it one.
-- **Along the road.** In a stage made with New stage, a wall or a row of poles can be tied to a road line (the **Tie along the road** button at the top of the line's panel, one for each road line, ties it along that road from where it is; **Along the road** in the panel has the rest). When the first two points of a new wall or pole line lie beside a road (both within 12 m of its edge, on one side, running the road's way) the editor asks **Along Road line 1? Yes / No**: Yes ties the line, No leaves it as it is. The tie is the road, the side of it (right or left as the road is driven), the stretch of road (from and
-  to, in metres along it) and the distance from the road's edge (from the outer edge of its sidewalk where it has one). A tied line's points
+- **Along the road.** In a stage made with New stage, a wall or a row of poles can be tied to a road line (the **Tie along the road** button at the top of the line's panel, one for each road line, ties it along that road from where it is; **Along the road** in the panel has the rest). When the first two points of a new wall or pole line lie beside a road (both within 12 m of its edge, on one side, running the road's way) the editor asks **Along Road line 1? Yes / No**: Yes ties the line, No leaves it as it is. The tie is the road, the side of it (right or left as the road is driven, or **both**: the line runs along the right
+  and then along the left, with a gap between them so no wall crosses the road), the stretch of road (from and
+  to, in metres along it; **Whole road** sets them to the road's start and end) and the distance from the road's edge (from the outer edge of its sidewalk where it has one). A tied line's points
   are worked out from the road, a point every 3 m, not yours: three green circles on the road in the view drag the start, the end and the
-  distance (one undo step each), and the fields of the panel type them. When the road line is applied again the line is laid along the new
+  distance (one undo step each; a line on both sides has them on its right), and the fields of the panel type them. A
+  wall along a whole road is quickest from the road line's right-click menu: **Wall along this road**. When the road line is applied again the line is laid along the new
   road in the same step (the road moved sideways or up, the wall goes with it, standing on the new ground) and built again with the other lines.
   **The cut:** where a road that meets the tied line's road makes its junction (the stretch the junction takes of the road) and where the
   road has a ford (its ramps and bottom), the line stops short and goes on beyond, so that no wall stands across a junction or in the
