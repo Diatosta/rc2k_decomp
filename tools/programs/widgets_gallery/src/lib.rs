@@ -866,7 +866,7 @@ fn standings_screen() -> Action {
     player.points = 23;
     rows.push((player.points, player));
     // The most points first.
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|&(points, _)| std::cmp::Reverse(points));
     // `st_title` is "Standings", `sp_heading` "The gallery's own rally", `rs_line` "After three
     // stages", `pp_points` "Score".
     let mut table = ResultsTable::new(
