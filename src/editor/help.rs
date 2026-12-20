@@ -343,7 +343,7 @@ const TOPICS: [Topic; 28] = [
             Block::Heading("The picture over a face's own"),
             Block::Bullets(&[
                 "\"A texture of the list is put on\" chooses which picture a click sets: \"Face's picture\" (the face's own) or \"Picture over it\" (the second picture, laid over the first).",
-                "With \"Picture over it\" the section offers the picture's opacity at the picked corners: a slider with Set (0 clear, 255 full), \"Fade along the picked corners\" (0 at the first corner picked, full at the last) and \"Remove picture over it\".",
+                "The section shows the face's two pictures in two boxes (crossed when none) and always offers the picture over's opacity at the picked corners (greyed while the picked face has none): a slider with Set (0 clear, 255 full), \"Fade along the picked corners\" (0 at the first corner picked, full at the last) and \"Remove picture over it\".",
                 "Tab picks corners; with faces selected, every corner of them is meant.",
             ]),
         ],

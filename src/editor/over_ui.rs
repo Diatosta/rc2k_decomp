@@ -70,9 +70,14 @@ pub(super) fn target_choice(ui: &Ui, editor: &mut Editor) {
 
 /// For the picture over a face, its opacity controls.
 pub(super) fn over_controls(ui: &Ui, editor: &mut Editor) {
-    if editor.texture_target != TextureTarget::Over {
-        return;
-    }
+    // Greyed, with the reason on hover, while the picked face has no picture over it.
+    let grey = match super::browser::picked_has_over(editor) {
+        None => Some("Click a drawn face first."),
+        Some(false) => Some(
+            "The picked face has no picture over it: choose \"Picture over it\" in the browser and click a texture to put one.",
+        ),
+        Some(true) => None,
+    };
     let _wrap = ui.push_text_wrap_pos(0.0);
     super::hint::note(
         ui,
@@ -101,30 +106,49 @@ pub(super) fn over_controls(ui: &Ui, editor: &mut Editor) {
         None => editor.over_seen = None,
     }
     ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
-    ui.slider("Opacity##over", 0, 255, &mut editor.over_opacity);
+    greyed_item(ui, grey, None, || {
+        ui.slider("Opacity##over", 0, 255, &mut editor.over_opacity);
+    });
     ui.same_line();
-    if ui.button("Set") {
+    let set = greyed_item(
+        ui,
+        grey,
+        Some("The picture over the face's own shows with this opacity at every picked corner."),
+        || ui.button("Set"),
+    );
+    if set {
         set_opacity(editor, editor.over_opacity.clamp(0, 255) as u8);
     }
-    tip_if_hovered(
+    let fade = greyed_item(
         ui,
-        "The picture over the face's own shows with this opacity at every picked corner.",
+        grey,
+        Some(
+            "The opacity goes from 0 at the first corner picked to full at the last, each picked corner by how far \
+             along the way from the first to the last it is: pick an edge's corner first and the other edge's last.",
+        ),
+        || ui.button("Fade along the picked corners"),
     );
-    if ui.button("Fade along the picked corners") {
+    if fade {
         fade_along(editor);
     }
-    tip_if_hovered(
+    let take_off = greyed_item(
         ui,
-        "The opacity goes from 0 at the first corner picked to full at the last, each picked corner by how far \
-             along the way from the first to the last it is: pick an edge's corner first and the other edge's last.",
+        grey,
+        Some("Takes the second picture (and its opacity) off the selected faces."),
+        || ui.button("Remove picture over it"),
     );
-    if ui.button("Remove picture over it") {
+    if take_off {
         remove(editor);
     }
-    tip_if_hovered(
-        ui,
-        "Takes the second picture (and its opacity) off the selected faces.",
-    );
+}
+
+/// What `add` draws, greyed (with `grey`, the reason, on hover) or with the tooltip `tip`.
+fn greyed_item<R>(ui: &Ui, grey: Option<&str>, tip: Option<&str>, add: impl FnOnce() -> R) -> R {
+    let result = super::greyed::unless(ui, grey, add);
+    if let (None, Some(tip)) = (grey, tip) {
+        tip_if_hovered(ui, tip);
+    }
+    result
 }
 
 /// The tooltip `text`, wrapped, while the last item is hovered.
