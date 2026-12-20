@@ -1,11 +1,13 @@
 //! The ghost of the object the New object tool puts down: its model drawn translucent on the ground
-//! under the mouse, turned as the tool has it, so that a click puts it where and as it is seen; and
-//! the same ghost on the selected objects while they are being turned.
+//! under the mouse, in the pose the tool has (turned, leant, sized), so that a click puts it where and
+//! as it is seen; and the same ghost on the selected objects while they are being turned, tipped or
+//! sized.
 
 use super::panel::{Screen, along, game_place};
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::stage_edit::image::{Point, is_drawn};
+use rc2k_core::stage_edit::object_pose::Pose;
 use rc2k_core::stage_edit::objects::{Model, Stance};
 use rc2k_core::stage_edit::pick::pick;
 
@@ -46,12 +48,17 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
         return;
     };
     let at = along(&ray, ground.distance);
-    // As the object will stand: the record it is put with, at the tool's turn.
-    let stance = Stance::of(&entry.choice.record).turned(editor.objects.yaw());
+    // As the object will stand: the record it is put with, in the tool's pose.
+    let record = &entry.choice.record;
+    let posed = editor
+        .objects
+        .record_pose(Pose::of(record).size)
+        .put(record);
+    let stance = Stance::of(&posed);
     model_ghost(ui, screen, &entry.thumb.model, at, &stance);
 }
 
-/// The selected objects drawn as ghosts at the turn that is being made (R), where they stand.
+/// The selected objects drawn as ghosts in the pose that is being made (R), where they stand.
 fn turning(ui: &Ui, screen: &Screen, editor: &Editor) {
     if !editor
         .objects
@@ -64,7 +71,6 @@ fn turning(ui: &Ui, screen: &Screen, editor: &Editor) {
     let Some(prefs) = super::objects::stage_prefs(editor) else {
         return;
     };
-    let yaw = editor.objects.yaw();
     for face in super::panel::selected_objects(editor) {
         let Some(record) = editor.image.faces.get(face as usize) else {
             continue;
@@ -81,7 +87,7 @@ fn turning(ui: &Ui, screen: &Screen, editor: &Editor) {
                 screen,
                 &entry.thumb.model,
                 at,
-                &Stance::of(record).turned(yaw),
+                &Stance::of(&editor.objects.preview(Pose::of(record)).put(record)),
             );
         }
     }

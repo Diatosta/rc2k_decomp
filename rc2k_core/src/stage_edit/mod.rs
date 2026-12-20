@@ -69,6 +69,7 @@ pub mod mod_presets;
 pub mod new_stage;
 pub mod next_steps;
 pub mod object_groups;
+pub mod object_pose;
 pub mod objects;
 pub mod ortho;
 pub mod outline;

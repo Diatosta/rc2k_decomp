@@ -2242,9 +2242,23 @@ pub(super) fn typed_characters(pressed: &dyn Fn(usize) -> bool) -> Vec<char> {
         .collect()
 }
 
-/// The keys while the New object tool's object is being turned: the digits, the minus and the point
-/// type the degrees (the number row or the keypad), Backspace takes the last back, Enter keeps the turn.
+/// The keys while an object is being turned: X and Z tip it about that level axis of the course, Y
+/// turns it about the upright one again, S sizes it (as Blender's R and S with an axis); the digits,
+/// the minus and the point type the degrees or the size (the number row or the keypad), Backspace
+/// takes the last back, Enter keeps the change.
 fn take_turning_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool) {
+    use super::objects::Axis;
+    use rc2k_core::stage_edit::object_pose::LevelAxis;
+    for (code, axis) in [
+        (key::X, Axis::Level(LevelAxis::X)),
+        (key::Y, Axis::Upright),
+        (key::Z, Axis::Level(LevelAxis::Z)),
+        (key::S, Axis::Size),
+    ] {
+        if pressed(code) {
+            super::panel::choose_axis(editor, axis);
+        }
+    }
     for character in typed_characters(pressed) {
         editor.objects.type_char(character);
     }
@@ -2502,17 +2516,20 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                 }
             }
         };
-        add(down(key::W), ahead, 1.0);
-        add(down(key::S), ahead, -1.0);
-        add(down(key::D), right, 1.0);
-        add(down(key::A), right, -1.0);
-        add(down(key::E), [0.0, 1.0, 0.0], 1.0);
-        add(down(key::Q), [0.0, 1.0, 0.0], -1.0);
+        // While an object is turned the keys are the change's (S sizes it): the camera stays.
+        let flies = |k: usize| !was_turning && down(k);
+        add(flies(key::W), ahead, 1.0);
+        add(flies(key::S), ahead, -1.0);
+        add(flies(key::D), right, 1.0);
+        add(flies(key::A), right, -1.0);
+        add(flies(key::E), [0.0, 1.0, 0.0], 1.0);
+        add(flies(key::Q), [0.0, 1.0, 0.0], -1.0);
         if editor.views.is_ortho() {
             // The keys pan the picture (W up, S down, A left, D right) and slide the slice of the
             // stage that is drawn along the view (E into the picture, Q out of it).
-            let axis =
-                |plus: usize, minus: usize| f64::from(i8::from(down(plus)) - i8::from(down(minus)));
+            let axis = |plus: usize, minus: usize| {
+                f64::from(i8::from(flies(plus)) - i8::from(flies(minus)))
+            };
             let by = [
                 axis(key::D, key::A),
                 axis(key::W, key::S),

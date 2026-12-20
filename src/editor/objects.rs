@@ -1,6 +1,6 @@
 //! The New object tool's state: the objects of the game's stages (read a few at a frame the first
-//! time the tool is up), the one chosen, and the way it is turned (by the slider, by R and the mouse,
-//! by typed degrees or by Shift and the wheel).
+//! time the tool is up), the one chosen, and the pose it is put in: its turn, lean and size (by the
+//! sliders, by R, an axis key and the mouse, by typed values or by Shift and the wheel).
 
 use super::state::Editor;
 use crate::programs::game_files::GameFiles;
@@ -8,6 +8,9 @@ use rc2k_core::programs::host::Files;
 use rc2k_core::programs::limits::MAX_FILE_BYTES;
 use rc2k_core::race::stage_files::StagePrefsFile;
 use rc2k_core::stage_edit::image::CourseImage;
+use rc2k_core::stage_edit::object_pose::{
+    LEAST_SIZE, LevelAxis, MOST_SIZE, Pose, byte_of_degrees, degrees_of_byte, size_of_times, tipped,
+};
 use rc2k_core::stage_edit::objects::{
     Model, NATURAL_SIZE, ObjectChoice, StageObjects, Stance, by_picture, catalogue, model_file,
     model_pictures, model_words, new_record, numbered_pictures, picture_of,
@@ -28,6 +31,10 @@ const RECORD_TURN: f32 = 256.0;
 const FULL: f32 = 360.0;
 /// The most characters of degrees typed.
 const MOST_TYPED: usize = 8;
+/// How many sixteenths of the model a pixel of the mouse sizes an object by, and a notch of Shift
+/// and the wheel.
+const SIZE_PER_PIXEL: f32 = 0.1;
+const SIZE_PER_NOTCH: f32 = 1.0;
 
 /// What a thumbnail of an object is made from.
 #[derive(Debug)]
@@ -313,12 +320,109 @@ impl Catalogue {
     }
 }
 
-/// An object being turned (R and the mouse): where it was, and the degrees typed so far.
+/// What R and the mouse change: the turn about the upright axis (Y), a tip about one of the
+/// course's level axes (X, Z), or the size (S).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    Upright,
+    Level(LevelAxis),
+    Size,
+}
+
+impl Axis {
+    /// What it changes, in a few words.
+    pub fn what(self) -> &'static str {
+        match self {
+            Axis::Upright => "turning",
+            Axis::Level(LevelAxis::X) => "tipping about x",
+            Axis::Level(LevelAxis::Z) => "tipping about z",
+            Axis::Size => "sizing",
+        }
+    }
+}
+
+/// A part of an object's pose a slider of the Item panel sets: the lean (degrees), its heading
+/// (degrees) or the size (sixteenths of the model).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PosePart {
+    Lean,
+    Heading,
+    Size,
+}
+
+impl PosePart {
+    /// `pose` with this part set to `value`, kept within what the record holds.
+    pub fn set(self, pose: Pose, value: i32) -> Pose {
+        match self {
+            PosePart::Lean => Pose {
+                lean: byte_of_degrees(f64::from(value.clamp(0, MOST_LEAN))),
+                ..pose
+            },
+            PosePart::Heading => Pose {
+                lean_heading: byte_of_degrees(f64::from(value)),
+                ..pose
+            },
+            PosePart::Size => Pose {
+                size: value.clamp(i32::from(LEAST_SIZE), i32::from(MOST_SIZE)) as u8,
+                ..pose
+            },
+        }
+    }
+
+    /// The part's value in `pose`, as its slider shows it.
+    pub fn of(self, pose: Pose) -> i32 {
+        match self {
+            PosePart::Lean => degrees_of_byte(pose.lean).round() as i32,
+            PosePart::Heading => degrees_of_byte(pose.lean_heading).round() as i32,
+            PosePart::Size => i32::from(pose.size),
+        }
+    }
+
+    /// The least and the most the slider goes to.
+    pub fn range(self) -> (i32, i32) {
+        match self {
+            PosePart::Lean => (0, MOST_LEAN),
+            PosePart::Heading => (0, 359),
+            PosePart::Size => (i32::from(LEAST_SIZE), i32::from(MOST_SIZE)),
+        }
+    }
+
+    /// The slider's label, and what a change does ("leant").
+    pub fn label(self) -> (&'static str, &'static str) {
+        match self {
+            PosePart::Lean => ("Lean (degrees)", "leant"),
+            PosePart::Heading => ("Lean heading (degrees)", "leant"),
+            PosePart::Size => ("Size (sixteenths)", "sized"),
+        }
+    }
+}
+
+/// The most lean a slider sets, in degrees: upside down (a lean the other way is the opposite
+/// heading).
+pub const MOST_LEAN: i32 = 180;
+
+/// The pose the tool holds (of the object it puts, or of the first selected one while they are
+/// changed): the turn in degrees, the lean and its heading as the record's bytes, the size (`None`:
+/// the kind's usual size).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ToolPose {
+    pub degrees: f32,
+    pub lean: u8,
+    pub lean_heading: u8,
+    pub size: Option<u8>,
+}
+
+/// An object being turned, tipped or sized (R and the mouse): its pose before, what is changed, how
+/// far (degrees of a tip since R; the size in sixteenths while sizing) and what is typed so far.
 #[derive(Clone, Debug)]
 pub struct Turning {
-    pub before: f32,
+    pub before: ToolPose,
+    pub axis: Axis,
+    pub amount: f32,
+    /// The amount when the axis was chosen (what Backspace with nothing typed goes back to).
+    pub from: f32,
     pub typed: String,
-    /// Whether it is the selected objects of the course that are turned (and not the tool's).
+    /// Whether it is the selected objects of the course that are changed (and not the tool's).
     pub of_selection: bool,
 }
 
@@ -329,10 +433,17 @@ pub struct ObjectTool {
     pub kind: Option<u32>,
     /// The way it is turned, in degrees from 0 to 360 (not above).
     pub degrees: f32,
+    /// How far it leans and the heading of the line it leans about (the record's bytes).
+    pub lean: u8,
+    pub lean_heading: u8,
+    /// Its size in sixteenths of the model (`None`: the kind's usual size).
+    pub size: Option<u8>,
     pub turning: Option<Turning>,
     pub catalogue: Catalogue,
     /// The turn the slider of the selected objects is dragged to, kept until it is let go.
     pub slide: Option<i32>,
+    /// The lean, heading and size sliders of the selected objects, the same way.
+    pub slide_pose: Option<(PosePart, i32)>,
     /// The kind and the face of the object the list's "show one" flew to last (the next click shows
     /// the next of the kind).
     pub shown: Option<(u32, u32)>,
@@ -354,6 +465,53 @@ impl ObjectTool {
         record_yaw(self.degrees)
     }
 
+    /// The tool's pose.
+    pub fn pose(&self) -> ToolPose {
+        ToolPose {
+            degrees: self.degrees,
+            lean: self.lean,
+            lean_heading: self.lean_heading,
+            size: self.size,
+        }
+    }
+
+    /// The tool takes `pose`.
+    pub fn set_pose(&mut self, pose: ToolPose) {
+        self.degrees = pose.degrees;
+        self.lean = pose.lean;
+        self.lean_heading = pose.lean_heading;
+        self.size = pose.size;
+    }
+
+    /// The record's pose of an object of `usual` size put by the tool.
+    pub fn record_pose(&self, usual: u8) -> Pose {
+        Pose {
+            yaw: self.yaw(),
+            lean: self.lean,
+            lean_heading: self.lean_heading,
+            size: self.size.unwrap_or(usual),
+        }
+    }
+
+    /// The pose an object standing in `own` is shown in while the change being made goes on: the
+    /// tool's turn (all the selected objects turn to it), a tip of its own pose, or the size.
+    pub fn preview(&self, own: Pose) -> Pose {
+        let Some(turning) = &self.turning else {
+            return own;
+        };
+        match turning.axis {
+            Axis::Upright => Pose {
+                yaw: self.yaw(),
+                ..own
+            },
+            Axis::Level(axis) => tipped(own, axis, f64::from(turning.amount)),
+            Axis::Size => Pose {
+                size: self.size.unwrap_or(own.size),
+                ..own
+            },
+        }
+    }
+
     /// The turn made `by` degrees more, kept within a full turn.
     pub fn turn_by(&mut self, by: f32) {
         self.degrees = (self.degrees + by).rem_euclid(FULL);
@@ -362,31 +520,101 @@ impl ObjectTool {
     /// R: the turn by the mouse begins (of the selected objects of the course, or the tool's).
     pub fn begin_turning(&mut self, of_selection: bool) {
         self.turning = Some(Turning {
-            before: self.degrees,
+            before: self.pose(),
+            axis: Axis::Upright,
+            amount: 0.0,
+            from: 0.0,
             typed: String::new(),
             of_selection,
         });
     }
 
-    /// The turn kept as it is (Enter or a click).
+    /// An axis key while turning (X, Y, Z, or S for the size): the change starts again from the
+    /// pose before R, about that axis. `usual`: the size of the tool's kind, where it has none set.
+    pub fn switch_axis(&mut self, axis: Axis, usual: u8) {
+        let Some(turning) = &mut self.turning else {
+            return;
+        };
+        let before = turning.before;
+        turning.axis = axis;
+        turning.typed.clear();
+        turning.amount = match axis {
+            Axis::Size => f32::from(before.size.unwrap_or(usual)),
+            _ => 0.0,
+        };
+        turning.from = turning.amount;
+        self.set_pose(before);
+    }
+
+    /// The change kept as it is (Enter or a click).
     pub fn keep_turning(&mut self) {
         self.turning = None;
     }
 
-    /// The turn given up (Escape): the turn it had.
+    /// The change given up (Escape): the pose it had.
     pub fn cancel_turning(&mut self) {
         if let Some(turning) = self.turning.take() {
-            self.degrees = turning.before;
+            self.set_pose(turning.before);
         }
     }
 
-    /// The mouse moved `dx` pixels to the right while turning (a typed number takes the turn over).
+    /// The mouse moved `dx` pixels to the right while turning (a typed number takes over).
     pub fn mouse_turns(&mut self, dx: f32) {
-        if let Some(turning) = &self.turning
-            && turning.typed.is_empty()
-        {
-            self.turn_by(dx * DEGREES_PER_PIXEL);
+        if self.turning.as_ref().is_some_and(|t| t.typed.is_empty()) {
+            self.step(dx * DEGREES_PER_PIXEL, dx * SIZE_PER_PIXEL);
         }
+    }
+
+    /// Shift and the wheel, `notches` of it: while turning, a notch of what is changed; else a notch
+    /// of the turn.
+    pub fn wheel(&mut self, notches: i32) {
+        let n = notches as f32;
+        if self.turning.is_some() {
+            self.step(n * DEGREES_PER_NOTCH, n * SIZE_PER_NOTCH);
+        } else {
+            self.turn_by(n * DEGREES_PER_NOTCH);
+        }
+    }
+
+    /// What is changed goes on by `degrees` (a turn or a tip) or by `sixteenths` (the size).
+    fn step(&mut self, degrees: f32, sixteenths: f32) {
+        let Some(turning) = &mut self.turning else {
+            return;
+        };
+        match turning.axis {
+            Axis::Upright => self.turn_by(degrees),
+            Axis::Level(_) => {
+                turning.amount += degrees;
+                self.tip();
+            }
+            Axis::Size => {
+                turning.amount = (turning.amount + sixteenths)
+                    .clamp(f32::from(LEAST_SIZE), f32::from(MOST_SIZE));
+                let size = turning.amount.round() as u8;
+                self.size = Some(size);
+            }
+        }
+    }
+
+    /// The tool's turn, lean and heading: the pose before R tipped by the amount.
+    fn tip(&mut self) {
+        let Some(turning) = &self.turning else {
+            return;
+        };
+        let Axis::Level(axis) = turning.axis else {
+            return;
+        };
+        let before = turning.before;
+        let start = Pose {
+            yaw: record_yaw(before.degrees),
+            lean: before.lean,
+            lean_heading: before.lean_heading,
+            size: NATURAL_SIZE,
+        };
+        let tipped = tipped(start, axis, f64::from(turning.amount));
+        self.degrees = degrees_of(tipped.yaw);
+        self.lean = tipped.lean;
+        self.lean_heading = tipped.lean_heading;
     }
 
     /// A character typed while turning: a digit, a minus at the start, a point. Others are not taken.
@@ -408,20 +636,39 @@ impl ObjectTool {
 
     /// The last character typed taken back.
     pub fn backspace(&mut self) {
-        if let Some(turning) = &mut self.turning {
-            turning.typed.pop();
-            if turning.typed.is_empty() {
-                self.degrees = turning.before;
-            } else {
-                self.set_from_typed();
-            }
+        let Some(turning) = &mut self.turning else {
+            return;
+        };
+        turning.typed.pop();
+        if !turning.typed.is_empty() {
+            self.set_from_typed();
+            return;
         }
+        // Nothing typed: as when the axis was chosen.
+        turning.amount = turning.from;
+        let before = turning.before;
+        self.set_pose(before);
     }
 
+    /// What is typed: the degrees of the turn, the degrees of a tip, or the size in times the model.
     fn set_from_typed(&mut self) {
-        let typed = self.turning.as_ref().map(|t| t.typed.as_str());
-        if let Some(degrees) = typed.and_then(|t| t.parse::<f32>().ok()) {
-            self.degrees = degrees.rem_euclid(FULL);
+        let Some(turning) = &mut self.turning else {
+            return;
+        };
+        let Ok(value) = turning.typed.parse::<f32>() else {
+            return;
+        };
+        match turning.axis {
+            Axis::Upright => self.degrees = value.rem_euclid(FULL),
+            Axis::Level(_) => {
+                turning.amount = value;
+                self.tip();
+            }
+            Axis::Size => {
+                let size = size_of_times(f64::from(value));
+                turning.amount = f32::from(size);
+                self.size = Some(size);
+            }
         }
     }
 }
@@ -538,5 +785,53 @@ mod tests {
         tool.type_char('0');
         tool.keep_turning();
         assert!((tool.degrees - 270.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn an_axis_key_tips_or_sizes_from_the_pose_before_r_and_escape_gives_it_back() {
+        let mut tool = ObjectTool {
+            degrees: 90.0,
+            ..ObjectTool::default()
+        };
+        tool.begin_turning(true);
+        tool.mouse_turns(20.0);
+        assert!((tool.degrees - 100.0).abs() < 1e-3);
+        // X starts again from before R: a tip, the turn as it was.
+        tool.switch_axis(Axis::Level(LevelAxis::X), 16);
+        assert!((tool.degrees - 90.0).abs() < 1e-3);
+        for c in "45".chars() {
+            tool.type_char(c);
+        }
+        assert_eq!((tool.lean, tool.lean_heading, tool.yaw()), (32, 0, 64));
+        let own = Pose {
+            yaw: 0,
+            lean: 0,
+            lean_heading: 0,
+            size: 20,
+        };
+        assert_eq!(tool.preview(own), Pose { lean: 32, ..own });
+        tool.backspace();
+        tool.backspace();
+        assert_eq!(tool.lean, 0);
+        // S: the size, typed in times the model, by the wheel a sixteenth a notch.
+        tool.switch_axis(Axis::Size, 16);
+        tool.type_char('2');
+        assert_eq!(tool.size, Some(32));
+        tool.backspace();
+        assert_eq!(tool.size, None);
+        tool.wheel(3);
+        assert_eq!(tool.size, Some(19));
+        assert_eq!(tool.preview(own).size, 19);
+        tool.cancel_turning();
+        assert_eq!(
+            tool.pose(),
+            ToolPose {
+                degrees: 90.0,
+                ..ToolPose::default()
+            }
+        );
+        // Out of a change, the wheel turns.
+        tool.wheel(1);
+        assert!((tool.degrees - 105.0).abs() < 1e-3);
     }
 }

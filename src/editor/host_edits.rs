@@ -159,6 +159,17 @@ pub(super) fn turn_objects(editor: &mut Editor, turns: &[(u32, u8)]) {
     editor.message = format!("{count} object(s) turned (Ctrl+Z takes it back)");
 }
 
+/// The objects (by face) given the poses listed (lean and size): a mode has no edit for them yet.
+pub(super) fn pose_objects(
+    editor: &mut Editor,
+    _poses: &[(u32, rc2k_core::stage_edit::object_pose::Pose)],
+    done: &str,
+) {
+    editor.refuse(format!(
+        "not {done}: the mode open has no entry kind for an object's lean or size"
+    ));
+}
+
 /// How far, in course units, an object's place may be from the one a step named for it to be the one
 /// picked (a document keeps places in whole millimetres).
 const FOLLOW_WITHIN: i64 = 1 << 11;

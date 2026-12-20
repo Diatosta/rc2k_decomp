@@ -200,19 +200,30 @@ const TOPICS: [Topic; 28] = [
         name: "New objects",
         blocks: &[
             Block::Text(
-                "The Objects window (docked under the view like the Textures window; the Objects button of the shelf's Stage and mod group, or the Item panel's button, opens and closes it) lists the objects of every stage of the game, each with a picture of its model and its kind or name: a filter, and the tabs This stage's, All, Trees, Buildings, Signs, People and Others (right-click one: the camera flies to one the stage has). The objects the game's files could not give are named once in the Messages window. Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put): G and Delete move and take it away, R and Shift + wheel turn it, each one step of undo.",
+                "The Objects window (docked under the view like the Textures window; the Objects button of the shelf's Stage and mod group, or the Item panel's button, opens and closes it) lists the objects of every stage of the game, each with a picture of its model and its kind or name: a filter, and the tabs This stage's, All, Trees, Buildings, Signs, People and Others (right-click one: the camera flies to one the stage has). The objects the game's files could not give are named once in the Messages window. Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put): G and Delete move and take it away, R and Shift + wheel turn it, R then X or Z tips it, R then S sizes it (or the Item panel's Lean, Lean heading and Size sliders), each one step of undo. The race draws an object and hits it as it stands: leant and sized.",
             ),
             Block::Keys(&[
                 (
                     "R, then the mouse",
                     "turns the object (half a degree a pixel)",
                 ),
-                ("Digits, minus, point", "while turning: type the degrees"),
-                ("Enter or click", "keeps the turn"),
-                ("Escape or right click", "gives the turn back"),
+                (
+                    "R, then X or Z",
+                    "tips the object about that level axis of the course instead (Y turns it again); a tip of an object that leans already is made exactly, its turn taking up what one lean cannot",
+                ),
+                (
+                    "R, then S",
+                    "sizes the object instead (the mouse, or type how many times the model: 1.5); the camera does not fly while R is on",
+                ),
+                (
+                    "Digits, minus, point",
+                    "while R is on: type the degrees (of the turn, or of the tip since R) or the size",
+                ),
+                ("Enter or click", "keeps the change"),
+                ("Escape or right click", "gives the change back"),
                 (
                     "Shift + wheel",
-                    "turns the object (or the objects selected) 15 degrees a notch",
+                    "turns the object (or the objects selected) 15 degrees a notch; while R is on, steps what it changes (15 degrees, or a sixteenth of the model)",
                 ),
             ]),
         ],

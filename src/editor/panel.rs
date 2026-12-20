@@ -21,7 +21,8 @@ use rc2k_core::stage_edit::free_corner::Landing;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
-use rc2k_core::stage_edit::objects;
+use rc2k_core::stage_edit::object_pose::{Pose, degrees_of_byte, times_of_size, tipped};
+use rc2k_core::stage_edit::objects::{self, NATURAL_SIZE};
 use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
 use rc2k_core::stage_edit::session::Changed;
@@ -1712,15 +1713,21 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         return;
     }
     if editor.objects.turning.is_some() {
-        // R turns the New object tool's object by the mouse: a click keeps the turn, the right button
+        // R turns, tips or sizes the New object tool's object or the selected objects by the mouse
+        // (and Shift and the wheel a notch at a time): a click keeps the change, the right button
         // gives it back (Escape does too).
         if ui.is_mouse_clicked(MouseButton::Right) {
             editor.objects.cancel_turning();
-            editor.message = "turn given back".to_owned();
+            editor.message = "change given back".to_owned();
         } else if ui.is_mouse_clicked(MouseButton::Left) {
             keep_turn(editor);
         } else {
             editor.objects.mouse_turns(ui.io().mouse_delta()[0]);
+            let notches =
+                rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel());
+            if notches != 0 {
+                editor.objects.wheel(notches);
+            }
         }
         return;
     }
@@ -1861,9 +1868,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         || crate::input::held_keys::is_down(super::run::key::RIGHT_SHIFT);
     if notches != 0 && editor.tool == Tool::Object && shift {
         // Shift and the wheel turn the New object tool's object a notch (15 degrees) at a time.
-        editor
-            .objects
-            .turn_by(notches as f32 * super::objects::DEGREES_PER_NOTCH);
+        editor.objects.wheel(notches);
         editor.message = format!("turned to {:.0} degrees", editor.objects.degrees);
     } else if notches != 0 && shift && !selected_objects(editor).is_empty() {
         // The same turns the objects selected on the course, each a notch from where it stands.
@@ -2174,7 +2179,8 @@ pub(super) fn selected_objects(editor: &Editor) -> Vec<u32> {
 }
 
 /// R: the turn by the mouse begins, of the New object tool's object or, with another tool up, of the
-/// selected objects (which then start from the first one's turn).
+/// selected objects (which then start from the first one's pose). X, Y, Z and S then choose what
+/// the mouse changes (`choose_axis`).
 pub(super) fn begin_turn(editor: &mut Editor) {
     let of_selection = editor.tool != Tool::Object;
     if of_selection {
@@ -2182,30 +2188,116 @@ pub(super) fn begin_turn(editor: &mut Editor) {
             editor.refuse("nothing to turn: select an object first");
             return;
         };
-        if editor.host_edits_refused() {
+        if !super::host_edits::takes_objects(editor) && editor.host_edits_refused() {
             return;
         }
-        let yaw = rc2k_core::stage_edit::look::object_yaw(&editor.image.faces[first as usize]);
-        editor.objects.degrees = super::objects::degrees_of(yaw);
+        let pose = Pose::of(&editor.image.faces[first as usize]);
+        editor.objects.set_pose(super::objects::ToolPose {
+            degrees: super::objects::degrees_of(pose.yaw),
+            lean: pose.lean,
+            lean_heading: pose.lean_heading,
+            size: Some(pose.size),
+        });
     }
     editor.objects.begin_turning(of_selection);
     editor.message =
-        "turning the object: move the mouse or type degrees, Enter keeps it, Esc gives it back"
+        "turning the object: move the mouse or type degrees; X or Z tips it about that \
+                      axis, Y turns it, S sizes it; Enter keeps it, Esc gives it back"
             .to_owned();
 }
 
-/// Enter or a click: the turn is kept. Of the selected objects it is made, as one step.
-pub(super) fn keep_turn(editor: &mut Editor) {
-    let of_selection = editor
+/// X, Y, Z or S while turning: what the mouse and the typed number change.
+pub(super) fn choose_axis(editor: &mut Editor, axis: super::objects::Axis) {
+    let usual = tool_usual_size(editor);
+    editor.objects.switch_axis(axis, usual);
+    editor.message = format!(
+        "{} the object: move the mouse or type {}, Enter keeps it, Esc gives it back",
+        axis.what(),
+        if axis == super::objects::Axis::Size {
+            "how many times the model"
+        } else {
+            "degrees"
+        }
+    );
+}
+
+/// The size the New object tool's kind is put at when the tool sets none.
+fn tool_usual_size(editor: &Editor) -> u8 {
+    editor
         .objects
-        .turning
-        .as_ref()
-        .is_some_and(|t| t.of_selection);
+        .kind
+        .and_then(|kind| editor.objects.catalogue.entry(kind))
+        .map_or(NATURAL_SIZE, |e| Pose::of(&e.choice.record).size)
+}
+
+/// Enter or a click: the change is kept. Of the selected objects it is made, as one step.
+pub(super) fn keep_turn(editor: &mut Editor) {
+    use super::objects::Axis;
+    let Some(turning) = editor.objects.turning.clone() else {
+        return;
+    };
     editor.objects.keep_turning();
-    if of_selection {
-        turn_selected(editor, Turn::To(editor.objects.degrees));
-    } else {
-        editor.message = format!("turn kept: {:.0} degrees", editor.objects.degrees);
+    if !turning.of_selection {
+        editor.message = format!(
+            "kept: {:.0} degrees, leaning {:.0} degrees, size {}",
+            editor.objects.degrees,
+            degrees_of_byte(editor.objects.lean),
+            editor
+                .objects
+                .size
+                .map_or("as usual".to_owned(), |s| format!(
+                    "{:.2}",
+                    times_of_size(s)
+                ))
+        );
+        return;
+    }
+    match turning.axis {
+        Axis::Upright => turn_selected(editor, Turn::To(editor.objects.degrees)),
+        Axis::Level(axis) => {
+            let by = f64::from(turning.amount);
+            pose_selected(editor, "tipped", |own| tipped(own, axis, by));
+        }
+        Axis::Size => {
+            let Some(size) = editor.objects.size else {
+                return;
+            };
+            pose_selected(editor, "sized", |own| Pose { size, ..own });
+        }
+    }
+}
+
+/// The selected objects each given the pose `change` makes of its own, as one step of the session
+/// (they stay selected); `done` says what was done ("tipped").
+pub(super) fn pose_selected(editor: &mut Editor, done: &str, change: impl Fn(Pose) -> Pose) {
+    let faces = selected_objects(editor);
+    if faces.is_empty() {
+        editor.refuse("nothing to change: select an object first");
+        return;
+    }
+    let poses: Vec<(u32, Pose)> = faces
+        .iter()
+        .map(|&f| (f, change(Pose::of(&editor.image.faces[f as usize]))))
+        .collect();
+    if super::host_edits::takes_objects(editor) {
+        super::host_edits::pose_objects(editor, &poses, done);
+        return;
+    }
+    if editor.host_edits_refused() {
+        return;
+    }
+    let changed_count = poses
+        .iter()
+        .filter(|&&(f, pose)| Pose::of(&editor.image.faces[f as usize]) != pose)
+        .count() as u32;
+    match editor.session.stand_objects(&mut editor.image, &poses) {
+        Ok(changed) => {
+            said(editor, Some(changed), "");
+            let end = editor.image.faces.len() as u32;
+            editor.selected = (end - changed_count..end).collect();
+            editor.message = format!("{changed_count} object(s) {done} (Ctrl+Z takes it back)");
+        }
+        Err(why) => editor.refuse(format!("not {done}: {}", why.0)),
     }
 }
 
@@ -2263,6 +2355,10 @@ fn put_object(editor: &mut Editor, at: Point, ground: u32) {
         editor.refuse("not put: choose an object in the tool's list first");
         return;
     };
+    // The record stands as the tool has it: leant, and sized (or at the kind's usual size).
+    let mut entry = entry;
+    let usual = Pose::of(&entry.choice.record).size;
+    entry.choice.record = editor.objects.record_pose(usual).put(&entry.choice.record);
     if super::host_edits::takes_objects(editor) {
         let degrees = editor.objects.degrees;
         super::host_edits::put_object(editor, &entry, at, f64::from(degrees));
