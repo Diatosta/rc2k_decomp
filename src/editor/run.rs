@@ -1866,6 +1866,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
             names,
             from_lines: lines.is_some(),
             unpacked,
+            listable,
             engine_file,
         },
     );
@@ -1900,6 +1901,7 @@ fn restore(editor: &mut Editor, kept: state::KeptStage) -> bool {
             names,
             from_lines: true,
             unpacked: false,
+            listable: false,
             engine_file: Vec::new(),
         },
     );
@@ -1924,6 +1926,9 @@ struct GoOn {
     from_lines: bool,
     /// A program's course made again whole (`Editor::rebase_unpacked`).
     unpacked: bool,
+    /// A program's course that can be held as the first phase's course and a list of changes (its
+    /// textures past the first 256 are the first phase's).
+    listable: bool,
     engine_file: Vec<u8>,
 }
 
@@ -1939,6 +1944,7 @@ fn go_on(editor: &mut Editor, on: GoOn) -> bool {
         names,
         from_lines,
         unpacked,
+        listable,
         engine_file,
     } = on;
     // The taken look is named by its kinds while the table is still the old course's.
