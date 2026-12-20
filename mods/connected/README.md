@@ -10,6 +10,9 @@ it. How the mod works is in [Connected rally, internals](../../wiki/contributing
 - A rally called "Connected" in the single rally and the time trial, with six drives: Wales, Kielder, Scotland,
   Jim Clark, Ireland and Isle of Man. Each drive is one country, its six stages driven whole as a single course.
 - The simulation drives each one forwards, the arcade backwards.
+- In the arcade each drive is a level ("Connected 1" to "Connected 6") against the game's last level's field:
+  85 rivals, the first on the grid at the full pace and the last at 0.8 of it (`[arcade]` in
+  `rallies/connected.toml`). The player climbs the field stage by stage, as through a level's six stages.
 - A setting, "Damage", says how fast the car wears over the six stages: as one stage (a sixth, the default), a
   third, a half, or in full.
 - The co-driver calls the whole drive: each stage's calls where the stage alone says them, "finish" only at the

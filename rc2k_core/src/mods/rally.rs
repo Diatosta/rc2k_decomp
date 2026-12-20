@@ -1278,6 +1278,15 @@ mod arcade_tests {
     }
 
     #[test]
+    fn the_connected_rally_gives_its_drives_the_games_last_level_of_rivals() {
+        let text = include_str!("../../../mods/connected/rallies/connected.toml");
+        let rally = Rally::parse(&ModId::new("connected").unwrap(), "connected", text).unwrap();
+        assert_eq!(rally.drives.len(), STAGES);
+        assert_eq!(rally.arcade.rivals, Some(85));
+        assert_eq!(rally.arcade.pace, Some((1000, 800)));
+    }
+
+    #[test]
     fn arcade_rivals_out_of_the_limits_are_refused_with_the_reason() {
         let why = |t: &str| read(t).unwrap_err();
         assert!(why("[arcade]\nrivals = 0").contains("1 to 89 rivals"));

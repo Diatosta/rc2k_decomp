@@ -3,6 +3,14 @@
 # simulation's order, the game's own; the arcade lists them the other way round, as it does the game's rallies.
 name = "Connected"
 
+# The arcade's rivals for every drive: the game's last level's (85 rivals, the first on the grid at the full pace and
+# the last at 0.8 of it). A drive is a whole country joined, as long as a level's six stages together, so no drive is
+# given an easier level's field.
+[arcade]
+rivals = 85
+pace_first = 1.0
+pace_last = 0.8
+
 # `document` names the file the join editor keeps a drive's hand work in (its way is added: `wales_fwd`,
 # `wales_back`); a drive of a rally of another mod that has none gets a name made of its mod, rally and place.
 [[drive]]
