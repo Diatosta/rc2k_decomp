@@ -1725,7 +1725,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
             editor.objects.mouse_turns(ui.io().mouse_delta()[0]);
             let notches =
                 rc2k_core::stage_edit::wheel::steps(&mut editor.wheel_sum, ui.io().mouse_wheel());
-            if notches != 0 {
+            if notches != 0 && ui.io().key_shift() {
                 editor.objects.wheel(notches);
             }
         }
@@ -2192,14 +2192,17 @@ pub(super) fn begin_turn(editor: &mut Editor) {
             return;
         }
         let pose = Pose::of(&editor.image.faces[first as usize]);
+        let tool = editor.objects.pose();
         editor.objects.set_pose(super::objects::ToolPose {
             degrees: super::objects::degrees_of(pose.yaw),
             lean: pose.lean,
             lean_heading: pose.lean_heading,
             size: Some(pose.size),
         });
+        editor.objects.begin_turning(Some(tool));
+    } else {
+        editor.objects.begin_turning(None);
     }
-    editor.objects.begin_turning(of_selection);
     editor.message =
         "turning the object: move the mouse or type degrees; X or Z tips it about that \
                       axis, Y turns it, S sizes it; Enter keeps it, Esc gives it back"
@@ -2236,6 +2239,9 @@ pub(super) fn keep_turn(editor: &mut Editor) {
     let Some(turning) = editor.objects.turning.clone() else {
         return;
     };
+    // What the change came to, before the tool takes its own pose back.
+    let size = editor.objects.size;
+    let degrees = editor.objects.degrees;
     editor.objects.keep_turning();
     if !turning.of_selection {
         editor.message = format!(
@@ -2253,13 +2259,13 @@ pub(super) fn keep_turn(editor: &mut Editor) {
         return;
     }
     match turning.axis {
-        Axis::Upright => turn_selected(editor, Turn::To(editor.objects.degrees)),
+        Axis::Upright => turn_selected(editor, Turn::To(degrees)),
         Axis::Level(axis) => {
             let by = f64::from(turning.amount);
             pose_selected(editor, "tipped", |own| tipped(own, axis, by));
         }
         Axis::Size => {
-            let Some(size) = editor.objects.size else {
+            let Some(size) = size else {
                 return;
             };
             pose_selected(editor, "sized", |own| Pose { size, ..own });

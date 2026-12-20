@@ -424,6 +424,9 @@ pub struct Turning {
     pub typed: String,
     /// Whether it is the selected objects of the course that are changed (and not the tool's).
     pub of_selection: bool,
+    /// The tool's own pose while the selected objects' is shown in its place: it comes back when
+    /// the change is kept or given up.
+    pub tool_pose: Option<ToolPose>,
 }
 
 /// What the New object tool holds.
@@ -517,15 +520,17 @@ impl ObjectTool {
         self.degrees = (self.degrees + by).rem_euclid(FULL);
     }
 
-    /// R: the turn by the mouse begins (of the selected objects of the course, or the tool's).
-    pub fn begin_turning(&mut self, of_selection: bool) {
+    /// R: the turn by the mouse begins, of the tool's object or, given the tool's own pose to keep
+    /// (`tool_pose`) while the first one's is in its place, of the selected objects of the course.
+    pub fn begin_turning(&mut self, tool_pose: Option<ToolPose>) {
         self.turning = Some(Turning {
             before: self.pose(),
             axis: Axis::Upright,
             amount: 0.0,
             from: 0.0,
             typed: String::new(),
-            of_selection,
+            of_selection: tool_pose.is_some(),
+            tool_pose,
         });
     }
 
@@ -546,15 +551,19 @@ impl ObjectTool {
         self.set_pose(before);
     }
 
-    /// The change kept as it is (Enter or a click).
+    /// The change kept as it is (Enter or a click): the tool's own pose comes back after a change
+    /// of the selected objects.
     pub fn keep_turning(&mut self) {
-        self.turning = None;
+        if let Some(tool) = self.turning.take().and_then(|t| t.tool_pose) {
+            self.set_pose(tool);
+        }
     }
 
-    /// The change given up (Escape): the pose it had.
+    /// The change given up (Escape): the pose it had (the tool's own, after a change of the selected
+    /// objects).
     pub fn cancel_turning(&mut self) {
         if let Some(turning) = self.turning.take() {
-            self.set_pose(turning.before);
+            self.set_pose(turning.tool_pose.unwrap_or(turning.before));
         }
     }
 
@@ -755,7 +764,7 @@ mod tests {
         };
         tool.mouse_turns(100.0);
         assert!((tool.degrees - 10.0).abs() < 1e-3, "not turning yet");
-        tool.begin_turning(false);
+        tool.begin_turning(None);
         tool.mouse_turns(100.0);
         assert!((tool.degrees - 60.0).abs() < 1e-3);
         for c in "45x".chars() {
@@ -779,7 +788,7 @@ mod tests {
         tool.cancel_turning();
         assert!((tool.degrees - 10.0).abs() < 1e-3);
         assert!(tool.turning.is_none());
-        tool.begin_turning(false);
+        tool.begin_turning(None);
         tool.type_char('-');
         tool.type_char('9');
         tool.type_char('0');
@@ -793,7 +802,7 @@ mod tests {
             degrees: 90.0,
             ..ObjectTool::default()
         };
-        tool.begin_turning(true);
+        tool.begin_turning(Some(ToolPose::default()));
         tool.mouse_turns(20.0);
         assert!((tool.degrees - 100.0).abs() < 1e-3);
         // X starts again from before R: a tip, the turn as it was.
@@ -822,14 +831,10 @@ mod tests {
         tool.wheel(3);
         assert_eq!(tool.size, Some(19));
         assert_eq!(tool.preview(own).size, 19);
+        // Given up: the tool's own pose comes back (it was a change of the selected objects).
         tool.cancel_turning();
-        assert_eq!(
-            tool.pose(),
-            ToolPose {
-                degrees: 90.0,
-                ..ToolPose::default()
-            }
-        );
+        assert_eq!(tool.pose(), ToolPose::default());
+        tool.degrees = 90.0;
         // Out of a change, the wheel turns.
         tool.wheel(1);
         assert!((tool.degrees - 105.0).abs() < 1e-3);
