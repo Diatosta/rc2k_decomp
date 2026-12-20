@@ -9,8 +9,8 @@ use rc2k_core::programs::limits::MAX_FILE_BYTES;
 use rc2k_core::race::stage_files::StagePrefsFile;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::objects::{
-    Model, ObjectChoice, StageObjects, by_picture, catalogue, model_file, model_pictures,
-    model_words, numbered_pictures, picture_of,
+    Model, NATURAL_SIZE, ObjectChoice, StageObjects, Stance, by_picture, catalogue, model_file,
+    model_pictures, model_words, new_record, numbered_pictures, picture_of,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -42,7 +42,7 @@ pub struct ThumbSource {
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub choice: ObjectChoice,
-    /// How far across and how high the model is, in metres.
+    /// How far across and how high the object is drawn, in metres (its model at its record's size).
     pub size: (f32, f32),
     /// The stage whose pictures draw it, and the picture places it needs filled in a stage that
     /// has none there (texture kind, picture).
@@ -170,7 +170,12 @@ impl Catalogue {
     /// The models the mods in force add, listed like the game's: each drawn with the pictures its
     /// mod gives its texture kinds (its skins), put with a marker record of any game object.
     fn list_mod_models(&mut self) {
-        let Some(record) = self.entries.first().map(|e| e.choice.record) else {
+        // Drawn as large as it is modelled.
+        let Some(record) = self
+            .entries
+            .first()
+            .map(|e| new_record(&e.choice.record, NATURAL_SIZE))
+        else {
             return;
         };
         let assets = crate::mods::assets();
@@ -198,7 +203,7 @@ impl Catalogue {
                 .filter_map(|&w| Some((u32::from(w), picture_of(w, &[])?)))
                 .chain(places.iter().map(|&n| (by_picture(n), n)))
                 .collect();
-            let size = model.size();
+            let size = model.drawn_size(&Stance::of(&record));
             self.entries.push(Entry {
                 choice: ObjectChoice {
                     kind: asset.kind,
@@ -293,7 +298,7 @@ impl Catalogue {
             .chain(numbered.iter().map(|&n| (n, n)))
             .chain(outright.iter().map(|&n| (by_picture(n), n)))
             .collect();
-        let size = model.size();
+        let size = model.drawn_size(&Stance::of(&choice.record));
         self.entries.push(Entry {
             choice,
             size,
