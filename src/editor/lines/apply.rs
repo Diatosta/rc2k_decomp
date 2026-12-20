@@ -337,11 +337,24 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
             stored,
         )
     };
-    let finished = editor.extras_to_save().and_then(|mut extras| {
-        if let Some((_, tables)) = &gates {
-            merge_tables(&mut extras, tables);
-        }
-        road_apply::finish(&laid, editor.session.lines(), editor.stage, &extras, &label)
+    // The view's reach the stage's settings give: the faces one view holds are counted with it.
+    let reach = crate::editor::objects::stage_prefs(editor)
+        .map(|prefs| rc2k_core::stage_edit::view_room::most_reach(&prefs.reach_by_level()))
+        .ok_or_else(|| "the stage's settings cannot be read".to_owned());
+    let finished = reach.and_then(|reach| {
+        editor.extras_to_save().and_then(|mut extras| {
+            if let Some((_, tables)) = &gates {
+                merge_tables(&mut extras, tables);
+            }
+            road_apply::finish(
+                &laid,
+                editor.session.lines(),
+                editor.stage,
+                &extras,
+                &label,
+                reach,
+            )
+        })
     });
     let finished = match finished {
         Ok(finished) => finished,

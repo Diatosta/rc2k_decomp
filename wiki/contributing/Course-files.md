@@ -35,7 +35,12 @@ below describes the unpacked bytes. (If an unpacked copy exists at
 | Points | after the faces | point count × `0x0C` |
 
 The file ends with the last point. The game gives a course `0xF00000` bytes of room; the
-space after the points is used for points it makes while drawing.
+space after the points is used for points it makes while drawing. A mod's course (a stage of a mod,
+or a game's stage with a mod's edits) may be larger, up to 64 MB (`MOD_COURSE_ROOM`): one past
+`0xF00000` is held whole in memory, as a course a mod's program builds, with `0xF00000` bytes of
+room after its points; one within it is read as the game's own are. Faces and cells name points
+and faces by number (dwords), so the layout has no offset that limits the size; the binding limit
+is the faces' (524,287).
 
 ### Header
 

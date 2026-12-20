@@ -267,8 +267,9 @@ bytes. The stage editor writes the plain format whenever every texture is below 
 
 A course is refused (the whole mod is, naming the file) when it is not one the game can run:
 
-- The file is over 15 728 640 bytes:
-  `stages/flat/cdat00c: the course is N bytes, more than the 15728640 the game has room for`
+- The file is over 67 108 864 bytes (64 MB, the room for a mod's course; the game's own stages have 15 MB, and a
+  mod's course past that is held whole in memory, as a course a mod's program builds is):
+  `stages/flat/cdat00c: the course is N bytes, more than the 67108864 the game has room for`
 - The file cannot be read as a course:
   `stages/flat/cdat00c: not a course file: ...`
 - No faces, or too many:

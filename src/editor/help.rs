@@ -311,7 +311,7 @@ const TOPICS: [Topic; 28] = [
             ),
             Block::Heading("Land face size"),
             Block::Text(
-                "Where the land follows the roads (the main road's Line tab), Land face size lays the land in faces of 16 m (as before), 8, 4, 2 or 1 m, so the Sculpt tool and its Bumps can shape it finely: the roads' own ground at that size, and the land past it out to the Finer land reach (past it, as before). The picture repeats as before and the land stays one surface with the roads. Each halving is about four times the faces; Apply tells the faces and the course's size against the game's room, and refuses a stage past it with the reason.",
+                "Where the land follows the roads (the main road's Line tab), Land face size lays the land in faces of 16 m (as before), 8, 4, 2 or 1 m, so the Sculpt tool and its Bumps can shape it finely: the roads' own ground at that size, and the land past it out to the Finer land reach (past it, as before). The picture repeats as before and the land stays one surface with the roads. Each halving is about four times the faces; Apply tells the faces against the game's 524,287, the course's megabytes against the 64 MB room for a mod's course and the most faces one view of the race may hold against its 65,536 (and where), and refuses a stage past any of them with the reason (a larger land face size or a shorter finer land reach).",
             ),
             Block::Heading("Fords"),
             Block::Text(
