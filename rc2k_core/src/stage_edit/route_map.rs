@@ -561,7 +561,8 @@ mod tests {
         let (page, _) = page_of_straight(150.0);
         let picture = super::super::menu_picture::render(&page).unwrap();
         let [start, finish] = picture.markers.unwrap();
-        let apart = f64::from(start.0 - finish.0).hypot(f64::from(start.1 - finish.1));
+        let apart =
+            (f64::from(start.0 - finish.0).powi(2) + f64::from(start.1 - finish.1).powi(2)).sqrt();
         assert!(apart > 200.0, "{apart}");
     }
 
