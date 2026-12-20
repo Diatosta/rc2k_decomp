@@ -17,7 +17,7 @@ A program of this kind is presentation only. It cannot change a race, and nothin
 | A mod's own entries | `menu.entries`, `menu.pick` | The mod's page of the Mods list (place `mods.pages`) and the rally modes menu (place `rally.modes`) |
 | A mod's own pages | `page.build`, `page.event` | The page screen, opened by `OpenPage` ([Pages](#pages)) |
 | The game's own car choice screen, with the cars and notes the program names | `PickCar`, then `car.picked` | The car choice screen ([The car choice](#the-car-choice)) |
-| The game's own question, welcome picture, choice of players, ring of objects and stage choice, with the program's words, picture and offer | `ShowScreen`, then `screen.closed` | The screens themselves ([Showing the game's screens](#showing-the-games-screens)) |
+| The game's own question, welcome picture, choice of players, ring of objects, stage choice, stage page and itinerary, with the program's words, picture and offer | `ShowScreen`, then `screen.closed` | The screens themselves ([Showing the game's screens](#showing-the-games-screens)) |
 | A piece of HUD | `hud.frame` | Each frame of a race or a replay, for each player's view |
 | A section of the debug window | `debug.section` | The Teleport tab, in builds that have the debug window |
 | An editor mode | the editor events | The stage editor, in builds that have it |
@@ -1251,6 +1251,8 @@ screen closes. `screen` is a `GameScreen`:
 | `GameScreen::Players(PlayersScreen { title, fewest, most })` | the title and the fewest and most players (1 to 4, the fewest first) | the single rally's ring of helmets, with the numbers of players taking turns from `fewest` to `most` only (the split screens are left out: a program's race has none) | `Count(n)` for Enter; `Back` for Escape or the way back |
 | `GameScreen::Ring(RingScreen { title, items, start })` | the title, 1 to 64 `RingItem { label, object, locked }` (the label, the item's object as an entry's, `Some(reason)` for one that cannot be taken) and the item in front at first (from 0) | the rally modes menu's ring with the program's items in place of the game's objects, the label of the item in front at the bottom, and the way back | `Index(i)` for Enter on item `i` (a locked one plays the "closed" sound); `Back` for Escape or the way back |
 | `GameScreen::ChooseStage(StageChoice { title, rallies, backwards })` | the title, 1 to 64 rallies by their ids (`game:0`, `modid:name`), each once, and whether the stages may be driven backwards | the single rally's stage choice: the map, the length, the surface and the best times of the stage shown, its rally row turning through the program's rallies only; with `backwards` false the set row does not change | `Stage(StageRef { place, backwards })` for Enter, the stage as `CourseRef::Stage` takes it; `Back` for Escape, without the "leave?" question |
+| `GameScreen::StageDetails(StagePage { title, stages, heading, start, weather, note, records })` | the title, 1 to 64 stages (`StageRef`), the line over the stage (up to 48 characters), its start (minutes after midnight, 0 to 1439), the weather's words (up to 64 characters, one line), the description (up to 320 characters, line breaks allowed) and whether the best time and top speed are shown; an empty text or `None` leaves the stage's own | the championship's page before a stage: the stage on the map with its start and finish, its time and length, its surface and weather, its description, its best time and top speed. With one stage it is the page with the "continue" button; with more it is the page the service area opens, whose heading button's arrows (Left, Right) turn through the stages | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
+| `GameScreen::Itinerary(Itinerary { title, heading, rows, marked })` | the title, the line over the list (up to 48 characters), 1 to 13 rows, `ItineraryRow::Stage { name, metres, start }` or `ItineraryRow::Service { name, start }` (names up to 32 characters; a service's empty name is the game's own, "service area A", "B", ... in turn; lengths 0 to 1 000 000 metres, 0 for none; times in minutes after midnight), and the row in the marked colours (a stage's, from 0; `None` for none) | the championship's itinerary before a rally: the rows over the map of Britain, each stage numbered 1, 2, 3 down the list with its name, its length in the player's units and its start, each service with its name and time | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
 
 Every text may be a `text:<key>` of the mod's texts, in the player's language, and is cut to fit its place. The title
 is drawn in capitals, as the game's own titles are. A `Picture`'s source is any `PictureSource` a page takes but
@@ -1265,6 +1267,39 @@ modes menu does, one item at a time, however many items it has. The stage choice
 the single rally, and rallies of stages: a rally of drives, or of a course a program builds, has no stages to choose
 and stops the program. A screen of a choice changes nothing of the game's own choices: the next time the player opens
 the game's own players, rally modes or stage choice, they are as they were.
+
+A stage page's stages are those the single rally's stage choice offers: the game's stages, either way round, and the
+stages of the mods' rallies of stages. A number no such rally lists ("the stage N is not one the stage choice offers")
+stops the program. Each is shown as the game shows it on that choice: its map (a mod stage's own picture when it has
+one), its length, surface and temperature, and, with `records`, its best time and top speed from the game's tables
+(a stage driven the other way has that way's records, as the stage choice shows them). What the program gives replaces only its own line: the heading
+over the stage (empty: the stage's rally's name), the start (the finish moves with it), the weather's words and the
+description (wrapped into its box, as a mod stage's `description`). The stage's heading ("stage 2/6: ...") is the
+stage's own. The game's speech for its stages is not played. The itinerary's rows are the program's alone: nothing of
+them is read from a rally. On the stage choice, the stage page and the itinerary the line "mod: ..." is at the top
+left, where these screens have room.
+
+```rust
+// The page before the program's next stage, in its own words; the best times left out.
+let mut page = StagePage::new(vec![StageRef::new(62, false)]);
+page.heading = "text:cup_rally".into();
+page.start = Some(7 * 60 + 45); // 7:45
+page.weather = "text:cup_weather".into();
+page.records = false;
+Action::ShowScreen(Box::new(ScreenSpec::new(NEXT_STAGE_TOKEN, GameScreen::StageDetails(page))))
+```
+
+```rust
+// The program's rally as the game's itinerary lists it: a service, then two stages, the first marked.
+let mut itinerary = Itinerary::new(vec![
+    ItineraryRow::Service { name: String::new(), start: 8 * 60 + 30 }, // "service area A"
+    ItineraryRow::Stage { name: "Quarry run".into(), metres: 8_400, start: 9 * 60 },
+    ItineraryRow::Stage { name: "Forest loop".into(), metres: 12_750, start: 9 * 60 + 40 },
+]);
+itinerary.heading = "text:cup_rally".into();
+itinerary.marked = Some(1);
+Action::ShowScreen(Box::new(ScreenSpec::new(ITINERARY_TOKEN, GameScreen::Itinerary(itinerary))))
+```
 
 When the screen is closed the game calls `screen.closed` with `ScreenClosedIn { token, answer }`, and runs the verb
 the program answers, as for a pick: `Nothing` takes the player back where the verb came from (the menu, or the page,
@@ -1297,7 +1332,7 @@ What the game does not do:
 - **Nothing kept**: a screen changes nothing of the game's. It is not in a replay, and the game's records and saved
   games are never written from it (a mod keeps its own state in its [store](#the-programs-own-store)).
 
-The list of screens grows with the game (the results tables, the stage pages, ...); a `match` over `GameScreen` or
+The list of screens grows with the game (the results tables, the reviews, ...); a `match` over `GameScreen` or
 `ScreenAnswer` needs a `_ =>` arm. [Sample mods: widgets gallery](Sample-mods) shows every screen from its page
 "Game screens".
 

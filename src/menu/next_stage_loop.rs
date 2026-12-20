@@ -40,7 +40,11 @@ pub const SCREEN: Screen = Screen {
     background: &[Step::Call(Callee::DrawStageMap)],
     after_first_frame: &[Step::Call(Callee::PlayStageSpeech)],
     after: &[Step::Call(Callee::StopStream)],
-    asking: Some(Asking { ..Asking::DEFAULT }),
+    asking: Some(Asking {
+        // A program's stage page is left by Escape without the question.
+        unless: Some(|_| u32::from(crate::menu::program_screen::is_open())),
+        ..Asking::DEFAULT
+    }),
     frames: Frames {
         each_frame: &[Step::Call(Callee::StepCarStream)],
         ..Frames::DEFAULT
