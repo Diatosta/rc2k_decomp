@@ -268,6 +268,8 @@ fn a_program_is_made_when_first_needed_and_its_frame_is_a_checked_draw_list() {
     };
     assert_eq!(list.commands.len(), 1);
     assert_eq!(host.status("hud"), Some(Status::Running));
+    // A short call counts in the average of the mod's HUD time.
+    assert!(!host.hud_call_uncounted("hud"));
     // The instance lives on, and a call for a piece it did not register is not made.
     assert!(matches!(
         host.call("hud", &hud_call(), &mut sources),
@@ -673,6 +675,8 @@ fn a_hud_frame_that_never_ends_is_skipped_then_its_piece_is_switched_off_and_the
     );
     // Waiting: the instance of an abandoned call is thrown away and made again at the next call.
     assert_eq!(host.status("slow"), Some(Status::Waiting));
+    // Its time is left out of the average of the mod's HUD time.
+    assert!(host.hud_call_uncounted("slow"));
     assert_eq!(
         host.call("slow", &hud_call(), &mut sources),
         CallResult::Off
