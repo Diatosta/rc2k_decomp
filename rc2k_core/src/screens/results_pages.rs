@@ -32,23 +32,33 @@ pub enum Work {
     RowEnd,
 }
 
-/// The string a row shows in place of a missing time.
+/// The string a row shows in place of a missing time ("retired").
 const NO_TIME_STRING: u32 = 0x4FA;
 
-/// A time of 0x36EE8A: not timed (string 0x4FB in place of 0x4FA).
+/// A time of 0x36EE8A: not timed (string 0x4FB, "did not finish", in place of 0x4FA).
 pub const NOT_TIMED: u32 = 0x36EE8A;
 
 /// The rows a results or standings page shows.
 pub const PAGE_ROWS: u32 = 10;
 
 /// The heading.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Heading {
     /// The title string at (0x310, 0x30) and the stage's name at (0x2EB, 0x77).
     Titles { title: u32, name: u32 },
     /// Drawn by the caller already (`screens::draw_record_heading`).
     Drawn,
+    /// A program's own lines (the game's ANSI bytes, no NUL): the first where the stage's name
+    /// is, the second under it where the record heading has its stage line. A program's title
+    /// is in the title bar, drawn with the mod's line (`screens::program_screen`).
+    Own {
+        first: Vec<u8>,
+        second: Option<Vec<u8>>,
+    },
 }
+
+/// Where the record heading's stage line stands: under the stage's name.
+const SECOND_LINE_Y: i32 = 0x91;
 
 /// A row: an entry of the ranked times.
 #[derive(Clone, Copy, Debug)]
@@ -67,28 +77,123 @@ pub struct Row<T> {
     pub car: u32,
 }
 
-/// One page: `first` the time the gaps are from, `first_row` the list's row the page starts at.
-/// Sprites take the palette where the last text ended.
-#[allow(clippy::too_many_arguments)] // one page's parts
+/// What one results page shows, whether the game's ranked times or a program's table: its
+/// heading, the time the gaps are from (`first`), the list's row the page starts at
+/// (`first_row`, from 1) and the page's rows, at most `PAGE_ROWS`.
+#[derive(Clone, Debug)]
+pub struct ResultsView<T> {
+    pub heading: Heading,
+    pub first: u32,
+    pub first_row: u32,
+    pub rows: Vec<Row<T>>,
+}
+
+/// The most pixels a program's heading line takes: it ends where the game's ends, and starts
+/// clear of the line that names the mod at the top left.
+pub const HEADING_ROOM: i32 = 520;
+/// The most pixels a program's name takes: its column, up to the car's picture.
+pub const NAME_ROOM: i32 = 0x1AE - 0xFA - 4;
+
+/// The first row of the page a program's table opens on: the page of ten that holds its first
+/// marked row, as the game's own results open on the player's page; the first page when no row
+/// is marked.
+pub fn program_first_row(table: &rc2k_program::screen::ResultsTable) -> u32 {
+    let marked = table.rows.iter().position(|row| row.marked);
+    marked.map_or(1, |at| (at as u32 / PAGE_ROWS) * PAGE_ROWS + 1)
+}
+
+impl<T> ResultsView<T> {
+    /// The page from `first_row` (from 1) of a program's table (its texts already in the
+    /// player's language): `fit(text, font, room)` gives a text's bytes cut to `room` pixels in
+    /// `font`, `row_of(row, name)` the row's name to draw and its car's sprite number (the
+    /// game's look-ups). The rows are numbered down the list from 1; the gaps are from the first
+    /// row's time; a time is shown in hundredths of a second.
+    pub fn of_program<E>(
+        table: &rc2k_program::screen::ResultsTable,
+        first_row: u32,
+        fit: &mut dyn FnMut(&str, Font, i32) -> Vec<u8>,
+        row_of: &mut dyn FnMut(usize, Vec<u8>) -> Result<(T, u32), E>,
+    ) -> Result<ResultsView<T>, E> {
+        use rc2k_program::screen::ResultTime;
+        let hundredths = |ms: u32| ms / 10;
+        let first = match table.rows.first().map(|row| row.time) {
+            Some(ResultTime::Time(ms)) => hundredths(ms),
+            _ => 0,
+        };
+        let heading = Heading::Own {
+            first: fit(&table.heading, Font::StageName, HEADING_ROOM),
+            second: (!table.subheading.is_empty())
+                .then(|| fit(&table.subheading, Font::StageName, HEADING_ROOM)),
+        };
+        let start = first_row.saturating_sub(1) as usize;
+        let mut rows = Vec::new();
+        for (at, row) in table
+            .rows
+            .iter()
+            .enumerate()
+            .skip(start)
+            .take(PAGE_ROWS as usize)
+        {
+            let font = if row.marked {
+                Font::PlayerName
+            } else {
+                Font::Name
+            };
+            let (name, car) = row_of(at, fit(&row.name, font, NAME_ROOM))?;
+            let (finished, not_timed, time) = match row.time {
+                ResultTime::Time(ms) => (true, false, hundredths(ms)),
+                // The game's words: "retired" for a row with no time, "did not finish" for one
+                // not timed.
+                ResultTime::Retired => (false, false, 0),
+                ResultTime::NotFinished => (false, true, 0),
+            };
+            rows.push(Row {
+                player: row.marked,
+                position: at as u32 + 1,
+                name,
+                finished,
+                not_timed,
+                time,
+                nation: u32::from(row.nation),
+                car,
+            });
+        }
+        Ok(ResultsView {
+            heading,
+            first,
+            first_row,
+            rows,
+        })
+    }
+}
+
+/// One page. Sprites take the palette where the last text ended.
 pub fn results_page<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
-    heading: Heading,
-    first: u32,
-    first_row: u32,
+    view: &ResultsView<S::Text>,
     show_hours: bool,
-    rows: &[Row<S::Text>],
 ) -> Result<(), S::Error> {
-    if let Heading::Titles { title, name } = heading {
-        s.string(Font::Title, title, 0x310, 0x30)?;
-        s.string(Font::StageName, name, 0x2EB, 0x77)?;
+    match &view.heading {
+        Heading::Titles { title, name } => {
+            s.string(Font::Title, *title, 0x310, 0x30)?;
+            s.string(Font::StageName, *name, 0x2EB, 0x77)?;
+        }
+        Heading::Drawn => {}
+        Heading::Own { first, second } => {
+            s.line(Font::StageName, first, 0x2EB, 0x77)?;
+            if let Some(second) = second {
+                s.line(Font::StageName, second, 0x2EB, SECOND_LINE_Y)?;
+            }
+        }
     }
+    let (first, first_row) = (view.first, view.first_row);
     s.string(Font::Place, 0x484, 0xC8, 0xDC)?;
     s.string(Font::Name, 0x485, 0xFA, 0xDC)?;
     s.string(Font::Name, 0x47F, 0x1F4, 0xDC)?;
     s.keep(Work::Row, first_row);
     s.keep(Work::RowEnd, first_row.wrapping_add(PAGE_ROWS));
     let mut y = 0xF0i32;
-    for (n, r) in rows.iter().enumerate() {
+    for (n, r) in view.rows.iter().enumerate() {
         let (place, name, time_font) = if r.player {
             (Font::PlayerPlace, Font::PlayerName, Font::PlayerTime)
         } else {
@@ -395,11 +500,16 @@ mod tests {
             row(2, false, false),
         ];
         let mut s = Record::default();
-        let heading = Heading::Titles {
-            title: 0x4EA,
-            name: 0x300,
+        let view = ResultsView {
+            heading: Heading::Titles {
+                title: 0x4EA,
+                name: 0x300,
+            },
+            first: 1000,
+            first_row: 3,
+            rows: rows.to_vec(),
         };
-        results_page(&mut s, heading, 1000, 3, false, &rows).unwrap();
+        results_page(&mut s, &view, false).unwrap();
         assert_eq!(s.0[0], "Title s4ea 0x310 0x30");
         assert!(s.0.contains(&"keep RowEnd 13".to_string()));
         assert!(s.0.contains(&"PlayerPlace s579 0x276 0x109".to_string()));
@@ -407,6 +517,89 @@ mod tests {
         assert!(s.0.contains(&"Name s4fb 0x1ef 0x122".to_string()));
         assert!(s.0.contains(&"sprite 0x1e 0xd2 0x122".to_string()));
         assert_eq!(s.0.last().unwrap(), "keep Row 6");
+    }
+
+    #[test]
+    fn a_programs_table_opens_on_its_marked_page_with_its_own_lines() {
+        use rc2k_program::screen::{ResultRow, ResultTime, ResultsTable};
+        let mut rows: Vec<ResultRow> = (0..14)
+            .map(|n| {
+                ResultRow::new(
+                    format!("D{n}"),
+                    n as u8,
+                    "game:1",
+                    ResultTime::Time(60_000 + n * 1_005),
+                )
+            })
+            .collect();
+        rows.push(ResultRow::new("Late", 3, "game:2", ResultTime::Retired));
+        rows.push(ResultRow::new("Gone", 4, "game:2", ResultTime::NotFinished));
+        rows[12].marked = true;
+        let mut table = ResultsTable::new("Results", "Cup rally", rows);
+        assert_eq!(program_first_row(&table), 11);
+        table.rows[12].marked = false;
+        assert_eq!(
+            program_first_row(&table),
+            1,
+            "no row marked: the first page"
+        );
+        table.rows[9].marked = true;
+        assert_eq!(program_first_row(&table), 1);
+        table.rows[9].marked = false;
+        table.rows[12].marked = true;
+        table.subheading = "Stage 1/6".into();
+        let mut fitted = Vec::new();
+        let view = ResultsView::of_program(
+            &table,
+            11,
+            &mut |text, font, room| {
+                fitted.push((text.to_owned(), font, room));
+                text.as_bytes().to_vec()
+            },
+            &mut |at, name| Ok::<_, ()>((at as u32 * 100 + name.len() as u32, 0x18)),
+        )
+        .unwrap();
+        assert_eq!(
+            view.heading,
+            Heading::Own {
+                first: b"Cup rally".to_vec(),
+                second: Some(b"Stage 1/6".to_vec())
+            }
+        );
+        assert_eq!(view.first, 6_000, "the first row's time, in hundredths");
+        assert_eq!(view.first_row, 11);
+        assert_eq!(view.rows.len(), 6, "rows 11 to 16 of 16");
+        let marked = view.rows[2];
+        assert!(marked.player && marked.position == 13 && marked.finished);
+        assert_eq!(
+            marked.time,
+            6_000 + 12 * 100 + 6,
+            "12 060 ms cut to hundredths"
+        );
+        assert_eq!(marked.name, 12 * 100 + 3);
+        assert_eq!(marked.nation, 12);
+        let (late, gone) = (view.rows[4], view.rows[5]);
+        assert!(
+            !late.finished && !late.not_timed,
+            "retired: the game's word for a row with no time"
+        );
+        assert!(
+            !gone.finished && gone.not_timed,
+            "did not finish: the game's word for a row not timed"
+        );
+        assert!(fitted.contains(&("D12".to_owned(), Font::PlayerName, NAME_ROOM)));
+        assert!(fitted.contains(&("D11".to_owned(), Font::Name, NAME_ROOM)));
+        assert!(fitted.contains(&("Cup rally".to_owned(), Font::StageName, HEADING_ROOM)));
+        // Drawn: the program's two lines, no title of the game's (the title bar is the program's).
+        let mut s = Record::default();
+        let view = ResultsView {
+            rows: Vec::new(),
+            ..view
+        };
+        results_page(&mut s, &view, false).unwrap();
+        assert_eq!(s.0[0], "StageName \"Cup rally\\0\" 0x2eb 0x77");
+        assert_eq!(s.0[1], "StageName \"Stage 1/6\\0\" 0x2eb 0x91");
+        assert!(!s.0.iter().any(|line| line.starts_with("Title")));
     }
 
     #[test]

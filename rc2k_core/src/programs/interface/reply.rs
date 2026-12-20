@@ -110,6 +110,14 @@ pub fn resolve_texts(
                     }
                 }
             }
+            GameScreen::Results(table) => {
+                each(&mut table.title)?;
+                each(&mut table.heading)?;
+                each(&mut table.subheading)?;
+                for row in &mut table.rows {
+                    each(&mut row.name)?;
+                }
+            }
         },
         Decoded::Page(page) => {
             each(&mut page.title)?;

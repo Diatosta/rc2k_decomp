@@ -12,9 +12,10 @@ pictures. A fourth button opens a page whose buttons show the game's own screens
 offer: the game's yes or no question, the game's welcome screen with a picture of the mod's own, the single rally's
 choice of players offering two to four, the rally modes menu's ring with five objects of the mod's (one of them
 locked), the stage choice with two of the game's rallies, the page before a stage with the mod's own words over
-one of the game's stages, the same page turning through three stages, and the itinerary of a rally of the mod's own.
-Each says "mod: Widgets gallery" under its title (at the top left on the stage choice, the stage pages and the
-itinerary), and
+one of the game's stages, the same page turning through three stages, the itinerary of a rally of the mod's own, and
+the results table of that rally (fifteen drivers, the player's row marked, opened on its page of ten).
+Each says "mod: Widgets gallery" under its title (at the top left on the stage choice, the stage pages, the
+itinerary and the results table), and
 the page then shows how it was closed ("Last answer": the answer, the number of players, the ring's item, or the
 stage by its number and way). A change made on
 one page is kept while the game runs: the same switch, number and slider are on the page with two columns.
@@ -30,8 +31,8 @@ one page is kept while the game runs: the same switch, number and slider are on 
 6. On the page "Game screens", press the buttons: answer the question (left and right turn the answer, Enter
    gives it), leave the picture with Enter or Escape, take a number of players, an item of the ring (the locked
    stopwatch plays the "closed" sound) and a stage (left and right on the rally row turn between the two rallies);
-   on the turned stage page, left and right turn the stage; leave the stage pages and the itinerary with Enter or
-   Escape. The line "Last answer" says what the program was told.
+   on the turned stage page, left and right turn the stage; on the results table, Down then left and right turn
+   its pages; leave the stage pages, the itinerary and the results table with Enter or Escape. The line "Last answer" says what the program was told.
 
 ## The files
 

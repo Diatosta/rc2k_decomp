@@ -776,8 +776,10 @@ pub const MAX_STAGE_CHOICE_RALLIES: usize = 64;
 pub const MAX_STAGE_PAGE_STAGES: usize = 64;
 /// The most characters of the line over a stage's heading on a program's stage page or
 /// itinerary ([`StagePage::heading`](crate::screen::StagePage::heading),
-/// [`Itinerary::heading`](crate::screen::Itinerary::heading)). An answer over it is refused, and
-/// the program is stopped. A line too wide for its place is cut.
+/// [`Itinerary::heading`](crate::screen::Itinerary::heading)), and of each of the two lines over
+/// a program's results table ([`ResultsTable::heading`](crate::screen::ResultsTable::heading),
+/// [`ResultsTable::subheading`](crate::screen::ResultsTable::subheading)). An answer over it is
+/// refused, and the program is stopped. A line too wide for its place is cut.
 pub const MAX_STAGE_HEADING_CHARS: usize = 48;
 /// The most characters of the weather's words on a program's stage page
 /// ([`StagePage::weather`](crate::screen::StagePage::weather)). An answer over it is refused, and
@@ -803,6 +805,18 @@ pub const MAX_ITINERARY_METRES: u32 = 1_000_000;
 /// ([`StagePage::start`](crate::screen::StagePage::start), the rows of an
 /// [`Itinerary`](crate::screen::Itinerary)) is 0 (midnight) to `MINUTES_IN_A_DAY - 1` (23:59).
 pub const MINUTES_IN_A_DAY: u32 = 24 * 60;
+/// The most rows of a program's results table
+/// ([`ResultsTable::rows`](crate::screen::ResultsTable::rows)). The screen shows ten at a time
+/// and pages through the rest. An answer over it is refused, and the program is stopped.
+pub const MAX_RESULTS_ROWS: usize = 256;
+/// The most characters of a driver's name in a program's results table
+/// ([`ResultRow::name`](crate::screen::ResultRow::name)), as a name of the game's. An answer over
+/// it is refused, and the program is stopped. A name too wide for its column is cut.
+pub const MAX_RESULT_NAME_CHARS: usize = 31;
+/// The longest time a row of a program's results table may give
+/// ([`ResultTime::Time`](crate::screen::ResultTime::Time)), in milliseconds: just under ten
+/// hours, the most the game's results show as a time.
+pub const MAX_RESULT_TIME_MS: u32 = 36_000_000 - 10;
 
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);

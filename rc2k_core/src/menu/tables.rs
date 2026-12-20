@@ -139,9 +139,10 @@ mod tests {
     // The advanced screen's turn button then became the mods' list's selector (left and right
     // asked of `AdvancedPart`). The lists' hash changed with `DrawProgramScreen` at the end of
     // the stage pages' (the next stage's and the service area's) and the itinerary's draw lists
-    // (a program's stage page and itinerary).
+    // (a program's stage page and itinerary), and again with it at the end of the overall rally
+    // results' draw list (a program's results table).
     const FROZEN_MENUS: u64 = 0xd143_76d7_df1c_0a5d;
-    const FROZEN_LISTS: u64 = 0x16b3_1dd7_fe6a_833d;
+    const FROZEN_LISTS: u64 = 0x46df_96a7_31ae_817b;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
     /// step by saving, the others by loading.
