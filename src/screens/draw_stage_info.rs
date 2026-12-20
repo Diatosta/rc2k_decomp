@@ -70,10 +70,10 @@ const PROGRAM_HEADING_ROOM: i32 = 520;
 const PROGRAM_WEATHER_ROOM: i32 = 380;
 
 /// The page of a program's stage page, when one is open (`None` otherwise): the stage it is
-/// turned to, with the program's line over it (or the stage's rally's name), the stage's heading
-/// (`service`: built as the page's button, as the service area's page has it, and not drawn),
-/// the panel with what the program gives in place of the stage's own, and the records unless the
-/// program leaves them out. Returns whether the records' last text was too wide for its box.
+/// turned to, with the program's line over it (never the stage's rally's name), the stage's
+/// heading (`service`: built as the page's button, as the service area's page has it, and not
+/// drawn), the panel with what the program gives in place of the stage's own, and the records
+/// unless the program leaves them out. Returns whether the records' last text was too wide for its box.
 pub(super) fn draw_program_page(
     o: crate::owners::Owners<'static>,
     system: &System,
@@ -90,8 +90,8 @@ pub(super) fn draw_program_page(
     let mut fit = |font, text: &str, room| {
         (!text.is_empty()).then(|| crate::screens::program_screen::fit(font, text, room, canvas).0)
     };
+    let heading = fit(TITLE_FONT, &offer.heading, PROGRAM_HEADING_ROOM);
     let view = StagePageView {
-        heading: fit(TITLE_FONT, &offer.heading, PROGRAM_HEADING_ROOM),
         start: offer.start.map(rc2k_core::math::units::minutes_to_hhmm),
         weather: fit(
             crate::gfx::typefaces::fonts::NAME,
@@ -103,20 +103,10 @@ pub(super) fn draw_program_page(
         }),
         no_records: !offer.records,
     };
-    match &view.heading {
-        Some(words) => {
-            let mut line = words.clone();
-            line.push(0);
-            crate::text::draw_text::draw_text_at(TITLE_FONT, &line, TITLE_X, TITLE_Y, canvas)?;
-        }
-        None => label(
-            o.string_owners(),
-            canvas,
-            record.table.title(stages)?,
-            TITLE_FONT,
-            TITLE_X,
-            TITLE_Y,
-        )?,
+    // The interface refuses an empty heading; one a text key makes empty draws nothing.
+    if let Some(mut line) = heading {
+        line.push(0);
+        crate::text::draw_text::draw_text_at(TITLE_FONT, &line, TITLE_X, TITLE_Y, canvas)?;
     }
     if service {
         crate::screens::stage_panel::build_second_heading(o, record)?;

@@ -198,6 +198,14 @@ pub(crate) fn saved_player_count(o: Owners<'static>) -> Result<u32, Refused> {
     saved_head_word(o, crate::saves::gather_savegame::Head::PlayerCount)
 }
 
+/// The kind of event of the saved game in the slot's file, as its head has it.
+pub(crate) fn saved_event_kind(
+    o: Owners<'static>,
+) -> Result<rc2k_core::menu::event::EventKind, Refused> {
+    saved_head_word(o, crate::saves::gather_savegame::Head::EventKind)
+        .map(rc2k_core::menu::event::EventKind::from_word)
+}
+
 fn saved_head_word(
     o: Owners<'static>,
     which: crate::saves::gather_savegame::Head,

@@ -370,7 +370,8 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         | Cmd::BendRadius
         | Cmd::DeletePoints
         | Cmd::TakeLineAway
-        | Cmd::SelectWholeLine => {}
+        | Cmd::SelectWholeLine
+        | Cmd::WallAlongRoad => {}
         // The picture ops were done above.
         Cmd::LayFromAbove
         | Cmd::LayAlong

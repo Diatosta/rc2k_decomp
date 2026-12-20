@@ -285,10 +285,11 @@ pub enum Cmd {
     DeletePoints,
     TakeLineAway,
     SelectWholeLine,
+    WallAlongRoad,
 }
 
 /// How many commands there are.
-pub const COUNT: usize = Cmd::SelectWholeLine as usize + 1;
+pub const COUNT: usize = Cmd::WallAlongRoad as usize + 1;
 
 use Group::{Camera, Edit, File, Interface, Light, Picture, Tools, View, Windows};
 
@@ -993,6 +994,13 @@ pub const TABLE: [Info; COUNT] = [
         Edit,
         None,
         "chooses every point of the line being edited (to grab or delete them together)",
+    ),
+    edit(
+        Cmd::WallAlongRoad,
+        "Wall along this road",
+        Edit,
+        None,
+        "a new wall line tied to the road line being edited, along the whole road on the side clicked (Apply builds it)",
     ),
 ];
 

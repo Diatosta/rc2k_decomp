@@ -148,6 +148,9 @@ struct Live {
     /// The instructions the last editor call that finished ran (for the tests that bound them).
     #[cfg(test)]
     last_editor_fuel: u64,
+    /// The bytes of the module's memory at the end of the last editor call that finished.
+    #[cfg(test)]
+    last_editor_memory: u64,
     /// The instructions the last HUD call that finished ran (for the tests that bound them).
     #[cfg(test)]
     last_hud_fuel: u64,
@@ -394,6 +397,18 @@ impl InterfaceHost {
             .find(|p| p.spec.mod_id == mod_id)
             .and_then(|p| match &p.state {
                 State::Running(live) => Some(live.last_editor_fuel),
+                _ => None,
+            })
+    }
+
+    /// The bytes of the mod's module's memory at the end of its last finished editor call.
+    #[cfg(test)]
+    pub(crate) fn last_editor_memory(&self, mod_id: &str) -> Option<u64> {
+        self.programs
+            .iter()
+            .find(|p| p.spec.mod_id == mod_id)
+            .and_then(|p| match &p.state {
+                State::Running(live) => Some(live.last_editor_memory),
                 _ => None,
             })
     }
@@ -733,6 +748,8 @@ impl InterfaceHost {
             #[cfg(test)]
             last_editor_fuel: 0,
             #[cfg(test)]
+            last_editor_memory: 0,
+            #[cfg(test)]
             last_hud_fuel: 0,
         })
     }
@@ -885,6 +902,7 @@ impl InterfaceHost {
                 #[cfg(test)]
                 {
                     live.last_editor_fuel = output.stats.fuel;
+                    live.last_editor_memory = output.stats.memory;
                 }
                 // What the player did is told in the log with what it took (a command over a
                 // whole selection is the program's heaviest call); a tool's events, the panels

@@ -65,7 +65,7 @@ pub fn mode() -> ModeSpec {
                Del deletes the picked faces from the built course.\n\
                Ctrl+J merges the picked places.\n\
                Ctrl+T gives the other selected faces the picture of the one clicked last.\n\
-               The coordinates, the arrows, G and the handle move the picked places, or the picked faces whole; the Light section, the texture list, the picture over and the face switches act on them too.\n\
+               The coordinates, the arrows, G and the handle move the picked places, or the picked faces whole; the Light section (light, and lamp light: a night stage's street lamps), the texture list, the picture over and the face switches act on them too.\n\
                Ctrl+G takes the picked wall's foot down to the ground; Ctrl+U joins two picked fences or walls end to end.\n\
                The Joins section's buttons make a barrier run, drop the wall of trees, widen the road's land or light it about the picked face: these show once the course is built again (Entries section).\n\
                Ctrl+S saves the joins of this rally."
@@ -94,6 +94,7 @@ pub fn mode() -> ModeSpec {
         HostEdits::TEXTURE
             | HostEdits::SWITCHES
             | HostEdits::LIGHT
+            | HostEdits::LAMP
             | HostEdits::OVER
             | HostEdits::HIDE
             | HostEdits::MOVE_CORNERS

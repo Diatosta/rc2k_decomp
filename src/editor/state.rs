@@ -557,6 +557,8 @@ pub struct Editor {
     /// The picked corners and their lights the Light field was last set from.
     pub light_seen: Option<(Vec<u32>, (u8, u8))>,
     pub light_step: i32,
+    /// The lamp light (0..255) the Light section's Set lamp light gives, where a mode takes it.
+    pub lamp_value: i32,
     /// Which picture of a face a texture of the list is put on, and the opacity (0..255) the picture
     /// over the face's own is set to.
     /// The text the "Go to view" field holds.

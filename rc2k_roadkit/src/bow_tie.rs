@@ -137,13 +137,18 @@ const PERMUTATIONS: [[usize; 4]; 24] = {
 };
 
 /// Puts the corners of `face` in `order` (see `unfolded`), each with its light, its back's light
-/// and its second picture's opacity.
+/// (or its first lamp colour's amount) and its second picture's opacity, and a lamp-lit face's
+/// second lamp colour's amount.
 fn reorder(face: &mut FaceBytes, order: [usize; 4]) {
     let old = *face;
+    let lamp_lit = super::course::switches(&old) & super::course::LAMP_LIT_BIT != 0;
     for (k, &from) in order.iter().enumerate() {
         set_dword(face, 4 + 4 * k, dword(&old, 4 + 4 * from));
         face[0x14 + k] = old[0x14 + from];
         face[0x28 + k] = old[0x28 + from];
+        if lamp_lit {
+            face[0x2C + k] = old[0x2C + from];
+        }
     }
     let opacity: [u8; 4] = std::array::from_fn(|k| old[0x22 + order[k]]);
     super::course::set_second_opacity(face, opacity);

@@ -178,6 +178,7 @@ does not take is refused with "not changed: this course is built by a mod's prog
 | `OBJECTS` | Objects put, moved, turned and taken away |
 | `SWITCHES` | The switches of faces (solid wall, no driving, wet surface) |
 | `LIGHT` | The light of corners |
+| `LAMP` | The lamp light of corners (the Light section's Set lamp light and Clear lamp light, `HostEditIn::LampTo`: 1 to 255 sets, 0 clears): how much of a night stage's lamp colours a lamp-lit face adds to its corners' light. The section shows the lamp controls only to a mode that takes this |
 | `OVER` | The picture over a face's own and its opacity |
 | `SPLIT` | Faces split off the faces they share corners with (`HostEditIn::Split`; `rc2k_program::face_copy::split_points`) |
 | `CUT` | The knife: faces cut in two along a line (`HostEditIn::Cut`: a place on the cut, a direction square to it, the faces, and whether the exact look is kept; `rc2k_program::knife` works out the pieces as the editor does) |
@@ -212,7 +213,7 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
 - Only `open`, `tool`, `command`, `menu_pick`, `translate` and `panel_event` may return ops (`Vec<Op>`). Panel pages are the
   widgets of [Program interface](Program-interface#pages), under the same limits.
 - `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
-  `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `OverCorners`, `LightTo`, `LightStep`, `LightCorners`, `Hide`, `Merge`, `MergePairs`,
+  `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `OverCorners`, `LightTo`, `LightStep`, `LightCorners`, `LampTo`, `Hide`, `Merge`, `MergePairs`,
   `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `Placed`, `TextureAdd`, `Sculpted`).
   An `ObjectsAway` or `ObjectsMoved` edit names up to 1024 objects (`MOST_OBJECTS`: an entry for each object fits half
   a call's 2048 ops), and the editor refuses a step of more; a `Laid` edit holds 64 faces of each of its lists, and a
@@ -251,10 +252,14 @@ place within 16 384 m either way (`1 << 30` course units).
 During an editor call the program asks the game about the open course with `rc2k_program::guest::editor_query(&query,
 room)`, which gives an `EditorAnswer<T>`: the `header` (the revisions the answer is of, and the count of all items)
 and the `items`, read as records of the type `T` (`FaceRecord`, `SelectionRecord`, `EntryRecord`, ...: the table
-below). A `T` that is not the query's record is `Error::BadArgument`, and the game is not asked:
+below). `room` is the most bytes the answer may take, and `query.answer_room()` a room that holds any answer the
+game may give to the query (an answer past the room is `Error::TooBig`). The room is reserved in the program's memory
+for the question alone, not filled, and freed when the answer is read: a room of a whole call's 8 MiB costs the program
+that much of its 64 MiB once, however many questions it asks. A `T` that is not the query's record is
+`Error::BadArgument`, and the game is not asked:
 
 ```rust
-let answer: EditorAnswer<SelectionRecord> = guest::editor_query(&EditorQuery::Selection, 64 * 1024)?;
+let answer: EditorAnswer<SelectionRecord> = guest::editor_query(&EditorQuery::Selection, EditorQuery::Selection.answer_room())?;
 ```
 
 Outside a call of an editor event of the mode a query is refused with `Error::NotAllowed`. The topics are 32 to 45; lengths in arguments are whole millimetres, and places in answers are course units.
@@ -301,8 +306,9 @@ A command works on what the player selected, and that may be thousands of faces 
 of a larger selection is refused with `Error::TooBig`, and the command can tell the player to select fewer). Ask about them with
 the three list queries, which answer a whole list in one question: the count of questions never bounds a command.
 What bounds it is the bytes of the call's answers, 8 MiB together. A face's record takes 46 bytes of an answer and a
-point's 24 (and each answer 64 bytes or less besides: `EditorQuery::answer_room` is the room to give a by-number
-query), so the largest selection (8192 faces, 0.4 MiB), its points (four a face, 0.8 MiB) and the faces round all its
+point's 24 (and each answer 32 bytes besides: `EditorQuery::answer_room` is the room to give any query: the whole
+answer of a by-number one, the most records of a circle, a pick or the gaps, and the call's 8 MiB for the questions
+whose answers only the course bounds), so the largest selection (8192 faces, 0.4 MiB), its points (four a face, 0.8 MiB) and the faces round all its
 corners with their points fit in one call several times over. A list longer than one query takes (32 768 numbers,
 16 384 places) is asked in parts.
 
@@ -316,7 +322,7 @@ use rc2k_program::guest;
 /// Every selected face and the places of its corners, in three questions.
 fn selected() -> Result<(Vec<FaceRecord>, Vec<PointRecord>), Error> {
     let picked: EditorAnswer<SelectionRecord> =
-        guest::editor_query(&EditorQuery::Selection, 64 << 10)?;
+        guest::editor_query(&EditorQuery::Selection, EditorQuery::Selection.answer_room())?;
     let numbers = picked.items.first().map(|s| s.faces.clone()).unwrap_or_default();
 
     let query = EditorQuery::FacesByNumber { numbers };
@@ -336,8 +342,9 @@ fn selected() -> Result<(Vec<FaceRecord>, Vec<PointRecord>), Error> {
 
 `FacesNearPlaces` finds the faces that meet at the corners a command moves or lights, for all the corners at once
 (a radius of a few millimetres finds the faces with a corner at the place itself). Its answer does not say which
-place a face is near: tell it from the corners' points. How many faces it finds is the course's to say, so give its
-answer room generously (a dozen faces a place is more than a course of quads has).
+place a face is near: tell it from the corners' points. How many faces it finds is the course's to say (where walls
+and pieces added by entries meet, a dozen faces or more share a corner), so give it `query.answer_room()`, the room
+that holds any answer; a smaller guess fails with `Error::TooBig` at such a corner.
 
 The other end of a command is its ops: 2048 a call and 1 MB of output. A command over thousands of faces should
 keep them in few entries (a kind whose text fields hold a packed list of faces, as the connected rally's *Delete

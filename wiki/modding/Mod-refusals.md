@@ -428,6 +428,7 @@ The reasons of a failed call:
 | `was stopped: <path> could not be read: <reason>` | A file the program asked for is there and could not be read (a file of the mod's `programs/` folder that is a link or too large, the player's saved copy of it, a damaged zip entry, a damaged packed file of the game). The call ends there: the program is never answered "not found" for such a file, so it cannot build or draw as if the file were missing. |
 | `gave up (<status>): <reason>` | The program returned an error status of its own. |
 | `gave up (<status>) without a reason` | The same, with no text. |
+| `shows a stage page with no heading, and a program's stage page names its own rally` | A `ShowScreen` of `GameScreen::StageDetails` whose `heading` is empty. A program's stage page never shows the name the game gives the stage's rally: give the line over the stage (`StagePage::new(stages, heading)`, [Showing the game's screens](Program-interface#showing-the-games-screens)). |
 
 An entry on the rally modes menu that chooses a model ([The object of an entry](Program-interface#the-object-of-an-entry))
 stops the program with `its menu.entries for rally.modes ... its entry <key> <why>`, where `<why>` is one of:

@@ -11,10 +11,11 @@
 //!    [`saved_game_entries`]: a row for each championship in progress, with what its panel shows
 //!    (the rally and stage it goes on with, the players with their cars and places, the date).
 //! 3. The player picks one ([`entry_picked`]). A new championship asks how many players race on
-//!    the game's own players screen; [`screen_closed`] is told the number and opens the game's car
-//!    choice with the cars of the file's `player_class`, once for each player; [`car_picked`] is
-//!    told each car chosen and, with the last, starts the championship: the players drive each
-//!    stage in turn, as in the game's own championship. A championship in progress starts at
+//!    the game's own players screen, taking turns or together on one split screen;
+//!    [`screen_closed`] is told the choice and opens the game's car choice with the cars of the
+//!    file's `player_class`, once for each player; [`car_picked`] is told each car chosen and,
+//!    with the last, starts the championship: the players drive each stage in turn, as in the
+//!    game's own championship, or all at once on the split screen. A championship in progress starts at
 //!    once, from its kept state.
 //! 4. The game runs the championship: the welcome, each rally with its stages and services, the
 //!    results, the championship tables, the finish. Wherever the game's championship would save,
@@ -64,10 +65,11 @@ const PLAYERS_TOKEN: u64 = 0x4348_414D_0003;
 /// The most players of a championship: the game's championship has one to four.
 const MOST_PLAYERS: u8 = rc2k_program::limits::MAX_PLAYERS as u8;
 
-/// A new championship being set up: how many players race, and the cars chosen so far, the first
-/// player's first.
+/// A new championship being set up: how many players race and whether on one split screen, and
+/// the cars chosen so far, the first player's first.
 struct NewChampionship {
     players: usize,
+    split_screen: bool,
     cars: Vec<String>,
 }
 
@@ -224,9 +226,10 @@ fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
     }
 
     // A new championship: the game's players screen asks how many race (one to four, taking
-    // turns as in the game's championship).
+    // turns as in the game's championship, or two to four together on one split screen).
     if key == NEW_ENTRY {
         let mut players = PlayersScreen::new(1, MOST_PLAYERS);
+        players.split_screen = true;
         // `players_title = "Players"` of lang/en.toml.
         players.title = "text:players_title".into();
         let spec = ScreenSpec::new(PLAYERS_TOKEN, GameScreen::Players(players));
@@ -243,24 +246,28 @@ fn entry_picked(picked: PickIn) -> Result<Action, Failure> {
         };
         let file = championship::read()?;
         let series = championship::series(&file, Some(state))?;
-        return Ok(start(series, &saved.cars()));
+        return Ok(start(series, &saved.cars(), saved.split_screen));
     }
 
     Ok(Action::Nothing)
 }
 
 /// The handler of `Event::ScreenClosed`: the players screen of a new championship closed. With a
-/// number chosen, the first player's car choice opens; with Esc, nothing begins.
+/// number chosen (taking turns, or on one split screen), the first player's car choice opens;
+/// with Esc, nothing begins.
 fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
     if closed.token != PLAYERS_TOKEN {
         return Ok(Action::Nothing);
     }
-    let ScreenAnswer::Count(players) = closed.answer else {
-        return Ok(Action::Nothing);
+    let (players, split_screen) = match closed.answer {
+        ScreenAnswer::Count(players) => (players, false),
+        ScreenAnswer::SplitScreen(players) => (players, true),
+        _ => return Ok(Action::Nothing),
     };
     NEW_CHAMPIONSHIP.with_borrow_mut(|new| {
         *new = Some(NewChampionship {
             players: players as usize,
+            split_screen,
             cars: Vec::new(),
         });
     });
@@ -307,10 +314,10 @@ fn car_picked(picked: CarPickedIn) -> Result<Action, Failure> {
         return Ok(Action::Nothing);
     };
     // The cars chosen so far, and how many players race; none being set up: nothing to do.
-    let Some((cars, players)) = NEW_CHAMPIONSHIP.with_borrow_mut(|new| {
+    let Some((cars, players, split_screen)) = NEW_CHAMPIONSHIP.with_borrow_mut(|new| {
         let set_up = new.as_mut()?;
         set_up.cars.push(car);
-        Some((set_up.cars.clone(), set_up.players))
+        Some((set_up.cars.clone(), set_up.players, set_up.split_screen))
     }) else {
         return Ok(Action::Nothing);
     };
@@ -320,13 +327,15 @@ fn car_picked(picked: CarPickedIn) -> Result<Action, Failure> {
     NEW_CHAMPIONSHIP.with_borrow_mut(|new| *new = None);
     let file = championship::read()?;
     let series = championship::series(&file, None)?;
-    Ok(start(series, &cars))
+    Ok(start(series, &cars, split_screen))
 }
 
 /// The answer that starts `series` with one player for each car of `cars` (the first player's
-/// first; they drive each stage in turn): the game's rally mode, the game's own drivers as the
-/// field (no opponents of the program's), no records key.
-fn start(series: rc2k_program::action::Series, cars: &[String]) -> Action {
+/// first; they drive each stage in turn, or all at once on one split screen when
+/// `split_screen`): the game's rally mode, the game's own drivers as the field (no opponents of
+/// the program's), no records key.
+fn start(mut series: rc2k_program::action::Series, cars: &[String], split_screen: bool) -> Action {
+    series.split_screen = split_screen;
     let course = CourseRef::Series(Box::new(series));
     let first = cars.first().map_or("", String::as_str);
     let mut race = StartSpec::new(Mode::SingleRally, course, PlayerSpec::new(first));
@@ -347,6 +356,7 @@ fn series_progress(progress: SeriesProgressIn) -> Result<Action, Failure> {
         rally: progress.rally,
         rallies: progress.rallies,
         stages_done: progress.stages_done,
+        split_screen: progress.split_screen,
         kept: progress.kept,
     };
     saved::keep(&saved, &progress.state)?;

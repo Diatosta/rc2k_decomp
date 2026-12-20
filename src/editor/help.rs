@@ -267,7 +267,7 @@ const TOPICS: [Topic; 28] = [
             ]),
             Block::Heading("Tied to a road"),
             Block::Text(
-                "In a stage made with New stage, a wall or a row of poles can be tied to a road line (\"Along the road\": the road, its side, the stretch of road and the distance from its edge, or from its sidewalk's outer edge): its points are then worked out from the road, three green circles on the road drag its start, its end and its distance, the line is made again along the road when the road is applied again (moved sideways or up, the wall goes with it), it is cut where another road meets its road and at a ford (it stops short of them and goes on beyond), and Untie lets its points stay where they are.",
+                "In a stage made with New stage, a wall or a row of poles can be tied to a road line (\"Along the road\": the road, its side or both sides, the stretch of road or the whole road, and the distance from its edge, or from its sidewalk's outer edge; a road line's right-click menu has \"Wall along this road\", a new wall tied along all of it on the side clicked): its points are then worked out from the road, three green circles on the road drag its start, its end and its distance, the line is made again along the road when the road is applied again (moved sideways or up, the wall goes with it), it is cut where another road meets its road and at a ford (it stops short of them and goes on beyond), and Untie lets its points stay where they are.",
             ),
         ],
     },

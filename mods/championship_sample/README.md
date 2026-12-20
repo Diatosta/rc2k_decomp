@@ -12,7 +12,8 @@ group of players with a championship in progress.
 
 1. The game's players screen asks how many race, one to four; then the game's car choice opens with the A5 cars
    only, once for each player ("player two chooses car"). With more than one player, the players drive each stage
-   in turn, as in the game's own championship of two, three or four players.
+   in turn, as in the game's own championship of two, three or four players, or, chosen on the split screen
+   items, all at once on one split screen (two, three or four players), each time counted as in turn.
 2. The championship's welcome picture (the mod's) with its speech, then the first rally's welcome picture with
    the co-driver's words naming the rally (the mod's own sounds, spoken by espeak-ng, in English).
 3. For each rally, as in the game's championship: the rally's stage details (its stages and service areas,
