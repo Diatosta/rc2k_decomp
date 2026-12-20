@@ -204,8 +204,9 @@ pub enum GameScreen {
     /// The game's stage page: the page a championship shows before each of its stages, with the
     /// stage on the map of Britain, its start and finish, its time and length, its surface and
     /// weather, its description, and the stage's best time and top speed. The stages are the
-    /// program's ([`StagePage::stages`]); the heading over the stage, the start, the weather and
-    /// the description are the program's where it gives them, the stage's own where it does not.
+    /// program's ([`StagePage::stages`]), and so is the heading over the stage; the start, the
+    /// weather and the description are the program's where it gives them, the stage's own where
+    /// it does not.
     ///
     /// With one stage it is the page before a stage, with its "continue" button. With several it
     /// is the page the championship's service area opens: the stage's heading is a button whose
@@ -598,8 +599,8 @@ impl StageChoice {
 /// What the game's stage page shows ([`GameScreen::StageDetails`]). Build one with
 /// [`StagePage::new`].
 ///
-/// Every text may be `text:<key>`. An empty text, and a `None`, leave the stage's own in its
-/// place.
+/// Every text may be `text:<key>`. The heading is the program's own; an empty weather or note,
+/// and a `None` start, leave the stage's own in its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StagePage {
@@ -614,9 +615,10 @@ pub struct StagePage {
     /// for it. A stage the choice does not offer (none of that number, or only a part of a
     /// course a program builds) stops the program.
     pub stages: Vec<StageRef>,
-    /// The line over the stage's heading, where the game names the rally: 0 to
+    /// The line over the stage's heading, where the game names the rally on its own pages: 1 to
     /// [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, cut to
-    /// its place. Empty: the name of the stage's rally.
+    /// its place. Required: the page never shows the name the game gives the stage's rally (an
+    /// empty heading stops the program).
     pub heading: String,
     /// The time of day the stage starts, in minutes after midnight: 0 to
     /// [`MINUTES_IN_A_DAY`](crate::limits::MINUTES_IN_A_DAY) less one. The finish shown is the
@@ -637,13 +639,13 @@ pub struct StagePage {
 }
 
 impl StagePage {
-    /// The page of `stages`, with the stages' own heading, start, weather and description and
-    /// their records, and no title. Set the fields to change the rest.
-    pub fn new(stages: Vec<StageRef>) -> StagePage {
+    /// The page of `stages` under `heading`, with the stages' own start, weather and description
+    /// and their records, and no title. Set the fields to change the rest.
+    pub fn new(stages: Vec<StageRef>, heading: impl Into<String>) -> StagePage {
         StagePage {
             title: String::new(),
             stages,
-            heading: String::new(),
+            heading: heading.into(),
             start: None,
             weather: String::new(),
             note: String::new(),
@@ -832,12 +834,11 @@ mod tests {
         ring.start = 2;
         let mut choice = StageChoice::new(alloc::vec!["game:0".into(), "sample:cup".into()]);
         choice.backwards = false;
-        let mut page = StagePage::new(alloc::vec![
-            StageRef::new(3, false),
-            StageRef::new(1000, true)
-        ]);
+        let mut page = StagePage::new(
+            alloc::vec![StageRef::new(3, false), StageRef::new(1000, true)],
+            "text:cup",
+        );
         page.title = "Next".into();
-        page.heading = "text:cup".into();
         page.start = Some(13 * 60 + 5);
         page.weather = "Dry and cold".into();
         page.note = "Two\nlines".into();
@@ -871,7 +872,10 @@ mod tests {
             ScreenSpec::new(6, GameScreen::StageDetails(page)),
             ScreenSpec::new(
                 7,
-                GameScreen::StageDetails(StagePage::new(alloc::vec![StageRef::new(0, false)])),
+                GameScreen::StageDetails(StagePage::new(
+                    alloc::vec![StageRef::new(0, false)],
+                    "Cup",
+                )),
             ),
             ScreenSpec::new(8, GameScreen::Itinerary(itinerary)),
         ]

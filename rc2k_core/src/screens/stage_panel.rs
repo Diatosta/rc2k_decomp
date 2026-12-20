@@ -90,8 +90,6 @@ pub struct OwnTexts<'a> {
 /// (`StagePageView::STAGES_OWN`). Texts are in the game's ANSI bytes, with no NUL.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StagePageView {
-    /// The line over the stage's heading, in place of the rally's name.
-    pub heading: Option<Vec<u8>>,
     /// The start (hours * 100 + minutes), in place of the stage record's.
     pub start: Option<u32>,
     /// The weather's line.
@@ -105,7 +103,6 @@ pub struct StagePageView {
 impl StagePageView {
     /// The stage's own everything, as the game's own pages show it.
     pub const STAGES_OWN: StagePageView = StagePageView {
-        heading: None,
         start: None,
         weather: None,
         description: None,
