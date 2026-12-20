@@ -1052,10 +1052,11 @@ fn draw_back_face(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
 /// Outside a race both sides (`face_colours`, `draw_back_face`) are drawn with neither facing away;
 /// in a race, a face with objects (the object or the second object): one-sided (kind bit 3 clear)
 /// its front unless both triangles face away; two-sided its front unless both face away, then the
-/// facings flipped and its back unless both (now) face away. Each after `face_materials`. `face` is
+/// facings flipped (a triangle's missing second staying away: `back_facings`) and its back unless
+/// both (now) face away. Each after `face_materials`. `face` is
 /// the face drawn.
 fn draw_face_sides(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
-    use rc2k_core::race::face_drawing::{flipped, has_objects, side_drawn, two_sided};
+    use rc2k_core::race::face_drawing::{back_facings, has_objects, side_drawn, two_sided};
     if !ctx.reads.switches.scene_set_up() {
         face_materials(ctx, face)?;
         ctx.view.face.borrow_mut().turned[0] = 0u32;
@@ -1085,8 +1086,11 @@ fn draw_face_sides(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
     if facings() {
         face_colours(ctx, face)?;
     }
-    let turned = ctx.view.face.borrow().turned;
-    ctx.view.face.borrow_mut().turned = [flipped(turned[0]), flipped(turned[1])];
+    let (turned, fourth) = {
+        let work = ctx.view.face.borrow();
+        (work.turned, work.corners[3])
+    };
+    ctx.view.face.borrow_mut().turned = back_facings(turned, fourth);
     if facings() {
         draw_back_face(ctx, face)?;
     }
