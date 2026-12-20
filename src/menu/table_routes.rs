@@ -406,6 +406,12 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::ToggleEngineVibration => axes_items::toggle_engine_vibration(o),
         ItemFn::ToggleRainAndSnow => crate::menu::advanced_items::toggle_rain_and_snow(o),
         ItemFn::ReplayItemC => replay_items::replay_item_c(race, o),
+        // A program's review offers the replay only of a race the program ran.
+        ItemFn::ReplayItemA | ItemFn::ReplayItemB
+            if crate::menu::program_screen::review_replay_refused(o) =>
+        {
+            Ok(())
+        }
         ItemFn::ReplayItemB => replay_items::replay_item_b(race, o),
         ItemFn::ReplayItemA => replay_items::replay_item_a(race, o),
         ItemFn::ToggleCaptionChoice => player_actions::toggle_caption_choice(
@@ -492,6 +498,8 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             Ok(())
         }
         ItemFn::InGameOptionsLoop => in_game_options_loop::run(o),
+        // A program's review leaves where the program goes on, without the game's question.
+        ItemFn::AskToLeave if crate::menu::program_screen::review_left(o) => Ok(()),
         ItemFn::AskToLeave => {
             ask_to_leave::ask_to_leave(menus);
             Ok(())
