@@ -54,8 +54,6 @@ const COURSE_MODE: &str = "markers:course";
 const DOCUMENT_BYTES: u32 = 64 << 10;
 /// The most markers the panel lists.
 const MOST_LISTED: usize = 12;
-/// The most bytes of an answer to a query.
-const ANSWER_BYTES: usize = 128 << 10;
 
 /// The names the rename popup offers.
 const NAMES: [&str; 4] = ["Start", "Finish", "Water", "Danger"];
@@ -232,8 +230,10 @@ fn command_run(run: CommandIn) -> Result<Vec<Op>, Failure> {
         // P: a marker at the first picked corner.
         "at_corner" => {
             // Ask the editor what is picked: the faces, and the places of the picked corners.
-            let answer: EditorAnswer<SelectionRecord> =
-                guest::editor_query(&EditorQuery::Selection, ANSWER_BYTES)?;
+            let answer: EditorAnswer<SelectionRecord> = guest::editor_query(
+                &EditorQuery::Selection,
+                EditorQuery::Selection.answer_room(),
+            )?;
             let picked = answer
                 .items
                 .into_iter()
@@ -467,7 +467,7 @@ fn read_markers() -> Result<(Vec<Marker>, u32), Failure> {
     };
     // The answer is a header (with the count of all entries) and a record for each entry: its
     // id, its kind and its payload.
-    let answer: EditorAnswer<EntryRecord> = guest::editor_query(&query, ANSWER_BYTES)?;
+    let answer: EditorAnswer<EntryRecord> = guest::editor_query(&query, query.answer_room())?;
     let (header, entries) = (answer.header, answer.items);
     let kind = marker_kind();
     let mut markers = Vec::new();

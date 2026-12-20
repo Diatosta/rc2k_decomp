@@ -32,8 +32,8 @@ use rc2k_program::guest::{Failure, editor_query};
 use rc2k_program::handlers::Handlers;
 use rc2k_program::hud::HudInput;
 use rc2k_program::limits::{
-    MAX_EDITOR_QUERIES_PER_CALL, MAX_EDITOR_QUERY_BYTES_PER_CALL, MAX_EDITOR_QUERY_NUMBERS,
-    MAX_EDITOR_QUERY_PLACES, MAX_EDITOR_SELECTION,
+    MAX_EDITOR_QUERIES_PER_CALL, MAX_EDITOR_QUERY_NUMBERS, MAX_EDITOR_QUERY_PLACES,
+    MAX_EDITOR_SELECTION,
 };
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry as MenuEntry, PickIn, Place};
 use rc2k_program::page::{Page, Widget};
@@ -46,13 +46,6 @@ use std::rc::Rc;
 /// `[[hud_pieces]]`, shown to the player as "Route bar").
 const ROUTE_BAR_PIECE: &str = "route_bar";
 
-/// Room for an answer that is a document's entries.
-const ROOM: usize = 192 << 10;
-/// Room for the answer to the questions that give a few records (counts, the selection).
-const SMALL_ROOM: usize = 16 << 10;
-/// Room for the faces round a place: a place of a course of quads has four, and a place the road
-/// is cut up fine at a few more.
-const ROOM_A_PLACE: usize = 12 * rc2k_program::editor::query::ANSWER_FACE_BYTES;
 /// How near, in thousandths of a metre, a face's corner is to a place that it is at it.
 const NEAR_MM: i64 = 40;
 /// The questions a drawing keeps for the corners of the faces whose centres it asks: one, of
@@ -97,19 +90,9 @@ fn ask_why<T: EditorItem>(query: &EditorQuery) -> Result<EditorAnswer<T>, Option
         return Err(None);
     }
     ASKED.with(|a| a.set(a.get() + 1));
-    let room = match query {
-        EditorQuery::Document { .. } => ROOM,
-        EditorQuery::FacesByNumber { .. } | EditorQuery::PointsByNumber { .. } => {
-            query.answer_room()
-        }
-        EditorQuery::FacesNearPlaces { places_mm, .. } => (query.answer_room()
-            + places_mm.len() * ROOM_A_PLACE)
-            .min(MAX_EDITOR_QUERY_BYTES_PER_CALL),
-        // The selection is thousands of numbers at most; the rest are a few records.
-        EditorQuery::Selection => ROOM,
-        _ => SMALL_ROOM * 4,
-    };
-    editor_query(query, room).map_err(Some)
+    // The room that holds any answer the game may give: how many faces meet at a corner, or
+    // how long the entries are, is the course's and the document's to say.
+    editor_query(query, query.answer_room()).map_err(Some)
 }
 
 /// The marks read from the entries of one kind, by the entries' payload.
