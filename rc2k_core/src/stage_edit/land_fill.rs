@@ -1,8 +1,8 @@
-//! The land past the roads' own ground on a stage whose land follows its roads
-//! (`road_line::LandBuild::Eased`).
+//! The land past the roads' own ground.
 //!
 //! Each road lays ground beside it only as wide as its section lays it. Past that, wherever the
-//! stage's land (`land_ease::Land`) stands above the flat ground, the land is laid here as one
+//! stage's land (`land_ease::Land`) stands above the flat ground, and as far as the land of a side
+//! of a road set to a height reaches (above the flat ground or below it), the land is laid here as one
 //! piece: the plan is cut into squares (`CELL` on a side, halved where the land bends more than two
 //! triangles of a square can follow), the places the roads' faces cover are taken out of them (with
 //! the exact planar map, `plan_map`), and what is left is laid at the land's heights. A corner of a
@@ -187,6 +187,19 @@ impl Heights<'_> {
             .or_insert_with(|| land.height([i as f64 * step, j as f64 * step]))
     }
 
+    /// Whether the land at a corner of the grid is laid: it stands above the flat ground, or the
+    /// land of a side of a road set to a height reaches it (above the flat ground, below it, or
+    /// crossing it between a side set over the road and one set under it). Under a road that only
+    /// runs below the flat ground the land ends at the edge of the road's own ground, as it always
+    /// has.
+    fn off_flat(&mut self, i: i64, j: i64) -> bool {
+        if self.at(i, j) > 0.0 {
+            return true;
+        }
+        let step = self.laying.step();
+        self.land.set_reaches([i as f64 * step, j as f64 * step])
+    }
+
     /// How far the land stands off the two triangles of the square (`x`, `z`, its side `side` in
     /// finest steps, an even number) at the middles of its sides and its middle.
     fn bend(&mut self, x: i64, z: i64, side: i64) -> f64 {
@@ -223,14 +236,14 @@ impl Heights<'_> {
                 <= self.laying.reach + CELL * std::f64::consts::FRAC_1_SQRT_2;
         let raised = (0..=n)
             .flat_map(|a| (0..=n).map(move |b| (a, b)))
-            .any(|(a, b)| self.at(x + a, z + b) > 0.0);
+            .any(|(a, b)| self.off_flat(x + a, z + b));
         if raised {
             self.halve(x, z, n, out);
         }
     }
 
     fn halve(&mut self, x: i64, z: i64, side: i64, out: &mut Vec<Square>) {
-        let raised = CORNERS.map(|(a, b)| self.at(x + a * side, z + b * side) > 0.0);
+        let raised = CORNERS.map(|(a, b)| self.off_flat(x + a * side, z + b * side));
         // Where the land comes down to the flat ground the squares are halved once more than their
         // bend asks, so that the land's edge follows it more closely.
         let edge = raised.contains(&true) && raised.contains(&false);

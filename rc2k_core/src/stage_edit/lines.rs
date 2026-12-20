@@ -129,9 +129,8 @@ pub struct LinePoint {
     /// (straight, cutting the faces they cross; `lines_follow`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub free: bool,
-    /// For a road line on a stage whose land follows its roads (`road_line::LandBuild::Eased`): how
-    /// the land beside the road looks from this point on (`land_ease`); none follows the points
-    /// around it.
+    /// For a road line: how the land beside the road looks from this point on (`land_ease`); none
+    /// follows the points around it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub land: Option<PointLand>,
 }

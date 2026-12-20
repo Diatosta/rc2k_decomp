@@ -944,7 +944,7 @@ pub(super) mod tests {
     use super::super::lines::{Line, Spec};
     use super::super::look::Look;
     use super::super::overlaps;
-    use super::super::road_line::{Built, JunctionBuild, LandBuild, Road, build_stage_pictured};
+    use super::super::road_line::{Built, JunctionBuild, Road, build_stage_pictured};
     use super::super::road_work::RoadWork;
     use super::*;
 
@@ -970,10 +970,9 @@ pub(super) mod tests {
         })
     }
 
-    /// The road lines of a lines file, with their land, junctions and the land's face size set.
+    /// The road lines of a lines file, with their junctions and the land's face size set.
     fn roads_of(
         list: &EditList,
-        land: LandBuild,
         junctions: JunctionBuild,
         step: Option<(i32, i32)>,
     ) -> Vec<(Line, Road)> {
@@ -982,7 +981,6 @@ pub(super) mod tests {
             .filter_map(|l| match &l.spec {
                 Spec::Road(r) => {
                     let road = Road {
-                        land,
                         junctions,
                         land_step: step.map_or(r.land_step, |s| s.0),
                         land_reach: step.map_or(r.land_reach, |s| s.1),
@@ -1108,70 +1106,34 @@ pub(super) mod tests {
     fn the_coarse_grain_lays_the_owners_tracks_byte_for_byte_as_before() {
         // The hashes of the courses the builder made before the land had a face size.
         let golden = [
-            (
-                "1219",
-                LandBuild::Banked,
-                JunctionBuild::Patch,
-                0xfcf8_fdaa_1c2b_68fe_u64,
-            ),
-            (
-                "1219",
-                LandBuild::Banked,
-                JunctionBuild::Hubs,
-                0x7d1d_6b07_729c_6157,
-            ),
-            (
-                "1219",
-                LandBuild::Eased,
-                JunctionBuild::Patch,
-                0x98c8_9f8e_2813_4f9f,
-            ),
-            (
-                "1219",
-                LandBuild::Eased,
-                JunctionBuild::Hubs,
-                0x25b8_b86d_2806_5879,
-            ),
-            (
-                "1214",
-                LandBuild::Banked,
-                JunctionBuild::Patch,
-                0x40a4_ce2f_0ba2_2551,
-            ),
-            (
-                "1214",
-                LandBuild::Eased,
-                JunctionBuild::Patch,
-                0xe6b2_be1b_4554_6816,
-            ),
-            (
-                "1214",
-                LandBuild::Eased,
-                JunctionBuild::Hubs,
-                0x3e81_cd12_511a_e962,
-            ),
+            ("1219", JunctionBuild::Patch, 0x98c8_9f8e_2813_4f9f_u64),
+            ("1219", JunctionBuild::Hubs, 0x25b8_b86d_2806_5879),
+            ("1214", JunctionBuild::Patch, 0xe6b2_be1b_4554_6816),
+            ("1214", JunctionBuild::Hubs, 0x3e81_cd12_511a_e962),
         ];
-        for (name, land, junctions, hash) in golden {
+        let mut changed = Vec::new();
+        for (name, junctions, hash) in golden {
             let text = match name {
                 "1219" => include_str!("testdata/owner_track_1219_lines.toml"),
                 _ => include_str!("testdata/owner_track_1214_lines.toml"),
             };
             let list = EditList::parse(text).unwrap();
-            let b = build(&roads_of(&list, land, junctions, None)).unwrap();
-            assert_eq!(fnv(&b.image.pack()), hash, "{name} {land:?} {junctions:?}");
+            let b = build(&roads_of(&list, junctions, None)).unwrap();
+            let got = fnv(&b.image.pack());
+            if got != hash {
+                changed.push(format!(
+                    "{name} {junctions:?}: {got:#018x}, it was {hash:#018x}"
+                ));
+            }
         }
+        assert!(changed.is_empty(), "{changed:#?}");
     }
 
     /// The owner's track of 14 December raised 12 m between its ends, its land following it at a
     /// face size of `step` millimetres.
     fn raised_track(step: i32) -> Built {
         let list = EditList::parse(include_str!("testdata/owner_track_1214_lines.toml")).unwrap();
-        let mut roads = roads_of(
-            &list,
-            LandBuild::Eased,
-            JunctionBuild::Patch,
-            Some((step, 200_000)),
-        );
+        let mut roads = roads_of(&list, JunctionBuild::Patch, Some((step, 200_000)));
         for (line, road) in &mut roads {
             if road.main {
                 let n = line.points.len();
@@ -1452,12 +1414,7 @@ pub(super) mod tests {
                 continue;
             }
             let started = std::time::Instant::now();
-            let made = build(&roads_of(
-                &list,
-                LandBuild::Eased,
-                junctions,
-                Some((step, reach)),
-            ));
+            let made = build(&roads_of(&list, junctions, Some((step, reach))));
             let took = started.elapsed().as_secs_f64();
             match made {
                 Err(e) => println!(

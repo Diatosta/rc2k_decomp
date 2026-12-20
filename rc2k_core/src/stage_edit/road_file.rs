@@ -19,7 +19,7 @@ use super::lines::{LinePoint, Poles, Spec, Wall};
 use super::lines_tie::Tie;
 use super::look::Look;
 use super::road_blend::PictureBlend;
-use super::road_line::{DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, JunctionBuild, LandBuild, Road};
+use super::road_line::{DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, JunctionBuild, Road};
 use super::road_looks::PictureTurns;
 use super::road_over::Fades;
 use super::road_route::RoadEnds;
@@ -80,8 +80,6 @@ pub struct RoadText {
     pub junctions: JunctionBuild,
     #[serde(default, skip_serializing_if = "RoadEnds::is_default")]
     pub ends: RoadEnds,
-    #[serde(default, skip_serializing_if = "LandBuild::is_default")]
-    pub land: LandBuild,
     #[serde(
         default = "default_land_step",
         skip_serializing_if = "is_default_land_step"
@@ -157,7 +155,6 @@ impl RoadText {
             blend_length: road.blend_length,
             junctions: road.junctions,
             ends: road.ends,
-            land: road.land,
             land_step: road.land_step,
             land_reach: road.land_reach,
             section: None,
@@ -199,7 +196,6 @@ impl RoadText {
             blend_length: self.blend_length,
             junctions: self.junctions,
             ends: self.ends,
-            land: self.land,
             land_step: self.land_step,
             land_reach: self.land_reach,
         }
@@ -420,6 +416,7 @@ impl RoadMadeText {
 }
 #[cfg(test)]
 mod tests {
+    use super::super::land_ease::{LandFrom, SetLand};
     use super::super::lines::{Line, LinePoint, LineText, Spec};
     use super::super::look::Look;
     use super::super::road_line::{self, Road};
@@ -509,9 +506,8 @@ z = 120000
 smooth = true
 "#;
 
-    /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines built
-    /// before every road line had a first section.
-    const OLD_COURSE: (u64, usize) = (0xfe2a_ae19_ece9_b742, 67052);
+    /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines build.
+    const OLD_COURSE: (u64, usize) = (0x0845_41bc_581f_0651, 82700);
 
     fn look(kind: u8, texture: u16) -> Look {
         Look {
@@ -598,6 +594,34 @@ smooth = true
             ]
         );
         assert!(!notes[0].let_go() && notes[1].let_go());
+    }
+
+    #[test]
+    fn a_roads_old_land_key_is_passed_over_and_a_sections_land_is_written_and_read_back() {
+        // The key the land of a whole road once had is no key of the file: a road's table passes
+        // over a key it does not know, so the line reads as it does without the key.
+        let old = OLD_SIDE.replace("main = false", "main = false\nland = \"eased\"");
+        assert_ne!(old, OLD_SIDE);
+        let mut notes = Vec::new();
+        assert_eq!(read(&old, &mut notes), read(OLD_SIDE, &mut notes));
+        // A section's land, each side its own, is written with the section and read back; a side
+        // that follows the road has no key.
+        let mut line = read(OLD_MAIN, &mut notes);
+        let mut section = line.points[2].section.unwrap();
+        section.land_left = Some(SetLand {
+            height: -6000,
+            from: LandFrom::Stage,
+            ease: 20_000,
+        });
+        line.points[2].section = Some(section);
+        let text = toml::to_string(&LineText::of(&line)).unwrap();
+        assert!(
+            text.contains("land_left = { height = -6000, from = \"stage\", ease = 20000 }")
+                || text.contains("[points.section.land_left]"),
+            "{text}"
+        );
+        assert!(!text.contains("land_right"), "{text}");
+        assert_eq!(read(&text, &mut notes), line);
     }
 
     #[test]
