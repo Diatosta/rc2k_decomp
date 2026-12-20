@@ -185,6 +185,15 @@ mod marker_hex {
 /// Where an object's record keeps its yaw (a turn is 256) and the ground face it stands on.
 pub const OBJECT_YAW: usize = 8;
 pub const OBJECT_GROUND: usize = 0x3C;
+/// Where an object's record keeps how far it leans (a turn is 256) and the heading of the line it
+/// leans about (a turn is 256): a record of no lean leaves both 0.
+pub const OBJECT_LEAN: usize = 0xC;
+pub const OBJECT_LEAN_HEADING: usize = 0x10;
+/// Where an object's record keeps its size, in sixteenths of the model as it is modelled.
+pub const OBJECT_SIZE: usize = 0x18;
+/// Where an object's record keeps how far it stands from its point (three whole numbers, 16.16
+/// fixed point): the game's stages leave it 0, a race moves it when a car knocks the object.
+pub const OBJECT_SHIFT: usize = 0x30;
 
 /// The yaw an object's record has (a turn is 256).
 pub fn object_yaw(record: &FaceBytes) -> u8 {

@@ -117,10 +117,14 @@ pub(super) fn test_drive_why(editor: &Editor) -> Option<String> {
         .any(|row| row.id == editor.mod_id && !row.enabled)
         && !super::save::switch_on_pending(&editor.mod_id);
     off.then(|| {
-        format!(
-            "the mod {} is off: press 5 Mod on, or switch it on in the options menu's mods page",
-            editor.mod_id
-        )
+        // The strip's "5 Mod on" button is a stage of a mod's; the key 5 is the Sculpt tool's.
+        let how = match editor.target {
+            Target::Stage(_) => {
+                "the next-step strip's \"5 Mod on\" button, or the options menu's mods page"
+            }
+            _ => "the options menu's mods page (its last item)",
+        };
+        format!("the mod {} is off: switch it on with {how}", editor.mod_id)
     })
 }
 
