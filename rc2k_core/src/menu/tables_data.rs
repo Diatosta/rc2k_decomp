@@ -17429,7 +17429,7 @@ pub static LISTS: [DrawList; 305] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawOverallBestScores],
+        functions: &[ScreenFn::DrawOverallBestScores, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,

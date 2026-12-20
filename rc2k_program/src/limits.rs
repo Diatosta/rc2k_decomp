@@ -821,22 +821,33 @@ pub const MAX_RESULT_TIME_MS: u32 = 36_000_000 - 10;
 /// ([`PlayerResult::top_speed`](crate::screen::PlayerResult::top_speed)), in tenths of a mile an
 /// hour: 500 miles an hour. An answer over it is refused, and the program is stopped.
 pub const MAX_TOP_SPEED: u32 = 5_000;
-/// The most characters of the words of the game's banner
-/// ([`Banner::text`](crate::screen::Banner::text)). An answer over it is refused, and the program
+/// The most characters of each line of the game's banner
+/// ([`Banner::text`](crate::screen::Banner::text),
+/// [`Banner::second_line`](crate::screen::Banner::second_line)). An answer over it is refused, and the program
 /// is stopped. Words too wide for the screen are cut.
 pub const MAX_BANNER_CHARS: usize = 64;
-/// The most points a row of a program's players' results may give
-/// ([`PlayersRow::points`](crate::screen::PlayersRow::points)). An answer over it is refused,
-/// and the program is stopped.
+/// The most points a row of a program's players' results or results table may give
+/// ([`PlayersRow::points`](crate::screen::PlayersRow::points),
+/// [`ResultRow::points`](crate::screen::ResultRow::points)). An answer over it is refused, and
+/// the program is stopped.
 pub const MAX_RESULT_POINTS: u32 = 99_999;
 /// The most characters of the head a program gives a column of the game's results
-/// ([`PlayersTable::points_heading`](crate::screen::PlayersTable::points_heading)). An answer
+/// ([`PlayersTable::points_heading`](crate::screen::PlayersTable::points_heading),
+/// [`ResultsTable::points_heading`](crate::screen::ResultsTable::points_heading)). An answer
 /// over it is refused, and the program is stopped. A head too wide for its column is cut.
 pub const MAX_COLUMN_HEADING_CHARS: usize = 16;
 /// The most times of a program's best times
 /// ([`BestTimesTable::rows`](crate::screen::BestTimesTable::rows)): the ten of the game's page.
 /// An answer over it is refused, and the program is stopped.
 pub const MAX_BEST_TIMES: usize = 10;
+/// The most scores of a program's best scores
+/// ([`BestScoresTable::rows`](crate::screen::BestScoresTable::rows)): the ten of the game's page.
+/// An answer over it is refused, and the program is stopped.
+pub const MAX_BEST_SCORE_ROWS: usize = 10;
+/// The highest score of a program's best scores
+/// ([`BestScoreRow::score`](crate::screen::BestScoreRow::score)): seven figures, as many as the
+/// score's column holds. An answer over it is refused, and the program is stopped.
+pub const MAX_BEST_SCORE: u32 = 9_999_999;
 
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);
