@@ -3224,10 +3224,20 @@ fn lay_patch(
             let at: Vec<Pt> = vs.iter().map(|&v| vertices[v as usize]).collect();
             // A cell that is the whole tile is the tile (a rounded corner's pieces are given in no
             // order of their own: they are laid as cells).
-            let same = tile.fill.is_empty()
+            let mut same = tile.fill.is_empty()
                 && tile.corner.is_none()
                 && at.len() == outline.len()
                 && at.iter().all(|p| outline.contains(p));
+            // (A four-cornered tile bent in at a corner so that the diagonal its own order is
+            // drawn across lies outside it would be drawn turned over: it is laid as its cell.)
+            if same && outline.len() == 4 {
+                let own = if shoelace(&outline) < 0 {
+                    [outline[0], outline[1], outline[2], outline[3]]
+                } else {
+                    [outline[0], outline[3], outline[2], outline[1]]
+                };
+                same = inner_diagonal(&own);
+            }
             let mut ring_cw = clockwise_from(&at, grid(tile.pts[0]));
             // A four-cornered face is drawn as two triangles across its corners 1 and 3 of the
             // ring: where that diagonal lies outside it (a corner bent in), the ring starts one on.
@@ -3711,6 +3721,9 @@ fn weld(
 
 /// A three-cornered cell lower than this over its longest edge is a sliver, in metres.
 const SLIVER: f64 = 0.05;
+/// A three-cornered cell lower than this over its longest edge is a hair, in metres: its three
+/// corners are all but in a line.
+const SLIVER_HAIR: f64 = 0.005;
 /// The tangent of the least angle a three-cornered cell may have and not be a needle (three
 /// degrees).
 const NEEDLE: f64 = 0.0524;
@@ -3721,9 +3734,11 @@ const MOST_SLIVER_ROUNDS: usize = 4;
 /// the edge between the other two, or with a corner of under three degrees on it) to the cell of
 /// the same band on the other side of that edge, which is cut again from that corner: no corner
 /// moves, so nothing folds and no height changes, and the sliver's hair of the plan is laid as its
-/// neighbour is. A kerb's cells are left as they are.
+/// neighbour is (a hair is given to a cell of any band but a kerb's). A kerb's cells are left as
+/// they are.
 fn give_slivers(vertices: &[Pt], tiles: &[Tile], cells: &mut [(u32, Vec<Cell>)]) {
     let limit = (SLIVER * f64::from(UNIT)).round() as i128;
+    let hair = (SLIVER_HAIR * f64::from(UNIT)).round() as i128;
     let at = |v: u32| vertices[v as usize];
     let turn = |a: u32, b: u32, c: u32| plan_map::orient(at(a), at(b), at(c));
     for _ in 0..MOST_SLIVER_ROUNDS {
@@ -3776,8 +3791,13 @@ fn give_slivers(vertices: &[Pt], tiles: &[Tile], cells: &mut [(u32, Vec<Cell>)])
                     if twice * twice > limit * limit * long2(k) && !needle {
                         return None;
                     }
+                    // (A hair has no width to show a band by: any cell but a kerb's takes it.)
+                    let hair = twice * twice <= hair * hair * long2(k);
                     let &(nl, nc) = beside.get(&(v, u))?;
-                    if busy.contains(&(nl, nc)) || tiles[cells[nl].0 as usize].band != band {
+                    let beside_band = tiles[cells[nl].0 as usize].band;
+                    if busy.contains(&(nl, nc))
+                        || (beside_band != band && !(hair && beside_band != Band::Kerb))
+                    {
                         return None;
                     }
                     // The neighbour's corners from `u` round to `v`, and the fan from `m` over them.
@@ -4505,18 +4525,8 @@ mod tests {
         if let (Ok(t), Ok(b)) = (&today, &made) {
             let (least, count, slivers) = needles(b, at, 40.0);
             let count = count + slivers;
-            // (Slivers are the faces under 5 cm wide: none, but where a road's edge and another's
-            // run within a hair of one another at a sharp angle, a few are left.)
-            let left = if what.starts_with("5-star")
-                || what.contains("turning 60, side road at 60")
-                || what.contains("bend 1000 m turning 4, side road at 15")
-            {
-                1
-            } else if what.contains("degree turn") {
-                4
-            } else {
-                0
-            };
+            // (Slivers are the faces under 5 cm wide: none is left.)
+            let left = 0;
             if slivers > left {
                 bad.push(format!("{what}: {slivers} slivers (at most {left})"));
             }
@@ -4653,7 +4663,7 @@ mod tests {
                 road(5, &[(300.0, 0.0), star(4)], false),
             ],
             [300.0, 0.0],
-            6,
+            0,
         ));
         bad.extend(report(
             "two junctions 5 m apart",
@@ -4778,7 +4788,7 @@ mod tests {
                     &format!("crossroads on a {degrees} degree turn, sidewalks {walks}"),
                     placed_on_a_turn(degrees, Junction::Crossroads, walks),
                     [160.0, 0.0],
-                    if walks { 10 } else { 4 },
+                    if walks { 2 } else { 1 },
                 ));
             }
         }
@@ -5032,12 +5042,7 @@ mod tests {
                         }
                     }
                 }
-                // (One is left at the square corner at x -786, z 406: on its outer wedge, where the
-                // legs' verge meets the ground filling the notch between their ground cuts.)
-                let left = usize::from(
-                    (place.at[0] + 785.7).abs() < 1.0 && (place.at[1] - 406.3).abs() < 1.0,
-                );
-                if found.len() > left {
+                if !found.is_empty() {
                     bad.push(format!(
                         "{} gaps at {:?}, the first {:?}",
                         found.len(),
@@ -5072,13 +5077,9 @@ mod tests {
             found[0]
         );
         assert_eq!(course_problem(&b.image.pack()), None);
-        // Left: at one rounded corner (x -606, z 367) a kerb's end comes down to the road by the
-        // corner point, its top a few millimetres from the edges of the faces round it.
+        // No corner lies on another face's edge off its height.
         let cracks = t_cracks(b);
-        for c in &cracks {
-            eprintln!("left: {c}");
-        }
-        assert!(cracks.len() <= 2, "{} cracks: {cracks:?}", cracks.len());
+        assert!(cracks.is_empty(), "{} cracks: {cracks:?}", cracks.len());
     }
 
     /// The owner's track of 19 December (roads raised up to 40 m over the flat ground, junctions of
@@ -5292,28 +5293,20 @@ mod tests {
             .map(|p| p.at)
             .collect();
         assert_eq!(places.len(), 15);
-        // What is left at each place: (squeezed pictures, gaps). The gaps are at the rim of the
-        // ground round the patch. A rounded corner's fill shows its road's picture turned over the
-        // road's edge, as large as the road shows it; the one squeezed face left at a place is a
-        // thin face of a road's own tile by a corner. (Faces too small to see, under a hundredth
-        // of a square metre, are not counted.)
+        // What is left at each place: (squeezed pictures, gaps); nothing at a place not named. No
+        // picture is squeezed: a rounded corner's fill shows its road's picture turned over the
+        // road's edge, as large as the road shows it (faces too small to see, under a hundredth of
+        // a square metre, are not counted). The gaps are edges of the ground: its own rim where it
+        // runs within the 40 m looked at (a road's end, the inside of a bend), and thin steep
+        // faces in the ground between two roads that lie at different levels.
         let allowed = |at: [f64; 2]| -> (usize, usize) {
             let near = |x: f64, z: f64| (at[0] - x).abs() < 1.0 && (at[1] - z).abs() < 1.0;
             let table = [
-                (-306.0, 518.3, 1, 0),
-                (-608.7, 360.9, 1, 0),
-                (-670.2, 315.3, 1, 2),
-                (-568.7, 130.7, 0, 0),
-                (-452.4, -175.0, 0, 6),
-                (-746.9, -650.4, 0, 4),
-                (-75.1, -660.2, 0, 0),
-                (-108.3, -337.4, 0, 0),
-                (-645.8, -627.3, 1, 0),
-                (-541.6, -589.7, 1, 0),
-                (45.3, -305.5, 0, 0),
+                (-452.4, -175.0, 0, 1),
+                (-746.9, -650.4, 0, 3),
                 (50.6, -72.6, 0, 2),
-                (-720.3, 352.2, 0, 3),
-                (-785.7, 406.3, 1, 3),
+                (-720.3, 352.2, 0, 2),
+                (-785.7, 406.3, 0, 1),
                 (-607.3, -469.4, 0, 5),
             ];
             table
@@ -5537,10 +5530,13 @@ mod tests {
     #[test]
     #[ignore = "a measurement, not a check"]
     fn the_owners_junctions_measured() {
-        let list = crate::stage_edit::edits::EditList::parse(include_str!(
-            "testdata/owner_track_1219_lines.toml"
-        ))
-        .unwrap();
+        // (P1_TRACK=1218 measures the track of 18 December in place of the 19 December one.)
+        let file = if std::env::var("P1_TRACK").as_deref() == Ok("1218") {
+            include_str!("testdata/owner_track_1218_lines.toml")
+        } else {
+            include_str!("testdata/owner_track_1219_lines.toml")
+        };
+        let list = crate::stage_edit::edits::EditList::parse(file).unwrap();
         let roads_as = |junctions: JunctionBuild| -> Vec<(Line, Road)> {
             list.lines
                 .iter()
@@ -5552,9 +5548,15 @@ mod tests {
                         } else {
                             r.land
                         };
+                        // (P1_LAND_STEP=millimetres lays the land in faces of that size.)
+                        let land_step = std::env::var("P1_LAND_STEP")
+                            .ok()
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(r.land_step);
                         let road = Road {
                             junctions,
                             land,
+                            land_step,
                             ..*r
                         };
                         Some((
