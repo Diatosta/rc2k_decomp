@@ -3,9 +3,14 @@
 
 use rc2k_program::limits::MAX_SPEECH_FILE_BYTES;
 
-/// The stream key of the speech `file` of mod `mod_id`, after the file is read and found to be
+/// The stream key of the speech `file` of mod `mod_id` in the player's language (its version
+/// `lang/<code>/<file>`, or the file itself: `mods::own_version`), after the file is read and found to be
 /// one the game plays. Refused in words: no such file, or one that is no speech.
 pub(crate) fn key_of(mod_id: &str, file: &str) -> Result<u32, String> {
+    // The speech in the player's language when the mod has it so (`lang/<code>/<file>`).
+    let file = &crate::mods::own_version(mod_id, file)?.ok_or_else(|| {
+        format!("the speech {file} is not in the mod, in no language and not without one")
+    })?;
     let bytes = crate::mods::own_file(mod_id, file, MAX_SPEECH_FILE_BYTES)?
         .ok_or_else(|| format!("the speech {file} is not in the mod"))?;
     rc2k_core::audio::speech::check_speech(&bytes, bytes.len() as u64, MAX_SPEECH_FILE_BYTES)

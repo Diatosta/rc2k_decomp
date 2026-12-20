@@ -1,6 +1,6 @@
 //! The answers to an editor handler's `query` calls about the open course: faces, points, what is
-//! near a place, the selection, the camera, what a line of sight meets, the gaps and a document's
-//! entries.
+//! near a place, the selection, the camera, what a line of sight meets, the gaps, a document's
+//! entries and the route's checkpoints.
 //!
 //! The editor makes a snapshot of its state for each editor call (`EditorSnapshot`) and every query
 //! of the call is answered from it, so a handler never sees the course change under it. Nothing is
@@ -15,16 +15,17 @@
 
 use super::super::host::{Queries, QueryFailure};
 use super::super::interface::query::decode_editor_query_args;
+use crate::stage_edit::check;
 use crate::stage_edit::document::{Document, Entry};
 use crate::stage_edit::gaps::{self, Rules};
-use crate::stage_edit::image::{CourseImage, FaceBytes, UNIT, is_drawn};
+use crate::stage_edit::image::{CHAIN, CHAIN_BACK, CourseImage, FaceBytes, UNIT, is_drawn};
 use crate::stage_edit::pick::{self, Ray};
 use crate::stage_edit::view::Projection;
 use rc2k_program::api::HostError;
 use rc2k_program::block::{BlockError, BlockWriter};
 use rc2k_program::editor::query::{
-    CameraRecord, EditorQuery, EditorTopic, EntryRecord, FaceRecord, GapRecord, Header, HitRecord,
-    Info, NO_CORNER, PointRecord, SelectionRecord,
+    CameraRecord, CheckpointRecord, EditorQuery, EditorTopic, EntryRecord, FaceRecord, GapRecord,
+    Header, HitRecord, Info, NO_CORNER, PointRecord, SelectionRecord,
 };
 use rc2k_program::limits::*;
 use rc2k_program::wire::Out;
@@ -664,6 +665,44 @@ pub fn answer(
                 },
             )?
         }
+        EditorQuery::Route {
+            backward,
+            start,
+            count,
+        } => {
+            let kind = if *backward { CHAIN_BACK } else { CHAIN };
+            let route = check::route(image, kind);
+            let run = run_of(
+                topic,
+                *start,
+                *count,
+                MAX_EDITOR_QUERY_CHECKPOINTS,
+                route.len(),
+            )?;
+            let checkpoints: Vec<CheckpointRecord> = run
+                .filter_map(|number| {
+                    let face = route[number as usize];
+                    // A marker stands on one point.
+                    let point = image
+                        .face_points(&image.faces[face as usize])
+                        .first()
+                        .copied()?;
+                    Some(CheckpointRecord {
+                        number,
+                        face,
+                        place: image.points[point as usize],
+                    })
+                })
+                .collect();
+            block(
+                topic,
+                snapshot.header(route.len()),
+                checkpoints.len(),
+                |n, out| {
+                    checkpoints[n].write(out);
+                },
+            )?
+        }
     };
     budget.take(bytes.len())?;
     Ok(bytes)
@@ -846,6 +885,56 @@ mod tests {
                     .collect(),
             }],
         }
+    }
+
+    #[test]
+    fn the_route_is_answered_in_runs_of_its_checkpoints() {
+        use crate::stage_edit::check::{CHECK, FIRST};
+        let mut image = straight(6, 0, 0);
+        let first = image
+            .faces
+            .iter()
+            .position(|f| f[0] == crate::stage_edit::image::MARKER && f[1] == CHAIN)
+            .unwrap();
+        image.faces[first][CHECK] = FIRST;
+        let s = snapshot(image.clone());
+        let run = |backward, start, count| {
+            ask(
+                &s,
+                &EditorQuery::Route {
+                    backward,
+                    start,
+                    count,
+                },
+            )
+            .map(|(header, items)| {
+                let read: Vec<CheckpointRecord> = items
+                    .iter()
+                    .map(|item| {
+                        let mut rec = Rec::open(item).unwrap();
+                        CheckpointRecord::read(&mut rec.fields).unwrap()
+                    })
+                    .collect();
+                (header.total, read)
+            })
+        };
+        let (total, all) = run(false, 0, 100).unwrap();
+        assert_eq!((total, all.len()), (6, 6));
+        for (n, checkpoint) in all.iter().enumerate() {
+            assert_eq!(checkpoint.number, n as u32);
+            assert_eq!(checkpoint.face, (first + n) as u32);
+            let marker = &image.faces[first + n];
+            assert_eq!(
+                checkpoint.place,
+                image.points[image.face_points(marker)[0] as usize]
+            );
+        }
+        // A run in the middle, one past the end, the way the course has no route of, and too many.
+        let (_, part) = run(false, 4, 100).unwrap();
+        assert_eq!(part.iter().map(|c| c.number).collect::<Vec<_>>(), [4, 5]);
+        assert!(run(false, 9, 2).unwrap().1.is_empty());
+        assert_eq!(run(true, 0, 10).unwrap(), (0, Vec::new()));
+        assert!(run(false, 0, MAX_EDITOR_QUERY_CHECKPOINTS as u32 + 1).is_err());
     }
 
     fn ask(
@@ -1354,6 +1443,46 @@ mod tests {
         assert!(near(-1, &[[0, 0]]).is_err());
         assert!(near(MAX_EDITOR_NEAR_RADIUS_MM + 1, &[]).is_err());
         assert!(near(40, &[[0, 0], [i64::MAX, 0]]).is_err());
+    }
+
+    #[test]
+    fn the_faces_where_a_dozen_walls_meet_fit_the_room_the_api_gives() {
+        // Faces 1 and 2 of a straight have a corner at x = 16 m, z = -4 m; twelve walls added by
+        // an entry (its face 119 in the document's source), one hidden, share it: fourteen faces
+        // at one place, more than a dozen a place.
+        use rc2k_program::editor::query::{ANSWER_FACE_BYTES, ANSWER_HEAD_BYTES};
+        let mut image = straight(40, 0, 0);
+        let first_added = image.faces.len() as u32;
+        let wall = image.faces[1];
+        image.faces.extend(std::iter::repeat_n(wall, 12));
+        let mut s = snapshot(image);
+        s.origins = (0..first_added)
+            .map(|n| (0, n))
+            .chain(std::iter::repeat_n((1, 119), 12))
+            .collect();
+        s.hidden.insert(first_added + 11);
+        let query = EditorQuery::FacesNearPlaces {
+            radius_mm: 40,
+            places_mm: vec![[16_000, -4000]],
+        };
+        let bytes = answer(&query, &s, &mut Budget::default()).unwrap();
+        let (header, faces) = read_answer(&bytes, EditorTopic::FacesNearPlaces, FaceRecord::read)
+            .expect("the faces read");
+        assert_eq!(header.total, 14);
+        assert_eq!(faces.len(), 14);
+        let added: Vec<&FaceRecord> = faces.iter().filter(|f| f.number >= first_added).collect();
+        assert_eq!(added.len(), 12);
+        assert!(
+            added
+                .iter()
+                .all(|f| (f.origin_source, f.origin_number) == (1, 119))
+        );
+        assert!(added.iter().any(|f| f.hidden));
+        // Each record takes what the API says, and the room it gives holds the answer, where a
+        // dozen faces a place did not.
+        assert_eq!(bytes.len(), ANSWER_HEAD_BYTES + 14 * ANSWER_FACE_BYTES);
+        assert!(bytes.len() > ANSWER_HEAD_BYTES + 12 * ANSWER_FACE_BYTES);
+        assert!(bytes.len() <= query.answer_room());
     }
 
     #[test]

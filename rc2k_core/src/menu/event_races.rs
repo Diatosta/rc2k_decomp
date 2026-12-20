@@ -2,7 +2,7 @@
 //! drop out), the standings before the race, then the players' races by the event mode, the event
 //! ended when no car has a result. Its steps, on `EventRaces`.
 
-use super::event::{EventKind, NO_TIME};
+use super::event::{EventKind, MIN_SPLIT_PLAYERS, NO_TIME};
 use crate::race::outcome::{RaceOutcome, any_has_result};
 
 /// The drivers the lot picks from (the first 0xB2).
@@ -24,20 +24,31 @@ pub const CHEAT: u32 = 1 << 0x12;
 pub enum RacesMode {
     /// One race (modes 9 and 0xE).
     One,
-    /// One race with the kept value handed on before it, and, in mode 0xA, after it too.
-    OneKept { again_after: bool },
+    /// One race of `players` cars on a split screen, with the kept value handed on before it,
+    /// and, in mode 0xA, after it too.
+    OneKept { again_after: bool, players: u32 },
     /// The players race in turn (modes 0xB .. 0xD and 0x10 .. 0x12): the fourth's dropping out is
     /// noted when `note_fourth`.
     InTurn { players: u32, note_fourth: bool },
 }
 
 impl RacesMode {
-    /// The races an event mode's word runs, none for the modes that run none.
-    pub fn of_event_mode(kind: EventKind) -> Option<Self> {
+    /// The races an event mode's word runs with `player_count` players, none for the modes that
+    /// run none.
+    pub fn of_event_mode(kind: EventKind, player_count: u32) -> Option<Self> {
+        let players = kind
+            .split_players(player_count)
+            .unwrap_or(MIN_SPLIT_PLAYERS);
         match kind {
             EventKind::ChampionshipOne | EventKind::Other(0xE) => Some(Self::One),
-            EventKind::ChampionshipSplit => Some(Self::OneKept { again_after: true }),
-            EventKind::Other(0xF) => Some(Self::OneKept { again_after: false }),
+            EventKind::ChampionshipSplit => Some(Self::OneKept {
+                again_after: true,
+                players,
+            }),
+            EventKind::Other(0xF) => Some(Self::OneKept {
+                again_after: false,
+                players,
+            }),
             EventKind::ChampionshipTwo | EventKind::Other(0x10) => Some(Self::InTurn {
                 players: 2,
                 note_fourth: false,
@@ -196,7 +207,10 @@ pub fn run_event_races<E: EventRaces>(
                     e.set(Var::GoesOn, 0);
                 }
             }
-            Some(RacesMode::OneKept { again_after }) => {
+            Some(RacesMode::OneKept {
+                again_after,
+                players,
+            }) => {
                 e.set(Var::Current, 0);
                 let v = e.get(Var::Kept);
                 e.set(Var::RaceKept, v);
@@ -205,7 +219,7 @@ pub fn run_event_races<E: EventRaces>(
                     let v = e.get(Var::Kept);
                     e.set(Var::RaceKept, v);
                 }
-                if !any_has_result([e.outcome(0), e.outcome(1)]) {
+                if !any_has_result((0..players).map(|car| e.outcome(car))) {
                     e.set(Var::GoesOn, 0);
                 }
             }
@@ -233,6 +247,9 @@ mod tests {
         vars: std::collections::HashMap<String, u32>,
         /// The outcome of the last race (the first car's).
         outcome: Option<RaceOutcome>,
+        /// The other cars' outcomes of a split screen's race, the second car's first (none: the
+        /// first car's).
+        others: Vec<RaceOutcome>,
     }
 
     impl EventRaces for Log {
@@ -244,8 +261,12 @@ mod tests {
             self.steps.push(format!("{v:?}={value}"));
             self.vars.insert(format!("{v:?}"), value);
         }
-        fn outcome(&mut self, _: u32) -> RaceOutcome {
-            self.outcome.unwrap_or(RaceOutcome::Finished(0))
+        fn outcome(&mut self, car: u32) -> RaceOutcome {
+            let first = self.outcome.unwrap_or(RaceOutcome::Finished(0));
+            match car.checked_sub(1) {
+                Some(other) => self.others.get(other as usize).copied().unwrap_or(first),
+                None => first,
+            }
         }
         fn clear_outcome(&mut self, _: u32) {
             self.steps.push("clear".into());
@@ -296,7 +317,7 @@ mod tests {
         };
         run_event_races(
             &mut log,
-            RacesMode::of_event_mode(EventKind::ChampionshipFour),
+            RacesMode::of_event_mode(EventKind::ChampionshipFour, 4),
             false,
             true,
         )
@@ -326,7 +347,7 @@ mod tests {
         };
         run_event_races(
             &mut log,
-            RacesMode::of_event_mode(EventKind::ChampionshipSplit),
+            RacesMode::of_event_mode(EventKind::ChampionshipSplit, 2),
             false,
             true,
         )
@@ -340,7 +361,7 @@ mod tests {
         };
         run_event_races(
             &mut log,
-            RacesMode::of_event_mode(EventKind::ChampionshipOne),
+            RacesMode::of_event_mode(EventKind::ChampionshipOne, 1),
             false,
             false,
         )
@@ -352,12 +373,54 @@ mod tests {
         );
         assert!(log.steps.contains(&"CpuTimes".to_string()));
         assert_eq!(
-            RacesMode::of_event_mode(EventKind::from_word(0x11)),
+            RacesMode::of_event_mode(EventKind::from_word(0x11), 3),
             Some(RacesMode::InTurn {
                 players: 3,
                 note_fourth: false
             })
         );
-        assert_eq!(RacesMode::of_event_mode(EventKind::from_word(0x13)), None);
+        assert_eq!(
+            RacesMode::of_event_mode(EventKind::from_word(0x13), 1),
+            None
+        );
+    }
+
+    #[test]
+    fn a_split_screen_of_four_goes_on_while_any_of_its_four_cars_has_a_result() {
+        let mode = RacesMode::of_event_mode(EventKind::ChampionshipSplit, 4);
+        assert_eq!(
+            mode,
+            Some(RacesMode::OneKept {
+                again_after: true,
+                players: 4
+            })
+        );
+        let race = |others: Vec<RaceOutcome>| {
+            let mut log = Log {
+                running: vec![true; 4],
+                results: vec![RaceOutcome::NoResult],
+                others,
+                ..Log::default()
+            };
+            run_event_races(&mut log, mode, false, true).unwrap();
+            assert_eq!(
+                log.steps.iter().filter(|s| s.starts_with("Race ")).count(),
+                1
+            );
+            !log.steps.contains(&"GoesOn=0".to_string())
+        };
+        // Only the fourth car finished: the event goes on.
+        let none = RaceOutcome::NoResult;
+        assert!(race(vec![none, none, RaceOutcome::Finished(5)]));
+        // No car has a result: it ends.
+        assert!(!race(vec![none, none, none]));
+        // The game's own two-player split screen looks at its two cars only.
+        assert_eq!(
+            RacesMode::of_event_mode(EventKind::ChampionshipSplit, 2),
+            Some(RacesMode::OneKept {
+                again_after: true,
+                players: 2
+            })
+        );
     }
 }

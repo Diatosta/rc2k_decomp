@@ -178,10 +178,14 @@ pub enum GameScreen {
     Picture(PictureScreen),
     /// The game's choice of how many players race: the single rally's ring of helmets, one to
     /// four players taking turns. The ring shows the numbers from
-    /// [`PlayersScreen::fewest`] to [`PlayersScreen::most`] only; the game's split screen
-    /// choices are left out, as a program's race has no split screen.
+    /// [`PlayersScreen::fewest`] to [`PlayersScreen::most`] only. With
+    /// [`PlayersScreen::split_screen`] it also shows the game's split screen choices in that
+    /// range (two, three and four players together on one screen), for a series
+    /// ([`Series::split_screen`](crate::action::Series::split_screen)); without it they are left
+    /// out.
     ///
-    /// Left and right turn the ring, Enter takes the number in front: [`ScreenAnswer::Count`].
+    /// Left and right turn the ring, Enter takes the item in front: [`ScreenAnswer::Count`] for
+    /// players taking turns, [`ScreenAnswer::SplitScreen`] for players on one split screen.
     /// Esc, or the ring's way back, gives [`ScreenAnswer::Back`].
     Players(PlayersScreen),
     /// The rally modes menu's ring with the program's own objects in place of the game's: one
@@ -204,8 +208,9 @@ pub enum GameScreen {
     /// The game's stage page: the page a championship shows before each of its stages, with the
     /// stage on the map of Britain, its start and finish, its time and length, its surface and
     /// weather, its description, and the stage's best time and top speed. The stages are the
-    /// program's ([`StagePage::stages`]); the heading over the stage, the start, the weather and
-    /// the description are the program's where it gives them, the stage's own where it does not.
+    /// program's ([`StagePage::stages`]), and so is the heading over the stage; the start, the
+    /// weather and the description are the program's where it gives them, the stage's own where
+    /// it does not.
     ///
     /// With one stage it is the page before a stage, with its "continue" button. With several it
     /// is the page the championship's service area opens: the stage's heading is a button whose
@@ -240,7 +245,8 @@ impl GameScreen {
                 out.u8(2)
                     .text(&players.title)
                     .u8(players.fewest)
-                    .u8(players.most);
+                    .u8(players.most)
+                    .bool(players.split_screen);
             }
             GameScreen::Ring(ring) => {
                 out.u8(3).text(&ring.title).u32(ring.start);
@@ -307,6 +313,7 @@ impl GameScreen {
                 title: String::from(f.text()?),
                 fewest: f.u8()?,
                 most: f.u8()?,
+                split_screen: f.bool()?,
             }),
             3 => {
                 let title = String::from(f.text()?);
@@ -460,7 +467,9 @@ pub struct PictureScreen {
     /// screens: a WAVE sound of the mod's `programs/` folder (`programs/welcome.wav`), mono, 16
     /// bits, 8000 to 48000 samples a second, at most
     /// [`MAX_SPEECH_FILE_BYTES`](crate::limits::MAX_SPEECH_FILE_BYTES). A sound the game cannot
-    /// play stops the program, as a picture it cannot read does. `None`: the screen is silent.
+    /// play stops the program, as a picture it cannot read does. It may be given in several
+    /// languages, as [`SeriesRally::speech`](crate::action::SeriesRally::speech) says. `None`:
+    /// the screen is silent.
     pub speech: Option<String>,
 }
 
@@ -489,6 +498,11 @@ pub struct PlayersScreen {
     /// The most players the player may choose: [`PlayersScreen::fewest`] to
     /// [`MAX_PLAYERS`](crate::limits::MAX_PLAYERS).
     pub most: u8,
+    /// Whether the ring also offers the split screen: the game's items of two, three and four
+    /// players on one screen, those from [`PlayersScreen::fewest`] to [`PlayersScreen::most`]
+    /// (one player is never on a split screen). Taken, they give
+    /// [`ScreenAnswer::SplitScreen`]. [`PlayersScreen::new`] leaves it off.
+    pub split_screen: bool,
 }
 
 impl PlayersScreen {
@@ -498,6 +512,7 @@ impl PlayersScreen {
             title: String::new(),
             fewest,
             most,
+            split_screen: false,
         }
     }
 }
@@ -598,8 +613,8 @@ impl StageChoice {
 /// What the game's stage page shows ([`GameScreen::StageDetails`]). Build one with
 /// [`StagePage::new`].
 ///
-/// Every text may be `text:<key>`. An empty text, and a `None`, leave the stage's own in its
-/// place.
+/// Every text may be `text:<key>`. The heading is the program's own; an empty weather or note,
+/// and a `None` start, leave the stage's own in its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct StagePage {
@@ -614,9 +629,10 @@ pub struct StagePage {
     /// for it. A stage the choice does not offer (none of that number, or only a part of a
     /// course a program builds) stops the program.
     pub stages: Vec<StageRef>,
-    /// The line over the stage's heading, where the game names the rally: 0 to
+    /// The line over the stage's heading, where the game names the rally on its own pages: 1 to
     /// [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, cut to
-    /// its place. Empty: the name of the stage's rally.
+    /// its place. Required: the page never shows the name the game gives the stage's rally (an
+    /// empty heading stops the program).
     pub heading: String,
     /// The time of day the stage starts, in minutes after midnight: 0 to
     /// [`MINUTES_IN_A_DAY`](crate::limits::MINUTES_IN_A_DAY) less one. The finish shown is the
@@ -637,13 +653,13 @@ pub struct StagePage {
 }
 
 impl StagePage {
-    /// The page of `stages`, with the stages' own heading, start, weather and description and
-    /// their records, and no title. Set the fields to change the rest.
-    pub fn new(stages: Vec<StageRef>) -> StagePage {
+    /// The page of `stages` under `heading`, with the stages' own start, weather and description
+    /// and their records, and no title. Set the fields to change the rest.
+    pub fn new(stages: Vec<StageRef>, heading: impl Into<String>) -> StagePage {
         StagePage {
             title: String::new(),
             stages,
-            heading: String::new(),
+            heading: heading.into(),
             start: None,
             weather: String::new(),
             note: String::new(),
@@ -728,8 +744,12 @@ pub enum ScreenAnswer {
     /// The player answered no to a question.
     No,
     /// The number the player chose: the players of [`GameScreen::Players`], from
-    /// [`PlayersScreen::fewest`] to [`PlayersScreen::most`].
+    /// [`PlayersScreen::fewest`] to [`PlayersScreen::most`], taking turns.
     Count(u32),
+    /// The number of players the player chose to race together on one split screen
+    /// ([`PlayersScreen::split_screen`]): 2 to 4, within [`PlayersScreen::fewest`] to
+    /// [`PlayersScreen::most`].
+    SplitScreen(u32),
     /// The item the player took on [`GameScreen::Ring`], by its place in [`RingScreen::items`]
     /// (from 0).
     Index(u32),
@@ -752,6 +772,7 @@ impl ScreenAnswer {
                 stage.write(out);
                 out
             }
+            ScreenAnswer::SplitScreen(count) => out.u8(7).u32(count),
         };
     }
 
@@ -764,6 +785,7 @@ impl ScreenAnswer {
             4 => ScreenAnswer::Count(f.u32()?),
             5 => ScreenAnswer::Index(f.u32()?),
             6 => ScreenAnswer::Stage(StageRef::read(f)?),
+            7 => ScreenAnswer::SplitScreen(f.u32()?),
             _ => return None,
         })
     }
@@ -823,6 +845,7 @@ mod tests {
         picture.speech = Some("programs/welcome.wav".into());
         let mut players = PlayersScreen::new(1, 3);
         players.title = "Drivers".into();
+        players.split_screen = true;
         let mut locked = RingItem::new("Final");
         locked.object = Some(MenuObject::Picture("programs/cup.png".into()));
         locked.locked = Some("Win the cup first".into());
@@ -832,12 +855,11 @@ mod tests {
         ring.start = 2;
         let mut choice = StageChoice::new(alloc::vec!["game:0".into(), "sample:cup".into()]);
         choice.backwards = false;
-        let mut page = StagePage::new(alloc::vec![
-            StageRef::new(3, false),
-            StageRef::new(1000, true)
-        ]);
+        let mut page = StagePage::new(
+            alloc::vec![StageRef::new(3, false), StageRef::new(1000, true)],
+            "text:cup",
+        );
         page.title = "Next".into();
-        page.heading = "text:cup".into();
         page.start = Some(13 * 60 + 5);
         page.weather = "Dry and cold".into();
         page.note = "Two\nlines".into();
@@ -871,7 +893,10 @@ mod tests {
             ScreenSpec::new(6, GameScreen::StageDetails(page)),
             ScreenSpec::new(
                 7,
-                GameScreen::StageDetails(StagePage::new(alloc::vec![StageRef::new(0, false)])),
+                GameScreen::StageDetails(StagePage::new(
+                    alloc::vec![StageRef::new(0, false)],
+                    "Cup",
+                )),
             ),
             ScreenSpec::new(8, GameScreen::Itinerary(itinerary)),
         ]
@@ -915,12 +940,13 @@ mod tests {
             ScreenAnswer::Count(3),
             ScreenAnswer::Index(u32::MAX),
             ScreenAnswer::Stage(StageRef::new(1004, true)),
+            ScreenAnswer::SplitScreen(4),
         ] {
             let given = ScreenClosedIn::new(9, answer);
             assert_eq!(ScreenClosedIn::parse(&given.block().unwrap()), Some(given));
         }
         let mut out = Out::new(1);
-        out.u64(1).u8(7);
+        out.u64(1).u8(8);
         let mut block = BlockWriter::new();
         block
             .record(tag::IN_SCREEN_CLOSED, &out.finish().unwrap())

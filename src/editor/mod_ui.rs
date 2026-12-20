@@ -417,9 +417,15 @@ fn leave_mode(editor: &mut Editor) {
 /// (selection, camera, status, popup, hide) done here. A refused set is told in the status bar and
 /// nothing of it is done.
 pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
+    carry_out_adding(editor, ops);
+}
+
+/// `carry_out`, telling the entries the ops added to the document; none when the ops chose entries
+/// of the list themselves (or were refused).
+fn carry_out_adding(editor: &mut Editor, ops: Vec<Op>) -> Vec<u32> {
     let faces = editor.image.faces.len() as u32;
     let Some(open) = editor.modes.open.as_mut() else {
-        return;
+        return Vec::new();
     };
     let who = open.mod_name.clone();
     let applied = match open.document.apply_ops(&ops, &faces) {
@@ -430,12 +436,13 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
             }
             crate::program_log::log(&format!("editor: {who}: the ops were refused: {}", why.0));
             editor.refuse(format!("{who}: refused, {}", why.0));
-            return;
+            return Vec::new();
         }
     };
     if let Some(job) = editor.laying.as_mut() {
         job.entries.extend(&applied.added);
     }
+    let mut added = applied.added.clone();
     editor
         .modes
         .timeline
@@ -478,6 +485,7 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
                 }
             }
             Op::Select(Selection::Entries(ids)) => {
+                added.clear();
                 if let Some(open) = editor.modes.open.as_mut() {
                     open.chosen = ids;
                 }
@@ -515,6 +523,15 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
             _ => {}
         }
     }
+    if said
+        && applied.steps > 0
+        && let Some(open) = editor.modes.open.as_mut()
+    {
+        open.said_at = Some(
+            open.document
+                .phase_revision(rc2k_program::editor::entry::Phase::BeforeBuild),
+        );
+    }
     if applied.steps > 0 {
         // The picks stay: the rebuild that shows the entries keeps the points' numbers, and the
         // picks are made again from it.
@@ -522,6 +539,7 @@ pub(super) fn carry_out(editor: &mut Editor, ops: Vec<Op>) {
             editor.message = format!("{who}: the document changed (Ctrl+Z takes it back)");
         }
     }
+    added
 }
 
 /// The camera put to look at a place (course units).
@@ -558,7 +576,16 @@ fn call_for_ops(
         });
     match result {
         EditorCall::Done(ops) => {
-            carry_out(editor, ops);
+            let added = carry_out_adding(editor, ops);
+            // What a command or a control of the mode's panel added is chosen in the list of
+            // entries: the player goes on to set its fields (the editor's own edits, which a
+            // mode translates, leave the list alone).
+            if matches!(event, EditorEvent::Command | EditorEvent::PanelEvent)
+                && !added.is_empty()
+                && let Some(open) = editor.modes.open.as_mut()
+            {
+                open.chosen = added;
+            }
             true
         }
         EditorCall::Refused(why) | EditorCall::Skipped(why) => {
@@ -923,14 +950,7 @@ fn open_mode(o: &Owners<'static>, screen: &Screen, editor: &mut Editor, n: usize
                     ));
                 }
             }
-            if let (Some(program), Some(open)) =
-                (editor.program.as_mut(), editor.modes.open.as_ref())
-            {
-                program.first_built_for(
-                    open.document
-                        .phase_revision(rc2k_program::editor::entry::Phase::BeforeBuild),
-                );
-            }
+            super::program::first_phase_is_current(editor);
             let faces = editor.image.faces.len() as u32;
             call_for_ops(
                 o,

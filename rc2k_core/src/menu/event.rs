@@ -50,6 +50,10 @@ impl EventType {
     }
 }
 
+/// The fewest and the most players on one split screen.
+pub const MIN_SPLIT_PLAYERS: u32 = 2;
+pub const MAX_SPLIT_PLAYERS: u32 = 4;
+
 /// The kind of event the races are run for (the menus' "event mode"): the event and how its
 /// players take part. A saved game holds the word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +76,7 @@ pub enum EventKind {
     TimeTrialFour,
     /// A championship (either), one player.
     ChampionshipOne,
-    /// A championship, two players on a split screen.
+    /// A championship, two players on a split screen (three or four in a program's series).
     ChampionshipSplit,
     /// A championship, two players in turn.
     ChampionshipTwo,
@@ -157,6 +161,20 @@ impl EventKind {
                 | EventKind::ChampionshipSplit
                 | EventKind::Other(Self::UNSET_SPLIT)
         )
+    }
+
+    /// How many players share the split screen of an event of this kind with `player_count`
+    /// players: the single rally's and a championship's take two to four (the game's own
+    /// championship has two; a program's series has up to four), the others two. None: the kind
+    /// puts each player alone on the screen.
+    pub fn split_players(self, player_count: u32) -> Option<u32> {
+        match self {
+            EventKind::SingleRallySplit | EventKind::ChampionshipSplit => {
+                Some(player_count.clamp(MIN_SPLIT_PLAYERS, MAX_SPLIT_PLAYERS))
+            }
+            kind if kind.splits_screen() => Some(MIN_SPLIT_PLAYERS),
+            _ => None,
+        }
     }
 
     /// Whether the kind is a championship's: the five the game sets, and the words after them up
@@ -298,6 +316,17 @@ mod tests {
         assert!(EventKind::from_word(0x13).is_championship());
         assert!(!EventKind::from_word(0x14).is_championship());
         assert!(!EventKind::from_word(8).is_championship());
+    }
+
+    #[test]
+    fn a_championships_split_screen_takes_its_players_and_the_time_trials_two() {
+        assert_eq!(EventKind::ChampionshipSplit.split_players(2), Some(2));
+        assert_eq!(EventKind::ChampionshipSplit.split_players(4), Some(4));
+        assert_eq!(EventKind::SingleRallySplit.split_players(3), Some(3));
+        assert_eq!(EventKind::TimeTrialSplit.split_players(4), Some(2));
+        assert_eq!(EventKind::from_word(0xF).split_players(3), Some(2));
+        assert_eq!(EventKind::ChampionshipFour.split_players(4), None);
+        assert_eq!(EventKind::ChampionshipOne.split_players(1), None);
     }
 
     #[test]

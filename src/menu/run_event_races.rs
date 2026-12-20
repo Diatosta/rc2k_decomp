@@ -240,7 +240,10 @@ pub fn run_event_races(o: Owners<'static>) -> Result<(), Refused> {
     if few_running {
         return Err(BadInput("fewer than 178 drivers, or fewer than four still running").into());
     }
-    let mode = races::RacesMode::of_event_mode(screens.event.read().event_kind);
+    let mode = {
+        let event = screens.event.read();
+        races::RacesMode::of_event_mode(event.event_kind, event.player_count)
+    };
     let reset_only = play.champ_view.read().reset_times;
     let rec = crate::menu::calc_cpu_times::record(screens, o.system, &o.saves.best_tables)?;
     crate::menu::calc_cpu_times::check(cars, screens, o.system, o.race, rec)?;

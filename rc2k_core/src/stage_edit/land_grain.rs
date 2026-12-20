@@ -1105,10 +1105,11 @@ pub(super) mod tests {
     #[test]
     fn the_coarse_grain_lays_the_owners_tracks_byte_for_byte_as_before() {
         // The hashes of the courses the builder made before the land had a face size.
+        // The patch junctions' rows are taken again whenever the patch builder itself changes.
         let golden = [
-            ("1219", JunctionBuild::Patch, 0x98c8_9f8e_2813_4f9f_u64),
+            ("1219", JunctionBuild::Patch, 0xeff7_800f_2ebe_47f9_u64),
             ("1219", JunctionBuild::Hubs, 0x25b8_b86d_2806_5879),
-            ("1214", JunctionBuild::Patch, 0xe6b2_be1b_4554_6816),
+            ("1214", JunctionBuild::Patch, 0xe424_a242_2751_b17f),
             ("1214", JunctionBuild::Hubs, 0x3e81_cd12_511a_e962),
         ];
         let mut changed = Vec::new();

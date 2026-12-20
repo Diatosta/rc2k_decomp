@@ -225,9 +225,23 @@ A wall or pole line **tied** to a road follows it: its points are worked out fro
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
 | `road` | a road line's `id` | needed | The road. |
-| `side` | `"right"` or `"left"` | needed | The side of the road. |
+| `side` | `"right"`, `"left"` or `"both"` | needed | The side of the road (right and left as the road is driven); `"both"` lays the line along the right and then along the left, a gap between them. |
 | `from`, `to` | 0 to 100 000 000, `to` at least 1000 past `from` | needed | The stretch along the road. |
 | `distance` | 0 to 100 000 | needed | From the road's edge (from the sidewalk's outer edge where it has one). |
+
+A wall along both sides of a whole road of 300 m (road line 1), 4 m from its edges, is a wall line with this table (its
+points are the editor's, worked out at the next Apply; a file saved before `"both"` existed reads as it did):
+
+<!-- example: part -->
+
+```toml
+[line.tie]
+road = 1
+side = "both"
+from = 0
+to = 300000
+distance = 4000
+```
 
 ### A place told which road runs through it (`[[junction]]`)
 

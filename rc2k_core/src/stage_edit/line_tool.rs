@@ -1978,7 +1978,8 @@ mod tests {
         };
         let line = wall_line(block, &[(x, z), (x + 9000, z + 500)]);
         let made = wall_made(&image, &session, &line, &block).unwrap();
-        assert_eq!(pin(&made), (21, 24, 2, 0, 2_979_854_171));
+        // The block's foot cut along its ring (the car meets the block at its faces).
+        assert_eq!(pin(&made), (25, 39, 2, 0, 1_348_215_578));
         let snapped = Wall {
             snap: true,
             reach: MOST_REACH,
