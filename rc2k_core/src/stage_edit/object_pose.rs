@@ -47,6 +47,20 @@ impl Pose {
         }
     }
 
+    /// The same pose with its lean at most half a turn: a lean past it is the lean the other way
+    /// about the opposite heading (the line it leans about turned end for end).
+    pub fn canonical(self) -> Self {
+        const HALF: u8 = (RECORD_TURN / 2.0) as u8;
+        if self.lean <= HALF {
+            return self;
+        }
+        Self {
+            lean: self.lean.wrapping_neg(),
+            lean_heading: self.lean_heading.wrapping_add(HALF),
+            ..self
+        }
+    }
+
     /// `record` standing in this pose (the rest of it as it is). A record of no lean keeps its
     /// heading 0, as the game's records do.
     pub fn put(&self, record: &FaceBytes) -> FaceBytes {
@@ -312,5 +326,14 @@ mod tests {
         assert_eq!(Pose::of(&put), pose(1, 0, 0));
         assert_eq!(put[0], 7);
         assert_eq!(degrees_of_byte(byte_of_degrees(-90.0)), 270.0);
+    }
+
+    #[test]
+    fn a_lean_past_half_a_turn_is_the_lean_the_other_way() {
+        let past = pose(9, 250, 10);
+        let canonical = past.canonical();
+        assert_eq!(canonical, pose(9, 6, 138));
+        assert!(apart(&rows(past), &rows(canonical)) < 1e-9);
+        assert_eq!(pose(9, 128, 10).canonical(), pose(9, 128, 10));
     }
 }

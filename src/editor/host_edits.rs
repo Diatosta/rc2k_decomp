@@ -1,7 +1,8 @@
 //! The editor's own tools in a mode that takes their edits over (a course a mod's program builds):
-//! what a tool made (faces laid, an object put, objects moved or taken away) is said to the mode as
-//! one host edit, which its program turns into entries of its document. Nothing is added to the
-//! editor's own session: the course the program makes of the entries is what the editor shows.
+//! what a tool made (faces laid, an object put, objects moved, turned, leant, sized or taken away)
+//! is said to the mode as one host edit, which its program turns into entries of its document.
+//! Nothing is added to the editor's own session: the course the program makes of the entries is
+//! what the editor shows.
 //!
 //! A tool that adds faces gives its result as a `Plan` (`rc2k_core::stage_edit::build`) and calls
 //! `laid`, whatever the tool is; the mode's `HostEdits::ADD_FACES` says it takes them.
@@ -11,10 +12,11 @@ use rc2k_core::stage_edit::build::Plan;
 use rc2k_core::stage_edit::image::{Point, UNIT, dword};
 use rc2k_core::stage_edit::lines::{Made, Spec};
 use rc2k_core::stage_edit::look::{AddedFace, Look, is_object, object_yaw};
+use rc2k_core::stage_edit::object_pose::{Pose, degrees_of_byte};
 use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_program::editor::calls::{
-    HostEditIn, LaidFace, MOST_LAID, MOST_OBJECTS, MOST_SCULPTED, PutObject, SculptedPlace,
-    SwitchChange,
+    HostEditIn, LaidFace, MOST_LAID, MOST_OBJECTS, MOST_SCULPTED, PosedObject, PutObject,
+    SculptedPlace, SwitchChange,
 };
 use rc2k_program::editor::mode::HostEdits;
 use rc2k_program::editor::ops::Op;
@@ -159,15 +161,53 @@ pub(super) fn turn_objects(editor: &mut Editor, turns: &[(u32, u8)]) {
     editor.message = format!("{count} object(s) turned (Ctrl+Z takes it back)");
 }
 
-/// The objects (by face) given the poses listed (lean and size): a mode has no edit for them yet.
-pub(super) fn pose_objects(
-    editor: &mut Editor,
-    _poses: &[(u32, rc2k_core::stage_edit::object_pose::Pose)],
-    done: &str,
-) {
-    editor.refuse(format!(
-        "not {done}: the mode open has no entry kind for an object's lean or size"
-    ));
+/// The objects (by face) given the poses listed (the lean and size, and the turn a tip changes):
+/// told to the mode as one step (objects that stand so already are left out). `done` says what
+/// was done ("tipped").
+pub(super) fn pose_objects(editor: &mut Editor, poses: &[(u32, Pose)], done: &str) {
+    if editor.laying.is_some() {
+        editor.refuse(format!(
+            "not {done}: a line is being laid, wait for the course to show it"
+        ));
+        return;
+    }
+    let degrees = |byte: u8| degrees_of_byte(byte).round() as i32;
+    let mut faces = Vec::new();
+    let mut objects = Vec::new();
+    for &(face, pose) in poses {
+        let Some(bytes) = editor.image.faces.get(face as usize) else {
+            continue;
+        };
+        if !is_object(bytes) || pose.put(bytes) == *bytes {
+            continue;
+        }
+        let Some(&at) = object_places(editor, &[face]).first() else {
+            continue;
+        };
+        let pose = pose.canonical();
+        faces.push(face);
+        objects.push(PosedObject {
+            at,
+            turn: degrees(pose.yaw),
+            lean: degrees(pose.lean),
+            lean_heading: degrees(pose.lean_heading),
+            size: pose.size,
+        });
+    }
+    if objects.is_empty() {
+        editor.refuse("no object to change (or they stand so)");
+        return;
+    }
+    if objects.len() > MOST_OBJECTS {
+        editor.refuse(format!(
+            "not {done}: {MOST_OBJECTS} objects at most in one step"
+        ));
+        return;
+    }
+    let count = objects.len();
+    editor.ask_mode(HostEditIn::ObjectsPosed { objects });
+    editor.follow_objects = object_places(editor, &faces);
+    editor.message = format!("{count} object(s) {done} (Ctrl+Z takes it back)");
 }
 
 /// How far, in course units, an object's place may be from the one a step named for it to be the one

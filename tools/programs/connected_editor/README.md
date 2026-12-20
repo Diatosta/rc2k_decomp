@@ -184,8 +184,8 @@ panels do the work, and the program is told the edit (`translate`) and turns it 
 - `faces_entries(numbers, make, label)` is what the plain face edits use: the entries `make` gives for the
   faces, a dozen to an entry, as one step.
 - `object_name`, `object_name_at` and `object_entry` name an object by where it stands and make the entry of an
-  object put on the course. `put_object`, `objects_away` and `objects_moved` answer the entries for an object
-  put, taken away and moved or turned.
+  object put on the course. `put_object`, `objects_away`, `objects_moved` and `objects_posed` answer the entries for
+  an object put, taken away, moved or turned, and leant or sized (an *An object's stance* entry each).
 - `sculpted(moves)` makes the entries of the ground a Sculpt stroke moved: the places and how far, as many in
   each entry as its text holds, one step.
 - `laid` makes the entries for what a tool made: faces laid (each with its record and corners), objects put,

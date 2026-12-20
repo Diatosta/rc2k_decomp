@@ -61,6 +61,14 @@ pub const OBJECT_WITHIN: f64 = 0.01;
 /// Where an object's record keeps its turn (a turn is 256) and the ground face it stands on.
 const OBJECT_YAW: usize = 8;
 const OBJECT_GROUND: usize = 0x3C;
+/// Where an object's record keeps how far it leans and the heading of the line it leans about
+/// (a turn is 256; a record of no lean leaves both 0), and its size (sixteenths of its model).
+const OBJECT_LEAN: usize = 0xC;
+const OBJECT_LEAN_HEADING: usize = 0x10;
+const OBJECT_SIZE: usize = 0x18;
+/// The most lean an object's stance gives, in degrees (upside down), and its size's bounds.
+pub const MOST_LEAN: f64 = 180.0;
+pub const SIZES: std::ops::RangeInclusive<u8> = 1..=255;
 /// Where the four corner lights of a face's record begin.
 const LIGHTS_AT: usize = 0x14;
 /// Where a face keeps the opacity of its second picture at its four corners.
@@ -315,13 +323,25 @@ pub enum Edit {
     /// share with a face that is not one of them becomes a point of their own, so that moving them
     /// leaves the others where they are.
     Split(Vec<FaceKey>),
+    /// An object stood in a pose (the editor's lean and size): turned to `turn` degrees about the
+    /// vertical, then leant `lean` degrees about the level line of heading `heading` degrees
+    /// (0: the course's x axis), drawn `size` sixteenths of its model.
+    Stance {
+        face: FaceKey,
+        turn: f64,
+        lean: f64,
+        heading: f64,
+        size: u8,
+    },
 }
 
 impl Edit {
     /// The names of the faces the edit is about.
     pub fn faces(&self) -> Vec<&FaceKey> {
         match self {
-            Edit::Hide(face) | Edit::Corner { face, .. } => vec![face],
+            Edit::Hide(face) | Edit::Corner { face, .. } | Edit::Stance { face, .. } => {
+                vec![face]
+            }
             Edit::Lay { .. } | Edit::Sculpt { .. } | Edit::TextureAdd { .. } => Vec::new(),
             Edit::Quad { like, corners, .. } => std::iter::once(like)
                 .chain(corners.iter().map(|a| &a.face))
@@ -364,7 +384,7 @@ impl Edit {
             FaceKey::Piece { .. } => {}
         };
         match &mut self {
-            Edit::Hide(face) | Edit::Corner { face, .. } => key(face),
+            Edit::Hide(face) | Edit::Corner { face, .. } | Edit::Stance { face, .. } => key(face),
             Edit::Quad { like, corners, .. } => {
                 key(like);
                 corners.iter_mut().for_each(|a| key(&mut a.face));
@@ -1077,6 +1097,50 @@ impl MergeText {
         Ok(Edit::Merge {
             corners,
             place: self.place,
+        })
+    }
+}
+
+/// A `stance` entry: an object's name, its turn, lean and lean heading in degrees and its size in
+/// sixteenths of its model.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StanceText {
+    #[serde(flatten)]
+    pub face: FaceRef,
+    #[serde(default)]
+    pub turn: f64,
+    #[serde(default)]
+    pub lean: f64,
+    #[serde(default)]
+    pub heading: f64,
+    pub size: u8,
+}
+
+impl StanceText {
+    /// Refused: an angle that is no number, a lean past upside down, a size of nothing.
+    pub fn edit(&self) -> Result<Edit, String> {
+        if ![self.turn, self.lean, self.heading]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return Err("an object's stance has an angle that is no number".to_owned());
+        }
+        if !(0.0..=MOST_LEAN).contains(&self.lean) {
+            return Err(format!("an object leans 0 to {MOST_LEAN} degrees"));
+        }
+        if !SIZES.contains(&self.size) {
+            return Err(format!(
+                "an object's size is {} to {} sixteenths of its model",
+                SIZES.start(),
+                SIZES.end()
+            ));
+        }
+        Ok(Edit::Stance {
+            face: self.face.key()?,
+            turn: self.turn,
+            lean: self.lean,
+            heading: self.heading,
+            size: self.size,
         })
     }
 }
@@ -1978,6 +2042,19 @@ fn apply_one(
                 move_corner(image, finder, n, *k, to);
             }
         }
+        Edit::Stance {
+            face,
+            turn,
+            lean,
+            heading,
+            size,
+        } => {
+            let n = find_or_object(image, finder, face)?;
+            if !is_object(&image.faces[n]) {
+                return Err("only an object has a stance".to_owned());
+            }
+            stand_object(&mut image.faces[n], *turn, *lean, *heading, *size);
+        }
         Edit::Lay {
             corners,
             record,
@@ -2637,7 +2714,7 @@ fn move_object(
     image.points.push(to);
     set_dword(&mut record, 4, point);
     if let Some(degrees) = turn {
-        record[OBJECT_YAW] = ((degrees / 360.0 * 256.0).round() as i64).rem_euclid(256) as u8;
+        record[OBJECT_YAW] = angle_byte(degrees);
     }
     let above = to.map(metres);
     let among: Vec<usize> = (0..image.faces.len()).collect();
@@ -2646,6 +2723,22 @@ fn move_object(
     }
     image.faces[n] = record;
     Ok(())
+}
+
+/// An angle byte (a turn is 256) of `degrees`.
+fn angle_byte(degrees: f64) -> u8 {
+    ((degrees / 360.0 * 256.0).round() as i64).rem_euclid(256) as u8
+}
+
+/// The object's record turned to `turn` degrees, leant `lean` about the level line of heading
+/// `heading` and drawn `size` sixteenths of its model; its place and ground stay, so its name
+/// still finds it.
+fn stand_object(record: &mut FaceBytes, turn: f64, lean: f64, heading: f64, size: u8) {
+    record[OBJECT_YAW] = angle_byte(turn);
+    let lean = angle_byte(lean);
+    record[OBJECT_LEAN] = lean;
+    record[OBJECT_LEAN_HEADING] = if lean == 0 { 0 } else { angle_byte(heading) };
+    record[OBJECT_SIZE] = size;
 }
 
 /// Face `n`'s corner `k` goes to `to`: the corner is a point of its own (the faces that shared the
@@ -4358,6 +4451,81 @@ mod tests {
         );
         // The turn is the first move's: 90 degrees is a quarter of 256, and the second move keeps it.
         assert_eq!(moved[OBJECT_YAW], 64);
+    }
+
+    #[test]
+    fn an_object_is_leant_and_sized_in_place_and_still_found_where_it_stands() {
+        let mut image = tagged(8);
+        let frame = frame(8);
+        let first = stand(&mut image, [3.0, 50.0, 1.0]);
+        let stance = |turn: f64, lean: f64, heading: f64, size: u8| {
+            edit(Edit::Stance {
+                face: object_at([3.0, 50.0, 1.0]),
+                turn,
+                lean,
+                heading,
+                size,
+            })
+        };
+        let faces = image.faces.len();
+        let n = applied(&mut image, &[stance(45.0, 30.0, 90.0, 24)], &frame);
+        assert_eq!(n, 1);
+        assert_eq!(image.faces.len(), faces);
+        let stood = image.faces[first];
+        assert_eq!(
+            [
+                stood[OBJECT_YAW],
+                stood[OBJECT_LEAN],
+                stood[OBJECT_LEAN_HEADING],
+                stood[OBJECT_SIZE]
+            ],
+            [32, 21, 64, 24]
+        );
+        // Stood upright again: no lean keeps the heading 0. Found by the same name.
+        applied(&mut image, &[stance(0.0, 0.0, 90.0, 16)], &frame);
+        let stood = image.faces[first];
+        assert_eq!(
+            [
+                stood[OBJECT_LEAN],
+                stood[OBJECT_LEAN_HEADING],
+                stood[OBJECT_SIZE]
+            ],
+            [0, 0, 16]
+        );
+        // A face that is not an object has no stance; a lean past upside down is refused.
+        let (why, _) = refused(
+            &mut image,
+            edit(Edit::Stance {
+                face: object_at([30.0, 50.0, 1.0]),
+                turn: 0.0,
+                lean: 0.0,
+                heading: 0.0,
+                size: 16,
+            }),
+            &frame,
+        );
+        assert!(why.contains("no object standing"), "{why}");
+        let text = StanceText {
+            face: FaceRef {
+                centre: Some([3.0, 50.0, 1.0]),
+                kind: OBJECT_KIND,
+                ..FaceRef::default()
+            },
+            turn: 0.0,
+            lean: 190.0,
+            heading: 0.0,
+            size: 16,
+        };
+        assert!(text.edit().is_err());
+        assert!(
+            StanceText {
+                size: 0,
+                ..text.clone()
+            }
+            .edit()
+            .is_err()
+        );
+        assert!(StanceText { lean: 10.0, ..text }.edit().is_ok());
     }
 
     #[test]
