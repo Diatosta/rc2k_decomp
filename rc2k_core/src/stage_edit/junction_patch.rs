@@ -2278,9 +2278,7 @@ pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Repo
                     corners: Some(face.corners),
                     pts: face.corners.map(|c| laid.points[c as usize]),
                     proto: None,
-                    rows: (face.band != Band::Ground)
-                        .then(|| parts[cut - nd.lo])
-                        .flatten(),
+                    rows: parts[cut - nd.lo],
                     fill: Vec::new(),
                     cuts: Vec::new(),
                     band: face.band,
@@ -2646,7 +2644,7 @@ fn notch_tiles(
                 face: t.face,
                 corners: None,
                 pts: [p0, p1, p2, p2],
-                proto: None,
+                proto: Some(t.proto.unwrap_or(t.pts)),
                 rows: None,
                 fill,
                 cuts,
@@ -2723,7 +2721,7 @@ fn notch_tiles(
             face: t.face,
             corners: None,
             pts: [p0, p1, p2, p2],
-            proto: None,
+            proto: Some(t.proto.unwrap_or(t.pts)),
             rows: None,
             fill: vec![p0, p1, p2],
             cuts: Vec::new(),
@@ -3186,6 +3184,15 @@ fn lay_patch(
         let whole_over = (framed && over)
             .then(|| input.pictures.over_corners(&tile.look))
             .flatten();
+        // A piece of ground that is no part of a tile (a square corner's wedge, a notch's or a
+        // bite's fill) shows the ground's picture evenly, along the tile it takes its look from.
+        let even = (!framed && tile.band == Band::Ground)
+            .then(|| input.pictures.corners(&tile.look).zip(tile.proto))
+            .flatten();
+        let evenly = |at: &[V2; 4]| -> Option<PictureCorners> {
+            let (whole, like) = even?;
+            even_window(whole, &like, at).ok()
+        };
         let windows =
             |tile: &Tile,
              at: &[V2; 4],
@@ -3259,16 +3266,14 @@ fn lay_patch(
                 band: tile.band,
                 opacity: tile.opacity,
             };
-            let mut picture = None;
+            let picture;
             let mut picture_over = None;
             if same {
                 // Its own corners, in the tile's own order. A tile made for a corner is no face of
                 // the road's: it shows the picture run on from the tile it carries on, not the whole
                 // picture squeezed onto it.
                 face.corners = tile.pts.map(|p| ids[&grid(p)]);
-                if tile.band != Band::Ground
-                    && framed
-                    && (tile.proto.is_some() || tile.rows.is_some() || tile.corner.is_some())
+                if framed && (tile.proto.is_some() || tile.rows.is_some() || tile.corner.is_some())
                 {
                     let (own, above) = windows(tile, &tile.pts.map(metres), report)?;
                     // A tile showing its picture as it is needs no corners of its own.
@@ -3277,6 +3282,8 @@ fn lay_patch(
                     };
                     picture = changed(own, whole);
                     picture_over = changed(above, whole_over);
+                } else {
+                    picture = evenly(&tile.pts.map(metres));
                 }
             } else {
                 let places: Vec<V2> = ring_cw
@@ -3305,6 +3312,8 @@ fn lay_patch(
                 }
                 if framed {
                     (picture, picture_over) = windows(tile, &at4, report)?;
+                } else {
+                    picture = evenly(&at4);
                 }
             }
             if picture.is_some() {
@@ -3365,6 +3374,47 @@ fn picture_of(
         (s.clamp(0.0, 1.0), t)
     });
     window(whole, like.is_triangle(), places)
+}
+
+/// The side of the square one picture of the ground is laid over on a piece that is no part of
+/// a tile, in metres: a road's tile is as long.
+const EVEN_GROUND: f64 = 8.0;
+
+/// The picture corners of a face of ground with its corners at `at` that shows the picture `whole`
+/// evenly: one picture over a square of `EVEN_GROUND` (of the face's own size, where it is
+/// larger: a face's picture does not repeat), laid along the tile `like` and begun at the face's
+/// own first place along and across it. Neither squeezed nor drawn out, whatever the face's shape.
+fn even_window(
+    whole: PictureCorners,
+    like: &[Point; 4],
+    at: &[V2; 4],
+) -> Result<PictureCorners, EditError> {
+    let (from, to) = (metres(like[0]), metres(like[1]));
+    let length = dist(from, to);
+    let along = if length > NO_LENGTH {
+        [(to[0] - from[0]) / length, (to[1] - from[1]) / length]
+    } else {
+        [1.0, 0.0]
+    };
+    let places = at.map(|p| {
+        (
+            p[0] * along[0] + p[1] * along[1],
+            p[1] * along[0] - p[0] * along[1],
+        )
+    });
+    let least =
+        |axis: fn(&(f64, f64)) -> f64| places.iter().map(axis).fold(f64::INFINITY, f64::min);
+    let most =
+        |axis: fn(&(f64, f64)) -> f64| places.iter().map(axis).fold(f64::NEG_INFINITY, f64::max);
+    let first = (least(|p| p.0), least(|p| p.1));
+    let side = EVEN_GROUND
+        .max(most(|p| p.0) - first.0)
+        .max(most(|p| p.1) - first.1);
+    window(
+        whole,
+        false,
+        places.map(|p| ((p.0 - first.0) / side, (p.1 - first.1) / side)),
+    )
 }
 
 /// How wide a cell may be across before its face is cut, in metres (a little under the limit).
@@ -5174,6 +5224,87 @@ mod tests {
             .unwrap_or_else(|e| panic!("{}", e.0))
     }
 
+    /// How far the ground's picture is drawn out of shape on each face of ground within `reach` of
+    /// `near`: how many times longer than wide one picture lies on the face, against the middle
+    /// of that over all the stage's faces of ground (the roads' own ground shows one picture per
+    /// tile, as long as the tile and as wide as the ground). Each as its middle and how many times
+    /// the middle it is; faces too small to see are left out.
+    fn stretched(b: &Built, near: [f64; 2], reach: f64) -> Vec<([f64; 2], f64)> {
+        let rec = all_records();
+        let mut all: Vec<f64> = Vec::new();
+        let mut found: Vec<([f64; 2], f64)> = Vec::new();
+        for (n, f) in b.image.faces.iter().enumerate() {
+            if !is_drawn(f) || b.bands.get(n) != Some(&Band::Ground) {
+                continue;
+            }
+            let c: Vec<[f64; 3]> = b
+                .image
+                .corner_numbers(f)
+                .iter()
+                .map(|&q| b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT)))
+                .collect();
+            let Some(uv) = b
+                .image
+                .pictures
+                .get(&(n as u32))
+                .copied()
+                .or_else(|| rec.corners(&Look::of(f)))
+            else {
+                continue;
+            };
+            // The picture's two ways on the ground: how the place moves per picture along and
+            // across it, from the face's first three corners.
+            let at = |k: usize| [c[k][0], c[k][2]];
+            let pic = |k: usize| {
+                [
+                    f64::from(uv[k][0]) / f64::from(0x3F00u16),
+                    f64::from(uv[k][1]) / f64::from(0x3F00u16),
+                ]
+            };
+            let (w1, w2) = (sub(at(1), at(0)), sub(at(2), at(0)));
+            let (u1, u2) = (sub(pic(1), pic(0)), sub(pic(2), pic(0)));
+            let det = u1[0] * u2[1] - u1[1] * u2[0];
+            let area = (w1[0] * w2[1] - w1[1] * w2[0]).abs();
+            if det.abs() < 1.0e-9 || area < 2.0 * UNSEEN_AREA {
+                continue;
+            }
+            let along = [
+                (w1[0] * u2[1] - w2[0] * u1[1]) / det,
+                (w1[1] * u2[1] - w2[1] * u1[1]) / det,
+            ];
+            let across = [
+                (w2[0] * u1[0] - w1[0] * u2[0]) / det,
+                (w2[1] * u1[0] - w1[1] * u2[0]) / det,
+            ];
+            let (a, d) = (
+                along[0] * along[0] + along[1] * along[1],
+                across[0] * across[0] + across[1] * across[1],
+            );
+            let cross = along[0] * across[0] + along[1] * across[1];
+            // (The half-axes of the ellipse the two ways span.)
+            let half = (0.25 * (a - d) * (a - d) + cross * cross).sqrt();
+            let longest = (0.5 * (a + d) + half).sqrt();
+            let shortest = (0.5 * (a + d) - half).max(0.0).sqrt();
+            if shortest < 1.0e-9 {
+                continue;
+            }
+            let shape = longest / shortest;
+            all.push(shape);
+            let middle = [
+                c.iter().map(|p| p[0]).sum::<f64>() / c.len() as f64,
+                c.iter().map(|p| p[2]).sum::<f64>() / c.len() as f64,
+            ];
+            if (middle[0] - near[0]).abs() <= reach && (middle[1] - near[1]).abs() <= reach {
+                found.push((middle, shape));
+            }
+        }
+        all.sort_by(f64::total_cmp);
+        let Some(&mid) = all.get(all.len() / 2) else {
+            return Vec::new();
+        };
+        found.into_iter().map(|(m, l)| (m, l / mid)).collect()
+    }
+
     /// The area of a face too small for its picture to be seen, in square metres.
     const UNSEEN_AREA: f64 = 0.01;
 
@@ -5581,7 +5712,7 @@ mod tests {
             .map(|p| p.at)
             .collect();
         eprintln!(
-            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground upright"
+            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground upright stretch stretched-faces"
         );
         for (name, junctions) in [
             ("patch", JunctionBuild::Patch),
@@ -5741,8 +5872,18 @@ mod tests {
                         longest
                     })
                     .sum();
+                // How far out of shape the ground's picture is drawn at the worst, and on how
+                // many faces it is more than twice as far out of shape as on the stage's ground.
+                let drawn_out = stretched(&b, *at, 40.0);
+                let worst = drawn_out.iter().map(|d| d.1).fold(0.0, f64::max);
+                let many = drawn_out.iter().filter(|d| d.1 > 2.0).count();
+                if std::env::var("P1_STRETCH").is_ok() {
+                    for (m, r) in drawn_out.iter().filter(|d| d.1 > 2.0) {
+                        eprintln!("  stretched {name}: {r:.2} at {m:?}");
+                    }
+                }
                 eprintln!(
-                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3} {:7}",
+                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3} {:7} {worst:7.2} {many:4}",
                     at[0],
                     at[1],
                     gaps.len(),

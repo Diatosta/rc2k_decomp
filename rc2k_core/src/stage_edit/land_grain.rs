@@ -1112,7 +1112,7 @@ pub(super) mod tests {
                 "1219",
                 LandBuild::Banked,
                 JunctionBuild::Patch,
-                0xfcf8_fdaa_1c2b_68fe_u64,
+                0xf067_a32c_7844_769f_u64,
             ),
             (
                 "1219",
@@ -1124,7 +1124,7 @@ pub(super) mod tests {
                 "1219",
                 LandBuild::Eased,
                 JunctionBuild::Patch,
-                0x98c8_9f8e_2813_4f9f,
+                0x825d_f906_46bb_b970,
             ),
             (
                 "1219",
@@ -1136,13 +1136,13 @@ pub(super) mod tests {
                 "1214",
                 LandBuild::Banked,
                 JunctionBuild::Patch,
-                0x40a4_ce2f_0ba2_2551,
+                0x06e7_f53e_422d_f742,
             ),
             (
                 "1214",
                 LandBuild::Eased,
                 JunctionBuild::Patch,
-                0xe6b2_be1b_4554_6816,
+                0xc065_4603_5c44_e2ed,
             ),
             (
                 "1214",
@@ -1151,6 +1151,8 @@ pub(super) mod tests {
                 0x3e81_cd12_511a_e962,
             ),
         ];
+        // (Every course is built before any is refused, so that one run tells all that differ.)
+        let mut differ = Vec::new();
         for (name, land, junctions, hash) in golden {
             let text = match name {
                 "1219" => include_str!("testdata/owner_track_1219_lines.toml"),
@@ -1158,8 +1160,12 @@ pub(super) mod tests {
             };
             let list = EditList::parse(text).unwrap();
             let b = build(&roads_of(&list, land, junctions, None)).unwrap();
-            assert_eq!(fnv(&b.image.pack()), hash, "{name} {land:?} {junctions:?}");
+            let found = fnv(&b.image.pack());
+            if found != hash {
+                differ.push(format!("{name} {land:?} {junctions:?}: {found:#018x}"));
+            }
         }
+        assert!(differ.is_empty(), "{}", differ.join("\n"));
     }
 
     /// The owner's track of 14 December raised 12 m between its ends, its land following it at a
