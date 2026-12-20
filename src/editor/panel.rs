@@ -752,7 +752,7 @@ pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 
         editor.refuse("not picked: the view cannot be turned back into a place on the ground");
         return;
     };
-    let mut hits = pick(&editor.image, &ray, |f| editor.pickable(f));
+    let mut hits = super::object_shapes::pick_pickable(editor, &ray);
     hits.truncate(MOST_HITS);
     editor.picked = 0;
     editor.message = if hits.is_empty() {
@@ -1996,7 +1996,7 @@ fn pick_for_menu(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f32) 
     let Some(ray) = screen.projection.ray(game) else {
         return Clicked::Ground;
     };
-    let Some(face) = pick(&editor.image, &ray, |f| editor.pickable(f))
+    let Some(face) = super::object_shapes::pick_pickable(editor, &ray)
         .first()
         .map(|h| h.face)
     else {

@@ -1,7 +1,7 @@
 //! The ghost of the object the New object tool puts down: its model drawn translucent on the ground
 //! under the mouse, in the pose the tool has (turned, leant, sized), so that a click puts it where and
-//! as it is seen; and the same ghost on the selected objects while they are being turned, tipped or
-//! sized.
+//! as it is seen; the same ghost on the selected objects while they are being turned, tipped or
+//! sized; and the outline of the object a click would pick under the cursor.
 
 use super::panel::{Screen, along, game_place};
 use super::state::{Editor, Tool};
@@ -15,6 +15,8 @@ use rc2k_core::stage_edit::pick::pick;
 const COLOUR: [f32; 3] = [0.45, 0.8, 1.0];
 const FILL: f32 = 0.42;
 const EDGE: f32 = 0.9;
+/// The colour of the outline of the object under the cursor.
+const HOVER: [f32; 4] = [1.0, 0.85, 0.3, 0.9];
 /// How dark a face turned from the light is (of full).
 const LEAST_LIGHT: f32 = 0.55;
 /// The light's direction, in the window's view (right, up, away).
@@ -25,6 +27,7 @@ const LIGHT: [f64; 3] = [-0.4, 0.7, -0.6];
 /// selected objects at the turn being made.
 pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
     turning(ui, screen, editor);
+    hover_outline(ui, screen, editor);
     if editor.tool != Tool::Object || ui.io().want_capture_mouse() {
         return;
     }
@@ -89,6 +92,43 @@ fn turning(ui: &Ui, screen: &Screen, editor: &Editor) {
                 at,
                 &Stance::of(&editor.objects.preview(Pose::of(record)).put(record)),
             );
+        }
+    }
+}
+
+/// The outline of the object a click would pick under the cursor (with a tool that picks): every
+/// edge of its model as it stands.
+fn hover_outline(ui: &Ui, screen: &Screen, editor: &Editor) {
+    let busy = editor.objects.turning.is_some() || editor.grab.is_some() || editor.drag.is_some();
+    if busy || !matches!(editor.tool, Tool::Move | Tool::Mod) || ui.io().want_capture_mouse() {
+        return;
+    }
+    let Some(record) = editor
+        .hover
+        .object
+        .and_then(|face| editor.image.faces.get(face as usize))
+    else {
+        return;
+    };
+    let (Some(model), Some(at)) = (
+        editor.object_shapes.model_of(record),
+        editor.shown_place(record),
+    ) else {
+        return;
+    };
+    let placed = model.placed(at, &Stance::of(record));
+    let list = ui.get_background_draw_list();
+    for face in &model.faces {
+        let corners: Vec<Point> = face
+            .corners
+            .iter()
+            .filter_map(|&(p, _)| placed.get(p).copied())
+            .collect();
+        for (k, &a) in corners.iter().enumerate() {
+            let b = corners[(k + 1) % corners.len()];
+            if let Some((from, to)) = screen.segment(a, b) {
+                list.add_line(from, to, HOVER).thickness(1.5).build();
+            }
         }
     }
 }

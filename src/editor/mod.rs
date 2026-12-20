@@ -99,6 +99,7 @@ mod mode;
 mod network_overlay;
 #[cfg(debug_ui)]
 mod new_mod_ui;
+mod object_shapes;
 #[cfg(debug_ui)]
 mod objects;
 #[cfg(debug_ui)]

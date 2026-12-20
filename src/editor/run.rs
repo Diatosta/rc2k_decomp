@@ -957,6 +957,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         objects_window: super::objects_ui::ObjectsWindow::default(),
         lines: super::lines::LineTool::default(),
         hover: super::hover::Hover::default(),
+        object_shapes: super::object_shapes::ObjectShapes::default(),
         sculpt: super::sculpt::SculptTool::default(),
         paint: super::paint::PaintTool::default(),
         prefs_bytes: prefs_bytes(race),
