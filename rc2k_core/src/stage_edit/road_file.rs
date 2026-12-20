@@ -548,7 +548,7 @@ smooth = true
 "#;
 
     /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines build.
-    const OLD_COURSE: (u64, usize) = (0x0845_41bc_581f_0651, 82700);
+    const OLD_COURSE: (u64, usize) = (0xf291_bd08_6fd1_1b2d, 82928);
 
     fn look(kind: u8, texture: u16) -> Look {
         Look {

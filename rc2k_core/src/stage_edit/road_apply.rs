@@ -1113,9 +1113,9 @@ mod tests {
         assert_eq!(
             applied.pin,
             Pin {
-                bytes: 58344,
-                check: 3_117_020_820,
-                message: "Road line 1 built: the stage is made again, 513 m between the start line and the finish line, 64 checkpoints, 2 split(s); 719 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 719 of 65536, at Road line 1, 0 m along it (Ctrl+Z takes it back)".to_owned(),
+                bytes: 58724,
+                check: 4_011_536_336,
+                message: "Road line 1 built: the stage is made again, 513 m between the start line and the finish line, 64 checkpoints, 2 split(s); 724 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 724 of 65536, at Road line 1, 0 m along it (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert_eq!(applied.laid.sculpted, 0);
@@ -1142,9 +1142,9 @@ mod tests {
         assert_eq!(
             applied.pin,
             Pin {
-                bytes: 81936,
-                check: 1_264_543_572,
-                message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground; 954 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 954 of 65536, at Road line 1, 0 m along it (Ctrl+Z takes it back)".to_owned(),
+                bytes: 82240,
+                check: 2_402_548_090,
+                message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground; 958 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 958 of 65536, at Road line 1, 0 m along it (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert_eq!(applied.finished.others, vec![4]);
@@ -1295,9 +1295,9 @@ mod tests {
         assert_eq!(
             again.pin,
             Pin {
-                bytes: 59008,
-                check: 2_559_429_568,
-                message: "Road line 1 built: the stage is made again, 519 m between the start line and the finish line, 65 checkpoints, 2 split(s); the stage's other 1 line(s) are applied again on the new ground; 727 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 727 of 65536, at Road line 1, 0 m along it; hand work kept: 1 look change(s), 1 removal(s) (Ctrl+Z takes it back)".to_owned(),
+                bytes: 59388,
+                check: 1_631_218_922,
+                message: "Road line 1 built: the stage is made again, 519 m between the start line and the finish line, 65 checkpoints, 2 split(s); the stage's other 1 line(s) are applied again on the new ground; 732 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 732 of 65536, at Road line 1, 0 m along it; hand work kept: 1 look change(s), 1 removal(s) (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert!(!again.laid.carried.unfit);

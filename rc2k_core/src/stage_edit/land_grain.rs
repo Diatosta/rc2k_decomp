@@ -1205,11 +1205,13 @@ pub(super) mod tests {
         // came to be closed: each track gains two faces of ground and nothing else (1214: slivers
         // at x -499 m, z -138 m and -150 m, inside the sharp turn there; 1219: at x -696 m, z 413 m
         // by the loop at the start and at x -603 m, z -580 m inside the bend there).
+        // All four were taken again when the replay cameras came to be laid by the road kit's rule
+        // (`rc2k_roadkit::camera::place`): the faces and points before the cameras are as they were.
         let golden = [
-            ("1219", JunctionBuild::Patch, 0xcd1d_4faf_27b0_cf4a_u64),
-            ("1219", JunctionBuild::Hubs, 0x7acf_5502_daab_2d7a),
-            ("1214", JunctionBuild::Patch, 0x5087_3b7d_9eac_3dc6),
-            ("1214", JunctionBuild::Hubs, 0xeb03_a060_8562_8db9),
+            ("1219", JunctionBuild::Patch, 0x2af8_b7e2_9bbc_e45c_u64),
+            ("1219", JunctionBuild::Hubs, 0xce36_7678_d658_5aee),
+            ("1214", JunctionBuild::Patch, 0xf578_1d19_b274_a797),
+            ("1214", JunctionBuild::Hubs, 0xa392_279d_a16f_518f),
         ];
         let mut changed = Vec::new();
         for (name, junctions, hash) in golden {

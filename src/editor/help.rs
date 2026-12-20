@@ -276,7 +276,7 @@ const TOPICS: [Topic; 28] = [
         blocks: &[
             Block::Heading("The road line"),
             Block::Text(
-                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and building the other lines (walls, poles, streams) again in the order they were last built; a line that no longer builds stays a line and is named in red. It is one step: Ctrl+Z takes it back, and further Ctrl+Z undo the edits made before it one by one (Save keeps it).",
+                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, replay cameras (by the connected rally builder's rule: on the ground, off walls, seeing their checkpoints) and map, keeping what you did by hand (objects, replay cameras, faces, looks, removed faces; what cannot be placed is listed in red) and building the other lines (walls, poles, streams) again in the order they were last built; a line that no longer builds stays a line and is named in red. It is one step: Ctrl+Z takes it back, and further Ctrl+Z undo the edits made before it one by one (Save keeps it).",
             ),
             Block::Heading("Heights"),
             Block::Text(

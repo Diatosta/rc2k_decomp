@@ -30,7 +30,9 @@
 use super::EditError;
 use super::build::TWO_SIDED;
 use super::check::{CHECK, FIRST, MOST_FACES, NEXT, TIMED};
-use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT};
+use super::image::{
+    CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT, dword, is_drawn,
+};
 use super::junction_patch::{self, PictureRecords};
 use super::land_ease::{self, LandAlong, LandCut};
 use super::land_fill;
@@ -38,8 +40,8 @@ use super::land_grain::{self, DEFAULT_LAND_REACH, DEFAULT_LAND_STEP, Grain};
 use super::lines::{Line, LinePoint, Spec, bends, curve_tagged};
 use super::look::{AddedFace, Look, switch};
 use super::new_stage::{
-    BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, MARK_18, MARK_24, MOST_SPAN,
-    MOST_TIMED, RUN_UP, STRAIGHT, TILE, header, marker, plain,
+    BEND, HEIGHT, MARK_18, MARK_24, MOST_SPAN, MOST_TIMED, RUN_UP, STRAIGHT, TILE, header, marker,
+    plain,
 };
 use super::placement;
 use super::road_blend::PictureBlend;
@@ -58,6 +60,7 @@ use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
 use super::trouble::{self, Warning, Where};
 use crate::math::portable;
+use rc2k_roadkit::camera;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -4284,9 +4287,9 @@ pub fn build_stage_pictured(
         pictures: Default::default(),
         header: header(),
         points: resolved.points.clone(),
-        faces: Vec::with_capacity(resolved.faces.len() + 2 * count + 4 * count / CAMERA_EVERY),
+        faces: Vec::with_capacity(resolved.faces.len() + 2 * count),
     };
-    image.points.reserve(2 * count + 4 * count / CAMERA_EVERY);
+    image.points.reserve(2 * count);
     let mut bands: Vec<Band> = Vec::with_capacity(resolved.faces.len());
     for face in &resolved.faces {
         let mut added = AddedFace::new(over_laid(plain(face.look)), face.corners, None);
@@ -4492,21 +4495,35 @@ pub fn build_stage_pictured(
     };
     let forward: Vec<usize> = (0..count).collect();
     let backward: Vec<usize> = (0..count).rev().collect();
+    let route_start = image.faces.len();
     route(&mut image, CHAIN, &forward)?;
     route(&mut image, CHAIN_BACK, &backward)?;
-    // The cameras: both sets beside the road every `CAMERA_EVERY` checkpoints.
-    for k in (0..count).step_by(CAMERA_EVERY) {
-        let s = checkpoint_way(k);
-        let (place, a) = (centre.at(s), side_of(centre.tangent(s)));
-        for (m, kind) in [CAMERA_FIRST, CAMERA_SECOND].into_iter().enumerate() {
-            let side = if m == 0 { CAMERA_SIDE } else { -CAMERA_SIDE };
-            let side = f64::from(side);
-            let at = [place[0] + a[0] * side, place[1] + a[1] * side];
-            let up = profile.at(s) - f64::from(HEIGHT) + f64::from(CAMERA_HEIGHT);
-            image.points.push(fixed(at, up));
-            let point = (image.points.len() - 1) as u32;
-            image.faces.push(marker(kind, point, road_face_under(s)?));
-        }
+    // The replay cameras, both sets, by the road kit's rule (the connected rally's roads have the
+    // same): along the route on the ground the roads laid, where they see the checkpoints they serve.
+    let scene = camera::Scene {
+        faces: image
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f))
+            .map(|f| {
+                let c = image.corner_numbers(f);
+                let at = |k: usize| image.points[c[k.min(c.len() - 1)] as usize];
+                ([at(0), at(1), at(2), at(3)], true)
+            })
+            .collect(),
+        cameras: [Some(Vec::new()), Some(Vec::new())],
+    };
+    let checkpoints: Vec<Point> = (0..count)
+        .map(|k| image.points[dword(&image.faces[route_start + k], 4) as usize])
+        .collect();
+    let placed = camera::place(&scene, &checkpoints, &[0..count]);
+    for &(set, at, k) in &placed.laid {
+        image.points.push(at);
+        let point = (image.points.len() - 1) as u32;
+        let kind = [CAMERA_FIRST, CAMERA_SECOND][set];
+        image
+            .faces
+            .push(marker(kind, point, road_face_under(checkpoint_way(k))?));
     }
     if image.faces.len() > MOST_FACES {
         return Err(EditError::new(format!(
@@ -5154,7 +5171,7 @@ pub(super) mod tests {
     }
 
     /// The length and the check number of the S bend's packed course.
-    const GOLDEN_S_BEND: (usize, u64) = (93904, 5_541_888_841_973_171_434);
+    const GOLDEN_S_BEND: (usize, u64) = (94512, 8_337_800_573_873_621_453);
 
     #[test]
     fn a_bend_too_tight_for_the_verge_is_built_and_warned_of_at_its_place() {
@@ -6898,7 +6915,7 @@ pub(super) mod tests {
     }
 
     /// The length and the check number of the hills' packed course.
-    const GOLDEN_HILLS: (usize, u64) = (108040, 7_874_869_277_428_285_700);
+    const GOLDEN_HILLS: (usize, u64) = (108724, 3_774_616_998_001_665_127);
 
     #[test]
     fn what_a_road_was_made_from_is_kept_in_the_edit_lists_text() {
@@ -6935,30 +6952,32 @@ pub(super) mod tests {
 
     #[test]
     fn main_roads_are_made_the_same_bytes() {
-        // (course, map, faces, banded faces) of the main roads laid alone.
+        // (course, map, faces, banded faces) of the main roads laid alone. (All were taken again
+        // when the replay cameras came to be laid by the road kit's rule: the courses and their
+        // face counts hold the cameras.)
         type Made = (u64, u64, usize, usize);
         let golden: [(&str, Line, Made); 4] = [
             (
                 "s",
                 s_bend(),
-                (0x4ce8_be8a_2283_04ea, 0x81ff_60ac_746f_296d, 1157, 889),
+                (0x73b5_d172_45c9_09cd, 0x81ff_60ac_746f_296d, 1165, 889),
             ),
             // (The hairpin's ground has 16 faces more since the holes between its legs and in its
             // bend's eye are closed.)
             (
                 "hairpin",
                 hairpin(),
-                (0x96b0_2582_5421_d969, 0xcb8d_d4b1_60ce_a2a0, 546, 436),
+                (0x66f1_b2bc_67f4_7a5b, 0xcb8d_d4b1_60ce_a2a0, 546, 436),
             ),
             (
                 "hills",
                 hills(),
-                (0x6d49_27e2_8dc0_0104, 0x17ab_d5c6_fd2f_c7ec, 1333, 1115),
+                (0x3462_2229_310a_6467, 0x17ab_d5c6_fd2f_c7ec, 1342, 1115),
             ),
             (
                 "town",
                 gravel_town_gravel(),
-                (0xf3db_17ca_1f5b_c6dd, 0x1d14_de3a_24ac_4108, 981, 793),
+                (0x79b4_2e8a_325a_484e, 0x1d14_de3a_24ac_4108, 988, 793),
             ),
         ];
         for (name, l, want) in golden {

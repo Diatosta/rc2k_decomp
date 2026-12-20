@@ -170,7 +170,7 @@ struct Solids {
 
 impl Solids {
     /// The triangles of the faces that lie within `reach` metres of `route`'s points.
-    fn near(image: &CourseImage, made: &[bool], route: &[V], reach: f64) -> Solids {
+    fn near(faces: &[SceneFace], route: &[V], reach: f64) -> Solids {
         let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
         for p in route {
             for (k, axis) in [0, 2].into_iter().enumerate() {
@@ -195,11 +195,8 @@ impl Solids {
                 }
             }
         }
-        for (n, face) in image.faces.iter().enumerate() {
-            if !is_geometry(face) {
-                continue;
-            }
-            let corners = face_corners(image, face);
+        for &(units, made) in faces {
+            let corners = units.map(metres);
             let c = corners[0];
             if c[0] < low[0] || c[0] > high[0] || c[2] < low[1] || c[2] > high[1] {
                 continue;
@@ -207,7 +204,6 @@ impl Solids {
             if !near_route.contains(&(square_of(c[0]), square_of(c[2]))) {
                 continue;
             }
-            let made = made.get(n).copied().unwrap_or(true);
             let quad = [corners[0], corners[1], corners[2], corners[3]];
             for t in [[0, 1, 2], [3, 2, 1]] {
                 let p = [quad[t[0]], quad[t[1]], quad[t[2]]];
@@ -219,7 +215,6 @@ impl Solids {
                 let level = n[1].abs() / size >= LEVEL;
                 solids.add(Tri { p, made, level });
             }
-            let units = face_units(image, face);
             solids.land.add_face(&units);
             if made {
                 solids.made_land.add_face(&units);
@@ -329,19 +324,7 @@ fn segment_hit(from: V, d: V, tri: &[V; 3]) -> Option<f64> {
     (0.0..=1.0).contains(&t).then_some(t)
 }
 
-/// A face's corners in metres (a triangle's fourth corner repeats its third).
-fn face_corners(image: &CourseImage, face: &FaceBytes) -> [V; 4] {
-    let corner = |k: usize| {
-        let n = dword(face, 4 + 4 * k) as usize;
-        image.points.get(n).map(|&p| metres(p))
-    };
-    let first = corner(0).unwrap_or_default();
-    let second = corner(1).unwrap_or(first);
-    let third = corner(2).unwrap_or(second);
-    [first, second, third, corner(3).unwrap_or(third)]
-}
-
-/// A face's corners in the course's units, as `face_corners` takes them.
+/// A face's corners in the course's units (a triangle's fourth corner repeats its third).
 fn face_units(image: &CourseImage, face: &FaceBytes) -> [[i32; 3]; 4] {
     let corner = |k: usize| {
         let n = dword(face, 4 + 4 * k) as usize;
@@ -554,33 +537,48 @@ fn template(image: &CourseImage, kind: u8) -> Option<FaceBytes> {
         .map(|(bytes, _)| bytes)
 }
 
-/// Lays the cameras of each road of the route `route` (the checkpoints' faces in order) whose
-/// checkpoints are `roads` (ranges of the route's numbers), and takes away the stages' cameras
-/// the roads have changed. `made` says of each face number whether the builder made the face.
-/// The faces' numbers change (a camera taken away), so the route's are not good after it.
-/// Refused: more cameras in a set than the game lists.
-pub fn lay(
-    image: &mut CourseImage,
-    route: &[usize],
-    roads: &[Range<usize>],
-    made: &[bool],
-) -> Result<Report, BuildError> {
-    let places: Vec<V> = route
-        .iter()
-        .map(|&f| metres(image.marker_place(f)))
-        .collect();
+/// A drawn face of a course as the camera rule sees it: its corners in the course's units (a
+/// triangle's fourth corner repeats its third) and whether the builder made it.
+pub type SceneFace = ([[i32; 3]; 4], bool);
+
+/// A course as the camera rule sees it: its drawn faces, and the places (in the course's units) of
+/// the cameras it has of each set, `None` for a set it has no camera of (none is laid for it).
+#[derive(Clone, Debug, Default)]
+pub struct Scene {
+    pub faces: Vec<SceneFace>,
+    pub cameras: [Option<Vec<[i32; 3]>>; 2],
+}
+
+/// What the rule does to a course's cameras.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Placed {
+    pub report: Report,
+    /// Of each set, the cameras of `Scene::cameras` taken away, by their place in its list.
+    pub removed: [Vec<usize>; 2],
+    /// The cameras laid, in order: the set (0 for `CAMERA_FIRST`, 1 for `CAMERA_SECOND`), the
+    /// place in the course's units and the checkpoint (its place in the route) whose ground it
+    /// names.
+    pub laid: Vec<(usize, [i32; 3], usize)>,
+}
+
+/// The cameras of each road of a route (`route`: the checkpoints' places in the course's units, in
+/// order; `roads`: ranges of the route's checkpoints) laid along it as the stages lay theirs, and
+/// the scene's cameras taken away whose view the roads have changed (a camera the builder's faces
+/// bury or hide from the checkpoints it serves; the faces the builder did not make count only for
+/// the cameras laid here). The one rule of the replay cameras for every road a builder lays: the
+/// connected rally's (`lay`) and the stage editor's road lines.
+pub fn place(scene: &Scene, route: &[[i32; 3]], roads: &[Range<usize>]) -> Placed {
+    let places: Vec<V> = route.iter().map(|&p| metres(p)).collect();
     let mut along = vec![0.0; places.len()];
     for k in 1..places.len() {
         along[k] = along[k - 1] + length(sub(places[k], places[k - 1]));
     }
     let whole = Route { places, along };
-    let templates = SETS.map(|spec| template(image, spec.kind));
-    let mut report = Report::default();
-    let mut gone: HashSet<usize> = HashSet::default();
-    let mut laid: Vec<(usize, Camera, usize)> = Vec::new();
+    let mut placed = Placed::default();
+    let mut gone: [HashSet<usize>; 2] = Default::default();
     for road in roads {
         if road.is_empty() {
-            report.roads.push(Default::default());
+            placed.report.roads.push(Default::default());
             continue;
         }
         let s_from = whole.along[road.start] - REACH;
@@ -589,20 +587,18 @@ pub fn lay(
         let zone_end = whole.along.partition_point(|&a| a <= s_to);
         let zone = zone_start..zone_end;
         let near: Vec<V> = whole.places[zone.clone()].to_vec();
-        let solids = Solids::near(image, made, &near, MARGIN);
+        let solids = Solids::near(&scene.faces, &near, MARGIN);
         let mut done = [SetReport::default(); 2];
         for (set, spec) in SETS.iter().enumerate() {
-            if templates[set].is_none() {
+            let Some(stage_cameras) = &scene.cameras[set] else {
                 continue;
-            }
-            let cameras: Vec<Camera> = image
-                .faces
+            };
+            let cameras: Vec<Camera> = stage_cameras
                 .iter()
                 .enumerate()
-                .filter(|(_, f)| is_marker(f, spec.kind))
-                .map(|(n, f)| Camera {
+                .map(|(n, &at)| Camera {
                     face: Some(n),
-                    at: metres(image.points[dword(f, 4) as usize]),
+                    at: metres(at),
                 })
                 .filter(|cam| {
                     near.iter()
@@ -623,7 +619,7 @@ pub fn lay(
             for (k, cam) in mending.cameras.iter().enumerate() {
                 if k < first_new {
                     if !mending.alive[k] {
-                        gone.insert(cam.face.unwrap_or_default());
+                        gone[set].insert(cam.face.unwrap_or_default());
                         done[set].removed += 1;
                     }
                 } else if mending.alive[k] {
@@ -634,32 +630,87 @@ pub fn lay(
                                 .total_cmp(&flat_distance(whole.places[b], cam.at))
                         })
                         .unwrap_or(zone_start);
-                    laid.push((set, *cam, route[at]));
+                    let units = cam
+                        .at
+                        .map(|v| (v * f64::from(UNIT)).round().clamp(-2.0e9, 2.0e9) as i32);
+                    placed.laid.push((set, units, at));
                     done[set].added += 1;
                 }
             }
         }
-        report.roads.push(done);
+        placed.report.roads.push(done);
     }
-    for (set, camera, checkpoint) in laid {
+    placed.removed = gone.map(|set| {
+        let mut list: Vec<usize> = set.into_iter().collect();
+        list.sort_unstable();
+        list
+    });
+    placed
+}
+
+/// Lays the cameras of each road of the route `route` (the checkpoints' faces in order) whose
+/// checkpoints are `roads` (ranges of the route's numbers), and takes away the stages' cameras
+/// the roads have changed (`place`). `made` says of each face number whether the builder made the
+/// face. A camera laid is a copy of the course's most common camera of its set, naming the ground
+/// its checkpoint names. The faces' numbers change (a camera taken away), so the route's are not
+/// good after it.
+pub fn lay(
+    image: &mut CourseImage,
+    route: &[usize],
+    roads: &[Range<usize>],
+    made: &[bool],
+) -> Result<Report, BuildError> {
+    let templates = SETS.map(|spec| template(image, spec.kind));
+    let numbers: [Vec<usize>; 2] = SETS.map(|spec| {
+        (0..image.faces.len())
+            .filter(|&n| is_marker(&image.faces[n], spec.kind))
+            .collect()
+    });
+    let scene = Scene {
+        faces: image
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, face)| is_geometry(face))
+            .map(|(n, face)| {
+                (
+                    face_units(image, face),
+                    made.get(n).copied().unwrap_or(true),
+                )
+            })
+            .collect(),
+        cameras: [0, 1].map(|set| {
+            templates[set].map(|_| {
+                numbers[set]
+                    .iter()
+                    .map(|&n| image.points[dword(&image.faces[n], 4) as usize])
+                    .collect()
+            })
+        }),
+    };
+    let places: Vec<[i32; 3]> = route.iter().map(|&f| image.marker_place(f)).collect();
+    let placed = place(&scene, &places, roads);
+    for &(set, at, checkpoint) in &placed.laid {
         let Some(mut face) = templates[set] else {
             continue;
         };
-        let named = dword(&image.faces[checkpoint], 0x3C);
-        let at = image.points.len() as u32;
-        image.points.push(
-            camera
-                .at
-                .map(|v| (v * f64::from(UNIT)).round().clamp(-2.0e9, 2.0e9) as i32),
-        );
-        set_dword(&mut face, 4, at);
+        let named = dword(&image.faces[route[checkpoint]], 0x3C);
+        let point = image.points.len() as u32;
+        image.points.push(at);
+        set_dword(&mut face, 4, point);
         set_dword(&mut face, 0x3C, named);
         image.faces.push(face);
     }
+    let gone: HashSet<usize> = placed
+        .removed
+        .iter()
+        .zip(&numbers)
+        .flat_map(|(removed, numbers)| removed.iter().map(|&k| numbers[k]))
+        .collect();
     if !gone.is_empty() {
         image.retain_faces(|n, _| !gone.contains(&n));
     }
-    Ok(report)
+    Ok(placed.report)
 }
 
 #[cfg(test)]
