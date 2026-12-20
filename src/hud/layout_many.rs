@@ -183,7 +183,10 @@ pub fn layout_many(frame: &Frame, hud: &mut Hud, pen: Pen, views: u32) -> Result
             pen,
             [free.x, free.y, free.x + free.width, free.y + free.height],
         )?;
-        if frame.panel.borrow().overview_on != 0 {
+        // A mod's piece may stand in for the map.
+        if frame.panel.borrow().overview_on != 0
+            && !crate::hud::replaced::is(crate::hud::replaced::Replaceable::OverviewMap, 0)
+        {
             overview(frame, hud, pen, free, views)?;
         }
     }
