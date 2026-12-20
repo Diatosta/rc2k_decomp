@@ -2268,6 +2268,12 @@ impl LineText {
                 upgrade,
             });
         }
+        if read.retired_land {
+            notes.push(super::road_file::ReadNote {
+                line: line.label(),
+                upgrade: super::road_file::Upgrade::LandKey,
+            });
+        }
         match line.beyond_limits() {
             Some(why) => Err(EditError::new(format!("the edit list's line: {why}"))),
             None => Ok(line),

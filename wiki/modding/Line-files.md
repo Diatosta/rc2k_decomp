@@ -189,9 +189,10 @@ ease = 30000
 ```
 
 A section without them has land that follows the road on both sides. The road's own `land` key of earlier files
-(`"banked"` or `"eased"`: every stage's land is one surface with its roads now) is no key of the file any more:
-a file that still has it is read as if it had not (a road line's own table passes over a key it does not know),
-and its land is the one surface with both sides of every section following the road.
+(`"banked"` or `"eased"`: every stage's land is one surface with its roads now) is retired: on a road line this
+one retired key is ignored when the file is read (a line of `rc2k.log` names the file, the line and the key) and
+is not written when the file is saved, and every other key that is not listed is refused. A line that was built
+with `land = "eased"` stays built; one with `"banked"` is to be applied again.
 
 The **land** (`[line.points.land]`) from a point on (the settings ease straight to the next point that has them):
 

@@ -9968,6 +9968,32 @@ pub(super) mod tests {
                 ));
             }
         }
+        // The ground at the left horizon of the owner's first camera shows no sky behind it: where
+        // it is below the flat height (the land there is one surface with a lower road's, so the
+        // edge of this road's own ground is under it too) the land goes on past it, and no edge
+        // of ground off the flat height is left open.
+        let low = with.image.faces.iter().filter(|f| is_drawn(f)).any(|f| {
+            with.image.corners(f).into_iter().any(|p| {
+                let (x, y, z) = (
+                    f64::from(p[0]) / 65536.0,
+                    f64::from(p[1]) / 65536.0,
+                    f64::from(p[2]) / 65536.0,
+                );
+                (-271.0..=-260.0).contains(&x) && (469.0..=470.5).contains(&z) && y < 9.99
+            })
+        });
+        assert!(
+            low,
+            "the rim is at the flat height again: check it as it was checked"
+        );
+        for g in ground_off_the_flat(&with) {
+            if (-290.0..=-240.0).contains(&g.from[0]) && (450.0..=490.0).contains(&g.from[2]) {
+                worse.push(format!(
+                    "face {}: an open edge at ({:.1}, {:.1}), {:.2} m high",
+                    g.face, g.from[0], g.from[2], g.from[1]
+                ));
+            }
+        }
         assert!(worse.is_empty(), "{worse:?}");
     }
 
@@ -10305,7 +10331,7 @@ pub(super) mod tests {
                 // Between them the land stays between the two set heights (to the few hundredths
                 // two set sides may stand over their height where they overlap) and has no step.
                 let all = land_heights(&made, [-100.0, 420.0], [-120.0, 160.0]);
-                assert!(highest(&all) < 6.4 && lowest(&all) > -4.3, "{what}");
+                assert!(highest(&all) < 6.001 && lowest(&all) > -4.001, "{what}");
                 assert!(
                     steepest_ground(&made) < 2.0,
                     "{what}: {}",

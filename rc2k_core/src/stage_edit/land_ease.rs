@@ -25,6 +25,17 @@ use super::road_line::{V2, dist, side_of, sub};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 
+/// The share of a side's land left, on its way back to the flat ground, under which the bound it
+/// gives the land where sides set to heights meet (`Land::height`) is drawn in to the flat ground
+/// in step with it, so that the bound has no step where the side's land ends. (Alone, a side's
+/// land is its height times the share, well within the bound.)
+const BOUND_FADE: f64 = 1.0 / 16.0;
+
+/// How near the flat height land counts as flat, in metres: half the least step of a course's
+/// heights (1/65536 m), so land that is laid at the flat height is flat (a road's height worked
+/// out along its curve may come a hair off the flat ground where it meets it).
+pub const FLAT_WITHIN: f64 = 0.5 / 65536.0;
+
 /// The ease distances a point may set, in millimetres.
 pub const EASES: RangeInclusive<i32> = 1_000..=200_000;
 /// The offsets of the land at the road's edge a point may set, in millimetres.
@@ -478,8 +489,9 @@ impl LandCut {
     }
 
     /// What the cut says of the land `beyond` metres out from the verge's edge on `side`: the
-    /// height it proposes and how much of its say is gone there (0 at the edge, 1 where its land
-    /// ends); alone, the land is the height times what is left of the say.
+    /// height it proposes, how much of its say is gone there (0 at the edge, 1 where its land
+    /// ends; alone, the land is the height times what is left of the say), and how much of its
+    /// land is left there on the way back to the flat ground (1 to 0).
     ///
     /// A side that follows the road proposes its edge's height all the way, its say going with the
     /// curve. A side set to a height gives up a small share of its say on the way to the height
@@ -487,20 +499,25 @@ impl LandCut {
     /// land the curve from the edge to the height and from the height to the flat ground; through
     /// the ease from a section that follows the road the share goes from the whole to the small one,
     /// so the say changes along the road as smoothly as the land does.
-    fn says(&self, side: usize, beyond: f64) -> (f64, f64) {
+    fn says(&self, side: usize, beyond: f64) -> (f64, f64, f64) {
         let (edge, target, ease) = (self.edge[side], self.target[side], self.ease[side]);
         if self.set[side] <= 0.0 {
-            return (edge, self.here.fall(share(beyond, ease)));
+            let gone = self.here.fall(share(beyond, ease));
+            return (edge, gone, 1.0 - gone);
         }
         let kept = self.set[side] * (1.0 - SET_SAY);
         let given = 1.0 - kept;
         if beyond <= ease {
             let s = self.here.fall(share(beyond, ease));
-            ((edge + (target - edge) * s) / (1.0 - given * s), given * s)
+            (
+                (edge + (target - edge) * s) / (1.0 - given * s),
+                given * s,
+                1.0,
+            )
         } else {
             let s = self.here.fall(share(beyond - ease, self.back(side)));
             let gone = if s >= 1.0 { 1.0 } else { given + kept * s };
-            (target / kept, gone)
+            (target / kept, gone, (1.0 - s).max(0.0))
         }
     }
 
@@ -587,8 +604,16 @@ struct Seen {
     /// How much of the part's say is gone there (0 to 1): how far down from the edge's height the
     /// land has come, where it follows the road.
     fall: f64,
-    /// How much of the side the place is beside is set to a height (0: it follows the road).
-    set: f64,
+    /// Whether a side the place is beside is set to a height.
+    set: bool,
+    /// The least and the most height the land of the sides the place is beside goes through (their
+    /// edges', the heights they are set to, the flat ground's), each side's drawn in to the flat
+    /// ground over the last of its way back to it (`BOUND_FADE`).
+    span: (f64, f64),
+    /// Whether a side the place is beside proposes a height over the flat ground, and whether
+    /// one proposes a height under it, that is not all gone there.
+    over: bool,
+    under: bool,
 }
 
 /// The land of a stage's roads, as one surface.
@@ -599,8 +624,6 @@ pub struct Land {
     ways: Vec<Vec<f64>>,
     /// The squares of the index: for each, the parts (road, first cut) whose land may reach it.
     squares: std::collections::HashMap<(i64, i64), Vec<(u32, u32)>>,
-    /// Whether a side of a road is set to a height anywhere.
-    any_set: bool,
 }
 
 fn square_of(v: f64) -> i64 {
@@ -644,15 +667,10 @@ impl Land {
                 out
             })
             .collect();
-        let any_set = roads
-            .iter()
-            .flatten()
-            .any(|c| c.set.iter().any(|&set| set > 0.0));
         Self {
             roads,
             ways,
             squares,
-            any_set,
         }
     }
 
@@ -697,7 +715,8 @@ impl Land {
             0.0
         };
         let on = [(1.0 + across) / 2.0, (1.0 - across) / 2.0];
-        let (mut edge, mut fall, mut set) = (0.0, 0.0, 0.0);
+        let (mut edge, mut fall, mut over, mut under) = (0.0, 0.0, false, false);
+        let (mut set, mut span) = (false, (0.0f64, 0.0f64));
         for side in 0..2 {
             if on[side] == 0.0 {
                 continue;
@@ -707,7 +726,17 @@ impl Land {
             let (said_a, said_b) = (a.says(side, beyond), b.says(side, beyond));
             edge += on[side] * lerp(said_a.0, said_b.0);
             fall += on[side] * lerp(said_a.1, said_b.1);
-            set += on[side] * lerp(a.set[side], b.set[side]);
+            let left = (lerp(said_a.2, said_b.2) / BOUND_FADE).min(1.0);
+            for cut in [a, b] {
+                set |= cut.set[side] > 0.0;
+                for height in [cut.edge[side], cut.target[side]] {
+                    span = (span.0.min(height * left), span.1.max(height * left));
+                }
+            }
+            if lerp(said_a.1, said_b.1) < 1.0 {
+                over |= said_a.0.max(said_b.0) >= FLAT_WITHIN;
+                under |= said_a.0.min(said_b.0) <= -FLAT_WITHIN;
+            }
         }
         Some(Seen {
             t,
@@ -716,7 +745,32 @@ impl Land {
             edge,
             fall,
             set,
+            span,
+            over,
+            under,
         })
+    }
+
+    /// Whether `p` lies between land over the flat ground and land under it: sides of roads
+    /// propose both there, so the land is the roads' to shape though their say may add up to the
+    /// flat ground's own height (as on the line behind the end of a road with one side set over
+    /// it and the other under it).
+    pub fn between(&self, p: V2) -> bool {
+        let Some(parts) = self.squares.get(&(square_of(p[0]), square_of(p[1]))) else {
+            return false;
+        };
+        let (mut over, mut under) = (false, false);
+        for &(r, k) in parts {
+            let (r, k) = (r as usize, k as usize);
+            if let Some(seen) = self.seen(r, k, p)
+                && (seen.over || seen.under)
+                && self.nearest_here(r, k, seen.t, p)
+            {
+                over |= seen.over;
+                under |= seen.under;
+            }
+        }
+        over && under
     }
 
     /// Whether part `k` of road `r`, whose foot of `p` is `t` along it, is a place of the road
@@ -767,24 +821,6 @@ impl Land {
         least
     }
 
-    /// Whether the land at `p` is shaped by a side of a road set to a height: the land of such a
-    /// side reaches the place.
-    pub fn set_reaches(&self, p: V2) -> bool {
-        if !self.any_set {
-            return false;
-        }
-        let Some(parts) = self.squares.get(&(square_of(p[0]), square_of(p[1]))) else {
-            return false;
-        };
-        parts.iter().any(|&(r, k)| {
-            self.seen(r as usize, k as usize, p).is_some_and(|seen| {
-                seen.set > 0.0
-                    && seen.fall < 1.0
-                    && self.nearest_here(r as usize, k as usize, seen.t, p)
-            })
-        })
-    }
-
     /// The land's height at `p`, in metres over the flat ground: the flat ground's (0) where no
     /// road's land reaches.
     ///
@@ -801,6 +837,7 @@ impl Land {
         };
         let (mut sum, mut weights) = (0.0, 1.0);
         let (mut at_edge, mut edges) = (0.0, 0.0);
+        let (mut set, mut span) = (false, (0.0f64, 0.0f64));
         let mut from = 0;
         while from < parts.len() {
             let r = parts[from].0;
@@ -841,10 +878,18 @@ impl Land {
                 let weight = share * (1.0 - s.fall) / s.fall;
                 sum += weight * s.edge;
                 weights += weight;
+                set |= s.set;
+                span = (span.0.min(s.span.0), span.1.max(s.span.1));
             }
         }
         if edges > 0.0 {
             return at_edge / edges;
+        }
+        // A side set to a height proposes more than the height (it gives the flat ground its
+        // due, `LandCut::says`), so where the lands of several meet their say adds up past it:
+        // the land stays within the heights the sides there go through.
+        if set {
+            return (sum / weights).clamp(span.0, span.1);
         }
         sum / weights
     }
@@ -1313,7 +1358,7 @@ mod tests {
                 8.0 + f64::from(k / 50) * 3.0,
             ];
             let h = land.height(p);
-            assert!((-4.3..=6.4).contains(&h), "{p:?}: {h}");
+            assert!((-4.0 - 1.0e-9..=6.0 + 1.0e-9).contains(&h), "{p:?}: {h}");
         }
     }
 

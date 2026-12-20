@@ -126,7 +126,8 @@ pub fn load_lines(editor: &mut Editor) -> Result<usize, String> {
     };
     let stored = lines_file::read(&text, &crate::mods::assets())
         .map_err(|e| format!("{}: {}", LINES_TEMPLATE.replace("{target}", &target), e.0))?;
-    if let Some(said) = super::lines::note_old_shape(editor, stored.read_notes) {
+    let file = format!("{}/{mod_id}/{relative}", rc2k_core::mods::overlay::FOLDER);
+    if let Some(said) = super::lines::note_old_shape(editor, &file, stored.read_notes) {
         editor.message = format!("{}; {said}", editor.message);
     }
     let (lines, built) = (stored.lines, stored.built);

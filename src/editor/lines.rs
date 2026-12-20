@@ -217,24 +217,39 @@ pub struct LineTool {
     pub old_shape: Vec<ReadNote>,
 }
 
-/// `notes` of lines read in an older shape kept for the next save, and logged; what the editor
-/// says of them at once (none: there were none): how many, and each one that let go of something.
-pub(super) fn note_old_shape(editor: &mut Editor, notes: Vec<ReadNote>) -> Option<String> {
+/// `notes` of what reading the lines file `file` found to tell, logged with the file's name: the
+/// lines read in an older shape are kept for the next save, a retired key is passed over. What the
+/// editor says of them at once (none: there were none): how many of each, and each line in an
+/// older shape that let go of something.
+pub(super) fn note_old_shape(
+    editor: &mut Editor,
+    file: &str,
+    notes: Vec<ReadNote>,
+) -> Option<String> {
     if notes.is_empty() {
         return None;
     }
     for note in &notes {
-        crate::program_log::log(&format!("editor: {}", note.text()));
+        crate::program_log::log(&format!("editor: {file}: {}", note.text()));
     }
-    let mut said = format!(
-        "{} road line(s) were saved in an older shape: their looks are read as each one's section 1 and the stage builds the same; the next save writes them in the new shape",
-        notes.len()
-    );
-    for note in notes.iter().filter(|n| n.let_go()) {
-        said = format!("{said}; {}", note.text());
+    let (shapes, retired): (Vec<ReadNote>, Vec<ReadNote>) =
+        notes.into_iter().partition(ReadNote::older_shape);
+    let mut said = Vec::new();
+    if !shapes.is_empty() {
+        said.push(format!(
+            "{} road line(s) were saved in an older shape: their looks are read as each one's section 1 and the stage builds the same; the next save writes them in the new shape",
+            shapes.len()
+        ));
+        said.extend(shapes.iter().filter(|n| n.let_go()).map(ReadNote::text));
     }
-    editor.lines.old_shape.extend(notes);
-    Some(said)
+    if !retired.is_empty() {
+        said.push(format!(
+            "{} road line(s) have the retired key `land`: it is passed over (every stage's land is one surface with its roads) and the next save writes them without it",
+            retired.len()
+        ));
+    }
+    editor.lines.old_shape.extend(shapes);
+    Some(said.join("; "))
 }
 
 /// What a save that wrote the lines says of those read in an older shape (none: there were none);
