@@ -700,6 +700,38 @@ smooth = true
     }
 
     #[test]
+    fn the_retired_keys_of_the_junctions_builders_are_passed_over_told_and_not_written() {
+        let with_key =
+            |text: &str, key: &str| text.replace("main = false", &format!("main = false\n{key}"));
+        for key in [
+            "junctions = \"patch\"",
+            "junctions = \"hubs\"",
+            "corner_fill = \"arc\"",
+            "junctions = \"patch\"\ncorner_fill = \"mirrored\"",
+        ] {
+            let old = with_key(OLD_SIDE, key);
+            assert_ne!(old, OLD_SIDE);
+            let (mut notes, mut plain_notes) = (Vec::new(), Vec::new());
+            let (line, plain) = (read(&old, &mut notes), read(OLD_SIDE, &mut plain_notes));
+            assert_eq!((&line.spec, &line.points), (&plain.spec, &plain.points));
+            let told: Vec<&ReadNote> = notes.iter().filter(|n| !n.older_shape()).collect();
+            assert_eq!(told.len(), 1, "{key}: {notes:?}");
+            assert!(
+                told[0]
+                    .text()
+                    .contains("retired key of the junctions' builders"),
+                "{}",
+                told[0].text()
+            );
+            let written = toml::to_string(&LineText::of(&line)).unwrap();
+            assert!(
+                !written.contains("junctions") && !written.contains("corner_fill"),
+                "{written}"
+            );
+        }
+    }
+
+    #[test]
     fn a_line_built_with_the_land_that_followed_its_roads_stays_built() {
         // A built line as the file had it while the road's land had a key: the key in its place,
         // the check number taken with it.

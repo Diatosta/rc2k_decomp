@@ -1256,7 +1256,7 @@ mod tests {
     /// `reach` out, with the bands `bands` (band, width) on both sides.
     fn arm(degrees: f64, half: f64, reach: f64, bands: &[(Band, f64)]) -> Arm {
         let a = degrees.to_radians();
-        let way = [a.cos(), a.sin()];
+        let way = [portable::cos(a), portable::sin(a)];
         let side = |sign: f64| {
             let out = [way[1] * sign, -way[0] * sign];
             let at = |off: f64| [way[0] * reach + out[0] * off, way[1] * reach + out[1] * off];
@@ -1284,8 +1284,11 @@ mod tests {
     ];
     const VERGE: [(Band, f64); 1] = [(Band::Verge, 1.5)];
 
+    /// An arm told by its direction in degrees, its half width and its bands with their widths.
+    type ArmSpec<'a> = (f64, f64, &'a [(Band, f64)]);
+
     /// The arms of a junction with their end lines where `reaches` puts them.
-    fn arms_of(spec: &[(f64, f64, &[(Band, f64)])], radius: f64) -> (Vec<Arm>, Vec<f64>) {
+    fn arms_of(spec: &[ArmSpec], radius: f64) -> (Vec<Arm>, Vec<f64>) {
         let half: Vec<[f64; 2]> = spec.iter().map(|s| [s.1; 2]).collect();
         let outer: Vec<[f64; 2]> = spec
             .iter()
@@ -1404,7 +1407,7 @@ mod tests {
     fn crossroads_ys_forks_and_unlike_arms_are_one_sheet() {
         let walk: &[(Band, f64)] = &WALK;
         let verge: &[(Band, f64)] = &VERGE;
-        let cases: Vec<(Vec<(f64, f64, &[(Band, f64)])>, f64)> = vec![
+        let cases: Vec<(Vec<ArmSpec>, f64)> = vec![
             (
                 vec![
                     (0.0, 4.0, walk),

@@ -4329,7 +4329,7 @@ mod tests {
     fn an_l_with_a_square_corner() {
         let mut l = road(1, &[(0.0, 0.0), (150.0, 0.0), (150.0, 150.0)], true);
         l.0.points[1].corner = Some(0);
-        let b = build(&vec![l]).unwrap();
+        let b = build(&[l]).unwrap();
         if let Ok(dir) = std::env::var("P1_DRAW") {
             draw(&b, &format!("{dir}/l.svg"), [150.0, 0.0], 40.0);
         }
@@ -5350,13 +5350,13 @@ mod tests {
             side
         };
         let main = || road(1, &[(0.0, 0.0), (300.0, 0.0), (600.0, 0.0)], true);
-        let same = build(&vec![main(), side(None)]).unwrap();
+        let same = build(&[main(), side(None)]).unwrap();
         assert!(
             (0..same.image.faces.len())
                 .filter(|&n| same.bands.get(n) == Some(&Band::Road))
                 .all(|n| Look::of(&same.image.faces[n]).second_texture == 0)
         );
-        let b = build(&vec![main(), side(Some(OTHER))]).unwrap();
+        let b = build(&[main(), side(Some(OTHER))]).unwrap();
         assert_eq!(course_problem(&b.image.pack()), None);
         // The road surface's faces by their picture: their corners in the plan, the picture
         // over and the opacity at each corner.
@@ -5445,12 +5445,12 @@ mod tests {
         // outer leg's picture there lies below the first page, and is repeated on).
         let mut l = road(1, &[(0.0, 0.0), (150.0, 0.0), (150.0, 150.0)], true);
         l.0.points[1].corner = Some(0);
-        let lb = build_all(&vec![l.clone()]);
+        let lb = build_all(&[l.clone()]);
         assert_eq!(squeezed(&lb, [150.0, 0.0], 20.0), Vec::new());
         let mut t = l;
         t.0.points[1].corner = Some(3000);
         let side = road(2, &[(150.0, 0.0), (150.0, -150.0)], false);
-        let tb = build_all(&vec![t, side]);
+        let tb = build_all(&[t, side]);
         // (The rounded corner between the side road and the leg it leaves shows its picture run
         // round the arc: two of its faces near the tangent point show twice the picture to a
         // square metre that the leg's tiles do.)
