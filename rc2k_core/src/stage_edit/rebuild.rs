@@ -564,8 +564,8 @@ mod tests {
         // A texture past the 256th keeps its high bits in a byte of its own.
         let look = Look::of(&edited.faces[3]).with_texture(0x107);
         look.put(&mut edited.faces[3]);
-        for n in 1..=3 {
-            edited.faces[n][0] = 0x80;
+        for face in &mut edited.faces[1..=3] {
+            face[0] = 0x80;
         }
         let list = edits_between(&base, &edited).unwrap();
         assert_eq!(list.removed.keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
