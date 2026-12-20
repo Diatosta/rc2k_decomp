@@ -15,7 +15,9 @@
 
 use super::EditError;
 use super::image::{CourseImage, FACE, FaceBytes, Point, is_drawn};
-use super::look::{AddedFace, is_object};
+use super::look::{
+    AddedFace, OBJECT_LEAN, OBJECT_LEAN_HEADING, OBJECT_SHIFT, OBJECT_SIZE, OBJECT_YAW, is_object,
+};
 use crate::gfx::big_picture::BigPicture;
 use crate::math::portable;
 use crate::race::extended_course::{Extras, OBJECT_SLOTS, SKIN_KINDS};
@@ -62,22 +64,26 @@ pub struct Source {
 pub struct ObjectChoice {
     /// The object kind: which model file.
     pub kind: u32,
-    /// A record of one such object in a stage (its place, turn and ground are replaced).
+    /// The record a new one starts from (`new_record`; its place, turn and ground are replaced).
     pub record: FaceBytes,
     /// The stages that have it, in the order the game numbers them.
     pub sources: Vec<Source>,
 }
 
 /// The objects the stages have, one choice a kind (the lowest kinds first). A kind is the one a
-/// stage's table gives an object marker's slot; a marker whose slot has no kind is not one.
+/// stage's table gives an object marker's slot; a marker whose slot has no kind is not one. A
+/// choice's record is a new one (`new_record`) of the size the game's stages draw the kind at most
+/// often (`usual_size`), made from the first of their records.
 pub fn catalogue(stages: &[StageObjects]) -> Vec<ObjectChoice> {
     let mut found: BTreeMap<u32, ObjectChoice> = BTreeMap::new();
+    let mut sizes: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
     for stage in stages {
         let mut pictures: Option<Vec<(u16, u32)>> = None;
         for record in stage.markers.iter().filter(|r| is_object(r)) {
             let Some(kind) = stage.prefs.slot_kind(record[1]).filter(|&k| k != 0) else {
                 continue;
             };
+            sizes.entry(kind).or_default().push(record[OBJECT_SIZE]);
             let choice = found.entry(kind).or_insert_with(|| ObjectChoice {
                 kind,
                 record: *record,
@@ -92,7 +98,30 @@ pub fn catalogue(stages: &[StageObjects]) -> Vec<ObjectChoice> {
             }
         }
     }
+    for (kind, choice) in &mut found {
+        let size = sizes.get(kind).map_or(NATURAL_SIZE, |s| usual_size(s));
+        choice.record = new_record(&choice.record, size);
+    }
     found.into_values().collect()
+}
+
+/// The size most of `sizes` (an object kind's records' sizes) have; of equals, the one nearest
+/// the model's own size, the smaller of two as near. None: the model's own.
+pub fn usual_size(sizes: &[u8]) -> u8 {
+    let mut counts: BTreeMap<u8, usize> = BTreeMap::new();
+    for &size in sizes {
+        *counts.entry(size).or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .max_by_key(|&(size, count)| {
+            (
+                count,
+                std::cmp::Reverse(size.abs_diff(NATURAL_SIZE)),
+                std::cmp::Reverse(size),
+            )
+        })
+        .map_or(NATURAL_SIZE, |(size, _)| size)
 }
 
 /// The folders of the models' files, by the object kinds' ranges: a kind below the first end is in
@@ -293,16 +322,22 @@ impl Model {
         Ok(Self { points, faces: out })
     }
 
-    /// The model's points as they stand on a course: turned `yaw` (a turn is 256) about the
-    /// vertical and set at `at` (the course's fixed point, `UNIT` to a metre).
-    pub fn placed(&self, at: [i32; 3], yaw: u8) -> Vec<[i32; 3]> {
-        let angle = f32::from(yaw) / 256.0 * std::f32::consts::TAU;
-        let (sin, cos) = (portable::sinf(angle), portable::cosf(angle));
+    /// The model's points as an object of `stance` standing at `at` (the course's fixed point,
+    /// `UNIT` to a metre) has them where a race draws it: turned about the vertical, leant, sized
+    /// and shifted as `Stance::turn` and `Stance::shift` say.
+    pub fn placed(&self, at: [i32; 3], stance: &Stance) -> Vec<[i32; 3]> {
+        let turn = stance.turn();
+        let shift = stance.shift.map(i64::from);
         self.points
             .iter()
-            .map(|&[x, y, z]| {
-                let turned = [x * cos - z * sin, y, x * sin + z * cos];
-                std::array::from_fn(|k| at[k].saturating_add((turned[k] * UNIT).round() as i32))
+            .map(|&p| {
+                let turned = turn.apply(p);
+                std::array::from_fn(|k| {
+                    let moved = i64::from(at[k])
+                        + shift[k]
+                        + (f64::from(turned[k]) * f64::from(UNIT)).round() as i64;
+                    moved.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+                })
             })
             .collect()
     }
@@ -320,12 +355,133 @@ impl Model {
         (low, high)
     }
 
+    /// How much space the model fills as an object of `stance` is drawn, in metres: across and
+    /// high (`size` times the stance's scale).
+    pub fn drawn_size(&self, stance: &Stance) -> (f32, f32) {
+        let (across, high) = self.size();
+        (across * stance.scale(), high * stance.scale())
+    }
+
     /// How much space the model fills, in metres: across (the longer way along the ground) and
     /// high.
     pub fn size(&self) -> (f32, f32) {
         let (low, high) = self.bounds();
         ((high[0] - low[0]).max(high[2] - low[2]), high[1] - low[1])
     }
+}
+
+/// How an object's record stands its model where its point is, as a race draws it: the turn about
+/// the vertical, the lean (how far, about a level line of which heading), the size in sixteenths of
+/// the model as it is modelled, and the shift from the point (what a knock in a race gives; the
+/// game's stages leave it 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stance {
+    pub yaw: u8,
+    pub lean: u8,
+    pub lean_heading: u8,
+    pub size: u8,
+    pub shift: [i32; 3],
+}
+
+/// The size byte of an object drawn as large as its model is modelled.
+pub const NATURAL_SIZE: u8 = 16;
+
+impl Stance {
+    /// The stance an object's record gives.
+    pub fn of(record: &FaceBytes) -> Self {
+        let word = |at: usize| {
+            i32::from_le_bytes([record[at], record[at + 1], record[at + 2], record[at + 3]])
+        };
+        Self {
+            yaw: record[OBJECT_YAW],
+            lean: record[OBJECT_LEAN],
+            lean_heading: record[OBJECT_LEAN_HEADING],
+            size: record[OBJECT_SIZE],
+            shift: [
+                word(OBJECT_SHIFT),
+                word(OBJECT_SHIFT + 4),
+                word(OBJECT_SHIFT + 8),
+            ],
+        }
+    }
+
+    /// The same stance turned `yaw` instead.
+    pub fn turned(self, yaw: u8) -> Self {
+        Self { yaw, ..self }
+    }
+
+    /// How many times the model as it is modelled the object is drawn.
+    pub fn scale(&self) -> f32 {
+        f32::from(self.size) / f32::from(NATURAL_SIZE)
+    }
+
+    /// The turn a race gives the model's points (rows, a point times it): turned about the
+    /// vertical by the yaw's opposite, then, when it leans, about the vertical by the lean
+    /// heading's opposite, about the level x axis by the lean's opposite and back about the vertical
+    /// by the lean heading; all times the scale.
+    pub fn turn(&self) -> Turn {
+        let mut turn = Turn::about_y(-angle(self.yaw));
+        if self.lean != 0 {
+            let heading = angle(self.lean_heading);
+            turn = turn
+                .then(&Turn::about_y(-heading))
+                .then(&Turn::about_x(-angle(self.lean)))
+                .then(&Turn::about_y(heading));
+        }
+        turn.scaled(self.scale())
+    }
+}
+
+/// A record's byte angle (a turn is 256) in radians.
+fn angle(byte: u8) -> f32 {
+    f32::from(byte) / 256.0 * std::f32::consts::TAU
+}
+
+/// A turn of three rows: a point (a row) times it, as the game's matrices turn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turn([[f32; 3]; 3]);
+
+impl Turn {
+    /// About the vertical (y) by `radians`, as the game's turn about y is made.
+    fn about_y(radians: f32) -> Self {
+        let (s, c) = (portable::sinf(radians), portable::cosf(radians));
+        Self([[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]])
+    }
+
+    /// About the level x axis by `radians`, as the game's turn about x is made.
+    fn about_x(radians: f32) -> Self {
+        let (s, c) = (portable::sinf(radians), portable::cosf(radians));
+        Self([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]])
+    }
+
+    /// This turn, then `next`.
+    fn then(&self, next: &Self) -> Self {
+        Self(std::array::from_fn(|r| {
+            std::array::from_fn(|c| (0..3).map(|k| self.0[r][k] * next.0[k][c]).sum())
+        }))
+    }
+
+    /// Every cell times `by`.
+    fn scaled(&self, by: f32) -> Self {
+        Self(self.0.map(|row| row.map(|v| v * by)))
+    }
+
+    /// The point `p` turned.
+    pub fn apply(&self, p: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|c| (0..3).map(|k| p[k] * self.0[k][c]).sum())
+    }
+}
+
+/// The record a new object of a kind starts from, made from `like` (a record of an object of the
+/// game): standing upright (no lean, as every object put stands), at its point (no shift) and
+/// `size` large.
+pub fn new_record(like: &FaceBytes, size: u8) -> FaceBytes {
+    let mut record = *like;
+    record[OBJECT_LEAN] = 0;
+    record[OBJECT_LEAN_HEADING] = 0;
+    record[OBJECT_SIZE] = size;
+    record[OBJECT_SHIFT..OBJECT_SHIFT + 12].fill(0);
+    record
 }
 
 /// The side of a model's picture.
@@ -609,6 +765,7 @@ mod tests {
         record[0] = 0xFF;
         record[1] = slot;
         record[8] = 77;
+        record[OBJECT_SIZE] = NATURAL_SIZE;
         record
     }
 
@@ -632,6 +789,13 @@ mod tests {
                 markers: vec![marker(6)],
             },
         ];
+        let mut stages = stages;
+        // Stage 2 draws kind 50 larger, twice, and one of them leaning.
+        let mut large = marker(9);
+        large[OBJECT_SIZE] = 22;
+        stages[1].markers = vec![large, large];
+        stages[1].markers[1][OBJECT_LEAN] = 3;
+        stages[0].markers[0][OBJECT_LEAN] = 5;
         let all = catalogue(&stages);
         assert_eq!(all.iter().map(|c| c.kind).collect::<Vec<_>>(), [50, 60]);
         assert_eq!(
@@ -640,6 +804,12 @@ mod tests {
         );
         assert_eq!(all[0].sources[1].pictures, [(5, 310)]);
         assert_eq!(all[0].record[1], 3);
+        // The record a new one starts from is the first one's, at the size most of the kind's
+        // are, upright.
+        assert_eq!(all[0].record[8], 77);
+        assert_eq!(Stance::of(&all[0].record).size, 22);
+        assert_eq!(Stance::of(&all[0].record).lean, 0);
+        assert_eq!(Stance::of(&all[1].record).size, NATURAL_SIZE);
         // The stage whose lists give the model's kinds the most pictures draws it.
         let (best, given) = all[0].best_source(&[5, 6]).unwrap();
         assert_eq!((best.stage, given), (1, vec![(5, 300)]));
@@ -701,22 +871,142 @@ mod tests {
         file
     }
 
+    /// A stance of no lean, no shift and the model's own size, turned `yaw`.
+    fn upright(yaw: u8) -> Stance {
+        Stance {
+            yaw,
+            lean: 0,
+            lean_heading: 0,
+            size: NATURAL_SIZE,
+            shift: [0; 3],
+        }
+    }
+
     #[test]
     fn a_model_is_placed_turned_about_the_vertical_at_a_place() {
         let model = Model::parse(&quad_file(0x7D, 0), 5).unwrap();
         let at = [10 * 65536, 3 * 65536, -4 * 65536];
         // Not turned: the points where the file has them, moved to the place.
-        let plain = model.placed(at, 0);
+        let plain = model.placed(at, &upright(0));
         assert_eq!(plain[0], [9 * 65536, 3 * 65536, -4 * 65536]);
         assert_eq!(plain[2], [11 * 65536, 5 * 65536, -4 * 65536]);
         // A quarter turn (64) takes the model's x to the course's z, and its z to -x: height stays.
-        let quarter = model.placed(at, 64);
+        let quarter = model.placed(at, &upright(64));
         assert_eq!(quarter[0][1], 3 * 65536);
         assert_eq!(quarter[2][1], 5 * 65536);
         assert_eq!(quarter[0][0], 10 * 65536);
         assert_eq!(quarter[0][2], -4 * 65536 - 65536);
-        // A full turn is no turn.
-        assert_eq!(model.placed(at, 0), plain);
+    }
+
+    #[test]
+    fn a_model_is_drawn_at_its_records_size_and_shift() {
+        let model = Model::parse(&quad_file(0x7D, 0), 5).unwrap();
+        let at = [10 * 65536, 3 * 65536, -4 * 65536];
+        // Size 32 is twice the model about its own place (its foot stays where it stands).
+        let twice = model.placed(
+            at,
+            &Stance {
+                size: 32,
+                ..upright(0)
+            },
+        );
+        assert_eq!(twice[0], [8 * 65536, 3 * 65536, -4 * 65536]);
+        assert_eq!(twice[2], [12 * 65536, 7 * 65536, -4 * 65536]);
+        // A shift moves every point by it.
+        let shifted = model.placed(
+            at,
+            &Stance {
+                shift: [0, 65536 / 2, 0],
+                ..upright(0)
+            },
+        );
+        assert_eq!(shifted[2], [11 * 65536, 5 * 65536 + 65536 / 2, -4 * 65536]);
+    }
+
+    #[test]
+    fn a_leaning_record_tips_its_model_over_a_level_line() {
+        let model = Model::parse(&quad_file(0x7D, 0), 5).unwrap();
+        let at = [0; 3];
+        // The quad stands in x and y; a quarter lean about the level line along x lays it flat:
+        // every point at the height of its foot, its top now along -z.
+        let laid = model.placed(
+            at,
+            &Stance {
+                lean: 64,
+                ..upright(0)
+            },
+        );
+        for p in &laid {
+            assert!(p[1].abs() <= 1, "{p:?}");
+        }
+        assert_eq!(laid[2], [65536, 0, -2 * 65536]);
+        // About the level line along z (heading a quarter round) it tips over in its own plane:
+        // its top goes to -x and its width stands upright.
+        let across = model.placed(
+            at,
+            &Stance {
+                lean: 64,
+                lean_heading: 64,
+                ..upright(0)
+            },
+        );
+        assert_eq!(across[2], [-2 * 65536, 65536, 0]);
+        // A lean of none leaves the model upright whatever the heading.
+        assert_eq!(
+            model.placed(
+                at,
+                &Stance {
+                    lean_heading: 99,
+                    ..upright(0)
+                }
+            ),
+            model.placed(at, &upright(0))
+        );
+    }
+
+    #[test]
+    fn a_stance_is_read_from_a_record_and_a_new_record_stands_upright() {
+        let mut like = [0u8; FACE];
+        like[OBJECT_YAW] = 7;
+        like[OBJECT_LEAN] = 250;
+        like[OBJECT_LEAN_HEADING] = 3;
+        like[OBJECT_SIZE] = 22;
+        like[OBJECT_SHIFT + 4..OBJECT_SHIFT + 8].copy_from_slice(&(-5i32).to_le_bytes());
+        like[0x14] = 0x55;
+        let stance = Stance::of(&like);
+        assert_eq!(
+            stance,
+            Stance {
+                yaw: 7,
+                lean: 250,
+                lean_heading: 3,
+                size: 22,
+                shift: [0, -5, 0],
+            }
+        );
+        assert_eq!(stance.turned(9).yaw, 9);
+        let new = new_record(&like, 30);
+        assert_eq!(
+            Stance::of(&new),
+            Stance {
+                yaw: 7,
+                lean: 0,
+                lean_heading: 0,
+                size: 30,
+                shift: [0; 3],
+            }
+        );
+        // The rest of the record (its light, its kind's slot) is the record it is made from.
+        assert_eq!(new[0x14], 0x55);
+    }
+
+    #[test]
+    fn the_usual_size_is_the_most_common_then_the_nearest_the_models_own() {
+        assert_eq!(usual_size(&[]), NATURAL_SIZE);
+        assert_eq!(usual_size(&[22, 16, 22, 30]), 22);
+        // Two as common: the nearer the model's own size; of two as near, the smaller.
+        assert_eq!(usual_size(&[30, 20, 30, 20]), 20);
+        assert_eq!(usual_size(&[12, 20]), 12);
     }
 
     #[test]
@@ -730,6 +1020,14 @@ mod tests {
         assert_eq!(model_pictures(&model), [0x7D]);
         assert_eq!(model.faces[0].corners[1], (1, [255.0, 255.0]));
         assert_eq!(model.size(), (2.0, 2.0));
+        let large = Stance {
+            yaw: 0,
+            lean: 0,
+            lean_heading: 0,
+            size: 24,
+            shift: [0; 3],
+        };
+        assert_eq!(model.drawn_size(&large), (3.0, 3.0));
         // A face of another variant is not drawn; a car's model is turned.
         assert!(
             Model::parse(&quad_file(0x7D, 5), 5)

@@ -40,6 +40,8 @@ pub type RoutePoint = ((f64, f64), (f64, f64), (f64, f64));
 #[derive(Clone, Debug)]
 pub struct RouteFrame {
     route: Vec<(f64, f64)>,
+    /// The checkpoints' heights, in metres (none: the frame is of the plan alone, at height 0).
+    heights: Vec<f64>,
     along: Vec<f64>,
     spans: Vec<StageSpan>,
 }
@@ -69,9 +71,59 @@ impl RouteFrame {
         }
         Ok(Self {
             route,
+            heights: Vec::new(),
             along,
             spans,
         })
+    }
+
+    /// The frame with the checkpoints' heights (metres, one for each checkpoint), for the places
+    /// `place_at` gives. Refused: not one height for each checkpoint.
+    pub fn with_heights(mut self, heights: Vec<f64>) -> Result<Self, String> {
+        if heights.len() != self.route.len() {
+            return Err(format!(
+                "{} heights for a route of {} checkpoints",
+                heights.len(),
+                self.route.len()
+            ));
+        }
+        self.heights = heights;
+        Ok(self)
+    }
+
+    /// The join `join`'s first stage and second stage.
+    pub fn stages_of(&self, join: usize) -> Option<[u32; 2]> {
+        Some([
+            self.spans.get(join)?.number,
+            self.spans.get(join + 1)?.number,
+        ])
+    }
+
+    /// The route's place `at` metres from the first end of join `join` with its height (from the
+    /// checkpoints' heights, along the route between them), and the unit vector to its left on the
+    /// plan.
+    pub fn place_at(&self, join: usize, at: f64) -> Option<([f64; 3], (f64, f64))> {
+        let ((x, z), _, left) = self.point_at(join, at)?;
+        let (from, _) = self.ends(join)?;
+        let target = from + at;
+        let y = match self.heights.as_slice() {
+            [] => 0.0,
+            heights => {
+                let k = self
+                    .along
+                    .partition_point(|&a| a <= target)
+                    .saturating_sub(1)
+                    .min(self.route.len() - 2);
+                let span = self.along[k + 1] - self.along[k];
+                let t = if span > 0.0 {
+                    ((target - self.along[k]) / span).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                heights[k] + t * (heights[k + 1] - heights[k])
+            }
+        };
+        Some(([x, y, z], left))
     }
 
     /// The place of checkpoint `n` (metres on the plan).

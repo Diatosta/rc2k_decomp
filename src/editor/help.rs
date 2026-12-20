@@ -886,7 +886,7 @@ fn commands_table(ui: &Ui, marked: &Marked) {
 }
 
 /// What the help says of a mode with entries its course is built from.
-const BUILT_AGAIN: &str = "Some of this mode's entries are what its course is built from: a change of one shows once the course is built again, with \"Build the course again\" in the Entries section of the Item panel (it can take a while; what is picked is kept).";
+const BUILT_AGAIN: &str = "Some of this mode's entries are what its course is built from: a change of one shows once the course is built again, with \"Build the course again\" in the Entries section of the Item panel or in the banner over the view (it can take a while; what is picked is kept). Until then a banner over the view and the status line count the changes not built yet: what the view shows may be out of date. A mode may draw what they will do over the view meanwhile (the join editor's overlay \"Changes not built yet\", in the shelf's Mod overlays).";
 
 /// `BUILT_AGAIN`, for a mode that has such entries.
 fn built_again_note(a: &super::mode::Available) -> Option<&'static str> {

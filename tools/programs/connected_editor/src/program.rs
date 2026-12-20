@@ -2,6 +2,7 @@ use crate::cheap_hash::{CheapMap, CheapSet};
 use crate::merge::{CornerAt, Meet, merge_steps};
 use crate::route;
 use rc2k_joined::Direction;
+use rc2k_joined::build_preview::{Look, Reach, join_places_of, preview};
 use rc2k_joined::course_joins;
 use rc2k_joined::doc_entries::{self, DocEntry, JoinTo, MODE, corner_lists, face_lists};
 use rc2k_joined::editor_mode;
@@ -37,8 +38,9 @@ use rc2k_program::guest::{Failure, editor_query};
 use rc2k_program::handlers::Handlers;
 use rc2k_program::hud::HudInput;
 use rc2k_program::limits::{
-    MAX_EDITOR_QUERIES_PER_CALL, MAX_EDITOR_QUERY_CHECKPOINTS, MAX_EDITOR_QUERY_NUMBERS,
-    MAX_EDITOR_QUERY_PLACES, MAX_EDITOR_SELECTION,
+    MAX_EDITOR_QUERIES_PER_CALL, MAX_EDITOR_QUERY_CHECKPOINTS, MAX_EDITOR_QUERY_ENTRIES,
+    MAX_EDITOR_QUERY_NUMBERS, MAX_EDITOR_QUERY_PLACES, MAX_EDITOR_SELECTION,
+    MAX_OVERLAY_LABEL_CHARS,
 };
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry as MenuEntry, PickIn, Place};
 use rc2k_program::page::{Page, Widget};
@@ -1908,14 +1910,9 @@ fn route_frame(course: &Course) -> Result<RouteFrame, String> {
         .map(|f| stage_of(f, &course.info.sources))
         .collect();
     let spans = spans_of_checkpoints(&of, &course.tags)?;
-    let route = checkpoints
-        .iter()
-        .map(|c| {
-            let at = metres_of(c.place);
-            (at[0], at[2])
-        })
-        .collect();
-    RouteFrame::new(route, spans)
+    let places: Vec<[f64; 3]> = checkpoints.iter().map(|c| metres_of(c.place)).collect();
+    let route = places.iter().map(|at| (at[0], at[2])).collect();
+    RouteFrame::new(route, spans)?.with_heights(places.iter().map(|at| at[1]).collect())
 }
 
 /// An entry the course is built from, made at a place.
@@ -2465,6 +2462,143 @@ fn drawing() -> Result<Vec<u8>, String> {
     Ok(block.finish())
 }
 
+// ---- the drawing of the changes not built yet ---------------------------------------------------
+
+/// How far from the route the previews take the road's edge to be, in metres, where an entry names
+/// no distance (about half a stage road's width: the road the builder lays is not known before the
+/// build).
+const ROAD_EDGE: f64 = 4.0;
+/// The most entries one drawing previews (each is some hundred lines): the newest that wait.
+const MOST_PREVIEWED: usize = 12;
+/// The entries read in one question of the document: as many as the game answers.
+const ENTRIES_A_QUESTION: u32 = MAX_EDITOR_QUERY_ENTRIES as u32;
+
+thread_local! {
+    /// The route as a frame, and the course's revision it was asked at.
+    static ROUTE: RefCell<Option<(u32, Rc<RouteFrame>)>> = const { RefCell::new(None) };
+}
+
+/// The colour a preview's shape is drawn in.
+fn preview_colour(look: Look) -> [u8; 4] {
+    match look {
+        Look::Route => [255, 255, 255, 140],
+        Look::Run => [255, 150, 40, 255],
+        Look::Trees => [70, 220, 90, 255],
+        Look::Dropped => [255, 70, 60, 255],
+        Look::Land => [255, 220, 40, 255],
+        Look::Light(v) => [v, v, v, 255],
+    }
+}
+
+/// The route as a frame at the course's revision `revision`, asked of the game when it is not known.
+fn route_at(revision: u32) -> Result<Rc<RouteFrame>, String> {
+    if let Some(frame) = ROUTE.with(|r| {
+        r.borrow()
+            .as_ref()
+            .filter(|(at, _)| *at == revision)
+            .map(|(_, f)| Rc::clone(f))
+    }) {
+        return Ok(frame);
+    }
+    let frame = Rc::new(route_frame(&*course()?)?);
+    ROUTE.with(|r| *r.borrow_mut() = Some((revision, Rc::clone(&frame))));
+    Ok(frame)
+}
+
+/// The document's entries that wait for the course's build (the game marks them), the newest first.
+fn waiting_entries() -> Result<Vec<EntryRecord>, String> {
+    let mut waiting = Vec::new();
+    let mut start = 0;
+    loop {
+        let answer = ask::<EntryRecord>(&EditorQuery::Document {
+            name: doc_entries::DOCUMENT.into(),
+            start,
+            count: ENTRIES_A_QUESTION,
+        })
+        .map_err(|e| format!("the document: {e}"))?;
+        let read = answer.items.len() as u32;
+        waiting.extend(answer.items.into_iter().filter(|e| e.waiting));
+        start += read;
+        if read == 0 || start >= answer.header.total {
+            break;
+        }
+    }
+    waiting.reverse();
+    Ok(waiting)
+}
+
+/// What each entry that waits for the course's build will do, drawn where it will be: the reply of
+/// the overlay "waiting" (`revision`: the course's revision the call is for).
+fn waiting_drawing(revision: u32) -> Result<Vec<u8>, String> {
+    let fits = |e| format!("the drawing does not fit: {e:?}");
+    // With no document (the mode is not open) or no entry waiting there is nothing to draw.
+    let Ok(waiting) = waiting_entries() else {
+        return overlay_reply(&[]).map_err(fits);
+    };
+    if waiting.is_empty() {
+        return overlay_reply(&[]).map_err(fits);
+    }
+    let course = course()?;
+    let frame = route_at(revision)?;
+    let reach = Reach { edge: ROAD_EDGE };
+    let mut commands = Vec::new();
+    for record in waiting.iter().take(MOST_PREVIEWED) {
+        let Ok(doc) = doc_entries::decode(record.kind, &record.payload) else {
+            continue;
+        };
+        for place in join_places_of(&doc, &course.ids, &course.ways) {
+            let Some(shapes) = preview(&frame, place, &doc.entry, reach) else {
+                continue;
+            };
+            let at = |p: [f64; 3]| p.map(|v| v as f32);
+            commands.extend(shapes.lines.iter().map(|l| Overlay3Cmd::Line {
+                a: at(l.a),
+                b: at(l.b),
+                width: PREVIEW_LINE_PX,
+                rgba: preview_colour(l.look),
+            }));
+            commands.extend(shapes.fills.iter().map(|f| {
+                let [r, g, b, _] = preview_colour(f.look);
+                Overlay3Cmd::Poly {
+                    points: f.corners.iter().map(|&c| at(c)).collect(),
+                    rgba: [r, g, b, PREVIEW_FILL_ALPHA],
+                    filled: true,
+                }
+            }));
+            let (place, word) = &shapes.label;
+            commands.push(Overlay3Cmd::Label {
+                at: at(*place),
+                text: label_text(&format!("not built: {word}")),
+                rgba: [255, 200, 80, 255],
+            });
+        }
+    }
+    if waiting.len() > MOST_PREVIEWED
+        && let Some(Overlay3Cmd::Label { at, .. }) = commands.last()
+    {
+        let at = [at[0], at[1] + 2.0, at[2]];
+        commands.push(Overlay3Cmd::Label {
+            at,
+            text: label_text(&format!(
+                "and {} more not built (not drawn)",
+                waiting.len() - MOST_PREVIEWED
+            )),
+            rgba: [255, 160, 60, 255],
+        });
+    }
+    overlay_reply(&commands).map_err(fits)
+}
+
+/// How wide a preview's lines are, in pixels.
+const PREVIEW_LINE_PX: u8 = 3;
+/// How opaque a preview's filled land is (0 to 255): the course shows through.
+const PREVIEW_FILL_ALPHA: u8 = 110;
+
+/// `text` cut to what a label holds.
+fn label_text(text: &str) -> String {
+    text.chars().take(MAX_OVERLAY_LABEL_CHARS).collect()
+}
+
 // ---- the events -----------------------------------------------------------------------------------
 
 fn opened(open: &OpenIn) -> Vec<Op> {
@@ -2493,6 +2627,9 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
             page.write(&mut block)
                 .map_err(|e| format!("the panel does not fit: {e:?}"))?;
             return Ok(block.finish());
+        }
+        EditorCallIn::Overlay(o) if o.id == editor_mode::WAITING_OVERLAY => {
+            return waiting_drawing(o.course_revision);
         }
         EditorCallIn::Overlay(_) => return drawing(),
         // A call a later game adds: the mode does nothing for it.

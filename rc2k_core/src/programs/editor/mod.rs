@@ -9,3 +9,4 @@ pub mod overlay3;
 pub mod queries;
 pub mod registration;
 pub mod ui;
+pub mod waiting;

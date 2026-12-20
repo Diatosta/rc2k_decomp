@@ -626,6 +626,8 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             None => "error: no such Picture button".to_owned(),
         },
         Request::Object(kind) => {
+            // The list is read while the Objects window is open: a request reads on as it would.
+            editor.objects.catalogue.step();
             if editor.objects.catalogue.entry(*kind).is_none() {
                 return format!("object {kind} is not in the list (yet)");
             }
