@@ -1071,6 +1071,7 @@ lit, and one left with none at any corner is not. A face drawn from both sides r
 back's light). The faces the entries name are marked "lamp". Lamp light shows only at night, on a stage whose look has
 lamps. For example, two corners of a road face the builder made (named by its centre and picture) given lamp light 150:
 
+<!-- example: toml -->
 ```toml
 [[join.corner_lamp]]
 to = 150
