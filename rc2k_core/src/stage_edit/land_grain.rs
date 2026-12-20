@@ -1201,11 +1201,15 @@ pub(super) mod tests {
         // they were but for that land (224 to 465 new faces of ground a stage, all but 4 to 25 of
         // them with a corner below the flat height) and 2 or 3 flat faces beside it cut another
         // way.
+        // The hubs rows were taken again when the holes a road leaves inside its own tight bends
+        // came to be closed: each track gains two faces of ground and nothing else (1214: slivers
+        // at x -499 m, z -138 m and -150 m, inside the sharp turn there; 1219: at x -696 m, z 413 m
+        // by the loop at the start and at x -603 m, z -580 m inside the bend there).
         let golden = [
             ("1219", JunctionBuild::Patch, 0xcd1d_4faf_27b0_cf4a_u64),
-            ("1219", JunctionBuild::Hubs, 0x25c6_80dd_3509_6f67),
+            ("1219", JunctionBuild::Hubs, 0x7acf_5502_daab_2d7a),
             ("1214", JunctionBuild::Patch, 0x5087_3b7d_9eac_3dc6),
-            ("1214", JunctionBuild::Hubs, 0x5b43_3bee_dccf_3060),
+            ("1214", JunctionBuild::Hubs, 0xeb03_a060_8562_8db9),
         ];
         let mut changed = Vec::new();
         for (name, junctions, hash) in golden {

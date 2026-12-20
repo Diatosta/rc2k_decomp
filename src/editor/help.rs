@@ -284,7 +284,7 @@ const TOPICS: [Topic; 28] = [
             ),
             Block::Heading("Bends and square corners"),
             Block::Text(
-                "Choose a point and type or drag a Bend radius to make a corner: the road runs straight, round an arc of that radius, and straight on (the least is the half width plus 1 m; the verge and the ground end where those of the two legs meet inside a tight bend).",
+                "Choose a point and type or drag a Bend radius to make a corner: the road runs straight, round an arc of that radius, and straight on (the least is the half width plus 1 m; the verge and the ground end where those of the two legs meet inside a tight bend). In a hairpin (the road coming back beside itself) the two legs' ground meets halfway between them, and the holes left inside the bend are laid with ground.",
             ),
             Block::Text(
                 "A square junction corner is laid as a T, not a curve: the road runs straight to the point and meets there with a square outer corner (the route alone takes a small arc, so cars can drive it). The bend radius rule does not apply at such a point. The kerb radius rounds the corner's inside (0 for none); on the first point of a side road it rounds the corners at the side road's mouth. Two side roads starting at one point, one each side, make a crossroads, and so does a road drawn across another. Every wedge between two roads at the point needs at least 40 degrees.",
