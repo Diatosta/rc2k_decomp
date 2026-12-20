@@ -935,9 +935,11 @@ impl StageTables {
         RecordTable::Event(k)
     }
 
-    /// The record tables that get made-up records: the championship's and the twelve events'.
+    /// The record tables that get made-up records and are kept in the game's files: the game's own
+    /// championship and the twelve events'. Always the game's championship, whatever rally runs:
+    /// a mod's rally is made from the mods in force and never written.
     pub fn made_up_tables(&self) -> [RecordTable; 13] {
-        let mut all = [self.championship(); 13];
+        let mut all = [RecordTable::Championship; 13];
         for (n, k) in [5, 4, 3, 2, 1, 0, 6, 7, 8, 9, 10, 11]
             .into_iter()
             .enumerate()
