@@ -399,8 +399,10 @@ impl HostEdits {
     pub const CUT: u16 = 256;
     /// Split: faces given points of their own where they share corners with faces not picked.
     pub const SPLIT: u16 = 512;
+    /// The lamp light of corners (the item panel's Lamp light, set and cleared).
+    pub const LAMP: u16 = 1024;
     /// Every edit above.
-    pub const ALL: u16 = 1023;
+    pub const ALL: u16 = 2047;
 
     /// Whether the set holds the edit `edit` (one of the bits above).
     pub const fn takes(self, edit: u16) -> bool {

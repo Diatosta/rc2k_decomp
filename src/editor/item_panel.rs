@@ -12,8 +12,10 @@ use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::Point;
-use rc2k_core::stage_edit::light::{LightEdit, light_range};
+use rc2k_core::stage_edit::light::{LightEdit, lamp_range, light_range};
 use rc2k_core::stage_edit::look::switch;
+use rc2k_program::editor::calls::HostEditIn;
+use rc2k_program::editor::mode::HostEdits;
 
 /// The colour of a notice.
 const NOTICE: [f32; 4] = [0.4, 1.0, 0.5, 0.9];
@@ -617,7 +619,62 @@ fn light(ui: &Ui, editor: &mut Editor) {
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         super::hint::tip(ui, STEP_TIP);
     }
+    if editor.mode_takes(HostEdits::LAMP) {
+        lamp(ui, editor, &points);
+    }
 }
+
+/// The lamp light of the picked corners, where the open mode takes it over (the join editor): set
+/// to the field's value, or cleared.
+fn lamp(ui: &Ui, editor: &mut Editor, points: &[u32]) {
+    ui.separator();
+    let range = lamp_range(&editor.image, &editor.users, points, |f| {
+        !editor.session.is_removed(f)
+    });
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(LAMP_NOTE);
+        ui.text_disabled(match range {
+            None => "No lamp light to show: pick corners or faces.".to_owned(),
+            Some((0, 0)) => "Lamp light: none.".to_owned(),
+            Some((low, high)) if low == high => format!("Lamp light {low}."),
+            Some((low, high)) => format!("Lamp light mixed {low}..{high}."),
+        });
+    }
+    ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
+    ui.slider("Lamp##lamp_value", 1, 255, &mut editor.lamp_value);
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, LAMP_VALUE_TIP);
+    }
+    if ui.button("Set lamp light") {
+        editor.ask_mode(HostEditIn::LampTo(editor.lamp_value.clamp(1, 255) as u8));
+    }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, SET_LAMP_TIP);
+    }
+    ui.same_line();
+    if ui.button("Clear lamp light") {
+        editor.ask_mode(HostEditIn::LampTo(0));
+    }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, CLEAR_LAMP_TIP);
+    }
+}
+
+/// What the Light section says of lamp light.
+const LAMP_NOTE: &str = "Lamp light: the light of a night stage's street lamps. A lamp-lit face adds \
+     the stage's lamp colours to the light of its corners, by an amount at each corner (0 none, 255 full). \
+     The builder fades it out along a road from a lamp-lit stage end.";
+/// What the lamp field's tooltip says.
+const LAMP_VALUE_TIP: &str =
+    "The lamp light Set lamp light gives the picked corners (1 faint, 255 full).";
+/// What the Set lamp light button's tooltip says.
+const SET_LAMP_TIP: &str = "Gives the picked corners (in face mode every corner of the selected faces) the lamp light in the field: \
+     the faces become lamp lit, and their other corners have none unless they had it. \
+     An entry of the joins; seen at night, where the stage has lamps.";
+/// What the Clear lamp light button's tooltip says.
+const CLEAR_LAMP_TIP: &str = "Takes the lamp light off the picked corners (in face mode every corner of the selected faces): \
+     a face with none left at any corner is no longer lamp lit. An entry of the joins.";
 
 /// What the step's tooltip says.
 const STEP_TIP: &str = "How much Darken and Lighten change the light of the picked corners (0 is dark, 255 full): each press moves it by this many.";

@@ -39,6 +39,7 @@ pub enum Entry {
     FacesSwitches(FacesSwitchesText),
     FacesOver(FacesOverText),
     CornerOpacity(CornerLightText),
+    CornerLamp(CornerLightText),
     Run(RunText),
     Ground(GroundText),
     TreeWall(TreeWallText),
@@ -177,6 +178,17 @@ impl Entry {
             Entry::CornerOpacity(c) => format!(
                 "opacity {} of {}",
                 match (c.to, c.step) {
+                    (Some(to), _) => format!("set to {to}"),
+                    (None, Some(step)) if step < 0 => format!("lowered by {}", -step),
+                    (None, Some(step)) => format!("raised by {step}"),
+                    (None, None) => "unchanged".to_owned(),
+                },
+                corners(&c.corners, &c.runs)
+            ),
+            Entry::CornerLamp(c) => format!(
+                "lamp light {} of {}",
+                match (c.to, c.step) {
+                    (Some(0), _) => "taken off".to_owned(),
                     (Some(to), _) => format!("set to {to}"),
                     (None, Some(step)) if step < 0 => format!("lowered by {}", -step),
                     (None, Some(step)) => format!("raised by {step}"),
@@ -373,11 +385,11 @@ impl Entry {
                 }
                 out
             }
-            Entry::CornerLight(c) | Entry::CornerOpacity(c) => {
-                let table = if matches!(self, Entry::CornerLight(_)) {
-                    "corner_light"
-                } else {
-                    "corner_opacity"
+            Entry::CornerLight(c) | Entry::CornerOpacity(c) | Entry::CornerLamp(c) => {
+                let table = match self {
+                    Entry::CornerLight(_) => "corner_light",
+                    Entry::CornerOpacity(_) => "corner_opacity",
+                    _ => "corner_lamp",
                 };
                 let mut out = format!("[[join.{table}]]\n");
                 if let Some(to) = c.to {
@@ -883,6 +895,16 @@ mod tests {
                 step: None,
                 runs: Vec::new(),
             }),
+            Entry::CornerLamp(CornerLightText {
+                corners: vec![CornerRefText {
+                    face: key(5),
+                    corner: 1,
+                    place: None,
+                }],
+                to: Some(0),
+                step: None,
+                runs: Vec::new(),
+            }),
             Entry::Run(RunText {
                 stage: 41,
                 side: SideText::Left,
@@ -939,7 +961,7 @@ mod tests {
         let again = Document::new(&text).unwrap();
         assert_eq!(again.entries([41, 42], false), doc.entries([41, 42], false));
         assert_eq!(again.entries([42, 43], true), doc.entries([42, 43], true));
-        assert_eq!(again.count(), 19);
+        assert_eq!(again.count(), 20);
         assert!(!again.changed());
         // The builder reads the same text: the file is a joins file.
         assert!(text.contains("[[join.quad.corner]]") && text.contains("direction = \"backward\""));

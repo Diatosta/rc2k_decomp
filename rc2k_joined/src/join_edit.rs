@@ -4,7 +4,8 @@
 //! (`merge`), the light of faces' corners set or stepped (`corner_light`), and several faces given a
 //! texture of the course's table (`faces_texture`) or switch bits put on or taken off (`faces_switches`),
 //! and the picture over a face's own put on faces or taken off them (`faces_over`) and its opacity at corners
-//! set or stepped (`corner_opacity`).
+//! set or stepped (`corner_opacity`), and the stage's lamp light at corners set or stepped
+//! (`corner_lamp`).
 //! Each is applied to the finished course, after every rule of the builder, so what the editor shows is what is changed.
 //!
 //! A face is named so that a rebuilt course finds it again: a face of a stage's own file by the
@@ -20,12 +21,14 @@ use std::hash::{BuildHasherDefault, Hasher};
 use serde::{Deserialize, Serialize};
 
 use super::course::{
-    CourseImage, FACE, FaceBytes, MADE_STAGE, OVER_PICTURE, Origin, UNIT, WAY_BITS, dword,
-    is_geometry, is_object, second_texture_of, set_dword, set_second_opacity, set_textures,
+    CourseImage, FACE, FaceBytes, LAMP_LIT_BIT, MADE_STAGE, OVER_PICTURE, Origin, UNIT, WAY_BITS,
+    dword, is_geometry, is_object, second_texture_of, set_dword, set_second_opacity, set_textures,
     switches, texture_of,
 };
 use super::inspect::{face_corners, ground_under};
 use super::join_frame::RouteFrame;
+use super::lamp_fade;
+use super::profile::TWO_SIDED;
 use super::sculpt_edit::{self, SculptMove};
 use rc2k_program::knife;
 
@@ -276,6 +279,14 @@ pub enum Edit {
         corners: Vec<CornerKey>,
         opacity: LightBy,
     },
+    /// The lamp light (0 none .. 255 full: how much of the stage's lamp colour is added to the
+    /// corner's light at night) at corners of faces (each face's own corner) set to a
+    /// value or stepped. A face with lamp light at any corner is lamp lit, one with none at all is
+    /// not (`lamp_fade`).
+    CornerLamp {
+        corners: Vec<CornerKey>,
+        lamp: LightBy,
+    },
     /// A face the editor's tools made, laid where it was drawn: `record` is its record (its light,
     /// switches and the way its picture lies; the pictures and corners are put here), `corners`
     /// its corners in the engine's order (a triangle has three) in metres, `texture` and `over`
@@ -319,7 +330,8 @@ impl Edit {
             Edit::Merge { corners, .. } => corners.iter().map(|c| &c.corner.face).collect(),
             Edit::MoveCorners { corners, .. }
             | Edit::CornerLight { corners, .. }
-            | Edit::CornerOpacity { corners, .. } => corners.iter().map(|c| &c.face).collect(),
+            | Edit::CornerOpacity { corners, .. }
+            | Edit::CornerLamp { corners, .. } => corners.iter().map(|c| &c.face).collect(),
             Edit::HideFaces(faces)
             | Edit::FacesTexture { faces, .. }
             | Edit::FacesSwitches { faces, .. }
@@ -373,7 +385,8 @@ impl Edit {
             }
             Edit::MoveCorners { corners, .. }
             | Edit::CornerLight { corners, .. }
-            | Edit::CornerOpacity { corners, .. } => {
+            | Edit::CornerOpacity { corners, .. }
+            | Edit::CornerLamp { corners, .. } => {
                 corners.iter_mut().for_each(|c| key(&mut c.face));
             }
             Edit::HideFaces(faces)
@@ -1002,6 +1015,18 @@ impl CornerLightText {
                 opacity: light,
             }),
             _ => Err("a corner opacity names a corner at least".to_owned()),
+        }
+    }
+
+    /// The entry as a lamp light edit (a `corner_lamp` entry has the fields of a corner light:
+    /// the lamp light is `to` a value or `step`ped).
+    pub fn lamp_edit(&self) -> Result<Edit, String> {
+        match self.edit()? {
+            Edit::CornerLight { corners, light } => Ok(Edit::CornerLamp {
+                corners,
+                lamp: light,
+            }),
+            _ => Err("a corner lamp names a corner at least".to_owned()),
         }
     }
 }
@@ -1654,6 +1679,27 @@ fn slots_at_corner(face: &FaceBytes, k: usize) -> Vec<usize> {
         .collect()
 }
 
+/// Corner `k` of a face (one sided) given lamp light as `lamp` says: the amount of the stage's
+/// first lamp colour there (the game's lamp-lit faces have the second at none, or next to none).
+/// A face that was not lamp lit has none of either at its other corners (the bytes held whatever
+/// its copy left there); one left with none at any corner is not lamp lit.
+fn lamp_corner(face: &mut FaceBytes, k: usize, lamp: LightBy) {
+    let (a, b) = (lamp_fade::LAMP_A_AT, lamp_fade::LAMP_B_AT);
+    if !lamp_fade::is_lamp_lit(face) {
+        face[a..b + 4].fill(0);
+    }
+    for slot in slots_at_corner(face, k) {
+        face[a + slot] = lamp.apply(face[a + slot]);
+    }
+    let lit = face[a..b + 4].iter().any(|&v| v != 0);
+    let bits = if lit {
+        switches(face) | LAMP_LIT_BIT
+    } else {
+        switches(face) & !LAMP_LIT_BIT
+    };
+    face[2..4].copy_from_slice(&bits.to_le_bytes());
+}
+
 /// A face's corner `k` (its `k`th named point) in metres.
 fn corner_place(image: &CourseImage, face: &FaceBytes, k: usize) -> Option<[f64; 3]> {
     if k >= face_corners(image, face).len() {
@@ -2188,6 +2234,25 @@ fn apply_one(
                     now[slot] = opacity.apply(now[slot]);
                 }
                 set_second_opacity(face, now);
+            }
+        }
+        Edit::CornerLamp { corners, lamp } => {
+            let mut found = Vec::with_capacity(corners.len());
+            for c in corners {
+                if c.corner > 3 {
+                    return Err(format!("face has no corner {}", c.corner));
+                }
+                let n = find(image, finder, &c.face)?;
+                if image.faces[n][0] & TWO_SIDED != 0 {
+                    return Err(
+                        "a face drawn from both sides keeps its back's light where lamp light would be"
+                            .to_owned(),
+                    );
+                }
+                found.push((n, c.corner));
+            }
+            for (n, k) in found {
+                lamp_corner(&mut image.faces[n], k, *lamp);
             }
         }
         Edit::FacesOver { faces, kind } => {
@@ -3616,6 +3681,35 @@ mod tests {
         };
         applied(&mut image, &[edit(lit)], &frame);
         assert_eq!(image.faces[a][0x14..0x18], [100, 100, 7, 7]);
+    }
+
+    #[test]
+    fn lamp_light_makes_a_face_lamp_lit_and_clearing_it_all_makes_it_not() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let a = image.face_from(41, 1).unwrap();
+        // What a copy left where the lamp amounts go counts for nothing.
+        image.faces[a][0x28..0x30].fill(90);
+        let lamp = |corner: usize, to: u8| Edit::CornerLamp {
+            corners: vec![CornerKey {
+                face: stage_face(1),
+                corner,
+            }],
+            lamp: LightBy::To(to),
+        };
+        applied(&mut image, &[edit(lamp(1, 150))], &frame);
+        assert!(lamp_fade::is_lamp_lit(&image.faces[a]));
+        assert_eq!(image.faces[a][0x28..0x30], [0, 150, 0, 0, 0, 0, 0, 0]);
+        applied(&mut image, &[edit(lamp(2, 40))], &frame);
+        assert_eq!(image.faces[a][0x28..0x2C], [0, 150, 40, 0]);
+        applied(&mut image, &[edit(lamp(1, 0))], &frame);
+        assert!(lamp_fade::is_lamp_lit(&image.faces[a]));
+        applied(&mut image, &[edit(lamp(2, 0))], &frame);
+        assert!(!lamp_fade::is_lamp_lit(&image.faces[a]));
+        // A face drawn from both sides keeps its back's light there: refused.
+        image.faces[a][0] |= TWO_SIDED;
+        refused(&mut image, edit(lamp(1, 150)), &frame);
+        assert_eq!(image.faces[a][0x28..0x2C], [0; 4]);
     }
 
     #[test]
