@@ -178,10 +178,14 @@ pub enum GameScreen {
     Picture(PictureScreen),
     /// The game's choice of how many players race: the single rally's ring of helmets, one to
     /// four players taking turns. The ring shows the numbers from
-    /// [`PlayersScreen::fewest`] to [`PlayersScreen::most`] only; the game's split screen
-    /// choices are left out, as a program's race has no split screen.
+    /// [`PlayersScreen::fewest`] to [`PlayersScreen::most`] only. With
+    /// [`PlayersScreen::split_screen`] it also shows the game's split screen choices in that
+    /// range (two, three and four players together on one screen), for a series
+    /// ([`Series::split_screen`](crate::action::Series::split_screen)); without it they are left
+    /// out.
     ///
-    /// Left and right turn the ring, Enter takes the number in front: [`ScreenAnswer::Count`].
+    /// Left and right turn the ring, Enter takes the item in front: [`ScreenAnswer::Count`] for
+    /// players taking turns, [`ScreenAnswer::SplitScreen`] for players on one split screen.
     /// Esc, or the ring's way back, gives [`ScreenAnswer::Back`].
     Players(PlayersScreen),
     /// The rally modes menu's ring with the program's own objects in place of the game's: one
@@ -241,7 +245,8 @@ impl GameScreen {
                 out.u8(2)
                     .text(&players.title)
                     .u8(players.fewest)
-                    .u8(players.most);
+                    .u8(players.most)
+                    .bool(players.split_screen);
             }
             GameScreen::Ring(ring) => {
                 out.u8(3).text(&ring.title).u32(ring.start);
@@ -308,6 +313,7 @@ impl GameScreen {
                 title: String::from(f.text()?),
                 fewest: f.u8()?,
                 most: f.u8()?,
+                split_screen: f.bool()?,
             }),
             3 => {
                 let title = String::from(f.text()?);
@@ -461,7 +467,9 @@ pub struct PictureScreen {
     /// screens: a WAVE sound of the mod's `programs/` folder (`programs/welcome.wav`), mono, 16
     /// bits, 8000 to 48000 samples a second, at most
     /// [`MAX_SPEECH_FILE_BYTES`](crate::limits::MAX_SPEECH_FILE_BYTES). A sound the game cannot
-    /// play stops the program, as a picture it cannot read does. `None`: the screen is silent.
+    /// play stops the program, as a picture it cannot read does. It may be given in several
+    /// languages, as [`SeriesRally::speech`](crate::action::SeriesRally::speech) says. `None`:
+    /// the screen is silent.
     pub speech: Option<String>,
 }
 
@@ -490,6 +498,11 @@ pub struct PlayersScreen {
     /// The most players the player may choose: [`PlayersScreen::fewest`] to
     /// [`MAX_PLAYERS`](crate::limits::MAX_PLAYERS).
     pub most: u8,
+    /// Whether the ring also offers the split screen: the game's items of two, three and four
+    /// players on one screen, those from [`PlayersScreen::fewest`] to [`PlayersScreen::most`]
+    /// (one player is never on a split screen). Taken, they give
+    /// [`ScreenAnswer::SplitScreen`]. [`PlayersScreen::new`] leaves it off.
+    pub split_screen: bool,
 }
 
 impl PlayersScreen {
@@ -499,6 +512,7 @@ impl PlayersScreen {
             title: String::new(),
             fewest,
             most,
+            split_screen: false,
         }
     }
 }
@@ -730,8 +744,12 @@ pub enum ScreenAnswer {
     /// The player answered no to a question.
     No,
     /// The number the player chose: the players of [`GameScreen::Players`], from
-    /// [`PlayersScreen::fewest`] to [`PlayersScreen::most`].
+    /// [`PlayersScreen::fewest`] to [`PlayersScreen::most`], taking turns.
     Count(u32),
+    /// The number of players the player chose to race together on one split screen
+    /// ([`PlayersScreen::split_screen`]): 2 to 4, within [`PlayersScreen::fewest`] to
+    /// [`PlayersScreen::most`].
+    SplitScreen(u32),
     /// The item the player took on [`GameScreen::Ring`], by its place in [`RingScreen::items`]
     /// (from 0).
     Index(u32),
@@ -754,6 +772,7 @@ impl ScreenAnswer {
                 stage.write(out);
                 out
             }
+            ScreenAnswer::SplitScreen(count) => out.u8(7).u32(count),
         };
     }
 
@@ -766,6 +785,7 @@ impl ScreenAnswer {
             4 => ScreenAnswer::Count(f.u32()?),
             5 => ScreenAnswer::Index(f.u32()?),
             6 => ScreenAnswer::Stage(StageRef::read(f)?),
+            7 => ScreenAnswer::SplitScreen(f.u32()?),
             _ => return None,
         })
     }
@@ -825,6 +845,7 @@ mod tests {
         picture.speech = Some("programs/welcome.wav".into());
         let mut players = PlayersScreen::new(1, 3);
         players.title = "Drivers".into();
+        players.split_screen = true;
         let mut locked = RingItem::new("Final");
         locked.object = Some(MenuObject::Picture("programs/cup.png".into()));
         locked.locked = Some("Win the cup first".into());
@@ -919,12 +940,13 @@ mod tests {
             ScreenAnswer::Count(3),
             ScreenAnswer::Index(u32::MAX),
             ScreenAnswer::Stage(StageRef::new(1004, true)),
+            ScreenAnswer::SplitScreen(4),
         ] {
             let given = ScreenClosedIn::new(9, answer);
             assert_eq!(ScreenClosedIn::parse(&given.block().unwrap()), Some(given));
         }
         let mut out = Out::new(1);
-        out.u64(1).u8(7);
+        out.u64(1).u8(8);
         let mut block = BlockWriter::new();
         block
             .record(tag::IN_SCREEN_CLOSED, &out.finish().unwrap())

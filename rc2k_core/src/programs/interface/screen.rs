@@ -4,6 +4,7 @@
 
 use super::page::check_picture;
 use super::text::check_text;
+use crate::menu::event::MIN_SPLIT_PLAYERS;
 use crate::programs::Refusal;
 use rc2k_program::limits::{
     MAX_ID_BYTES, MAX_ITINERARY_METRES, MAX_ITINERARY_NAME_CHARS, MAX_ITINERARY_ROWS,
@@ -96,6 +97,11 @@ fn check_players(players: &PlayersScreen) -> Result<(), Refusal> {
     if fewest == 0 || most > MAX_PLAYERS || fewest > most {
         return Err(Refusal::new(format!(
             "asks for {fewest} to {most} players, and a choice of players is of 1 to {MAX_PLAYERS}, the fewest first"
+        )));
+    }
+    if players.split_screen && most < MIN_SPLIT_PLAYERS as usize {
+        return Err(Refusal::new(format!(
+            "offers a split screen to at most {most} player: a split screen has {MIN_SPLIT_PLAYERS} to {MAX_PLAYERS}"
         )));
     }
     Ok(())
@@ -381,6 +387,12 @@ mod tests {
             let why = check(GameScreen::Players(PlayersScreen::new(fewest, most))).unwrap_err();
             assert!(why.0.contains("1 to 4"), "{why:?}");
         }
+        let mut split = PlayersScreen::new(1, 4);
+        split.split_screen = true;
+        assert!(check(GameScreen::Players(split.clone())).is_ok());
+        split.most = 1;
+        let why = check(GameScreen::Players(split)).unwrap_err();
+        assert!(why.0.contains("split screen"), "{why:?}");
     }
 
     #[test]

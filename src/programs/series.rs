@@ -497,12 +497,13 @@ fn series_players(o: Owners<'static>, classes: ClassMask, scored: bool) -> Vec<S
 /// (`series.progress`), with where the series stands, its players and whether the player
 /// `asked` for it (the review's save item). Nothing happens when no series runs.
 pub(crate) fn save_progress(o: Owners<'static>, asked: bool) -> Result<(), Refused> {
-    let Some((owner, token, rallies, classes)) = running().as_ref().map(|s| {
+    let Some((owner, token, rallies, classes, split_screen)) = running().as_ref().map(|s| {
         (
             s.owner.clone(),
             s.token,
             s.plan.rallies.len(),
             s.plan.classes,
+            s.plan.split_screen,
         )
     }) else {
         return Ok(());
@@ -554,6 +555,7 @@ pub(crate) fn save_progress(o: Owners<'static>, asked: bool) -> Result<(), Refus
     progress.asked = asked;
     // No points are given before the end of the first rally.
     progress.players = series_players(o, classes, section > 0 || at_end);
+    progress.split_screen = split_screen;
     progress.state = state;
     let (year, month, day, hour, minute) = rc2k_core::system::time::unpack(stamp);
     progress.kept = rc2k_program::results::Stamp::new(
@@ -595,15 +597,21 @@ pub(crate) fn resume(o: Owners<'static>) -> Result<Result<(), String>, Refused> 
     };
     let file = &o.saves.save_games.file;
     file.write_at(0, &original, "a series' saved game")?;
-    // The players were set up by the start's car choices; the state's must be as many.
-    let (kept, given) = (
+    // The players were set up by the start's car choices; the state's must be as many, racing
+    // the same way (taking turns or on one split screen).
+    let (kept, kept_kind) = (
         crate::menu::load_savegame::saved_player_count(o)?,
-        o.menus.screens.event.read().player_count,
+        crate::menu::load_savegame::saved_event_kind(o)?,
     );
-    if kept != given {
-        return Ok(Err(format!(
-            "the state was kept with {kept} players, and the series is started with {given}"
-        )));
+    let (given, given_kind) = {
+        let event = o.menus.screens.event.read();
+        (event.player_count, event.event_kind)
+    };
+    let split = given_kind.split_players(given).is_some();
+    if let Some(why) =
+        rc2k_core::programs::race_setup::resume_problem(kept, kept_kind, given, split)
+    {
+        return Ok(Err(why));
     }
     let saved = crate::menu::load_savegame::saved_section(o)?;
     if saved as usize >= rallies {

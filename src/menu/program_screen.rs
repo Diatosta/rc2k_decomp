@@ -2,7 +2,8 @@
 //! program's words, picture or offer in place of the game's. The question is the "leave?"
 //! question's screen (`menu::leave_question_loop`); the picture is the welcome screen
 //! (`menu::welcome_loop`), with no speech and no question on Escape; the players are the single
-//! rally's ring of helmets with the program's numbers only; the ring is the rally modes menu with
+//! rally's ring of helmets with the program's numbers only (and its split screen items when the
+//! program offers them); the ring is the rally modes menu with
 //! the program's items in place of the game's objects and the mods' entries; the stage choice is the
 //! single rally's, its rally row turning through the program's rallies; the stage page is the
 //! championship's page before a stage (one stage) or the service area's stage page (several, its
@@ -25,7 +26,7 @@ use rc2k_core::gfx::big_picture::BigPicture;
 use rc2k_core::menu::mode_ring::ENTRY_ITEM;
 use rc2k_core::menu::places::Row;
 use rc2k_core::menu::program_choices::{
-    ChoiceRally, choice_sub, chosen_stage, players_in_turn, players_items, step_rally,
+    ChoiceRally, choice_sub, chosen_stage, players_items, seats_choice, seats_offered, step_rally,
 };
 use rc2k_core::menu::starters::Seats;
 use rc2k_program::screen::ScreenAnswer;
@@ -42,8 +43,9 @@ pub enum Shown {
         picture: Arc<BigPicture>,
         speech: Option<u32>,
     },
-    /// The single rally's players: the numbers of players in turn from `fewest` to `most`.
-    Players { fewest: u8, most: u8 },
+    /// The single rally's players: the numbers of players in turn from `fewest` to `most`, and
+    /// on one split screen too when `split`.
+    Players { fewest: u8, most: u8, split: bool },
     /// The rally modes menu's ring with the program's items alone (`rows`, the objects checked),
     /// `start` in front; `models` the menu's own models, kept from before the items were checked.
     Ring {
@@ -173,7 +175,11 @@ fn take(o: Owners<'static>, answer: ScreenAnswer) {
 /// The players' items shown, when a program's choice of players is open.
 pub fn players_items_shown() -> Option<Vec<u32>> {
     match open_screen().as_ref()?.shown {
-        Shown::Players { fewest, most } => Some(players_items(fewest, most)),
+        Shown::Players {
+            fewest,
+            most,
+            split,
+        } => Some(players_items(fewest, most, split)),
         _ => None,
     }
 }
@@ -182,8 +188,11 @@ pub fn players_items_shown() -> Option<Vec<u32>> {
 /// is open and does not offer it.
 pub fn seats_hidden(seats: Seats) -> bool {
     match open_screen().as_ref().map(|open| &open.shown) {
-        Some(Shown::Players { fewest, most }) => !players_in_turn(seats)
-            .is_some_and(|n| (u32::from(*fewest)..=u32::from(*most)).contains(&n)),
+        Some(Shown::Players {
+            fewest,
+            most,
+            split,
+        }) => !seats_offered(seats, *fewest, *most, *split),
         _ => false,
     }
 }
@@ -199,9 +208,11 @@ pub fn players_taken(o: Owners<'static>, seats: Seats) -> bool {
     if !open {
         return false;
     }
-    if let Some(count) = players_in_turn(seats) {
-        take(o, ScreenAnswer::Count(count));
-    }
+    let answer = match seats_choice(seats) {
+        (count, true) => ScreenAnswer::SplitScreen(count),
+        (count, false) => ScreenAnswer::Count(count),
+    };
+    take(o, answer);
     true
 }
 
@@ -458,9 +469,13 @@ impl KeptChoice {
                 event.stage.page = 0;
                 kept
             }
-            Shown::Players { fewest, most } => {
+            Shown::Players {
+                fewest,
+                most,
+                split,
+            } => {
                 let item = screens.items.current(slot::SIMPLE_SELECT_PLAYERS);
-                let first = players_items(*fewest, *most)[0];
+                let first = players_items(*fewest, *most, *split)[0];
                 screens
                     .items
                     .set_current(slot::SIMPLE_SELECT_PLAYERS, first);

@@ -255,6 +255,12 @@ pub struct SeriesRally {
     /// mono, 16 bits, 8000 to 48000 samples a second, at most
     /// [`MAX_SPEECH_FILE_BYTES`](crate::limits::MAX_SPEECH_FILE_BYTES). It needs the welcome
     /// screen: a speech with no `picture` is refused. `None`: the screen is silent.
+    ///
+    /// A speech may be given in several languages, as the mod's texts are: its version in a
+    /// language is the same path under that language's folder, `lang/<code>/` (the Portuguese
+    /// of `programs/forest_speech.wav` is `lang/pt/programs/forest_speech.wav`). The game plays
+    /// the version in the player's language, else in the mod's default language, else the file
+    /// itself, else any other language's; one file with no language is enough.
     pub speech: Option<String>,
     /// The rally's head in the championship tables (the column of its points): a PNG of the
     /// mod's `programs/` folder, drawn in a box of 40 by 72 pixels of the 800 by 600 screen.
@@ -361,7 +367,8 @@ pub struct Series {
     pub welcome: Option<String>,
     /// The speech played on the series' welcome, as the game's announcer opens its own
     /// championship: a WAVE sound of the mod's `programs/` folder, as
-    /// [`SeriesRally::speech`]. It needs the welcome: a speech with no `welcome` is refused.
+    /// [`SeriesRally::speech`] (in several languages as it may be). It needs the welcome: a
+    /// speech with no `welcome` is refused.
     /// `None`: the welcome is silent.
     pub welcome_speech: Option<String>,
     /// The series' own best scores: at its end the game enters each player's points into the
@@ -371,6 +378,16 @@ pub struct Series {
     /// (`var/mods/<id>/best_scores.toml`), never in the game's. `None`: the series keeps no
     /// best scores.
     pub best_scores: Option<SeriesScores>,
+    /// Whether the players race together on one split screen, as the game's championship of two
+    /// players on a split screen: each stage is one race of every player's car, each player's
+    /// time going into the tables as when they take turns. It needs two to four players
+    /// ([`StartSpec::players`]); with one the start is refused. The players' choice on
+    /// [`GameScreen::Players`](crate::screen::GameScreen::Players) with
+    /// [`PlayersScreen::split_screen`](crate::screen::PlayersScreen::split_screen) gives it. A
+    /// [`Series::resume`] must be played the same way as the state was kept
+    /// ([`SeriesProgressIn::split_screen`](crate::results::SeriesProgressIn::split_screen)).
+    /// `false` (as [`Series::new`] sets): the players take turns, each alone on the screen.
+    pub split_screen: bool,
     /// Where to go on from: the state a [`SeriesProgressIn`](crate::results::SeriesProgressIn)
     /// gave for this same series (the same rallies and legs), as it was given. `None`: the series
     /// starts at its first rally. A state that is not one the game made, or not of this series, is
@@ -396,6 +413,7 @@ impl Series {
             welcome: None,
             welcome_speech: None,
             best_scores: None,
+            split_screen: false,
             resume: None,
         }
     }
@@ -469,6 +487,7 @@ impl Series {
                 out.bool(true).text(&scores.key).text(&scores.title);
             }
         }
+        out.bool(self.split_screen);
         match &self.resume {
             None => {
                 out.bool(false);
@@ -526,6 +545,7 @@ impl Series {
         } else {
             None
         };
+        let split_screen = f.bool()?;
         let resume = if f.bool()? {
             Some(f.blob()?.to_vec())
         } else {
@@ -538,6 +558,7 @@ impl Series {
             welcome,
             welcome_speech,
             best_scores,
+            split_screen,
             resume,
         })
     }
@@ -1969,6 +1990,7 @@ pub(crate) mod tests {
                 series.welcome = Some("programs/welcome.png".into());
                 series.welcome_speech = Some("programs/welcome.wav".into());
                 series.best_scores = Some(SeriesScores::new("cup", "text:cup"));
+                series.split_screen = true;
                 series.resume = Some(alloc::vec![9, 8, 7]);
                 series
             })),
