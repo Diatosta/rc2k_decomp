@@ -228,6 +228,17 @@ pub enum GameScreen {
     /// Enter (or a click) gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`],
     /// without the game's "leave?" question.
     Itinerary(Itinerary),
+    /// The game's results table: the page a championship shows after a stage and at the end of a
+    /// rally, with the ranked drivers ten to a page, each with the place, the flag, the name, the
+    /// car's small picture, the time and the gap to the first. The title, the two lines over the
+    /// table and the rows are the program's ([`ResultsTable`]); the column heads are the game's.
+    ///
+    /// The page opens on the ten rows that hold the first marked row
+    /// ([`ResultRow::marked`]), or on the first ten. Down moves to the page selector under the
+    /// table, whose Left and Right turn the pages, as on the game's own results. Enter on
+    /// "continue" gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`], without the
+    /// game's "leave?" question.
+    Results(ResultsTable),
 }
 
 impl GameScreen {
@@ -293,6 +304,20 @@ impl GameScreen {
                         } => out.u8(0).text(name).u32(*metres).u32(*start),
                         ItineraryRow::Service { name, start } => out.u8(1).text(name).u32(*start),
                     };
+                }
+            }
+            GameScreen::Results(table) => {
+                out.u8(7)
+                    .text(&table.title)
+                    .text(&table.heading)
+                    .text(&table.subheading);
+                out.count(table.rows.len());
+                for row in &table.rows {
+                    out.text(&row.name)
+                        .u8(row.nation)
+                        .text(&row.car)
+                        .bool(row.marked);
+                    row.time.write(out);
                 }
             }
         }
@@ -401,6 +426,28 @@ impl GameScreen {
                     heading,
                     rows,
                     marked,
+                })
+            }
+            7 => {
+                let title = String::from(f.text()?);
+                let heading = String::from(f.text()?);
+                let subheading = String::from(f.text()?);
+                let count = f.u16()?;
+                let mut rows = Vec::new();
+                for _ in 0..count {
+                    rows.push(ResultRow {
+                        name: String::from(f.text()?),
+                        nation: f.u8()?,
+                        car: String::from(f.text()?),
+                        marked: f.bool()?,
+                        time: ResultTime::read(f)?,
+                    });
+                }
+                GameScreen::Results(ResultsTable {
+                    title,
+                    heading,
+                    subheading,
+                    rows,
                 })
             }
             _ => return None,
@@ -730,6 +777,130 @@ pub enum ItineraryRow {
     },
 }
 
+/// What the game's results table shows ([`GameScreen::Results`]). Build one with
+/// [`ResultsTable::new`].
+///
+/// Every text may be `text:<key>`. The title and the heading are the program's own and required:
+/// the table never shows the game's title or the name of a rally of the game's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct ResultsTable {
+    /// The screen's title, in the title bar at the top right, in capitals: 1 to
+    /// [`MAX_SCREEN_TITLE_CHARS`](crate::limits::MAX_SCREEN_TITLE_CHARS) characters. Required:
+    /// an empty title stops the program.
+    pub title: String,
+    /// The first line over the table, where the game names the rally: 1 to
+    /// [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, cut to its
+    /// place. Required: an empty heading stops the program.
+    pub heading: String,
+    /// The second line, under the heading, where the game names the stage after a stage
+    /// ("stage 1/6: ..."): 0 to
+    /// [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, cut to its
+    /// place. Empty: no second line, as on the game's results of a whole rally.
+    pub subheading: String,
+    /// The rows, first place first: 1 to
+    /// [`MAX_RESULTS_ROWS`](crate::limits::MAX_RESULTS_ROWS). They are numbered 1, 2, 3 down the
+    /// list. The rows with a time come first, each no faster than the one before it (the gap
+    /// shown is a row's time less the first row's); the rows without one
+    /// ([`ResultTime::NotFinished`], [`ResultTime::Retired`]) come after them. A list out of that
+    /// order stops the program.
+    pub rows: Vec<ResultRow>,
+}
+
+impl ResultsTable {
+    /// The table of `rows` under the title `title` and the heading `heading`, with no second
+    /// line. Set the fields to change the rest.
+    pub fn new(
+        title: impl Into<String>,
+        heading: impl Into<String>,
+        rows: Vec<ResultRow>,
+    ) -> ResultsTable {
+        ResultsTable {
+            title: title.into(),
+            heading: heading.into(),
+            subheading: String::new(),
+            rows,
+        }
+    }
+}
+
+/// One row of a program's results table ([`ResultsTable::rows`]). Build one with
+/// [`ResultRow::new`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct ResultRow {
+    /// The driver's name: 1 to [`MAX_RESULT_NAME_CHARS`](crate::limits::MAX_RESULT_NAME_CHARS)
+    /// characters, or `text:<key>`, one line, cut to its column.
+    pub name: String,
+    /// The driver's nationality, by the game's number of it, 0 to
+    /// [`MAX_FLAG`](crate::page::MAX_FLAG) (0 Great Britain, 1 Argentina, ...; the flags of the
+    /// game's results are in this order).
+    pub nation: u8,
+    /// The car, by its id ([`CarRecord::id`](crate::query::CarRecord::id)), such as `game:4`:
+    /// its small picture is drawn in the row, as the game's results draw a car's. A car that is
+    /// not in force stops the program.
+    pub car: String,
+    /// The row's time, or why it has none.
+    pub time: ResultTime,
+    /// `true`: the row is drawn in the game's marked colours, as the game marks the players' own
+    /// rows. The page opens on the first marked row.
+    pub marked: bool,
+}
+
+impl ResultRow {
+    /// The row of the driver `name` of the nationality `nation` in the car `car`, with the time
+    /// `time`, not marked. Set the fields to change the rest.
+    pub fn new(
+        name: impl Into<String>,
+        nation: u8,
+        car: impl Into<String>,
+        time: ResultTime,
+    ) -> ResultRow {
+        ResultRow {
+            name: name.into(),
+            nation,
+            car: car.into(),
+            time,
+            marked: false,
+        }
+    }
+}
+
+/// The time of a row of a program's results table ([`ResultRow::time`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub enum ResultTime {
+    /// The time, in milliseconds: 0 to
+    /// [`MAX_RESULT_TIME_MS`](crate::limits::MAX_RESULT_TIME_MS). The game shows hundredths of a
+    /// second: a time is cut to them.
+    Time(u32),
+    /// No time: the driver did not finish (the game's words for it, "did not finish" in the
+    /// player's language).
+    NotFinished,
+    /// No time: the driver retired (the game's words for it, "retired" in the player's
+    /// language).
+    Retired,
+}
+
+impl ResultTime {
+    fn write(self, out: &mut Out) {
+        match self {
+            ResultTime::Time(ms) => out.u8(0).u32(ms),
+            ResultTime::NotFinished => out.u8(1),
+            ResultTime::Retired => out.u8(2),
+        };
+    }
+
+    fn read(f: &mut Fields<'_>) -> Option<ResultTime> {
+        Some(match f.u8()? {
+            0 => ResultTime::Time(f.u32()?),
+            1 => ResultTime::NotFinished,
+            2 => ResultTime::Retired,
+            _ => return None,
+        })
+    }
+}
+
 /// How the player closed a screen a program showed ([`ScreenClosedIn::answer`]). Which answers
 /// a screen gives is said at its variant of [`GameScreen`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -837,7 +1008,7 @@ impl ScreenClosedIn {
 mod tests {
     use super::*;
 
-    fn samples() -> [ScreenSpec; 9] {
+    fn samples() -> [ScreenSpec; 10] {
         let mut question = Question::new("Sure?");
         question.title = "Leave".into();
         let mut picture = PictureScreen::new(PictureSource::Own("programs/a.png".into()));
@@ -877,6 +1048,18 @@ mod tests {
         ]);
         itinerary.heading = "Cup rally".into();
         itinerary.marked = Some(1);
+        let mut mine = ResultRow::new("text:me", 39, "sample:van", ResultTime::Retired);
+        mine.marked = true;
+        let mut results = ResultsTable::new(
+            "Results",
+            "Cup rally",
+            alloc::vec![
+                ResultRow::new("Ann", 0, "game:4", ResultTime::Time(61_230)),
+                mine,
+                ResultRow::new("Bo", 7, "game:0", ResultTime::NotFinished),
+            ],
+        );
+        results.subheading = "Stage 2/6: Quarry run".into();
         [
             ScreenSpec::new(7, GameScreen::Question(question)),
             ScreenSpec::new(u64::MAX, GameScreen::Picture(picture)),
@@ -899,6 +1082,7 @@ mod tests {
                 )),
             ),
             ScreenSpec::new(8, GameScreen::Itinerary(itinerary)),
+            ScreenSpec::new(9, GameScreen::Results(results)),
         ]
     }
 

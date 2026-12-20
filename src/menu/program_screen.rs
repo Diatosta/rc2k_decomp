@@ -8,9 +8,11 @@
 //! single rally's, its rally row turning through the program's rallies; the stage page is the
 //! championship's page before a stage (one stage) or the service area's stage page (several, its
 //! arrows turning through them), with the program's stages and texts; the itinerary is the
-//! championship's list of a rally's stages, with the program's rows. While one is open the
-//! screen's own title is blank, and `DrawProgramScreen` draws the program's title, the mod's line
-//! ("mod: <name>") and the question's words. With none open the screens are as they always were.
+//! championship's list of a rally's stages, with the program's rows; the results table is the
+//! championship's overall results of a rally, with the program's lines and rows, paged as the
+//! game's own. While one is open the screen's own title is blank, and `DrawProgramScreen` draws
+//! the program's title, the mod's line ("mod: <name>") and the question's words. With none open
+//! the screens are as they always were.
 //!
 //! The program's half (checking the spec, reading the picture, telling the program the answer) is
 //! `programs::screens`.
@@ -60,6 +62,16 @@ pub enum Shown {
     StagePage(StagePageOffer),
     /// The itinerary with the program's rows.
     Itinerary(rc2k_program::screen::Itinerary),
+    /// The results table with the program's lines and rows.
+    Results(ResultsOffer),
+}
+
+/// A program's results table (its texts in the player's language) and the sprite number of each
+/// of its rows' cars, in the rows' order.
+#[derive(Clone)]
+pub struct ResultsOffer {
+    pub table: rc2k_program::screen::ResultsTable,
+    pub cars: Vec<u32>,
 }
 
 /// A stage of a program's stage page, where the stage choice has it: its set (`group`), its rally
@@ -120,7 +132,8 @@ pub struct View {
     /// The question's words; none on the other screens.
     pub question: Option<String>,
     /// The mod's line stands at the top left: the stage choice has its first row, and the stage
-    /// page and the itinerary their heading, where the line stands on the other screens.
+    /// page, the itinerary and the results table their heading, where the line stands on the
+    /// other screens.
     pub mod_line_left: bool,
 }
 
@@ -134,7 +147,7 @@ pub fn view() -> Option<View> {
         },
         mod_line_left: matches!(
             open.shown,
-            Shown::Stage(_) | Shown::StagePage(_) | Shown::Itinerary(_)
+            Shown::Stage(_) | Shown::StagePage(_) | Shown::Itinerary(_) | Shown::Results(_)
         ),
     })
 }
@@ -345,7 +358,7 @@ pub fn stage_taken(o: Owners<'static>) -> bool {
     true
 }
 
-// ---- The stage page and the itinerary ----
+// ---- The stage page, the itinerary and the results table ----
 
 /// The program's stage page, when one is open: the stage at `index` among its stages (the page
 /// turned to, kept in `event.stage_in_section` while the page is open) and the page's texts.
@@ -383,6 +396,14 @@ pub fn page_record(
 pub fn itinerary() -> Option<rc2k_program::screen::Itinerary> {
     match &open_screen().as_ref()?.shown {
         Shown::Itinerary(itinerary) => Some(itinerary.clone()),
+        _ => None,
+    }
+}
+
+/// The program's results table, when one is open.
+pub fn results() -> Option<ResultsOffer> {
+    match &open_screen().as_ref()?.shown {
+        Shown::Results(offer) => Some(offer.clone()),
         _ => None,
     }
 }
@@ -445,6 +466,12 @@ enum KeptChoice {
         first_on_page: u32,
         map: rc2k_core::menu::event::MapStage,
     },
+    Results {
+        item: u32,
+        rows: crate::menu::champ_store::ResultRows,
+        champ_row: u32,
+        caption: Box<[u8; 0x100]>,
+    },
 }
 
 impl KeptChoice {
@@ -467,6 +494,24 @@ impl KeptChoice {
                 // The page opens at the program's first stage.
                 event.stage_in_section = 0;
                 event.stage.page = 0;
+                kept
+            }
+            Shown::Results(offer) => {
+                let champ = &o.menus.play.champ_view;
+                let kept = KeptChoice::Results {
+                    item: screens.items.current(slot::OVERALL_RALLY_RESULTS),
+                    rows: champ.read().rows,
+                    champ_row: screens.loop_flags.read().champ_row,
+                    caption: Box::new(o.menus.text_buffers.caption.read()),
+                };
+                // The table opens on its marked page, at "continue", as the game's own results.
+                {
+                    let mut champ = champ.write();
+                    champ.rows.count = offer.table.rows.len() as u32;
+                    champ.rows.first_row =
+                        rc2k_core::screens::results_pages::program_first_row(&offer.table);
+                }
+                screens.items.set_current(slot::OVERALL_RALLY_RESULTS, 1);
                 kept
             }
             Shown::Players {
@@ -562,6 +607,17 @@ impl KeptChoice {
                 event.stage.first_on_page = first_on_page;
                 o.menus.play.champ_view.write().stage_mode = map;
             }
+            KeptChoice::Results {
+                item,
+                rows,
+                champ_row,
+                caption,
+            } => {
+                screens.items.set_current(slot::OVERALL_RALLY_RESULTS, item);
+                o.menus.play.champ_view.write().rows = rows;
+                screens.loop_flags.write().champ_row = champ_row;
+                o.menus.text_buffers.caption.write(&caption);
+            }
         }
         Ok(())
     }
@@ -593,6 +649,10 @@ pub fn show(
         }
         Shown::StagePage(_) => (ScreenId::ViewStage, &labels.view_stage_labels),
         Shown::Itinerary(_) => (ScreenId::RallyStages, &labels.rally_stages_labels),
+        Shown::Results(_) => (
+            ScreenId::OverallRallyResults,
+            &labels.overall_rally_results_labels,
+        ),
     };
     let label: &'static LabelList = label;
     let kept_choice = KeptChoice::begin(o, &shown);

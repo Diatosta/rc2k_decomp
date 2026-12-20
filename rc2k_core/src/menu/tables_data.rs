@@ -17539,6 +17539,7 @@ pub static LISTS: [DrawList; 305] = [
         functions: &[
             ScreenFn::DrawOverallRallyResults,
             ScreenFn::StageRangeCaption,
+            ScreenFn::DrawProgramScreen,
         ],
     },
     DrawList {
