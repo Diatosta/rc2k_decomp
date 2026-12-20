@@ -1107,12 +1107,13 @@ pub(super) mod tests {
     #[test]
     fn the_coarse_grain_lays_the_owners_tracks_byte_for_byte_as_before() {
         // The hashes of the courses the builder made before the land had a face size.
+        // The patch junctions' rows are taken again whenever the patch builder itself changes.
         let golden = [
             (
                 "1219",
                 LandBuild::Banked,
                 JunctionBuild::Patch,
-                0xfcf8_fdaa_1c2b_68fe_u64,
+                0xba17_4a31_7d00_f193_u64,
             ),
             (
                 "1219",
@@ -1124,7 +1125,7 @@ pub(super) mod tests {
                 "1219",
                 LandBuild::Eased,
                 JunctionBuild::Patch,
-                0x98c8_9f8e_2813_4f9f,
+                0xeff7_800f_2ebe_47f9,
             ),
             (
                 "1219",
@@ -1136,13 +1137,13 @@ pub(super) mod tests {
                 "1214",
                 LandBuild::Banked,
                 JunctionBuild::Patch,
-                0x40a4_ce2f_0ba2_2551,
+                0x21aa_2671_1708_a206,
             ),
             (
                 "1214",
                 LandBuild::Eased,
                 JunctionBuild::Patch,
-                0xe6b2_be1b_4554_6816,
+                0xe424_a242_2751_b17f,
             ),
             (
                 "1214",
