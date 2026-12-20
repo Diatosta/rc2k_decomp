@@ -21,8 +21,8 @@ pub struct Draft {
     pub id: String,
     pub name: String,
     pub slots: Vec<Stage>,
-    /// What the rally sets of its arcade level's rivals.
-    pub arcade: crate::mods::rally::ArcadeRivals,
+    /// What the rally sets of its arcade level (rivals and clock).
+    pub arcade: crate::mods::rally::ArcadeLevel,
 }
 
 impl Draft {

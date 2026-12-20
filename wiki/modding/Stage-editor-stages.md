@@ -33,7 +33,8 @@ travels with the mod:
 - the race's minimap, `map.sq`, in the map's own scale (the places the route's markers carry stay, so the car is where it
   was; it needs a stage made from a road line, whose route carries them);
 - the stage page's picture, `menu.png` ([Mod stages](Mod-stages#menupng-the-stages-picture-on-the-stage-page)): the same map fitted to
-  the page's room (turned a little where that makes it larger), the land fading softly into the page at its edge, the page's own two flags
+  the page's room (turned a little where that makes it larger; a road shorter than about 300 m is drawn as large as one of
+  400 m with the land round it, so a short road fills much of the page and a very short one is not blown up to a few strokes), the land fading softly into the page at its edge, the page's own two flags
   at the route's ends.
 
 The map is coloured as the game's own minimaps are: open grass pale green, rough ground a yellower green, gravel and dust buff, mud

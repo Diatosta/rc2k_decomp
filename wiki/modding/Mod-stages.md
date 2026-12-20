@@ -225,7 +225,7 @@ start = 70
 extensions = [45, 60]
 ```
 
-This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the arcade race starts, against the splits the stage's course really has: a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. The stage editor's Stage details window shows and sets it ([Stage editor](Stage-editor-stages#stage-details)).
+This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the arcade race starts, against the splits the stage's course really has: a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. A rally's arcade level may scale whatever clock its stages have (`clock` in the rally's `[arcade]`, [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)). The stage editor's Stage details window shows and sets it ([Stage editor](Stage-editor-stages#stage-details)).
 
 - A number out of range: `` `[arcade]`: `start` is 0: a time is 1 to 999 seconds ``
 - More than 14 extensions: `` `[arcade]`: `extensions` has 15 numbers: a stage has at most 14 splits ``

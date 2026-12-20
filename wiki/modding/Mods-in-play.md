@@ -57,15 +57,16 @@ description, length, surfaces, temperature and start time too unless its `stage.
   (a forward stage backwards, a reverse one forwards), as the game's arcade drives its own stages the other way
   round. The cheat that turns the arcade's stages round turns them back.
 - Winning or losing it ends the event, as the game's last level does. A lost one can be retried first.
-- Its rivals and start shares are those of the game's arcade level of the rally its first stage is in, unless the rally's file sets the number of rivals and their pace (`[arcade]`, see [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-of-the-arcade-level)).
+- Its rivals and start shares are those of the game's arcade level of the rally its first stage is in, and its clock the game's, unless the rally's file sets the number of rivals, their pace or a share of the clock (`[arcade]`, see [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)).
 
 ### A rally of one to six stages
 
 A rally of the mod's own stages may list 1 to 6 (`rallies/<id>.toml`). The menus show as many stages as it lists:
 the stage choice's counter and heading, the rally page and the results. A single rally or a time trial in it ends
 after its last stage, and the totals and places are over the stages it has. In the arcade the stages count back
-from the last of six: the rally's last stage is raced like a level's sixth, so a rally of one stage is, as a rally
-whose course a program builds is, one race fought from the back of the field up the whole field. Its stage times are
+from the last of six: the rally's last stage is raced like a level's sixth, so a rally of one stage is one race fought
+from the back of the field up the whole field (a course a program builds climbs it stage by joined stage, below). Its
+stage times are
 kept as the six-stage rally's are (six tables of times, the unused ones empty and never shown); a rally changed to
 another number of stages starts with fresh records.
 
@@ -75,11 +76,20 @@ The six stages are what the program builds the course from, so the menus show th
 ([Course builders](Program-course-builders)).
 
 - In the stage choice it has one stage ("stage 1/1", the rally's name in place of a stage's).
-- In the arcade it is a level of one race, fought from the back of the field up the whole field, as the
-  last of a level's six stages is.
+- In the arcade it is a level of one race, fought from the back of the field. How high the player can climb follows
+  the joined stage the car is in, as it follows the stage in a level of the game's: the level's six steps (15th,
+  10th, 7th, 5th, 3rd, 1st place) are spread over the course's stages, joined stage k of n (counted from 0) taking
+  step 5k / (n - 1), rounded down. Six stages have the level's steps; the first stage always has the 15th place and
+  the last the first place; fewer stages skip steps (three: 15th, 7th, 1st), more repeat them (a stage that comes
+  again is another joined stage). Crossing the next stage's start line lifts the cap to its step, and the next rival
+  is put ahead as the player catches up. The race's log (`rc2k.log`) lists the steps.
 - A stage of a mod has an arcade clock of its own: the numbers its `[arcade]` sets, or the base stage's pace over the length of each of the stage's own legs, so a 1.6 km stage with six splits is not given the time of a 20 km stage ([Mod stages](Mod-stages#the-arcade-clock-arcade)). The race's log (`var/logfile.txt`, `rc2k.log`) says the numbers it was given.
-- The arcade's clock is one for the whole drive: the first stage's start time, each split's extension of
-  the stage it is in, and for the road between two stages its length at the rate of the stage before it.
+- The arcade's clock is one for the whole drive, each stage giving what it gives driven alone: at its start line
+  its start time with its difficulty's extra time (a share of the stage's seconds, as the game gives a stage of its
+  level: 0 to 25%), at each split its extension, and for the road from its finish to the next stage's start the
+  road's length at the stage's rate. The time left carries on from stage to stage, so the difficulty's extra time
+  of every stage adds up over the drive (on the connected rally's Isle of Man, 488 of the 3148 seconds). The
+  rally's `clock` (or the drive's) scales the whole clock ([Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)).
 - The build takes 10 to 40 seconds the first time, with the loading bar showing the program's progress.
 - The program reads the game's stages **as they are raced**, with the edit lists of the mods in force applied; a mod
   that edits a stage of the rally changes the built course, its name is on the stage page, and switching it on or off

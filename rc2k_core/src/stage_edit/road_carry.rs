@@ -10,8 +10,8 @@
 //!
 //! Laid on the new stage, by the rule the wiki gives:
 //!
-//! - objects stand at the same place on the new ground, keeping their turn and their height above
-//!   it;
+//! - objects, and replay cameras put by hand, stand at the same place on the new ground, keeping
+//!   their turn and their height above it (the cameras the road line lays are its own);
 //! - faces and walls made by hand are kept, a corner that stood on the old ground standing on the new
 //!   one, the others where they were;
 //! - a face whose look (picture, picture over it, opacity, light) was changed has the same change on the
@@ -23,7 +23,9 @@
 //! object where the new road or the edge of the ground is) is listed, never dropped silently: an
 //! object or a face is then kept where it was.
 
-use super::image::{CourseImage, FaceBytes, Point, UNIT, is_drawn, set_dword};
+use super::image::{
+    CAMERA_FIRST, CAMERA_SECOND, CourseImage, FaceBytes, MARKER, Point, UNIT, is_drawn, set_dword,
+};
 use super::lines::Ground;
 use super::look::{Look, OBJECT_GROUND, OBJECT_YAW, is_object, lights_of, put_lights};
 use super::over::{opacity_of, put_opacity};
@@ -57,6 +59,8 @@ type ObjectKey = (Key, u8, u8);
 pub struct Carried {
     /// Objects laid on the new ground.
     pub objects: usize,
+    /// Replay cameras put by hand, laid on the new ground.
+    pub cameras: usize,
     /// Faces made by hand put on the new stage.
     pub faces: usize,
     /// New faces given a look, picture over, opacity or light.
@@ -80,7 +84,7 @@ pub struct Carried {
 impl Carried {
     /// Whether nothing was carried or listed.
     pub fn is_empty(&self) -> bool {
-        self.objects + self.faces + self.looks + self.removed == 0
+        self.objects + self.cameras + self.faces + self.looks + self.removed == 0
             && self.unplaced.is_empty()
             && !self.unfit
     }
@@ -93,6 +97,7 @@ impl Carried {
         let mut parts = Vec::new();
         for (count, what) in [
             (self.objects, "object(s)"),
+            (self.cameras, "replay camera(s)"),
             (self.faces, "face(s) made by hand"),
             (self.looks, "look change(s)"),
             (self.removed, "removal(s)"),
@@ -165,7 +170,7 @@ pub struct Stuck {
 
 impl Stuck {
     fn of(image: &CourseImage, record: &FaceBytes) -> Option<Self> {
-        if is_object(record) {
+        if is_placed(record) {
             let (corners, kind, yaw) = object_key(image, record)?;
             return Some(Self {
                 corners,
@@ -363,6 +368,26 @@ impl Dress {
     }
 }
 
+/// Whether a marker is a replay camera's.
+fn is_camera(record: &FaceBytes) -> bool {
+    record[0] == MARKER && (record[1] == CAMERA_FIRST || record[1] == CAMERA_SECOND)
+}
+
+/// Whether a marker stands at a place of its own that hand work carries: an object, or a replay
+/// camera (one the road line did not lay is the player's).
+fn is_placed(record: &FaceBytes) -> bool {
+    is_object(record) || is_camera(record)
+}
+
+/// What a carried marker of `kind` is called in the notes.
+fn called_kind(kind: u8) -> &'static str {
+    if kind == CAMERA_FIRST || kind == CAMERA_SECOND {
+        "a replay camera"
+    } else {
+        "an object"
+    }
+}
+
 fn object_key(image: &CourseImage, record: &FaceBytes) -> Option<ObjectKey> {
     let at = image.corner(record, 0)?;
     Some((vec![[at[0], at[2]]], record[1], record[OBJECT_YAW]))
@@ -536,7 +561,7 @@ pub fn carry_work(
     let new_objects: Vec<(u32, ObjectKey)> = (0..new.faces.len() as u32)
         .filter_map(|n| {
             let record = &new.faces[n as usize];
-            is_object(record).then(|| Some((n, object_key(new, record)?)))?
+            is_placed(record).then(|| Some((n, object_key(new, record)?)))?
         })
         .collect();
     let mut gone: HashSet<u32> = dropped
@@ -551,12 +576,14 @@ pub fn carry_work(
             Some((n, _)) => {
                 gone.insert(*n);
                 carried.kept(format!(
-                    "an object taken away at {}",
+                    "{} taken away at {}",
+                    called_kind(key.1),
                     name([metres(key.0[0][0]), metres(key.0[0][1])])
                 ));
             }
             None => carried.note(format!(
-                "an object you took away or moved at {} is not in the new stage",
+                "{} you took away or moved at {} is not in the new stage",
+                called_kind(key.1),
                 name([metres(key.0[0][0]), metres(key.0[0][1])])
             )),
         }
@@ -622,16 +649,17 @@ pub fn carry_work(
     carried.faces = put_faces.len();
     for &(mut record, at) in &made_objects {
         let (place, stuck, on) = seat.corner(at, true);
+        let what = called_kind(record[1]);
         let Some(on) = on else {
             carried.note(format!(
-                "an object you put at {} has no ground near it in the new stage: it is not carried",
+                "{what} you put at {} has no ground near it in the new stage: it is not carried",
                 name([metres(at[0]), metres(at[2])])
             ));
             continue;
         };
         if stuck {
             carried.note(format!(
-                "an object you put at {} is where the new road or the edge of the ground is: kept as it was",
+                "{what} you put at {} is where the new road or the edge of the ground is: kept as it was",
                 name([metres(at[0]), metres(at[2])])
             ));
         }
@@ -643,11 +671,15 @@ pub fn carry_work(
             stuck_records.push(record);
         }
         carried.kept(format!(
-            "an object put at {}",
+            "{what} put at {}",
             name([metres(at[0]), metres(at[2])])
         ));
         put_faces.push(record);
-        carried.objects += 1;
+        if is_camera(&record) {
+            carried.cameras += 1;
+        } else {
+            carried.objects += 1;
+        }
     }
     new.points.extend(put_points);
     new.faces.extend(put_faces);
@@ -702,12 +734,12 @@ fn objects_of(
     let mut taken: Vec<ObjectKey> = reference
         .faces
         .iter()
-        .filter(|f| is_object(f))
+        .filter(|f| is_placed(f))
         .filter_map(|f| object_key(reference, f))
         .collect();
     let mut made = Vec::new();
     for (n, record) in old.faces.iter().enumerate() {
-        if !is_object(record) || skip(n as u32) {
+        if !is_placed(record) || skip(n as u32) {
             continue;
         }
         let (Some(key), Some(at)) = (object_key(old, record), old.corner(record, 0)) else {
@@ -905,6 +937,43 @@ mod tests {
         assert_eq!(record[OBJECT_YAW], 64);
         assert_eq!(new.corner(&record, 0).unwrap(), at(12.0, 12.0, 30.0));
         // It stands on the face under it.
+        assert_eq!(object_ground(&record) as usize, tile(1, 3));
+    }
+
+    #[test]
+    fn a_replay_camera_put_by_hand_is_kept_and_the_road_lines_own_are_not_doubled() {
+        // The reference (what the road line laid) has a camera of the first set; the player put
+        // one of the second set by hand. On the new ground the hand's camera stands as high over
+        // it as it did, naming the ground under it; the road line's own is not carried.
+        let camera = |image: &mut CourseImage, kind: u8, x: f64, y: f64, z: f64| {
+            let mut record = [0u8; FACE];
+            record[0] = MARKER;
+            record[1] = kind;
+            let number = image.points.len() as u32;
+            image.points.push(at(x, y, z));
+            set_dword(&mut record, 4, number);
+            image.faces.push(record);
+        };
+        let mut reference = field(7, 10.0);
+        camera(&mut reference, CAMERA_FIRST, 40.0, 13.0, 40.0);
+        let mut old = reference.clone();
+        camera(&mut old, CAMERA_SECOND, 12.0, 13.0, 30.0);
+        let mut new = field(2, 10.0);
+        raise(&mut new, 2.0);
+        let faces = new.faces.len();
+        let carried = carry_work(
+            &old,
+            &nothing_skipped,
+            &reference,
+            (GROUND, GROUND),
+            &mut new,
+        );
+        assert_eq!((carried.cameras, carried.objects), (1, 0), "{carried:?}");
+        assert!(carried.summary().contains("1 replay camera(s)"));
+        assert_eq!(new.faces.len(), faces + 1);
+        let record = *new.faces.last().unwrap();
+        assert_eq!(record[1], CAMERA_SECOND);
+        assert_eq!(new.corner(&record, 0).unwrap(), at(12.0, 15.0, 30.0));
         assert_eq!(object_ground(&record) as usize, tile(1, 3));
     }
 

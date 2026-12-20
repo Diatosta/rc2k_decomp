@@ -30,7 +30,9 @@
 use super::EditError;
 use super::build::TWO_SIDED;
 use super::check::{CHECK, FIRST, MOST_FACES, NEXT, TIMED};
-use super::image::{CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT};
+use super::image::{
+    CAMERA_FIRST, CAMERA_SECOND, CHAIN, CHAIN_BACK, CourseImage, Point, UNIT, dword, is_drawn,
+};
 use super::junction_patch::{self, PictureRecords};
 use super::land_ease::{self, LandAlong, LandCut};
 use super::land_fill;
@@ -38,8 +40,8 @@ use super::land_grain::{self, DEFAULT_LAND_STEP, Grain, land_reach_in_force};
 use super::lines::{Line, LinePoint, Spec, bends, curve_tagged};
 use super::look::{AddedFace, Look, switch};
 use super::new_stage::{
-    BEND, CAMERA_EVERY, CAMERA_HEIGHT, CAMERA_SIDE, HEIGHT, MARK_18, MARK_24, MOST_SPAN,
-    MOST_TIMED, RUN_UP, STRAIGHT, TILE, header, marker, plain,
+    BEND, HEIGHT, MARK_18, MARK_24, MOST_SPAN, MOST_TIMED, RUN_UP, STRAIGHT, TILE, header, marker,
+    plain,
 };
 use super::placement;
 use super::road_blend::PictureBlend;
@@ -58,6 +60,7 @@ use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
 use super::trouble::{self, Warning, Where};
 use crate::math::portable;
+use rc2k_roadkit::camera;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -137,6 +140,9 @@ const HUB_GROUND_FACES: usize = 2;
 pub const MOST_RADIUS: f64 = 1000.0;
 /// A part of the road is another road when it is nearer than this share of the way along to it.
 const OTHER_ROAD_SHARE: f64 = 0.6;
+/// A piece of the road whose way makes more than 120 degrees with a cut's (the cosine) runs back
+/// against it: the other leg of a hairpin.
+const HAIRPIN_COS: f64 = -0.5;
 /// The side of a square of the index the road's parts are looked up in, in metres.
 const SQUARE: f64 = 32.0;
 /// The checkpoints between two places on the map the markers give, about.
@@ -2015,6 +2021,9 @@ pub(super) struct Laid {
     /// The places on the plan (16.16) of the ground points whose heights a ford's banks set, which
     /// the stage's land leaves as they are.
     pub kept: Vec<(i32, i32)>,
+    /// The cuts whose ground the road's own bends or another part of it cut short, where the
+    /// faces may leave a hole between them (`land_fill::close_holes`).
+    pub squeezes: Vec<land_fill::Squeeze>,
 }
 
 /// The warnings of a road's cuts: a trouble of one kind that lasts over cuts next to one another is
@@ -3086,6 +3095,15 @@ pub(super) fn lay(
         .fold(0.0, f64::max);
     let squares = Squares::new(&places);
     let mid: Vec<f64> = along.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect();
+    // How many bends with a radius the road takes between cut `i` and the middle of its piece `j`.
+    let arcs_between = |i: usize, j: usize| {
+        let (lo, hi) = (along[i].min(mid[j]), along[i].max(mid[j]));
+        centre
+            .arcs
+            .iter()
+            .filter(|a| a.to > lo && a.from < hi)
+            .count()
+    };
     for i in 0..n {
         work.along(i, n)?;
         let reach_most = widest[i] + skirts[i];
@@ -3095,10 +3113,19 @@ pub(super) fn lay(
         let mut nearest: [Option<(f64, f64)>; 2] = [None, None];
         for j in squares.near(places[i], 2.0 * reach_all + 8.0) {
             let way = (along[i] - mid[j]).abs();
-            if way < least_between {
+            // A piece running back against the cut (more than 120 degrees from it) is the other leg
+            // of a hairpin, however near along the road: its ground and this one's meet halfway.
+            let back = {
+                let (t, u) = (unit(ways[i]), unit(sub(places[j + 1], places[j])));
+                t[0] * u[0] + t[1] * u[1] < HAIRPIN_COS
+            };
+            if !back && way < least_between {
                 continue;
             }
-            if zone_of[i].is_some() && zone_of[i] == zone_of[j] {
+            // (Within one bend's zone the bend's own halving line parts its legs; a hairpin of two
+            // bends is parted by the line halfway between its legs.)
+            if zone_of[i].is_some() && zone_of[i] == zone_of[j] && (!back || arcs_between(i, j) < 2)
+            {
                 continue;
             }
             // The legs of one junction are as near each other as they are, and the junction's far
@@ -3155,6 +3182,7 @@ pub(super) fn lay(
     let mut ground = vec![[0.0f64; 2]; n];
     // The verges narrowed to the room they have: the cut, the side and the new reach.
     let mut narrowed: Vec<(usize, usize, f64)> = Vec::new();
+    let mut squeezes: Vec<land_fill::Squeeze> = Vec::new();
     for i in 0..n {
         work.along(i, n)?;
         for side in 0..2 {
@@ -3164,6 +3192,12 @@ pub(super) fn lay(
             if let Some(z) = in_zone[i] {
                 ground[i][side] = plan.legs[z].ground[side].map_or(want, |g| g.min(want));
                 continue;
+            }
+            if matches!(why, Limit::Near(..) | Limit::Bend(_)) && cap <= inner + want + 1.0e-6 {
+                squeezes.push(land_fill::Squeeze {
+                    at: places[i],
+                    reach: widest[i] + skirts[i],
+                });
             }
             // (Beside a squeezed junction the ground may be as narrow as the junction lays it.)
             let least = match why {
@@ -3588,6 +3622,7 @@ pub(super) fn lay(
         warnings: told.into_list(),
         land,
         kept,
+        squeezes,
     })
 }
 
@@ -4214,6 +4249,20 @@ pub fn build_stage_pictured(
         laid.len(),
         work,
     )?;
+    // The holes the roads' ground leaves where a road comes back on itself, closed.
+    let squeezes: Vec<land_fill::Squeeze> = laid[..roads]
+        .iter()
+        .flat_map(|r| r.squeezes.iter().copied())
+        .collect();
+    let closed = land_fill::close_holes(
+        &mut resolved,
+        &land,
+        &squeezes,
+        preps[main].road.ground,
+        pictures,
+        laid.len(),
+        work,
+    )?;
     if resolved.faces.len() > MOST_FACES {
         let finer = if grain.is_coarse() {
             String::new()
@@ -4228,7 +4277,7 @@ pub fn build_stage_pictured(
             resolved.faces.len()
         )));
     }
-    let whole = filled.whole_picture + divided.whole_picture;
+    let whole = filled.whole_picture + divided.whole_picture + closed.whole_picture;
     if whole > 0 {
         notes.push(format!(
             "{whole} faces of the land beside the roads show the whole of their picture (the pictures of the stage's textures were not at hand)"
@@ -4245,9 +4294,9 @@ pub fn build_stage_pictured(
         pictures: Default::default(),
         header: header(),
         points: resolved.points.clone(),
-        faces: Vec::with_capacity(resolved.faces.len() + 2 * count + 4 * count / CAMERA_EVERY),
+        faces: Vec::with_capacity(resolved.faces.len() + 2 * count),
     };
-    image.points.reserve(2 * count + 4 * count / CAMERA_EVERY);
+    image.points.reserve(2 * count);
     let mut bands: Vec<Band> = Vec::with_capacity(resolved.faces.len());
     for face in &resolved.faces {
         let mut added = AddedFace::new(over_laid(plain(face.look)), face.corners, None);
@@ -4453,21 +4502,36 @@ pub fn build_stage_pictured(
     };
     let forward: Vec<usize> = (0..count).collect();
     let backward: Vec<usize> = (0..count).rev().collect();
+    let route_start = image.faces.len();
     route(&mut image, CHAIN, &forward)?;
     route(&mut image, CHAIN_BACK, &backward)?;
-    // The cameras: both sets beside the road every `CAMERA_EVERY` checkpoints.
-    for k in (0..count).step_by(CAMERA_EVERY) {
-        let s = checkpoint_way(k);
-        let (place, a) = (centre.at(s), side_of(centre.tangent(s)));
-        for (m, kind) in [CAMERA_FIRST, CAMERA_SECOND].into_iter().enumerate() {
-            let side = if m == 0 { CAMERA_SIDE } else { -CAMERA_SIDE };
-            let side = f64::from(side);
-            let at = [place[0] + a[0] * side, place[1] + a[1] * side];
-            let up = profile.at(s) - f64::from(HEIGHT) + f64::from(CAMERA_HEIGHT);
-            image.points.push(fixed(at, up));
-            let point = (image.points.len() - 1) as u32;
-            image.faces.push(marker(kind, point, road_face_under(s)?));
-        }
+    // The replay cameras, both sets, by the road kit's rule (the connected rally's roads have the
+    // same): along the route on the ground the roads laid, where they see the checkpoints they serve.
+    let scene = camera::Scene {
+        faces: image
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f))
+            .map(|f| {
+                let c = image.corner_numbers(f);
+                let at = |k: usize| image.points[c[k.min(c.len() - 1)] as usize];
+                ([at(0), at(1), at(2), at(3)], true)
+            })
+            .collect(),
+        cameras: [Some(Vec::new()), Some(Vec::new())],
+    };
+    let checkpoints: Vec<Point> = (0..count)
+        .map(|k| image.points[dword(&image.faces[route_start + k], 4) as usize])
+        .collect();
+    // The whole route is the one road the cameras are laid along.
+    let placed = camera::place(&scene, &checkpoints, std::slice::from_ref(&(0..count)));
+    for &(set, at, k) in &placed.laid {
+        image.points.push(at);
+        let point = (image.points.len() - 1) as u32;
+        let kind = [CAMERA_FIRST, CAMERA_SECOND][set];
+        image
+            .faces
+            .push(marker(kind, point, road_face_under(checkpoint_way(k))?));
     }
     if image.faces.len() > MOST_FACES {
         return Err(EditError::new(format!(
@@ -5021,7 +5085,8 @@ pub(super) mod tests {
                     .iter()
                     .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
                     .collect();
-                inside([c[0], c[1], c[2]]) || inside([c[3], c[2], c[1]])
+                // (A triangle, such as a piece of ground closing a hole, has three corners.)
+                inside([c[0], c[1], c[2]]) || (c.len() == 4 && inside([c[3], c[2], c[1]]))
             })
             .map(|f| f[1])
             .collect()
@@ -5114,7 +5179,7 @@ pub(super) mod tests {
     }
 
     /// The length and the check number of the S bend's packed course.
-    const GOLDEN_S_BEND: (usize, u64) = (93904, 5_541_888_841_973_171_434);
+    const GOLDEN_S_BEND: (usize, u64) = (94512, 8_337_800_573_873_621_453);
 
     #[test]
     fn a_bend_too_tight_for_the_verge_is_built_and_warned_of_at_its_place() {
@@ -6858,7 +6923,7 @@ pub(super) mod tests {
     }
 
     /// The length and the check number of the hills' packed course.
-    const GOLDEN_HILLS: (usize, u64) = (108040, 7_874_869_277_428_285_700);
+    const GOLDEN_HILLS: (usize, u64) = (108724, 3_774_616_998_001_665_127);
 
     #[test]
     fn what_a_road_was_made_from_is_kept_in_the_edit_lists_text() {
@@ -6895,28 +6960,32 @@ pub(super) mod tests {
 
     #[test]
     fn main_roads_are_made_the_same_bytes() {
-        // (course, map, faces, banded faces) of the main roads laid alone.
+        // (course, map, faces, banded faces) of the main roads laid alone. (All were taken again
+        // when the replay cameras came to be laid by the road kit's rule: the courses and their
+        // face counts hold the cameras.)
         type Made = (u64, u64, usize, usize);
         let golden: [(&str, Line, Made); 4] = [
             (
                 "s",
                 s_bend(),
-                (0x4ce8_be8a_2283_04ea, 0x81ff_60ac_746f_296d, 1157, 889),
+                (0x73b5_d172_45c9_09cd, 0x81ff_60ac_746f_296d, 1165, 889),
             ),
+            // (The hairpin's ground has 16 faces more since the holes between its legs and in its
+            // bend's eye are closed.)
             (
                 "hairpin",
                 hairpin(),
-                (0x923d_9bef_9484_9dd7, 0xcb8d_d4b1_60ce_a2a0, 530, 420),
+                (0x66f1_b2bc_67f4_7a5b, 0xcb8d_d4b1_60ce_a2a0, 546, 436),
             ),
             (
                 "hills",
                 hills(),
-                (0x6d49_27e2_8dc0_0104, 0x17ab_d5c6_fd2f_c7ec, 1333, 1115),
+                (0x3462_2229_310a_6467, 0x17ab_d5c6_fd2f_c7ec, 1342, 1115),
             ),
             (
                 "town",
                 gravel_town_gravel(),
-                (0xf3db_17ca_1f5b_c6dd, 0x1d14_de3a_24ac_4108, 981, 793),
+                (0x79b4_2e8a_325a_484e, 0x1d14_de3a_24ac_4108, 988, 793),
             ),
         ];
         for (name, l, want) in golden {
@@ -10492,5 +10561,130 @@ pub(super) mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_hairpin_lays_one_surface_with_no_hole_and_no_face_on_a_road() {
+        use super::super::land_grain::tests::cracks;
+        // Hairpins drawn by points (a spline) and by two bends with a radius, tight and wide, of
+        // two road widths: on flat land the ground between the legs and in the bend's eye is all
+        // laid (no hole, no gap, no crack), neither leg's ground lies on the other's road or verge,
+        // with either junction builder and at either face size; raised, no edge of the land stands
+        // in the air.
+        let mut problems = Vec::new();
+        for builder in [JunctionBuild::Hubs, JunctionBuild::Patch] {
+            for step in [16_000, 4_000] {
+                for half in [4_000, 6_000] {
+                    for (kind, radius) in [
+                        ("spline", 9.0),
+                        ("spline", 12.0),
+                        ("spline", 18.0),
+                        ("spline", 30.0),
+                        ("bends", 9.0),
+                        ("bends", 12.0),
+                        ("bends", 18.0),
+                    ] {
+                        let mut l = if kind == "spline" {
+                            spline_hairpin(radius)
+                        } else {
+                            radius_hairpin(radius)
+                        };
+                        let mut road = settings();
+                        road.junctions = builder;
+                        road.first.half_width = half;
+                        l.spec = Spec::Road(road);
+                        let roads = vec![(l.clone(), road)];
+                        let case = format!("{builder:?} {step} half {half} {kind} {radius}");
+                        let flat = grained(&roads, 0, step, 50_000);
+                        let reach = f64::from(half) / MM + 4.0 + 6.0;
+                        let holes = holes_beside_the_roads(
+                            &flat,
+                            &roads,
+                            [160.0, radius],
+                            40.0,
+                            reach,
+                            0.5,
+                        );
+                        if !holes.is_empty() {
+                            problems.push(format!(
+                                "{case}: {} holes, e.g. {:?}",
+                                holes.len(),
+                                holes[0]
+                            ));
+                        }
+                        let gaps = gaps_near_the_road(&flat, &l, reach);
+                        if !gaps.is_empty() {
+                            problems.push(format!("{case}: {} gaps", gaps.len()));
+                        }
+                        if !cracks(&flat).is_empty() {
+                            problems.push(format!("{case}: {} cracks", cracks(&flat).len()));
+                        }
+                        // (Where the inside of the bend folds its narrowed verge, or the two legs'
+                        // ground meet by the eye, a few faces may lie a little over each other.)
+                        let laps = doubled(&flat);
+                        let area: f64 = laps.iter().map(|o| o.area).sum();
+                        let on_road = laps.iter().any(|o| {
+                            [o.lower, o.upper]
+                                .iter()
+                                .any(|&f| flat.bands[f as usize] == Band::Road)
+                        });
+                        if area > 1.5 || on_road {
+                            problems
+                                .push(format!("{case}: {} overlaps of {area:.1} m2", laps.len()));
+                        }
+                        let raised = grained(&roads, 6_000, step, 50_000);
+                        let air = ground_off_the_flat(&raised);
+                        let holes = holes_beside_the_roads(
+                            &raised,
+                            &roads,
+                            [160.0, radius],
+                            40.0,
+                            reach,
+                            0.5,
+                        );
+                        if !air.is_empty() || !holes.is_empty() {
+                            problems.push(format!(
+                                "{case} raised: {} edges in the air, {} holes",
+                                air.len(),
+                                holes.len()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    /// A spline hairpin: along 160 m, a half circle of `radius` metres drawn by points 30 degrees
+    /// apart, back 160 m beside it.
+    fn spline_hairpin(radius: f64) -> Line {
+        let mut l = line(&[(0, 0), (80, 0), (160, 0)]);
+        for k in 1..6 {
+            let a = (f64::from(k) * 30.0 - 90.0).to_radians();
+            l.points.push(LinePoint::new(
+                160_000 + (radius * 1000.0 * portable::cos(a)).round() as i32,
+                (radius * 1000.0 * (1.0 + portable::sin(a))).round() as i32,
+            ));
+        }
+        let back = (2.0 * radius * 1000.0).round() as i32;
+        l.points.push(LinePoint::new(160_000, back));
+        l.points.push(LinePoint::new(80_000, back));
+        l.points.push(LinePoint::new(0, back));
+        l
+    }
+
+    /// A hairpin of two bends of `radius` metres: along 160 m, across `2 radius`, back.
+    fn radius_hairpin(radius: f64) -> Line {
+        let across = (2.0 * radius * 1000.0).round() as i32;
+        let mut l = line(&[(0, 0), (80, 0), (160, 0)]);
+        l.points[2].x = 160_000 + across / 2;
+        l.points.push(LinePoint::new(160_000 + across / 2, across));
+        l.points.push(LinePoint::new(80_000, across));
+        l.points.push(LinePoint::new(0, across));
+        let r = Some((radius * 1000.0).round() as i32);
+        l.points[2].radius = r;
+        l.points[3].radius = r;
+        l
     }
 }

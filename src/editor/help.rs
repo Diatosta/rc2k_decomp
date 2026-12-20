@@ -277,7 +277,7 @@ const TOPICS: [Topic; 28] = [
         blocks: &[
             Block::Heading("The road line"),
             Block::Text(
-                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, cameras and map, keeping what you did by hand (objects, faces, looks, removed faces; what cannot be placed is listed in red) and building the other lines (walls, poles, streams) again in the order they were last built; a line that no longer builds stays a line and is named in red. It is one step: Ctrl+Z takes it back, and further Ctrl+Z undo the edits made before it one by one (Save keeps it).",
+                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, replay cameras (by the connected rally builder's rule: on the ground, off walls, seeing their checkpoints) and map, keeping what you did by hand (objects, replay cameras, faces, looks, removed faces; what cannot be placed is listed in red) and building the other lines (walls, poles, streams) again in the order they were last built; a line that no longer builds stays a line and is named in red. It is one step: Ctrl+Z takes it back, and further Ctrl+Z undo the edits made before it one by one (Save keeps it).",
             ),
             Block::Heading("Heights"),
             Block::Text(
@@ -285,7 +285,7 @@ const TOPICS: [Topic; 28] = [
             ),
             Block::Heading("Bends and square corners"),
             Block::Text(
-                "Choose a point and type or drag a Bend radius to make a corner: the road runs straight, round an arc of that radius, and straight on (the least is the half width plus 1 m; the verge and the ground end where those of the two legs meet inside a tight bend).",
+                "Choose a point and type or drag a Bend radius to make a corner: the road runs straight, round an arc of that radius, and straight on (the least is the half width plus 1 m; the verge and the ground end where those of the two legs meet inside a tight bend). In a hairpin (the road coming back beside itself) the two legs' ground meets halfway between them, and the holes left inside the bend are laid with ground.",
             ),
             Block::Text(
                 "A square junction corner is laid as a T, not a curve: the road runs straight to the point and meets there with a square outer corner (the route alone takes a small arc, so cars can drive it). The bend radius rule does not apply at such a point. The kerb radius rounds the corner's inside (0 for none); on the first point of a side road it rounds the corners at the side road's mouth. Two side roads starting at one point, one each side, make a crossroads, and so does a road drawn across another. Every wedge between two roads at the point needs at least 40 degrees.",
@@ -380,6 +380,7 @@ const TOPICS: [Topic; 28] = [
             "The editor opens on blank flat ground, in the look (textures, sky, light, weather) of a game stage; the New stage window has \"Look from\" to choose that stage (the scene is the preview).",
             "Name it in the window, and create it: flat ground with a straight road, or a copy of the blank stage as it is now. The Lines tool is then up, ready for the road.",
             "It is saved in the mod at once. The Tools window's \"Stage details\" shows what its page shows (description, length, road surfaces, temperature) and the time of day it starts at, from the stage itself or its base stage, and the figures that differ from the base's are set.",
+            "Its Make the map button draws the stage from above and keeps it as the race's minimap and as the stage page's picture: the whole route fitted to the page, a short road drawn as large as a road of 400 m (so it fills much of the page and is not a speck).",
         ])],
     },
     Topic {
