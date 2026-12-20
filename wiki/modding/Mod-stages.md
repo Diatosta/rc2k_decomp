@@ -480,7 +480,8 @@ only fits the file it was made for: a number that names nothing, or a check that
 
 ### The tables
 
-The root keys: `format` (must be 1), `stage` (the course number), and, when the list adds faces or points,
+The root keys: `format` (1, or 2 when an added face has a `rest`; a list without one is written as format 1),
+`stage` (the course number), and, when the list adds faces or points,
 `file_faces` and `file_points` (how many faces and points the stage's own file has). Every other key is in a table.
 An unknown key anywhere in the file refuses it.
 
@@ -492,8 +493,8 @@ An unknown key anywhere in the file refuses it.
 - `[[opacity]]`: `face`, `from`, `to`. Changes the opacity of a face's second picture at its four corners (0 clear,
   255 full).
 - `[[add_point]]`: `place`. Adds a point after the file's own, numbered `file_points`, `file_points + 1` ...
-- `[[add_face]]`: `look`, `points`, `lights`, `fog`, `back_lights`, `back_fog` and, for objects, `marker`. Adds a face
-  after the file's own, numbered `file_faces` ...
+- `[[add_face]]`: `look`, `points`, `lights`, `fog`, `back_lights`, `back_fog`, for objects `marker`, and (format 2)
+  `rest`. Adds a face after the file's own, numbered `file_faces` ...
 - `[[object_slot]]`: `slot`, and `kind` or `model`. Makes a slot of the stage's table of objects hold an object kind.
 - `[[object_skin]]`: `texture_kind`, and `picture` or `asset`. Puts a picture in a place of the stage's picture lists
   that the stage leaves empty.
@@ -514,7 +515,10 @@ Details of the keys:
   and `back_fog` are four bytes each. An object standing on the course has a `marker`: the 64 bytes of its record as
   128 hexadecimal digits (first byte 255, second byte the object's slot, the point it stands at in bytes 4 to 7, its
   turn in byte 8, the ground face under it in bytes 60 to 63); its first `points` entry is the point it stands at, and
-  its `look` has no part in it.
+  its `look` has no part in it. A drawn face may have a `rest`: the 64 bytes of its record as 128 hexadecimal digits,
+  with 0 in every byte the other keys hold (bytes 0 to 23, 32 to 38 and 40 to 47) and the face's other bytes where
+  they are (its normals, and the byte at 39 that a face copied from a stage may carry); a rest of all 0 is left out.
+  The editor writes one when a face it keeps came with such bytes.
 - `[[object_slot]]`: `slot` is 2 to 55, `kind` is 1 to 9999. A slot is set once.
 - `[[object_skin]]`: `texture_kind` is 0 to 51, 64 to 111 or 128 to 135 (the kinds the stage's three picture lists
   give a place), `picture` is 1 to 3999. The picture goes in that place only when the stage leaves it empty. A kind is
@@ -556,8 +560,10 @@ A file the reader cannot take refuses the mod that holds it (the reason is on th
 words begin `the edit list: ` for a file TOML or the keys do not fit (the line of the file and the first line of
 TOML's own words follow, for example `line 12: unknown field ...`), and then:
 
-- `format` is not 1:
-  `the edit list is of format 2, this program reads format 1`
+- `format` is not 1 or 2:
+  `the edit list is of format 3, this program reads formats 1 and 2`
+- An added face's `rest` given to an object, of all 0, or with a byte the other keys hold (or in a list of format 1):
+  `the edit list's added face 4: a rest has a byte the face's own fields hold`
 - The counts and the added things do not go together:
   `an edit list that adds says how many faces and points the stage's file has (file_faces and file_points), and one that does not add leaves them out`
 - A face, point, slot or picture named twice (also `moves point`, `changes face`, `lights face`, `sets object slot`,

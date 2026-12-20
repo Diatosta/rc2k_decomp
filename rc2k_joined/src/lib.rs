@@ -12,6 +12,7 @@
 //! while it works (`entries`); the course has one table of at most 1024 textures. The route is one
 //! chain of checkpoints from the first stage's start to the last stage's finish.
 
+pub mod build_preview;
 pub mod calls;
 pub mod closure;
 pub mod course_joins;

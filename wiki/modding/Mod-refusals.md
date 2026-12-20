@@ -259,7 +259,8 @@ stage's loading and writes the reason in the log (see the end of this section).
 | --- | --- |
 | `the file <key> cannot be read: <reason>` | The file could not be read, or `it is not UTF-8 text`. |
 | `the file <key>: the edit list: line <n>: <TOML message>` | Not valid TOML, a missing key (`format` and `stage` are needed) or an unknown one: the format has no spare keys. |
-| `the file <key>: the edit list is of format <n>, this program reads format 1` | `format` must be 1. |
+| `the file <key>: the edit list is of format <n>, this program reads formats 1 and 2` | `format` must be 1, or 2 (a list whose added faces have a `rest`). |
+| `the file <key>: the edit list's added face <n>: <why>` | An added face's `rest` is given to an object, is all 0, or has a byte the face's other keys hold; or the list is of format 1. |
 | `the file <key> is an edit list of stage <n>, not of stage <m>` | The `stage` in the file is not the one in its folder's name. |
 | `the file <key>: the edit list names too many faces or points` | Over 1048576 removals, moves, changes, lights or opacities, or over 65536 added faces or points. |
 | `the file <key>: an edit list that adds says how many faces and points the stage's file has (file_faces and file_points), and one that does not add leaves them out` | `file_faces` and `file_points` go together, and only with additions. |
