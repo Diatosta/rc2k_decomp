@@ -25,13 +25,13 @@ mod at {
 /// corners and rows of light and fog); the others are its `rest`.
 fn held_by_fields(k: usize) -> bool {
     // The rows of four bytes end where the next field begins; the second triangle's type and
-    // texture, the fog and the textures' high bits run on to the byte after them.
+    // texture and the fog run on to the textures' high bits (the byte after them is not a field).
     const LIGHTS_END: usize = at::LIGHTS + 4;
-    const HIGH_TEXTURES_END: usize = crate::race::faces::HIGH_TEXTURES_AT + 1;
+    const HIGH_TEXTURES: usize = crate::race::faces::HIGH_TEXTURES_AT;
     const BACK_FOG_END: usize = at::BACK_FOG + 4;
     matches!(
         k,
-        at::KIND..LIGHTS_END | at::SECOND_KIND..HIGH_TEXTURES_END | at::BACK_LIGHTS..BACK_FOG_END
+        at::KIND..LIGHTS_END | at::SECOND_KIND..=HIGH_TEXTURES | at::BACK_LIGHTS..BACK_FOG_END
     )
 }
 
