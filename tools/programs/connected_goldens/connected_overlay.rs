@@ -190,6 +190,7 @@ fn records(shift: f64, grabbed: u32) -> Vec<EntryRecord> {
                 id: n,
                 kind,
                 payload,
+                waiting: false,
             }
         })
         .collect()

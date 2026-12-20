@@ -21,6 +21,20 @@ mod at {
     pub const BACK_FOG: usize = 0x2C;
 }
 
+/// Whether byte `k` of a drawn face's record is held by one of `AddedFace`'s own fields (its look,
+/// corners and rows of light and fog); the others are its `rest`.
+fn held_by_fields(k: usize) -> bool {
+    // The rows of four bytes end where the next field begins; the second triangle's type and
+    // texture and the fog run on to the textures' high bits (the byte after them is not a field).
+    const LIGHTS_END: usize = at::LIGHTS + 4;
+    const HIGH_TEXTURES: usize = crate::race::faces::HIGH_TEXTURES_AT;
+    const BACK_FOG_END: usize = at::BACK_FOG + 4;
+    matches!(
+        k,
+        at::KIND..LIGHTS_END | at::SECOND_KIND..=HIGH_TEXTURES | at::BACK_LIGHTS..BACK_FOG_END
+    )
+}
+
 /// The light bytes of a drawn face's four corners (the shade each is drawn with, 0 dark to 255).
 pub fn lights_of(face: &FaceBytes) -> [u8; 4] {
     std::array::from_fn(|k| face[at::LIGHTS + k])
@@ -138,8 +152,14 @@ pub struct AddedFace {
     pub back_fog: [u8; 4],
     /// For an object standing on the course (not a drawn face): its whole record, which the look
     /// and the light rows then have no part in; every corner names the point it stands at.
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "marker_hex")]
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "record_hex")]
     pub marker: Option<FaceBytes>,
+    /// For a drawn face: the bytes of its record no field above holds (a stage face's record copied
+    /// by a tool carries them: its normals, and bytes the game keeps beside its fog), the record
+    /// with the fields' bytes 0. None when they are all 0. A list of format 2 holds them
+    /// (`edits::FORMAT`); `whole` fills it.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "record_hex")]
+    pub rest: Option<FaceBytes>,
     /// Where its corners lie on its picture, when it carries picture corners of its own (a piece
     /// the knife cut out of a face: see `extended_course::PictureCorners`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -150,8 +170,9 @@ pub struct AddedFace {
     pub over_picture: Option<PictureCorners>,
 }
 
-/// The marker's record in the list's file: its bytes in hexadecimal.
-mod marker_hex {
+/// A whole record in the list's file (an object's, or a drawn face's rest): its bytes in
+/// hexadecimal.
+mod record_hex {
     use super::{FACE, FaceBytes};
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -171,12 +192,12 @@ mod marker_hex {
         };
         if text.len() != FACE * 2 || !text.is_ascii() {
             return Err(serde::de::Error::custom(format!(
-                "an object's record is {} hexadecimal digits",
+                "a face's record is {} hexadecimal digits",
                 FACE * 2
             )));
         }
         let bytes = rc2k_program::hex::hex_to_array(&text).ok_or_else(|| {
-            serde::de::Error::custom("an object's record has a non-hexadecimal digit")
+            serde::de::Error::custom("a face's record has a non-hexadecimal digit")
         })?;
         Ok(Some(bytes))
     }
@@ -265,6 +286,7 @@ impl AddedFace {
             back_lights: row(at::BACK_LIGHTS, 0),
             back_fog: row(at::BACK_FOG, 0),
             marker: None,
+            rest: None,
             picture: None,
             over_picture: None,
         }
@@ -301,7 +323,7 @@ impl AddedFace {
         if let Some(record) = self.marker {
             return record;
         }
-        let mut face = [0u8; FACE];
+        let mut face = self.rest.unwrap_or([0u8; FACE]);
         self.look.put(&mut face);
         for (k, p) in self.points.iter().enumerate() {
             face[at::CORNERS + 4 * k..at::CORNERS + 4 * k + 4].copy_from_slice(&p.to_le_bytes());
@@ -328,6 +350,7 @@ impl AddedFace {
                 back_lights: [0; 4],
                 back_fog: [0; 4],
                 marker: Some(*face),
+                rest: None,
                 picture: None,
                 over_picture: None,
             };
@@ -341,9 +364,50 @@ impl AddedFace {
             back_lights: row(at::BACK_LIGHTS),
             back_fog: row(at::BACK_FOG),
             marker: None,
+            rest: None,
             picture: None,
             over_picture: None,
         }
+    }
+
+    /// The added face a record is, byte for byte: as `of`, and a drawn face keeps the bytes its
+    /// fields do not hold as its `rest` (a tool that makes faces from a stage's record takes only
+    /// what `of` reads; a face found in a course is kept whole).
+    pub fn whole(face: &FaceBytes) -> Self {
+        let added = Self::of(face);
+        if added.marker.is_some() {
+            return added;
+        }
+        let mut rest = *face;
+        for (k, byte) in rest.iter_mut().enumerate() {
+            if held_by_fields(k) {
+                *byte = 0;
+            }
+        }
+        Self {
+            rest: rest.iter().any(|&b| b != 0).then_some(rest),
+            ..added
+        }
+    }
+
+    /// What is wrong with the face's `rest` as a list's file gives it: given to an object, all 0,
+    /// or with a byte one of the fields holds.
+    pub fn rest_problem(&self) -> Option<&'static str> {
+        let rest = self.rest.as_ref()?;
+        if self.marker.is_some() {
+            Some("an object's record is whole: it has no rest")
+        } else if rest.iter().all(|&b| b == 0) {
+            Some("a rest of none is left out")
+        } else if (0..FACE).any(|k| held_by_fields(k) && rest[k] != 0) {
+            Some("a rest has a byte the face's own fields hold")
+        } else {
+            None
+        }
+    }
+
+    /// Whether the face needs a list of format 2 (`edits::FORMAT`): it has a rest.
+    pub fn needs_rest(&self) -> bool {
+        self.rest.is_some()
     }
 
     /// The added face face `n` of `image` is: its record, with the picture corners it carries.
@@ -404,6 +468,50 @@ mod tests {
         let triangle = AddedFace::new(look, [10, 11, 12, 12], Some(&bytes));
         assert!(triangle.is_triangle());
         assert_eq!(triangle.lights, face.lights);
+    }
+
+    #[test]
+    fn every_byte_of_an_added_face_s_record_round_trips() {
+        // Every byte different, for two kinds of drawn face.
+        for kind in [0x04u8, 0x0C] {
+            let mut record: FaceBytes = std::array::from_fn(|k| (k as u8).wrapping_mul(37) | 1);
+            record[at::KIND] = kind;
+            assert!(super::super::image::is_drawn(&record) && !is_object(&record));
+            let face = AddedFace::whole(&record);
+            assert!(face.rest.is_some() && face.rest_problem().is_none());
+            assert_eq!(face.to_bytes(), record, "kind {kind:#x}");
+            // Through the list's text too.
+            let text = toml::to_string(&face).unwrap();
+            let back: AddedFace = toml::from_str(&text).unwrap();
+            assert_eq!(back, face);
+            assert_eq!(back.to_bytes(), record);
+        }
+        // The byte beside the fog alone (as a wall copied from a stage keeps it).
+        let mut record = AddedFace::new(
+            Look {
+                kind: 4,
+                texture: 0x36,
+                ..Look::default()
+            },
+            [1, 2, 3, 4],
+            None,
+        )
+        .to_bytes();
+        record[0x27] = 4;
+        let face = AddedFace::whole(&record);
+        assert_eq!(face.to_bytes(), record);
+        // What a tool takes from a stage's record leaves it out.
+        assert_eq!(AddedFace::of(&record).rest, None);
+        // A face with nothing past its fields has no rest, and its text is as it was.
+        let plain = AddedFace::new(Look::default(), [1, 2, 3, 4], None);
+        assert_eq!(AddedFace::whole(&plain.to_bytes()), plain);
+        assert!(!toml::to_string(&plain).unwrap().contains("rest"));
+        // A rest the fields would overwrite, or one of none, is refused.
+        let mut bad = face;
+        bad.rest.as_mut().unwrap()[0x14] = 1;
+        assert!(bad.rest_problem().is_some());
+        bad.rest = Some([0; FACE]);
+        assert!(bad.rest_problem().is_some());
     }
 
     #[test]

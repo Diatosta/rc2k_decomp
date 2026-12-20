@@ -1249,11 +1249,12 @@ mod tests {
             made.replaces.len(),
             made.notes.len(),
             // (The warnings are told beside what the line makes, not part of it.)
-            // (Nor the picture corners of their own, which these faces do not have.)
+            // (Nor the picture corners of their own, nor a rest of their records, which these
+            // faces do not have.)
             check_number(
                 format!("{made:?}")
                     .replace(", warnings: []", "")
-                    .replace(", picture: None, over_picture: None", "")
+                    .replace(", rest: None, picture: None, over_picture: None", "")
                     .as_bytes(),
             ),
         )

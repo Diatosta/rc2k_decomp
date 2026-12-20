@@ -1,7 +1,8 @@
 //! The results screen of the time trial, by its title "RESULTS".
 //! Screen-specific part of `menu::screen_loop`: background `results1.png`; leaving is asked
 //! about; left without the question, the highlight is not saved; its own 3D scene list is set
-//! before the first frame only.
+//! before the first frame only. A program's players' results (`menu::program_screen`) run on
+//! this screen, ranking and scoring nothing, and are left by Escape without the question.
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{Asking, Callee, Frames, List, MenuSound, Screen, ScreenFlag, Step};
@@ -35,6 +36,8 @@ pub const SCREEN: Screen = Screen {
     after: &[Step::Sound(MenuSound::None)],
     asking: Some(Asking {
         unasked_skips_save: true,
+        // A program's players' results are left by Escape without the question.
+        unless: Some(|_| u32::from(crate::menu::program_screen::is_open())),
         ..Asking::DEFAULT
     }),
     frames: Frames {

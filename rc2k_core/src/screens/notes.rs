@@ -51,7 +51,15 @@ pub const NO_CONTROLLER: Note = Note {
     font: Font::Value,
 };
 
-/// Draws the note.
-pub fn note<S: Screen<Font = Font, Work = Work>>(s: &mut S, n: &Note) -> Result<Drawn, S::Error> {
-    s.string(n.font, n.id, n.x, n.y)
+/// Draws the note: the game's string, or a program's own words (the game's bytes, no NUL) in
+/// its place, as the arcade's banner shows them.
+pub fn note<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    n: &Note,
+    own: Option<&[u8]>,
+) -> Result<Drawn, S::Error> {
+    match own {
+        None => s.string(n.font, n.id, n.x, n.y),
+        Some(words) => s.line(n.font, words, n.x, n.y),
+    }
 }

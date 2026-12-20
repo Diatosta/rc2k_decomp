@@ -155,15 +155,47 @@ type At = [f64; 2];
 const QUAD_EDGES: [(usize, usize); 4] = [(0, 1), (1, 3), (3, 2), (2, 0)];
 const TRIANGLE_EDGES: [(usize, usize); 3] = [(0, 1), (1, 2), (2, 0)];
 
-/// The corners a face's outline runs through, if it is a four-cornered face or a triangle whose
-/// corners are all different points: four for a four-cornered face (as its corners are numbered),
-/// three for a triangle (its fourth repeating its third).
-fn outline(face: &LaidFace) -> Option<Vec<u32>> {
+/// The corners a face's outline runs through, as numbers among its four, if it is a four-cornered
+/// face or a triangle whose corners are all different points: four for a four-cornered face (as
+/// its corners are numbered), three for a triangle (its fourth repeating its third).
+///
+/// Where `doubled` says so, a four-cornered face with two corners next to one another at one
+/// place of the plan (a hair apart, `ON_EDGE`: two points where one was meant) is the triangle the
+/// game draws of it: of its two triangles (corners 0, 1, 2 and 1, 3, 2) the one that has an area,
+/// in the outline's order.
+fn shown(face: &LaidFace, points: &[Point], doubled: bool) -> Option<Vec<usize>> {
     let c = face.corners;
     let triangle = c[2] == c[3];
     let n = if triangle { 3 } else { 4 };
     let distinct = (0..n).all(|a| (a + 1..n).all(|b| c[a] != c[b]));
-    distinct.then(|| c[..n].to_vec())
+    if !distinct {
+        return None;
+    }
+    if triangle {
+        return Some(vec![0, 1, 2]);
+    }
+    if !doubled {
+        return Some(vec![0, 1, 2, 3]);
+    }
+    let at_one_place = |a: usize, b: usize| {
+        let (p, q) = (
+            metres(*points.get(c[a] as usize)?),
+            metres(*points.get(c[b] as usize)?),
+        );
+        Some((q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2) <= ON_EDGE * ON_EDGE)
+    };
+    for (a, b) in QUAD_EDGES {
+        if at_one_place(a, b)? {
+            // (Without its corner 3 the face is its first triangle, without its corner 0 its
+            // second.)
+            return Some(if a == 3 || b == 3 {
+                vec![0, 1, 2]
+            } else {
+                vec![1, 3, 2]
+            });
+        }
+    }
+    Some(vec![0, 1, 2, 3])
 }
 
 fn metres(p: Point) -> [f64; 2] {
@@ -292,15 +324,25 @@ fn edge_key(a: u32, b: u32) -> (u32, u32) {
 /// it is a triangle or a convex four-cornered face of the ground, not under a ford's water and none
 /// of whose corners `kept` holds (the places of the points a ford's banks set). `pictures` are the
 /// pictures of the stage's textures, for the pieces of a face with no picture corners of its own.
+///
+/// At the coarse grain the ground is left as it is laid, unless its faces are to `meet` (the
+/// ground of a stage laid with patch junctions): then a face is cut only at the points that lie
+/// on its edges already (where the ground of one road lies along another's without sharing its
+/// points), so that those points are corners of it and the land, which is no plane, has no crack
+/// along the edge. With `meet` the pieces are held to three rules more at every grain (a face
+/// with a corner told twice is cut as the triangle it shows, a face half of which is a sliver is
+/// cut as a sliver is, and no line between two corners of a face left whole is cut), so that no
+/// point is added on the edge of a face that is not cut there.
 pub(super) fn divide(
     resolved: &mut Resolved,
     land: &Land,
     grain: Grain,
     pictures: &PictureRecords,
     kept: &HashSet<(i32, i32)>,
+    meet: bool,
 ) -> Result<Divided, EditError> {
     let mut divided = Divided::default();
-    if grain.is_coarse() {
+    if grain.is_coarse() && !meet {
         return Ok(divided);
     }
     let points = &resolved.points;
@@ -315,7 +357,10 @@ pub(super) fn divide(
             if face.band != Band::Ground || face.look.switches & switch::WET != 0 {
                 return None;
             }
-            let corners = outline(face)?;
+            let corners: Vec<u32> = shown(face, points, meet)?
+                .iter()
+                .map(|&k| face.corners[k])
+                .collect();
             if corners.iter().any(|&c| {
                 let p = points[c as usize];
                 kept.contains(&(p[0], p[2]))
@@ -333,7 +378,23 @@ pub(super) fn divide(
                 })
                 .fold(0.0, f64::max);
             let area = twice_area(&ring).abs();
-            if area < SLIVER * longest {
+            // (With `meet`, so is a four-cornered face one of whose two triangles is a sliver, a
+            // corner all but on the line between the two beside it: a place on the line between
+            // its two triangles lies all but on its outline, and a point added there would lie
+            // on the edge of the face beside it.)
+            let half_sliver = meet
+                && ring.len() == 4
+                && [[0, 1, 3], [1, 2, 3]].iter().any(|t| {
+                    let half = t.map(|k| ring[k]);
+                    let long = (0..3)
+                        .map(|k| {
+                            let (a, b) = (half[k], half[(k + 1) % 3]);
+                            ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+                        })
+                        .fold(0.0, f64::max);
+                    twice_area(&half).abs() < SLIVER * long
+                });
+            if area < SLIVER * longest || half_sliver {
                 slivers.insert(n);
             }
             (area > 0.0 && convex(&ring)).then_some(corners)
@@ -359,6 +420,16 @@ pub(super) fn divide(
             Some(c) => ring_order(c).iter().map(|&k| c[k]).collect(),
             None => face.corners.to_vec(),
         };
+        // (With `meet`, no line between two corners of a face left whole is cut: a four-cornered
+        // face's outline runs through its corners 0, 1, 3 and 2, so the corners' order misses
+        // two of its edges.)
+        if meet && cut.is_none() {
+            for (k, &a) in corners.iter().enumerate() {
+                for &b in &corners[k + 1..] {
+                    free.insert(edge_key(a, b), false);
+                }
+            }
+        }
         for k in 0..ring.len() {
             let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
             if a == b {
@@ -412,7 +483,7 @@ pub(super) fn divide(
         let mut list: Vec<(u32, f64)> = Vec::new();
         for pair in stops.windows(2) {
             let ((t0, _), (t1, end)) = (pair[0], pair[1]);
-            let parts = if thin.contains(&(a, b)) {
+            let parts = if grain.is_coarse() || thin.contains(&(a, b)) {
                 1
             } else {
                 grain.parts(length * (t1 - t0))
@@ -511,14 +582,27 @@ pub(super) fn divide(
                 }
             }
         };
+        // Which of the face's four corners each corner of its outline is (a face with a corner
+        // told twice is cut as its triangle), and a picture's corners in the outline's order.
+        let of: Vec<usize> = corners
+            .iter()
+            .map(|id| face.corners.iter().position(|c| c == id).unwrap_or(0))
+            .collect();
+        let of_outline = |whole: PictureCorners| -> PictureCorners {
+            std::array::from_fn(|k| whole[of[k.min(of.len() - 1)]])
+        };
         // The pictures the face shows: its own and the one over it.
-        let whole_own = own.get(&n).copied().or_else(|| {
-            if pictures.laid_from_world(&face.look) {
-                None
-            } else {
-                pictures.corners(&face.look)
-            }
-        });
+        let whole_own = own
+            .get(&n)
+            .copied()
+            .or_else(|| {
+                if pictures.laid_from_world(&face.look) {
+                    None
+                } else {
+                    pictures.corners(&face.look)
+                }
+            })
+            .map(of_outline);
         let laid_from_world = pictures.laid_from_world(&face.look);
         let whole_over = match over.get(&n) {
             Some(&c) => Some(c),
@@ -526,7 +610,8 @@ pub(super) fn divide(
             // corners where it has them: so are the pieces'.
             None if own.contains_key(&n) || face.look.second_texture == 0 => None,
             None => pictures.over_corners_of(&face.look),
-        };
+        }
+        .map(of_outline);
         divided.cut += 1;
         for piece in &pieces {
             let ids: Vec<u32> = piece.iter().map(|p| number(p, &mut added)).collect();
@@ -542,9 +627,7 @@ pub(super) fn divide(
                 [ats[0], ats[1], ats[3], ats[2]]
             };
             let opacity = corner_ats.map(|at| {
-                let o: Vec<[f64; 1]> = (0..corners.len())
-                    .map(|k| [f64::from(face.opacity[k])])
-                    .collect();
+                let o: Vec<[f64; 1]> = of.iter().map(|&k| [f64::from(face.opacity[k])]).collect();
                 mapped(&o, at)[0].round().clamp(0.0, 255.0) as u8
             });
             let at = resolved.faces.len();
@@ -1106,16 +1189,22 @@ pub(super) mod tests {
     #[test]
     fn the_coarse_grain_lays_the_owners_tracks_byte_for_byte_as_before() {
         // The hashes of the courses the builder made before the land had a face size.
-        // The patch junctions' rows are taken again whenever the patch builder itself changes.
+        // The patch junctions' rows are taken again whenever the patch builder itself changes
+        // (the last times: the ground's faces made to meet at their corners at the coarse grain
+        // too, which cuts a few faces of the 19 December track's ground; and the land hung from
+        // the roads' edges as the junctions lay them, which moves the ground's heights by the
+        // junctions and on the inside of the square corners of both tracks; and the roads' own
+        // faces bent in at a corner told from their next corner on, which tells a few faces of
+        // ground on the inside of bends in another order).
         // All four were taken again when the land below the flat height came to be laid past the
         // roads' own ground (its edge stood in the air there): by the faces, the stages are as
         // they were but for that land (224 to 465 new faces of ground a stage, all but 4 to 25 of
         // them with a corner below the flat height) and 2 or 3 flat faces beside it cut another
         // way.
         let golden = [
-            ("1219", JunctionBuild::Patch, 0xf002_1d6c_7134_8a3c_u64),
+            ("1219", JunctionBuild::Patch, 0xcd1d_4faf_27b0_cf4a_u64),
             ("1219", JunctionBuild::Hubs, 0x25c6_80dd_3509_6f67),
-            ("1214", JunctionBuild::Patch, 0x27da_5ac3_2426_b6c1),
+            ("1214", JunctionBuild::Patch, 0x5087_3b7d_9eac_3dc6),
             ("1214", JunctionBuild::Hubs, 0x5b43_3bee_dccf_3060),
         ];
         let mut changed = Vec::new();
@@ -1658,6 +1747,206 @@ pub(super) mod tests {
         assert_eq!(mapped(&c, [0.5, 0.5]), [5.0, 5.0]);
         // Past the fold the far corner leads.
         assert_eq!(mapped(&c, [1.0, 0.5]), [11.0, 7.0]);
+    }
+
+    /// A ground laid by hand at the flat height: its points (metres on the plan) and its faces
+    /// (their corners and bands).
+    fn by_hand(points: &[[f64; 2]], faces: &[([u32; 4], Band)]) -> Resolved {
+        let unit = f64::from(UNIT);
+        Resolved {
+            points: points
+                .iter()
+                .map(|p| {
+                    [
+                        (p[0] * unit).round() as i32,
+                        (f64::from(HEIGHT) * unit) as i32,
+                        (p[1] * unit).round() as i32,
+                    ]
+                })
+                .collect(),
+            faces: faces
+                .iter()
+                .map(|&(corners, band)| LaidFace {
+                    corners,
+                    look: Look::default(),
+                    band,
+                    opacity: [0; 4],
+                })
+                .collect(),
+            sources: vec![(0, 0); faces.len()],
+            pictures: Vec::new(),
+        }
+    }
+
+    /// The ground `ground` cut at 2 m with its faces made to meet.
+    fn met(mut ground: Resolved) -> Resolved {
+        let land = Land::new(Vec::new());
+        divide(
+            &mut ground,
+            &land,
+            Grain::of(2_000, DEFAULT_LAND_REACH),
+            &records(),
+            &HashSet::new(),
+            true,
+        )
+        .unwrap();
+        ground
+    }
+
+    /// The points of `ground`'s faces that lie on an edge of a face with no corner of that face
+    /// at their place (each with the face), and the area of the faces on the plan.
+    fn strays(ground: &Resolved) -> (Vec<(u32, usize)>, f64) {
+        let rings: Vec<Vec<u32>> = ground
+            .faces
+            .iter()
+            .map(|f| {
+                let c = f.corners;
+                if c[2] == c[3] {
+                    vec![c[0], c[1], c[2]]
+                } else {
+                    vec![c[0], c[1], c[3], c[2]]
+                }
+            })
+            .collect();
+        let at = |p: u32| metres(ground.points[p as usize]);
+        let near = |a: [f64; 2], b: [f64; 2]| {
+            (b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) <= ON_EDGE * ON_EDGE
+        };
+        let used: HashSet<u32> = rings.iter().flatten().copied().collect();
+        let mut out = Vec::new();
+        let mut area = 0.0;
+        for (n, ring) in rings.iter().enumerate() {
+            let places: Vec<[f64; 2]> = ring.iter().map(|&p| at(p)).collect();
+            area += twice_area(&places).abs() / 2.0;
+            for k in 0..ring.len() {
+                let (a, b) = (places[k], places[(k + 1) % ring.len()]);
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let long = d[0] * d[0] + d[1] * d[1];
+                for &p in &used {
+                    let m = at(p);
+                    if long <= 0.0 || places.iter().any(|&c| near(c, m)) {
+                        continue;
+                    }
+                    let t = ((m[0] - a[0]) * d[0] + (m[1] - a[1]) * d[1]) / long;
+                    let foot = [a[0] + d[0] * t, a[1] + d[1] * t];
+                    if t > 0.0 && t < 1.0 && near(foot, m) {
+                        out.push((p, n));
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        (out, area)
+    }
+
+    #[test]
+    fn ground_made_to_meet_is_not_cut_along_a_verge_whatever_the_verges_corner_order() {
+        // A square of ground with a verge along its first edge; the edge is the verge's from its
+        // corner 0 to its corner 2, which its corners' order (0, 1, 2, 3) does not run through.
+        let ground = by_hand(
+            &[
+                [0.0, 0.0],
+                [6.0, 0.0],
+                [0.0, 6.0],
+                [6.0, 6.0],
+                [0.0, -3.0],
+                [6.0, -3.0],
+            ],
+            &[([0, 1, 2, 3], Band::Ground), ([0, 4, 1, 5], Band::Verge)],
+        );
+        let whole = strays(&ground).1;
+        let cut = met(ground);
+        let (stray, area) = strays(&cut);
+        assert!(
+            stray.is_empty(),
+            "points on an edge of a face left whole: {stray:?}"
+        );
+        assert!(
+            cut.faces.len() > 2,
+            "the ground is cut: {} faces",
+            cut.faces.len()
+        );
+        assert!((area - whole).abs() < 1.0e-6, "{area}, it was {whole}");
+    }
+
+    #[test]
+    fn ground_made_to_meet_cuts_a_face_with_a_corner_told_twice_as_its_triangle() {
+        // A triangle of ground laid as a four-cornered face, its corners 0 and 2 a hair apart
+        // (two points where one was meant), with the ground beside it along both its long edges.
+        let hair = 1.0 / f64::from(UNIT);
+        let ground = by_hand(
+            &[
+                [0.0, 0.0],
+                [-6.81, -7.91],
+                [0.0, hair],
+                [-1.61, 1.21],
+                [-3.11, -7.66],
+                [3.0, 3.0],
+            ],
+            &[
+                ([0, 1, 2, 3], Band::Ground),
+                ([0, 4, 1, 1], Band::Ground),
+                ([2, 3, 5, 5], Band::Ground),
+            ],
+        );
+        let whole = strays(&ground).1;
+        let cut = met(ground);
+        let (stray, area) = strays(&cut);
+        assert!(
+            stray.is_empty(),
+            "points on an edge they are no corner of: {stray:?}"
+        );
+        assert!(
+            cut.faces.len() > 3,
+            "the ground is cut: {} faces",
+            cut.faces.len()
+        );
+        assert!((area - whole).abs() < 1.0e-3, "{area}, it was {whole}");
+        // No piece is without an area.
+        for face in &cut.faces {
+            let c = face.corners;
+            let ring: Vec<[f64; 2]> = if c[2] == c[3] {
+                vec![c[0], c[1], c[2]]
+            } else {
+                vec![c[0], c[1], c[3], c[2]]
+            }
+            .into_iter()
+            .map(|p| metres(cut.points[p as usize]))
+            .collect();
+            assert!(
+                twice_area(&ring).abs() > 1.0e-3,
+                "a piece of no area: {ring:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ground_made_to_meet_leaves_a_face_whole_whose_half_is_a_sliver() {
+        // A four-cornered face whose corner 3 lies 3 mm off the line between its corners 1 and
+        // 2: its second triangle is a sliver, and a place on the line between its two triangles
+        // lies all but on the edges of the two triangles of ground beside it.
+        let ground = by_hand(
+            &[
+                [0.0, 0.0],
+                [6.0, 0.0],
+                [0.0, 6.0],
+                [2.002, 4.002],
+                [6.0, 6.0],
+            ],
+            &[
+                ([0, 1, 2, 3], Band::Ground),
+                ([1, 4, 3, 3], Band::Ground),
+                ([3, 4, 2, 2], Band::Ground),
+            ],
+        );
+        let whole = strays(&ground).1;
+        let cut = met(ground);
+        let (stray, area) = strays(&cut);
+        assert!(
+            stray.is_empty(),
+            "points on an edge they are no corner of: {stray:?}"
+        );
+        assert!((area - whole).abs() < 1.0e-6, "{area}, it was {whole}");
     }
 
     #[test]

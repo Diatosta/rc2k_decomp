@@ -118,6 +118,35 @@ pub fn resolve_texts(
                     each(&mut row.name)?;
                 }
             }
+            GameScreen::PlayerResult(result) => {
+                each(&mut result.title)?;
+                each(&mut result.heading)?;
+                each(&mut result.subheading)?;
+                each(&mut result.name)?;
+            }
+            GameScreen::Banner(banner) => {
+                each(&mut banner.title)?;
+                each(&mut banner.text)?;
+            }
+            GameScreen::BestTimes(table) => {
+                each(&mut table.title)?;
+                each(&mut table.heading)?;
+                each(&mut table.subheading)?;
+                for row in &mut table.rows {
+                    each(&mut row.name)?;
+                }
+            }
+            GameScreen::PlayersResults(table) => {
+                each(&mut table.title)?;
+                each(&mut table.heading)?;
+                each(&mut table.subheading)?;
+                if let Some(head) = &mut table.points_heading {
+                    each(head)?;
+                }
+                for row in &mut table.rows {
+                    each(&mut row.name)?;
+                }
+            }
         },
         Decoded::Page(page) => {
             each(&mut page.title)?;

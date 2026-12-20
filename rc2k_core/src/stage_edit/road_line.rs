@@ -4076,6 +4076,16 @@ pub fn build_stage_pictured(
     let mut patch_report: Option<junction_patch::Report> = None;
     let patched = if patch {
         let surface = junction_patch::surface_of(&rank, &preps, &rivals.feet, &laid)?;
+        // The land hangs from the roads' edges as the junctions lay them.
+        for (k, road) in laid.iter_mut().enumerate() {
+            road.land = junction_patch::land_on_surface(
+                &surface,
+                rank[k],
+                &road.land,
+                &road.along,
+                &preps[k].land,
+            )?;
+        }
         let margin: Vec<f64> = preps
             .iter()
             .map(|p| f64::from(p.road.blend_length) / MM)
@@ -4184,8 +4194,9 @@ pub fn build_stage_pictured(
         .collect();
     let land = settle_land(&mut resolved, &laid[..roads], &kept);
     let grain = Grain::of(preps[main].road.land_step, preps[main].road.land_reach);
-    // The roads' own ground cut as finely as the land is laid.
-    let divided = land_grain::divide(&mut resolved, &land, grain, pictures, &kept)?;
+    // The roads' own ground cut as finely as the land is laid; with patch junctions its faces
+    // meet at their corners at every face size.
+    let divided = land_grain::divide(&mut resolved, &land, grain, pictures, &kept, patch)?;
     // The land past the roads' own ground, as one surface with it.
     let filled = land_fill::fill(
         &mut resolved,

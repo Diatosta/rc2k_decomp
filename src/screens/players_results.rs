@@ -1,6 +1,10 @@
 //! The players' stage results pages, with the points column (`draw_players_results_points`) and
 //! without (`draw_players_results`). Both draw the same columns, one row per player in the order
 //! of `results.order`, one per player; the differences are the `Layout`.
+//!
+//! While a program's players' results are open (`menu::program_screen`), the page shows its lines
+//! and rows in place of the game's players: both become the page's `Page` and rows, which alone
+//! the page draws.
 
 use crate::errors::{BadInput, Refused};
 use crate::game_data::players_store::PlayerSlots;
@@ -91,19 +95,10 @@ fn prepare<'a>(
         return Err(BadInput("a stage line past the line buffer").into());
     }
     let units = crate::strings::units::units(o.strings);
-    let mut speeds = Vec::new();
-    for p in &players {
-        let s = crate::strings::append_speed::append_speed(
-            o.string_owners(),
-            p.get().figure,
-            false,
-            units,
-        )?;
-        if !(3..=0x80).contains(&s.len()) {
-            return Err(BadInput("a speed draw_spaced_number refuses").into());
-        }
-        speeds.push(s);
-    }
+    let speeds = players
+        .iter()
+        .map(|p| speed_of(o, p.get().figure, units))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Prepared {
         players,
         base,
@@ -122,7 +117,10 @@ pub fn draw_players_results(
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
     let menus = o.menus;
-    use rc2k_core::screens::players_results::{Page, Row, players_results};
+    use rc2k_core::screens::players_results::{Heading, Page, Row, players_results};
+    if let Some(offer) = crate::menu::program_screen::players_results() {
+        return draw_program_results(o, &offer, canvas);
+    }
     {
         let Prepared {
             players,
@@ -148,8 +146,11 @@ pub fn draw_players_results(
             });
         }
         let page = Page {
-            section: base.title(&system.records().stage_tables())?,
-            stage,
+            heading: Heading::Game {
+                section: base.title(&system.records().stage_tables())?,
+                stage,
+            },
+            points_head: None,
             units_set: crate::strings::units::units(o.strings) != 0,
             show_hours: crate::strings::append_time::show_hours(o.strings),
         };
@@ -164,4 +165,62 @@ pub fn draw_players_results(
             &rows,
         )
     }
+}
+
+/// A program's players' results: its lines, points head and names cut to their places, its cars'
+/// small pictures (each read when the screen was asked for), its speeds as the game's (checked
+/// as the game's are), all before anything is drawn.
+fn draw_program_results(
+    o: crate::owners::Owners<'static>,
+    offer: &crate::menu::program_screen::PlayersOffer,
+    canvas: &mut dyn Canvas,
+) -> Result<(), Refused> {
+    use rc2k_core::screens::players_results::{Font, of_program, players_results};
+    let units = crate::strings::units::units(o.strings);
+    let mut fit = |text: &str, font: Font, room: i32| {
+        let font = match font {
+            Font::Rows => crate::gfx::typefaces::fonts::NAME,
+            Font::Small => crate::gfx::typefaces::fonts::TIME,
+            Font::Stage => crate::gfx::typefaces::fonts::STAGE_TITLE,
+        };
+        crate::screens::program_screen::fit(font, text, room, canvas).0
+    };
+    let (layout, page, rows) = of_program(
+        &offer.table,
+        units != 0,
+        crate::strings::append_time::show_hours(o.strings),
+        &mut fit,
+        &mut |at, mut name| {
+            name.push(0);
+            Ok::<_, Refused>((
+                crate::screens::game_screen::held_name(Some(name))?,
+                offer.cars[at],
+            ))
+        },
+        &mut |tenths| speed_of(o, tenths, units),
+    )?;
+    players_results(
+        &mut crate::screens::game_screen::GameScreen::<_, _, crate::screens::game_screen::HeldText>::new(
+            canvas, o,
+        ),
+        layout,
+        &page,
+        &rows,
+    )?;
+    Ok(())
+}
+
+/// A top speed in tenths of a mile an hour as the page shows it (no unit: the column's head has
+/// it), refused where the game's would be (3 .. 0x80 characters for `draw_spaced_number`).
+fn speed_of(
+    o: crate::owners::Owners<'static>,
+    tenths: u32,
+    units: u32,
+) -> Result<Vec<u8>, Refused> {
+    let speed =
+        crate::strings::append_speed::append_speed(o.string_owners(), tenths, false, units)?;
+    if !(3..=0x80).contains(&speed.len()) {
+        return Err(BadInput("a speed draw_spaced_number refuses").into());
+    }
+    Ok(speed)
 }

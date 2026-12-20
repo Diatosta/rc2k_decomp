@@ -243,7 +243,9 @@ pub(super) fn snapshot(
         Mode::Corner => picked_places(editor),
     };
     let documents = match (&editor.modes.open, for_mode) {
-        (Some(open), Some(mode)) if open.spec.id == mode => entries_of(&open.document),
+        (Some(open), Some(mode)) if open.spec.id == mode => {
+            entries_of(&open.document, &super::program::waiting_ids(editor))
+        }
         _ => Vec::new(),
     };
     let document_revision = match (&editor.modes.open, for_mode) {

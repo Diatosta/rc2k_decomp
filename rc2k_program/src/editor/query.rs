@@ -1195,12 +1195,19 @@ pub struct EntryRecord {
     pub kind: u16,
     /// The values of its fields: [`decode_payload`](super::entry::decode_payload) reads them.
     pub payload: Vec<u8>,
+    /// The entry waits for a build: it is of [`Phase::BeforeBuild`](super::entry::Phase::BeforeBuild)
+    /// and the course shown was built before it was made or last changed (the player builds the
+    /// course again when they choose). A mode's drawing may show what it will do meanwhile.
+    pub waiting: bool,
 }
 
 impl EntryRecord {
     #[doc(hidden)]
     pub fn write(&self, out: &mut Out) {
-        out.u32(self.id).u16(self.kind).blob(&self.payload);
+        out.u32(self.id)
+            .u16(self.kind)
+            .blob(&self.payload)
+            .u8(u8::from(self.waiting));
     }
 
     #[doc(hidden)]
@@ -1209,6 +1216,7 @@ impl EntryRecord {
             id: f.u32()?,
             kind: f.u16()?,
             payload: f.blob()?.to_vec(),
+            waiting: f.u8()? != 0,
         })
     }
 }
@@ -1493,6 +1501,7 @@ mod tests {
                 id: 3,
                 kind: 2,
                 payload: vec![1, 2, 3],
+                waiting: true,
             },
             EntryRecord::write,
             EntryRecord::read,

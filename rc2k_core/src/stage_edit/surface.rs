@@ -324,6 +324,10 @@ const BEND_EASE: f64 = 0.25;
 /// (`Surface::beyond_ground`), in metres.
 const RIM_STEP: f64 = 0.01;
 
+/// Two levels this near one another are one, in metres: a tenth of a millimetre, well under what
+/// a wheel or the eye finds (`Surface::edges_off_own`).
+const SAME_LEVEL: f64 = 1.0e-4;
+
 fn smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -451,6 +455,30 @@ impl Surface {
     /// How far `p` is from the middle of road `road` (in the order of strength), in metres.
     pub(super) fn offset_on(&self, road: usize, p: V2) -> f64 {
         self.roads[road].place(p).offset
+    }
+
+    /// How far the roads' level at the end of the verge of road `road` (in the order of strength)
+    /// lies above (or below) the road's own level at the place `at` of its middle, on each side
+    /// (side 0 lies the way `across`, a unit vector, the other against it; the verges end `inner`
+    /// metres from the middle). Nothing where the road is alone and runs on straight or in a
+    /// bend; where another road's surface reaches the edge, how far that road has drawn it to its
+    /// own, and on the inside of a sharp turn, how far the level has turned towards the road
+    /// after the turn (`level_height`). A hair (`SAME_LEVEL`) is nothing.
+    pub(super) fn edges_off_own(
+        &self,
+        road: usize,
+        at: V2,
+        across: V2,
+        inner: [f64; 2],
+    ) -> [f64; 2] {
+        let laid = &self.roads[road];
+        let own = laid.level(laid.place(at).way);
+        std::array::from_fn(|side| {
+            let out = if side == 0 { inner[0] } else { -inner[1] };
+            let foot = [at[0] + across[0] * out, at[1] + across[1] * out];
+            let off = self.level_height(foot) - own;
+            if off.abs() <= SAME_LEVEL { 0.0 } else { off }
+        })
     }
 
     /// The roads' heights at `p` blended as `hard_height` says, with each road's sidewalk lift
