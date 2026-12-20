@@ -185,7 +185,7 @@ const TOPICS: [Topic; 28] = [
             Block::Heading("A wall"),
             Block::Bullets(&[
                 "Walls are lines: pick the Lines tool (4), start a wall line with a click on the ground and click point after point; Fence, Wall, Stands and Tree wall set its size and make, Apply (Enter) builds it.",
-                "Thickness 0 is a thin wall; above 0 it is a solid block that many metres thick, with a top and closed ends. Stands puts the block across the line or to its left or right, and Sides and Top are two pictures. Layers pile more heights and pictures on the first.",
+                "Thickness 0 is a thin wall; above 0 it is a solid block that many metres thick, with a top and closed ends. Stands puts the block across the line or to its left or right, and Sides and Top are two pictures. Layers pile more heights and pictures on the first. A thin wall can be One side only (as the game's walls are: one face towards the road, seen from the right of the way the line runs, or from the left with Face the other way).",
                 "Select a wall's face (Move tool) and press Take the layers from the picked wall to copy a tree wall's layers. Select faces and press Wall line from the picked faces' corners to start a wall line through their corners (a wall's faces: along its foot, with the wall's look).",
             ]),
             Block::Heading("Good to know"),
