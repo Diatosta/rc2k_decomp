@@ -1146,30 +1146,45 @@ fn waiting_banner(ui: &Ui, editor: &mut Editor, frame: &Frame) {
             right = right.min(x - frame.gap);
         }
     }
-    let x = (left + (right - left - wide) / 2.0).max(left);
-    let flags = WindowFlags::NO_TITLE_BAR
+    let room = (right - left).max(frame.em * 10.0);
+    // Too narrow a view part for the line: the words wrap and the button goes under them.
+    let narrow = wide > room;
+    let x = (left + (room - wide.min(room)) / 2.0).max(left);
+    let mut flags = WindowFlags::NO_TITLE_BAR
         | WindowFlags::NO_RESIZE
         | WindowFlags::NO_MOVE
         | WindowFlags::NO_SCROLLBAR
         | WindowFlags::NO_COLLAPSE
-        | WindowFlags::NO_SAVED_SETTINGS
-        | WindowFlags::ALWAYS_AUTO_RESIZE;
+        | WindowFlags::NO_SAVED_SETTINGS;
+    if !narrow {
+        flags |= WindowFlags::ALWAYS_AUTO_RESIZE;
+    }
     let fill = ui.push_style_color(StyleColor::WindowBg, BANNER_FILL);
     let mut build = false;
-    ui.window("Not built##waiting_banner")
+    let mut window = ui
+        .window("Not built##waiting_banner")
         .flags(flags)
-        .position([x, frame.top + frame.gap], Condition::Always)
-        .build(|| {
+        .position([x, frame.top + frame.gap], Condition::Always);
+    if narrow {
+        window = window.size([room, 0.0], Condition::Always);
+    }
+    window.build(|| {
+        if narrow {
+            let colour = ui.push_style_color(StyleColor::Text, UNSAVED);
+            ui.text_wrapped(&notice);
+            drop(colour);
+        } else {
             ui.text_colored(UNSAVED, &notice);
             ui.same_line();
-            build = ui.small_button(button);
-            if ui.is_item_hovered() {
-                super::hint::tip(
-                    ui,
-                    "Builds the course from the document as it is now (it can take a while; you can go on working). Until then the course shown is the one built before these changes.",
-                );
-            }
-        });
+        }
+        build = ui.small_button(button);
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Builds the course from the document as it is now (it can take a while; you can go on working). Until then the course shown is the one built before these changes.",
+            );
+        }
+    });
     drop(fill);
     if build {
         super::program::ask_first_phase(editor);
