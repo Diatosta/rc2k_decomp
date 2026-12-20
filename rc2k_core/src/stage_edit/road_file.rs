@@ -19,7 +19,9 @@ use super::lines::{LinePoint, Poles, Spec, Wall};
 use super::lines_tie::Tie;
 use super::look::Look;
 use super::road_blend::PictureBlend;
-use super::road_line::{DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, JunctionBuild, LandBuild, Road};
+use super::road_line::{
+    CornerFill, DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, JunctionBuild, LandBuild, Road,
+};
 use super::road_looks::PictureTurns;
 use super::road_over::Fades;
 use super::road_route::RoadEnds;
@@ -78,6 +80,8 @@ pub struct RoadText {
     pub blend_length: i32,
     #[serde(default, skip_serializing_if = "JunctionBuild::is_default")]
     pub junctions: JunctionBuild,
+    #[serde(default, skip_serializing_if = "CornerFill::is_default")]
+    pub corner_fill: CornerFill,
     #[serde(default, skip_serializing_if = "RoadEnds::is_default")]
     pub ends: RoadEnds,
     #[serde(default, skip_serializing_if = "LandBuild::is_default")]
@@ -156,6 +160,7 @@ impl RoadText {
             kerb_radius: road.kerb_radius,
             blend_length: road.blend_length,
             junctions: road.junctions,
+            corner_fill: road.corner_fill,
             ends: road.ends,
             land: road.land,
             land_step: road.land_step,
@@ -198,6 +203,7 @@ impl RoadText {
             kerb_radius: self.kerb_radius,
             blend_length: self.blend_length,
             junctions: self.junctions,
+            corner_fill: self.corner_fill,
             ends: self.ends,
             land: self.land,
             land_step: self.land_step,
