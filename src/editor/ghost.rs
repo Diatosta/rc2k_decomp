@@ -6,7 +6,7 @@ use super::panel::{Screen, along, game_place};
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::stage_edit::image::{Point, is_drawn};
-use rc2k_core::stage_edit::objects::Model;
+use rc2k_core::stage_edit::objects::{Model, Stance};
 use rc2k_core::stage_edit::pick::pick;
 
 /// The ghost's colour (red, green, blue) and how much of it shows.
@@ -46,7 +46,9 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
         return;
     };
     let at = along(&ray, ground.distance);
-    model_ghost(ui, screen, &entry.thumb.model, at, editor.objects.yaw());
+    // As the object will stand: the record it is put with, at the tool's turn.
+    let stance = Stance::of(&entry.choice.record).turned(editor.objects.yaw());
+    model_ghost(ui, screen, &entry.thumb.model, at, &stance);
 }
 
 /// The selected objects drawn as ghosts at the turn that is being made (R), where they stand.
@@ -74,14 +76,20 @@ fn turning(ui: &Ui, screen: &Screen, editor: &Editor) {
             continue;
         };
         if let Some(entry) = editor.objects.catalogue.entry(kind) {
-            model_ghost(ui, screen, &entry.thumb.model, at, yaw);
+            model_ghost(
+                ui,
+                screen,
+                &entry.thumb.model,
+                at,
+                &Stance::of(record).turned(yaw),
+            );
         }
     }
 }
 
-/// `model` drawn as a ghost standing at `at`, turned `yaw`.
-fn model_ghost(ui: &Ui, screen: &Screen, model: &Model, at: Point, yaw: u8) {
-    let placed = model.placed(at, yaw);
+/// `model` drawn as a ghost standing at `at` as `stance` stands it (where a race draws it).
+fn model_ghost(ui: &Ui, screen: &Screen, model: &Model, at: Point, stance: &Stance) {
+    let placed = model.placed(at, stance);
     // Each face as the window sees it, far ones first so that near ones cover them.
     let mut shown: Vec<(f64, Vec<[f32; 2]>, f32)> = Vec::new();
     for face in &model.faces {
