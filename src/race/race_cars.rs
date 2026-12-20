@@ -208,7 +208,8 @@ fn word(n: usize) -> &'static std::ffi::CStr {
 /// `car_data_text` each 'l' or 'L' followed by two digits (0 for none) is a stage's line; on
 /// `stage_number`'s, from three places on, three-digit numbers four apart go into
 /// `stage_car_numbers` and are summed into `stage_car_total`, up to the text's end or a non-digit.
-/// Refuses more than 0x100 numbers (worked out before anything is written).
+/// Refuses more than 0x100 numbers (worked out before anything is written). In the arcade a mod's
+/// level that gives a share of the clock (`race::arcade_level`) has the numbers scaled by it.
 pub(super) fn read_stage_car_numbers(race: &Race, base_metres: u32) -> Result<(), Refused> {
     let physics = &race.physics;
     // Logic in `rc2k_core::race::stage::stage_car_numbers`.
@@ -225,6 +226,23 @@ pub(super) fn read_stage_car_numbers(race: &Race, base_metres: u32) -> Result<()
             mod_stage_numbers(race, &found.numbers, base_metres)?.unwrap_or(found.numbers)
         }
         None => found.numbers,
+    };
+    // A mod's arcade level may give a share of the clock (none for the game's own levels, whose
+    // numbers stay as they are).
+    let numbers = if race.shared.vars().run_kind == 2 {
+        let level = crate::race::arcade_level::get();
+        let scaled = level.clock_numbers(&numbers);
+        if let Some(share) = level.clock {
+            crate::program_log::log(&format!(
+                "race::race_cars: the level's clock share {}: {} s in all of {}",
+                f64::from(share) / 1000.0,
+                scaled.iter().sum::<u32>(),
+                numbers.iter().sum::<u32>()
+            ));
+        }
+        scaled
+    } else {
+        numbers
     };
     let mut total = 0u32;
     for (k, &n) in numbers.iter().enumerate() {
@@ -613,7 +631,7 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     let pick = |table: Listed, n: u32| race.shared.tables().dword_from(table, n as usize);
     let by_rally = |table: Listed| pick(table, rally);
     // A mod's rally may set its level's number of rivals and their pace.
-    let own = crate::race::arcade_rivals::get();
+    let own = crate::race::arcade_level::get();
     let cars: u32 = match own.rivals {
         Some(n) => n,
         None => by_rally(Listed::ArcadeCarsByRally)?,
@@ -649,11 +667,22 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     {
         race.shared.tables_mut().start_place = cars;
     }
-    // A short level of a mod reads the tables back from the last of six.
-    race.shared.tables_mut().best_place = pick(
-        Listed::BestPlaceByStage,
-        stage_in + crate::race::arcade_shift::get(),
-    )?;
+    // A course of several stages starts at its first joined stage's best place (the race moves it
+    // on as the player crosses into the next); a course with no places known has the last
+    // stage's of a level, the first place; a short level of a mod reads the tables back from the
+    // last of six.
+    let best_place = match crate::race::course_best_place::set_up(race)? {
+        Some(first) => first,
+        None if crate::race::program_course::is_active() => pick(
+            Listed::BestPlaceByStage,
+            rc2k_core::race::route_best_place::STEPS as u32 - 1,
+        )?,
+        None => pick(
+            Listed::BestPlaceByStage,
+            stage_in + crate::race::arcade_shift::get(),
+        )?,
+    };
+    race.shared.tables_mut().best_place = best_place;
     text(w(3), false);
     number(cars, false);
     text(w(4), false);
