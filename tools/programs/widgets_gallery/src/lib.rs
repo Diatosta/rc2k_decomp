@@ -2,7 +2,8 @@
 //! opens a page with every widget a program's page can show, three more pages for the results
 //! layout, the two-column layout and a carousel of pictures, and a fifth page whose buttons show
 //! the game's own screens (its question, its welcome picture, its choice of players, the rally
-//! modes menu's ring, the stage choice, the stage page, the itinerary, the results table, a
+//! modes menu's ring, the stage choice, the stage page, the itinerary, the results table (also
+//! with a points column), a
 //! driver's result page, the banner, the players' results with and without points) with the mod's
 //! words, picture and offer.
 //!
@@ -75,6 +76,7 @@ const SHOW_BANNER: u32 = 25;
 const SHOW_PLAYERS_RESULTS: u32 = 26;
 const SHOW_PLAYERS_POINTS: u32 = 27;
 const SHOW_BEST_TIMES: u32 = 28;
+const SHOW_STANDINGS: u32 = 29;
 const LIST_ROW_ON: u32 = 21;
 const LIST_ROW_OFF: u32 = 22;
 const TABLE_ROW_1: u32 = 101;
@@ -96,6 +98,7 @@ const PLAYER_RESULT_SCREEN: u64 = 10;
 const BANNER_SCREEN: u64 = 11;
 const PLAYERS_RESULTS_SCREEN: u64 = 12;
 const BEST_TIMES_SCREEN: u64 = 13;
+const STANDINGS_SCREEN: u64 = 14;
 
 // What the widgets show. The program runs for as long as the mod is on, so its statics keep
 // their values from one call to the next (they start again when the game starts).
@@ -203,6 +206,7 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
         (SHOW_PLAYERS_RESULTS, PageValue::None) => return Ok(players_results_screen(false)),
         (SHOW_PLAYERS_POINTS, PageValue::None) => return Ok(players_results_screen(true)),
         (SHOW_BEST_TIMES, PageValue::None) => return Ok(best_times_screen()),
+        (SHOW_STANDINGS, PageValue::None) => return Ok(standings_screen()),
         // Anything else (a list or table row picked, a question answered no) changes nothing.
         _ => {}
     }
@@ -600,6 +604,7 @@ fn screens_page() -> Page {
             button(SHOW_PLAYERS_RESULTS, "text:show_players_results"),
             button(SHOW_PLAYERS_POINTS, "text:show_players_points"),
             button(SHOW_BEST_TIMES, "text:show_best_times"),
+            button(SHOW_STANDINGS, "text:show_standings"),
             Widget::Fact {
                 label: "text:last_answer".into(),
                 value: LAST_ANSWER.with_borrow(Clone::clone),
@@ -835,6 +840,45 @@ fn results_screen() -> Action {
     )))
 }
 
+/// The game's results table as the mod's own standings: the gallery's drivers ranked by the
+/// mod's points, each with the rally's time, and a points column under the mod's own head in
+/// the place of the gaps. The program ranks the rows and gives every figure: the game works
+/// out none, and the rows need not be in the order of their times. `Continue` or `Back` comes to
+/// `screen_closed` with the token `STANDINGS_SCREEN`.
+fn standings_screen() -> Action {
+    // The mod's points after three stages: the drivers' places in it are not those of their
+    // times.
+    const POINTS: [u32; 12] = [31, 34, 22, 25, 18, 20, 12, 15, 8, 10, 4, 6];
+    let mut rows: Vec<(u32, ResultRow)> = RESULTS_DRIVERS
+        .iter()
+        .zip(POINTS)
+        .map(|(&(name, nation, car, ms), points)| {
+            let mut row = ResultRow::new(name, nation, car, ResultTime::Time(ms));
+            row.points = points;
+            (points, row)
+        })
+        .collect();
+    let mut player = ResultRow::new("text:rs_player", 0, "game:2", ResultTime::Time(3_995_010));
+    player.marked = true;
+    player.points = 23;
+    rows.push((player.points, player));
+    // The most points first.
+    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    // `st_title` is "Standings", `sp_heading` "The gallery's own rally", `rs_line` "After three
+    // stages", `pp_points` "Score".
+    let mut table = ResultsTable::new(
+        "text:st_title",
+        "text:sp_heading",
+        rows.into_iter().map(|(_, row)| row).collect(),
+    );
+    table.subheading = "text:rs_line".into();
+    table.points_heading = Some("text:pp_points".into());
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        STANDINGS_SCREEN,
+        GameScreen::Results(table),
+    )))
+}
+
 /// The game's result page of one driver with the mod's own rally: the player's time and top
 /// speed after the gallery's stage. `Continue` or `Back` comes to `screen_closed` with the token
 /// `PLAYER_RESULT_SCREEN`.
@@ -950,7 +994,8 @@ fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
             | PLAYER_RESULT_SCREEN
             | BANNER_SCREEN
             | PLAYERS_RESULTS_SCREEN
-            | BEST_TIMES_SCREEN,
+            | BEST_TIMES_SCREEN
+            | STANDINGS_SCREEN,
             ScreenAnswer::Continue,
         ) => "text:answer_continue".to_owned(),
         // The choices give what the player took.

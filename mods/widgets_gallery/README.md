@@ -14,6 +14,7 @@ choice of players offering two to four, the rally modes menu's ring with five ob
 locked), the stage choice with two of the game's rallies, the page before a stage with the mod's own words over
 one of the game's stages, the same page turning through three stages, the itinerary of a rally of the mod's own, and
 the results table of that rally (fifteen drivers, the player's row marked, opened on its page of ten), the
+same table as the mod's standings (a points column of the mod's own in the place of the gaps), the
 player's result page after that rally's stage (time and top speed), the arcade's banner with the mod's words, and
 the results of three players of that stage (as the time trial's, and with a points column of the mod's own), and
 the time trial's best times with the mod's own list (the player's time marked).

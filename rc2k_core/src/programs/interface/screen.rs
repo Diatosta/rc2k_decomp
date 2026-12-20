@@ -311,12 +311,15 @@ fn check_results(table: &ResultsTable) -> Result<(), Refusal> {
         MAX_STAGE_HEADING_CHARS,
         true,
     )?;
+    check_points_heading("results table", table.points_heading.as_deref())?;
     let count = table.rows.len();
     if count == 0 || count > MAX_RESULTS_ROWS {
         return Err(Refusal::new(format!(
             "shows a results table of {count} rows, and a results table has 1 to {MAX_RESULTS_ROWS}"
         )));
     }
+    // With a points column the rows are in the program's order: no gap is shown.
+    let ranked_by_time = table.points_heading.is_none();
     let mut last_time: Option<u32> = Some(0);
     for (n, row) in table.rows.iter().enumerate() {
         check_words(
@@ -332,12 +335,19 @@ fn check_results(table: &ResultsTable) -> Result<(), Refusal> {
             )));
         }
         check_id("a car id", &row.car, MAX_ID_BYTES)?;
+        if row.points > MAX_RESULT_POINTS {
+            return Err(Refusal::new(format!(
+                "gives row {n} of its results table {} points, and the most is {MAX_RESULT_POINTS}",
+                row.points
+            )));
+        }
         match (row.time, last_time) {
             (ResultTime::Time(ms), _) if ms > MAX_RESULT_TIME_MS => {
                 return Err(Refusal::new(format!(
                     "gives row {n} of its results table a time of {ms} ms, and the most is {MAX_RESULT_TIME_MS}"
                 )));
             }
+            (_, _) if !ranked_by_time => {}
             (ResultTime::Time(_), None) => {
                 return Err(Refusal::new(format!(
                     "gives row {n} of its results table a time after a row without one: the rows with a time come first"
@@ -353,6 +363,25 @@ fn check_results(table: &ResultsTable) -> Result<(), Refusal> {
         }
     }
     Ok(())
+}
+
+/// The head of a points column of a program's `table` (none: no column): the program's own words,
+/// within a column head's length.
+fn check_points_heading(table: &str, head: Option<&str>) -> Result<(), Refusal> {
+    let Some(head) = head else {
+        return Ok(());
+    };
+    if head.is_empty() {
+        return Err(Refusal::new(format!(
+            "gives the points column of its {table} an empty head: no column is None"
+        )));
+    }
+    check_words(
+        "points column's head",
+        head,
+        MAX_COLUMN_HEADING_CHARS,
+        false,
+    )
 }
 
 /// A program's result page of one driver: its own title and heading, as a results table's; the
@@ -434,19 +463,7 @@ fn check_players_results(table: &PlayersTable) -> Result<(), Refusal> {
         MAX_STAGE_HEADING_CHARS,
         true,
     )?;
-    if let Some(head) = &table.points_heading {
-        if head.is_empty() {
-            return Err(Refusal::new(
-                "gives the points column of its players' results an empty head: no column is None",
-            ));
-        }
-        check_words(
-            "points column's head",
-            head,
-            MAX_COLUMN_HEADING_CHARS,
-            false,
-        )?;
-    }
+    check_points_heading("players' results", table.points_heading.as_deref())?;
     let count = table.rows.len();
     if count == 0 || count > MAX_PLAYERS {
         return Err(Refusal::new(format!(
@@ -875,7 +892,45 @@ mod tests {
         let slower_first = vec![row(ResultTime::Time(2)), row(ResultTime::Time(1))];
         assert!(why(slower_first, &|_| {}).contains("faster than the row before"));
         let untimed_first = vec![row(ResultTime::Retired), row(ResultTime::Time(1))];
-        assert!(why(untimed_first, &|_| {}).contains("after a row without one"));
+        assert!(why(untimed_first.clone(), &|_| {}).contains("after a row without one"));
+        // A points column: the rows in the program's order, the points within the game's.
+        let points = |t: &mut ResultsTable| t.points_heading = Some("Points".into());
+        assert!(table(untimed_first, &points).is_ok());
+        assert!(
+            table(
+                vec![row(ResultTime::Time(2)), row(ResultTime::Time(1))],
+                &points
+            )
+            .is_ok()
+        );
+        assert!(
+            table(one(), &|t| {
+                points(t);
+                t.rows[0].points = MAX_RESULT_POINTS;
+            })
+            .is_ok()
+        );
+        assert!(
+            why(one(), &|t| {
+                points(t);
+                t.rows[0].points = MAX_RESULT_POINTS + 1;
+            })
+            .contains("points")
+        );
+        assert!(
+            why(one(), &|t| t.rows[0].points = MAX_RESULT_POINTS + 1).contains("points"),
+            "points past the game's, shown or not"
+        );
+        assert!(why(one(), &|t| t.points_heading = Some(String::new())).contains("empty head"));
+        assert!(
+            table(one(), &|t| t.points_heading =
+                Some("p".repeat(MAX_COLUMN_HEADING_CHARS + 1)))
+            .is_err()
+        );
+        assert!(
+            table(vec![row(ResultTime::Time(MAX_RESULT_TIME_MS + 1))], &points).is_err(),
+            "a time past the game's, ranked or not"
+        );
         assert_eq!(
             answer(
                 &GameScreen::Results(ResultsTable::new("R", "H", one())),

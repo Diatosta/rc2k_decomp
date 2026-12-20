@@ -114,6 +114,9 @@ pub fn resolve_texts(
                 each(&mut table.title)?;
                 each(&mut table.heading)?;
                 each(&mut table.subheading)?;
+                if let Some(head) = &mut table.points_heading {
+                    each(head)?;
+                }
                 for row in &mut table.rows {
                     each(&mut row.name)?;
                 }

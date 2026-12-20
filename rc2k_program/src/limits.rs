@@ -825,12 +825,14 @@ pub const MAX_TOP_SPEED: u32 = 5_000;
 /// ([`Banner::text`](crate::screen::Banner::text)). An answer over it is refused, and the program
 /// is stopped. Words too wide for the screen are cut.
 pub const MAX_BANNER_CHARS: usize = 64;
-/// The most points a row of a program's players' results may give
-/// ([`PlayersRow::points`](crate::screen::PlayersRow::points)). An answer over it is refused,
-/// and the program is stopped.
+/// The most points a row of a program's players' results or results table may give
+/// ([`PlayersRow::points`](crate::screen::PlayersRow::points),
+/// [`ResultRow::points`](crate::screen::ResultRow::points)). An answer over it is refused, and
+/// the program is stopped.
 pub const MAX_RESULT_POINTS: u32 = 99_999;
 /// The most characters of the head a program gives a column of the game's results
-/// ([`PlayersTable::points_heading`](crate::screen::PlayersTable::points_heading)). An answer
+/// ([`PlayersTable::points_heading`](crate::screen::PlayersTable::points_heading),
+/// [`ResultsTable::points_heading`](crate::screen::ResultsTable::points_heading)). An answer
 /// over it is refused, and the program is stopped. A head too wide for its column is cut.
 pub const MAX_COLUMN_HEADING_CHARS: usize = 16;
 /// The most times of a program's best times

@@ -232,6 +232,8 @@ pub enum GameScreen {
     /// rally, with the ranked drivers ten to a page, each with the place, the flag, the name, the
     /// car's small picture, the time and the gap to the first. The title, the two lines over the
     /// table and the rows are the program's ([`ResultsTable`]); the column heads are the game's.
+    /// With [`ResultsTable::points_heading`] the gap's column holds the rows' points instead,
+    /// under the program's head.
     ///
     /// The page opens on the ten rows that hold the first marked row
     /// ([`ResultRow::marked`]), or on the first ten. Down moves to the page selector under the
@@ -345,12 +347,14 @@ impl GameScreen {
                     .text(&table.title)
                     .text(&table.heading)
                     .text(&table.subheading);
+                crate::action::write_option_text(out, table.points_heading.as_deref());
                 out.count(table.rows.len());
                 for row in &table.rows {
                     out.text(&row.name)
                         .u8(row.nation)
                         .text(&row.car)
-                        .bool(row.marked);
+                        .bool(row.marked)
+                        .u32(row.points);
                     row.time.write(out);
                 }
             }
@@ -508,6 +512,7 @@ impl GameScreen {
                 let title = String::from(f.text()?);
                 let heading = String::from(f.text()?);
                 let subheading = String::from(f.text()?);
+                let points_heading = crate::action::read_option_text(f)?;
                 let count = f.u16()?;
                 let mut rows = Vec::new();
                 for _ in 0..count {
@@ -516,6 +521,7 @@ impl GameScreen {
                         nation: f.u8()?,
                         car: String::from(f.text()?),
                         marked: f.bool()?,
+                        points: f.u32()?,
                         time: ResultTime::read(f)?,
                     });
                 }
@@ -523,6 +529,7 @@ impl GameScreen {
                     title,
                     heading,
                     subheading,
+                    points_heading,
                     rows,
                 })
             }
@@ -935,18 +942,28 @@ pub struct ResultsTable {
     /// [`MAX_STAGE_HEADING_CHARS`](crate::limits::MAX_STAGE_HEADING_CHARS) characters, cut to its
     /// place. Empty: no second line, as on the game's results of a whole rally.
     pub subheading: String,
+    /// The head of a points column: 1 to
+    /// [`MAX_COLUMN_HEADING_CHARS`](crate::limits::MAX_COLUMN_HEADING_CHARS) characters, cut to
+    /// its place, the program's own words for what the numbers are. The column stands where the
+    /// gap to the first is shown otherwise, and holds each row's [`ResultRow::points`]; the
+    /// table then shows no gaps. `None`: no points column, the gaps shown. An empty head stops
+    /// the program.
+    pub points_heading: Option<String>,
     /// The rows, first place first: 1 to
     /// [`MAX_RESULTS_ROWS`](crate::limits::MAX_RESULTS_ROWS). They are numbered 1, 2, 3 down the
-    /// list. The rows with a time come first, each no faster than the one before it (the gap
-    /// shown is a row's time less the first row's); the rows without one
+    /// list.
+    ///
+    /// Without a points column, the rows with a time come first, each no faster than the one
+    /// before it (the gap shown is a row's time less the first row's); the rows without one
     /// ([`ResultTime::NotFinished`], [`ResultTime::Retired`]) come after them. A list out of that
-    /// order stops the program.
+    /// order stops the program. With a points column the rows are in the program's own order
+    /// (by its points, say): the game ranks nothing.
     pub rows: Vec<ResultRow>,
 }
 
 impl ResultsTable {
     /// The table of `rows` under the title `title` and the heading `heading`, with no second
-    /// line. Set the fields to change the rest.
+    /// line and no points column. Set the fields to change the rest.
     pub fn new(
         title: impl Into<String>,
         heading: impl Into<String>,
@@ -956,6 +973,7 @@ impl ResultsTable {
             title: title.into(),
             heading: heading.into(),
             subheading: String::new(),
+            points_heading: None,
             rows,
         }
     }
@@ -982,11 +1000,16 @@ pub struct ResultRow {
     /// `true`: the row is drawn in the game's marked colours, as the game marks the players' own
     /// rows. The page opens on the first marked row.
     pub marked: bool,
+    /// The row's points, shown in the points column when the table has one
+    /// ([`ResultsTable::points_heading`]): 0 to
+    /// [`MAX_RESULT_POINTS`](crate::limits::MAX_RESULT_POINTS). The program gives them: the game
+    /// works out none.
+    pub points: u32,
 }
 
 impl ResultRow {
     /// The row of the driver `name` of the nationality `nation` in the car `car`, with the time
-    /// `time`, not marked. Set the fields to change the rest.
+    /// `time`, not marked, with 0 points. Set the fields to change the rest.
     pub fn new(
         name: impl Into<String>,
         nation: u8,
@@ -999,6 +1022,7 @@ impl ResultRow {
             car: car.into(),
             time,
             marked: false,
+            points: 0,
         }
     }
 }
@@ -1413,7 +1437,7 @@ impl ScreenClosedIn {
 mod tests {
     use super::*;
 
-    fn samples() -> [ScreenSpec; 15] {
+    fn samples() -> [ScreenSpec; 16] {
         let mut question = Question::new("Sure?");
         question.title = "Leave".into();
         let mut picture = PictureScreen::new(PictureSource::Own("programs/a.png".into()));
@@ -1465,6 +1489,10 @@ mod tests {
             ],
         );
         results.subheading = "Stage 2/6: Quarry run".into();
+        let mut standings = results.clone();
+        standings.points_heading = Some("text:points".into());
+        standings.rows[0].points = 99_999;
+        standings.rows[2].points = 7;
         let mut player = PlayerResult::new("Result", "Cup rally", "text:me", 3, "sample:van");
         player.subheading = "Stage 1/1: Quarry run".into();
         player.time = Some(183_450);
@@ -1513,6 +1541,7 @@ mod tests {
             ),
             ScreenSpec::new(8, GameScreen::Itinerary(itinerary)),
             ScreenSpec::new(9, GameScreen::Results(results)),
+            ScreenSpec::new(15, GameScreen::Results(standings)),
             ScreenSpec::new(10, GameScreen::PlayerResult(player)),
             ScreenSpec::new(
                 11,

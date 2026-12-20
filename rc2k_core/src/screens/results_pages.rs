@@ -75,17 +75,22 @@ pub struct Row<T> {
     pub time: u32,
     pub nation: u32,
     pub car: u32,
+    /// The row's points, drawn when the page has a points column (`ResultsView::points_head`).
+    pub points: u32,
 }
 
 /// What one results page shows, whether the game's ranked times or a program's table: its
 /// heading, the time the gaps are from (`first`), the list's row the page starts at
-/// (`first_row`, from 1) and the page's rows, at most `PAGE_ROWS`.
+/// (`first_row`, from 1), the page's rows, at most `PAGE_ROWS`, and the head of a points column
+/// (a program's own words, the game's bytes with no NUL) when the page has one: the column stands
+/// in the gaps' place.
 #[derive(Clone, Debug)]
 pub struct ResultsView<T> {
     pub heading: Heading,
     pub first: u32,
     pub first_row: u32,
     pub rows: Vec<Row<T>>,
+    pub points_head: Option<Vec<u8>>,
 }
 
 /// The most pixels a program's heading line takes: it ends where the game's ends, and starts
@@ -93,6 +98,12 @@ pub struct ResultsView<T> {
 pub const HEADING_ROOM: i32 = 520;
 /// The most pixels a program's name takes: its column, up to the car's picture.
 pub const NAME_ROOM: i32 = 0x1AE - 0xFA - 4;
+/// Where a points column's head and figures end (their font ends a text at the x it is given): where
+/// the gaps end.
+const POINTS_X: i32 = 0x2D5;
+/// The most pixels a program's points head takes: the head's row is clear right of the time's
+/// head.
+pub const POINTS_HEAD_ROOM: i32 = 0x90;
 
 /// The first row of the page a program's table opens on: the page of ten that holds its first
 /// marked row, as the game's own results open on the player's page; the first page when no row
@@ -107,7 +118,8 @@ impl<T> ResultsView<T> {
     /// player's language): `fit(text, font, room)` gives a text's bytes cut to `room` pixels in
     /// `font`, `row_of(row, name)` the row's name to draw and its car's sprite number (the
     /// game's look-ups). The rows are numbered down the list from 1; the gaps are from the first
-    /// row's time; a time is shown in hundredths of a second.
+    /// row's time; a time is shown in hundredths of a second. With a points head the page has a
+    /// points column in the gaps' place.
     pub fn of_program<E>(
         table: &rc2k_program::screen::ResultsTable,
         first_row: u32,
@@ -156,13 +168,19 @@ impl<T> ResultsView<T> {
                 time,
                 nation: u32::from(row.nation),
                 car,
+                points: row.points,
             });
         }
+        let points_head = table
+            .points_heading
+            .as_ref()
+            .map(|head| fit(head, Font::Place, POINTS_HEAD_ROOM));
         Ok(ResultsView {
             heading,
             first,
             first_row,
             rows,
+            points_head,
         })
     }
 }
@@ -190,6 +208,9 @@ pub fn results_page<S: Screen<Font = Font, Work = Work>>(
     s.string(Font::Place, 0x484, 0xC8, 0xDC)?;
     s.string(Font::Name, 0x485, 0xFA, 0xDC)?;
     s.string(Font::Name, 0x47F, 0x1F4, 0xDC)?;
+    if let Some(head) = &view.points_head {
+        s.line(Font::Place, head, POINTS_X, 0xDC)?;
+    }
     s.keep(Work::Row, first_row);
     s.keep(Work::RowEnd, first_row.wrapping_add(PAGE_ROWS));
     let mut y = 0xF0i32;
@@ -206,11 +227,14 @@ pub fn results_page<S: Screen<Font = Font, Work = Work>>(
             y = s.string(name, id, 0x1EF, y)?.y;
         } else {
             s.time_line(time_font, &time(r.time, show_hours), 0x258, y)?;
-            if r.position != 1 {
+            if view.points_head.is_none() && r.position != 1 {
                 let gap = r.time.wrapping_sub(first);
                 y = s.string(place, 0x579, 0x276, y)?.y;
                 s.time_line(time_font, &time(gap, show_hours), 0x2E4, y)?;
             }
+        }
+        if view.points_head.is_some() {
+            y = s.line(place, &decimal(r.points, Pad::None), POINTS_X, y)?.y;
         }
         s.sprite(flag_glyph(r.nation), 0xD2, y)?;
         s.sprite(car_glyph(r.car), 0x1AE, y)?;
@@ -493,6 +517,7 @@ mod tests {
             time: 1000 + 100 * n,
             nation: n,
             car: 0x18,
+            points: 0,
         };
         let rows = [
             row(0, false, true),
@@ -508,6 +533,7 @@ mod tests {
             first: 1000,
             first_row: 3,
             rows: rows.to_vec(),
+            points_head: None,
         };
         results_page(&mut s, &view, false).unwrap();
         assert_eq!(s.0[0], "Title s4ea 0x310 0x30");
@@ -600,6 +626,54 @@ mod tests {
         assert_eq!(s.0[0], "StageName \"Cup rally\\0\" 0x2eb 0x77");
         assert_eq!(s.0[1], "StageName \"Stage 1/6\\0\" 0x2eb 0x91");
         assert!(!s.0.iter().any(|line| line.starts_with("Title")));
+    }
+
+    #[test]
+    fn a_programs_points_column_stands_in_the_gaps_place_under_its_own_head() {
+        use rc2k_program::screen::{ResultRow, ResultTime, ResultsTable};
+        let mut rows = vec![
+            ResultRow::new("Ann", 0, "game:1", ResultTime::Time(70_000)),
+            ResultRow::new("Bo", 1, "game:1", ResultTime::Time(60_000)),
+            ResultRow::new("Cy", 2, "game:1", ResultTime::Retired),
+        ];
+        for (row, points) in rows.iter_mut().zip([25, 18, 0]) {
+            row.points = points;
+        }
+        let mut table = ResultsTable::new("Standings", "Cup", rows);
+        table.points_heading = Some("Pts".into());
+        let mut fitted = Vec::new();
+        let view = ResultsView::of_program(
+            &table,
+            1,
+            &mut |text, font, room| {
+                fitted.push((text.to_owned(), font, room));
+                text.as_bytes().to_vec()
+            },
+            &mut |at, _| Ok::<_, ()>((at as u32, 0x18)),
+        )
+        .unwrap();
+        assert_eq!(view.points_head.as_deref(), Some(&b"Pts"[..]));
+        assert!(fitted.contains(&("Pts".to_owned(), Font::Place, POINTS_HEAD_ROOM)));
+        assert_eq!(view.rows[1].points, 18);
+        let mut s = Record::default();
+        results_page(&mut s, &view, false).unwrap();
+        assert!(s.0.contains(&"Place \"Pts\\0\" 0x2d5 0xdc".to_string()));
+        assert!(s.0.contains(&"Place \"25\\0\" 0x2d5 0xf0".to_string()));
+        assert!(s.0.contains(&"Place \"18\\0\" 0x2d5 0x109".to_string()));
+        assert!(s.0.contains(&"Place \"0\\0\" 0x2d5 0x122".to_string()));
+        assert!(
+            !s.0.iter().any(|line| line.contains("s579")),
+            "no gap: the points stand in its place"
+        );
+        // Without a head the page is the game's: gaps, no points.
+        let view = ResultsView {
+            points_head: None,
+            ..view
+        };
+        let mut s = Record::default();
+        results_page(&mut s, &view, false).unwrap();
+        assert!(s.0.iter().any(|line| line.contains("s579")));
+        assert!(!s.0.iter().any(|line| line.contains("0x2d5")));
     }
 
     #[test]
