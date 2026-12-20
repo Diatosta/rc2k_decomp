@@ -27,7 +27,7 @@ use rc2k_core::mods::manifest::PieceRaces;
 use rc2k_core::mods::var_files::ModFile;
 use rc2k_core::programs::hud::geometry::{Shapes, shapes_of};
 use rc2k_core::programs::hud::options::{ModPieces, PieceOptions, Row, Saved};
-use rc2k_core::programs::hud::replace::{ReplacedSet, VIEWS, option_bit};
+use rc2k_core::programs::hud::replace::{Replaceable, ReplacedSet, VIEWS, option_bit};
 use rc2k_core::programs::hud::timing::{Cached, Governor, due};
 use rc2k_core::programs::hud::view::ViewBox;
 use rc2k_core::programs::interface::draw::DrawContext;
@@ -201,6 +201,12 @@ fn part_of(race: &Race, views: u32, player: usize, screen: (u32, u32)) -> Option
     split.and_then(|split| split.part_of(views, player as u32, screen))
 }
 
+/// The part of the screen the overview map is drawn in: the quarter that a race of three players
+/// leaves free. None in any other race.
+fn free_part(race: &Race, views: u32, screen: (u32, u32)) -> Option<PlayerPart> {
+    crate::race::split_layout::shown_split(race, views)?.free_part(views, screen)
+}
+
 /// What a view's list was made for: any change of it makes the list old. The shapes are kept in
 /// screen pixels, so the view's place and size on the screen count, not only its size in units.
 fn key_of(view: &ViewBox, options: &PieceOptions, player: usize) -> u64 {
@@ -237,7 +243,13 @@ fn snapshot_of(
     player: usize,
     said: &mut HashSet<String>,
 ) -> Option<rc2k_core::race::snapshot::RaceSnapshot> {
-    match crate::race::snapshot::take(race, o.race.effects.get(), player, Some(o.string_owners())) {
+    match crate::race::snapshot::take(
+        race,
+        o.race.effects.get(),
+        player,
+        Some(o.string_owners()),
+        o.input,
+    ) {
         Ok(snapshot) => Some(snapshot),
         Err(e) => {
             if said.insert(format!("snapshot {player}")) {
@@ -458,11 +470,24 @@ pub(crate) fn draw(
         };
         let players = (0..VIEWS).filter(|view| drawn_in[*view]);
         for player in players {
-            let part = piece
-                .def
-                .per_player
-                .then(|| part_of(race, views, player, screen))
-                .flatten();
+            // The overview map has the quarter no player has for its view; a piece of the mod that
+            // replaces it is not called where there is none.
+            let overview = piece.def.replaces == Some(Replaceable::OverviewMap);
+            let part = if overview {
+                let Some(free) = free_part(race, views, screen) else {
+                    engine
+                        .entries
+                        .remove(&(piece.mod_id.clone(), piece.def.id.clone(), player));
+                    continue;
+                };
+                Some(free)
+            } else {
+                piece
+                    .def
+                    .per_player
+                    .then(|| part_of(race, views, player, screen))
+                    .flatten()
+            };
             let usable = crate::hud::safe_inset::get(screen, part);
             let rect = part.map_or([0, 0, screen.0, screen.1], |p| {
                 [p.x, p.y, p.width, p.height]
@@ -489,6 +514,12 @@ pub(crate) fn draw(
                 engine.entries.remove(&slot);
                 continue;
             };
+            // A piece that stands in for one of the game's with a moment of its own (the pause,
+            // the question, the tyre change) is called only while the game's piece would show.
+            if piece.def.replaces.is_some_and(|game| !snapshot.is_up(game)) {
+                engine.entries.remove(&slot);
+                continue;
+            }
             let cars = snapshot.states(inputs);
             let map = if inputs.has(HudInput::Map) {
                 maps.entry(player)
@@ -770,7 +801,6 @@ mod tests {
     }
 
     use rc2k_core::hud::pieces::{MAP_AREA, REV_COUNTER};
-    use rc2k_core::programs::hud::replace::Replaceable;
 
     #[test]
     fn a_piece_replaces_the_games_where_it_is_drawn_and_the_games_switch_holds_for_it() {

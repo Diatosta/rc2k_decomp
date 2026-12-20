@@ -1536,12 +1536,13 @@ at its start.
 | `name` | The name on the HUD page. |
 | `per_player` | `true`: called for each view the piece is on for; `false` (the default): once, over the whole screen. |
 | `default_on` | Whether the piece is on until the player says otherwise (default `true`). |
-| `replaces` | The piece of the game's HUD this one is drawn instead of: one of the eleven below. |
+| `replaces` | The piece of the game's HUD this one is drawn instead of: one of the fifteen below. |
 | `races` | `"all"` (the default): every race and replay. `"own"`: only races on a course the mod's own program built, or a program of a mod that depends on it. |
 | `options` | The rows on the HUD page, from `players`, `scale`, `x`, `y`. All four when left out. |
 
-A piece with `replaces` has the `players` row alone when `options` is left out. A mod has at most 3 pieces (the HUD
-page has 12 rows, 4 for each), and no two pieces of one mod replace the same piece of the game. The manifest's keys are
+A piece with `replaces` has the `players` row alone when `options` is left out. A mod has at most 12 pieces, and their
+rows together at most 12 (the HUD page has 12 rows: a piece with all four takes four, a piece that replaces one of the
+game's takes one), and no two pieces of one mod replace the same piece of the game. The manifest's keys are
 on [mod.toml](Mod-manifest#hud_pieces).
 
 The program gives the piece's function and the inputs it draws from in one call:
@@ -1598,7 +1599,10 @@ asked for is 0, empty or `None`. Ask for what the piece draws and no more.
 | `Map` | `map` (`RaceMap`): `pixels_per_metre` (0.096 on the game's maps), `width` and `height` (map pixels, 2048 on the game's), `window` (the part of the map the game's picture `Map` holds now, 128 by 128 map pixels round the viewed car, north up), `route` (the middle of the road in map pixels, at most 512 points, thinned evenly when longer) and `cars` (each with `slot`, `x` and `y` in map pixels from the map's top left corner, `heading` in radians, 0 up the map, growing clockwise, and `driver` and `marker_color` as above) | the cars every frame; the route never during a race |
 | `PaceNotes` | `notes`: the signs of the notes the co-driver has called, the nearest first, at most 4, each 0 to 15 (the number of the game's picture `PaceNote`) | when the co-driver calls a note or one is passed |
 | `StartLights` | `start_lights`: the lights lit in the countdown, 0 to 5; `None` before the countdown, after the start and after a false start | during the countdown |
-| `Messages` | `message`: the message the game shows the car's driver now, in the game's language, at most 128 characters; `None` when there is none | when the game shows or takes away a message |
+| `Messages` | `message`: the message the game shows the car's driver now, in the game's language, at most 128 characters; `None` when there is none. Not the pause notice and the question to retire, which have inputs of their own | when the game shows or takes away a message |
+| `Pause` | `pause`: the words of the notice a paused race shows, in the game's language; `None` when the race is not paused | when the race is paused or goes on |
+| `QuitQuestion` | `quit_question`: the words of the question whether to retire ("Retire? (y/n)"), in the game's language; `None` when it is not asked | when the question is asked or answered |
+| `TyreChange` | `tyre_change` (`TyreChange`): `wheel` (the first wheel the change is for, 0 front left, 1 front right, 2 rear left, 3 rear right; `None` once the wheels are on and the time is shown), `progress` (0 to 1, how far the wheel has turned, 0 with its mark straight up), `stage` (`Waiting`, `Turning`, `Done`) and `time_ms` (the time of the change once it is `Done`; 0 before); `None` when the car is under no change | every frame of a change |
 
 A `CoursePlace` role is start (1), split (2) or finish (3). A car's `figures` are the figure it made at each place it
 crossed after the first (the place in the field, as the game's split colours are made). None of it depends on a mod: a
@@ -1667,7 +1671,7 @@ render is what it was.
 
 ### Replacing a piece of the game's HUD
 
-`replaces = "<id>"` makes the piece be drawn instead of one of the game's own. The game has eleven that a mod may
+`replaces = "<id>"` makes the piece be drawn instead of one of the game's own. The game has fifteen that a mod may
 replace.
 
 | `replaces` | Place (x, y) | Size | Kept to | Shows | Input that carries it |
@@ -1683,6 +1687,10 @@ replace.
 | `gear` | 9, 533 | 46 by 60 | bottom left | the gear in its frame | `Engine` |
 | `speed` | 67, 575 | 60 by 15 | bottom left | the speed in figures | `Speed` |
 | `minimap` | 642, 440 | 126 by 128 | bottom right | the map round the car, turning with it, and the other players' cars | `Map` |
+| `pause` | 220, 132 | 360 by 25 | centre | the notice of a paused race, while it lasts | `Pause` |
+| `quit_question` | 220, 132 | 360 by 25 | centre | the question whether to retire, while it is asked | `QuitQuestion` |
+| `tyre_change` | 0, 0 | the whole view | the whole view | the screen of a roadside tyre change: the wheel turning, what is written round it, the time | `TyreChange` |
+| `overview_map` | the free quarter | the quarter | the quarter no player has | the whole course's map, with a marker for each player | `Map` |
 
 The places are those of the game's piece with one player on the screen, in the units a drawing is made in (a view 600
 units high and 800 wide at 4:3), measured from the view's top left corner. The game keeps the pieces of the left to the
@@ -1714,7 +1722,142 @@ The rules:
   is not.
 - **The bar.** A piece that replaces `progress_bar` should read `bar` to draw between the same two places as the game's
   bar; the game's bar keeps its end caps at their size and stretches its middle.
-- An id that is none of the eleven is refused with the list.
+- An id that is none of the fifteen is refused with the list.
+- **Pieces of a moment.** The last four are drawn for a moment only, and the game calls the program for them only while
+  it lasts, so a piece need not look for it: `pause` while the race is paused, `quit_question` while the question is
+  asked, `tyre_change` while a change is under way, `overview_map` in a race of three players. A piece that replaces one
+  of them has no switch of the player's in the game's HUD options.
+- **Notices.** The pause notice and the question to retire are two of the game's notices (the strips `messages`
+  replaces): each notice is drawn by one piece. A mod that replaces `messages` and not `pause` or `quit_question` leaves
+  the game to draw those two, and `message` never holds their words (`pause` and `quit_question` do). The question's
+  keys, and the pictures of the controller's buttons the game draws beside it, are the game's: a piece that replaces
+  `quit_question` draws the question and the game's own hint and buttons are not drawn (the keys answer as ever).
+- **The tyre change.** The game's screen is a whole-screen drawing (the dark backdrop, the title, the turning wheel and
+  the prompt); the piece replaces all of it, so it draws a backdrop of its own. The change itself, its timing and its
+  result are the game's and a replay shows no different. The change follows a lost wheel once the car has stood still
+  for a while, in a race driven alone: the first car's view.
+- **The overview map.** In a race of three players the screen's fourth quarter is free, and the game shows the whole
+  course there. The piece is drawn once for the race (`per_player = false`; a manifest that says `true` is refused), and
+  its view is that quarter: `view.width` and `view.height` are the quarter's, 600 units high as ever, measured from its
+  top left corner. It is told `Map`: `map.route` in map pixels from the map's top left corner (the whole course, at most
+  512 points) and every car's place, so a piece fits the route's box into the quarter and moves the markers each frame.
+
+#### Example: the pieces of a moment and the overview map
+
+`mod.toml` of a mod that replaces the pause notice, the question to retire, the tyre change and the overview map (the
+sample [dash_hud](Sample-mods) has them all, drawn):
+
+<!-- example: manifest -->
+```toml
+id = "moments"
+name = "Moments"
+version = "1.0.0"
+author = "Your name"
+description = "Its own pause notice, question to retire, tyre change and overview map."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/moments.wasm"
+api = 1
+kind = "interface"
+
+[[hud_pieces]]
+id = "pause"
+name = "Pause notice"
+per_player = true
+replaces = "pause"
+
+[[hud_pieces]]
+id = "quit_question"
+name = "Question to retire"
+per_player = true
+replaces = "quit_question"
+
+[[hud_pieces]]
+id = "tyre_change"
+name = "Tyre change"
+per_player = true
+replaces = "tyre_change"
+
+[[hud_pieces]]
+id = "overview_map"
+name = "Overview map"
+per_player = false
+replaces = "overview_map"
+```
+
+The program asks for the input that carries each, and the handler is called only while its moment lasts:
+
+```rust
+handlers.hud_frame("pause", &[HudInput::Pause], draw_pause);
+handlers.hud_frame("tyre_change", &[HudInput::TyreChange], draw_tyre_change);
+handlers.hud_frame("overview_map", &[HudInput::Map], draw_overview);
+
+fn draw_pause(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
+    // The game's words in the player's language; `None` for a car that shows no pause.
+    let Some(words) = frame.viewed_car().and_then(|car| car.pause.clone()) else {
+        return Ok(Vec::new());
+    };
+    Ok(vec![
+        DrawCmd::Anchor(Anchor { h: HAnchor::Centre, v: VAnchor::Top }),
+        DrawCmd::Rect {
+            rect: RectF { x: -180.0, y: 124.0, w: 360.0, h: 50.0 },
+            color: [12, 18, 56, 235],
+        },
+        DrawCmd::Text {
+            font: Font::Game(1),
+            text: words,
+            at: Point { x: 0.0, y: 136.0 },
+            size: 26.0,
+            align: TextAlign::Centre,
+            color: [255, 255, 255, 255],
+        },
+    ])
+}
+
+fn draw_tyre_change(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
+    let Some(change) = frame.viewed_car().and_then(|car| car.tyre_change) else {
+        return Ok(Vec::new());
+    };
+    // `progress` is 0 with the wheel's mark straight up and 1 after a whole turn clockwise.
+    let angle = change.progress * core::f32::consts::TAU - core::f32::consts::FRAC_PI_2;
+    let (sin, cos) = angle.sin_cos();
+    Ok(vec![
+        DrawCmd::Anchor(Anchor { h: HAnchor::Centre, v: VAnchor::Middle }),
+        DrawCmd::Line {
+            from: Point { x: 0.0, y: 0.0 },
+            to: Point { x: 100.0 * cos, y: 100.0 * sin },
+            width: 8.0,
+            color: [255, 140, 30, 255],
+        },
+    ])
+}
+
+fn draw_overview(frame: HudFrameIn) -> Result<Vec<DrawCmd>, Failure> {
+    // `frame.view` is the free quarter: draw the route from its top left corner, fitted to the quarter.
+    let Some(map) = &frame.map else {
+        return Ok(Vec::new());
+    };
+    let (width, height) = (frame.view.width, frame.view.height);
+    let scale = width.min(height) * 0.9 / map.width.max(map.height);
+    let place = |x: f32, y: f32| Point { x: x * scale, y: y * scale };
+    let mut drawing = vec![DrawCmd::Anchor(Anchor { h: HAnchor::Left, v: VAnchor::Top })];
+    // Every sixth point of the route: at most 86 lines of 4 vertices.
+    let points: Vec<Point> = map.route.iter().step_by(6).map(|p| place(p.x, p.y)).collect();
+    for pair in points.windows(2) {
+        drawing.push(DrawCmd::Line {
+            from: pair[0],
+            to: pair[1],
+            width: 3.0,
+            color: [200, 205, 220, 255],
+        });
+    }
+    Ok(drawing)
+}
+```
+
+Each list must stay in the vertex budget (512 vertices, a line 4), so the overview thins a route of up to 512 points. The
+question to retire is drawn in the same way from `car.quit_question`.
 
 A piece that replaces one of the game's pictures a piece uses (the dial, the gear frame, the digits) can draw the game's
 own picture ([Pictures](#pictures)), so that only what changes is the mod's.

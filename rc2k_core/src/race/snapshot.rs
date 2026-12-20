@@ -8,7 +8,8 @@
 //! (`rc2k_program::hud::HudInput`, `CarSnapshot::state`).
 
 use crate::hud::drivers::Seat;
-use rc2k_program::hud::{CarState, Engine, HudInput, HudInputs, Rival};
+use crate::programs::hud::replace::Replaceable;
+use rc2k_program::hud::{CarState, Engine, HudInput, HudInputs, Rival, TyreChange};
 use rc2k_program::limits::{
     DAMAGE_GAUGES, MAX_COURSE_PLACES, MAX_HUD_CARS, MAX_HUD_MESSAGE_CHARS, MAX_PACE_NOTES,
     MAX_SPLITS, WHEELS,
@@ -225,6 +226,12 @@ pub struct RawCar {
     pub start_lights: Option<u32>,
     /// The message shown to the car's driver.
     pub message: Option<String>,
+    /// The notice of a paused race the car shows.
+    pub pause: Option<String>,
+    /// The question to retire the car shows.
+    pub quit_question: Option<String>,
+    /// The roadside tyre change the car is under.
+    pub tyre_change: Option<TyreChange>,
 }
 
 /// The figures of a car's engine, as its block and its kind's record hold them.
@@ -327,6 +334,9 @@ pub struct CarSnapshot {
     pub notes: Vec<u8>,
     pub start_lights: Option<u8>,
     pub message: Option<String>,
+    pub pause: Option<String>,
+    pub quit_question: Option<String>,
+    pub tyre_change: Option<TyreChange>,
 }
 
 impl CarSnapshot {
@@ -381,10 +391,17 @@ impl CarSnapshot {
                 .map(|&mark| ((mark - 1) % NOTE_SIGNS) as u8)
                 .collect(),
             start_lights: raw.start_lights.map(|lit| lit.min(MOST_START_LIGHTS) as u8),
-            message: raw
-                .message
-                .as_ref()
-                .map(|text| text.chars().take(MAX_HUD_MESSAGE_CHARS).collect()),
+            message: raw.message.as_deref().map(held),
+            pause: raw.pause.as_deref().map(held),
+            quit_question: raw.quit_question.as_deref().map(held),
+            tyre_change: raw.tyre_change.map(|change| TyreChange {
+                progress: if change.progress.is_finite() {
+                    change.progress.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                ..change
+            }),
         })
     }
 
@@ -440,6 +457,21 @@ impl CarSnapshot {
             } else {
                 None
             },
+            pause: if inputs.has(HudInput::Pause) {
+                self.pause.clone()
+            } else {
+                None
+            },
+            quit_question: if inputs.has(HudInput::QuitQuestion) {
+                self.quit_question.clone()
+            } else {
+                None
+            },
+            tyre_change: if inputs.has(HudInput::TyreChange) {
+                self.tyre_change
+            } else {
+                None
+            },
         }
     }
 
@@ -447,6 +479,11 @@ impl CarSnapshot {
     pub fn tyre_wear(&self) -> [u8; WHEELS] {
         std::array::from_fn(|k| self.damage[TYRE_GAUGES.start + k].min(100) as u8)
     }
+}
+
+/// A text as a program is told of it: held to the length a record has room for.
+fn held(text: &str) -> String {
+    text.chars().take(MAX_HUD_MESSAGE_CHARS).collect()
 }
 
 /// A rival as a program is told of it: the cap's label number and the gap in milliseconds.
@@ -510,6 +547,19 @@ impl RaceSnapshot {
             .expect("checked when made")
     }
 
+    /// Whether the moment of the game's piece `piece` is on in this view: the view's car shows
+    /// the pause notice, asks whether to retire, or is under a tyre change. A piece of the game's
+    /// with no moment of its own is always on.
+    pub fn is_up(&self, piece: Replaceable) -> bool {
+        let car = self.viewed();
+        match piece {
+            Replaceable::Pause => car.pause.is_some(),
+            Replaceable::QuitQuestion => car.quit_question.is_some(),
+            Replaceable::TyreChange => car.tyre_change.is_some(),
+            _ => true,
+        }
+    }
+
     /// The cars a program that asked for `inputs` is told of.
     pub fn states(&self, inputs: HudInputs) -> Vec<CarState> {
         self.cars.iter().map(|c| c.state(inputs)).collect()
@@ -552,6 +602,9 @@ mod tests {
             marks: [4, 13, 0, 0],
             start_lights: Some(2),
             message: Some("GO!".to_owned()),
+            pause: None,
+            quit_question: None,
+            tyre_change: None,
         }
     }
 
@@ -753,6 +806,74 @@ mod tests {
         assert_eq!(engine.engine.map(|e| e.max_rpm), Some(8500.0));
         assert_eq!((engine.rpm, engine.gear), (0.0, 0));
         assert_eq!((times.stage_ms, times.splits.len()), (61_500, 2));
+    }
+
+    #[test]
+    fn the_notices_and_the_tyre_change_are_told_to_the_piece_that_asked() {
+        use rc2k_program::hud::TyreStage;
+        let car = CarSnapshot::from_raw(&RawCar {
+            message: None,
+            pause: Some("PAUSED".to_owned()),
+            quit_question: Some("y".repeat(500)),
+            tyre_change: Some(TyreChange {
+                wheel: Some(1),
+                progress: f32::NAN,
+                stage: TyreStage::Turning,
+                time_ms: 0,
+            }),
+            ..raw()
+        })
+        .unwrap();
+        let only = |input| car.state(HudInputs::of(&[input]));
+        let pause = only(HudInput::Pause);
+        assert_eq!(pause.pause.as_deref(), Some("PAUSED"));
+        assert!(pause.quit_question.is_none() && pause.tyre_change.is_none());
+        let quit = only(HudInput::QuitQuestion);
+        assert_eq!(
+            quit.quit_question.map(|q| q.chars().count()),
+            Some(MAX_HUD_MESSAGE_CHARS)
+        );
+        assert!(quit.pause.is_none());
+        // A turn that is no number is a wheel upright.
+        let tyre = only(HudInput::TyreChange);
+        assert_eq!(tyre.tyre_change.map(|t| t.progress), Some(0.0));
+        assert!(tyre.pause.is_none());
+        assert_eq!(car.state(HudInputs::NONE).tyre_change, None);
+        assert!(only(HudInput::Messages).message.is_none());
+    }
+
+    #[test]
+    fn a_pieces_moment_is_on_while_the_view_shows_it() {
+        use rc2k_program::hud::TyreStage;
+        let view = ViewSnapshot {
+            player: 0,
+            car: 2,
+            camera: 1,
+            weather: Weather::Clear,
+            metric: false,
+        };
+        let race = |raw: RawCar| {
+            RaceSnapshot::new(view, vec![CarSnapshot::from_raw(&raw).unwrap()]).unwrap()
+        };
+        let plain = race(raw());
+        let paused = race(RawCar {
+            pause: Some("PAUSED".to_owned()),
+            ..raw()
+        });
+        let changing = race(RawCar {
+            tyre_change: Some(TyreChange {
+                wheel: None,
+                progress: 1.0,
+                stage: TyreStage::Done,
+                time_ms: 1200,
+            }),
+            ..raw()
+        });
+        assert!(!plain.is_up(Replaceable::Pause) && paused.is_up(Replaceable::Pause));
+        assert!(!plain.is_up(Replaceable::QuitQuestion));
+        assert!(!paused.is_up(Replaceable::TyreChange) && changing.is_up(Replaceable::TyreChange));
+        // The pieces of the dash are always on.
+        assert!(plain.is_up(Replaceable::Gear) && plain.is_up(Replaceable::OverviewMap));
     }
 
     #[test]

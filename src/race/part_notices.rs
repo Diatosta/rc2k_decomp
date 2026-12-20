@@ -58,15 +58,16 @@ pub fn draw(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
         let Some(part) = split.part_of(views, view, size) else {
             continue;
         };
-        // A mod's piece may stand in for a view's notice.
-        if crate::hud::replaced::is(crate::hud::replaced::Replaceable::Messages, view as usize) {
-            continue;
-        }
         let Some(car) = car_of(race, view as usize) else {
             continue;
         };
         let blocks = race.car_blocks();
         let car = &blocks.cars[car];
+        // A mod's piece may stand in for a view's notice.
+        let piece = rc2k_core::programs::hud::replace::notice_piece(car.notice_last);
+        if crate::hud::replaced::is(piece, view as usize) {
+            continue;
+        }
         let shown = rc2k_core::hud::strips::strip(
             car.view_covered,
             car.notice_shown,
