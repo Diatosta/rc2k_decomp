@@ -21,6 +21,7 @@ pub mod entries;
 pub mod face_runs;
 pub mod floating;
 pub mod game;
+pub mod ground_under;
 pub mod join_doc;
 pub mod join_edit;
 pub mod join_frame;

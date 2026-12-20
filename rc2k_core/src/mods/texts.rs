@@ -10,6 +10,11 @@
 //! default language, then in any other the mod has; a key no language has refuses the mod (a
 //! program's key, asked for while it runs, stops the program). A mod with no `lang/` folder has no
 //! keys: a text that names one is refused.
+//!
+//! A file a mod gives in more than one language (a program's speech) is kept beside the language
+//! files: the version of `programs/forest.wav` in Portuguese is `lang/pt/programs/forest.wav`
+//! (`language_version`). Which is played follows the texts' order (`Texts::version_of`): the
+//! game's language, the default language, the file with no language, then any other language.
 
 use std::collections::BTreeMap;
 
@@ -272,6 +277,50 @@ impl Texts {
     }
 }
 
+/// The path of the version in the language `code` of a mod's file `path`: the file's own path
+/// under the language's folder, `lang/<code>/<path>`.
+pub fn language_version(code: &str, path: &str) -> String {
+    format!("{FOLDER}{code}/{path}")
+}
+
+impl Texts {
+    /// The files that may stand for the mod's file `path` for a player whose game is in
+    /// `game_language`, in the order they are taken: its version in the game's language, in the
+    /// mod's default language (`default_language`, else `en`), the file itself (with no
+    /// language), then its version in each other language the mod has texts in.
+    pub fn versions_of(&self, game_language: &str, path: &str) -> Vec<String> {
+        let default = if self.default.is_empty() {
+            DEFAULT_LANGUAGE
+        } else {
+            self.default.as_str()
+        };
+        let wanted = code_of(game_language);
+        let mut versions = vec![
+            language_version(&wanted, path),
+            language_version(default, path),
+            path.to_owned(),
+        ];
+        versions.extend(self.codes().map(|code| language_version(code, path)));
+        let mut seen = std::collections::BTreeSet::new();
+        versions.retain(|version| seen.insert(version.clone()));
+        versions
+    }
+
+    /// The file that stands for the mod's file `path` for a player whose game is in
+    /// `game_language`: the first of `versions_of` the mod holds (`holds`). None: the mod has
+    /// the file in no language and not without one.
+    pub fn version_of(
+        &self,
+        game_language: &str,
+        path: &str,
+        holds: impl Fn(&str) -> bool,
+    ) -> Option<String> {
+        self.versions_of(game_language, path)
+            .into_iter()
+            .find(|version| holds(version))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -415,5 +464,68 @@ mod tests {
         assert_eq!(code_of_key("lang/pt.toml"), Some("pt"));
         assert_eq!(code_of_key("lang/sub/pt.toml"), None);
         assert_eq!(code_of_key("lang/pt.txt"), None);
+    }
+
+    #[test]
+    fn a_file_in_several_languages_is_taken_in_the_games_then_the_defaults_then_without_one() {
+        let texts = two();
+        let path = "programs/moor.wav";
+        assert_eq!(language_version("pt", path), "lang/pt/programs/moor.wav");
+        assert_eq!(
+            texts.versions_of("portuges", path),
+            [
+                "lang/pt/programs/moor.wav",
+                "lang/en/programs/moor.wav",
+                "programs/moor.wav"
+            ]
+        );
+        let holds = |keys: &'static [&'static str]| move |key: &str| keys.contains(&key);
+        let all = &[
+            "programs/moor.wav",
+            "lang/pt/programs/moor.wav",
+            "lang/en/programs/moor.wav",
+        ];
+        // The game's language first, then the default language's.
+        assert_eq!(
+            texts.version_of("portuges", path, holds(all)).as_deref(),
+            Some("lang/pt/programs/moor.wav")
+        );
+        assert_eq!(
+            texts.version_of("german", path, holds(all)).as_deref(),
+            Some("lang/en/programs/moor.wav")
+        );
+        // One speech with no language stays valid, and is taken before another language's.
+        let plain = &["programs/moor.wav", "lang/pt/programs/moor.wav"];
+        assert_eq!(
+            texts.version_of("german", path, holds(plain)).as_deref(),
+            Some("programs/moor.wav")
+        );
+        // Only another language's: that one.
+        let other = &["lang/pt/programs/moor.wav"];
+        assert_eq!(
+            texts.version_of("english", path, holds(other)).as_deref(),
+            Some("lang/pt/programs/moor.wav")
+        );
+        assert_eq!(texts.version_of("english", path, holds(&[])), None);
+        // A mod with no language files: the game's language, then English, then the file.
+        let none = Texts::default();
+        assert_eq!(
+            none.versions_of("french", path),
+            [
+                "lang/fr/programs/moor.wav",
+                "lang/en/programs/moor.wav",
+                "programs/moor.wav"
+            ]
+        );
+        // A default other than English comes before the file with no language.
+        let pt_default = Texts::from_files(Some("pt"), &files(&[("pt", "a = \"A\"")])).unwrap();
+        assert_eq!(
+            pt_default.versions_of("english", path),
+            [
+                "lang/en/programs/moor.wav",
+                "lang/pt/programs/moor.wav",
+                "programs/moor.wav"
+            ]
+        );
     }
 }

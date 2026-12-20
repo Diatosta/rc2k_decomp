@@ -71,6 +71,31 @@ the mod has.
 The language is read when the mods are read: a change of the game's language (a mod that replaces the language files) shows
 in the mod's texts after the mods are read again.
 
+## Speeches in several languages
+
+A program's speech (a series' welcome and its rallies' welcomes, a picture screen: see
+[Interface programs](Program-interface#a-series-of-rallies)) is named by one path, `programs/forest_speech.wav`. Its
+version in a language is the same path under that language's folder, `lang/<code>/`, the codes being those of the language
+files:
+
+```text
+my_mod/
+  lang/en.toml
+  lang/pt.toml
+  programs/forest_speech.wav            the speech with no language (here English)
+  lang/pt/programs/forest_speech.wav    the same words in Portuguese
+  lang/fr/programs/forest_speech.wav    and in French (a language with no texts file may have speeches)
+```
+
+```rust
+rally.speech = Some("programs/forest_speech.wav".into()); // the program names the file with no language
+```
+
+The game plays, in this order, the first the mod has: the version in the game's language, the version in the mod's
+default language, the file itself, then the version in any other language the mod has texts in. One file with no language
+is enough, and a mod may give only versions in languages (then the path itself need not exist). A speech the mod has in
+no form refuses the race that names it. The version is chosen when the series (or the screen) begins.
+
 ## Limits and refusals
 
 A language file is at most 64 KB and 1000 keys; a text is at most 400 characters with no control character and does not

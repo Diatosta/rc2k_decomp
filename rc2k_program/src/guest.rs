@@ -413,8 +413,12 @@ fn query_bytes(
     let mut out = crate::wire::Out::new(1);
     args.write(&mut out);
     let told = out.finish().map_err(|_| Error::BadArgument)?;
-    let mut answer = std::vec![0u8; room];
-    // SAFETY: both ranges are of live slices; the game checks them against the memory again.
+    // The room is not filled first: a room as large as a call's answers may be costs no more than
+    // the answer the game writes into it.
+    let mut answer: std::vec::Vec<u8> = std::vec::Vec::with_capacity(room);
+    // SAFETY: the args range is a live slice's; the answer range is the vector's own allocation of
+    // `room` bytes, which the game writes from its start. The game checks both against the memory
+    // again.
     let got = unsafe {
         raw::query(
             topic,
@@ -422,10 +426,16 @@ fn query_bytes(
             told.as_ptr(),
             told.len(),
             answer.as_mut_ptr(),
-            answer.len(),
+            room,
         )
     };
-    answer.truncate(Error::count(got)?);
+    let got = Error::count(got)?;
+    if got > room {
+        return Err(Error::Unexpected);
+    }
+    // SAFETY: the game wrote `got` bytes from the allocation's start, and `got` is within its
+    // capacity.
+    unsafe { answer.set_len(got) };
     Ok(answer)
 }
 

@@ -7,7 +7,7 @@ use super::panel::Screen;
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
 use rc2k_core::stage_edit::lines::{Line, LinePoint, Spec};
-use rc2k_core::stage_edit::lines_tie::{MOST_DISTANCE, Tie, lies_along, retie};
+use rc2k_core::stage_edit::lines_tie::{MOST_DISTANCE, Tie, TieSide, lies_along, retie};
 use rc2k_core::stage_edit::new_stage;
 use rc2k_core::stage_edit::road_line::{Road, RoadSide, TieRoad, tie_roads};
 use std::sync::Arc;
@@ -167,7 +167,7 @@ fn first_tie(line: &Line, road_id: u32, road: &TieRoad) -> Tie {
     let (from, to) = (a.min(b), a.max(b));
     let tie = Tie {
         road: road_id,
-        side,
+        side: side.into(),
         from: (from * 1000.0).round() as i32,
         to: (to * 1000.0).round() as i32,
         distance: ((away * 1000.0).round() as i32).clamp(0, MOST_DISTANCE),
@@ -177,6 +177,54 @@ fn first_tie(line: &Line, road_id: u32, road: &TieRoad) -> Tie {
     } else {
         tie
     }
+}
+
+/// A new wall line tied to road line `road_id` along the whole road, on the side of the road
+/// `place` (a ground place in millimetres) is on, else on its right: one step.
+pub(super) fn wall_along(editor: &mut Editor, road_id: u32, place: Option<[i32; 2]>) {
+    let roads = match roads(editor) {
+        Ok(roads) => roads,
+        Err(why) => {
+            editor.refuse(format!("no wall made: {why}"));
+            return;
+        }
+    };
+    let Some(road) = roads.iter().find(|r| r.0 == road_id).map(|r| &r.1) else {
+        editor.refuse("no wall made: the road line has no road now");
+        return;
+    };
+    let side = place.map_or(RoadSide::Right, |p| {
+        road.nearest([f64::from(p[0]) / 1000.0, f64::from(p[1]) / 1000.0])
+            .1
+    });
+    let id = editor.next_line_id();
+    let (wall, took) = super::lines::new_wall(editor);
+    let mut line = Line::new(id, Spec::Wall(wall));
+    let tie = Tie::along_all(road_id, side, road.length(), FIRST_DISTANCE);
+    let tied = match retie(&tie, road, &line.label()) {
+        Ok(tied) => tied,
+        Err(why) => {
+            editor.refuse(format!("no wall made: {}", why.0));
+            return;
+        }
+    };
+    line.tie = Some(tie);
+    line.points = tied.points;
+    let label = line.label();
+    let mut lines = editor.session.lines().to_vec();
+    lines.push(line);
+    editor.lines.current = Some(id);
+    editor.lines.selected.clear();
+    set_lines(editor, lines);
+    editor.refusal = None;
+    let mut said = vec![format!(
+        "{label} made along {} on its {} (Apply builds it)",
+        road_name(editor, road_id),
+        side.label()
+    )];
+    said.extend(took);
+    said.extend(tied.notes);
+    editor.message = said.join("; ");
 }
 
 /// The line `line_id` is tied by `tie`: its points are worked out from the road, one step. What is
@@ -221,12 +269,12 @@ pub(super) fn set_tie(editor: &mut Editor, line_id: u32, tie: Tie) {
 }
 
 /// Where the three handles of a tied line are, as ground places in metres: the start, the end and
-/// the middle (the distance from the road's edge).
+/// the middle (the distance from the road's edge), on the first of its sides.
 fn handle_places(tie: &Tie, road: &TieRoad) -> [[f64; 2]; 3] {
     let from = f64::from(tie.from) / 1000.0;
     let to = (f64::from(tie.to) / 1000.0).min(road.length());
     let metres = f64::from(tie.distance) / 1000.0;
-    [from, to, (from + to) / 2.0].map(|way| road.place(tie.side, way, metres))
+    [from, to, (from + to) / 2.0].map(|way| road.place(tie.side.handles(), way, metres))
 }
 
 /// The tie of the line being edited with the road it is tied to, when it is tied and the road is
@@ -350,7 +398,7 @@ pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
         }
         Handle::Distance => {
             // Across the road the line stays on its own side, as near as the road's edge.
-            drag.now.distance = if side == tie.side {
+            drag.now.distance = if tie.side.takes(side) {
                 mm(away).clamp(0, MOST_DISTANCE)
             } else {
                 0
@@ -551,7 +599,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
         return;
     };
     ui.text("Side of the road:");
-    for side in [RoadSide::Right, RoadSide::Left] {
+    for side in TieSide::ALL {
         ui.same_line();
         if ui.radio_button_bool(format!("{}##tieside", side.label()), tie.side == side)
             && tie.side != side
@@ -564,6 +612,16 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
     }
     if let Some(mm) = super::lines::metres_field(ui, "To (m along the road)##tieto", tie.to) {
         set_tie(editor, line.id, Tie { to: mm, ..tie }.clamped());
+    }
+    let whole = Tie::along_all(tie.road, tie.side, road.length(), tie.distance);
+    if ui.button("Whole road##tiewhole") && (tie.from, tie.to) != (whole.from, whole.to) {
+        set_tie(editor, line.id, whole);
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "The line goes along the whole road, from its start to its end.",
+        );
     }
     if let Some(mm) =
         super::lines::metres_field(ui, "From the road's edge (m)##tiedist", tie.distance)

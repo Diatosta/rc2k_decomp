@@ -215,9 +215,8 @@ without its best time and top speed (`records` false); the map, length, surface 
 
 ```rust
 fn stage_page_screen() -> Action {
-    let mut page = StagePage::new(vec![StageRef::new(62, false)]);
+    let mut page = StagePage::new(vec![StageRef::new(62, false)], "text:sp_heading");
     page.title = "text:sp_title".into();
-    page.heading = "text:sp_heading".into();
     page.start = Some(7 * 60 + 45);
     page.weather = "text:sp_weather".into();
     page.note = "text:sp_note".into();
@@ -229,8 +228,9 @@ fn stage_page_screen() -> Action {
 }
 ```
 
-`stage_pages_screen` gives three stages and nothing else: the page is then the one the service area opens, its
-heading a button whose arrows turn through the stages, everything the stages' own. `GameScreen::Itinerary` (in
+`stage_pages_screen` gives three stages and its heading (a stage page always gives its own: the page never shows the
+name the game gives a stage's rally): the page is then the one the service area opens, its stage heading a button
+whose arrows turn through the stages, everything else the stages' own. `GameScreen::Itinerary` (in
 `itinerary_screen`) lists a rally of the mod's own: `ItineraryRow::Service` and `ItineraryRow::Stage` rows with
 names, lengths in metres and start times in minutes after midnight; the second service has no name, so the game
 gives it its own ("service area B"), and `marked` draws the third row in the marked colours:

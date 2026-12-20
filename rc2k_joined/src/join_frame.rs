@@ -174,9 +174,115 @@ impl RouteFrame {
     }
 }
 
+/// Half the length of the stretch an entry made at a place is about, in metres.
+pub const STRETCH_HALF: f64 = 10.0;
+
+/// A stretch of the road beside a stage's end at a join: what a run, tree wall, ground or light
+/// entry is about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stretch {
+    /// The join (the index of its first stage).
+    pub join: usize,
+    /// The stage whose end it is at.
+    pub stage: u32,
+    /// Whether it is on the route's left.
+    pub left: bool,
+    /// From and to, in metres along the road from that stage's end.
+    pub from: f64,
+    pub to: f64,
+}
+
+impl Place {
+    /// The stretch about the place: at the end of the stage that is nearer, on the place's side,
+    /// `STRETCH_HALF` metres to either side of it along the road (from the end itself when the
+    /// place is nearer to it than that).
+    pub fn stretch(&self) -> Stretch {
+        let end = usize::from(self.at.abs() > self.to_second.abs());
+        let metres = [self.at, self.to_second][end];
+        let from = (metres - STRETCH_HALF).max(0.0);
+        Stretch {
+            join: self.join,
+            stage: self.stages[end],
+            left: self.left(),
+            from,
+            to: from + 2.0 * STRETCH_HALF,
+        }
+    }
+}
+
+/// The stages' stretches of a route, from the stage each of its checkpoints is of (`None`: a
+/// checkpoint of a road between stages): `stages` are the route's stages in the order driven,
+/// and each must have its checkpoints in one run, in that order. Refused otherwise, in words.
+pub fn spans_of_checkpoints(of: &[Option<u32>], stages: &[u32]) -> Result<Vec<StageSpan>, String> {
+    let mut spans: Vec<StageSpan> = Vec::with_capacity(stages.len());
+    let mut before: Option<u32> = None;
+    for (n, stage) in of.iter().enumerate() {
+        if let Some(number) = *stage {
+            match spans.last_mut() {
+                Some(span) if before == Some(number) => span.last = n,
+                _ => spans.push(StageSpan {
+                    number,
+                    first: n,
+                    last: n,
+                }),
+            }
+        }
+        before = *stage;
+    }
+    if spans.iter().map(|s| s.number).ne(stages.iter().copied()) {
+        return Err(format!(
+            "the route's checkpoints are not its {} stages' in the order driven",
+            stages.len()
+        ));
+    }
+    Ok(spans)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stretch_about_a_place_is_at_the_nearer_stage_end() {
+        let f = frame();
+        // 13 m from stage 41's end, 17 m to stage 42's: stage 41's, 3 to 23 m.
+        let near_first = f.locate((33.0, 4.0)).unwrap().stretch();
+        assert_eq!((near_first.join, near_first.stage), (0, 41));
+        assert!(near_first.left);
+        assert!((near_first.from - 3.0).abs() < 1e-9 && (near_first.to - 23.0).abs() < 1e-9);
+        // 4 m to stage 42's end: that stage's, from the end itself.
+        let near_second = f.locate((46.0, -1.0)).unwrap().stretch();
+        assert_eq!(near_second.stage, 42);
+        assert!(!near_second.left);
+        assert_eq!((near_second.from, near_second.to), (0.0, 20.0));
+    }
+
+    #[test]
+    fn the_stages_stretches_are_the_runs_of_their_checkpoints() {
+        let of = [
+            Some(41),
+            Some(41),
+            None,
+            Some(42),
+            Some(41),
+            Some(41),
+            None,
+            None,
+        ];
+        let spans = spans_of_checkpoints(&of, &[41, 42, 41]).unwrap();
+        let ends: Vec<(u32, usize, usize)> =
+            spans.iter().map(|s| (s.number, s.first, s.last)).collect();
+        assert_eq!(ends, [(41, 0, 1), (42, 3, 3), (41, 4, 5)]);
+        // A stage twice with a road between is two stretches; a route that is not the stages
+        // named is refused.
+        assert!(spans_of_checkpoints(&of, &[41, 42]).is_err());
+        assert_eq!(
+            spans_of_checkpoints(&[Some(7), None, Some(7)], &[7, 7])
+                .unwrap()
+                .len(),
+            2
+        );
+    }
 
     /// Three stages along x: checkpoints 0 .. 9 (stage 1: 0 .. 2), 10 m apart, stage 2: 5 .. 6,
     /// stage 3: 9.

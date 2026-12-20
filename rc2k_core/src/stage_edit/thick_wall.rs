@@ -107,6 +107,9 @@ pub struct Block {
     /// The piece of the path (between two feet, counted from 0) each face belongs to: a side's or
     /// the top's own, an end cap's the piece it closes.
     pub pieces: Vec<usize>,
+    /// The block's foot on the ground, a ring: the left side's feet from the first to the last,
+    /// then the right side's back to the first (`Point`s at the feet's heights).
+    pub footprint: Vec<Point>,
 }
 
 /// The block along `feet` (the places on the ground along the path, two or more) as high as the last
@@ -217,6 +220,10 @@ pub fn block(
         block.pieces.push(k);
     }
     let last = feet.len() - 1;
+    block.footprint = (0..feet.len())
+        .map(|k| block.points[left(k, 0)])
+        .chain((0..feet.len()).rev().map(|k| block.points[right(k, 0)]))
+        .collect();
     for band in 0..n {
         for k in [0, last] {
             block.faces.push((
@@ -260,6 +267,16 @@ mod tests {
         assert!(ys.contains(&(13 * UNIT)) && ys.contains(&(10 * UNIT)));
         let zs: Vec<i32> = b.points.iter().map(|p| p[2]).collect();
         assert!(zs.contains(&UNIT) && zs.contains(&-UNIT));
+        // The foot is the ring of the four lower corners, the left side first.
+        assert_eq!(
+            b.footprint,
+            vec![
+                [0, 10 * UNIT, UNIT],
+                [10 * UNIT, 10 * UNIT, UNIT],
+                [10 * UNIT, 10 * UNIT, -UNIT],
+                [0, 10 * UNIT, -UNIT]
+            ]
+        );
     }
 
     #[test]
