@@ -14,7 +14,9 @@ use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::lines::{Spec, Wall};
 use rc2k_core::stage_edit::wall_columns::columns_of;
 use rc2k_core::stage_edit::wall_pattern::{LAYERS, MOST_COLUMNS, ORDERS};
-use rc2k_core::stage_edit::wall_preset::{Group, Picture, Preset, PresetFile, built_in};
+use rc2k_core::stage_edit::wall_preset::{
+    Group, Picture, Preset, PresetFile, built_in, starting_look,
+};
 use std::path::PathBuf;
 
 const FILE: &[u8] = b"var\\rc2k_wall_presets.toml";
@@ -631,23 +633,26 @@ fn remember(name: &str) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(name.to_owned());
 }
 
-/// `plain` with the look chosen last laid on it, and what to tell about it; `None` when none was
-/// chosen, it is not there any more, or the stage lacks one of its pictures (it is not added
-/// without the player's asking).
+/// `plain` with the look chosen last laid on it (with none chosen yet, the first built-in look the
+/// stage has the pictures of), and what to tell about it; `None` when there is none to lay (a look
+/// is not added to the stage without the player's asking).
 pub(super) fn remembered_on(editor: &Editor, plain: Wall) -> Option<(Wall, String)> {
-    let name = remembered_name()?;
-    let preset = built_in()
+    let looks: Vec<Preset> = built_in()
         .into_iter()
         .map(|b| b.preset)
         .chain(read().file.presets)
         .chain(editor.lines.presets.game.all())
-        .find(|p| p.name == name)?;
+        .collect();
     let table = slot_table(editor);
-    if !preset.missing(&table).is_empty() {
-        return None;
-    }
+    let last = remembered_name();
+    let preset = starting_look(last.as_deref(), &looks, |p| p.missing(&table).is_empty())?;
     let laid = preset.laid_on(plain, &table).ok()?;
-    Some((laid, format!("it has the look \"{name}\" chosen last")))
+    let said = if last.as_deref() == Some(preset.name.as_str()) {
+        format!("it has the look \"{}\" chosen last", preset.name)
+    } else {
+        format!("it has the look \"{}\"", preset.name)
+    };
+    Some((laid, said))
 }
 
 /// The room a look's picture takes, in font sizes, and the room round it.
