@@ -2416,6 +2416,15 @@ const NOTCH_BEND: f64 = 0.07;
 /// shows through).
 const NOTCH_LENGTH: f64 = 2.0;
 
+/// The longest an edge of the ground's rim may be, each side of a corner where the rim turns
+/// inwards, for the bite to be filled, in metres (a tile and a little).
+const BITE_EDGE: f64 = 10.0;
+/// The least depth of a bite that is filled, in metres.
+const BITE_DEPTH: f64 = 0.05;
+/// The cosine of the least turn of the rim at a bite's corner (45 degrees: a rim that turns less
+/// is the inside of a road's bend).
+const BITE_TURN: f64 = 0.7071;
+
 /// The ground tiles that fill the thin notches the tiles leave open: where an edge of ground and
 /// another run side by side, a little apart, with nothing between them (the edges of two legs of a
 /// corner cut along lines a few degrees apart), the strip between them is ground too.
@@ -2632,6 +2641,82 @@ fn notch_tiles(
                 corner: None,
             });
         }
+    }
+    // The bites: where the rim of the ground turns inwards at a corner and out again within a
+    // tile's length each way (the end of one road's ground beside the slanting end of another's,
+    // at a square corner a road goes straight on from), the triangle between is ground.
+    let length = |a: u32, b: u32| {
+        let (p, q) = (at(a), at(b));
+        ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt()
+    };
+    let free = |v: u32| !fixed.contains_key(&map.vertices[v as usize]);
+    for (&corner, ins) in &to {
+        // (One edge of the rim into the corner and one out of it.)
+        let ([i], Some([o])) = (ins.as_slice(), from.get(&corner).map(Vec::as_slice)) else {
+            continue;
+        };
+        let (i, o) = (*i, *o);
+        let (before, after) = (edges[i].0, edges[o].1);
+        if before == after || !(free(before) && free(corner) && free(after)) {
+            continue;
+        }
+        let (Some(t1), Some(t2)) = (tile_of(edges[i].2), tile_of(edges[o].2)) else {
+            continue;
+        };
+        if tiles[t1 as usize].band != Band::Ground || tiles[t2 as usize].band != Band::Ground {
+            continue;
+        }
+        let (l1, l2, across) = (
+            length(before, corner),
+            length(corner, after),
+            length(before, after),
+        );
+        if l1 > BITE_EDGE || l2 > BITE_EDGE || across < NO_LENGTH {
+            continue;
+        }
+        // (The ground is on the left of the rim: the rim turns right into a bite. How deep the
+        // bite is: the corner's distance from the line across it.)
+        let (a, b, c) = (at(before), at(corner), at(after));
+        let turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        let ahead = (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]);
+        if -turn / across < BITE_DEPTH || ahead > BITE_TURN * l1 * l2 {
+            continue;
+        }
+        // Nothing else lies in the triangle or on the line across it.
+        let inside = |q: [f64; 2]| {
+            let side = |p0: [f64; 2], p1: [f64; 2]| {
+                (p1[0] - p0[0]) * (q[1] - p0[1]) - (p1[1] - p0[1]) * (q[0] - p0[0])
+            };
+            // (Clockwise from `a` over `b` to `c`.)
+            side(a, b) <= 0.0 && side(b, c) <= 0.0 && side(c, a) <= 0.0
+        };
+        let taken = (0..map.vertices.len() as u32)
+            .any(|v| v != before && v != corner && v != after && inside(at(v)));
+        if taken {
+            continue;
+        }
+        let t = &tiles[t1 as usize];
+        let height = t.pts[0][1];
+        let pt = |v: u32| {
+            let p = map.vertices[v as usize];
+            [p.x as i32, height, p.y as i32]
+        };
+        let (p0, p1, p2) = (pt(before), pt(after), pt(corner));
+        out.push(Tile {
+            road: t.road,
+            face: t.face,
+            corners: None,
+            pts: [p0, p1, p2, p2],
+            proto: None,
+            rows: None,
+            fill: vec![p0, p1, p2],
+            cuts: Vec::new(),
+            band: Band::Ground,
+            look: t.look,
+            opacity: t.opacity,
+            priority: 0,
+            corner: None,
+        });
     }
     out
 }
@@ -4483,6 +4568,22 @@ mod tests {
             svg += &format!(
                 "<polygon points='{}' fill='{fill}' stroke='black' stroke-width='0.6'/>",
                 points.join(" ")
+            );
+        }
+        // The open edges, in red.
+        let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
+            .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+            .collect();
+        for g in crate::stage_edit::gaps::gaps(&b.image, (at[0], at[1]), half, &drawn) {
+            let place = |p: [f64; 3]| {
+                (
+                    (p[0] - at[0] + half) * scale,
+                    1000.0 - (p[2] - at[1] + half) * scale,
+                )
+            };
+            let ((x1, y1), (x2, y2)) = (place(g.from), place(g.to));
+            svg += &format!(
+                "<line x1='{x1:.2}' y1='{y1:.2}' x2='{x2:.2}' y2='{y2:.2}' stroke='red' stroke-width='3'/>"
             );
         }
         svg += "</svg>";
