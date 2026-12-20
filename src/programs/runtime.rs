@@ -15,8 +15,9 @@ use std::time::Duration;
 /// What one call of a program (its set-up, or one handler) may use. A program cannot ask for more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
-    /// Instructions, counted the same on every machine by one engine (each engine counts its own:
-    /// the interpreter its internal instructions, the compiled engine the module's operators).
+    /// Instructions, counted the same on every machine by one engine, in the game's units (the
+    /// interpreter's own instructions; the compiled engine counts the module's operators and turns
+    /// them into these at a fixed rate).
     pub fuel: u64,
     /// The clock, from the call's start to its end.
     pub time: Duration,
@@ -41,7 +42,7 @@ impl Limits {
 /// What a call cost, for the log.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
-    /// Instructions run.
+    /// Instructions run, in the game's units (as [`Limits::fuel`]).
     pub fuel: u64,
     /// The module's memory at the end, in bytes.
     pub memory: u64,
@@ -248,8 +249,8 @@ pub trait ProgramInstance: Send {
 }
 
 /// Something that makes instances of programs. The interpreter (`interpreter`) ships on every
-/// platform; a build with the feature `compiled-programs` has a compiling engine beside it
-/// (`compiled`), chosen by [`ENGINE_VARIABLE`].
+/// platform; the 64-bit desktop machines (the cfg `compiled_programs`) have a compiling engine
+/// beside it (`compiled`), their engine unless [`ENGINE_VARIABLE`] names the interpreter.
 pub trait ProgramRuntime {
     /// Checks the module (`InvalidModule`, `UnknownImport`, `BadExport`) and makes an instance for
     /// the API `api` the manifest says it was built for, with `host` behind its calls and `limits`
@@ -263,34 +264,33 @@ pub trait ProgramRuntime {
     ) -> Result<Box<dyn ProgramInstance>, ProgramError>;
 }
 
-/// The environment variable that chooses the engine programs run on: `interpreter` (also when it
-/// is not set) or, in a build with the feature `compiled-programs`, `compiled` (the engine counts
-/// the instructions) or `compiled-counted` (the module counts them itself); the tests also take
-/// `compiled-unmetered` (no count at all, to measure what counting costs).
+/// The environment variable that chooses the engine programs run on, for tests and measurements:
+/// `interpreter` or, on the machines that have it, `compiled`; the tests also take
+/// `compiled-unmetered` (no count at all, to measure what counting costs). Not set, programs run
+/// on the build's own engine ([`standard`]).
 pub const ENGINE_VARIABLE: &str = "RC2K_PROGRAM_ENGINE";
 
 /// The engines' names, for the refusal of another.
-const ENGINE_NAMES: &str = if cfg!(feature = "compiled-programs") {
-    "interpreter, compiled, compiled-counted"
+const ENGINE_NAMES: &str = if cfg!(compiled_programs) {
+    "interpreter, compiled"
 } else {
     "interpreter (this build has no compiled engine)"
 };
 
-/// The engine that programs run on: the one [`ENGINE_VARIABLE`] names, else the interpreter.
+/// The engine that programs run on: the one [`ENGINE_VARIABLE`] names, else the compiled engine
+/// where the build has it, the interpreter everywhere else.
 pub fn standard() -> std::sync::Arc<dyn ProgramRuntime + Send + Sync> {
     use std::sync::Arc;
     let named = std::env::var(ENGINE_VARIABLE).unwrap_or_default();
     match named.as_str() {
-        "" | "interpreter" => Arc::new(super::interpreter::Interpreter::new()),
-        #[cfg(feature = "compiled-programs")]
-        "compiled" => Arc::new(super::compiled::Compiled::new(
+        #[cfg(compiled_programs)]
+        "" | "compiled" => Arc::new(super::compiled::Compiled::new(
             super::compiled::Metering::Engine,
         )),
-        #[cfg(feature = "compiled-programs")]
-        "compiled-counted" => Arc::new(super::compiled::Compiled::new(
-            super::compiled::Metering::Counted,
-        )),
-        #[cfg(all(test, feature = "compiled-programs"))]
+        #[cfg(not(compiled_programs))]
+        "" => Arc::new(super::interpreter::Interpreter::new()),
+        "interpreter" => Arc::new(super::interpreter::Interpreter::new()),
+        #[cfg(all(test, compiled_programs))]
         "compiled-unmetered" => Arc::new(super::compiled::Compiled::new(
             super::compiled::Metering::Unmetered,
         )),

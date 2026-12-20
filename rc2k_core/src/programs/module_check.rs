@@ -6,8 +6,17 @@
 //! gives only its own functions); a function type's parameters and results; the average size of a
 //! function's code once the code is large (many tiny functions cost an engine far more than their
 //! bytes); and there is no start function (a module runs nothing before the game calls it).
+//! The engine is told the game's feature set ([`features`]).
 
-use wasmparser::{CompositeInnerType, Parser, Payload, TypeRef};
+use wasmparser::{CompositeInnerType, Parser, Payload, WasmFeatures};
+
+/// The WebAssembly the game runs: version 2.0 of the specification without SIMD (the core
+/// language with mutable globals, sign extension, saturating float-to-int conversion, multi-value,
+/// bulk memory and reference types), the set the interpreter takes. A module using anything else
+/// is refused when it is read.
+pub fn features() -> WasmFeatures {
+    WasmFeatures::WASM2.difference(WasmFeatures::SIMD)
+}
 
 /// The most globals a module may define.
 pub const MAX_GLOBALS: u32 = 1000;
@@ -31,24 +40,8 @@ pub const AVERAGE_CHECKED_FROM_BYTES: u32 = 1000;
 /// The fewest bytes a function's code may average, once the code is large.
 pub const MIN_AVERAGE_FUNCTION_BYTES: u32 = 40;
 
-/// What a module's sections declare that matters to the game beyond the bounds.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Shape {
-    /// The functions the module imports (they are numbered before its own).
-    pub imported_functions: u32,
-    /// The globals the module imports (they are numbered before its own).
-    pub imported_globals: u32,
-    /// The globals the module defines.
-    pub globals: u32,
-    /// The parameters of each function the module defines, in their order (their first locals).
-    pub params: Vec<u32>,
-}
-
 /// Why a module is refused: what it has too many or too much of, or a part that cannot be read.
-pub fn check(bytes: &[u8]) -> Result<Shape, String> {
-    let mut shape = Shape::default();
-    // The parameters of each type, by its index (types that are not functions' have none).
-    let mut type_params: Vec<u32> = Vec::new();
+pub fn check(bytes: &[u8]) -> Result<(), String> {
     let over = |what: &str, count: u32, most: u32| {
         (count > most).then(|| format!("has {count} {what}, more than the {most} a module may"))
     };
@@ -60,10 +53,8 @@ pub fn check(bytes: &[u8]) -> Result<Shape, String> {
                     for ty in group.map_err(|e| e.to_string())?.into_types() {
                         // Other kinds of types (the GC proposal's) are refused by the engine.
                         let CompositeInnerType::Func(func) = &ty.composite_type.inner else {
-                            type_params.push(0);
                             continue;
                         };
-                        type_params.push(u32::try_from(func.params().len()).unwrap_or(u32::MAX));
                         if func.params().len() > MAX_PARAMS {
                             return Err(format!(
                                 "has a function type of {} parameters, more than the {MAX_PARAMS} a module may",
@@ -80,37 +71,10 @@ pub fn check(bytes: &[u8]) -> Result<Shape, String> {
                 }
                 None
             }
-            Payload::ImportSection(section) => {
-                for import in section.into_imports() {
-                    match import.map_err(|e| e.to_string())?.ty {
-                        TypeRef::Func(_) | TypeRef::FuncExact(_) => {
-                            shape.imported_functions += 1;
-                        }
-                        TypeRef::Global(_) => shape.imported_globals += 1,
-                        _ => {}
-                    }
-                }
-                None
-            }
-            Payload::FunctionSection(section) => {
-                let problem = over("functions", section.count(), MAX_FUNCTIONS);
-                if problem.is_none() {
-                    for ty in section {
-                        let ty = ty.map_err(|e| e.to_string())?;
-                        let params = type_params
-                            .get(ty as usize)
-                            .ok_or_else(|| format!("names the type {ty}, which it does not have"))?;
-                        shape.params.push(*params);
-                    }
-                }
-                problem
-            }
+            Payload::FunctionSection(section) => over("functions", section.count(), MAX_FUNCTIONS),
             Payload::TableSection(section) => over("tables", section.count(), MAX_TABLES),
             Payload::MemorySection(section) => over("memories", section.count(), MAX_MEMORIES),
-            Payload::GlobalSection(section) => {
-                shape.globals = section.count();
-                over("globals", section.count(), MAX_GLOBALS)
-            }
+            Payload::GlobalSection(section) => over("globals", section.count(), MAX_GLOBALS),
             Payload::ElementSection(section) => {
                 over("element segments", section.count(), MAX_ELEMENT_SEGMENTS)
             }
@@ -140,7 +104,7 @@ pub fn check(bytes: &[u8]) -> Result<Shape, String> {
             return Err(problem);
         }
     }
-    Ok(shape)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -152,8 +116,8 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_module_is_taken_with_its_imports_and_globals_counted() {
-        let shape = check(&module(
+    fn a_plain_module_is_taken() {
+        check(&module(
             r#"(module
                 (import "rc2k" "log" (func (param i32 i32 i32) (result i32)))
                 (global (mut i32) (i32.const 0))
@@ -162,15 +126,6 @@ mod tests {
                 (func (export "f") (result i32) i32.const 7))"#,
         ))
         .unwrap();
-        assert_eq!(
-            shape,
-            Shape {
-                imported_functions: 1,
-                imported_globals: 0,
-                globals: 2,
-                params: vec![0],
-            }
-        );
     }
 
     #[test]
@@ -203,6 +158,23 @@ mod tests {
         assert!(why.contains("on average"), "{why}");
         // Below that size they are taken.
         check(&module("(module (func) (func))")).unwrap();
+    }
+
+    #[test]
+    fn a_feature_outside_the_games_set_is_refused_by_name() {
+        let simd = module("(module (func (drop (v128.const i64x2 0 0))))");
+        let why = wasmparser::Validator::new_with_features(features())
+            .validate_all(&simd)
+            .err()
+            .expect("refused")
+            .to_string();
+        assert!(why.contains("SIMD"), "{why}");
+        let plain = module("(module (func (drop (i32.const 0))))");
+        assert!(
+            wasmparser::Validator::new_with_features(features())
+                .validate_all(&plain)
+                .is_ok()
+        );
     }
 
     #[test]

@@ -145,9 +145,10 @@ mod tests {
     // again with it at the end of the players' results' draw lists, with points and without (a
     // program's players' results), and again with it at the end of the time trial's best times'
     // draw list (a program's best times), and again with it at the end of the overall best
-    // scores' draw list (a program's best scores).
+    // scores' draw list (a program's best scores), and again with it in the single rally review's
+    // draw list (a program's review).
     const FROZEN_MENUS: u64 = 0xd143_76d7_df1c_0a5d;
-    const FROZEN_LISTS: u64 = 0x9ddd_41c8_0985_d97d;
+    const FROZEN_LISTS: u64 = 0x98dc_8453_7f04_e411;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
     /// step by saving, the others by loading.

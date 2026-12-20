@@ -197,8 +197,16 @@ The game counts and enforces every limit; a program cannot ask for more. Each nu
 | Another editor event | 100 million | 1 s | 256 KB |
 | An editor document read or written | 400 million | 2 s | |
 
-The instructions are counted, so a call is the same on every machine; the clock is a stop for a call that
-has run away. Between a course build's slices the game looks at the clock and at the player's cancel.
+The instructions are counted, so a call is the same on every machine of a kind; the clock is a stop for a call that
+has run away. The game has two engines that count in different units: the 64-bit desktop builds (Windows, Linux,
+macOS, the Steam Deck) compile a program and count its WebAssembly operators (and each byte, page or element a bulk
+instruction such as `memory.fill` or `memory.copy` touches); the others (32-bit Windows, the handheld, the phones, the
+browser) interpret it and count their own instructions. The allowances above are in the interpreter's units; the
+compiled engine takes 0.8 of them for each of its own (an allowance of 400 000 is 500 000 operators there) and
+reports a call's cost in them the same way. That rate is the lowest measured on the game's own programs, so a
+program has at least as much room on a desktop as elsewhere, usually much more (most code runs two to four of the
+interpreter's instructions for one operator, painting with bulk memory instructions about one): test a program near
+an allowance on a build of the other kind (`RC2K_PROGRAM_ENGINE=interpreter` on a desktop build). Between a course build's slices the game looks at the clock and at the player's cancel.
 
 ### Reads, log, queries, input
 

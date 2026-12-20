@@ -5,6 +5,8 @@
 //! - the rally modes menu's item for the entries of the mods' programs, when there is none; and
 //!   the game's five modes, when the menu shows a program's own ring;
 //! - the single rally's numbers of players a program's choice of players does not offer;
+//! - the review menu's first item ("choose another stage") on a program's review with no next
+//!   race;
 //! - the arcade's level choice has six items for the mods' levels, a page at a time, and those past
 //!   the levels of the page shown.
 
@@ -34,6 +36,8 @@ pub fn hidden(item: &MenuItem) -> bool {
         ItemFn::StartEvent(EventStart::SingleRally, seats) => {
             crate::menu::program_screen::seats_hidden(seats)
         }
+        // A program's review with no next race has no first item.
+        ItemFn::GoBack => crate::menu::program_screen::review_item_hidden(item),
         _ => false,
     }
 }

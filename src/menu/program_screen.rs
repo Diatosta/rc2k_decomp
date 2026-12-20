@@ -15,7 +15,9 @@
 //! the players' results are the time trial's results (or, with a points column, the single
 //! rally's of three or four players), with the program's lines and rows; the best times are the
 //! time trial's best times, and the best scores the championship's overall best scores, with the
-//! program's lines and rows.
+//! program's lines and rows; the review is the single rally's review menu, its first item the
+//! program's next (or none) and its last the program's way out, its replay items acting on the
+//! last race only when the program started it.
 //! While one is open the screen's own title is blank, and `DrawProgramScreen` draws
 //! the program's title, the mod's line ("mod: <name>") and the question's words. With none open
 //! the screens are as they always were.
@@ -80,6 +82,18 @@ pub enum Shown {
     BestTimes(BestTimesOffer),
     /// The best scores with the program's lines and rows.
     BestScores(BestScoresOffer),
+    /// The review menu with the program's items.
+    Review(ReviewOffer),
+}
+
+/// A program's review menu: the labels of its next item (none: no such item) and of its leaving
+/// item, in the player's language and cut to their length, and whether the last race driven is
+/// one the program started (its replay items act on it only then).
+#[derive(Clone)]
+pub struct ReviewOffer {
+    pub next: Option<String>,
+    pub leave: String,
+    pub own_race: bool,
 }
 
 /// A program's best scores (its texts in the player's language) and the sprite number of each of
@@ -203,6 +217,7 @@ pub fn view() -> Option<View> {
                 | Shown::PlayersResults(_)
                 | Shown::BestTimes(_)
                 | Shown::BestScores(_)
+                | Shown::Review(_)
         ),
     })
 }
@@ -495,6 +510,69 @@ pub fn best_scores() -> Option<BestScoresOffer> {
     }
 }
 
+// ---- The review ----
+
+/// The program's review, when one is open.
+fn review() -> Option<ReviewOffer> {
+    match &open_screen().as_ref()?.shown {
+        Shown::Review(offer) => Some(offer.clone()),
+        _ => None,
+    }
+}
+
+/// The words of a text of the open program screen (`strings::own::PROGRAM_SCREEN_FIRST ..`), in
+/// the game's bytes; nothing when no screen that has it is open.
+pub fn item_text(id: u32) -> Vec<u8> {
+    use rc2k_core::strings::own::{PROGRAM_REVIEW_LEAVE, PROGRAM_REVIEW_NEXT};
+    let words = review().and_then(|offer| match id {
+        PROGRAM_REVIEW_NEXT => offer.next,
+        PROGRAM_REVIEW_LEAVE => Some(offer.leave),
+        _ => None,
+    });
+    words.map_or_else(Vec::new, |words| crate::files::ansi_bytes(&words))
+}
+
+/// Whether `item` is the review menu's first item (the game's "choose another stage") while a
+/// program's review with no next race is open: it is then left out of the menu.
+pub fn review_item_hidden(item: &rc2k_core::menu::tables::MenuItem) -> bool {
+    if review().is_none_or(|offer| offer.next.is_some()) {
+        return false;
+    }
+    crate::menu::menus_store::MenuHandle::SINGLE_RALLY_REVIEW
+        .fixed_item(REVIEW_NEXT_ITEM)
+        .is_some_and(|next| std::ptr::eq(next, item))
+}
+
+/// Enter on the review's leaving item ("main menu") while a program's review is open: the review is
+/// left with `Leave`, without the game's question. False when no such review is open (the game
+/// asks whether to leave).
+pub fn review_left(o: Owners<'static>) -> bool {
+    if review().is_none() {
+        return false;
+    }
+    take(o, ScreenAnswer::Leave);
+    true
+}
+
+/// Enter on a replay item of the review while a program's review is open whose program did not
+/// start the last race driven: the replay is not the program's to offer, and the item does what the
+/// game's own "view replay" does with no replay (a short pause, then the "closed" sound). False when the item may
+/// go on (no program's review is open, or the last race is the program's).
+pub fn review_replay_refused(o: Owners<'static>) -> bool {
+    if review().is_none_or(|offer| offer.own_race) {
+        return false;
+    }
+    crate::system::pause::pause_keeping_key(o, NO_REPLAY_PAUSE_MS);
+    crate::sound::play_menu_sound::play_menu_sound(
+        o.sound,
+        o.audio,
+        o.menus,
+        &o.system.session.picture_clock,
+        NO_REPLAY_SOUND,
+    );
+    true
+}
+
 /// The program's banner's line and second line (empty: none), when one is open.
 pub fn banner() -> Option<(String, String)> {
     match &open_screen().as_ref()?.shown {
@@ -504,6 +582,14 @@ pub fn banner() -> Option<(String, String)> {
 }
 
 // ---- Running a screen ----
+
+/// The review menu's first item (the game's "choose another stage") and its last ("main menu").
+const REVIEW_NEXT_ITEM: u32 = 1;
+const REVIEW_LEAVE_ITEM: u32 = 5;
+/// What the review's replay items do with no replay: the pause (in milliseconds) and the menu's
+/// sound after it, as `menu::replay_items` does.
+const NO_REPLAY_PAUSE_MS: u32 = 500;
+const NO_REPLAY_SOUND: u32 = 8;
 
 /// The screen's own title (a label of the menus' tables) blank while the program's screen is open,
 /// and the screen closed, however it ended.
@@ -567,6 +653,12 @@ enum KeptChoice {
         champ_row: u32,
         caption: Box<[u8; 0x100]>,
     },
+    /// The item chosen last and the two items' own texts (the program's are put in their place).
+    Review {
+        item: u32,
+        next: u32,
+        leave: u32,
+    },
 }
 
 impl KeptChoice {
@@ -582,6 +674,31 @@ impl KeptChoice {
             | Shown::BestTimes(_)
             | Shown::BestScores(_)
             | Shown::Banner { .. } => KeptChoice::None,
+            Shown::Review(offer) => {
+                use rc2k_core::strings::own::{PROGRAM_REVIEW_LEAVE, PROGRAM_REVIEW_NEXT};
+                let tables = &o.menus.tables.menus;
+                let menu = tables.single_rally_review.id();
+                let string = |n: u32, own: u32| {
+                    menu.item(tables, n).map_or(own, |item| {
+                        let kept = item.string_id().get();
+                        item.string_id().set(own);
+                        kept
+                    })
+                };
+                let kept = KeptChoice::Review {
+                    item: screens.items.current(slot::SINGLE_RALLY_REVIEW),
+                    next: string(REVIEW_NEXT_ITEM, PROGRAM_REVIEW_NEXT),
+                    leave: string(REVIEW_LEAVE_ITEM, PROGRAM_REVIEW_LEAVE),
+                };
+                // The review opens on its first item: the next, or with none "watch the replay".
+                let first = if offer.next.is_some() {
+                    REVIEW_NEXT_ITEM
+                } else {
+                    REVIEW_NEXT_ITEM + 1
+                };
+                screens.items.set_current(slot::SINGLE_RALLY_REVIEW, first);
+                kept
+            }
             Shown::StagePage(_) => {
                 let mut event = screens.event.write();
                 let kept = KeptChoice::StagePage {
@@ -718,6 +835,14 @@ impl KeptChoice {
                 screens.loop_flags.write().champ_row = champ_row;
                 o.menus.text_buffers.caption.write(&caption);
             }
+            KeptChoice::Review { item, next, leave } => {
+                screens.items.set_current(slot::SINGLE_RALLY_REVIEW, item);
+                let tables = &o.menus.tables.menus;
+                let menu = tables.single_rally_review.id();
+                for (n, string) in [(REVIEW_NEXT_ITEM, next), (REVIEW_LEAVE_ITEM, leave)] {
+                    menu.item(tables, n)?.string_id().set(string);
+                }
+            }
         }
         Ok(())
     }
@@ -773,6 +898,10 @@ pub fn show(
         Shown::BestScores(_) => (
             ScreenId::BestOverallScores,
             &labels.best_overall_scores_labels,
+        ),
+        Shown::Review(_) => (
+            ScreenId::SingleRallyReview,
+            &labels.single_rally_review_labels,
         ),
     };
     let label: &'static LabelList = label;

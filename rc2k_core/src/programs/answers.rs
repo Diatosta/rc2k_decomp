@@ -7,6 +7,7 @@
 //! invented: a topic the game does not keep, or has no data for now, is refused, not answered
 //! empty.
 
+use super::game_tables::StageTimesMiss;
 use super::host::{Queries, QueryFailure};
 use super::hud::measure::TextFonts;
 use super::interface::hud_words::{HudWords, OwnedResolve};
@@ -14,14 +15,17 @@ use super::interface::query::{Query, check_query};
 use crate::content::registry::Registry;
 use crate::mods::setting_def::{Def, Kind, Value};
 use crate::mods::setting_values::Resolved;
-use rc2k_program::action::Mode;
+use rc2k_program::action::{Mode, StageRef};
 use rc2k_program::api::HostError;
 use rc2k_program::block::{BlockError, BlockWriter};
 use rc2k_program::limits::{
     MAX_NAME_BYTES, MAX_QUERIES_PER_CALL, MAX_QUERIES_PER_INIT, MAX_QUERY_BYTES_PER_CALL,
     MAX_QUERY_BYTES_PER_INIT,
 };
-use rc2k_program::query::{QueryArgs, SettingKind, SettingRecord, TextWidthRecord, Topic};
+use rc2k_program::query::{
+    QueryArgs, RECORDS_STAGE_TIMES, RecordRow, STAGE_TIMES_NORMAL, STAGE_TIMES_TIME_TRIAL,
+    SettingKind, SettingRecord, TextWidthRecord, Topic,
+};
 use rc2k_program::wire::Out;
 use std::fmt;
 use std::sync::Arc;
@@ -235,6 +239,46 @@ fn block(
     Ok(writer.finish())
 }
 
+/// The rows of a stage's best times (`Topic::Records`, table `RECORDS_STAGE_TIMES`): the stage by
+/// its number and way (0 forwards, 1 backwards) and the list (0 a rally's times, 1 the time
+/// trial's).
+fn stage_times(
+    topic: Topic,
+    place: i64,
+    backwards: i64,
+    list: i64,
+) -> Result<Vec<RecordRow>, AnswerError> {
+    let place = u32::try_from(place)
+        .map_err(|_| AnswerError::BadArguments(topic, "name a stage by a number below 0"))?;
+    let backwards = match backwards {
+        0 => false,
+        1 => true,
+        _ => {
+            return Err(AnswerError::BadArguments(
+                topic,
+                "give a stage's way other than 0 (forwards) or 1 (backwards)",
+            ));
+        }
+    };
+    let list = match list {
+        STAGE_TIMES_NORMAL | STAGE_TIMES_TIME_TRIAL => list as usize,
+        _ => {
+            return Err(AnswerError::BadArguments(
+                topic,
+                "name a list of a stage's times other than 0 (a rally's) or 1 (the time trial's)",
+            ));
+        }
+    };
+    let stage = StageRef::new(place, backwards);
+    super::game_tables::stage_times(stage, list).map_err(|miss| match miss {
+        StageTimesMiss::NoStage => AnswerError::UnknownId(
+            topic,
+            format!("stage {place}{}", if backwards { " backwards" } else { "" }),
+        ),
+        StageTimesMiss::NotRead => AnswerError::NotKept(topic),
+    })
+}
+
 /// Answers `query` from `content`, charging `budget`; the block of its records.
 pub fn answer(
     query: &Query,
@@ -310,17 +354,23 @@ pub fn answer(
             block(topic, version, mods.len(), |n, out| mods[n].write(out))?
         }
         Topic::Records => {
-            let [table, group] = args.ints[..] else {
-                return Err(AnswerError::BadArguments(
-                    topic,
-                    "do not name a table and a group",
-                ));
-            };
             if !args.ids.is_empty() {
                 return Err(AnswerError::BadArguments(topic, "name ids"));
             }
-            let rows =
-                super::game_tables::records(table, group).ok_or(AnswerError::NotKept(topic))?;
+            let rows = match args.ints[..] {
+                [RECORDS_STAGE_TIMES, place, backwards, list] => {
+                    stage_times(topic, place, backwards, list)?
+                }
+                [table, group] => {
+                    super::game_tables::records(table, group).ok_or(AnswerError::NotKept(topic))?
+                }
+                _ => {
+                    return Err(AnswerError::BadArguments(
+                        topic,
+                        "do not name a table and a group, or a stage's times",
+                    ));
+                }
+            };
             block(topic, version, rows.len(), |n, out| rows[n].write(out))?
         }
         Topic::Standings => {
@@ -755,8 +805,8 @@ mod tests {
 
     #[test]
     fn the_games_tables_are_answered_filtered_and_refused_when_not_held() {
-        use super::super::game_tables::{self as held, Tables};
-        use rc2k_program::query::{ModRecord, RecordRow, StandingRow};
+        use super::super::game_tables::{self as held, StageTimes, Tables};
+        use rc2k_program::query::{ModRecord, StandingRow};
         let standing = |class| StandingRow {
             position: 1,
             name: "A".into(),
@@ -787,6 +837,28 @@ mod tests {
                 }]),
                 None,
             ],
+            stage_times: vec![StageTimes {
+                stage: StageRef::new(41, true),
+                lists: [
+                    Some(vec![
+                        RecordRow {
+                            name: "A".into(),
+                            figure: 30_000,
+                            nation: 2,
+                            car: "game:0".into(),
+                            own: true,
+                        },
+                        RecordRow {
+                            name: "B".into(),
+                            figure: 31_000,
+                            nation: 2,
+                            car: String::new(),
+                            own: false,
+                        },
+                    ]),
+                    None,
+                ],
+            }],
             standings: Some(vec![standing(0), standing(1), standing(1)]),
             arcade_levels: vec![rc2k_program::query::ArcadeLevelRecord {
                 level: 1,
@@ -835,6 +907,29 @@ mod tests {
         );
         assert!(matches!(
             ask(Topic::Records, &[0]),
+            Err(AnswerError::BadArguments(..))
+        ));
+        // A stage's best times: by the stage's number and way, and the list.
+        assert_eq!(
+            count(ask(Topic::Records, &[2, 41, 1, 0]).unwrap(), Topic::Records),
+            2
+        );
+        assert_eq!(
+            ask(Topic::Records, &[2, 41, 1, 1]),
+            Err(AnswerError::NotKept(Topic::Records))
+        );
+        assert!(matches!(
+            ask(Topic::Records, &[2, 41, 0, 0]),
+            Err(AnswerError::UnknownId(Topic::Records, _))
+        ));
+        for wrong in [[2, 41, 2, 0], [2, 41, 1, 2], [2, -1, 0, 0]] {
+            assert!(matches!(
+                ask(Topic::Records, &wrong),
+                Err(AnswerError::BadArguments(..))
+            ));
+        }
+        assert!(matches!(
+            ask(Topic::Records, &[2, 41, 1]),
             Err(AnswerError::BadArguments(..))
         ));
         assert_eq!(

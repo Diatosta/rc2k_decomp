@@ -52,6 +52,15 @@ pub const MOD_CAR_LAST: u32 = 0x23FF;
 pub const MOD_STAGE_NAME_FIRST: u32 = 0x2400;
 /// The last id of the names of a mod's stages.
 pub const MOD_STAGE_NAME_LAST: u32 = MOD_STAGE_NAME_FIRST + 6 * 256 - 1;
+/// The first and last id of a text of a game screen a mod's program shows: the program's words
+/// for the game's items it labels while the screen is open (in the player's language), none when
+/// no such screen is.
+pub const PROGRAM_SCREEN_FIRST: u32 = MOD_STAGE_NAME_LAST + 1;
+pub const PROGRAM_SCREEN_LAST: u32 = PROGRAM_SCREEN_FIRST + 0xF;
+/// The label of a program's review's first item, which goes on to the program's next race.
+pub const PROGRAM_REVIEW_NEXT: u32 = PROGRAM_SCREEN_FIRST;
+/// The label of a program's review's last item, which leaves it.
+pub const PROGRAM_REVIEW_LEAVE: u32 = PROGRAM_SCREEN_FIRST + 1;
 /// The stages a rally lists: the names' ids of one rally are this many.
 const STAGE_NAMES_A_RALLY: u32 = 6;
 
@@ -77,6 +86,7 @@ pub fn is_mod_text(id: u32) -> bool {
     (MOD_FIRST..=MOD_LAST).contains(&id)
         || (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id)
         || (MOD_STAGE_NAME_FIRST..=MOD_STAGE_NAME_LAST).contains(&id)
+        || (PROGRAM_SCREEN_FIRST..=PROGRAM_SCREEN_LAST).contains(&id)
 }
 
 /// A page's text ids.

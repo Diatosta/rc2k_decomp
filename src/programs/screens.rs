@@ -1,6 +1,8 @@
 //! A game screen a program shows (`ShowScreen`): what it names is read now (a picture of the mod's
 //! or of the game's, a ring's objects, a stage choice's rallies, a stage page's stages, a results
-//! table's, a result page's, the players' results', the best times' or the best scores' cars), the game's own screen runs with it (`menu::program_screen`), and the program is
+//! table's, a result page's, the players' results', the best times' or the best scores' cars;
+//! whether the last race driven is the program's, for a review), the game's own screen runs with
+//! it (`menu::program_screen`), and the program is
 //! told how the player closed it (`screen.closed`); what it answers to that is run as the answer
 //! to any pick.
 //!
@@ -12,7 +14,7 @@ use super::menus::{Picked, context};
 use crate::errors::Refused;
 use crate::menu::program_screen::{
     BestScoresOffer, BestTimesOffer, PageStage, PlayerResultOffer, PlayersOffer, ResultsOffer,
-    Shown, StageOffer, StagePageOffer,
+    ReviewOffer, Shown, StageOffer, StagePageOffer,
 };
 use crate::owners::Owners;
 use rc2k_core::menu::places::{Origin, Row, entry_id};
@@ -252,6 +254,24 @@ fn shown_of(
                 second_line: banner.second_line.clone(),
             },
         )),
+        GameScreen::Review(review) => {
+            // A text key's words may be longer than the program's own may be: they are cut.
+            let cut = |words: &str| {
+                words
+                    .chars()
+                    .take(rc2k_program::limits::MAX_REVIEW_ITEM_CHARS)
+                    .collect::<String>()
+            };
+            Ok((
+                review.title.clone(),
+                Shown::Review(ReviewOffer {
+                    next: review.next.as_deref().map(cut),
+                    leave: cut(&review.leave),
+                    // The replay items act on the last race only when this program started it.
+                    own_race: super::race_setup::last_race_owner().as_deref() == Some(mod_id),
+                }),
+            ))
+        }
         // A screen of a later version of the API than this game's.
         #[allow(unreachable_patterns, reason = "the list is closed for the game")]
         _ => Err("a screen this game does not know".to_owned()),
@@ -298,6 +318,7 @@ fn name(screen: &GameScreen) -> &'static str {
         GameScreen::PlayersResults(_) => "players' results",
         GameScreen::BestTimes(_) => "best times",
         GameScreen::BestScores(_) => "best scores",
+        GameScreen::Review(_) => "review",
         #[allow(unreachable_patterns, reason = "the list is closed for the game")]
         _ => "unknown",
     }
