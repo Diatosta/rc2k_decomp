@@ -230,6 +230,13 @@ text that says which keys do the work.
   reads or finds what is not yet known within the limits above, and appends the kept records of each entry. A
   note says how many entries were not marked yet; the next change of the document marks more.
 
+**The second overlay**, *Changes not built yet* (`editor_mode::WAITING_OVERLAY`), draws the entries the course is
+built from that wait for its build. `waiting_drawing` reads the document in runs of `ENTRIES_A_QUESTION` and keeps the
+records the game marks `waiting`, the newest first; `route_at` asks for the route as a frame (with the checkpoints'
+heights) once a course revision; for each of the newest `MOST_PREVIEWED` it draws, at every place of its join
+(`build_preview::join_places_of`), the shapes `build_preview::preview` gives (road edge `ROAD_EDGE` where the entry
+names no distance), coloured by `preview_colour`, with a word.
+
 **The mode's own commands.** `command(id)` runs one of the commands `rc2k_joined::editor_mode::COMMANDS` lists (a
 key, the menu, or its button of the panel: `panel_event(token)`, a button's token being its command's place in that
 list). `foot_to_ground` takes the two lowest corners of the picked face down to the ground under them

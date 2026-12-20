@@ -63,8 +63,9 @@ pub struct DocumentEntries {
     pub entries: Vec<EntryRecord>,
 }
 
-/// The entries of every document of `document`, as a snapshot holds them.
-pub fn entries_of(document: &Document) -> Vec<DocumentEntries> {
+/// The entries of every document of `document`, as a snapshot holds them; those whose ids `waiting`
+/// lists wait for the course's build.
+pub fn entries_of(document: &Document, waiting: &[u32]) -> Vec<DocumentEntries> {
     document
         .schema()
         .documents()
@@ -77,6 +78,7 @@ pub fn entries_of(document: &Document) -> Vec<DocumentEntries> {
                     id: *id,
                     kind: *kind,
                     payload: payload.clone(),
+                    waiting: waiting.contains(id),
                 })
                 .collect(),
         })
@@ -881,6 +883,7 @@ mod tests {
                         id,
                         kind: 1,
                         payload: vec![id as u8],
+                        waiting: id == 2,
                     })
                     .collect(),
             }],

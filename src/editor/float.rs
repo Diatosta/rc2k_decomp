@@ -72,6 +72,11 @@ impl Float {
         self.settled = None;
     }
 
+    /// The window's place and size as last drawn (`None`: not drawn yet).
+    pub fn last_drawn(&self) -> Option<([f32; 2], [f32; 2])> {
+        self.last
+    }
+
     /// Called inside the window: takes note of where it stands, and of a press on its title bar
     /// (the window cannot be moved by the toolkit, which would not stop it at the edge).
     pub fn track(&mut self, ui: &Ui) {

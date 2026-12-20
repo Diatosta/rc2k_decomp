@@ -7,7 +7,7 @@
 //! y is up):
 //!
 //! ```toml
-//! format = 1
+//! format = 1         # 2 when an added face keeps the rest of its record (`AddedFace::rest`)
 //! stage = 41
 //!
 //! [[remove]]
@@ -65,8 +65,13 @@ use crate::race::extended_course::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// The file's format number.
-pub const FORMAT: u32 = 1;
+/// The file's format number: format 2 holds the rest of an added face's record (the bytes no field
+/// of it holds, `AddedFace::rest`). A list none of whose added faces has a rest is written in
+/// format 1, as before; both are read.
+pub const FORMAT: u32 = 2;
+
+/// The format a list with no added face's rest is written in.
+pub const FORMAT_WITHOUT_RESTS: u32 = 1;
 
 /// The most faces a list may name (a stage's own faces are under 0x100000).
 pub const MOST_REMOVALS: usize = 0x10_0000;
@@ -632,9 +637,10 @@ impl EditList {
                 crate::mods::toml_error::located(&e, text)
             ))
         })?;
-        if file.format != FORMAT {
+        if file.format != FORMAT && file.format != FORMAT_WITHOUT_RESTS {
             return Err(EditError::new(format!(
-                "the edit list is of format {}, this program reads format {FORMAT}",
+                "the edit list is of format {}, this program reads formats \
+                 {FORMAT_WITHOUT_RESTS} and {FORMAT}",
                 file.format
             )));
         }
@@ -666,6 +672,19 @@ impl EditList {
             }
         }
         list.added_points = file.add_point.into_iter().map(|p| p.place).collect();
+        for (n, face) in file.add_face.iter().enumerate() {
+            if let Some(why) = face.rest_problem() {
+                return Err(EditError::new(format!(
+                    "the edit list's added face {n}: {why}"
+                )));
+            }
+            if face.needs_rest() && file.format == FORMAT_WITHOUT_RESTS {
+                return Err(EditError::new(format!(
+                    "the edit list's added face {n} has a rest, which a list of format \
+                     {FORMAT_WITHOUT_RESTS} does not hold"
+                )));
+            }
+        }
         list.added_faces = file.add_face;
         for o in file.object_slot {
             let kind = read_number(Kind::Model, o.kind, o.model.as_deref(), assets)?;
@@ -948,7 +967,11 @@ impl EditList {
             });
         }
         let file = FileText {
-            format: FORMAT,
+            format: if self.added_faces.iter().any(AddedFace::needs_rest) {
+                FORMAT
+            } else {
+                FORMAT_WITHOUT_RESTS
+            },
             stage: self.stage,
             remove: self
                 .removed
@@ -1331,7 +1354,7 @@ mod tests {
     #[test]
     fn a_wrong_file_is_refused() {
         for text in [
-            "format = 2\nstage = 1\n",
+            "format = 3\nstage = 1\n",
             "format = 1\n",
             "format = 1\nstage = 1\nodd = 2\n",
             "format = 1\nstage = 1\n[[remove]]\nface = 3\nkind = 0\n[[remove]]\nface = 3\nkind = 0\n",
@@ -1545,6 +1568,32 @@ mod tests {
         assert!(!list.is_empty());
         // A list that does not add does not name counts.
         assert!(!EditList::new(1).to_text().contains("file_faces"));
+    }
+
+    #[test]
+    fn an_added_face_s_rest_is_written_in_format_2_and_lists_without_rests_stay_format_1() {
+        let (_, image) = course();
+        let mut list = added(&image);
+        let old = list.to_text();
+        assert!(
+            old.contains("\nformat = 1\n") && !old.contains("rest = "),
+            "{old}"
+        );
+        assert_eq!(EditList::parse(&old).unwrap(), list);
+        // A face carrying a byte beside its fog, as a wall copied from a stage does.
+        let mut record = list.added_faces[0].to_bytes();
+        record[0x27] = 4;
+        list.added_faces[0] = AddedFace::whole(&record);
+        let text = list.to_text();
+        assert!(
+            text.contains("\nformat = 2\n") && text.contains("rest = "),
+            "{text}"
+        );
+        let back = EditList::parse(&text).unwrap();
+        assert_eq!(back, list);
+        assert_eq!(back.added_faces[0].to_bytes(), record);
+        // A list of format 1 does not hold a rest.
+        assert!(EditList::parse(&text.replacen("\nformat = 2\n", "\nformat = 1\n", 1)).is_err());
     }
 
     #[test]

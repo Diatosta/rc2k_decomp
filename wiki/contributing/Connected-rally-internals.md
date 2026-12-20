@@ -1021,6 +1021,19 @@ The mode's own commands are in the editor's menus, the command palette and the J
 - **Barrier run here**, **Drop the wall of trees here**, **Widen the road's land here**, **Light of the land here**:
   the entries the course is built from, above. The place is measured against the route (`join_frame::RouteFrame`),
   which the program asks the game for (`EditorQuery::Route`; the stage of each checkpoint is its marker face's source).
+- **Changes not built yet** (an overlay of the mode, on by default; the shelf's Mod overlays): until the course is built
+  again, each such entry the game marks as waiting (`EntryRecord::waiting`; the newest 12) is drawn where it will be,
+  over the course shown, with a word ("not built: barrier run 32-52 m"): a barrier run's foot and top with posts every
+  5 m (orange), a wall of trees as a wall (its line on the ground, its top and tall posts), green where it is moved to and red
+  where it is dropped, the
+  road's land as the outline of its new edge, widened and lowered as the entry eases in and out (yellow), and lit land
+  as a strip filled in the grey of its value. The shapes are measured against the route of checkpoints and their
+  heights (`rc2k_joined::build_preview`, at every place of the course that has the entry's join), not against the road
+  the builder will lay: where an entry names no distance from the road's middle, the road's edge is taken to be 4 m
+  from the route, so they show where and how much, not the exact faces (the real distance is the builder's: the
+  barrier's distance and the road's, verge's and land's widths it measures on the two stages' own faces as it builds
+  and blends along the road; neither the document nor the built course keeps them, and the course does not mark which
+  of its faces are road, verge or land, so they cannot be read back). Drawing them asks no build.
 
 The editor's Light section (**Set**, **Darken**, **Lighten**)
 makes a *Light of corners* entry for the corners of the faces at each picked place (a face's own corner: the light 0
@@ -1120,15 +1133,17 @@ entries and, in a race, packs the course for the loader
 new faces and points after the last). A race builds both phases
 in one call from the rally's document, and a build with the entries equals, byte for byte, a build of the same entries
 as tables of the joins file (the golden test
-`connected_joins_golden`, all twelve targets). On the interpreter the second phase of Wales takes 0.15 to 0.2 s
-whatever the entry (the pictures
+`connected_joins_golden`, all twelve targets). On the game's interpreter the second phase of a whole rally's
+document of about 1,560 entries (Wales forwards, Isle of Man backwards) takes 6.5 to 7.5 s on a desktop PC whatever the
+entry, about 15.7 thousand million instructions; natively it is about 13 times faster (the pictures
 are read only for the stages an entry names a face of by its picture, the faces a name needs are looked through when
 it first needs them, and the
 interpreter keeps the last modules it compiled). A corner or merge entry gives a face a point of its own: the editor's
 scene is loaded with room for
 2048 such points after the course's own and the second phase's result is shown in place, the faces pointed at the new
 points included, so a move,
-a merge, a picture over a face or a change of light shows within about 0.2 s of the edit, with no new load. A new
+a merge, a picture over a face or a change of light shows once the second phase has run again (the time above),
+with no new load. A new
 scene is made only when an entry lays
 a face (the scene has no room for a face), when the points added are more than the room, or when a face has moved to
 another cell of the course. A document that already has entries when the editor is opened is applied before the stage

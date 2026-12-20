@@ -122,6 +122,18 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
                 repointed.push((n, corners));
             }
         }
+        // A face the second phase took away may have been given another look on the way (a
+        // picture, switches, a light entry over a place or a fade, then the face deleted): what it
+        // looked like does not show, and what is left is its being hidden.
+        if is_drawn(&from) && hidden {
+            // Its look read as the drawn face it was (the high bits of its textures are read only
+            // from a drawn face's record).
+            let mut was = *to;
+            was[0] = from[0];
+            Look::of(&was).put(&mut from);
+            put_lights(&mut from, lights_of(to));
+            put_opacity(&mut from, opacity_of(to));
+        }
         // The corner lights the second phase changed (a document's light entries) are a list of
         // their own; what is left is a look or a hiding.
         if is_drawn(&from) && is_drawn(to) && lights_of(&from) != lights_of(to) {
@@ -191,7 +203,7 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
         if face[0] >= DRAWN_BELOW && face[0] != MARKER {
             continue;
         }
-        let added = AddedFace::of(face);
+        let added = AddedFace::whole(face);
         let corners = added.corners();
         if !(is_drawn(face) || is_object(face))
             || &added.to_bytes() != face
@@ -541,6 +553,27 @@ mod tests {
             [1]
         );
         assert_eq!(rebuilt.repointed.len(), 1);
+    }
+
+    #[test]
+    fn a_face_lit_faded_or_given_a_picture_and_then_deleted_is_a_hidden_face() {
+        let base = course();
+        let mut edited = base.clone();
+        put_lights(&mut edited.faces[1], [0x14, 0x20, 0x30, 0x40]);
+        put_opacity(&mut edited.faces[2], [10, 20, 30, 40]);
+        // A texture past the 256th keeps its high bits in a byte of its own.
+        let look = Look::of(&edited.faces[3]).with_texture(0x107);
+        look.put(&mut edited.faces[3]);
+        for n in 1..=3 {
+            edited.faces[n][0] = 0x80;
+        }
+        let list = edits_between(&base, &edited).unwrap();
+        assert_eq!(list.removed.keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
+        assert!(list.lit.is_empty() && list.opacity.is_empty());
+        // A drawn face whose light changed is still listed as lit.
+        let mut lit = base.clone();
+        put_lights(&mut lit.faces[1], [0x14, 0x20, 0x30, 0x40]);
+        assert_eq!(edits_between(&base, &lit).unwrap().lit.len(), 1);
     }
 
     #[test]
