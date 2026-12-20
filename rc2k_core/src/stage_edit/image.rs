@@ -108,6 +108,15 @@ pub struct CourseImage {
 }
 
 impl CourseImage {
+    /// The bytes the image holds: its header, faces, points and the faces' own picture corners
+    /// (each kept with its key).
+    pub fn bytes(&self) -> usize {
+        HEADER
+            + self.faces.len() * FACE
+            + self.points.len() * std::mem::size_of::<Point>()
+            + self.pictures.len() * (4 + std::mem::size_of::<PictureCorners>())
+    }
+
     /// The lists of a course file (the counts in its header say how many of each). Refused: a file
     /// shorter than its counts, or a face naming a point that is not there.
     pub fn parse(file: &[u8]) -> Result<Self, EditError> {

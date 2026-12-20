@@ -165,7 +165,9 @@ impl Laid {
         self.road.profile.at(way) - self.road.flat
     }
 
-    fn place(&self, p: V2) -> Place {
+    /// The place of the road's middle nearest to `p`: how far it is, the stretch of the middle it
+    /// is on and its share of that stretch.
+    fn nearest(&self, p: V2) -> (f64, usize, f64) {
         let mut best = (f64::INFINITY, 0usize, 0.0f64);
         for (k, pair) in self.road.centre.windows(2).enumerate() {
             let d = sub(pair[1], pair[0]);
@@ -181,8 +183,86 @@ impl Laid {
                 best = (away, k, t);
             }
         }
-        let (offset, k, t) = best;
+        best
+    }
 
+    /// The road's level beside `p` with no cliff on the inside of a turn. There the nearest place
+    /// of the middle leaps from the road before the turn to the road after it (a square corner's
+    /// inside corner is as near to the middle a road's half width before the turn as after it), and
+    /// on a climbing road the level would leap with it. A place on the inside of a turn has a
+    /// nearest place of the middle on either side of it; between the two the level turns from the
+    /// one's to the other's: by the place's share of the way round the turn (the ways along the
+    /// middle from the turn's far point to either), and only where the two are about as near
+    /// (`BEND_EASE`). So it is the mean of both where they are equally near, each side's own on
+    /// its own road, and has no step between.
+    fn eased_level(&self, p: V2) -> f64 {
+        let centre = &self.road.centre;
+        // Each stretch's nearest place: how far, and its share of the stretch.
+        let near: Vec<(f64, f64)> = centre
+            .windows(2)
+            .map(|pair| {
+                let d = sub(pair[1], pair[0]);
+                let l2 = d[0] * d[0] + d[1] * d[1];
+                let t = if l2 == 0.0 {
+                    0.0
+                } else {
+                    (((p[0] - pair[0][0]) * d[0] + (p[1] - pair[0][1]) * d[1]) / l2).clamp(0.0, 1.0)
+                };
+                (dist(p, [pair[0][0] + d[0] * t, pair[0][1] + d[1] * t]), t)
+            })
+            .collect();
+        // The places of the middle nearer than those just before and after them: (way, distance,
+        // the stretch).
+        let mut lows: Vec<(f64, f64, usize)> = Vec::new();
+        for (k, &(away, t)) in near.iter().enumerate() {
+            let low = if t <= 0.0 {
+                // (A stretch's first point: once, as the stretch before it reaches it.)
+                k == 0
+            } else if t >= 1.0 {
+                near.get(k + 1).is_none_or(|next| next.1 <= 0.0)
+            } else {
+                true
+            };
+            if low {
+                let way = self.along[k] + (self.along[k + 1] - self.along[k]) * t;
+                lows.push((way, away, k));
+            }
+        }
+        let Some(own) = (0..lows.len()).min_by(|&a, &b| lows[a].1.total_cmp(&lows[b].1)) else {
+            return self.level(0.0);
+        };
+        let (way, away, k) = lows[own];
+        let base = self.level(way);
+        let mut level = base;
+        let others = [
+            own.checked_sub(1),
+            (own + 1 < lows.len()).then_some(own + 1),
+        ];
+        for other in others.into_iter().flatten() {
+            let (other_way, other_away, other_k) = lows[other];
+            // The turn between the two: the point of the middle between them farthest from `p`.
+            let (first, last) = (k.min(other_k) + 1, k.max(other_k));
+            let Some(turn) =
+                (first..=last).max_by(|&a, &b| dist(p, centre[a]).total_cmp(&dist(p, centre[b])))
+            else {
+                continue;
+            };
+            let (far, by) = (
+                (other_way - self.along[turn]).abs(),
+                (way - self.along[turn]).abs(),
+            );
+            if far + by <= 0.0 || away + other_away <= 0.0 {
+                continue;
+            }
+            let round = smooth(far / (far + by));
+            let as_near = smooth((away / (away + other_away) - BEND_EASE) / (0.5 - BEND_EASE));
+            level += (self.level(other_way) - base) * round * as_near;
+        }
+        level
+    }
+
+    fn place(&self, p: V2) -> Place {
+        let (offset, k, t) = self.nearest(p);
         let (a, b) = (self.road.centre[k], self.road.centre[k + 1]);
         let seg = dist(a, b);
         let tangent = if seg == 0.0 {
@@ -229,6 +309,15 @@ pub(super) struct Surface {
     /// Whether two roads meet (their hard regions touch).
     joined: Vec<Vec<bool>>,
 }
+
+/// Of the distances to the two places of a road's middle that a place on the inside of a turn has
+/// on either side of it, the least share the nearer one's may be for the level to turn towards the
+/// farther one's at all (`Laid::eased_level`); at half, equally near, it is the mean of both.
+const BEND_EASE: f64 = 0.25;
+
+/// How far within the end of a road's ground the ground's height at its end is read
+/// (`Surface::beyond_ground`), in metres.
+const RIM_STEP: f64 = 0.01;
 
 fn smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
@@ -339,9 +428,24 @@ impl Surface {
     }
 
     /// `hard_height` with no sidewalk's lift: the height of the roads' own level, as a rounded
-    /// corner's bands are lifted from it by their own distance from the corner's arc.
+    /// corner's bands are lifted from it by their own distance from the corner's arc. On the inside
+    /// of a road's turn the level turns with the place (`Laid::eased_level`), with no cliff.
     pub(super) fn level_height(&self, p: V2) -> f64 {
         self.blended(p, false)
+    }
+
+    /// How far above its own level road `road` (in the order of strength) lays its sidewalk at `p`,
+    /// on the side of its middle that `beside` is on: its kerb's height there, nothing where that
+    /// side has no sidewalk.
+    pub(super) fn walk_lift(&self, road: usize, beside: V2, p: V2) -> f64 {
+        let laid = &self.roads[road];
+        let side = laid.place(beside).side;
+        laid.section(laid.place(p).way).walk[side].map_or(0.0, |w| w.kerb)
+    }
+
+    /// How far `p` is from the middle of road `road` (in the order of strength), in metres.
+    pub(super) fn offset_on(&self, road: usize, p: V2) -> f64 {
+        self.roads[road].place(p).offset
     }
 
     /// The roads' heights at `p` blended as `hard_height` says, with each road's sidewalk lift
@@ -374,7 +478,7 @@ impl Surface {
             let own = if lifted {
                 self.roads[j].hard_at(&places[j])
             } else {
-                self.roads[j].level(places[j].way)
+                self.roads[j].eased_level(p)
             };
             up = Some(match up {
                 None => own,
@@ -496,6 +600,36 @@ impl Surface {
         Some(height)
     }
 
+    /// The height of a place that no road's ground reaches (`ground_at` has none): the roads'
+    /// surface where the place is on a road; else the ground's where the ground of road `of`
+    /// (in the order of strength; the nearest road when none is given) ends on the way to the
+    /// place (a step, `RIM_STEP`, within it): a corner at the very end of a road's ground is a
+    /// hair beyond it by the plan's grid, and the ground a square corner lays on its outside
+    /// reaches further from the road's middle than its width. The flat ground where there is
+    /// none there either.
+    pub(super) fn beyond_ground(&self, p: V2, of: Option<usize>) -> f64 {
+        let places: Vec<Place> = self.roads.iter().map(|r| r.place(p)).collect();
+        if !self.on(&places).is_empty() {
+            return self.hard_height(p);
+        }
+        let nearest = || {
+            (0..self.roads.len()).min_by(|&a, &b| {
+                self.roads[a]
+                    .away(&places[a])
+                    .total_cmp(&self.roads[b].away(&places[b]))
+            })
+        };
+        let Some(road) = of.filter(|&r| r < self.roads.len()).or_else(nearest) else {
+            return 0.0;
+        };
+        let out = places[road].out;
+        // (As far in as the end of that road's ground there, and a step more.)
+        let wide = self.roads[road].section(places[road].way).ground[places[road].side];
+        let back = (self.roads[road].away(&places[road]) - wide).max(0.0) + RIM_STEP;
+        self.ground_at([p[0] - out[0] * back, p[1] - out[1] * back])
+            .unwrap_or(0.0)
+    }
+
     /// The height of the surface at `p`: the roads' where one is, else the ground's.
     #[cfg(test)]
     pub(super) fn height(&self, p: V2) -> f64 {
@@ -595,6 +729,46 @@ mod tests {
 
     /// No cliff: a bank is at most 2 in 1, a blend over 8 m at most as steep as 1.5 of its fall.
     const MOST_SLOPE: f64 = 12.0;
+
+    #[test]
+    fn a_climbing_roads_level_has_no_cliff_on_the_inside_of_a_square_corner() {
+        // A road climbing 8 in 100 that turns square: across the line that halves the turn's
+        // inside, the nearest place of its middle leaps by twice the distance from the turn.
+        let knots = [(0.0, 0.0), (120.0, 9.6)];
+        // (Its legs have places of their own close to the turn, as a laid road's have.)
+        let centre = [
+            [-60.0, 0.0],
+            [-1.0, 0.0],
+            [0.0, 0.0],
+            [0.0, -1.5],
+            [0.0, -60.0],
+        ];
+        let surface = Surface::new(vec![road(&centre, &knots, section(false))]).unwrap();
+        let step = 0.01;
+        let mut steepest: f64 = 0.0;
+        for k in 0..=120 {
+            let fixed = -6.0 + f64::from(k) * 0.05;
+            let mut before = surface.level_height([-6.0, fixed]);
+            let mut x = -6.0;
+            while x < 0.0 {
+                x += step;
+                let h = surface.level_height([x, fixed]);
+                steepest = steepest.max((h - before).abs() / step);
+                before = h;
+            }
+        }
+        assert!(steepest < 0.5, "the level rises {steepest:.2} in 1");
+        // On the line that halves the turn it is the mean of both legs' levels, and far enough
+        // round to either side each leg's own.
+        let at = |p: V2| surface.level_height(p);
+        let own = |way: f64| surface.roads[0].level(way);
+        assert!((at([-3.0, -3.0]) - (own(57.0) + own(63.0)) / 2.0).abs() < 1.0e-9);
+        assert!((at([-5.0, -0.5]) - own(55.0)).abs() < 1.0e-9);
+        assert!((at([-0.5, -5.0]) - own(65.0)).abs() < 1.0e-9);
+        // Outside the turn, and on a straight road, nothing is changed.
+        assert!((at([3.0, 3.0]) - own(60.0)).abs() < 1.0e-9);
+        assert!((at([-20.0, 3.0]) - own(40.0)).abs() < 1.0e-9);
+    }
 
     #[test]
     fn one_road_alone_is_the_cross_section_and_its_bank_exactly() {

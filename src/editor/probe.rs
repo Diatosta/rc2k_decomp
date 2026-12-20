@@ -8,6 +8,7 @@ use super::state::{Editor, Mode, Tool};
 use crate::owners::Owners;
 use rc2k_core::race::faces::{second_texture_of, texture_of};
 use rc2k_core::stage_edit::image::{UNIT, is_drawn};
+use rc2k_core::stage_edit::lines::Spec;
 use rc2k_core::stage_edit::pick::Ray;
 use std::sync::Mutex;
 
@@ -801,9 +802,38 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
                 .iter()
                 .map(|p| format!("{}:{}", p.face, p.point))
                 .collect();
+            // The stage's course and history: its faces, its lines (number, kind, faces each owns),
+            // the steps of its edits and the road line's Applies to undo and redo.
+            let lines: Vec<String> = editor
+                .session
+                .lines()
+                .iter()
+                .map(|l| {
+                    let kind = match l.spec {
+                        Spec::Road(_) => "road",
+                        Spec::Wall(_) => "wall",
+                        Spec::Poles(_) => "poles",
+                        Spec::Stream(_) => "stream",
+                    };
+                    format!("{}:{kind}:{}", l.id, l.owned.len())
+                })
+                .collect();
+            let stage = format!(
+                "course {} faces; lines [{}]; steps {} undo, redo {}; applies {} undo {} redo",
+                editor.image.faces.len(),
+                lines.join(" "),
+                editor.session.steps(),
+                if editor.session.can_redo() {
+                    "yes"
+                } else {
+                    "no"
+                },
+                editor.apply_history.undoable(),
+                editor.apply_history.redoable()
+            );
             format!(
                 "placing {}; camera {:.1} {:.1} {:.1} yaw {:.1} pitch {:.1}; view {}; tool {tool}; mode {mode}; \
-                 corners {:?}; merge_picks [{}]; faces {:?}; {}; tour {:?}; {}; message: {}",
+                 corners {:?}; merge_picks [{}]; faces {:?}; {}; tour {:?}; {}; {stage}; message: {}",
                 editor.placing,
                 c.place[0],
                 c.place[1],

@@ -215,6 +215,8 @@ tip_speed_quarter = "velocidade: um quarto"
 # The last page of the saved games' and replays' lists: the ten newest auto saves.
 [saves]
 auto_page = "Auto"
+# The load screen's pages after it: the saved states of the mods' programs.
+mods_page = "Mods"
 
 # The replays list: the tags after a slot's name.
 [replays]

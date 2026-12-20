@@ -99,11 +99,38 @@ pub enum Place {
     /// ([When a handler fails](crate::event::Event#when-a-handler-fails)); the entries of the
     /// mods that come earlier in the mods' order stay.
     RallyModes = 7,
+    /// The load screen's Mods pages: the saved states a program can go on from (a series it kept
+    /// with [`Event::SeriesProgress`](crate::event::Event::SeriesProgress), say), listed as the
+    /// game lists its own saved games. The pages follow the game's Auto page, ten entries to a
+    /// page, the entries of every mod in force in the mods' order; with no entry there is no such
+    /// page and the screen is the game's. The game asks for the entries each time the load screen
+    /// opens, and again after a pick of one of them.
+    ///
+    /// The entry's [`Entry::label`] is the row's name, as a saved game's name is (cut to the
+    /// row's width); its [`Entry::saved`] is what the panel under the list shows of it when the
+    /// row is highlighted (with none, the panel of an empty slot). A locked entry
+    /// ([`Visibility::Locked`]) shows its reason as the panel's title line, and cannot be picked.
+    /// An entry may have no object ([`MenuObject`]).
+    ///
+    /// The pick ([`Event::MenuPick`](crate::event::Event::MenuPick), [`Pick::page`] the Mods
+    /// page's number from 0) is answered as any other: typically with
+    /// [`Action::StartRace`](crate::action::Action::StartRace) of the series with its
+    /// [`Series::resume`](crate::action::Series::resume). A race the game cannot start is told
+    /// to the program ([`Event::RaceRefused`](crate::event::Event::RaceRefused)) and the player
+    /// stays on the load screen; when the race has run, the load screen is left, as after a
+    /// saved game of the game's. The load screen cannot delete a saved game, so neither can it
+    /// delete an entry: a program lets one go on a page of its own (a pick of
+    /// [`Place::ModsPages`]).
+    ///
+    /// The mods together may have [`MAX_SAVED_GAME_ENTRIES`](crate::limits::MAX_SAVED_GAME_ENTRIES)
+    /// entries here; a program whose entries would make more is refused, and stopped
+    /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+    SavedGames = 8,
 }
 
 impl Place {
     /// Every place, in the order of the codes.
-    pub const ALL: [Place; 2] = [Place::ModsPages, Place::RallyModes];
+    pub const ALL: [Place; 3] = [Place::ModsPages, Place::RallyModes, Place::SavedGames];
 
     /// The place's code: its number in what passes between the game and a program.
     pub const fn code(self) -> u32 {
@@ -117,11 +144,12 @@ impl Place {
     }
 
     /// The place's name in the game's log and in the reason the player reads when a program
-    /// is stopped: `mods.pages` or `rally.modes`.
+    /// is stopped: `mods.pages`, `rally.modes` or `load.saved`.
     pub const fn name(self) -> &'static str {
         match self {
             Place::ModsPages => "mods.pages",
             Place::RallyModes => "rally.modes",
+            Place::SavedGames => "load.saved",
         }
     }
 
@@ -317,6 +345,10 @@ pub struct Entry {
     /// of the game's time trial entry ([`MenuObject::Game`] 18). Only for an entry of a menu
     /// with a ring ([`Place::RallyModes`]).
     pub object: Option<MenuObject>,
+    /// What the load screen's panel shows of a saved state when the entry is highlighted
+    /// ([`SavedGame`]). `None`, which [`Entry::new`] sets, shows the panel of an empty slot. Only
+    /// for an entry of [`Place::SavedGames`].
+    pub saved: Option<SavedGame>,
 }
 
 impl Entry {
@@ -330,6 +362,7 @@ impl Entry {
             enabled: true,
             visibility: Visibility::Shown,
             object: None,
+            saved: None,
         }
     }
 }
@@ -357,6 +390,15 @@ impl Entry {
             Visibility::Locked(reason) => out.u8(VISIBLE_LOCKED).text(reason),
         };
         MenuObject::write(&self.object, out);
+        match &self.saved {
+            None => {
+                out.u8(0);
+            }
+            Some(saved) => {
+                out.u8(1);
+                saved.write(out);
+            }
+        }
     }
 
     #[doc(hidden)]
@@ -377,6 +419,11 @@ impl Entry {
             _ => return None,
         };
         let object = MenuObject::read(f)?;
+        let saved = match f.u8()? {
+            0 => None,
+            1 => Some(SavedGame::read(f)?),
+            _ => return None,
+        };
         Some(Entry {
             key,
             label,
@@ -384,6 +431,110 @@ impl Entry {
             enabled,
             visibility,
             object,
+            saved,
+        })
+    }
+}
+
+/// What the load screen's panel shows of a saved state of a program's ([`Entry::saved`], an
+/// entry of [`Place::SavedGames`]), as it shows a saved game of the game's: a title line, then a
+/// row for each player with the flag, the name, the car and the places under the panel's
+/// headings, the rally and the championship (the series); and when the state was kept.
+///
+/// ```
+/// use rc2k_program::menu::{Entry, SavedGame};
+/// use rc2k_program::results::{SeriesPlayer, Stamp};
+///
+/// let mut ana = SeriesPlayer::new("Ana", "game:206_wrc");
+/// ana.class_place = 2;
+/// let mut saved = SavedGame::new("Moor Rally 2/3, stage 4/6");
+/// saved.players.push(ana);
+/// saved.kept = Some(Stamp::new(2026, 12, 19, 21, 4));
+/// let mut entry = Entry::new("continue.0", "Ana 2/3");
+/// entry.saved = Some(saved);
+/// ```
+///
+/// The game refuses an answer whose saved state breaks one of the rules of its fields, and stops
+/// the program ([When a handler fails](crate::event::Event#when-a-handler-fails)).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct SavedGame {
+    /// The panel's title line: where the state goes on from, as the game's own line reads
+    /// "Championship - Rally of Wales 2/6". One line of 1 to
+    /// [`MAX_LABEL_CHARS`](crate::limits::MAX_LABEL_CHARS) characters, cut to the panel's width;
+    /// `text:<key>` for the words of the mod's language files.
+    pub title: String,
+    /// The players, the first player first, at most
+    /// [`MAX_PLAYERS`](crate::limits::MAX_PLAYERS): one row each, the rows after them empty, as
+    /// for a saved game of fewer players. The players of
+    /// [`SeriesProgressIn::players`](crate::results::SeriesProgressIn::players) are what a
+    /// series' state holds: a program keeps them with the state. A row shows the player's flag
+    /// ([`SeriesPlayer::nation`]), name and car ([`SeriesPlayer::car`]; an empty id or one of a
+    /// car not in force shows none), then the places: under the rally heading
+    /// [`SeriesPlayer::rally_class_place`] and [`SeriesPlayer::rally_overall_place`], under the
+    /// championship's [`SeriesPlayer::class_place`] and [`SeriesPlayer::overall_place`]; a place
+    /// of 0 shows "-". A name is 1 to [`MAX_PLAYER_NAME_CHARS`] characters.
+    pub players: Vec<crate::results::SeriesPlayer>,
+    /// When the state was kept, shown at the end of the title line: the
+    /// [`SeriesProgressIn::kept`](crate::results::SeriesProgressIn::kept) of the state, or
+    /// `None` to show no date. A stamp that is no date (a month past 12, say) is refused.
+    pub kept: Option<crate::results::Stamp>,
+}
+
+/// The longest a player's name of a [`SavedGame`] may be, in characters: a name of the game's is
+/// at most 31.
+pub const MAX_PLAYER_NAME_CHARS: usize = 31;
+
+impl SavedGame {
+    /// A saved state with the title line `title`, no player and no date. Push the players and set
+    /// the date.
+    pub fn new(title: impl Into<String>) -> SavedGame {
+        SavedGame {
+            title: title.into(),
+            players: Vec::new(),
+            kept: None,
+        }
+    }
+}
+
+impl SavedGame {
+    #[doc(hidden)]
+    pub fn write(&self, out: &mut Out) {
+        out.text(&self.title).count(self.players.len());
+        for player in &self.players {
+            player.write(out);
+        }
+        match &self.kept {
+            None => {
+                out.u8(0);
+            }
+            Some(stamp) => {
+                out.u8(1);
+                stamp.write(out);
+            }
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn read(f: &mut Fields<'_>) -> Option<SavedGame> {
+        let title = String::from(f.text()?);
+        let n = usize::from(f.u16()?);
+        if n > crate::limits::MAX_PLAYERS {
+            return None;
+        }
+        let mut players = Vec::new();
+        for _ in 0..n {
+            players.push(crate::results::SeriesPlayer::read(f)?);
+        }
+        let kept = match f.u8()? {
+            0 => None,
+            1 => Some(crate::results::Stamp::read(f)?),
+            _ => return None,
+        };
+        Some(SavedGame {
+            title,
+            players,
+            kept,
         })
     }
 }
@@ -685,7 +836,54 @@ mod tests {
             enabled: true,
             visibility: Visibility::Locked("Win Wales".into()),
             object: None,
+            saved: None,
         }
+    }
+
+    fn sample_saved() -> SavedGame {
+        let mut ana = crate::results::SeriesPlayer::new("Ana", "game:3");
+        ana.class_place = 2;
+        ana.rally_overall_place = 11;
+        ana.nation = 4;
+        let mut saved = SavedGame::new("Moor Rally 2/3");
+        saved.players = alloc::vec![ana, crate::results::SeriesPlayer::new("Rui", "")];
+        saved.kept = Some(crate::results::Stamp::new(2026, 12, 19, 21, 4));
+        saved
+    }
+
+    #[test]
+    fn an_entry_with_a_saved_state_round_trips_and_a_cut_one_does_not() {
+        for saved in [
+            sample_saved(),
+            SavedGame {
+                kept: None,
+                players: Vec::new(),
+                ..sample_saved()
+            },
+        ] {
+            let mut entry = Entry::new("continue.0", "Ana & Rui 2/3");
+            entry.saved = Some(saved);
+            let mut out = Out::new(1);
+            entry.write(&mut out);
+            let bytes = out.finish().unwrap();
+            let mut rec = Rec::open(&bytes).unwrap();
+            assert_eq!(Entry::read(&mut rec.fields), Some(entry.clone()));
+            assert!(rec.ends(1));
+            for cut in 1..bytes.len() {
+                let read = Rec::open(&bytes[..cut]).and_then(|mut r| Entry::read(&mut r.fields));
+                assert_eq!(read, None, "cut at {cut}");
+            }
+        }
+        // More players than a game has do not read.
+        let mut many = sample_saved();
+        many.players = alloc::vec![many.players[0].clone(); crate::limits::MAX_PLAYERS + 1];
+        let mut out = Out::new(1);
+        many.write(&mut out);
+        let bytes = out.finish().unwrap();
+        assert_eq!(
+            SavedGame::read(&mut Rec::open(&bytes).unwrap().fields),
+            None
+        );
     }
 
     #[test]
@@ -724,7 +922,7 @@ mod tests {
             assert_eq!(Place::from_name(p.name()), Some(p));
         }
         assert_eq!(Place::from_code(0), None);
-        assert_eq!(Place::from_code(8), None);
+        assert_eq!(Place::from_code(9), None);
         for retired in 1..=5 {
             assert_eq!(Place::from_code(retired), None);
         }

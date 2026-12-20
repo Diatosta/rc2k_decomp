@@ -862,6 +862,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         blank: false,
         fresh_blank: false,
         rebase: None,
+        rebase_kept: None,
+        rebase_after_apply: false,
         rebase_unpacked: false,
         rebase_picks: None,
         knife: None,
@@ -1780,6 +1782,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         .unwrap_or_else(|| editor.pick_names());
     let unpacked = std::mem::take(&mut editor.rebase_unpacked);
     let lines = editor.rebase_lines.take();
+    let after_apply = std::mem::take(&mut editor.rebase_after_apply);
     let opened = match &lines {
         Some(side) => {
             // The stage's lines are kept beside it: the course without what they made, with the
@@ -1852,12 +1855,98 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         editor.message = format!("the saved course cannot be loaded again: {why}");
         return false;
     }
+    let laid = lines.as_ref().and_then(|side| side.laid.clone());
+    let went_on = go_on(
+        editor,
+        GoOn {
+            image,
+            session: Session::new(list, base),
+            extras,
+            laid,
+            names,
+            from_lines: lines.is_some(),
+            unpacked,
+            engine_file,
+        },
+    );
+    if after_apply {
+        // The stage's steps before the Apply stay on the timeline, below it: they belong to the
+        // session the Apply's undo gives back. The new session starts with none.
+        editor
+            .modes
+            .timeline
+            .settle(rc2k_core::stage_edit::timeline::Owner::Stage, 0);
+    }
+    went_on
+}
+
+/// The editor goes on from `kept`, a stage as it was before or after a road line's Apply (the Apply
+/// taken back or done again), with the session's own steps to undo and redo.
+fn restore(editor: &mut Editor, kept: state::KeptStage) -> bool {
+    let names = editor
+        .rebase_picks
+        .take()
+        .unwrap_or_else(|| editor.pick_names());
+    editor.users = kept.image.point_users();
+    editor.pending = Some(Built::of_file(&kept.image));
+    let steps = kept.session.steps();
+    let went_on = go_on(
+        editor,
+        GoOn {
+            image: kept.image,
+            session: kept.session,
+            extras: kept.extras,
+            laid: kept.laid_reference,
+            names,
+            from_lines: true,
+            unpacked: false,
+            engine_file: Vec::new(),
+        },
+    );
+    editor
+        .modes
+        .timeline
+        .settle(rc2k_core::stage_edit::timeline::Owner::Stage, steps);
+    went_on
+}
+
+/// A course the editor goes on from (`go_on`).
+struct GoOn {
+    image: CourseImage,
+    session: Session,
+    extras: rc2k_core::race::extended_course::Extras,
+    /// What the road lines laid at the stage's last Apply.
+    laid: Option<Vec<u8>>,
+    /// What was picked, to be found again by its places.
+    names: super::kept_picks::PickNames,
+    /// The stage's lines are the editor's (the scene is made from the image, which holds what they
+    /// made); else the engine is given `engine_file`.
+    from_lines: bool,
+    /// A program's course made again whole (`Editor::rebase_unpacked`).
+    unpacked: bool,
+    engine_file: Vec<u8>,
+}
+
+/// The editor made to work on the course `on`: the image, the session and everything that numbers
+/// the faces and points are its, and the scene is made from it. Whether the scene is to be loaded
+/// again.
+fn go_on(editor: &mut Editor, on: GoOn) -> bool {
+    let GoOn {
+        image,
+        session,
+        extras,
+        laid,
+        names,
+        from_lines,
+        unpacked,
+        engine_file,
+    } = on;
     // The taken look is named by its kinds while the table is still the old course's.
     super::paint::renumbered(editor);
     editor.extras = extras;
-    editor.session = Session::new(list, base);
+    editor.session = session;
     editor.image = image;
-    editor.laid_reference = lines.as_ref().and_then(|side| side.laid.clone());
+    editor.laid_reference = laid;
     editor.hits.clear();
     editor.picked = 0;
     editor.facts = None;
@@ -1880,7 +1969,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
     editor.lines = super::lines::LineTool::default();
     editor.lines.old_shape = old_shape;
     super::wall_presets::give_waiting(editor, waiting);
-    if lines.is_some() || unpacked {
+    if from_lines || unpacked {
         // The line being edited stays the one (the road line's Apply rebuilds the stage under it, a
         // line laid in a mode has the mode's program build the course again).
         (editor.lines.current, editor.lines.next) = tool;
@@ -1889,7 +1978,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
             .current
             .filter(|&id| editor.session.line(id).is_some());
     }
-    if lines.is_some() {
+    if from_lines {
         // The scene is made from the course the editor holds, whose faces the lines' are among.
         prepare_reload(editor);
         return RELOAD.load(Ordering::Relaxed);
@@ -3017,6 +3106,11 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             }
             if shaft && added {
                 super::light_shaft_ui::make(editor);
+            }
+            if let Some(kept) = editor.rebase_kept.take()
+                && restore(editor, *kept)
+            {
+                return Ok(());
             }
             if let Some(file) = editor.rebase.take()
                 && rebase(editor, file)

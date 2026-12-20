@@ -11,6 +11,7 @@ use crate::game_data::drivers_store::IN_EVENT;
 use crate::menu::standings::player;
 use crate::owners::Owners;
 use rc2k_core::gfx::big_picture::{BigPicture, decode_png_unkeyed};
+use rc2k_core::menu::player::NOT_NUMBERED;
 use rc2k_core::programs::race_setup::{ClassMask, MadeRally, SeriesPlan, series_section};
 use rc2k_core::screens::championship_table::{RoundHead, round_head_box};
 use rc2k_program::event::Event;
@@ -444,8 +445,9 @@ pub(crate) fn name_bytes_of(
 }
 
 /// Each player of the series that runs, the first player first, with how the player stands:
-/// the car and the points of the player's row of the standings, the places by them. A place is 0
-/// while no points are given yet (before the end of the first rally, `scored` false).
+/// the car, the flag and the places over the rally of the player's own record, and the points of
+/// the player's row of the standings and the places by them. A place is 0 while no points
+/// are given yet (before the end of the first rally, `scored` false).
 fn series_players(o: Owners<'static>, classes: ClassMask, scored: bool) -> Vec<SeriesPlayer> {
     let count = o.menus.screens.event.read().player_count;
     let mut rows = super::game_tables::numbered_player_standings(o).unwrap_or_default();
@@ -458,12 +460,20 @@ fn series_players(o: Owners<'static>, classes: ClassMask, scored: bool) -> Vec<S
     (0..count.min(rc2k_program::limits::MAX_PLAYERS as u32))
         .map(|k| {
             let (bytes, length) = name_bytes_of(o, k);
+            let record = player(&o.data.slots, k).get();
+            // The car of the player's own record: the standings have no row for the player
+            // before the first rally's end.
             let mut player = SeriesPlayer::new(
                 rc2k_core::files::ansi::ansi_text(&bytes[..length]),
-                String::new(),
+                super::game_tables::car_id_of(o, record.car_number),
             );
+            // The player's own record: the flag, and the places over the rally (none before its
+            // first results).
+            player.nation = u8::try_from(record.nationality).unwrap_or(0);
+            let place = |n: u32| if n == NOT_NUMBERED { 0 } else { n };
+            player.rally_class_place = place(record.number_standings_a);
+            player.rally_overall_place = place(record.number_all_a);
             if let Some((_, row)) = rows.iter().find(|(n, _)| *n == k + 1) {
-                player.car = row.car.clone();
                 player.class_points = points(row.stages[6]);
                 player.overall_points = points(row.overall[6]);
                 if scored {
@@ -545,6 +555,14 @@ pub(crate) fn save_progress(o: Owners<'static>, asked: bool) -> Result<(), Refus
     // No points are given before the end of the first rally.
     progress.players = series_players(o, classes, section > 0 || at_end);
     progress.state = state;
+    let (year, month, day, hour, minute) = rc2k_core::system::time::unpack(stamp);
+    progress.kept = rc2k_program::results::Stamp::new(
+        year,
+        u8::try_from(month).unwrap_or(0),
+        u8::try_from(day).unwrap_or(0),
+        u8::try_from(hour).unwrap_or(0),
+        u8::try_from(minute).unwrap_or(0),
+    );
     match progress.block() {
         Ok(input) => {
             let answer = super::race_events::ask_owner(o, Event::SeriesProgress, &owner, &input);

@@ -69,6 +69,9 @@ pub(super) struct Corner {
     turn: f64,
     /// From the centre to the first tangent point (the radius long): the arc is this turned.
     start: V2,
+    /// Whether the arc is fitted to edges that bend (its tangent points are where it touches
+    /// them, not on straight legs from the corner point).
+    pub fitted: bool,
     /// The way into the bands (away from the road) at each tangent point, where it is not towards
     /// the centre: the road's own cut there, so that the bands round the arc meet the road's own.
     across: [Option<V2>; 2],
@@ -191,6 +194,7 @@ impl Corner {
             middle: chords / 2,
             turn,
             start: sub(first, centre),
+            fitted: false,
             across: [None; 2],
         };
         corner.arc = corner.angles.iter().map(|&a| corner.on_arc(a)).collect();
@@ -203,6 +207,54 @@ impl Corner {
     /// The place on the arc at `angle` radians from the first tangent point.
     fn on_arc(&self, angle: f64) -> V2 {
         add(self.centre, turned(self.start, self.turn * angle))
+    }
+
+    /// The corner at `v` rounded by the arc of `radius` about `centre` that touches the two edges
+    /// at `tangents` (edges that bend: the arc is fitted to them, not to straight legs), the edges
+    /// running on from there along `legs`. None where the arc turns by no more than a straight
+    /// angle's corner would or by a straight angle or more.
+    pub(super) fn fitted(
+        v: V2,
+        legs: [V2; 2],
+        centre: V2,
+        radius: f64,
+        tangents: [V2; 2],
+    ) -> Option<Corner> {
+        let (a, b) = (sub(tangents[0], centre), sub(tangents[1], centre));
+        let sweep = between(a, b);
+        if !(STRAIGHT..std::f64::consts::PI - 1.0e-6).contains(&sweep) || radius <= 0.0 {
+            return None;
+        }
+        let turn = if cross(a, b) >= 0.0 { 1.0 } else { -1.0 };
+        let mut chords = 2;
+        while chords < MOST_CHORDS
+            && radius * (1.0 - portable::cos(sweep / (2 * chords) as f64)) > SAG
+            && 2.0 * radius * portable::sin(sweep / (2 * (chords + 2)) as f64) >= LEAST_CHORD
+        {
+            chords += 2;
+        }
+        let angles: Vec<f64> = (0..=chords)
+            .map(|k| sweep * k as f64 / chords as f64)
+            .collect();
+        let mut corner = Corner {
+            v,
+            legs,
+            centre,
+            radius,
+            arc: Vec::new(),
+            angles,
+            sweep,
+            middle: chords / 2,
+            turn,
+            start: scale(a, radius / length(a)),
+            fitted: true,
+            across: [None; 2],
+        };
+        corner.arc = corner.angles.iter().map(|&a| corner.on_arc(a)).collect();
+        let last = corner.arc.len() - 1;
+        corner.arc[0] = tangents[0];
+        corner.arc[last] = tangents[1];
+        Some(corner)
     }
 
     /// How far the arc's tangent points are from the corner point, in metres.
@@ -403,6 +455,37 @@ mod tests {
     fn unit_at(degrees: f64) -> V2 {
         let (s, c) = portable::sin_cos(degrees.to_radians());
         [c, s]
+    }
+
+    #[test]
+    fn a_fitted_corner_has_the_arc_it_is_given_between_its_tangent_points() {
+        // The square corner's arc, given as fitted: the same arc, and marked fitted.
+        let c = Corner::fitted(
+            [0.0, 0.0],
+            [[1.0, 0.0], [0.0, 1.0]],
+            [3.0, 3.0],
+            3.0,
+            [[3.0, 0.0], [0.0, 3.0]],
+        )
+        .unwrap();
+        assert!(c.fitted);
+        assert_eq!(c.tangent(0), [3.0, 0.0]);
+        assert_eq!(c.tangent(1), [0.0, 3.0]);
+        for p in &c.arc {
+            assert!((dist(*p, c.centre) - 3.0).abs() < 1.0e-9);
+        }
+        assert_eq!(c.arc.len() % 2, 1);
+        // Tangent points opposite each other about the centre make no corner.
+        assert!(
+            Corner::fitted(
+                [0.0, 0.0],
+                [[1.0, 0.0], [-1.0, 0.0]],
+                [0.0, 3.0],
+                3.0,
+                [[3.0, 3.0], [-3.0, 3.0]],
+            )
+            .is_none()
+        );
     }
 
     #[test]

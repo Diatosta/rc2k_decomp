@@ -54,6 +54,9 @@ pub fn resolve_texts(
                 if let rc2k_program::menu::Visibility::Locked(reason) = &mut entry.visibility {
                     each(reason)?;
                 }
+                if let Some(saved) = &mut entry.saved {
+                    each(&mut saved.title)?;
+                }
             }
         }
         Decoded::Action(Action::ShowMessage { text, .. }) => each(text)?,
