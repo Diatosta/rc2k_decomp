@@ -15,7 +15,7 @@ use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use crate::race::state_store::{PlayerControls, RaceCar, RaceData, RaceResult};
-use rc2k_core::menu::event::EventKind;
+use rc2k_core::menu::event::MIN_SPLIT_PLAYERS;
 use rc2k_core::menu::player::{Participation, Player};
 use rc2k_core::race::outcome::RaceOutcome;
 
@@ -56,7 +56,7 @@ fn set_player_count(o: Owners<'static>, value: u32) {
 }
 #[cfg(test)]
 fn set_event_mode(o: Owners<'static>, value: u32) {
-    o.menus.screens.event.write().event_kind = EventKind::from_word(value);
+    o.menus.screens.event.write().event_kind = rc2k_core::menu::event::EventKind::from_word(value);
 }
 #[cfg(test)]
 fn set_current(o: Owners<'static>, value: u32) {
@@ -457,14 +457,14 @@ fn single_rally(
     first_side.controls.take_settings(&first);
     take_keys(&first, &first_side.controls.keys);
 
-    let one_car = event.read().event_kind.splits_screen();
     // The players of the one-car events' split screen: two, or three or four in the single
-    // rally's larger one (mode 5 with that many players).
-    let split_players = if event.read().event_kind == EventKind::SingleRallySplit {
-        event.read().player_count.clamp(2, 4)
-    } else {
-        2
+    // rally's larger one and a program's series (modes 5 and 0xA with that many players).
+    let split = {
+        let event = event.read();
+        event.event_kind.split_players(event.player_count)
     };
+    let one_car = split.is_some();
+    let split_players = split.unwrap_or(MIN_SPLIT_PLAYERS);
     if one_car {
         {
             let mut data = state.data_mut();
@@ -721,7 +721,8 @@ mod vector_tests {
             (EVENT, ".sparks_mode") => menus.screens.event.write().sparks_mode = word,
             (EVENT, ".player_count") => menus.screens.event.write().player_count = word,
             (EVENT, ".event_kind") => {
-                menus.screens.event.write().event_kind = EventKind::from_word(word);
+                menus.screens.event.write().event_kind =
+                    rc2k_core::menu::event::EventKind::from_word(word);
             }
             (EVENT, ".current_player") => menus.screens.event.write().current_player = word,
             _ => unreachable!("{name}{path} is not a plain store"),

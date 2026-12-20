@@ -371,6 +371,16 @@ pub struct Series {
     /// (`var/mods/<id>/best_scores.toml`), never in the game's. `None`: the series keeps no
     /// best scores.
     pub best_scores: Option<SeriesScores>,
+    /// Whether the players race together on one split screen, as the game's championship of two
+    /// players on a split screen: each stage is one race of every player's car, each player's
+    /// time going into the tables as when they take turns. It needs two to four players
+    /// ([`StartSpec::players`]); with one the start is refused. The players' choice on
+    /// [`GameScreen::Players`](crate::screen::GameScreen::Players) with
+    /// [`PlayersScreen::split_screen`](crate::screen::PlayersScreen::split_screen) gives it. A
+    /// [`Series::resume`] must be played the same way as the state was kept
+    /// ([`SeriesProgressIn::split_screen`](crate::results::SeriesProgressIn::split_screen)).
+    /// `false` (as [`Series::new`] sets): the players take turns, each alone on the screen.
+    pub split_screen: bool,
     /// Where to go on from: the state a [`SeriesProgressIn`](crate::results::SeriesProgressIn)
     /// gave for this same series (the same rallies and legs), as it was given. `None`: the series
     /// starts at its first rally. A state that is not one the game made, or not of this series, is
@@ -396,6 +406,7 @@ impl Series {
             welcome: None,
             welcome_speech: None,
             best_scores: None,
+            split_screen: false,
             resume: None,
         }
     }
@@ -469,6 +480,7 @@ impl Series {
                 out.bool(true).text(&scores.key).text(&scores.title);
             }
         }
+        out.bool(self.split_screen);
         match &self.resume {
             None => {
                 out.bool(false);
@@ -526,6 +538,7 @@ impl Series {
         } else {
             None
         };
+        let split_screen = f.bool()?;
         let resume = if f.bool()? {
             Some(f.blob()?.to_vec())
         } else {
@@ -538,6 +551,7 @@ impl Series {
             welcome,
             welcome_speech,
             best_scores,
+            split_screen,
             resume,
         })
     }
@@ -1969,6 +1983,7 @@ pub(crate) mod tests {
                 series.welcome = Some("programs/welcome.png".into());
                 series.welcome_speech = Some("programs/welcome.wav".into());
                 series.best_scores = Some(SeriesScores::new("cup", "text:cup"));
+                series.split_screen = true;
                 series.resume = Some(alloc::vec![9, 8, 7]);
                 series
             })),

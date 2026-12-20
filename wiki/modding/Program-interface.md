@@ -243,7 +243,7 @@ What each is given and what it answers:
 | `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (a program given the event with `Races::All` answers a notice at most) |
 | `car.picked` | `CarPickedIn { token, car }`: the picker's token and the id of the car chosen, `None` when the player left with Escape | one verb, required (`Nothing` is a verb) |
 | `race.refused` | `RaceRefusedIn { token, reason }`: the refused start's token and why, as text | one verb, required (not `StartRace`) |
-| `series.progress` | `SeriesProgressIn { token, rally, rallies, stages_done, player, car, overall_place, class_place, overall_points, class_points, state }` | an optional verb (notices) |
+| `series.progress` | `SeriesProgressIn { token, rally, rallies, stages_done, asked, players, split_screen, state, kept }` | an optional verb (notices) |
 | `screen.closed` | `ScreenClosedIn { token, answer }`: the screen's token and the player's `ScreenAnswer` (`Yes`, `No`, `Continue`, `Count(n)`, `Index(i)`, `Stage(StageRef)`, or `Back` for Escape) | one verb, required (`Nothing` is a verb) |
 | `course.build` | the build's input | a course |
 
@@ -558,6 +558,7 @@ race.token = 7;
 | `welcome` | the series' welcome picture, shown before its first rally as the game shows its championship's. None: no welcome. |
 | `welcome_speech` | the speech played on the series' welcome, as `SeriesRally::speech` (it needs `welcome`). None: a silent welcome. |
 | `best_scores` | `SeriesScores { key, title }`: the table of the mod's own best scores the players' points go into at the series' end ([below](#series-best-scores)). None: the series keeps no best scores. |
+| `split_screen` | `true`: the players (two to four) race together on one split screen, each stage one race of every player's car ([below](#series-split-screen)); one player is refused. `false` (`Series::new`): the players take turns. |
 | `resume` | a state `series.progress` gave for this series, to go on from there; none: from the start. |
 
 What the player sees, in order, all of it the game's own screens:
@@ -578,13 +579,19 @@ the screen, in their order, as the championship's "two / three / four players" i
 the results, the standings and the tables, and is scored and repaired as the game's championship does it; the names
 are the game's player names. To let the player choose, show the game's players screen (`GameScreen::Players`, see
 [Showing the game's screens](#showing-the-games-screens)) and then a car choice for each player (`CarPicker::player`
-names the player in the screen's title):
+names the player in the screen's title). With `PlayersScreen::split_screen` set, the players screen also offers the
+game's split screen items (two, three and four players together) within `fewest` to `most`; one of them closes the
+screen with `ScreenAnswer::SplitScreen(n)` in place of `Count(n)`:
 
 ```rust
 // The players screen closed with a number: the first player's car choice.
 fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
-    let ScreenAnswer::Count(players) = closed.answer else { return Ok(Action::Nothing) };
-    remember_players(players); // a static of the program: the instance lives for the session
+    let (players, split) = match closed.answer {
+        ScreenAnswer::Count(players) => (players, false),
+        ScreenAnswer::SplitScreen(players) => (players, true),
+        _ => return Ok(Action::Nothing),
+    };
+    remember_players(players, split); // a static of the program: the instance lives for the session
     let mut picker = CarPicker::new(CAR_TOKEN, a5_offers()?);
     picker.player = 1;
     Ok(Action::PickCar(Box::new(picker)))
@@ -599,11 +606,21 @@ fn car_picked(picked: CarPickedIn) -> Result<Action, Failure> {
         picker.player = cars.len() as u8 + 1;
         return Ok(Action::PickCar(Box::new(picker)));
     }
-    let mut race = StartSpec::new(Mode::SingleRally, CourseRef::Series(Box::new(my_series()?)), PlayerSpec::new(&cars[0]));
+    let mut series = my_series()?;
+    series.split_screen = split(); // as the players screen was closed
+    let mut race = StartSpec::new(Mode::SingleRally, CourseRef::Series(Box::new(series)), PlayerSpec::new(&cars[0]));
     race.players = cars.iter().map(PlayerSpec::new).collect();
     Ok(Action::StartRace(Box::new(race)))
 }
 ```
+
+<a id="series-split-screen"></a>**On one split screen.** With `Series::split_screen` the series runs as the game's
+championship of two players on a split screen does, for two, three or four players: each stage is one race with every
+player's car on the road at once, the screen split as the single rally's split screens are (two halves, or four parts
+with three or four players), each player with the controls set for that player. Each player's time goes into the
+stage's results, the rally's and the tables exactly as when they take turns, the pages between stages show every
+player, the program's race events are told every player's car, and the services repair each car. A player out of the
+rally has no result in its stages. The replay of a split screen stage keeps every car, as the game's own.
 
 The field is the game's championship drivers of `classes` (names, nationalities, cars, and the times the game gives
 them), so `StartSpec::opponents` must be `None`. Each player races in the class of the car; its car is repaired at the
@@ -621,7 +638,9 @@ points; `nation`, the player's nationality; `rally_class_place` and `rally_overa
 under way or just ended, 0 before its first results), `state`, the game's own record of the series (at most 16 KiB,
 one store value), and `kept`, the player's local date and time it was made (a `Stamp`). Keep `state` as it is,
 and give it back in `Series::resume` with the same series and as many players to go on from that point: the game puts
-it back as its load screen puts back a saved game (a state kept with another number of players is refused). List the
+it back as its load screen puts back a saved game (a state kept with another number of players is refused).
+`split_screen` says whether the players raced on one split screen: give the series back with the same
+`Series::split_screen` (a state kept the other way is refused). List the
 kept states on the load screen ([The load screen's Mods pages](#the-load-screens-mods-pages)) so the player finds
 them where the game's own saved championships are.
 
@@ -1248,7 +1267,7 @@ screen closes. `screen` is a `GameScreen`:
 | --- | --- | --- | --- |
 | `GameScreen::Question(Question { title, text })` | the title (up to 32 characters, empty for none) and the question (1 to 64 characters, one line) | the "are you sure?" screen the game asks on before the player leaves a championship: the game's background, the question in the middle, the yes / no selector under it, starting on no | `Yes`, `No`; `Back` for Escape |
 | `GameScreen::Picture(PictureScreen { picture, title, speech })` | the picture (a `PictureSource`, as a page's), the title and the speech | the welcome screen of a championship's rally: the picture stretched over the whole screen (800 by 600 menu pixels; the game's title bar is drawn over its top 85 rows), with the speech played as it opens (a WAVE of the mod's `programs/` folder, as `SeriesRally::speech`; none: silent) | `Continue` for Enter; `Back` for Escape |
-| `GameScreen::Players(PlayersScreen { title, fewest, most })` | the title and the fewest and most players (1 to 4, the fewest first) | the single rally's ring of helmets, with the numbers of players taking turns from `fewest` to `most` only (the split screens are left out: a program's race has none) | `Count(n)` for Enter; `Back` for Escape or the way back |
+| `GameScreen::Players(PlayersScreen { title, fewest, most, split_screen })` | the title, the fewest and most players (1 to 4, the fewest first), and whether the split screens are offered (refused when `most` is 1) | the single rally's ring of helmets, with the numbers of players taking turns from `fewest` to `most` only, and with `split_screen` the split screens of two to four within them (for a series on one split screen) | `Count(n)` for Enter on players taking turns, `SplitScreen(n)` on a split screen; `Back` for Escape or the way back |
 | `GameScreen::Ring(RingScreen { title, items, start })` | the title, 1 to 64 `RingItem { label, object, locked }` (the label, the item's object as an entry's, `Some(reason)` for one that cannot be taken) and the item in front at first (from 0) | the rally modes menu's ring with the program's items in place of the game's objects, the label of the item in front at the bottom, and the way back | `Index(i)` for Enter on item `i` (a locked one plays the "closed" sound); `Back` for Escape or the way back |
 | `GameScreen::ChooseStage(StageChoice { title, rallies, backwards })` | the title, 1 to 64 rallies by their ids (`game:0`, `modid:name`), each once, and whether the stages may be driven backwards | the single rally's stage choice: the map, the length, the surface and the best times of the stage shown, its rally row turning through the program's rallies only; with `backwards` false the set row does not change | `Stage(StageRef { place, backwards })` for Enter, the stage as `CourseRef::Stage` takes it; `Back` for Escape, without the "leave?" question |
 

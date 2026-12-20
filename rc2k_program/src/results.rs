@@ -682,6 +682,10 @@ pub struct SeriesProgressIn {
     /// [`MAX_PLAYERS`]), as the game's results name them and with how each stands so far. A
     /// program that keeps one state for each group of players keys it by their names.
     pub players: Vec<SeriesPlayer>,
+    /// Whether the players race together on one split screen
+    /// ([`Series::split_screen`](crate::action::Series::split_screen)); `false`: they take turns.
+    /// A [`Series::resume`](crate::action::Series::resume) of this state must ask the same.
+    pub split_screen: bool,
     /// The game's own record of the series so far (the drivers' and the player's times and
     /// points, the car, where the series stands), at most
     /// [`MAX_SERIES_STATE_BYTES`](crate::limits::MAX_SERIES_STATE_BYTES). Its bytes are the
@@ -707,6 +711,7 @@ impl SeriesProgressIn {
             stages_done: 0,
             asked: false,
             players: Vec::new(),
+            split_screen: false,
             state: Vec::new(),
             kept: Stamp::new(2000, 1, 1, 0, 0),
         }
@@ -727,7 +732,7 @@ impl SeriesProgressIn {
         for player in &self.players {
             player.write(&mut out);
         }
-        out.blob(&self.state);
+        out.bool(self.split_screen).blob(&self.state);
         self.kept.write(&mut out);
         let mut block = BlockWriter::new();
         block.record(tag::IN_SERIES_PROGRESS, &out.finish()?)?;
@@ -753,6 +758,7 @@ impl SeriesProgressIn {
         for _ in 0..n {
             players.push(SeriesPlayer::read(f)?);
         }
+        let split_screen = f.bool()?;
         let state = f.blob()?.to_vec();
         Some(SeriesProgressIn {
             token,
@@ -761,6 +767,7 @@ impl SeriesProgressIn {
             stages_done,
             asked,
             players,
+            split_screen,
             state,
             kept: Stamp::read(f)?,
         })
@@ -1186,6 +1193,7 @@ mod tests {
         first.rally_class_place = 2;
         first.rally_overall_place = 9;
         progress.players = alloc::vec![first, SeriesPlayer::new("Another", "game:12")];
+        progress.split_screen = true;
         progress.state = alloc::vec![1, 2, 3, 250];
         progress.kept = Stamp::new(2026, 12, 19, 21, 4);
         let bytes = progress.block().unwrap();

@@ -70,6 +70,7 @@ fn shown_of(
             Shown::Players {
                 fewest: players.fewest,
                 most: players.most,
+                split: players.split_screen,
             },
         )),
         GameScreen::Ring(ring) => {
