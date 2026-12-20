@@ -1024,12 +1024,16 @@ The mode's own commands are in the editor's menus, the command palette and the J
 - **Changes not built yet** (an overlay of the mode, on by default; the shelf's Mod overlays): until the course is built
   again, each such entry the game marks as waiting (`EntryRecord::waiting`; the newest 12) is drawn where it will be,
   over the course shown, with a word ("not built: barrier run 32-52 m"): a barrier run's foot and top with posts every
-  5 m (orange), a wall of trees moved as its line with tall posts (green) or dropped as a crossed-out line (red), the
+  5 m (orange), a wall of trees as a wall (its line on the ground, its top and tall posts), green where it is moved to and red
+  where it is dropped, the
   road's land as the outline of its new edge, widened and lowered as the entry eases in and out (yellow), and lit land
   as a strip filled in the grey of its value. The shapes are measured against the route of checkpoints and their
   heights (`rc2k_joined::build_preview`, at every place of the course that has the entry's join), not against the road
   the builder will lay: where an entry names no distance from the road's middle, the road's edge is taken to be 4 m
-  from the route, so they show where and how much, not the exact faces. Drawing them asks no build.
+  from the route, so they show where and how much, not the exact faces (the real distance is the builder's: the
+  barrier's distance and the road's, verge's and land's widths it measures on the two stages' own faces as it builds
+  and blends along the road; neither the document nor the built course keeps them, and the course does not mark which
+  of its faces are road, verge or land, so they cannot be read back). Drawing them asks no build.
 
 The editor's Light section (**Set**, **Darken**, **Lighten**)
 makes a *Light of corners* entry for the corners of the faces at each picked place (a face's own corner: the light 0

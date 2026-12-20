@@ -235,36 +235,25 @@ pub fn preview(frame: &RouteFrame, join: usize, entry: &Entry, reach: Reach) -> 
                 height,
             )
         }
-        Entry::TreeWall(w) => match (w.action.as_str(), w.distance) {
-            ("move", Some(distance)) => {
-                lines.extend(line_along(&along, Look::Trees, |_| distance, |_| 0.0));
-                lines.extend(line_along(
-                    &along,
+        Entry::TreeWall(w) => {
+            // Drawn as a wall: its line on the ground, its top and upright posts.
+            let (look, out, word) = match (w.action.as_str(), w.distance) {
+                ("move", Some(distance)) => (
                     Look::Trees,
-                    |_| distance,
-                    |_| TREES_HEIGHT,
-                ));
-                lines.extend(posts(&along, Look::Trees, distance, TREES_HEIGHT, step));
-                (
-                    format!("wall of trees at {distance:.0} m"),
                     distance,
-                    TREES_HEIGHT,
-                )
-            }
-            _ => {
-                let out = reach.edge + TREES_BEYOND_EDGE;
-                lines.extend(line_along(&along, Look::Dropped, |_| out, |_| 0.0));
-                lines.extend(posts(&along, Look::Dropped, out, TREES_HEIGHT, step));
-                // A cross over each stretch between posts: what is taken away.
-                lines.extend((1..n).map(|k| Line {
-                    a: along.at(k - 1, out, TREES_HEIGHT),
-                    b: along.at(k, out, 0.0),
-                    look: Look::Dropped,
-                }));
-                let part = w.part.as_deref().unwrap_or("both");
-                (format!("trees dropped ({part})"), out, TREES_HEIGHT)
-            }
-        },
+                    format!("wall of trees at {distance:.0} m"),
+                ),
+                _ => (
+                    Look::Dropped,
+                    reach.edge + TREES_BEYOND_EDGE,
+                    format!("trees dropped ({})", w.part.as_deref().unwrap_or("both")),
+                ),
+            };
+            lines.extend(line_along(&along, look, |_| out, |_| 0.0));
+            lines.extend(line_along(&along, look, |_| out, |_| TREES_HEIGHT));
+            lines.extend(posts(&along, look, out, TREES_HEIGHT, step));
+            (word, out, TREES_HEIGHT)
+        }
         Entry::Ground(g) => {
             let edge = reach.edge;
             let out = |k: usize| edge + g.widen * along.weight(k);
@@ -437,6 +426,18 @@ mod tests {
         let dropped = preview(&frame(), 0, &wall("drop", None), REACH).unwrap();
         assert!(dropped.lines.iter().any(|l| l.look == Look::Dropped));
         assert!(dropped.label.1.starts_with("trees dropped"));
+        // A wall: lines along the ground and along the top, and upright posts; nothing slanted.
+        let walls: Vec<&Line> = dropped
+            .lines
+            .iter()
+            .filter(|l| l.look == Look::Dropped)
+            .collect();
+        assert!(walls.iter().any(|l| is_along(l, 0.0)));
+        assert!(walls.iter().any(|l| is_along(l, TREES_HEIGHT)));
+        assert!(walls.iter().any(|l| l.a[0] == l.b[0] && l.a[2] == l.b[2]));
+        assert!(walls.iter().all(|l| is_along(l, 0.0)
+            || is_along(l, TREES_HEIGHT)
+            || (l.a[0] == l.b[0] && l.a[2] == l.b[2])));
         let moved = preview(&frame(), 0, &wall("move", Some(30.0)), REACH).unwrap();
         let (_, left) = frame().place_at(0, 0.0).unwrap();
         assert!(
@@ -446,6 +447,15 @@ mod tests {
                 .filter(|l| l.look == Look::Trees)
                 .all(|l| (l.a[2] + 30.0 * left.1).abs() < 1e-9)
         );
+    }
+
+    /// Whether a line runs along the route at `up` metres above it (the test route climbs 1 m in
+    /// 10, so both ends are that far above the route's height there).
+    fn is_along(l: &Line, up: f64) -> bool {
+        let above = |p: [f64; 3]| p[1] - p[0] / 10.0 - LIFT;
+        (l.a[0] != l.b[0] || l.a[2] != l.b[2])
+            && (above(l.a) - up).abs() < 1e-6
+            && (above(l.b) - up).abs() < 1e-6
     }
 
     #[test]
