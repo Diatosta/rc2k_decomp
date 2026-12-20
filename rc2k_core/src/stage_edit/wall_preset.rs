@@ -780,6 +780,19 @@ pub struct BuiltIn {
     pub preset: Preset,
 }
 
+/// The look a new wall line starts with: the one named `last` (the look last used for a wall) when
+/// it is among `looks` and `usable`; with none used yet, or it gone or unusable, the first of
+/// `looks` that is `usable` (the built-in ones, in their order, when `looks` begins with them).
+pub fn starting_look<'a>(
+    last: Option<&str>,
+    looks: &'a [Preset],
+    usable: impl Fn(&Preset) -> bool,
+) -> Option<&'a Preset> {
+    last.and_then(|name| looks.iter().find(|p| p.name == name))
+        .filter(|p| usable(p))
+        .or_else(|| looks.iter().find(|p| usable(p)))
+}
+
 /// The game's own looks of walls, gathered from its 36 stages (the walls that stand most often,
 /// with the pictures, heights and the repeats along them as the stages lay them), each named and
 /// grouped by what it looks like when laid. Each picture is the game's own texture, which a stage
@@ -869,6 +882,31 @@ pub fn built_in() -> Vec<BuiltIn> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_wall_starts_with_the_last_look_or_the_first_one_usable() {
+        let look = |name: &str| game_wall(name, GAME_PIECE, &[1500], &[&[2898]]);
+        let looks = [look("a"), look("b"), look("c")];
+        let name = |p: Option<&Preset>| p.map(|p| p.name.clone());
+        let any = |_: &Preset| true;
+        assert_eq!(name(starting_look(None, &looks, any)), Some("a".into()));
+        assert_eq!(
+            name(starting_look(Some("c"), &looks, any)),
+            Some("c".into())
+        );
+        assert_eq!(
+            name(starting_look(Some("gone"), &looks, any)),
+            Some("a".into())
+        );
+        let not_a = |p: &Preset| p.name != "a";
+        assert_eq!(name(starting_look(None, &looks, not_a)), Some("b".into()));
+        assert_eq!(
+            name(starting_look(Some("a"), &looks, not_a)),
+            Some("b".into())
+        );
+        assert!(starting_look(None, &looks, |_| false).is_none());
+        assert!(starting_look(None, &[], any).is_none());
+    }
 
     fn table(kinds: &[u32]) -> Vec<Slot> {
         std::iter::once(0)

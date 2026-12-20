@@ -152,7 +152,7 @@ mod test_drive;
 mod game_road_looks;
 #[cfg(debug_ui)]
 mod game_walls;
-#[cfg(test)]
+#[cfg(all(test, debug_ui))]
 mod game_walls_survey;
 #[cfg(all(debug_ui, feature = "remote"))]
 mod probe;

@@ -25,8 +25,8 @@
 //!   that list (1-based); a car by name not in it is taken from every car's list, as the
 //!   "Unlock Cars" cheat shows it. The player's own car unless given.
 //! - `--gearbox <name or number>`: one of the game's three gearbox choices (1-based).
-//! - `--players 1 .. 4`: one player, or two on a split screen, or (the single rally only) three
-//!   or four racing together (the arcade has one player; the time trial and the championships up
+//! - `--players 1 .. 4`: one player, or two on a split screen, or (the single rally and the
+//!   championships) three or four racing together (the arcade has one player; the time trial up
 //!   to two).
 //! - `--seed <n>` (decimal or `0x` hex): the random numbers start from it.
 //! - `--replay <slot or file>`: a replay instead of a race, played in the replay viewer as one
@@ -911,9 +911,9 @@ impl Launch {
                 self.players
             )));
         }
-        if self.mode != Mode::Single && self.players > 2 {
+        if !matches!(self.mode, Mode::Single | Mode::Championship | Mode::A8) && self.players > 2 {
             return Err(LaunchError(format!(
-                "--players {} does not go with --mode {name}: only the single rally has a split screen for more than two",
+                "--players {} does not go with --mode {name}: only the single rally and the championships have a split screen for more than two",
                 self.players
             )));
         }
@@ -1368,6 +1368,13 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((two.players, two.mode), (2, Mode::A8));
+        // Three and four players on a championship's split screen.
+        for (players, mode) in [("3", "championship"), ("4", "a8")] {
+            let many = read(&["--mode", mode, "--players", players])
+                .unwrap()
+                .unwrap();
+            assert_eq!(many.players.to_string(), players);
+        }
         // A replay holds none of it.
         for key in ["--mode", "--level"] {
             let said = read(&["--replay", "3", key, "1"]).unwrap_err().0;

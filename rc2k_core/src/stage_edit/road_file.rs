@@ -14,7 +14,7 @@
 //! matched the old one, so that a line read so is still built.
 
 use super::EditError;
-use super::land_grain::{DEFAULT_LAND_REACH, DEFAULT_LAND_STEP};
+use super::land_grain::DEFAULT_LAND_STEP;
 use super::lines::{LinePoint, Poles, Spec, Wall};
 use super::lines_tie::Tie;
 use super::look::Look;
@@ -95,11 +95,8 @@ pub struct RoadText {
         skip_serializing_if = "is_default_land_step"
     )]
     pub land_step: i32,
-    #[serde(
-        default = "default_land_reach",
-        skip_serializing_if = "is_default_land_reach"
-    )]
-    pub land_reach: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land_reach: Option<i32>,
     /// The first section of a line with no points (with points, the first point holds it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<RoadSection>,
@@ -130,14 +127,6 @@ fn default_land_step() -> i32 {
 
 fn is_default_land_step(mm: &i32) -> bool {
     *mm == DEFAULT_LAND_STEP
-}
-
-fn default_land_reach() -> i32 {
-    DEFAULT_LAND_REACH
-}
-
-fn is_default_land_reach(mm: &i32) -> bool {
-    *mm == DEFAULT_LAND_REACH
 }
 
 fn default_blend_length() -> i32 {
@@ -635,6 +624,29 @@ smooth = true
             ]
         );
         assert!(!notes[0].let_go() && notes[1].let_go());
+    }
+
+    #[test]
+    fn a_reach_is_written_only_when_set() {
+        let text =
+            |extra: &str| OLD_SIDE.replace("main = false", &format!("main = false\n{extra}"));
+        let unset = read(&text("land_step = 2000"), &mut Vec::new());
+        assert_eq!(road_of(&unset).land_reach, None);
+        assert!(
+            !toml::to_string(&LineText::of(&unset))
+                .unwrap()
+                .contains("land_reach")
+        );
+        let set = read(
+            &text("land_step = 2000\nland_reach = 50000"),
+            &mut Vec::new(),
+        );
+        assert_eq!(road_of(&set).land_reach, Some(50_000));
+        assert!(
+            toml::to_string(&LineText::of(&set))
+                .unwrap()
+                .contains("land_reach = 50000")
+        );
     }
 
     #[test]

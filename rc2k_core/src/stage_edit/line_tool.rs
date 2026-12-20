@@ -832,16 +832,16 @@ pub fn new_road(image: &CourseImage, lines: &[Line]) -> Road {
 }
 
 /// The size of the faces the stage's land is laid in (`mm`, one of `land_grain::LAND_STEPS`) and how
-/// far past the roads' edges a finer size reaches (`reach_mm`, within `land_grain::LAND_REACHES`), on
+/// far past the roads' edges a finer size reaches (`reach_mm`, `None` for the size's default, within `land_grain::LAND_REACHES`), on
 /// a road line (the main road's is the stage's).
-pub fn set_land_grain(line: &mut Line, mm: i32, reach_mm: i32) {
+pub fn set_land_grain(line: &mut Line, mm: i32, reach_mm: Option<i32>) {
     let Spec::Road(road) = line.spec else {
         return;
     };
     let (least, most) = super::land_grain::LAND_REACHES.into_inner();
     line.spec = Spec::Road(Road {
         land_step: mm,
-        land_reach: reach_mm.clamp(least, most),
+        land_reach: reach_mm.map(|r| r.clamp(least, most)),
         ..road
     });
 }
