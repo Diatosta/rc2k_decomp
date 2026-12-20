@@ -1568,7 +1568,7 @@ pub(super) mod tests {
         use crate::race::loading::{
             FIRST_PART, MOD_COURSE_ROOM, is_held_whole, read_course, read_wide_course,
         };
-        let (_, built, extras, file) = track_1214_at(1_000);
+        let (_, built, _, file) = track_1214_at(1_000);
         assert!(
             file.len() > FIRST_PART && file.len() <= MOD_COURSE_ROOM,
             "{} bytes",
