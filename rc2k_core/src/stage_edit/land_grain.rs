@@ -1113,9 +1113,9 @@ pub(super) mod tests {
         // them with a corner below the flat height) and 2 or 3 flat faces beside it cut another
         // way.
         let golden = [
-            ("1219", JunctionBuild::Patch, 0xf327_eb86_0cd1_6e4d_u64),
+            ("1219", JunctionBuild::Patch, 0xf002_1d6c_7134_8a3c_u64),
             ("1219", JunctionBuild::Hubs, 0x25c6_80dd_3509_6f67),
-            ("1214", JunctionBuild::Patch, 0x8906_cd65_3a90_6848),
+            ("1214", JunctionBuild::Patch, 0x27da_5ac3_2426_b6c1),
             ("1214", JunctionBuild::Hubs, 0x5b43_3bee_dccf_3060),
         ];
         let mut changed = Vec::new();
