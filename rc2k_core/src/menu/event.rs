@@ -10,6 +10,13 @@ use crate::strings::format::{Pad, decimal};
 /// race).
 pub const NO_TIME: u32 = 3_600_000;
 
+/// Whether a time is the "no time" value, or any of the marks past it (the not-timed and
+/// dropped values): a race the computer drove, left or never run. No real race lasts ten hours,
+/// so every time from `NO_TIME` on stands for none, and the pages show a marker, not a clock.
+pub const fn is_no_time(time: u32) -> bool {
+    time >= NO_TIME
+}
+
 /// The result slots that hold a group of six sections' points total: the seventh and the last.
 const TOTAL_SLOTS: [usize; 2] = [6, 13];
 
@@ -265,6 +272,15 @@ pub fn cpu_time(spread: u32, gaps: u32, class_time: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn no_time_and_the_marks_past_it_are_none() {
+        assert!(is_no_time(NO_TIME));
+        assert!(is_no_time(super::super::event_races::DROPPED_TIME));
+        assert!(is_no_time(u32::MAX));
+        assert!(!is_no_time(NO_TIME - 1));
+        assert!(!is_no_time(0));
+    }
+
     use super::*;
 
     #[test]
