@@ -56,9 +56,7 @@ zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
 # into the machine's code. Only the compiler and the runtime, no component model, GC, WASI or cache.
 # The other systems run programs in the interpreter alone. `build.rs` gives the same systems the
 # cfg `compiled_programs` (`rc2k_platform/system_cfgs.rs`): the two conditions must stay alike.
-# Its compiler stays at the release level: optimised for size ("s" for Cranelift, regalloc2 and the
-# WebAssembly reader) the Linux program is 3.1 MB smaller, but a module compiles with about a fifth
-# more work (the connected builder's 0.9 s).
+# Its compiler is optimised for size (the `profile.release.package` entries below).
 [target.'cfg(any(all(target_arch = "x86_64", any(target_os = "linux", target_os = "windows", target_os = "macos")), all(target_arch = "aarch64", target_os = "macos")))'.dependencies]
 wasmtime = { version = "=51.0.2", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"] }
 # The bounds a module is held to before it is compiled (`rc2k_core::programs::module_check`).
@@ -100,6 +98,39 @@ opt-level = 3
 opt-level = 3
 [profile.test.package.miniz_oxide]
 opt-level = 3
+
+# The compiled engine's compiler (Cranelift, its register allocator, the WebAssembly reader and the
+# object writer) optimised for size: it runs once for each program of a mod, and the code it makes is
+# the same at any level. The Linux program is 3.1 MB smaller for about a fifth more work compiling a
+# module (the connected builder's 0.9 s).
+[profile.release.package.cranelift-codegen]
+opt-level = "s"
+[profile.release.package.cranelift-frontend]
+opt-level = "s"
+[profile.release.package.cranelift-bforest]
+opt-level = "s"
+[profile.release.package.cranelift-control]
+opt-level = "s"
+[profile.release.package.cranelift-entity]
+opt-level = "s"
+[profile.release.package.cranelift-bitset]
+opt-level = "s"
+[profile.release.package.cranelift-native]
+opt-level = "s"
+[profile.release.package.cranelift-assembler-x64]
+opt-level = "s"
+[profile.release.package.regalloc2]
+opt-level = "s"
+[profile.release.package.wasmtime-internal-cranelift]
+opt-level = "s"
+[profile.release.package."wasmparser@0.263.0"]
+opt-level = "s"
+[profile.release.package.object]
+opt-level = "s"
+[profile.release.package.gimli]
+opt-level = "s"
+[profile.release.package.pulley-interpreter]
+opt-level = "s"
 
 # Cold libraries optimised for size: network discovery (a few packets a second at most), the
 # options file (read and written a few times per run), the debug window (drawn only when open)
