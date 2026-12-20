@@ -518,6 +518,10 @@ mod tests {
             std::mem::offset_of!(StagePrefs, picture_lists_b),
             files::PICTURE_LISTS_B_AT
         );
+        assert_eq!(
+            std::mem::offset_of!(StagePrefs, reach_by_level),
+            files::REACH_BY_LEVEL_AT
+        );
     }
 
     /// The fields in order are the whole piece, dword for dword, and the file's bytes put them

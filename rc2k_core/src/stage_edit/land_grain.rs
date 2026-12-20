@@ -947,6 +947,7 @@ pub(super) mod tests {
     use super::super::road_line::{Built, JunctionBuild, LandBuild, Road, build_stage_pictured};
     use super::super::road_work::RoadWork;
     use super::*;
+    use crate::race::extended_course::{ExtraTexture, Extras};
 
     /// Picture records for every texture a test's roads may have (each a whole tile of one page).
     pub(in crate::stage_edit) fn records() -> PictureRecords {
@@ -1562,27 +1563,22 @@ pub(super) mod tests {
         }
     }
 
-    /// A mod's stage past the course file's room: the owner's track of 14 December with its land in
-    /// 1 m faces is applied, passes the checks a saved stage is held to, and is read back as the
-    /// race holds such a course (whole) and as the editor opens it, equal to what was made.
-    #[test]
-    fn a_stage_past_the_course_files_room_applies_saves_and_reads_back_equal() {
-        use super::super::check::course_problem;
+    /// The reach of the view's grid on stage 21, the owner's tracks' base (its settings' one level).
+    const STAGE_21_REACH: u32 = 12;
+
+    /// The owner's track of 14 December with its land laid at `step` millimetres (the default
+    /// reach): its road lines, the stage built, the extras listing the textures past the first 256
+    /// the roads use (the test's picture records have 400) and its course file.
+    fn track_1214_at(step: i32) -> (Vec<Line>, Built, Extras, Vec<u8>) {
         use super::super::road_apply::course_file;
-        use crate::race::extended_course::{ExtraTexture, Extras, split};
-        use crate::race::loading::{
-            FIRST_PART, MOD_COURSE_ROOM, is_held_whole, read_course, read_wide_course,
-        };
         let list = EditList::parse(include_str!("testdata/owner_track_1214_lines.toml")).unwrap();
         let roads = roads_of(
             &list,
             LandBuild::Eased,
             JunctionBuild::Patch,
-            Some((1_000, DEFAULT_LAND_REACH)),
+            Some((step, DEFAULT_LAND_REACH)),
         );
         let built = build(&roads).unwrap();
-        // The textures past the first 256 the roads use, listed with a kind each (the test's picture
-        // records have 400).
         let extras = Extras {
             textures: (256..400)
                 .map(|_| ExtraTexture {
@@ -1593,6 +1589,25 @@ pub(super) mod tests {
             ..Extras::default()
         };
         let file = course_file(&built, &extras, "road line 1").unwrap();
+        (
+            roads.into_iter().map(|(l, _)| l).collect(),
+            built,
+            extras,
+            file,
+        )
+    }
+
+    /// A mod's stage past the course file's room: the owner's track of 14 December with its land in
+    /// 1 m faces is applied, passes the checks a saved stage is held to, and is read back as the
+    /// race holds such a course (whole) and as the editor opens it, equal to what was made.
+    #[test]
+    fn a_stage_past_the_course_files_room_applies_saves_and_reads_back_equal() {
+        use super::super::check::course_problem;
+        use crate::race::extended_course::split;
+        use crate::race::loading::{
+            FIRST_PART, MOD_COURSE_ROOM, is_held_whole, read_course, read_wide_course,
+        };
+        let (_, built, extras, file) = track_1214_at(1_000);
         assert!(
             file.len() > FIRST_PART && file.len() <= MOD_COURSE_ROOM,
             "{} bytes",
@@ -1627,6 +1642,36 @@ pub(super) mod tests {
         assert_eq!(opened_extras.textures, parts.extras.textures);
         assert_eq!(opened.to_file(&opened_extras).unwrap(), file);
         assert_eq!((opened.faces.len(), opened.points.len()), (faces, points));
+    }
+
+    /// The same track's views: at 1 m one view may hold more faces than the race's lists (the race
+    /// on it ended so), and Apply refuses it naming the place and what to do; at 2 m it fits. The
+    /// count is timed (`RC2K_VIEW_ROOM_TIMES` prints it).
+    #[test]
+    fn a_view_with_more_faces_than_the_race_holds_is_refused_and_one_within_it_told() {
+        use super::super::road_apply::in_view;
+        let (roads, built, _, file) = track_1214_at(1_000);
+        let started = std::time::Instant::now();
+        let refused = in_view(&built, &roads, &file, STAGE_21_REACH, "Road line 1").unwrap_err();
+        let took = started.elapsed();
+        assert!(refused.contains("along it, may hold"), "{refused}");
+        assert!(refused.contains("larger faces (they are 1 m)"), "{refused}");
+        let (roads, built, _, file) = track_1214_at(2_000);
+        let most = in_view(&built, &roads, &file, STAGE_21_REACH, "Road line 1")
+            .unwrap()
+            .unwrap();
+        assert!(most.fits());
+        if std::env::var("RC2K_VIEW_ROOM_TIMES").is_ok() {
+            println!(
+                "VIEW 1 m: {refused} ({:.1} ms)",
+                took.as_secs_f64() * 1000.0
+            );
+            println!("VIEW 2 m: {} ({} bytes)", most.told(), file.len());
+        }
+        // `RC2K_VIEW_ROOM_COURSE` names a file the 2 m course is written into (a stage to race).
+        if let Ok(out) = std::env::var("RC2K_VIEW_ROOM_COURSE") {
+            std::fs::write(out, &file).unwrap();
+        }
     }
 
     #[test]

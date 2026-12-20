@@ -63,6 +63,11 @@ pub const FRAMES_AT: usize = 0x6D0;
 pub const SPEEDS_AT: usize = 0xF98;
 /// The tints' table: a dword a texture.
 pub const TINTS_AT: usize = 0x1BCC;
+/// The grid's reach at each draw distance level: five dwords (`race::view::grid_reach` of the level's
+/// is the reach a view takes).
+pub const REACH_BY_LEVEL_AT: usize = 0x1FD4;
+/// The draw distance levels.
+pub const LEVELS: usize = 5;
 
 /// The stage's preferences: `PREFS_SIZE` bytes, the files laid over what was there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,6 +109,11 @@ impl StagePrefsFile {
     /// The kind of texture `n` (below `TEXTURE_KINDS`).
     pub(crate) fn texture_kind(&self, n: usize) -> u32 {
         self.dword(TEXTURE_KINDS_AT + 4 * n)
+    }
+
+    /// The grid's reach at each draw distance level, as the file has them.
+    pub fn reach_by_level(&self) -> [u32; LEVELS] {
+        std::array::from_fn(|n| self.dword(REACH_BY_LEVEL_AT + 4 * n))
     }
 
     /// The texture kinds, in order.
