@@ -1,6 +1,8 @@
 //! The menu after the results screens, by its title "REVIEW OPTIONS". Screen-specific part of
 //! `menu::screen_loop`: background `roptions.png`; leaving is asked about; also when
-//! `loop_flags.ask_leave` is set; the next frame begins with the steps after the first frame.
+//! `loop_flags.ask_leave` is set (not on a program's review, `menu::program_screen`, whose
+//! leaving item and Escape leave at once); the next frame begins with the steps after the first
+//! frame.
 
 use crate::errors::Refused;
 use crate::menu::draw_lists_store::DRAW_LISTS;
@@ -55,6 +57,8 @@ pub const SCREEN: Screen = Screen {
     after: &[Step::Sound(MenuSound::None)],
     asking: Some(Asking {
         also_if: Some(ScreenFlag::AskLeave),
+        // A program's review (`menu::program_screen`) is left with Escape without the question.
+        unless: Some(|_| u32::from(crate::menu::program_screen::is_open())),
         ..Asking::DEFAULT
     }),
     frames: Frames {

@@ -676,9 +676,19 @@ const fn item_states() -> [MenuItem; ITEM_COUNT] {
 pub struct MenuHandle(u16);
 
 impl MenuHandle {
+    /// The single rally's review menu (`MenuTables::single_rally_review`): named here as well, for
+    /// what reads its fixed items with no tables at hand (a program's review leaves one out).
+    pub const SINGLE_RALLY_REVIEW: MenuHandle = MenuHandle(78);
+
     /// The menu (`MenuId`).
     pub const fn id(&self) -> MenuId {
         MenuId(self.0)
+    }
+
+    /// The fixed part of item `number` (from 1); none for item 0 and past the menu's end.
+    pub fn fixed_item(self, number: u32) -> Option<&'static Fixed> {
+        let index = usize::try_from(number).ok()?.checked_sub(1)?;
+        MENUS[self.0 as usize].items.get(index)
     }
 }
 
@@ -852,7 +862,7 @@ impl MenuTables {
             single_rally_three_four_results: MenuHandle(75),
             time_trial_results: MenuHandle(76),
             single_rally_overall_results: MenuHandle(77),
-            single_rally_review: MenuHandle(78),
+            single_rally_review: MenuHandle::SINGLE_RALLY_REVIEW,
             arcade_review_options: MenuHandle(79),
             arcade_next_level_review: MenuHandle(80),
             arcade_retry_review: MenuHandle(81),
@@ -963,6 +973,18 @@ impl Default for MenuCell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The review menu's fixed items, as a program's review reads them: the game's next stage
+    /// first, leaving last; nothing at 0 or past the end.
+    #[test]
+    fn the_review_menu_is_named_by_its_handle() {
+        use rc2k_core::menu::tables_data::ItemFn;
+        let review = MenuHandle::SINGLE_RALLY_REVIEW;
+        let action = |n| review.fixed_item(n).map(|item| item.action);
+        assert_eq!(action(1), Some(ItemFn::GoBack));
+        assert_eq!(action(5), Some(ItemFn::AskToLeave));
+        assert_eq!((action(0), action(6)), (None, None));
+    }
 
     /// The lists read and written as a run of dwords, five to a list: any alignment, over the
     /// lists' borders, refused past the last list.

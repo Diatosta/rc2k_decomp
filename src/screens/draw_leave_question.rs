@@ -8,8 +8,10 @@ pub fn draw_leave_question(
     o: crate::owners::Owners<'static>,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
-    // A mod's question has its own words in the note's place (`screens::program_screen`).
-    if crate::menu::program_screen::is_open() {
+    // A mod's question has its own words in the note's place (`screens::program_screen`); a
+    // question the game asks on a screen opened from another program screen (the review's options)
+    // has its own.
+    if crate::menu::program_screen::view().is_some_and(|view| view.question.is_some()) {
         return Ok(());
     }
     // The logic is in `rc2k_core::screens::notes::LEAVE_QUESTION`.

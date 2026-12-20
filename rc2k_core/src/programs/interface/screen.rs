@@ -10,16 +10,16 @@ use rc2k_program::limits::{
     MAX_BANNER_CHARS, MAX_BEST_SCORE, MAX_BEST_SCORE_ROWS, MAX_BEST_TIMES,
     MAX_COLUMN_HEADING_CHARS, MAX_ID_BYTES, MAX_ITINERARY_METRES, MAX_ITINERARY_NAME_CHARS,
     MAX_ITINERARY_ROWS, MAX_LABEL_CHARS, MAX_PLAYERS, MAX_QUESTION_CHARS, MAX_REASON_CHARS,
-    MAX_RESULT_NAME_CHARS, MAX_RESULT_POINTS, MAX_RESULT_TIME_MS, MAX_RESULTS_ROWS, MAX_RING_ITEMS,
-    MAX_SCREEN_TEXT_KEY_CHARS, MAX_SCREEN_TITLE_CHARS, MAX_STAGE_CHOICE_RALLIES,
-    MAX_STAGE_HEADING_CHARS, MAX_STAGE_NOTE_CHARS, MAX_STAGE_PAGE_STAGES, MAX_STAGE_WEATHER_CHARS,
-    MAX_TOP_SPEED, MINUTES_IN_A_DAY,
+    MAX_RESULT_NAME_CHARS, MAX_RESULT_POINTS, MAX_RESULT_TIME_MS, MAX_RESULTS_ROWS,
+    MAX_REVIEW_ITEM_CHARS, MAX_RING_ITEMS, MAX_SCREEN_TEXT_KEY_CHARS, MAX_SCREEN_TITLE_CHARS,
+    MAX_STAGE_CHOICE_RALLIES, MAX_STAGE_HEADING_CHARS, MAX_STAGE_NOTE_CHARS, MAX_STAGE_PAGE_STAGES,
+    MAX_STAGE_WEATHER_CHARS, MAX_TOP_SPEED, MINUTES_IN_A_DAY,
 };
 use rc2k_program::page::{MAX_FLAG, PictureSource};
 use rc2k_program::screen::{
     BestScoresTable, BestTimesTable, GameScreen, Itinerary, ItineraryRow, PlayerResult,
-    PlayersScreen, PlayersTable, ResultTime, ResultsTable, RingScreen, ScreenAnswer, ScreenSpec,
-    StageChoice, StagePage,
+    PlayersScreen, PlayersTable, ResultTime, ResultsTable, Review, RingScreen, ScreenAnswer,
+    ScreenSpec, StageChoice, StagePage,
 };
 
 /// A text of a screen: at most `most` characters, or a text key (resolved later into the
@@ -87,6 +87,7 @@ pub fn check_screen(spec: &ScreenSpec) -> Result<(), Refusal> {
         GameScreen::PlayersResults(table) => check_players_results(table)?,
         GameScreen::BestTimes(table) => check_best_times(table)?,
         GameScreen::BestScores(table) => check_best_scores(table)?,
+        GameScreen::Review(review) => check_review(review)?,
         GameScreen::Banner(banner) => {
             check_words("screen title", &banner.title, MAX_SCREEN_TITLE_CHARS, true)?;
             check_words("banner", &banner.text, MAX_BANNER_CHARS, false)?;
@@ -646,9 +647,41 @@ fn check_best_scores(table: &BestScoresTable) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// A program's review menu: its own title and its own label of the leaving item, both required,
+/// and the label of the next item, when it gives one, not empty.
+fn check_review(review: &Review) -> Result<(), Refusal> {
+    if review.title.is_empty() {
+        return Err(Refusal::new(
+            "shows a review with no title, and a program's review gives its own",
+        ));
+    }
+    check_words("screen title", &review.title, MAX_SCREEN_TITLE_CHARS, false)?;
+    if review.leave.is_empty() {
+        return Err(Refusal::new(
+            "shows a review with no label for its leaving item, and a program's review names where it leaves to",
+        ));
+    }
+    check_words(
+        "review's leaving item",
+        &review.leave,
+        MAX_REVIEW_ITEM_CHARS,
+        false,
+    )?;
+    if let Some(next) = &review.next {
+        if next.is_empty() {
+            return Err(Refusal::new(
+                "shows a review whose next item has no label (no next item is None)",
+            ));
+        }
+        check_words("review's next item", next, MAX_REVIEW_ITEM_CHARS, false)?;
+    }
+    Ok(())
+}
+
 /// How the player left the screen, as the program is told it: Escape is `Back` on every screen;
 /// otherwise what the player took on a choice (`taken`: the number of players, the ring's item,
-/// the stage), a question's answer chosen, `Continue` for a screen that only shows; a choice left
+/// the stage, a review's leaving item), a question's answer chosen, `Continue` for a screen that
+/// only shows and for a review's next item; a choice left
 /// by its way back, with nothing taken, is `Back`.
 pub fn answer(
     screen: &GameScreen,
@@ -672,7 +705,8 @@ pub fn answer(
             | GameScreen::Banner(_)
             | GameScreen::PlayersResults(_)
             | GameScreen::BestTimes(_)
-            | GameScreen::BestScores(_),
+            | GameScreen::BestScores(_)
+            | GameScreen::Review(_),
             None,
         ) => ScreenAnswer::Continue,
         (_, None) => ScreenAnswer::Back,
@@ -1221,6 +1255,45 @@ mod tests {
             answer(&GameScreen::Banner(Banner::new("w")), true, false, None),
             ScreenAnswer::Back
         );
+    }
+
+    #[test]
+    fn a_review_names_its_title_and_its_way_out_and_its_next_item_when_it_has_one() {
+        let review = |title: &str, leave: &str, next: Option<&str>| {
+            let mut review = Review::new(title, leave);
+            review.next = next.map(str::to_owned);
+            check(GameScreen::Review(review))
+        };
+        assert!(review("Review", "Main menu", None).is_ok());
+        assert!(review("Review", "Main menu", Some("Next stage")).is_ok());
+        assert!(review("", "Main menu", None).is_err(), "no title");
+        assert!(review("Review", "", None).is_err(), "no way out");
+        assert!(
+            review("Review", "Main menu", Some("")).is_err(),
+            "an empty next"
+        );
+        let long = "x".repeat(MAX_REVIEW_ITEM_CHARS + 1);
+        assert!(review("Review", &long, None).is_err());
+        assert!(review("Review", "Main menu", Some(&long)).is_err());
+        assert!(review("Review", &"x".repeat(MAX_REVIEW_ITEM_CHARS), None).is_ok());
+        assert!(
+            review("Review", "two\nlines", None).is_err(),
+            "one line only"
+        );
+        // A key may be longer than the words, up to its own limit.
+        let key = format!("text:{}", "k".repeat(MAX_SCREEN_TEXT_KEY_CHARS - 5));
+        assert!(review("Review", &key, Some(&key)).is_ok());
+    }
+
+    #[test]
+    fn a_review_answers_continue_for_its_next_item_and_leave_for_its_way_out() {
+        let review = GameScreen::Review(Review::new("Review", "Main menu"));
+        assert_eq!(answer(&review, false, false, None), ScreenAnswer::Continue);
+        assert_eq!(
+            answer(&review, false, false, Some(ScreenAnswer::Leave)),
+            ScreenAnswer::Leave
+        );
+        assert_eq!(answer(&review, true, false, None), ScreenAnswer::Back);
     }
 
     #[test]

@@ -445,6 +445,7 @@ The reasons of a failed call:
 | `asked for a game screen the game cannot show: the car <id> of its best scores is not in force` | A row of a `GameScreen::BestScores` names a car that is not in force. |
 | `shows best scores with no title, ...` / `... with no heading, ...` / `shows <n> best scores, and the page shows 1 to 10` | A `GameScreen::BestScores` whose `title` or `heading` is empty, or with no rows or more than ten. |
 | `gives best score <n> a score higher than the one before it: ...` / `gives best score <n> a score of <s>, and the most is 9999999` | The rows of a `GameScreen::BestScores` are out of order (the highest first), or a score is past `MAX_BEST_SCORE`. |
+| `shows a review with no title, ...` / `shows a review with no label for its leaving item, ...` / `shows a review whose next item has no label ...` | A `GameScreen::Review` whose `title` or `leave` is empty, or whose `next` is `Some("")` (no next item is `None`). |
 | `shows a stage page with no heading, and a program's stage page names its own rally` | A `ShowScreen` of `GameScreen::StageDetails` whose `heading` is empty. A program's stage page never shows the name the game gives the stage's rally: give the line over the stage (`StagePage::new(stages, heading)`, [Showing the game's screens](Program-interface#showing-the-games-screens)). |
 
 An entry on the rally modes menu that chooses a model ([The object of an entry](Program-interface#the-object-of-an-entry))

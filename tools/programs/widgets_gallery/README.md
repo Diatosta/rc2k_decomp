@@ -322,14 +322,42 @@ let mut own = BestScoreRow::new("text:rs_player", 0, "game:2", 112);
 own.marked = true;
 ```
 
+`GameScreen::Review` (in `review_screen`) is the single rally's review menu with the mod's title and its two
+items: `Review::new` takes the title and the leaving item, and `next` the label of the next item (`None`: no next
+item, the menu starts on "view replay"). The game's "view replay", "save replay" and "options" are between them; the
+replay items act on the last race driven when the program started it, so the page's "Drive a stage" button
+(`gallery_race`, an `Action::StartRace` of the game's stage 41 as a time trial) comes first:
+
+```rust
+let mut review = Review::new("text:rv_title", "text:rv_leave");
+if next {
+    review.next = Some("text:rv_next".into());
+}
+```
+
+`stage_times_screen` reads the game's own best times of its stage 41 with a query: they are rows of
+`Topic::Records` (`RecordRow`), asked for by the stage and the list (`QueryArgs::stage_times`, `true` for the time
+trial's), each time in hundredths of a second. It shows them on the best times page, in milliseconds, the stage's
+name (a query of the stages) over the list; a row whose car is not in force is left out, since the page draws each
+row's car:
+
+```rust
+let stage = StageRef::new(TIMES_STAGE, false);
+let times = match guest::query::<RecordRow>(&QueryArgs::stage_times(stage, true), QUERY_ROOM) {
+    Ok(times) => times,
+    Err(e) => return message(format!("The stage's best times cannot be read: {e}")),
+};
+```
+
 `QUESTION_SCREEN`, `PICTURE_SCREEN`, `PLAYERS_SCREEN`, `RING_SCREEN`, `STAGE_SCREEN`, `STAGE_PAGE_SCREEN`,
 `STAGE_PAGES_SCREEN`, `ITINERARY_SCREEN`, `RESULTS_SCREEN`, `PLAYER_RESULT_SCREEN`, `BANNER_SCREEN`,
-`PLAYERS_RESULTS_SCREEN`, `BEST_TIMES_SCREEN`, `STANDINGS_SCREEN` and `BEST_SCORES_SCREEN` are the screens' tokens, numbers the program chooses.
+`PLAYERS_RESULTS_SCREEN`, `BEST_TIMES_SCREEN`, `STANDINGS_SCREEN`, `BEST_SCORES_SCREEN`, `REVIEW_SCREEN` and `STAGE_TIMES_SCREEN` are the screens' tokens, numbers the program chooses.
 
 **11. `screen_closed`: a screen closed.** The game calls it when the player closes a game screen the program
 showed, with the screen's token and the player's answer (`ScreenAnswer`): `Yes` or `No` for the question,
 `Continue` for the picture, the stage pages, the itinerary, the results table (with points or not), the result page, the banner,
-the players' results, the best times and the best scores,
+the players' results, the best times and the best scores, and the review's next item (the program answers it
+with `gallery_race`: the stage again), `Leave` for the review's leaving item,
 `Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
 (its number and way, as `CourseRef::Stage` takes it), and `Back` when the player left with Escape or a choice's way
 back. The program keeps the words for it in `LAST_ANSWER`, for the line "Last answer" of page 5, and answers `Action::Nothing`: the player is back on page

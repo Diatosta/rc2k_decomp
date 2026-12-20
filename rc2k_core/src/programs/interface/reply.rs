@@ -148,6 +148,13 @@ pub fn resolve_texts(
                     each(&mut row.name)?;
                 }
             }
+            GameScreen::Review(review) => {
+                each(&mut review.title)?;
+                each(&mut review.leave)?;
+                if let Some(next) = &mut review.next {
+                    each(next)?;
+                }
+            }
             GameScreen::PlayersResults(table) => {
                 each(&mut table.title)?;
                 each(&mut table.heading)?;

@@ -17,8 +17,12 @@ the results table of that rally (fifteen drivers, the player's row marked, opene
 same table as the mod's standings (a points column of the mod's own in the place of the gaps), the
 player's result page after that rally's stage (time and top speed), the arcade's banner with the mod's words (two lines), and
 the results of three players of that stage (as the time trial's, and with a points column of the mod's own), and
-the time trial's best times with the mod's own list (the player's time marked), and the championship's best scores
-with the mod's own list (the player's new score marked).
+the time trial's best times with the mod's own list (the player's time marked), the championship's best scores
+with the mod's own list (the player's new score marked), and the single rally's review menu: "Drive a stage" starts
+a time trial of the game's stage 41, and the review after it offers "Drive it again" (the stage again), the game's
+replay and options items (acting on that race) and "Back to the gallery"; the second review button has no next item.
+The last button reads the game's own best times of its stage 41 (the time trial's) with a query and shows them on
+the best times page.
 Each says "mod: Widgets gallery" under its title (at the top left on the stage choice, the stage pages, the
 itinerary and the result pages), and
 the page then shows how it was closed ("Last answer": the answer, the number of players, the ring's item, or the
