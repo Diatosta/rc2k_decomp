@@ -1108,13 +1108,12 @@ pub(super) mod tests {
     #[test]
     fn the_coarse_grain_lays_the_owners_tracks_byte_for_byte_as_before() {
         // The hashes of the courses the builder made before the land had a face size.
-        // The patch junctions' rows are taken again whenever the patch builder itself changes.
         let golden = [
             (
                 "1219",
                 LandBuild::Banked,
                 JunctionBuild::Patch,
-                0xba17_4a31_7d00_f193_u64,
+                0xe447_88b3_c5b7_c34b_u64,
             ),
             (
                 "1219",
@@ -1126,7 +1125,7 @@ pub(super) mod tests {
                 "1219",
                 LandBuild::Eased,
                 JunctionBuild::Patch,
-                0xeff7_800f_2ebe_47f9,
+                0xecfa_3815_7459_8758,
             ),
             (
                 "1219",
@@ -1138,13 +1137,13 @@ pub(super) mod tests {
                 "1214",
                 LandBuild::Banked,
                 JunctionBuild::Patch,
-                0x21aa_2671_1708_a206,
+                0xcc95_fc1a_8b51_7dc4,
             ),
             (
                 "1214",
                 LandBuild::Eased,
                 JunctionBuild::Patch,
-                0xe424_a242_2751_b17f,
+                0x2513_1c80_9ea2_ddff,
             ),
             (
                 "1214",
@@ -1153,6 +1152,8 @@ pub(super) mod tests {
                 0x3e81_cd12_511a_e962,
             ),
         ];
+        // (Every course is built before any is refused, so that one run tells all that differ.)
+        let mut differ = Vec::new();
         for (name, land, junctions, hash) in golden {
             let text = match name {
                 "1219" => include_str!("testdata/owner_track_1219_lines.toml"),
@@ -1160,8 +1161,12 @@ pub(super) mod tests {
             };
             let list = EditList::parse(text).unwrap();
             let b = build(&roads_of(&list, land, junctions, None)).unwrap();
-            assert_eq!(fnv(&b.image.pack()), hash, "{name} {land:?} {junctions:?}");
+            let found = fnv(&b.image.pack());
+            if found != hash {
+                differ.push(format!("{name} {land:?} {junctions:?}: {found:#018x}"));
+            }
         }
+        assert!(differ.is_empty(), "{}", differ.join("\n"));
     }
 
     /// The owner's track of 14 December raised 12 m between its ends, its land following it at a
@@ -1607,7 +1612,7 @@ pub(super) mod tests {
         use crate::race::loading::{
             FIRST_PART, MOD_COURSE_ROOM, is_held_whole, read_course, read_wide_course,
         };
-        let (_, built, extras, file) = track_1214_at(1_000);
+        let (_, built, _, file) = track_1214_at(1_000);
         assert!(
             file.len() > FIRST_PART && file.len() <= MOD_COURSE_ROOM,
             "{} bytes",

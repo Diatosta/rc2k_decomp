@@ -199,6 +199,9 @@ pub struct Road {
     pub blend_length: i32,
     /// How the stage's junctions are built (the main road's setting is the stage's).
     pub junctions: JunctionBuild,
+    /// What the road surface inside a patch junction's rounded corners shows (the main road's
+    /// setting is the stage's).
+    pub corner_fill: CornerFill,
     /// For the main road: whether the road ends at its line's first and last points with its
     /// run-up and run-out inside the line, or goes on straight past them (`road_route`). A file
     /// that does not say is a road past its points, as it was built.
@@ -254,6 +257,28 @@ impl JunctionBuild {
     }
 }
 
+/// What the road surface between two roads' edges and the arc that rounds their corner shows, in
+/// a patch junction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CornerFill {
+    /// The road's picture turned over the road's edge: it runs on from the road at the edge, as
+    /// large as the road has it, and its own edge lies along the road's, not along the arc.
+    #[default]
+    Mirrored,
+    /// The edge of the road's picture along the arc: each piece between a chord of the arc and
+    /// the corner point shows the picture in from its edge, as large as the road has it, so the
+    /// picture turns at each chord as a frame's does at a mitre. A corner deeper than the road's
+    /// picture is wide to its middle is mirrored.
+    Arc,
+}
+
+impl CornerFill {
+    pub fn is_default(&self) -> bool {
+        *self == CornerFill::Mirrored
+    }
+}
+
 impl Default for Road {
     fn default() -> Self {
         Self {
@@ -266,6 +291,7 @@ impl Default for Road {
             kerb_radius: DEFAULT_KERB_RADIUS,
             blend_length: DEFAULT_BLEND_LENGTH,
             junctions: JunctionBuild::default(),
+            corner_fill: CornerFill::default(),
             ends: RoadEnds::default(),
             land: LandBuild::default(),
             land_step: DEFAULT_LAND_STEP,
@@ -4138,6 +4164,7 @@ pub fn build_stage_pictured(
                 preps: &preps,
                 feet: &rivals.feet,
                 meetings: &meetings,
+                corner_fill: preps[main].road.corner_fill,
             },
             work,
         )?;
