@@ -16,7 +16,8 @@ const NO_MAP: FatalError = FatalError {
     message: "",
 };
 
-/// `menu::draw_stage_map`: the stage by `ChampView.stage_mode` (the arcade level's
+/// `menu::draw_stage_map`: the stage of a program's stage page while one is open, else the stage
+/// by `ChampView.stage_mode` (the arcade level's
 /// `Arcade.stage`th; the championship's `records::find_record` of the record table with `section` and
 /// `index`; else the choice's group, sub and `number`th), its overlay
 /// `MenuLists.map_overlays[0]` at the record's `event_slot`; `ukmap.png` is loaded with it (a failed load: fatal error
@@ -30,35 +31,14 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
     use crate::gfx::load_picture_with_overlay::load_picture_with_overlay_in;
     use crate::gfx::picture_as_surface::picture_as_surface;
     let stages = &system.records().stage_tables();
-    let mode = menus.play.champ_view.read().stage_mode;
-    let mut group = 0;
-    let record = match mode {
-        MapStage::ArcadeLevel => {
-            group = crate::menu::arcade_levels::arcade_group(o);
-            let table: u32 = menus.play.arcade.read().level;
-            crate::records::stages_store::row(
-                stages,
-                stages.level_table(table)?,
-                menus.play.arcade.read().stage,
-            )?
-        }
-        MapStage::Championship => crate::records::find_record::find_record_in(
-            stages,
-            stages.championship(),
-            menus.screens.event.read().stage_in_section as i32,
-            menus.screens.event.read().section,
-        )?,
-        MapStage::Choice => {
-            let s = selection_in(menus, system)?.ok_or(crate::errors::BadInput(
-                "no stage tables for the choice: the original reads through null",
-            ))?;
-            group = s.group;
-            crate::records::stages_store::row(
-                stages,
-                s.table,
-                menus.screens.event.read().stage.number,
-            )?
-        }
+    // A program's stage page shows the stage it is turned to.
+    let page = crate::menu::program_screen::stage_page(menus.screens.event.read().stage_in_section);
+    let (record, group) = match page {
+        Some((stage, _)) => (
+            crate::menu::program_screen::page_record(stages, stage)?,
+            stage.group,
+        ),
+        None => game_stage_on_map(o)?,
     };
     let overlay = crate::menu::texts_store::text_at(
         &menus.texts,
@@ -104,6 +84,49 @@ pub(super) fn draw_stage_map(o: Owners<'static>) -> Result<(), Refused> {
         o.gfx,
     )?;
     Ok(())
+}
+
+/// The stage the map shows by `ChampView.stage_mode`, and its group.
+fn game_stage_on_map(
+    o: Owners<'static>,
+) -> Result<(crate::records::stages_store::RecordRef, u32), Refused> {
+    let (menus, system) = (o.menus, o.system);
+    let stages = &system.records().stage_tables();
+    Ok(match menus.play.champ_view.read().stage_mode {
+        MapStage::ArcadeLevel => {
+            let table: u32 = menus.play.arcade.read().level;
+            (
+                crate::records::stages_store::row(
+                    stages,
+                    stages.level_table(table)?,
+                    menus.play.arcade.read().stage,
+                )?,
+                crate::menu::arcade_levels::arcade_group(o),
+            )
+        }
+        MapStage::Championship => (
+            crate::records::find_record::find_record_in(
+                stages,
+                stages.championship(),
+                menus.screens.event.read().stage_in_section as i32,
+                menus.screens.event.read().section,
+            )?,
+            0,
+        ),
+        MapStage::Choice => {
+            let s = selection_in(menus, system)?.ok_or(crate::errors::BadInput(
+                "no stage tables for the choice: the original reads through null",
+            ))?;
+            (
+                crate::records::stages_store::row(
+                    stages,
+                    s.table,
+                    menus.screens.event.read().stage.number,
+                )?,
+                s.group,
+            )
+        }
+    })
 }
 
 /// How a setting draws the map: the game's drawing, or a counter in the tests.

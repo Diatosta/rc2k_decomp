@@ -17,6 +17,7 @@ use crate::screens::game_screen::GameScreen;
 use crate::strings::units::units;
 use crate::text::draw_string_by_id::draw_string_by_id_at;
 use crate::text::draw_text::Canvas;
+use rc2k_core::screens::stage_panel::StagePageView;
 
 // ---- game data ----
 
@@ -98,12 +99,38 @@ pub(super) fn draw_stage_body(
     keep_entry_34: bool,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
-    draw_stage_body_in(o, gfx, record, group, keep_entry_34, HEADING_FONT, canvas)
+    draw_stage_body_in(
+        o,
+        gfx,
+        record,
+        group,
+        keep_entry_34,
+        HEADING_FONT,
+        &StagePageView::STAGES_OWN,
+        canvas,
+    )
+}
+
+/// `draw_stage_body` of a program's stage page: what `view` gives in place of the stage's own.
+pub(super) fn draw_stage_body_with(
+    o: crate::owners::Owners<'static>,
+    gfx: &Gfx,
+    record: RecordRef,
+    group: u32,
+    view: &StagePageView,
+    canvas: &mut dyn Canvas,
+) -> Result<(), Refused> {
+    draw_stage_body_in(o, gfx, record, group, false, HEADING_FONT, view, canvas)
 }
 
 /// `draw_stage_body` with the two headings (surface, weather) in `heading_font`: the rally
 /// stage page (`screens::draw_rally_stage_info`) uses `FontObjects.objects[14].first_char`, the
-/// others `FontObjects.objects[17].first_char`.
+/// others `FontObjects.objects[17].first_char`. `view` is what a program's page shows in place
+/// of the stage's own (the game's pages: `StagePageView::STAGES_OWN`).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the panel's parts each come from its caller"
+)]
 pub(super) fn draw_stage_body_in(
     o: crate::owners::Owners<'static>,
     gfx: &Gfx,
@@ -111,6 +138,7 @@ pub(super) fn draw_stage_body_in(
     group: u32,
     keep_entry_34: bool,
     heading_font: crate::gfx::typefaces::FontId,
+    view: &StagePageView,
     canvas: &mut dyn Canvas,
 ) -> Result<(), Refused> {
     let menus = o.menus;
@@ -234,17 +262,17 @@ pub(super) fn draw_stage_body_in(
     let mut screen = PanelScreen::new(canvas, o);
     rc2k_core::screens::stage_panel::body(
         &mut screen,
-        record.record(&o.system.records().stage_tables())?.hhmm(),
+        view.start_or(record.record(&o.system.records().stage_tables())?.hhmm()),
         &entry,
         units(o.strings),
         heading,
         keep_entry_34,
-        rc2k_core::screens::stage_panel::OwnTexts {
+        view.texts(rc2k_core::screens::stage_panel::OwnTexts {
             description: own_description
                 .as_deref()
                 .or(drive.as_ref().map(|drive| drive.description.as_slice())),
             weather: weather.as_deref(),
-        },
+        }),
     )
 }
 

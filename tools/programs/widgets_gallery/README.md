@@ -176,10 +176,11 @@ slideshow of a car), `Car` (the 3D model of a car, turning) and `Stage` (the rou
 its country or without). Left and right go from one to the next; the caption of the one in front is on the button
 at the foot of the screen.
 
-**10. `screens_page`** is page 5: five buttons and a `Fact`. A page is the program's own (the game lays out its
+**10. `screens_page`** is page 5: eight buttons and a `Fact`. A page is the program's own (the game lays out its
 widgets); the buttons show **game screens** instead: the game's own screens, with the mod's words, picture or
 offer in place of the game's, and a line "mod: Widgets gallery" under their title. The buttons answer with
-`question_screen()`, `picture_screen()`, `players_screen()`, `ring_screen()` and `stage_screen()`:
+`question_screen()`, `picture_screen()`, `players_screen()`, `ring_screen()`, `stage_screen()`,
+`stage_page_screen()`, `stage_pages_screen()` and `itinerary_screen()`:
 
 ```rust
 fn question_screen() -> Action {
@@ -208,12 +209,46 @@ fn stage_screen() -> Action {
 }
 ```
 
-`QUESTION_SCREEN`, `PICTURE_SCREEN`, `PLAYERS_SCREEN`, `RING_SCREEN` and `STAGE_SCREEN` are the screens' tokens,
-numbers the program chooses.
+`GameScreen::StageDetails` (in `stage_page_screen`) is the page a championship shows before a stage, for the game's
+stage 62, with the mod's own line over it, start (7:45, in minutes after midnight), weather and description, and
+without its best time and top speed (`records` false); the map, length, surface and temperature are the stage's own:
+
+```rust
+fn stage_page_screen() -> Action {
+    let mut page = StagePage::new(vec![StageRef::new(62, false)]);
+    page.title = "text:sp_title".into();
+    page.heading = "text:sp_heading".into();
+    page.start = Some(7 * 60 + 45);
+    page.weather = "text:sp_weather".into();
+    page.note = "text:sp_note".into();
+    page.records = false;
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        STAGE_PAGE_SCREEN,
+        GameScreen::StageDetails(page),
+    )))
+}
+```
+
+`stage_pages_screen` gives three stages and nothing else: the page is then the one the service area opens, its
+heading a button whose arrows turn through the stages, everything the stages' own. `GameScreen::Itinerary` (in
+`itinerary_screen`) lists a rally of the mod's own: `ItineraryRow::Service` and `ItineraryRow::Stage` rows with
+names, lengths in metres and start times in minutes after midnight; the second service has no name, so the game
+gives it its own ("service area B"), and `marked` draws the third row in the marked colours:
+
+```rust
+ItineraryRow::Stage {
+    name: "Forest loop".into(),
+    metres: 12_750,
+    start: at(9, 40),
+},
+```
+
+`QUESTION_SCREEN`, `PICTURE_SCREEN`, `PLAYERS_SCREEN`, `RING_SCREEN`, `STAGE_SCREEN`, `STAGE_PAGE_SCREEN`,
+`STAGE_PAGES_SCREEN` and `ITINERARY_SCREEN` are the screens' tokens, numbers the program chooses.
 
 **11. `screen_closed`: a screen closed.** The game calls it when the player closes a game screen the program
 showed, with the screen's token and the player's answer (`ScreenAnswer`): `Yes` or `No` for the question,
-`Continue` for the picture, `Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
+`Continue` for the picture, the stage pages and the itinerary, `Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
 (its number and way, as `CourseRef::Stage` takes it), and `Back` when the player left with Escape or a choice's way
 back. The program keeps the words for it in `LAST_ANSWER`, for the line "Last answer" of page 5, and answers `Action::Nothing`: the player is back on page
 5, which the game builds again. The `match` ends with `_ =>`, since a later version of the game may add answers.

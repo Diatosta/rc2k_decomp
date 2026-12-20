@@ -111,6 +111,7 @@ pub fn draw_rally_stage_info(
         1,
         true,
         crate::gfx::typefaces::fonts::TIME,
+        &rc2k_core::screens::stage_panel::StagePageView::STAGES_OWN,
         canvas,
     )?;
     let times = crate::screens::stage_panel::best_of(

@@ -91,6 +91,22 @@ pub fn resolve_texts(
                 }
             }
             GameScreen::ChooseStage(choice) => each(&mut choice.title)?,
+            GameScreen::StageDetails(page) => {
+                each(&mut page.title)?;
+                each(&mut page.heading)?;
+                each(&mut page.weather)?;
+                each(&mut page.note)?;
+            }
+            GameScreen::Itinerary(itinerary) => {
+                each(&mut itinerary.title)?;
+                each(&mut itinerary.heading)?;
+                for row in &mut itinerary.rows {
+                    match row {
+                        rc2k_program::screen::ItineraryRow::Stage { name, .. }
+                        | rc2k_program::screen::ItineraryRow::Service { name, .. } => each(name)?,
+                    }
+                }
+            }
         },
         Decoded::Page(page) => {
             each(&mut page.title)?;

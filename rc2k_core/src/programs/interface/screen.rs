@@ -6,23 +6,41 @@ use super::page::check_picture;
 use super::text::check_text;
 use crate::programs::Refusal;
 use rc2k_program::limits::{
-    MAX_ID_BYTES, MAX_LABEL_CHARS, MAX_PLAYERS, MAX_QUESTION_CHARS, MAX_REASON_CHARS,
-    MAX_RING_ITEMS, MAX_SCREEN_TEXT_KEY_CHARS, MAX_SCREEN_TITLE_CHARS, MAX_STAGE_CHOICE_RALLIES,
+    MAX_ID_BYTES, MAX_ITINERARY_METRES, MAX_ITINERARY_NAME_CHARS, MAX_ITINERARY_ROWS,
+    MAX_LABEL_CHARS, MAX_PLAYERS, MAX_QUESTION_CHARS, MAX_REASON_CHARS, MAX_RING_ITEMS,
+    MAX_SCREEN_TEXT_KEY_CHARS, MAX_SCREEN_TITLE_CHARS, MAX_STAGE_CHOICE_RALLIES,
+    MAX_STAGE_HEADING_CHARS, MAX_STAGE_NOTE_CHARS, MAX_STAGE_PAGE_STAGES, MAX_STAGE_WEATHER_CHARS,
+    MINUTES_IN_A_DAY,
 };
 use rc2k_program::page::PictureSource;
 use rc2k_program::screen::{
-    GameScreen, PlayersScreen, RingScreen, ScreenAnswer, ScreenSpec, StageChoice,
+    GameScreen, Itinerary, ItineraryRow, PlayersScreen, RingScreen, ScreenAnswer, ScreenSpec,
+    StageChoice, StagePage,
 };
 
 /// A text of a screen: at most `most` characters, or a text key (resolved later into the
 /// player's language, and cut to fit where it is drawn). One line.
 fn check_words(what: &str, text: &str, most: usize, may_be_empty: bool) -> Result<(), Refusal> {
-    let most = if text.starts_with("text:") {
+    check_text(what, text, key_room(text, most), false, may_be_empty)
+}
+
+/// The characters a text may have: `most`, or a key's own limit when it is a text key.
+fn key_room(text: &str, most: usize) -> usize {
+    if text.starts_with("text:") {
         most.max(MAX_SCREEN_TEXT_KEY_CHARS)
     } else {
         most
-    };
-    check_text(what, text, most, false, may_be_empty)
+    }
+}
+
+/// A time of day in minutes after midnight: below a day's minutes.
+fn check_time_of_day(what: &str, minutes: u32) -> Result<(), Refusal> {
+    if minutes >= MINUTES_IN_A_DAY {
+        return Err(Refusal::new(format!(
+            "gives {what} at minute {minutes} of the day, and a day has {MINUTES_IN_A_DAY}"
+        )));
+    }
+    Ok(())
 }
 
 /// Checks a screen's spec: the texts within their lengths, a picture the screen can show.
@@ -58,6 +76,8 @@ pub fn check_screen(spec: &ScreenSpec) -> Result<(), Refusal> {
         GameScreen::Players(players) => check_players(players)?,
         GameScreen::Ring(ring) => check_ring(ring)?,
         GameScreen::ChooseStage(choice) => check_stage_choice(choice)?,
+        GameScreen::StageDetails(page) => check_stage_page(page)?,
+        GameScreen::Itinerary(itinerary) => check_itinerary(itinerary)?,
         // A screen of a later version of the API than this game's.
         #[allow(unreachable_patterns, reason = "the list is closed for the game")]
         _ => {
@@ -135,6 +155,112 @@ fn check_stage_choice(choice: &StageChoice) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// A program's stage page: one to `MAX_STAGE_PAGE_STAGES` stages, its texts within their
+/// lengths (the description may have line breaks), a start within the day. Whether each stage is
+/// one the stage choice offers is for the game to find.
+fn check_stage_page(page: &StagePage) -> Result<(), Refusal> {
+    check_words("screen title", &page.title, MAX_SCREEN_TITLE_CHARS, true)?;
+    let count = page.stages.len();
+    if count == 0 || count > MAX_STAGE_PAGE_STAGES {
+        return Err(Refusal::new(format!(
+            "shows a stage page of {count} stages, and a stage page shows 1 to {MAX_STAGE_PAGE_STAGES}"
+        )));
+    }
+    check_words(
+        "stage page's heading",
+        &page.heading,
+        MAX_STAGE_HEADING_CHARS,
+        true,
+    )?;
+    check_words(
+        "stage page's weather",
+        &page.weather,
+        MAX_STAGE_WEATHER_CHARS,
+        true,
+    )?;
+    check_text(
+        "stage page's description",
+        &page.note,
+        key_room(&page.note, MAX_STAGE_NOTE_CHARS),
+        true,
+        true,
+    )?;
+    if let Some(start) = page.start {
+        check_time_of_day("a stage page's start", start)?;
+    }
+    Ok(())
+}
+
+/// A program's itinerary: one to `MAX_ITINERARY_ROWS` rows, each stage named, its length and
+/// every time within bounds; the row marked one of the stages.
+fn check_itinerary(itinerary: &Itinerary) -> Result<(), Refusal> {
+    check_words(
+        "screen title",
+        &itinerary.title,
+        MAX_SCREEN_TITLE_CHARS,
+        true,
+    )?;
+    check_words(
+        "itinerary's heading",
+        &itinerary.heading,
+        MAX_STAGE_HEADING_CHARS,
+        true,
+    )?;
+    let count = itinerary.rows.len();
+    if count == 0 || count > MAX_ITINERARY_ROWS {
+        return Err(Refusal::new(format!(
+            "shows an itinerary of {count} rows, and an itinerary has 1 to {MAX_ITINERARY_ROWS}"
+        )));
+    }
+    for row in &itinerary.rows {
+        match row {
+            ItineraryRow::Stage {
+                name,
+                metres,
+                start,
+            } => {
+                check_words(
+                    "itinerary's stage name",
+                    name,
+                    MAX_ITINERARY_NAME_CHARS,
+                    false,
+                )?;
+                if *metres > MAX_ITINERARY_METRES {
+                    return Err(Refusal::new(format!(
+                        "gives a stage of {metres} metres in its itinerary, and the most is {MAX_ITINERARY_METRES}"
+                    )));
+                }
+                check_time_of_day("an itinerary's stage", *start)?;
+            }
+            ItineraryRow::Service { name, start } => {
+                check_words(
+                    "itinerary's service name",
+                    name,
+                    MAX_ITINERARY_NAME_CHARS,
+                    true,
+                )?;
+                check_time_of_day("an itinerary's service area", *start)?;
+            }
+        }
+    }
+    if let Some(marked) = itinerary.marked {
+        match itinerary.rows.get(marked as usize) {
+            Some(ItineraryRow::Stage { .. }) => {}
+            Some(ItineraryRow::Service { .. }) => {
+                return Err(Refusal::new(format!(
+                    "marks row {marked} of its itinerary, a service area: only a stage is marked"
+                )));
+            }
+            None => {
+                return Err(Refusal::new(format!(
+                    "marks row {marked} of its itinerary, which has {count}"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// How the player left the screen, as the program is told it: Escape is `Back` on every screen;
 /// otherwise what the player took on a choice (`taken`: the number of players, the ring's item,
 /// the stage), a question's answer chosen, `Continue` for a screen that only shows; a choice left
@@ -152,7 +278,9 @@ pub fn answer(
         (_, Some(taken)) => taken,
         (GameScreen::Question(_), None) if said_yes => ScreenAnswer::Yes,
         (GameScreen::Question(_), None) => ScreenAnswer::No,
-        (GameScreen::Picture(_), None) => ScreenAnswer::Continue,
+        (GameScreen::Picture(_) | GameScreen::StageDetails(_) | GameScreen::Itinerary(_), None) => {
+            ScreenAnswer::Continue
+        }
         (_, None) => ScreenAnswer::Back,
     }
 }
@@ -299,6 +427,85 @@ mod tests {
         let many: Vec<&str> = many.iter().map(String::as_str).collect();
         assert!(choice(&many).is_err());
         assert!(choice(&many[..MAX_STAGE_CHOICE_RALLIES]).is_ok());
+    }
+
+    #[test]
+    fn a_stage_page_shows_its_stages_with_texts_within_their_lengths() {
+        use rc2k_program::action::StageRef;
+        let page = |edit: &dyn Fn(&mut StagePage)| {
+            let mut page = StagePage::new(vec![StageRef::new(0, false)]);
+            edit(&mut page);
+            check(GameScreen::StageDetails(page))
+        };
+        assert!(page(&|_| {}).is_ok());
+        assert!(
+            page(&|p| {
+                p.heading = "Cup rally".into();
+                p.start = Some(MINUTES_IN_A_DAY - 1);
+                p.weather = "Dry".into();
+                p.note = "Two\nlines".into();
+            })
+            .is_ok()
+        );
+        assert!(page(&|p| p.stages.clear()).is_err(), "no stage");
+        assert!(
+            page(&|p| p.stages = vec![StageRef::new(1, true); MAX_STAGE_PAGE_STAGES + 1]).is_err()
+        );
+        assert!(page(&|p| p.start = Some(MINUTES_IN_A_DAY)).is_err());
+        assert!(
+            page(&|p| p.weather = "two\nlines".into()).is_err(),
+            "one line"
+        );
+        assert!(page(&|p| p.heading = "h".repeat(MAX_STAGE_HEADING_CHARS + 1)).is_err());
+        assert!(page(&|p| p.note = "n".repeat(MAX_STAGE_NOTE_CHARS + 1)).is_err());
+        let answer_of = |escape| {
+            answer(
+                &GameScreen::StageDetails(StagePage::new(vec![StageRef::new(0, false)])),
+                escape,
+                false,
+                None,
+            )
+        };
+        assert_eq!(answer_of(false), ScreenAnswer::Continue);
+        assert_eq!(answer_of(true), ScreenAnswer::Back);
+    }
+
+    #[test]
+    fn an_itinerary_has_named_stages_times_of_the_day_and_marks_a_stage() {
+        let stage = |name: &str, metres, start| ItineraryRow::Stage {
+            name: name.into(),
+            metres,
+            start,
+        };
+        let service = ItineraryRow::Service {
+            name: String::new(),
+            start: 540,
+        };
+        let itinerary = |rows: Vec<ItineraryRow>, marked: Option<u32>| {
+            let mut itinerary = Itinerary::new(rows);
+            itinerary.marked = marked;
+            check(GameScreen::Itinerary(itinerary))
+        };
+        assert!(itinerary(vec![service.clone(), stage("One", 12_000, 600)], Some(1)).is_ok());
+        assert!(itinerary(vec![stage("One", 0, 0)], None).is_ok());
+        assert!(itinerary(Vec::new(), None).is_err(), "no row");
+        assert!(itinerary(vec![service.clone(); MAX_ITINERARY_ROWS + 1], None).is_err());
+        assert!(itinerary(vec![service.clone(); MAX_ITINERARY_ROWS], None).is_ok());
+        assert!(itinerary(vec![stage("", 1, 1)], None).is_err(), "no name");
+        assert!(itinerary(vec![stage("Far", MAX_ITINERARY_METRES + 1, 1)], None).is_err());
+        assert!(itinerary(vec![stage("Late", 1, MINUTES_IN_A_DAY)], None).is_err());
+        let why = itinerary(vec![service.clone(), stage("One", 1, 1)], Some(0)).unwrap_err();
+        assert!(why.0.contains("service area"), "{why:?}");
+        assert!(itinerary(vec![stage("One", 1, 1)], Some(1)).is_err());
+        assert_eq!(
+            answer(
+                &GameScreen::Itinerary(Itinerary::new(vec![service])),
+                false,
+                false,
+                None
+            ),
+            ScreenAnswer::Continue
+        );
     }
 
     #[test]
