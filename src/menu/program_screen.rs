@@ -14,7 +14,8 @@
 //! program's lines and driver; the banner is the arcade's lost level, with the program's words;
 //! the players' results are the time trial's results (or, with a points column, the single
 //! rally's of three or four players), with the program's lines and rows; the best times are the
-//! time trial's best times, with the program's lines and rows.
+//! time trial's best times, and the best scores the championship's overall best scores, with the
+//! program's lines and rows.
 //! While one is open the screen's own title is blank, and `DrawProgramScreen` draws
 //! the program's title, the mod's line ("mod: <name>") and the question's words. With none open
 //! the screens are as they always were.
@@ -71,12 +72,22 @@ pub enum Shown {
     Results(ResultsOffer),
     /// The driver's result page with the program's lines and driver.
     PlayerResult(PlayerResultOffer),
-    /// The banner with the program's words.
-    Banner { text: String },
+    /// The banner with the program's words: its line and its second line (empty: none).
+    Banner { text: String, second_line: String },
     /// The players' results with the program's lines and rows.
     PlayersResults(PlayersOffer),
     /// The best times with the program's lines and rows.
     BestTimes(BestTimesOffer),
+    /// The best scores with the program's lines and rows.
+    BestScores(BestScoresOffer),
+}
+
+/// A program's best scores (its texts in the player's language) and the sprite number of each of
+/// its rows' cars, in the rows' order.
+#[derive(Clone)]
+pub struct BestScoresOffer {
+    pub table: rc2k_program::screen::BestScoresTable,
+    pub cars: Vec<u32>,
 }
 
 /// A program's best times (its texts in the player's language) and the sprite number of each of
@@ -191,6 +202,7 @@ pub fn view() -> Option<View> {
                 | Shown::PlayerResult(_)
                 | Shown::PlayersResults(_)
                 | Shown::BestTimes(_)
+                | Shown::BestScores(_)
         ),
     })
 }
@@ -475,10 +487,18 @@ pub fn best_times() -> Option<BestTimesOffer> {
     }
 }
 
-/// The program's banner's words, when one is open.
-pub fn banner() -> Option<String> {
+/// The program's best scores, when they are open.
+pub fn best_scores() -> Option<BestScoresOffer> {
     match &open_screen().as_ref()?.shown {
-        Shown::Banner { text } => Some(text.clone()),
+        Shown::BestScores(offer) => Some(offer.clone()),
+        _ => None,
+    }
+}
+
+/// The program's banner's line and second line (empty: none), when one is open.
+pub fn banner() -> Option<(String, String)> {
+    match &open_screen().as_ref()?.shown {
+        Shown::Banner { text, second_line } => Some((text.clone(), second_line.clone())),
         _ => None,
     }
 }
@@ -560,6 +580,7 @@ impl KeptChoice {
             | Shown::PlayerResult(_)
             | Shown::PlayersResults(_)
             | Shown::BestTimes(_)
+            | Shown::BestScores(_)
             | Shown::Banner { .. } => KeptChoice::None,
             Shown::StagePage(_) => {
                 let mut event = screens.event.write();
@@ -748,6 +769,10 @@ pub fn show(
         Shown::BestTimes(_) => (
             ScreenId::TimeTrialBestTimes,
             &labels.time_trial_best_times_labels,
+        ),
+        Shown::BestScores(_) => (
+            ScreenId::BestOverallScores,
+            &labels.best_overall_scores_labels,
         ),
     };
     let label: &'static LabelList = label;

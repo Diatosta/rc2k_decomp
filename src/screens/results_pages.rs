@@ -173,6 +173,7 @@ fn game_view(
                 time: time_at(&e),
                 nation: e.head.nation,
                 car: crate::gfx::results_glyphs::row_car(e.head.car),
+                points: 0,
             })
         })
         .collect::<Result<_, BadInput>>()?;
@@ -181,6 +182,7 @@ fn game_view(
         first,
         first_row,
         rows,
+        points_head: None,
     })
 }
 

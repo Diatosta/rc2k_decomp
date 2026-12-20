@@ -51,6 +51,18 @@ pub const NO_CONTROLLER: Note = Note {
     font: Font::Value,
 };
 
+/// The words of a program's banner as the arcade's title draws them: its line, and under it the
+/// second when there is one (the font starts a new line at the line break, as in the game's own
+/// two-line string).
+pub fn banner_lines(first: &[u8], second: Option<&[u8]>) -> Vec<u8> {
+    let mut words = first.to_vec();
+    if let Some(second) = second {
+        words.push(crate::strings::text::NEW_LINE);
+        words.extend_from_slice(second);
+    }
+    words
+}
+
 /// Draws the note: the game's string, or a program's own words (the game's bytes, no NUL) in
 /// its place, as the arcade's banner shows them.
 pub fn note<S: Screen<Font = Font, Work = Work>>(
@@ -61,5 +73,19 @@ pub fn note<S: Screen<Font = Font, Work = Work>>(
     match own {
         None => s.string(n.font, n.id, n.x, n.y),
         Some(words) => s.line(n.font, words, n.x, n.y),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_banner_of_two_lines_breaks_where_the_game_breaks_its_own() {
+        assert_eq!(banner_lines(b"Lost", None), b"Lost");
+        assert_eq!(
+            banner_lines(b"Lost", Some(b"Next time")),
+            b"Lost\nNext time"
+        );
     }
 }

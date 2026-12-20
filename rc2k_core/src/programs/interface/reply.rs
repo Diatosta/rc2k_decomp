@@ -114,6 +114,9 @@ pub fn resolve_texts(
                 each(&mut table.title)?;
                 each(&mut table.heading)?;
                 each(&mut table.subheading)?;
+                if let Some(head) = &mut table.points_heading {
+                    each(head)?;
+                }
                 for row in &mut table.rows {
                     each(&mut row.name)?;
                 }
@@ -127,6 +130,15 @@ pub fn resolve_texts(
             GameScreen::Banner(banner) => {
                 each(&mut banner.title)?;
                 each(&mut banner.text)?;
+                each(&mut banner.second_line)?;
+            }
+            GameScreen::BestScores(table) => {
+                each(&mut table.title)?;
+                each(&mut table.heading)?;
+                each(&mut table.subheading)?;
+                for row in &mut table.rows {
+                    each(&mut row.name)?;
+                }
             }
             GameScreen::BestTimes(table) => {
                 each(&mut table.title)?;

@@ -259,6 +259,16 @@ let mut table = ResultsTable::new("text:rs_title", "text:sp_heading", rows);
 table.subheading = "text:rs_line".into();
 ```
 
+The same table shows the mod's own standings (in `standings_screen`): with `points_heading` the column of the gaps
+holds each row's `points` under the mod's own head, and the rows are in the program's order (here the most points
+first), not their times':
+
+```rust
+row.points = points;
+// ...
+table.points_heading = Some("text:pp_points".into());
+```
+
 `GameScreen::PlayerResult` (in `player_result_screen`) is the single rally's result page of one driver, the
 player of the mod's own rally: its title and heading (required, as on the results table), a second line, the name,
 flag and car, the time in milliseconds and the top speed in tenths of a mile an hour (the game shows it in the
@@ -278,7 +288,8 @@ result.top_speed = Some(987);
 ```
 
 `GameScreen::Banner` (in `banner_screen`) is the arcade's "level lost" screen with the mod's words
-`Banner::new("text:bn_text")` in the middle; its title may be left empty, as the game's own banner has none.
+`Banner::new("text:bn_text")` in the middle and its `second_line` under them, as the game's own banner has two;
+its title may be left empty, as the game's own banner has none.
 
 `GameScreen::PlayersResults` (in `players_results_screen`) is the results of the players of one stage: one to four
 `PlayersRow`s, each with a name, a flag, a car, a time and a top speed (`None` for none) and points. Without
@@ -302,14 +313,23 @@ let mut own = BestTimeRow::new("text:rs_player", 0, "game:2", 189_310);
 own.marked = true;
 ```
 
+`GameScreen::BestScores` (in `best_scores_screen`) is the championship's best scores page with the mod's own list:
+up to ten `BestScoreRow`s, the highest score first, each with a name, a flag, a car and a score the program works
+out; `marked` draws a row in the game's highlight (the player's new score):
+
+```rust
+let mut own = BestScoreRow::new("text:rs_player", 0, "game:2", 112);
+own.marked = true;
+```
+
 `QUESTION_SCREEN`, `PICTURE_SCREEN`, `PLAYERS_SCREEN`, `RING_SCREEN`, `STAGE_SCREEN`, `STAGE_PAGE_SCREEN`,
 `STAGE_PAGES_SCREEN`, `ITINERARY_SCREEN`, `RESULTS_SCREEN`, `PLAYER_RESULT_SCREEN`, `BANNER_SCREEN`,
-`PLAYERS_RESULTS_SCREEN` and `BEST_TIMES_SCREEN` are the screens' tokens, numbers the program chooses.
+`PLAYERS_RESULTS_SCREEN`, `BEST_TIMES_SCREEN`, `STANDINGS_SCREEN` and `BEST_SCORES_SCREEN` are the screens' tokens, numbers the program chooses.
 
 **11. `screen_closed`: a screen closed.** The game calls it when the player closes a game screen the program
 showed, with the screen's token and the player's answer (`ScreenAnswer`): `Yes` or `No` for the question,
-`Continue` for the picture, the stage pages, the itinerary, the results table, the result page, the banner,
-the players' results and the best times,
+`Continue` for the picture, the stage pages, the itinerary, the results table (with points or not), the result page, the banner,
+the players' results, the best times and the best scores,
 `Count(n)` for the players, `Index(i)` for the ring's item, `Stage(stage)` for the stage
 (its number and way, as `CourseRef::Stage` takes it), and `Back` when the player left with Escape or a choice's way
 back. The program keeps the words for it in `LAST_ANSWER`, for the line "Last answer" of page 5, and answers `Action::Nothing`: the player is back on page

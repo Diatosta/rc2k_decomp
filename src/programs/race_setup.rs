@@ -1059,6 +1059,22 @@ mod tests {
         }
     }
 
+    /// The tables kept in the game's files stay the game's own while a mod's rally runs whole:
+    /// a mod's rally table is made, never written.
+    #[test]
+    fn a_mod_rally_running_leaves_the_kept_tables_the_games_own() {
+        use crate::records::stages_store::{RecordTable, StageTables};
+        let plan = RallyPlan {
+            section: 0,
+            stages: 3,
+            mod_rally: Some(0),
+        };
+        begin_rally(fielded(Some(plan)), None, "mod");
+        let tables = StageTables::new().made_up_tables();
+        end_rally();
+        assert_eq!(tables[0], RecordTable::Championship);
+    }
+
     #[test]
     fn a_rallys_stages_rank_against_the_standings_and_a_single_race_against_its_table() {
         let table = |_: &Field| -> Result<Vec<Rival>, String> {

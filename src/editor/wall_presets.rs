@@ -6,6 +6,7 @@
 //! (`rc2k_core::stage_edit::wall_preset`); laying one in a stage that lacks a picture adds that
 //! texture to the stage (past its first 256, in a stage of a mod), or refuses with the reason.
 
+use super::game_walls::Shown;
 use super::lines::{current, edit};
 use super::preset_pictures::{Added, add_missing, picture_of, slot_table};
 use super::state::Editor;
@@ -13,7 +14,9 @@ use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::lines::{Spec, Wall};
 use rc2k_core::stage_edit::wall_columns::columns_of;
 use rc2k_core::stage_edit::wall_pattern::{LAYERS, MOST_COLUMNS, ORDERS};
-use rc2k_core::stage_edit::wall_preset::{Group, Picture, Preset, PresetFile, built_in};
+use rc2k_core::stage_edit::wall_preset::{
+    Group, Picture, Preset, PresetFile, built_in, starting_look,
+};
 use std::path::PathBuf;
 
 const FILE: &[u8] = b"var\\rc2k_wall_presets.toml";
@@ -36,6 +39,8 @@ pub struct PresetPanel {
     pub(super) waiting: Option<Waiting>,
     /// What the mods in force ship for the editor (`presets.toml`), read when the list is shown.
     pub(super) shipped: Option<Vec<super::mod_presets::Shipped>>,
+    /// The walls read from the game's stages, and from the stage being edited when asked.
+    pub(super) game: super::game_walls::GameWalls,
 }
 
 /// What a preset waiting for its textures will lay.
@@ -357,6 +362,9 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Option<Wall>) {
             chosen = Some(members[at].clone());
         }
     }
+    if let Some(game) = game_section(ui, editor, &mut panel, last.as_deref()) {
+        chosen = Some(game);
+    }
     ui.separator();
     ui.text("Yours:");
     if let Some(why) = panel.loaded().refused.clone() {
@@ -512,6 +520,89 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Option<Wall>) {
     }
 }
 
+/// The looks read from the game's stages, by region and stage, and those of the stage being edited
+/// when asked: the one clicked, if any.
+fn game_section(
+    ui: &Ui,
+    editor: &Editor,
+    panel: &mut PresetPanel,
+    last: Option<&str>,
+) -> Option<Preset> {
+    let mut chosen = None;
+    ui.text_disabled("From the game's stages");
+    match panel.game.shown() {
+        Shown::Reading => ui.text_disabled("reading the game's stages..."),
+        Shown::Failed(why) => ui.text_colored(NOTICE, format!("not read: {why}")),
+        Shown::Ready(regions) => {
+            if regions.is_empty() {
+                ui.text_disabled("none found");
+            }
+            for region in regions {
+                let _id = ui.push_id(region.name);
+                let count: usize = region.stages.iter().map(|s| s.presets.len()).sum();
+                if !ui
+                    .collapsing_header(format!("{} ({count})", region.name), TreeNodeFlags::empty())
+                {
+                    continue;
+                }
+                for stage in &region.stages {
+                    if let Some(p) = stage_grid(ui, stage, last) {
+                        chosen = Some(p);
+                    }
+                }
+            }
+        }
+    }
+    let _id = ui.push_id("here");
+    match &panel.game.here {
+        None => {}
+        Some(Ok(stage)) => {
+            if let Some(p) = stage_grid(ui, stage, last) {
+                chosen = Some(p);
+            }
+        }
+        Some(Err(why)) => ui.text_colored(NOTICE, format!("this stage's walls: {why}")),
+    }
+    if ui.small_button("Read this stage's walls") {
+        panel.game.here = Some(super::game_walls::scan_here(editor));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "The kinds of wall along this stage's road (a mod's stage too) listed as looks to lay.",
+        );
+    }
+    chosen
+}
+
+/// A stage's looks under its name, those no wall line lays named after them: the one clicked.
+fn stage_grid(ui: &Ui, stage: &super::game_walls::Stage, last: Option<&str>) -> Option<Preset> {
+    let _id = ui.push_id(stage.course as i32);
+    ui.text_disabled(&stage.name);
+    let members: Vec<&Preset> = stage.presets.iter().collect();
+    let notes: Vec<String> = stage
+        .near
+        .iter()
+        .map(|n| match n {
+            None => "As the stage has it.".to_owned(),
+            Some(why) => format!("Near the stage's: {}.", why.join("; ")),
+        })
+        .collect();
+    let chosen = noted_grid(ui, &members, last, &notes).map(|at| members[at].clone());
+    if !stage.not.is_empty() {
+        let words: Vec<String> = stage
+            .not
+            .iter()
+            .map(|(what, why)| format!("{what}: {why}"))
+            .collect();
+        ui.text_disabled(format!("{} kind(s) not laid", stage.not.len()));
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, words.join("\n"));
+        }
+    }
+    chosen
+}
+
 /// The wall presets the mods in force ship, by mod: the mod's id, its presets and, when its file was
 /// not read, why.
 fn shipped_walls(panel: &mut PresetPanel) -> Vec<(String, Vec<Preset>, Option<String>)> {
@@ -542,22 +633,26 @@ fn remember(name: &str) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(name.to_owned());
 }
 
-/// `plain` with the look chosen last laid on it, and what to tell about it; `None` when none was
-/// chosen, it is not there any more, or the stage lacks one of its pictures (it is not added
-/// without the player's asking).
+/// `plain` with the look chosen last laid on it (with none chosen yet, the first built-in look the
+/// stage has the pictures of), and what to tell about it; `None` when there is none to lay (a look
+/// is not added to the stage without the player's asking).
 pub(super) fn remembered_on(editor: &Editor, plain: Wall) -> Option<(Wall, String)> {
-    let name = remembered_name()?;
-    let preset = built_in()
+    let looks: Vec<Preset> = built_in()
         .into_iter()
         .map(|b| b.preset)
         .chain(read().file.presets)
-        .find(|p| p.name == name)?;
+        .chain(editor.lines.presets.game.all())
+        .collect();
     let table = slot_table(editor);
-    if !preset.missing(&table).is_empty() {
-        return None;
-    }
+    let last = remembered_name();
+    let preset = starting_look(last.as_deref(), &looks, |p| p.missing(&table).is_empty())?;
     let laid = preset.laid_on(plain, &table).ok()?;
-    Some((laid, format!("it has the look \"{name}\" chosen last")))
+    let said = if last.as_deref() == Some(preset.name.as_str()) {
+        format!("it has the look \"{}\" chosen last", preset.name)
+    } else {
+        format!("it has the look \"{}\"", preset.name)
+    };
+    Some((laid, said))
 }
 
 /// The room a look's picture takes, in font sizes, and the room round it.
@@ -571,6 +666,12 @@ const EMPTY_CELL: [f32; 4] = [0.2, 0.2, 0.2, 1.0];
 /// each as tall as its layer) with its whole name beside it, wrapped to the panel's width. The one
 /// clicked, if any; the look named `last` is rimmed.
 fn picture_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>) -> Option<usize> {
+    noted_grid(ui, presets, last, &[])
+}
+
+/// `picture_grid` with a note for each look (said under its description when hovered; none past
+/// the notes given).
+fn noted_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>, notes: &[String]) -> Option<usize> {
     let size = ui.current_font_size();
     let side = size * CELL_EMS;
     let gap = size * CELL_GAP_EMS;
@@ -602,7 +703,12 @@ fn picture_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>) -> Option<usiz
             );
         }
         if hovered {
-            super::hint::tip(ui, format!("{}\n{}", preset.name, preset.describe()));
+            let note = notes
+                .get(n)
+                .filter(|t| !t.is_empty())
+                .map(|t| format!("\n{t}"))
+                .unwrap_or_default();
+            super::hint::tip(ui, format!("{}\n{}{note}", preset.name, preset.describe()));
         }
         if pressed {
             clicked = Some(n);
@@ -740,11 +846,48 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
     }
 }
 
+/// The game's stages' walls as the list has them (asked for when they were not yet): each
+/// stage's looks by name, those that come near marked, or that they are being read.
+#[cfg(feature = "remote")]
+fn game_walls_said(editor: &mut Editor) -> String {
+    match editor.lines.presets.game.shown() {
+        Shown::Reading => "reading the game's stages".to_owned(),
+        Shown::Failed(why) => format!("not read: {why}"),
+        Shown::Ready(regions) => regions
+            .iter()
+            .flat_map(|r| r.stages.iter())
+            .map(|s| {
+                let names: Vec<String> = s
+                    .presets
+                    .iter()
+                    .zip(&s.near)
+                    .map(|(p, near)| match near {
+                        None => p.name.clone(),
+                        Some(_) => format!("{} (near)", p.name),
+                    })
+                    .collect();
+                format!(
+                    "{} ({}, {} not laid): {}",
+                    s.name,
+                    s.presets.len(),
+                    s.not.len(),
+                    names.join("; ")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
 /// The remote test driver's buttons for the wall presets: `wall-preset NAME` lays a preset
-/// (ready-made, yours or a mod's) on the wall line being edited, `wall-save NAME` keeps the wall's look.
+/// (ready-made, the game's stages', yours or a mod's) on the wall line being edited, `wall-save NAME`
+/// keeps the wall's look, `wall-looks` says the game's stages' looks.
 #[cfg(feature = "remote")]
 pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
     let (command, rest) = what.split_once(' ').unwrap_or((what, ""));
+    if command == "wall-looks" {
+        return Some(game_walls_said(editor));
+    }
     if !matches!(command, "wall-preset" | "wall-save") {
         return None;
     }
@@ -764,6 +907,7 @@ pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
     }
     let mut all: Vec<Preset> = built_in().into_iter().map(|b| b.preset).collect();
     all.extend(panel.loaded().file.presets.clone());
+    all.extend(panel.game.all());
     for s in panel
         .shipped
         .get_or_insert_with(super::mod_presets::read_all)

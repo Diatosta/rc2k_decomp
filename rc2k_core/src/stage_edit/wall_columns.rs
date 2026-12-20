@@ -190,7 +190,7 @@ pub(super) fn chain(count: usize, near: impl Fn(usize, usize) -> bool) -> Option
 /// The order that lays the face's picture, as `order` does now, when the face's corners are listed
 /// as a wall line lists them: top left, top right, bottom left, bottom right, with the wall walked
 /// along `way` (on the ground plan).
-fn laid_as_a_line_lays(
+pub(super) fn laid_as_a_line_lays(
     image: &CourseImage,
     face: u32,
     way: [f64; 2],

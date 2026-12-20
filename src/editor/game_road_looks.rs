@@ -22,6 +22,7 @@ use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::road_preset::built_in;
 use rc2k_core::stage_edit::road_scan::route_steps;
 use rc2k_core::stage_edit::thumbnail::region;
+use rc2k_core::stage_edit::wall_preset::Slot;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -161,7 +162,7 @@ fn sources() -> Vec<String> {
 }
 
 /// The key of the game's files as the disk has them now (`install_key`).
-fn key_now(paths: &[String]) -> u64 {
+pub(super) fn key_now(paths: &[String]) -> u64 {
     let facts: Vec<(String, Option<(u64, u64)>)> = paths
         .iter()
         .map(|path| {
@@ -290,6 +291,20 @@ fn read_picture(number: u32) -> Option<BigPicture> {
 /// The route of the game's stage `course` from its files; none when the stage is not in the
 /// install.
 fn stage_route(course: u32) -> Result<Option<StageRoute>, String> {
+    let Some((image, table)) = stage_course(course)? else {
+        return Ok(None);
+    };
+    let kinds: Vec<u32> = table.iter().map(|s| s.kind).collect();
+    Ok(Some(StageRoute {
+        course,
+        steps: route_steps(&image, &kinds),
+    }))
+}
+
+/// The course of the game's stage `course` and its texture table (each texture's kind, and the
+/// record the stage gives it when it does), from its files; none when the stage is not in the
+/// install.
+pub(super) fn stage_course(course: u32) -> Result<Option<(CourseImage, Vec<Slot>)>, String> {
     let course_path = format!("files\\levels\\level{course:02}\\cdat00c.sq");
     let packed = match std::fs::read(host(&course_path)?) {
         Ok(bytes) => bytes,
@@ -307,13 +322,15 @@ fn stage_route(course: u32) -> Result<Option<StageRoute>, String> {
     let prefs = std::fs::read(host(&prefs_path)?).map_err(|e| format!("{prefs_path}: {e}"))?;
     let mut settings = StagePrefsFile::from_held(&[0; PREFS_SIZE]).map_err(|e| e.0.to_owned())?;
     settings.overlay(&prefs);
-    let table: Vec<u32> = settings
+    let table: Vec<Slot> = settings
         .texture_kinds()
         .into_iter()
-        .chain(extras.textures.iter().map(|t| t.kind))
+        .map(Slot::game)
+        .chain(extras.textures.iter().map(|t| Slot {
+            kind: t.kind,
+            record: t.record.as_deref().copied(),
+            added: None,
+        }))
         .collect();
-    Ok(Some(StageRoute {
-        course,
-        steps: route_steps(&image, &table),
-    }))
+    Ok(Some((image, table)))
 }
