@@ -54,6 +54,7 @@ pub const KIND_HIDE_FACES: u16 = 19;
 pub const KIND_MOVE_CORNERS: u16 = 20;
 pub const KIND_CUT: u16 = 21;
 pub const KIND_SPLIT: u16 = 22;
+pub const KIND_CORNER_LAMP: u16 = 23;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -863,6 +864,33 @@ fn build_kinds() -> Vec<EntryKind> {
             .collect(),
         ),
         kind(
+            KIND_CORNER_LAMP,
+            "Lamp light of corners",
+            after,
+            vec![
+                field(
+                    F_CORNER_TO,
+                    "to",
+                    "Lamp light (0 none to 255 full)",
+                    FieldType::Int { min: 0, max: 255 },
+                    false,
+                ),
+                field(
+                    F_CORNER_STEP,
+                    "step",
+                    "Or step the lamp light by",
+                    FieldType::Int {
+                        min: -255,
+                        max: 255,
+                    },
+                    false,
+                ),
+            ]
+            .into_iter()
+            .chain(corner_fields(MOST_MERGED, 1))
+            .collect(),
+        ),
+        kind(
             KIND_HIDE_FACES,
             "Delete faces",
             after,
@@ -969,6 +997,7 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::FacesSwitches(_) => KIND_FACES_SWITCHES,
         Entry::FacesOver(_) => KIND_FACES_OVER,
         Entry::CornerOpacity(_) => KIND_CORNER_OPACITY,
+        Entry::CornerLamp(_) => KIND_CORNER_LAMP,
         Entry::Object(_) => KIND_OBJECT,
         Entry::Lay(_) => KIND_LAY,
         Entry::Sculpt(_) => KIND_SCULPT,
@@ -994,6 +1023,7 @@ pub fn is_after_build(kind: u16) -> bool {
             | KIND_FACES_SWITCHES
             | KIND_FACES_OVER
             | KIND_CORNER_OPACITY
+            | KIND_CORNER_LAMP
             | KIND_OBJECT
             | KIND_LAY
             | KIND_SCULPT
@@ -1481,7 +1511,7 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
                 v.push((*tag, Value::Text(corner_text(c)?)));
             }
         }
-        Entry::CornerLight(c) | Entry::CornerOpacity(c) => {
+        Entry::CornerLight(c) | Entry::CornerOpacity(c) | Entry::CornerLamp(c) => {
             if let Some(to) = c.to {
                 v.push((F_CORNER_TO, Value::Int(i32::from(to))));
             }
@@ -1837,7 +1867,7 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
                 },
             })
         }
-        KIND_CORNER_LIGHT | KIND_CORNER_OPACITY => {
+        KIND_CORNER_LIGHT | KIND_CORNER_OPACITY | KIND_CORNER_LAMP => {
             let (corners, runs) = corners_of(v)?;
             let number = |tag| match get(v, tag) {
                 Some(Value::Int(n)) => Some(*n),
@@ -1856,6 +1886,9 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             if id == KIND_CORNER_OPACITY {
                 entry.opacity_edit()?;
                 Entry::CornerOpacity(entry)
+            } else if id == KIND_CORNER_LAMP {
+                entry.lamp_edit()?;
+                Entry::CornerLamp(entry)
             } else {
                 entry.edit()?;
                 Entry::CornerLight(entry)
@@ -2495,6 +2528,16 @@ mod tests {
                 step: None,
                 runs: Vec::new(),
             })),
+            e(Entry::CornerLamp(CornerLightText {
+                corners: vec![CornerRefText {
+                    face: a.clone(),
+                    corner: 1,
+                    place: None,
+                }],
+                to: Some(150),
+                step: None,
+                runs: Vec::new(),
+            })),
             e(Entry::Corner(CornerText {
                 face: FaceRef {
                     centre: Some([100.5, 3.0, -20.25]),
@@ -2815,9 +2858,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_twenty_two_with_unique_numbers_and_tags() {
+    fn the_kinds_are_twenty_three_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 22);
+        assert_eq!(kinds.len(), 23);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -2828,7 +2871,7 @@ mod tests {
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 22);
+        assert_eq!(ids.len(), 23);
     }
 
     #[test]

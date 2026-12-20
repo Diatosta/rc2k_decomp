@@ -674,10 +674,10 @@ fn stage_screen() -> Action {
 /// and top speed are left out. Its map, length, surface and temperature are the stage's own.
 /// `Continue` or `Back` comes to `screen_closed` with the token `STAGE_PAGE_SCREEN`.
 fn stage_page_screen() -> Action {
-    let mut page = StagePage::new(vec![StageRef::new(62, false)]);
-    // `sp_title` is "A stage page", `sp_heading` "The gallery's own rally".
+    // `sp_heading` is "The gallery's own rally": a program's page always gives its heading.
+    let mut page = StagePage::new(vec![StageRef::new(62, false)], "text:sp_heading");
+    // `sp_title` is "A stage page".
     page.title = "text:sp_title".into();
-    page.heading = "text:sp_heading".into();
     // 7:45 in the morning, in minutes after midnight.
     page.start = Some(7 * 60 + 45);
     page.weather = "text:sp_weather".into();
@@ -692,15 +692,20 @@ fn stage_page_screen() -> Action {
 }
 
 /// The game's stage page turning through three stages (the game's stages 41, 42 and 43, the first
-/// three of its first rally, the first driven backwards): with more than one stage, the stage's heading is a button whose arrows
-/// turn the page. Everything shown is the stages' own. `Continue` or `Back` comes to
+/// three of its first rally, the first driven backwards): with more than one stage, the stage's
+/// heading is a button whose arrows turn the page. The line over it is the mod's; everything
+/// else shown is the stages' own. `Continue` or `Back` comes to
 /// `screen_closed` with the token `STAGE_PAGES_SCREEN`.
 fn stage_pages_screen() -> Action {
-    let mut page = StagePage::new(vec![
-        StageRef::new(41, true),
-        StageRef::new(42, false),
-        StageRef::new(43, false),
-    ]);
+    // `sps_heading` is "Three stages of the gallery".
+    let mut page = StagePage::new(
+        vec![
+            StageRef::new(41, true),
+            StageRef::new(42, false),
+            StageRef::new(43, false),
+        ],
+        "text:sps_heading",
+    );
     // `sps_title` is "Stage pages".
     page.title = "text:sps_title".into();
     Action::ShowScreen(Box::new(ScreenSpec::new(

@@ -38,9 +38,9 @@ use rc2k_program::guest::{Failure, editor_query};
 use rc2k_program::handlers::Handlers;
 use rc2k_program::hud::HudInput;
 use rc2k_program::limits::{
-    MAX_EDITOR_QUERIES_PER_CALL, MAX_EDITOR_QUERY_BYTES_PER_CALL, MAX_EDITOR_QUERY_CHECKPOINTS,
-    MAX_EDITOR_QUERY_FACES, MAX_EDITOR_QUERY_NUMBERS, MAX_EDITOR_QUERY_PLACES,
-    MAX_EDITOR_SELECTION, MAX_OVERLAY_LABEL_CHARS,
+    MAX_EDITOR_QUERIES_PER_CALL, MAX_EDITOR_QUERY_CHECKPOINTS, MAX_EDITOR_QUERY_ENTRIES,
+    MAX_EDITOR_QUERY_NUMBERS, MAX_EDITOR_QUERY_PLACES, MAX_EDITOR_SELECTION,
+    MAX_OVERLAY_LABEL_CHARS,
 };
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry as MenuEntry, PickIn, Place};
 use rc2k_program::page::{Page, Widget};
@@ -53,13 +53,6 @@ use std::rc::Rc;
 /// `[[hud_pieces]]`, shown to the player as "Route bar").
 const ROUTE_BAR_PIECE: &str = "route_bar";
 
-/// Room for an answer that is a document's entries.
-const ROOM: usize = 192 << 10;
-/// Room for the answer to the questions that give a few records (counts, the selection).
-const SMALL_ROOM: usize = 16 << 10;
-/// Room for the faces round a place: a place of a course of quads has four, and a place the road
-/// is cut up fine at a few more.
-const ROOM_A_PLACE: usize = 12 * rc2k_program::editor::query::ANSWER_FACE_BYTES;
 /// How near, in thousandths of a metre, a face's corner is to a place that it is at it.
 const NEAR_MM: i64 = 40;
 /// The questions a drawing keeps for the corners of the faces whose centres it asks: one, of
@@ -104,25 +97,9 @@ fn ask_why<T: EditorItem>(query: &EditorQuery) -> Result<EditorAnswer<T>, Option
         return Err(None);
     }
     ASKED.with(|a| a.set(a.get() + 1));
-    let room = match query {
-        EditorQuery::Document { .. } => ROOM,
-        EditorQuery::FacesByNumber { .. }
-        | EditorQuery::PointsByNumber { .. }
-        | EditorQuery::Route { .. } => query.answer_room(),
-        // As many faces as the game answers at most.
-        EditorQuery::FacesNear { .. } => EditorQuery::Faces {
-            start: 0,
-            count: MAX_EDITOR_QUERY_FACES as u32,
-        }
-        .answer_room(),
-        EditorQuery::FacesNearPlaces { places_mm, .. } => (query.answer_room()
-            + places_mm.len() * ROOM_A_PLACE)
-            .min(MAX_EDITOR_QUERY_BYTES_PER_CALL),
-        // The selection is thousands of numbers at most; the rest are a few records.
-        EditorQuery::Selection => ROOM,
-        _ => SMALL_ROOM * 4,
-    };
-    editor_query(query, room).map_err(Some)
+    // The room that holds any answer the game may give: how many faces meet at a corner, or
+    // how long the entries are, is the course's and the document's to say.
+    editor_query(query, query.answer_room()).map_err(Some)
 }
 
 /// The marks read from the entries of one kind, by the entries' payload.
@@ -770,8 +747,9 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::ObjectsAway { at } => objects_away(at),
         HostEditIn::ObjectsMoved { at, by, turn } => objects_moved(at, *by, *turn),
         HostEditIn::Sculpted { moves } => sculpted(moves),
-        HostEditIn::LightTo(value) => light_places(LightBy::To(*value)),
-        HostEditIn::LightStep(by) => light_places(LightBy::Step(*by)),
+        HostEditIn::LightTo(value) => light_places(LightBy::To(*value), Lit::Light),
+        HostEditIn::LightStep(by) => light_places(LightBy::Step(*by), Lit::Light),
+        HostEditIn::LampTo(value) => light_places(LightBy::To(*value), Lit::Lamp),
         HostEditIn::LightCorners { lights, faces } => {
             corners_as_taken(TakenCorners::Light, *lights, faces)
         }
@@ -1554,9 +1532,19 @@ fn places_of_picked_faces(points: &mut Points) -> Result<Vec<PlaceCorners>, Stri
     Ok(found)
 }
 
-/// The picked places' corners lit; with no place picked, every corner of the picked faces. A few
-/// places or faces make an entry each (of the corners there), a selection entries of many corners.
-fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
+/// Which light of corners an edit changes.
+#[derive(Clone, Copy, PartialEq)]
+enum Lit {
+    /// Their own light.
+    Light,
+    /// Their lamp light: how much of the stage's lamps' light is added to it at night.
+    Lamp,
+}
+
+/// The picked places' corners lit (or given lamp light); with no place picked, every corner of the
+/// picked faces. A few places or faces make an entry each (of the corners there), a selection
+/// entries of many corners.
+fn light_places(light: LightBy, lit: Lit) -> Result<Vec<Op>, String> {
     let mut points = Points::default();
     let sources = info()?.sources;
     // The corners at the picked places; with no place picked, every corner of the picked faces.
@@ -1586,12 +1574,16 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
         LightBy::Step(v) => (None, Some(v)),
     };
     let make = |corners, runs| {
-        Entry::CornerLight(CornerLightText {
+        let text = CornerLightText {
             corners,
             to,
             step,
             runs,
-        })
+        };
+        match lit {
+            Lit::Light => Entry::CornerLight(text),
+            Lit::Lamp => Entry::CornerLamp(text),
+        }
     };
     let mut names = Names::default();
     let mut named = |here: &[(FaceRecord, usize)]| {
@@ -1609,18 +1601,23 @@ fn light_places(light: LightBy) -> Result<Vec<Op>, String> {
         let all: Vec<(FaceRecord, usize)> = places.into_iter().flatten().collect();
         ops = corner_ops(named(&all)?, make)?;
     }
-    let words = match light {
-        LightBy::To(v) => format!("set to {v}"),
-        LightBy::Step(v) if v < 0 => format!("darkened by {}", -v),
-        LightBy::Step(v) => format!("lightened by {v}"),
+    let words = match (light, lit) {
+        (LightBy::To(0), Lit::Lamp) => "taken off".to_owned(),
+        (LightBy::To(v), _) => format!("set to {v}"),
+        (LightBy::Step(v), _) if v < 0 => format!("darkened by {}", -v),
+        (LightBy::Step(v), _) => format!("lightened by {v}"),
+    };
+    let (label, what) = match lit {
+        Lit::Light => ("light corners", "light"),
+        Lit::Lamp => ("lamp light of corners", "lamp light"),
     };
     Ok(vec![
         Op::Group {
-            label: "light corners".into(),
+            label: label.into(),
             ops,
         },
         status(
-            format!("the light of {corners_lit} corner(s) {words}"),
+            format!("the {what} of {corners_lit} corner(s) {words}"),
             false,
         ),
     ])
@@ -2084,7 +2081,7 @@ fn panel() -> Result<Page, String> {
                 value: total.to_string(),
             },
             Widget::Text(
-                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates, G and the handle move places or faces whole, the Light section lights them."
+                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates, G and the handle move places or faces whole, the Light section lights them (and sets or clears their lamp light, the light of a night stage's street lamps)."
                     .into(),
             ),
             Widget::Heading("A picked wall or fence".into()),
@@ -2131,6 +2128,11 @@ fn names_of(entry: &Entry) -> Vec<(&'static str, FaceRef, [u8; 4])> {
             .corners
             .iter()
             .map(|k| ("faded", k.face.clone(), YELLOW))
+            .collect(),
+        Entry::CornerLamp(c) => c
+            .corners
+            .iter()
+            .map(|k| ("lamp", k.face.clone(), YELLOW))
             .collect(),
         Entry::FacesOver(o) => o
             .faces
@@ -2468,8 +2470,8 @@ fn drawing() -> Result<Vec<u8>, String> {
 const ROAD_EDGE: f64 = 4.0;
 /// The most entries one drawing previews (each is some hundred lines): the newest that wait.
 const MOST_PREVIEWED: usize = 12;
-/// The entries read in one question of the document (a run of entries can be some kilobytes).
-const ENTRIES_A_QUESTION: u32 = 64;
+/// The entries read in one question of the document: as many as the game answers.
+const ENTRIES_A_QUESTION: u32 = MAX_EDITOR_QUERY_ENTRIES as u32;
 
 thread_local! {
     /// The route as a frame, and the course's revision it was asked at.

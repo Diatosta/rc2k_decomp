@@ -4,6 +4,7 @@
 //! race that starts is the race the program described.
 
 use crate::content::registry::{GAME_RALLIES, Registry, most_players};
+use crate::menu::event::MIN_SPLIT_PLAYERS;
 use crate::menu::launch::{
     Choice, LAUNCH_LEVELS, Launch, MOST_PLAYERS, Mode as LaunchMode, Stage, Then, Tune,
 };
@@ -110,6 +111,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
                 welcome: asked.welcome.clone(),
                 welcome_speech: asked.welcome_speech.clone(),
                 best_scores: asked.best_scores.clone(),
+                split_screen: asked.split_screen,
                 resume: asked.resume.clone(),
             };
             // The first rally's stages make the rally the flow starts with; each next rally's
@@ -213,6 +215,15 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
             most_players(spec.mode)
         ));
     }
+    // A series on one split screen has its players racing together, as the game's championship
+    // of two on a split screen; without it they take turns, as in its championship in turn.
+    let split_screen = series.as_ref().is_some_and(|s| s.split_screen);
+    if split_screen && players < MIN_SPLIT_PLAYERS {
+        return Err(format!(
+            "{players} player: a series on one split screen has {MIN_SPLIT_PLAYERS} to {} players",
+            most_players(spec.mode)
+        ));
+    }
     let (cars, gearboxes, setups) = players_of(spec, registry)?;
     let conditions = conditions_of(spec, registry)?;
     let field = spec
@@ -237,7 +248,7 @@ pub fn launch_of(spec: &StartSpec, registry: &Registry) -> Result<(Launch, RaceS
         cars,
         gearboxes,
         players,
-        in_turn: series.is_some(),
+        in_turn: series.is_some() && !split_screen,
         seed: None,
         then: Then::Page,
     };
@@ -1415,5 +1426,34 @@ mod tests {
                 .unwrap_err()
                 .contains("class1")
         );
+    }
+
+    #[test]
+    fn a_series_on_one_split_screen_takes_two_to_four_players_racing_together() {
+        use rc2k_program::action::{Leg, Series, SeriesRally, StageRef};
+        let registry = registry();
+        let mut rally = SeriesRally::new("Forest");
+        rally.legs.push(Leg::Stage(StageRef::new(41, false)));
+        let mut series = Series::new(vec![rally]);
+        series.split_screen = true;
+        let mut split = spec();
+        split.course = CourseRef::Series(Box::new(series));
+        split.players[0].car = id_of_car(&registry, 5);
+        // One player cannot share a split screen.
+        assert!(
+            launch_of(&split, &registry)
+                .unwrap_err()
+                .contains("split screen")
+        );
+        for n in 2..=4 {
+            let mut many = split.clone();
+            many.players = vec![split.players[0].clone(); n];
+            let (launch, setup) = launch_of(&many, &registry).unwrap();
+            assert_eq!(
+                (launch.mode, launch.players, launch.in_turn),
+                (LaunchMode::Championship, n as u32, false)
+            );
+            assert!(setup.series.is_some_and(|plan| plan.split_screen));
+        }
     }
 }

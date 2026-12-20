@@ -122,6 +122,8 @@ const OPACITY_AT: u32 = 0x22;
 /// The light the Light section starts at, and the step of its darken and lighten buttons.
 const DEFAULT_LIGHT: i32 = 128;
 const DEFAULT_LIGHT_STEP: i32 = 16;
+/// The lamp light the Light section's lamp field starts at (a stage's lamp-lit road has about it).
+const DEFAULT_LAMP: i32 = 160;
 
 /// The scan codes of the keys (the game's key tables).
 pub(super) mod key {
@@ -959,6 +961,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         light_value: DEFAULT_LIGHT,
         light_seen: None,
         light_step: DEFAULT_LIGHT_STEP,
+        lamp_value: DEFAULT_LAMP,
         goto_view: String::new(),
         texture_target: Default::default(),
         over_opacity: super::over_ui::FIRST_OPACITY,

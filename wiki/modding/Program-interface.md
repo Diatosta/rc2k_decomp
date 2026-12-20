@@ -243,7 +243,7 @@ What each is given and what it answers:
 | `rally.service` | `ServiceIn { token, stage, stages, seconds_available, parts, setups, flat_seconds }`: the 14 parts' `ServicePart { damage, seconds }`, the car's six setups and the four flat times | `OpenPage(n)` for the service page, or `Nothing` for no service (a program given the event with `Races::All` answers a notice at most) |
 | `car.picked` | `CarPickedIn { token, car }`: the picker's token and the id of the car chosen, `None` when the player left with Escape | one verb, required (`Nothing` is a verb) |
 | `race.refused` | `RaceRefusedIn { token, reason }`: the refused start's token and why, as text | one verb, required (not `StartRace`) |
-| `series.progress` | `SeriesProgressIn { token, rally, rallies, stages_done, player, car, overall_place, class_place, overall_points, class_points, state }` | an optional verb (notices) |
+| `series.progress` | `SeriesProgressIn { token, rally, rallies, stages_done, asked, players, split_screen, state, kept }` | an optional verb (notices) |
 | `screen.closed` | `ScreenClosedIn { token, answer }`: the screen's token and the player's `ScreenAnswer` (`Yes`, `No`, `Continue`, `Count(n)`, `Index(i)`, `Stage(StageRef)`, or `Back` for Escape) | one verb, required (`Nothing` is a verb) |
 | `course.build` | the build's input | a course |
 
@@ -412,7 +412,7 @@ What the game refuses (the verb is not carried out, a line goes to the log and t
   is a switch's 0 or 1, a slider's value or a choice's place in its list; it is kept like a step on the settings page.
 - `StartRace`: a description the game cannot start as described (below).
 - `PickCar`: a car id the game does not have, or a starting car that is not one of the cars ("asked for a car choice the game cannot show"); no cars, more than 64, a car twice, a note over 18 characters, a reason over 48, a title over 40 (a `text:` key may be up to 64 characters long, the words it stands for are cut to fit where they are drawn); a program with no `car.picked` handler is stopped when the screen is left ("opened a car choice but registered no car.picked handler").
-- `ShowScreen`: a text over its length (a title over 32 characters, a question over 64, a `text:` key over 64), a question with no words or of two lines, a car's model as the picture, a picture the game cannot read ("asked for a game screen the game cannot show"); a program with no `screen.closed` handler is stopped when the screen is closed ("showed a game screen but registered no screen.closed handler").
+- `ShowScreen`: a text over its length (a title over 32 characters, a question over 64, a `text:` key over 64), a question with no words or of two lines, a stage page with no heading, a car's model as the picture, a picture the game cannot read ("asked for a game screen the game cannot show"); a program with no `screen.closed` handler is stopped when the screen is closed ("showed a game screen but registered no screen.closed handler").
 - `OpenEditor`: see below.
 
 Rights: an event with `ActionRights::None` may return `Nothing` only; `stage.finished`,
@@ -549,7 +549,7 @@ race.token = 7;
 | `rallies` | 1 to 6 `SeriesRally`, in the order they are run (the championship tables have six columns). |
 | `SeriesRally::name` | the rally's name on the game's screens (stage details, stage pages, results): a `text:` key or the words, at most 64 bytes. |
 | `SeriesRally::picture` | its welcome picture, shown before its first stage as the game shows a rally's sponsor picture: a PNG of the mod's `programs/` folder, 800 by 600 (another size is stretched). None: no welcome for that rally. |
-| `SeriesRally::speech` | the speech played on its welcome screen, as the game's co-driver names its own rallies there: a WAVE sound of the mod's `programs/` folder, PCM, mono, 16 bits, 8000 to 48000 samples a second (the game's own are 22050), at most 8 MiB (`MAX_SPEECH_FILE_BYTES`). It needs `picture` (no picture, no screen to play it on: refused). None: a silent welcome. |
+| `SeriesRally::speech` | the speech played on its welcome screen, as the game's co-driver names its own rallies there: a WAVE sound of the mod's `programs/` folder, PCM, mono, 16 bits, 8000 to 48000 samples a second (the game's own are 22050), at most 8 MiB (`MAX_SPEECH_FILE_BYTES`). It needs `picture` (no picture, no screen to play it on: refused). It may be given in several languages: `lang/pt/programs/forest_speech.wav` is the Portuguese of `programs/forest_speech.wav`, played to a player whose game is in Portuguese ([Speeches in several languages](Mod-texts#speeches-in-several-languages)). None: a silent welcome. |
 | `SeriesRally::logo` | its head over its column of the championship tables, drawn 48 by 96 pixels where the game's rally logos stand. None: no head. |
 | `SeriesRally::finish_scene` | which of the game's finish scenes (the car driven up a rally's finish ramp) ends the rally when the player wins it, and the series after its last rally when the player leads: `Some(n)` the game's rally `game:n`'s, n 0 to 5; none: the one of the game's rally at the same place (the series' first rally ends at `game:0`'s). The scenes are the game's, with its rallies' banners. |
 | `SeriesRally::legs` | `Leg::Stage(StageRef)` and `Leg::Service { minutes }` in order: 1 to 6 stages, a service only before a stage (not two in a row, not after the last stage), 1 to 99 minutes each. |
@@ -558,6 +558,7 @@ race.token = 7;
 | `welcome` | the series' welcome picture, shown before its first rally as the game shows its championship's. None: no welcome. |
 | `welcome_speech` | the speech played on the series' welcome, as `SeriesRally::speech` (it needs `welcome`). None: a silent welcome. |
 | `best_scores` | `SeriesScores { key, title }`: the table of the mod's own best scores the players' points go into at the series' end ([below](#series-best-scores)). None: the series keeps no best scores. |
+| `split_screen` | `true`: the players (two to four) race together on one split screen, each stage one race of every player's car ([below](#series-split-screen)); one player is refused. `false` (`Series::new`): the players take turns. |
 | `resume` | a state `series.progress` gave for this series, to go on from there; none: from the start. |
 
 What the player sees, in order, all of it the game's own screens:
@@ -578,13 +579,19 @@ the screen, in their order, as the championship's "two / three / four players" i
 the results, the standings and the tables, and is scored and repaired as the game's championship does it; the names
 are the game's player names. To let the player choose, show the game's players screen (`GameScreen::Players`, see
 [Showing the game's screens](#showing-the-games-screens)) and then a car choice for each player (`CarPicker::player`
-names the player in the screen's title):
+names the player in the screen's title). With `PlayersScreen::split_screen` set, the players screen also offers the
+game's split screen items (two, three and four players together) within `fewest` to `most`; one of them closes the
+screen with `ScreenAnswer::SplitScreen(n)` in place of `Count(n)`:
 
 ```rust
 // The players screen closed with a number: the first player's car choice.
 fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
-    let ScreenAnswer::Count(players) = closed.answer else { return Ok(Action::Nothing) };
-    remember_players(players); // a static of the program: the instance lives for the session
+    let (players, split) = match closed.answer {
+        ScreenAnswer::Count(players) => (players, false),
+        ScreenAnswer::SplitScreen(players) => (players, true),
+        _ => return Ok(Action::Nothing),
+    };
+    remember_players(players, split); // a static of the program: the instance lives for the session
     let mut picker = CarPicker::new(CAR_TOKEN, a5_offers()?);
     picker.player = 1;
     Ok(Action::PickCar(Box::new(picker)))
@@ -599,11 +606,21 @@ fn car_picked(picked: CarPickedIn) -> Result<Action, Failure> {
         picker.player = cars.len() as u8 + 1;
         return Ok(Action::PickCar(Box::new(picker)));
     }
-    let mut race = StartSpec::new(Mode::SingleRally, CourseRef::Series(Box::new(my_series()?)), PlayerSpec::new(&cars[0]));
+    let mut series = my_series()?;
+    series.split_screen = split(); // as the players screen was closed
+    let mut race = StartSpec::new(Mode::SingleRally, CourseRef::Series(Box::new(series)), PlayerSpec::new(&cars[0]));
     race.players = cars.iter().map(PlayerSpec::new).collect();
     Ok(Action::StartRace(Box::new(race)))
 }
 ```
+
+<a id="series-split-screen"></a>**On one split screen.** With `Series::split_screen` the series runs as the game's
+championship of two players on a split screen does, for two, three or four players: each stage is one race with every
+player's car on the road at once, the screen split as the single rally's split screens are (two halves, or four parts
+with three or four players), each player with the controls set for that player. Each player's time goes into the
+stage's results, the rally's and the tables exactly as when they take turns, the pages between stages show every
+player, the program's race events are told every player's car, and the services repair each car. A player out of the
+rally has no result in its stages. The replay of a split screen stage keeps every car, as the game's own.
 
 The field is the game's championship drivers of `classes` (names, nationalities, cars, and the times the game gives
 them), so `StartSpec::opponents` must be `None`. Each player races in the class of the car; its car is repaired at the
@@ -621,7 +638,9 @@ points; `nation`, the player's nationality; `rally_class_place` and `rally_overa
 under way or just ended, 0 before its first results), `state`, the game's own record of the series (at most 16 KiB,
 one store value), and `kept`, the player's local date and time it was made (a `Stamp`). Keep `state` as it is,
 and give it back in `Series::resume` with the same series and as many players to go on from that point: the game puts
-it back as its load screen puts back a saved game (a state kept with another number of players is refused). List the
+it back as its load screen puts back a saved game (a state kept with another number of players is refused).
+`split_screen` says whether the players raced on one split screen: give the series back with the same
+`Series::split_screen` (a state kept the other way is refused). List the
 kept states on the load screen ([The load screen's Mods pages](#the-load-screens-mods-pages)) so the player finds
 them where the game's own saved championships are.
 
@@ -1248,10 +1267,10 @@ screen closes. `screen` is a `GameScreen`:
 | --- | --- | --- | --- |
 | `GameScreen::Question(Question { title, text })` | the title (up to 32 characters, empty for none) and the question (1 to 64 characters, one line) | the "are you sure?" screen the game asks on before the player leaves a championship: the game's background, the question in the middle, the yes / no selector under it, starting on no | `Yes`, `No`; `Back` for Escape |
 | `GameScreen::Picture(PictureScreen { picture, title, speech })` | the picture (a `PictureSource`, as a page's), the title and the speech | the welcome screen of a championship's rally: the picture stretched over the whole screen (800 by 600 menu pixels; the game's title bar is drawn over its top 85 rows), with the speech played as it opens (a WAVE of the mod's `programs/` folder, as `SeriesRally::speech`; none: silent) | `Continue` for Enter; `Back` for Escape |
-| `GameScreen::Players(PlayersScreen { title, fewest, most })` | the title and the fewest and most players (1 to 4, the fewest first) | the single rally's ring of helmets, with the numbers of players taking turns from `fewest` to `most` only (the split screens are left out: a program's race has none) | `Count(n)` for Enter; `Back` for Escape or the way back |
+| `GameScreen::Players(PlayersScreen { title, fewest, most, split_screen })` | the title, the fewest and most players (1 to 4, the fewest first), and whether the split screens are offered (refused when `most` is 1) | the single rally's ring of helmets, with the numbers of players taking turns from `fewest` to `most` only, and with `split_screen` the split screens of two to four within them (for a series on one split screen) | `Count(n)` for Enter on players taking turns, `SplitScreen(n)` on a split screen; `Back` for Escape or the way back |
 | `GameScreen::Ring(RingScreen { title, items, start })` | the title, 1 to 64 `RingItem { label, object, locked }` (the label, the item's object as an entry's, `Some(reason)` for one that cannot be taken) and the item in front at first (from 0) | the rally modes menu's ring with the program's items in place of the game's objects, the label of the item in front at the bottom, and the way back | `Index(i)` for Enter on item `i` (a locked one plays the "closed" sound); `Back` for Escape or the way back |
 | `GameScreen::ChooseStage(StageChoice { title, rallies, backwards })` | the title, 1 to 64 rallies by their ids (`game:0`, `modid:name`), each once, and whether the stages may be driven backwards | the single rally's stage choice: the map, the length, the surface and the best times of the stage shown, its rally row turning through the program's rallies only; with `backwards` false the set row does not change | `Stage(StageRef { place, backwards })` for Enter, the stage as `CourseRef::Stage` takes it; `Back` for Escape, without the "leave?" question |
-| `GameScreen::StageDetails(StagePage { title, stages, heading, start, weather, note, records })` | the title, 1 to 64 stages (`StageRef`), the line over the stage (up to 48 characters), its start (minutes after midnight, 0 to 1439), the weather's words (up to 64 characters, one line), the description (up to 320 characters, line breaks allowed) and whether the best time and top speed are shown; an empty text or `None` leaves the stage's own | the championship's page before a stage: the stage on the map with its start and finish, its time and length, its surface and weather, its description, its best time and top speed. With one stage it is the page with the "continue" button; with more it is the page the service area opens, whose heading button's arrows (Left, Right) turn through the stages | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
+| `GameScreen::StageDetails(StagePage { title, stages, heading, start, weather, note, records })` | the title, 1 to 64 stages (`StageRef`), the line over the stage (required: 1 to 48 characters), its start (minutes after midnight, 0 to 1439), the weather's words (up to 64 characters, one line), the description (up to 320 characters, line breaks allowed) and whether the best time and top speed are shown; an empty weather or description, or `None` for the start, leaves the stage's own | the championship's page before a stage: the stage on the map with its start and finish, its time and length, its surface and weather, its description, its best time and top speed. With one stage it is the page with the "continue" button; with more it is the page the service area opens, whose heading button's arrows (Left, Right) turn through the stages | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
 | `GameScreen::Itinerary(Itinerary { title, heading, rows, marked })` | the title, the line over the list (up to 48 characters), 1 to 13 rows, `ItineraryRow::Stage { name, metres, start }` or `ItineraryRow::Service { name, start }` (names up to 32 characters; a service's empty name is the game's own, "service area A", "B", ... in turn; lengths 0 to 1 000 000 metres, 0 for none; times in minutes after midnight), and the row in the marked colours (a stage's, from 0; `None` for none) | the championship's itinerary before a rally: the rows over the map of Britain, each stage numbered 1, 2, 3 down the list with its name, its length in the player's units and its start, each service with its name and time | `Continue` for Enter; `Back` for Escape, without the "leave?" question |
 
 Every text may be a `text:<key>` of the mod's texts, in the player's language, and is cut to fit its place. The title
@@ -1273,7 +1292,7 @@ stages of the mods' rallies of stages. A number no such rally lists ("the stage 
 stops the program. Each is shown as the game shows it on that choice: its map (a mod stage's own picture when it has
 one), its length, surface and temperature, and, with `records`, its best time and top speed from the game's tables
 (a stage driven the other way has that way's records, as the stage choice shows them). What the program gives replaces only its own line: the heading
-over the stage (empty: the stage's rally's name), the start (the finish moves with it), the weather's words and the
+over the stage (required, given to `StagePage::new`: the page never shows the name the game gives the stage's rally, and an empty heading stops the program with "shows a stage page with no heading, ..."; a `text:` key whose words are empty leaves the line blank), the start (the finish moves with it), the weather's words and the
 description (wrapped into its box, as a mod stage's `description`). The stage's heading ("stage 2/6: ...") is the
 stage's own. The game's speech for its stages is not played. The itinerary's rows are the program's alone: nothing of
 them is read from a rally. On the stage choice, the stage page and the itinerary the line "mod: ..." is at the top
@@ -1281,8 +1300,7 @@ left, where these screens have room.
 
 ```rust
 // The page before the program's next stage, in its own words; the best times left out.
-let mut page = StagePage::new(vec![StageRef::new(62, false)]);
-page.heading = "text:cup_rally".into();
+let mut page = StagePage::new(vec![StageRef::new(62, false)], "text:cup_rally");
 page.start = Some(7 * 60 + 45); // 7:45
 page.weather = "text:cup_weather".into();
 page.records = false;

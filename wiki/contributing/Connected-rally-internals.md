@@ -249,6 +249,20 @@ cut under them; a face a foot crosses with no corner within 3.5 m of it is cut a
 report says how many
 corners were darkened and faces cut.
 
+**Lamp light at lit stage ends.** A night stage's faces under its street lamps are *lamp lit*: switch bit 4 of the
+face, and at each corner two amounts, 0 to 255, of the stage's two lamp colours (bytes 0x28 to 0x2B and 0x2C to 0x2F,
+where a face drawn from both sides keeps its back's light and fog instead, so it has no lamp light), added to the
+corner's own light at night. The amounts are baked for the place the face stands at, so the faces the builder copies
+from a stage leave the bit off; a road leaving a stage's lamp-lit end used to start black against the stage's bright
+road. After every other rule (`rc2k_joined::lamp_fade`, `carry`) the builder reads the light across each joined end's
+line, a metre into the stage, every half metre up to 60 m either side (of the stage's faces over each place, the one
+nearest the end's height, within 15 m; none where the faces there are not lamp lit), and gives each corner of its own
+faces within 20 m of the line (`LAMP_FADE_LENGTH`; the faces drawn from both sides left out) the light across from it,
+eased out along the road to none at 20 m (all of it at the line and behind it). The amounts are per corner, so the
+light fades over the faces with no edge; a face with any is lamp lit. A face near two ends takes the more of each.
+Nothing changes at an end whose stage's faces there are not lamp lit. The build's report says how many faces were
+given lamp light.
+
 Four more rules keep the road's look close to the stages': the floor behind the road's walls takes the land's own
 light (the middle of
 the stage's land light at no curvature, eased from the stage's measured light beside a join), where it had the one
@@ -1052,6 +1066,35 @@ the builder's own fades set it (the fourth corner's byte also holds the face's d
 opacity is within a few of what is asked). The fade runs from 0 at the first place picked to full at the last
 (`rc2k_program::editor::fade::along`, the rule the stage editor uses too). The faces the entries name are marked
 "picture over" and "faded". Every edit is of the whole selection, however many faces that is, and one step of undo.
+
+**Lamp light.** In this mode the Light section also has **Set lamp light** (with its field, 1 to 255) and **Clear
+lamp light**, and says what lamp light is and how much the picked corners have (host edit bit `LAMP`, call `LampTo` of
+`editor.translate`; 0 clears). Lamp light is the light of a night stage's street lamps: a lamp-lit face adds the
+stage's two lamp colours to its corners' light by an amount at each corner (see "Lamp light at lit stage ends"
+above). Each makes *Lamp light of corners* entries (`[[join.corner_lamp]]`, the fields of a corner light: `to` or
+`step`, 0 none to 255 full, and a `[[join.corner_lamp.corner]]` for each face's own corner), for the picked places'
+corners or, with faces picked and no place, every corner of the faces. The amount is of the first lamp colour (the
+game's lamp-lit faces have the second at none, or next to none; a face newly lit has none of it); a face that was not
+lamp lit starts with none at its other corners, a face given some at any corner is lamp
+lit, and one left with none at any corner is not. A face drawn from both sides refuses the entry (those bytes are its
+back's light). The faces the entries name are marked "lamp". Lamp light shows only at night, on a stage whose look has
+lamps. For example, two corners of a road face the builder made (named by its centre and picture) given lamp light 150:
+
+<!-- example: toml -->
+```toml
+[[join.corner_lamp]]
+to = 150
+[[join.corner_lamp.corner]]
+centre = [-15742.5, 61.25, 6203.75]
+kind = 31
+corner = 0
+[[join.corner_lamp.corner]]
+centre = [-15742.5, 61.25, 6203.75]
+kind = 31
+corner = 1
+```
+
+and the same entry with `to = 0` takes it off those corners again.
 
 **A selection in few entries.** A command is not held to a number of faces: the mode asks the game about all of them
 in a handful of questions (the list queries of [Program editor modes](Program-editor-modes)) and keeps them in few

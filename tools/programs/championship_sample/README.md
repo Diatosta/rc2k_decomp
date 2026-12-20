@@ -51,10 +51,12 @@ and places, and when it was kept); picking it goes on with that championship as 
 
 **3. `entry_picked`.** `championship` is `continue.N` of the last championship in the store's list, or `new` when
 there is none. For `new` it answers `Action::ShowScreen` with the game's players screen
-(`GameScreen::Players`, one to four). For `continue.N` it reads the kept state and the players' cars from the store
+(`GameScreen::Players`, one to four, with `PlayersScreen::split_screen` on so that two to four may also race
+together on one split screen). For `continue.N` it reads the kept state and the players' cars from the store
 and starts the series from that state at once. `forget.N` lets the championship go.
 
-**4. `screen_closed`** is told the number of players the player chose (`ScreenAnswer::Count`). It keeps it in a
+**4. `screen_closed`** is told the number of players the player chose: `ScreenAnswer::Count` for players taking
+turns, `ScreenAnswer::SplitScreen` for players on one split screen. It keeps both in a
 `thread_local!` (the program's instance lives for the whole session) and calls `pick_car(1)`: the program asks the
 game for every car (`guest::query` of `CarRecord`), keeps those whose `class` is the file's `player_class`
 (`class3`, the A5 class) and that are not `secret` (the game's hidden cars), and answers `Action::PickCar` with `CarPicker::player` set, so that the screen's own title
@@ -64,7 +66,7 @@ names the player who chooses.
 last it reads the championship's file, makes the series of it (`championship::series`) and starts it (`start`).
 
 **6. `start`** makes the `StartSpec`: the rally mode, the course `CourseRef::Series`, a `PlayerSpec` for each car
-(the players drive each stage in turn), no opponents (the series races the game's own drivers), and the token
+(the players drive each stage in turn, or all at once with `Series::split_screen` set), no opponents (the series races the game's own drivers), and the token
 `CHAMPIONSHIP_TOKEN`.
 
 ```rust

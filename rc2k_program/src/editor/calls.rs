@@ -221,6 +221,10 @@ pub enum HostEditIn {
         /// The faces, by number.
         faces: Vec<u32>,
     },
+    /// [`LAMP`](super::mode::HostEdits::LAMP): the lamp light of the picked corners set, 0 (none:
+    /// a face left with none at any corner is not lamp lit) to 255 (full): how much of the
+    /// stage's lamps' light is added to the corners' own at night.
+    LampTo(u8),
     /// [`HIDE`](super::mode::HostEdits::HIDE): the faces taken away from the course (Del): not
     /// drawn and not driven on.
     Hide {
@@ -505,6 +509,9 @@ impl TranslateIn {
             HostEditIn::LightStep(by) => {
                 out.u8(3).i32(i32::from(*by));
             }
+            HostEditIn::LampTo(value) => {
+                out.u8(26).u8(*value);
+            }
             HostEditIn::LightCorners { lights, faces } => {
                 out.u8(22);
                 for &light in lights {
@@ -653,6 +660,7 @@ impl TranslateIn {
             },
             2 => HostEditIn::LightTo(f.u8()?),
             3 => HostEditIn::LightStep(i16::try_from(f.i32()?).ok()?),
+            26 => HostEditIn::LampTo(f.u8()?),
             22 => HostEditIn::LightCorners {
                 lights: [f.u8()?, f.u8()?, f.u8()?, f.u8()?],
                 faces: read_ids(f)?,
@@ -1162,6 +1170,9 @@ mod tests {
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::LightStep(-16),
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::LampTo(180),
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::LightCorners {

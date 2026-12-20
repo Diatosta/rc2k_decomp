@@ -1776,6 +1776,8 @@ fn build_wall_run(
         back_fog: [0; 4],
         ..AddedFace::new(look, points, None)
     };
+    // A block's foot, the ring the car meets it at (metres); none for a thin wall.
+    let mut footprint: Option<Vec<[f64; 2]>> = None;
     if fence.thickness > 0 {
         let feet: Vec<Point> = path
             .iter()
@@ -1790,6 +1792,14 @@ fn build_wall_run(
         )
         .map_err(|e| EditError::new(format!("{}: {}", line.label(), e.0)))?;
         made.points.extend_from_slice(&block.points);
+        let metres = |v: i32| f64::from(v) / f64::from(UNIT);
+        footprint = Some(
+            block
+                .footprint
+                .iter()
+                .map(|p| [metres(p[0]), metres(p[2])])
+                .collect(),
+        );
         let top_look = Look {
             texture: if fence.top_texture == 0 {
                 fence.texture
@@ -1843,7 +1853,23 @@ fn build_wall_run(
             }
         }
     }
-    if fence.solid {
+    if fence.solid
+        && let Some(ring) = &footprint
+    {
+        // A block is met at its own faces: the ground is cut along its foot, not along the line.
+        let mut around = ring.clone();
+        around.extend(ring.first().copied());
+        let mut candidates: Vec<u32> = resample(&around, CUT_STEP)
+            .iter()
+            .flat_map(|p| ground.near(p[0], p[1]))
+            .filter(|&f| cuttable(f))
+            .collect();
+        candidates.sort_unstable();
+        candidates.dedup();
+        let cut =
+            super::lines_cut::cut_footprint(ring, &candidates, image, named, first, &mut made);
+        tell_cut(line, cut, &mut made);
+    } else if fence.solid {
         let cut_path = match &followed {
             Some(f) => {
                 let places: Vec<[f64; 2]> = f.places.iter().map(|p| p.1).collect();
@@ -1871,20 +1897,26 @@ fn build_wall_run(
             first,
             &mut made,
         );
-        if cut.faces == 0 {
-            made.notes.push(format!(
-                "{} crosses no ground face it may cut, so it is not solid",
-                line.label()
-            ));
-        }
-        if cut.faces > 0 && cut.named > 0 {
-            made.notes.push(format!(
-                "{} face(s) of the ground were made again for the wall; {} marker(s) stood on them and now stand on the course's first face",
-                cut.faces, cut.named
-            ));
-        }
+        tell_cut(line, cut, &mut made);
     }
     Ok(made)
+}
+
+/// What is to be told of the ground a solid wall line cut: nothing cut (the wall is not solid), or
+/// the markers whose ground was made again.
+fn tell_cut(line: &Line, cut: super::lines_cut::Cut, made: &mut Made) {
+    if cut.faces == 0 {
+        made.notes.push(format!(
+            "{} crosses no ground face it may cut, so it is not solid",
+            line.label()
+        ));
+    }
+    if cut.faces > 0 && cut.named > 0 {
+        made.notes.push(format!(
+            "{} face(s) of the ground were made again for the wall; {} marker(s) stood on them and now stand on the course's first face",
+            cut.faces, cut.named
+        ));
+    }
 }
 
 /// The objects of a pole line: a marker at each sample, off the line by the offset, standing on the
@@ -2693,6 +2725,40 @@ mod tests {
         assert_eq!(fence_faces(&made, 9), pieces);
         assert_eq!(fence_faces(&made, 3), 2 * pieces + 2);
         assert_eq!(made.replaces.len(), thin.replaces.len());
+        // The ground under the block carries one wall bit and the ground outside it the other: the
+        // car meets the block at its faces, a metre each side of the line, not at the line.
+        let at = |n: u32| -> Point {
+            image
+                .points
+                .get(n as usize)
+                .copied()
+                .unwrap_or_else(|| made.points[n as usize - image.points.len()])
+        };
+        let middle = |f: &AddedFace| -> [f64; 2] {
+            let sum = |i: usize| -> f64 {
+                f.points[..3]
+                    .iter()
+                    .map(|&p| f64::from(at(p)[i]) / f64::from(UNIT))
+                    .sum::<f64>()
+                    / 3.0
+            };
+            [sum(0), sum(2)]
+        };
+        let ground = |bit: u16| -> Vec<[f64; 2]> {
+            made.faces
+                .iter()
+                .filter(|f| {
+                    f.look.kind & TWO_SIDED == 0 && f.look.switches & (WALL_A | WALL_B) == bit
+                })
+                .map(middle)
+                .collect()
+        };
+        // The block stands from x 10 to x 30, a metre each side of z 0.1.
+        let under_block = |p: &[f64; 2]| (10.0..=30.0).contains(&p[0]) && (p[1] - 0.1).abs() < 1.0;
+        let (under, outside) = (ground(WALL_B), ground(WALL_A));
+        assert!(!under.is_empty() && !outside.is_empty());
+        assert!(under.iter().all(under_block), "{under:?}");
+        assert!(!outside.iter().any(under_block), "{outside:?}");
     }
 
     #[test]

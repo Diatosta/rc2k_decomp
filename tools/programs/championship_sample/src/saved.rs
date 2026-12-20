@@ -4,7 +4,8 @@
 //! - `state.N`: the state the game gave in `series.progress`, given back to go on;
 //! - `about.N`: what the menu entries and the load screen's panel say of it. Its first line is the
 //!   rally the championship goes on with, how many it has, how many stages of that rally are
-//!   done and when it was kept (`2026-12-19 21:04`); then a line for each player, the first
+//!   done, when it was kept (`2026-12-19 21:04`) and how the players race (`turns`, or `split`
+//!   for one split screen); then a line for each player, the first
 //!   player first: the name, the car's id, the nationality and the four places (in the class and
 //!   overall over the rally, in the class and overall over the championship). The parts of a line
 //!   are separated by tabs.
@@ -38,7 +39,13 @@ pub struct Saved {
     pub stages_done: u8,
     /// When it was kept.
     pub kept: Stamp,
+    /// Whether the players race together on one split screen (otherwise they take turns).
+    pub split_screen: bool,
 }
+
+/// The words of `about.N` for the players taking turns and on one split screen.
+const TURNS: &str = "turns";
+const SPLIT: &str = "split";
 
 impl Saved {
     /// The players' names as one line: "Ana", or "Ana & Rui".
@@ -55,11 +62,12 @@ impl Saved {
     /// The value of `about.N`.
     fn text(&self) -> String {
         let mut text = format!(
-            "{}{TAB}{}{TAB}{}{TAB}{}",
+            "{}{TAB}{}{TAB}{}{TAB}{}{TAB}{}",
             self.rally,
             self.rallies,
             self.stages_done,
-            self.kept.text()
+            self.kept.text(),
+            if self.split_screen { SPLIT } else { TURNS }
         );
         for p in &self.players {
             text.push_str(&format!(
@@ -80,8 +88,13 @@ impl Saved {
     fn parse(text: &str) -> Option<Saved> {
         let mut lines = text.lines();
         let head: Vec<&str> = lines.next()?.split(TAB).collect();
-        let [rally, rallies, stages_done, kept] = head[..] else {
+        let [rally, rallies, stages_done, kept, way] = head[..] else {
             return None;
+        };
+        let split_screen = match way {
+            TURNS => false,
+            SPLIT => true,
+            _ => return None,
         };
         let mut players = Vec::new();
         for line in lines {
@@ -112,6 +125,7 @@ impl Saved {
             rallies: rallies.parse().ok()?,
             stages_done: stages_done.parse().ok()?,
             kept: Stamp::parse(kept)?,
+            split_screen,
         })
     }
 }
@@ -220,6 +234,7 @@ mod tests {
             rallies: 3,
             stages_done: 4,
             kept: Stamp::new(2026, 12, 19, 21, 4),
+            split_screen: true,
         };
         let read = Saved::parse(&saved.text()).unwrap();
         assert_eq!(read.players, saved.players);
@@ -229,6 +244,7 @@ mod tests {
             (read.rally, read.rallies, read.stages_done, read.kept),
             (2, 3, 4, saved.kept)
         );
+        assert!(read.split_screen);
         assert!(Saved::parse("Ana|game:3|2|3").is_none());
     }
 }

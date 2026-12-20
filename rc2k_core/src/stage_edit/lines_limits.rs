@@ -241,7 +241,7 @@ mod tests {
 
         let tie = Tie {
             road: 1,
-            side: RoadSide::Left,
+            side: RoadSide::Left.into(),
             from: 5_000,
             to: i32::MAX,
             distance: i32::MAX,

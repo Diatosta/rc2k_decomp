@@ -1,8 +1,9 @@
 //! A line tied to a road line: a wall or a row of poles that runs along a road of a stage made by
 //! the editor, at a distance from the road's edge. The tie is kept as the road's line number, the
-//! side, the stretch of road (the ways along it) and the distance; the line's points are what
-//! the tie works out from the road as it is, so a road that moves takes its tied lines with it
-//! when it is applied (`retie`).
+//! side (or both sides), the stretch of road (the ways along it) and the distance; the line's points
+//! are what the tie works out from the road as it is, so a road that moves takes its tied lines with
+//! it when it is applied (`retie`). On both sides the line is two runs: the right side's, then the
+//! left side's, each walked the way the road runs.
 //!
 //! The rule at the places a line may not run: where a road that meets this one takes its mouth,
 //! and where the road makes a ford, the line is cut (the line stops short of the place and goes on
@@ -50,13 +51,64 @@ pub fn lies_along(road: &TieRoad, first: [f64; 2], second: [f64; 2]) -> Option<f
 /// How far over the road's edge a point may be and still be beside the road, in metres.
 const LEAST_BESIDE: f64 = 0.5;
 
-/// What a line is tied to: the road line, the side of the road, the stretch (the ways along the
-/// road it runs from and to, in millimetres) and the distance from the road's edge (from its
-/// sidewalk's outer edge where it has one), in millimetres.
+/// The side of the road a tied line runs on: one side, or both (the line is then a run on each).
+/// The file writes it as the road's side is written, with `both` for both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TieSide {
+    Right,
+    Left,
+    Both,
+}
+
+impl TieSide {
+    /// The three choices, in the order a panel lists them.
+    pub const ALL: [TieSide; 3] = [TieSide::Right, TieSide::Left, TieSide::Both];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TieSide::Right => "right",
+            TieSide::Left => "left",
+            TieSide::Both => "both",
+        }
+    }
+
+    /// The road's sides the line runs on, in the order its runs are laid.
+    pub fn sides(self) -> &'static [RoadSide] {
+        match self {
+            TieSide::Right => &[RoadSide::Right],
+            TieSide::Left => &[RoadSide::Left],
+            TieSide::Both => &[RoadSide::Right, RoadSide::Left],
+        }
+    }
+
+    /// Whether the line runs on the road's side `side`.
+    pub fn takes(self, side: RoadSide) -> bool {
+        self.sides().contains(&side)
+    }
+
+    /// The side the tie's handles stand on: its own, the right for both.
+    pub fn handles(self) -> RoadSide {
+        self.sides()[0]
+    }
+}
+
+impl From<RoadSide> for TieSide {
+    fn from(side: RoadSide) -> Self {
+        match side {
+            RoadSide::Right => TieSide::Right,
+            RoadSide::Left => TieSide::Left,
+        }
+    }
+}
+
+/// What a line is tied to: the road line, the side of the road (or both), the stretch (the ways
+/// along the road it runs from and to, in millimetres) and the distance from the road's edge (from
+/// its sidewalk's outer edge where it has one), in millimetres.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tie {
     pub road: u32,
-    pub side: RoadSide,
+    pub side: TieSide,
     pub from: i32,
     pub to: i32,
     pub distance: i32,
@@ -64,10 +116,10 @@ pub struct Tie {
 
 impl Tie {
     /// A tie along the whole of a road of `length` metres, `distance` millimetres from its edge.
-    pub fn along_all(road: u32, side: RoadSide, length: f64, distance: i32) -> Self {
+    pub fn along_all(road: u32, side: impl Into<TieSide>, length: f64, distance: i32) -> Self {
         Self {
             road,
-            side,
+            side: side.into(),
             from: 0,
             to: (length * MM).floor() as i32,
             distance,
@@ -141,24 +193,28 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str) -> Result<Tied, EditError> 
     }
     // A line holds so many points and no more: a tie that would make more is refused here, for the
     // line could be saved and then not be read again.
+    let sides = tie.side.sides();
     let steps = |&(p, q): &(f64, f64)| ((q - p) / STEP).ceil().max(1.0) as usize;
-    let wanted: usize = kept.iter().map(|piece| steps(piece) + 1).sum();
+    let wanted: usize = sides.len() * kept.iter().map(|piece| steps(piece) + 1).sum::<usize>();
     if wanted > MOST_POINTS {
         return Err(EditError::new(format!(
             "{label}: tied from {from:.1} m to {to:.1} m along its road it would have {wanted} points, a line holds {MOST_POINTS}: tie it along a shorter stretch (two lines can share the road)"
         )));
     }
     let mut points: Vec<LinePoint> = Vec::with_capacity(wanted);
-    for (n, piece) in kept.iter().enumerate() {
-        let (p, q) = *piece;
-        let count = steps(piece);
-        for k in 0..=count {
-            let way = p + (q - p) * k as f64 / count as f64;
-            let at = road.place(tie.side, way, f64::from(tie.distance) / MM);
-            let mut point =
-                LinePoint::new((at[0] * MM).round() as i32, (at[1] * MM).round() as i32);
-            point.gap = n > 0 && k == 0;
-            points.push(point);
+    for &side in sides {
+        for piece in &kept {
+            let (p, q) = *piece;
+            let count = steps(piece);
+            for k in 0..=count {
+                let way = p + (q - p) * k as f64 / count as f64;
+                let at = road.place(side, way, f64::from(tie.distance) / MM);
+                let mut point =
+                    LinePoint::new((at[0] * MM).round() as i32, (at[1] * MM).round() as i32);
+                // Each piece after the line's first starts a run of its own.
+                point.gap = !points.is_empty() && k == 0;
+                points.push(point);
+            }
         }
     }
     let mut notes = Vec::new();
@@ -190,7 +246,7 @@ mod tests {
     fn a_stretch_of_the_widest_numbers_is_a_problem_told() {
         let tie = Tie {
             road: 1,
-            side: RoadSide::Left,
+            side: TieSide::Left,
             from: i32::MAX,
             to: i32::MIN,
             distance: 0,
@@ -244,7 +300,7 @@ mod tests {
         let most = (MOST_POINTS - 1) as f64 * STEP;
         let fits = Tie {
             road: 1,
-            side: RoadSide::Left,
+            side: TieSide::Left,
             from: 0,
             to: (most * MM) as i32,
             distance: 2000,
@@ -298,7 +354,7 @@ mod tests {
         // The left side is the other way over the road.
         let left = retie(
             &Tie {
-                side: RoadSide::Left,
+                side: TieSide::Left,
                 ..tie
             },
             &tied[0],
@@ -306,6 +362,56 @@ mod tests {
         )
         .unwrap();
         assert!(((left.points[0].metres()[1] - 100.0) + side).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_line_on_both_sides_runs_the_right_then_the_left_with_a_gap_between() {
+        let roads = [along_x(1, 100, 600, true)];
+        let tied = worked(&roads);
+        let right = Tie::along_all(1, RoadSide::Right, tied[0].length(), 5000);
+        let both = Tie {
+            side: TieSide::Both,
+            ..right
+        };
+        let one = retie(&right, &tied[0], "wall").unwrap().points;
+        let left = retie(
+            &Tie {
+                side: TieSide::Left,
+                ..right
+            },
+            &tied[0],
+            "wall",
+        )
+        .unwrap()
+        .points;
+        let made = retie(&both, &tied[0], "wall").unwrap().points;
+        assert_eq!(made.len(), one.len() + left.len());
+        assert_eq!(made[..one.len()], one[..]);
+        // The left run starts with a gap: no wall across the road from the right's end.
+        assert!(made[one.len()].gap);
+        assert_eq!(made[one.len()].x, left[0].x);
+        assert_eq!(made[one.len()].z, left[0].z);
+        assert_eq!(made.iter().filter(|p| p.gap).count(), 1);
+    }
+
+    #[test]
+    fn a_tie_side_is_written_as_a_word_and_the_old_words_still_read() {
+        #[derive(Deserialize, Serialize)]
+        struct File {
+            tie: Tie,
+        }
+        let read = |side: &str| -> Tie {
+            let text = format!(
+                "[tie]\nroad = 1\nside = \"{side}\"\nfrom = 0\nto = 5000\ndistance = 3000\n"
+            );
+            toml::from_str::<File>(&text).unwrap().tie
+        };
+        assert_eq!(read("right").side, TieSide::Right);
+        assert_eq!(read("left").side, TieSide::Left);
+        assert_eq!(read("both").side, TieSide::Both);
+        let both = read("both");
+        let text = toml::to_string(&File { tie: both }).unwrap();
+        assert!(text.contains("side = \"both\""), "{text}");
     }
 
     #[test]
