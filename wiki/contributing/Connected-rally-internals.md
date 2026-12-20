@@ -805,6 +805,7 @@ picked face, or about the camera when no face is picked: at the end of the stage
 place lies, with values to begin from. The entry made is chosen in the Entries section, where its fields are set, and
 the course shows it once it is built again. As the document holds them:
 
+<!-- example: toml -->
 ```toml
 [[entry]]
 kind = 6     # Barrier run: a barrier, wall or bank along the road's edge
