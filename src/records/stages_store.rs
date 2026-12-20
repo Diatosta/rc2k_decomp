@@ -1194,6 +1194,24 @@ const OLD_LISTS: [u32; 30] = [
 mod tests {
     use super::*;
 
+    /// Every table of a mod's rally says it is one and refuses a write, so the callers that keep
+    /// a record (which skip such tables) can rely on `mod_rally`.
+    #[test]
+    fn a_mod_rallys_tables_are_known_and_refuse_writes() {
+        let mut stages = StageTables::new();
+        for table in [
+            RecordTable::Mod(0),
+            RecordTable::ModReversed(0),
+            RecordTable::ModDrive(0, 1),
+            RecordTable::ModRun(0),
+        ] {
+            assert_eq!(table.mod_rally(), Some(0));
+            assert!(table.rows_mut(&mut stages).is_err());
+        }
+        assert_eq!(RecordTable::Event(0).mod_rally(), None);
+        assert_eq!(RecordTable::Championship.mod_rally(), None);
+    }
+
     /// The event tables the old lists named, by the old dwords (the addresses of the tables'
     /// first records).
     fn table_at(address: u32) -> Option<RecordTable> {
