@@ -821,8 +821,9 @@ pub const MAX_RESULT_TIME_MS: u32 = 36_000_000 - 10;
 /// ([`PlayerResult::top_speed`](crate::screen::PlayerResult::top_speed)), in tenths of a mile an
 /// hour: 500 miles an hour. An answer over it is refused, and the program is stopped.
 pub const MAX_TOP_SPEED: u32 = 5_000;
-/// The most characters of the words of the game's banner
-/// ([`Banner::text`](crate::screen::Banner::text)). An answer over it is refused, and the program
+/// The most characters of each line of the game's banner
+/// ([`Banner::text`](crate::screen::Banner::text),
+/// [`Banner::second_line`](crate::screen::Banner::second_line)). An answer over it is refused, and the program
 /// is stopped. Words too wide for the screen are cut.
 pub const MAX_BANNER_CHARS: usize = 64;
 /// The most points a row of a program's players' results or results table may give

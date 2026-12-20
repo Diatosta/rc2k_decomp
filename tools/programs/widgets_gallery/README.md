@@ -288,7 +288,8 @@ result.top_speed = Some(987);
 ```
 
 `GameScreen::Banner` (in `banner_screen`) is the arcade's "level lost" screen with the mod's words
-`Banner::new("text:bn_text")` in the middle; its title may be left empty, as the game's own banner has none.
+`Banner::new("text:bn_text")` in the middle and its `second_line` under them, as the game's own banner has two;
+its title may be left empty, as the game's own banner has none.
 
 `GameScreen::PlayersResults` (in `players_results_screen`) is the results of the players of one stage: one to four
 `PlayersRow`s, each with a name, a flag, a car, a time and a top speed (`None` for none) and points. Without

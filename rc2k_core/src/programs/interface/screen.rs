@@ -90,6 +90,12 @@ pub fn check_screen(spec: &ScreenSpec) -> Result<(), Refusal> {
         GameScreen::Banner(banner) => {
             check_words("screen title", &banner.title, MAX_SCREEN_TITLE_CHARS, true)?;
             check_words("banner", &banner.text, MAX_BANNER_CHARS, false)?;
+            check_words(
+                "banner's second line",
+                &banner.second_line,
+                MAX_BANNER_CHARS,
+                true,
+            )?;
         }
         // A screen of a later version of the API than this game's.
         #[allow(unreachable_patterns, reason = "the list is closed for the game")]
@@ -1201,6 +1207,16 @@ mod tests {
             )))
             .is_ok()
         );
+        let two = |second: String| {
+            let mut banner = Banner::new("Level lost");
+            banner.second_line = second;
+            check(GameScreen::Banner(banner))
+        };
+        assert!(two("Better luck next time".into()).is_ok());
+        assert!(two("text:comfort".into()).is_ok());
+        assert!(two("w".repeat(MAX_BANNER_CHARS)).is_ok());
+        assert!(two("w".repeat(MAX_BANNER_CHARS + 1)).is_err());
+        assert!(two("a\nb".into()).is_err(), "a line has no line break");
         assert_eq!(
             answer(&GameScreen::Banner(Banner::new("w")), true, false, None),
             ScreenAnswer::Back

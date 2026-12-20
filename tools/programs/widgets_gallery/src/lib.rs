@@ -909,10 +909,13 @@ fn player_result_screen() -> Action {
 /// The game's banner, the arcade's "level lost" screen, with the mod's own words. `Continue` or
 /// `Back` comes to `screen_closed` with the token `BANNER_SCREEN`.
 fn banner_screen() -> Action {
-    // `bn_text` is "The gallery's banner": the banner's words are required, its title is not.
+    // `bn_text` is "The gallery's banner", `bn_line` "and its second line": the banner's words
+    // are required, its second line and its title are not.
+    let mut banner = Banner::new("text:bn_text");
+    banner.second_line = "text:bn_line".into();
     Action::ShowScreen(Box::new(ScreenSpec::new(
         BANNER_SCREEN,
-        GameScreen::Banner(Banner::new("text:bn_text")),
+        GameScreen::Banner(banner),
     )))
 }
 

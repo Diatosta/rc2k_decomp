@@ -249,6 +249,7 @@ fn shown_of(
             banner.title.clone(),
             Shown::Banner {
                 text: banner.text.clone(),
+                second_line: banner.second_line.clone(),
             },
         )),
         // A screen of a later version of the API than this game's.

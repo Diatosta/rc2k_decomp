@@ -130,6 +130,7 @@ pub fn resolve_texts(
             GameScreen::Banner(banner) => {
                 each(&mut banner.title)?;
                 each(&mut banner.text)?;
+                each(&mut banner.second_line)?;
             }
             GameScreen::BestScores(table) => {
                 each(&mut table.title)?;

@@ -250,9 +250,9 @@ pub enum GameScreen {
     /// Enter (or a click) gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`],
     /// without the game's "leave?" question.
     PlayerResult(PlayerResult),
-    /// The game's banner: the page an arcade level ends on when it is lost, one line of large
-    /// words in the middle of the results background. The words are the program's
-    /// ([`Banner`]).
+    /// The game's banner: the page an arcade level ends on when it is lost, one or two lines of
+    /// large words in the middle of the results background (the game's own has two: "you lost",
+    /// and a word of comfort under it). The words are the program's ([`Banner`]).
     ///
     /// Enter (or a click) gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`].
     Banner(Banner),
@@ -378,7 +378,10 @@ impl GameScreen {
                 write_option_u32(out, result.top_speed);
             }
             GameScreen::Banner(banner) => {
-                out.u8(9).text(&banner.title).text(&banner.text);
+                out.u8(9)
+                    .text(&banner.title)
+                    .text(&banner.text)
+                    .text(&banner.second_line);
             }
             GameScreen::BestTimes(table) => {
                 out.u8(11)
@@ -568,6 +571,7 @@ impl GameScreen {
             9 => GameScreen::Banner(Banner {
                 title: String::from(f.text()?),
                 text: String::from(f.text()?),
+                second_line: String::from(f.text()?),
             }),
             11 => {
                 let title = String::from(f.text()?);
@@ -1179,18 +1183,24 @@ pub struct Banner {
     /// [`MAX_SCREEN_TITLE_CHARS`](crate::limits::MAX_SCREEN_TITLE_CHARS) characters. Empty: no
     /// title, as on the game's own banner.
     pub title: String,
-    /// The words, one line in the middle of the screen in the game's large letters: 1 to
+    /// The words, a line in the middle of the screen in the game's large letters: 1 to
     /// [`MAX_BANNER_CHARS`](crate::limits::MAX_BANNER_CHARS) characters, cut to the screen's
     /// width. Required: an empty banner stops the program.
     pub text: String,
+    /// The second line, under the first, as on the game's own banner: 0 to
+    /// [`MAX_BANNER_CHARS`](crate::limits::MAX_BANNER_CHARS) characters, cut to the screen's
+    /// width. Empty: the banner has one line.
+    pub second_line: String,
 }
 
 impl Banner {
-    /// The banner of the words `text`, with no title. Set the fields to change the rest.
+    /// The banner of the words `text`, one line, with no title. Set the fields to change the
+    /// rest.
     pub fn new(text: impl Into<String>) -> Banner {
         Banner {
             title: String::new(),
             text: text.into(),
+            second_line: String::new(),
         }
     }
 }
@@ -1627,6 +1637,7 @@ mod tests {
         player.top_speed = Some(1_234);
         let mut banner = Banner::new("text:lost");
         banner.title = "Level 3".into();
+        banner.second_line = "Better luck next time".into();
         let mut ann = PlayersRow::new("Ann", 0, "game:4");
         ann.time = Some(61_230);
         ann.top_speed = Some(1_000);

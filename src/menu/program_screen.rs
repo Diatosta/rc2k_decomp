@@ -72,8 +72,8 @@ pub enum Shown {
     Results(ResultsOffer),
     /// The driver's result page with the program's lines and driver.
     PlayerResult(PlayerResultOffer),
-    /// The banner with the program's words.
-    Banner { text: String },
+    /// The banner with the program's words: its line and its second line (empty: none).
+    Banner { text: String, second_line: String },
     /// The players' results with the program's lines and rows.
     PlayersResults(PlayersOffer),
     /// The best times with the program's lines and rows.
@@ -495,10 +495,10 @@ pub fn best_scores() -> Option<BestScoresOffer> {
     }
 }
 
-/// The program's banner's words, when one is open.
-pub fn banner() -> Option<String> {
+/// The program's banner's line and second line (empty: none), when one is open.
+pub fn banner() -> Option<(String, String)> {
     match &open_screen().as_ref()?.shown {
-        Shown::Banner { text } => Some(text.clone()),
+        Shown::Banner { text, second_line } => Some((text.clone(), second_line.clone())),
         _ => None,
     }
 }
