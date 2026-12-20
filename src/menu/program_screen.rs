@@ -71,8 +71,8 @@ pub struct PageStage {
     pub number: u32,
 }
 
-/// A program's stage page: its stages, in its order, and its texts in the player's language
-/// (empty: the stage's own).
+/// A program's stage page: its stages, in its order, and its texts in the player's language (the
+/// heading always its own; the other texts, empty: the stage's own).
 #[derive(Clone)]
 pub struct StagePageOffer {
     pub stages: Vec<PageStage>,

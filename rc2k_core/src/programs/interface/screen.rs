@@ -161,8 +161,9 @@ fn check_stage_choice(choice: &StageChoice) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// A program's stage page: one to `MAX_STAGE_PAGE_STAGES` stages, its texts within their
-/// lengths (the description may have line breaks), a start within the day. Whether each stage is
+/// A program's stage page: one to `MAX_STAGE_PAGE_STAGES` stages, a heading of its own (the page
+/// never shows the game's name of the stage's rally), its texts within their lengths (the
+/// description may have line breaks), a start within the day. Whether each stage is
 /// one the stage choice offers is for the game to find.
 fn check_stage_page(page: &StagePage) -> Result<(), Refusal> {
     check_words("screen title", &page.title, MAX_SCREEN_TITLE_CHARS, true)?;
@@ -172,11 +173,16 @@ fn check_stage_page(page: &StagePage) -> Result<(), Refusal> {
             "shows a stage page of {count} stages, and a stage page shows 1 to {MAX_STAGE_PAGE_STAGES}"
         )));
     }
+    if page.heading.is_empty() {
+        return Err(Refusal::new(
+            "shows a stage page with no heading, and a program's stage page names its own rally",
+        ));
+    }
     check_words(
         "stage page's heading",
         &page.heading,
         MAX_STAGE_HEADING_CHARS,
-        true,
+        false,
     )?;
     check_words(
         "stage page's weather",
@@ -445,14 +451,14 @@ mod tests {
     fn a_stage_page_shows_its_stages_with_texts_within_their_lengths() {
         use rc2k_program::action::StageRef;
         let page = |edit: &dyn Fn(&mut StagePage)| {
-            let mut page = StagePage::new(vec![StageRef::new(0, false)]);
+            let mut page = StagePage::new(vec![StageRef::new(0, false)], "Cup rally");
             edit(&mut page);
             check(GameScreen::StageDetails(page))
         };
         assert!(page(&|_| {}).is_ok());
         assert!(
             page(&|p| {
-                p.heading = "Cup rally".into();
+                p.heading = "text:cup_rally".into();
                 p.start = Some(MINUTES_IN_A_DAY - 1);
                 p.weather = "Dry".into();
                 p.note = "Two\nlines".into();
@@ -469,10 +475,15 @@ mod tests {
             "one line"
         );
         assert!(page(&|p| p.heading = "h".repeat(MAX_STAGE_HEADING_CHARS + 1)).is_err());
+        let no_heading = page(&|p| p.heading.clear()).unwrap_err().to_string();
+        assert!(
+            no_heading.contains("stage page with no heading"),
+            "the game never names the rally on a program's page: {no_heading}"
+        );
         assert!(page(&|p| p.note = "n".repeat(MAX_STAGE_NOTE_CHARS + 1)).is_err());
         let answer_of = |escape| {
             answer(
-                &GameScreen::StageDetails(StagePage::new(vec![StageRef::new(0, false)])),
+                &GameScreen::StageDetails(StagePage::new(vec![StageRef::new(0, false)], "Cup")),
                 escape,
                 false,
                 None,
