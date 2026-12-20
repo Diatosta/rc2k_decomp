@@ -64,7 +64,30 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   block), **Hedges** (hedge, low hedge, mixed hedge, hedge block) and **Tree walls** (pine wall, dense pine wall, spruce wall, low spruce wall,
   spruce wall with a white foot, tall spruce wall), each with the heights, the pictures and the repeat of them along the wall that the game's stages
   give it; the tooltip of each says its layers, columns, post spacing and whether it is a thin wall or a block. Each is laid with the make it needs: a
-  thin wall (one face seen from both sides, its layers piled up) or, for the stone wall block and the hedge block, a block. *Yours* are the looks you saved: type a name and press
+  thin wall (one face seen from both sides, its layers piled up) or, for the stone wall block and the hedge block, a block.
+  **From the game's stages** lists the walls of every stage of the game, read from your install (the program brings none of them) the first time
+  the section is shown, under the region of the stage's rally (a header to open, with how many looks it has) and the stage's name. The editor finds
+  them as follows: every stack of upright faces (four corners each, 0.5 m high or more, one stacked on another by the edges they share) whose foot
+  stands within 40 m of the road the route runs on is a piece of wall; two faces back to back are one piece seen from both sides; pieces whose feet
+  end at one place are neighbours, strung into rows (a row parts where three pieces meet). Each row is cut into the stretches whose pieces' pictures
+  (each layer's picture and how it lies) go round in a pattern of 1 to 8 columns at least twice and over 6 pieces or more; a stretch whose lowest
+  layer goes round while the layers above come and go (the game's hedges and tree walls have crowns on some pieces only, of a few pictures) is
+  taken whole, each layer the picture most of its pieces have. The stretches of one pattern (the same however it is met: from either end, at any
+  column) and about one height (each layer within 15%) are one **kind**, its layers' heights and its post spacing the means of its pieces,
+  rounded to 1/16 m, and "Solid" when most of its pieces stand on ground the car meets as a wall; a kind of fewer than 12 pieces in the stage is
+  left out. Each is named by the stage, its layers' heights, the game's picture its first column shows at the foot and its columns
+  (the stage's name, cut to the room a name has, then "1.5 m, pic 181" or "10+4.2 m, pic 127 x2": a 1.5 m wall of picture 181, a wall of a 10 m layer under a 4.2 m one, two columns; a second kind of the same words has "#2"). Hover one for its
+  layers, columns and post spacing and how near it comes to the stage's wall: "As the stage has it", or what differs: a wall drawn from one side only
+  in the stage (a wall line's faces are seen from both), crowns the game leaves off some pieces (laid on every piece), pictures the game mixes along it
+  (the most common laid), a height that changes much along it (laid at the mean). A kind no wall line can make (a pattern of more than 4 columns, more
+  than 4 layers, 20 m or more high, a picture of the stage's own) is not listed: the stage says how many with the reasons on hover. With a game
+  install of the 36 stages the editor finds 427 kinds: 98 laid as the stage has them, 298 near (201 of them only by being seen from both sides), 31
+  that a wall line cannot make; no game wall's foot is a walled border of the ground, so none is Solid. While the stages are read (a second, on a thread of its own) the section says "reading the game's stages...";
+  the walls are kept in `var/rc2k_game_walls.toml` and read from there, made again when a stage's course or settings file changes (deleting the
+  file is harmless). **Read this stage's walls** lists the stage being edited (a mod's stage too) the same way under "This stage", its pictures named
+  as a saved look names them (so a picture of the stage's own folder that no mod adds makes a kind not listed). What a wall look cannot hold of a
+  stage's walls: the faces' corner light (a wall line's faces are lit by the stage's light), one-sided faces, pieces of differing lengths (the posts
+  are laid along your line at the spacing) and pictures laid at random. *Yours* are the looks you saved: type a name and press
   **From this wall** (the wall line's settings as they are) or **From picked faces** (select a wall's faces with the Move tool: one stack of
   faces, or up to four stacks side by side along the wall; the layers, their pictures and how each picture lies are read from the faces, with
   the post spacing, thickness and "Solid" of the line), and the look is kept; each of yours has **Rename** and **Delete** (asked first).
