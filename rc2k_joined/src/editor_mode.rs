@@ -15,6 +15,11 @@ pub const EDITOR: u32 = 1;
 /// The panel section's id.
 pub const SECTION: &str = "join";
 
+/// The overlays' ids: the faces the entries name, and the entries the course is built from that
+/// wait for its build.
+pub const ENTRIES_OVERLAY: &str = "entries";
+pub const WAITING_OVERLAY: &str = "waiting";
+
 /// The mode's commands' ids.
 pub const FOOT: &str = "foot";
 pub const JOIN_ENDS: &str = "join_ends";
@@ -67,7 +72,7 @@ pub fn mode() -> ModeSpec {
                Ctrl+T gives the other selected faces the picture of the one clicked last.\n\
                The coordinates, the arrows, G and the handle move the picked places, or the picked faces whole; the Light section, the texture list, the picture over and the face switches act on them too.\n\
                Ctrl+G takes the picked wall's foot down to the ground; Ctrl+U joins two picked fences or walls end to end.\n\
-               The Joins section's buttons make a barrier run, drop the wall of trees, widen the road's land or light it about the picked face: these show once the course is built again (Entries section).\n\
+               The Joins section's buttons make a barrier run, drop the wall of trees, widen the road's land or light it about the picked face: these are drawn over the view until the course is built again (the banner's or the Entries section's button).\n\
                Ctrl+S saves the joins of this rally."
             .into();
     mode.documents = vec![DocumentSpec::new(
@@ -84,12 +89,18 @@ pub fn mode() -> ModeSpec {
     panel.order = 1;
     mode.panels = vec![panel];
     let mut overlay = OverlaySpec::new(
-        "entries",
+        ENTRIES_OVERLAY,
         "Faces the entries name",
         OverlayValidity::UntilChange(CHANGE_DOCUMENT | CHANGE_COURSE),
     );
     overlay.default_on = true;
-    mode.overlays = vec![overlay];
+    let mut waiting = OverlaySpec::new(
+        WAITING_OVERLAY,
+        "Changes not built yet",
+        OverlayValidity::UntilChange(CHANGE_DOCUMENT | CHANGE_COURSE),
+    );
+    waiting.default_on = true;
+    mode.overlays = vec![overlay, waiting];
     mode.host_edits = HostEdits(
         HostEdits::TEXTURE
             | HostEdits::SWITCHES

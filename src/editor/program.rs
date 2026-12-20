@@ -702,6 +702,22 @@ fn opened_left_out(
         .collect()
 }
 
+/// The ids of the document's entries the course shown is not built with yet (none when no mode
+/// with such entries is open): the programs' drawings preview them. Worked out from the document
+/// as it is (a drawing may be asked for in the frame of the change, before `poll` sees it).
+pub(super) fn waiting_ids(editor: &Editor) -> Vec<u32> {
+    match &editor.program {
+        Some(program) if editor.modes.open.is_some() => {
+            Waiting::of(
+                &program.first_entries,
+                &entries_of(editor, Phase::BeforeBuild),
+            )
+            .ids
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// What the status line says of the entries a build left out (`None` when there are none).
 pub(super) fn skipped_note(count: usize) -> Option<String> {
     match count {

@@ -270,7 +270,7 @@ Outside a call of an editor event of the mode a query is refused with `Error::No
 | 38 | `Camera` | The editor's camera and view of the last frame | "no frame has been drawn yet" (-8) before the first |
 | 39 | `Pick { x, y }` | The faces a line of sight through a screen pixel meets, hidden ones left out | 16 hits |
 | 40 | `Gaps { x_mm, z_mm, radius_mm, rules_mm }` | Edges near a place no face covers | radius to 200 m; 4096 gaps |
-| 41 | `Document { name, start, count }` | A run of a document's entries | 512 a query |
+| 41 | `Document { name, start, count }` | A run of a document's entries (each with `waiting`: an entry of phase `BeforeBuild` the course shown is not built with yet) | 512 a query |
 | 42 | `FacesByNumber { numbers }` | The faces with the numbers listed, one record for each number, in the list's order | 32 768 numbers a query; the call's bytes |
 | 43 | `PointsByNumber { numbers }` | The points with the numbers listed (faces' corners), in the list's order | 32 768 numbers a query; the call's bytes |
 | 44 | `FacesNearPlaces { radius_mm, places_mm }` | The faces with a corner within the radius of any of the places (x and z), each face once, in the order of their numbers | 16 384 places a query; radius to 400 m; the call's bytes |
@@ -469,7 +469,9 @@ The first phase:
   The editor says so in the status line (a status line the mode's own command said of the change it made stays) and,
   until the course is built again, counts the changes not built yet in a banner at the top of the view ("3 changes
   are not built yet: the view may be out of date", with the button), in the Entries section and at the right of the
-  status line ("3 changes not built"). The count compares the document's entries of the phase with those the course
+  status line ("3 changes not built"). The entries that wait are told to the mode's program: an `EntryRecord` of the
+  `Document` query has `waiting` set for an entry of the phase the course shown was built before it was made or
+  last changed, so that an overlay can draw what it will do (the join editor's *Changes not built yet*). The count compares the document's entries of the phase with those the course
   was built with, by kind and values (an entry's id does not count): an entry changed is one change, one added or
   taken away one, and a new order of the same entries one. The Entries section's (and the banner's) **Build the course again** button runs the
   first phase on the worker for the document as it is (**Stop the build** leaves the course as it was), then the

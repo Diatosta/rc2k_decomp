@@ -2357,7 +2357,7 @@ mod editor_markers {
                     tool: "put".into(),
                 },
                 frame: None,
-                documents: entries_of(&self.document),
+                documents: entries_of(&self.document, &[]),
             })
         }
 

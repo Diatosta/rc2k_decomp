@@ -1125,18 +1125,28 @@ fn waiting_banner(ui: &Ui, editor: &mut Editor, frame: &Frame) {
         return;
     };
     let button = "Build the course again";
+    // In the middle of the view's part between the tool shelf and the Item panel, as they were last
+    // drawn (either may have been moved or made wider).
     let style = ui.clone_style();
     let wide = ui.calc_text_size(&notice)[0]
         + ui.calc_text_size(button)[0]
         + style.frame_padding()[0] * 2.0
         + style.item_spacing()[0]
         + style.window_padding()[0] * 2.0;
-    let right = if editor.panels.item {
-        frame.width - frame.item_width() - frame.gap
-    } else {
-        frame.width
-    };
-    let x = ((right - wide) / 2.0).max(frame.gap);
+    let mut left = frame.gap;
+    let mut right = frame.width - frame.gap;
+    let shown = [
+        (editor.panels.shelf, editor.panels.shelf_at.last_drawn()),
+        (editor.panels.item, editor.panels.item_at.last_drawn()),
+    ];
+    for ([x, _], [w, _]) in shown.into_iter().filter_map(|(on, at)| at.filter(|_| on)) {
+        if x + w / 2.0 < frame.width / 2.0 {
+            left = left.max(x + w + frame.gap);
+        } else {
+            right = right.min(x - frame.gap);
+        }
+    }
+    let x = (left + (right - left - wide) / 2.0).max(left);
     let flags = WindowFlags::NO_TITLE_BAR
         | WindowFlags::NO_RESIZE
         | WindowFlags::NO_MOVE

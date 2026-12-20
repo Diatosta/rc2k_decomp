@@ -1007,6 +1007,15 @@ The mode's own commands are in the editor's menus, the command palette and the J
 - **Barrier run here**, **Drop the wall of trees here**, **Widen the road's land here**, **Light of the land here**:
   the entries the course is built from, above. The place is measured against the route (`join_frame::RouteFrame`),
   which the program asks the game for (`EditorQuery::Route`; the stage of each checkpoint is its marker face's source).
+- **Changes not built yet** (an overlay of the mode, on by default; the shelf's Mod overlays): until the course is built
+  again, each such entry the game marks as waiting (`EntryRecord::waiting`; the newest 12) is drawn where it will be,
+  over the course shown, with a word ("not built: barrier run 32-52 m"): a barrier run's foot and top with posts every
+  5 m (orange), a wall of trees moved as its line with tall posts (green) or dropped as a crossed-out line (red), the
+  road's land as the outline of its new edge, widened and lowered as the entry eases in and out (yellow), and lit land
+  as a strip filled in the grey of its value. The shapes are measured against the route of checkpoints and their
+  heights (`rc2k_joined::build_preview`, at every place of the course that has the entry's join), not against the road
+  the builder will lay: where an entry names no distance from the road's middle, the road's edge is taken to be 4 m
+  from the route, so they show where and how much, not the exact faces. Drawing them asks no build.
 
 The editor's Light section (**Set**, **Darken**, **Lighten**)
 makes a *Light of corners* entry for the corners of the faces at each picked place (a face's own corner: the light 0
