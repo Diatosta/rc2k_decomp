@@ -469,11 +469,14 @@ pub struct SavedGame {
     /// for a saved game of fewer players. The players of
     /// [`SeriesProgressIn::players`](crate::results::SeriesProgressIn::players) are what a
     /// series' state holds: a program keeps them with the state. A row shows the player's flag
-    /// ([`SeriesPlayer::nation`]), name and car ([`SeriesPlayer::car`]; an empty id or one of a
-    /// car not in force shows none), then the places: under the rally heading
-    /// [`SeriesPlayer::rally_class_place`] and [`SeriesPlayer::rally_overall_place`], under the
-    /// championship's [`SeriesPlayer::class_place`] and [`SeriesPlayer::overall_place`]; a place
-    /// of 0 shows "-". A name is 1 to [`MAX_PLAYER_NAME_CHARS`] characters.
+    /// ([`nation`](crate::results::SeriesPlayer::nation)), name and car
+    /// ([`car`](crate::results::SeriesPlayer::car); an empty id or one of a car not in force
+    /// shows none), then the places: under the rally heading
+    /// [`rally_class_place`](crate::results::SeriesPlayer::rally_class_place) and
+    /// [`rally_overall_place`](crate::results::SeriesPlayer::rally_overall_place), under the
+    /// championship's [`class_place`](crate::results::SeriesPlayer::class_place) and
+    /// [`overall_place`](crate::results::SeriesPlayer::overall_place); a place of 0 shows "-". A
+    /// name is 1 to [`MAX_PLAYER_NAME_CHARS`] characters.
     pub players: Vec<crate::results::SeriesPlayer>,
     /// When the state was kept, shown at the end of the title line: the
     /// [`SeriesProgressIn::kept`](crate::results::SeriesProgressIn::kept) of the state, or

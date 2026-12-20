@@ -22,7 +22,7 @@ use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::item_tabs::{self, Chosen as TabChosen, Kind as TabKind, Tab, Tabs};
-use rc2k_core::stage_edit::land_ease::{self, EaseShape};
+use rc2k_core::stage_edit::land_ease::{self, EaseShape, LandFrom, SetLand};
 use rc2k_core::stage_edit::land_grain::{DEFAULT_LAND_STEP, LAND_REACHES, LAND_STEPS};
 use rc2k_core::stage_edit::line_menu;
 use rc2k_core::stage_edit::line_tool::{self, Dragged, ReachSide, corner_of, snapping};
@@ -45,12 +45,12 @@ use rc2k_core::stage_edit::road_file::ReadNote;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_gates;
 use rc2k_core::stage_edit::road_height;
-use rc2k_core::stage_edit::road_line::{self, LandBuild, Road};
+use rc2k_core::stage_edit::road_line::{self, Road};
 use rc2k_core::stage_edit::road_looks::{self, PictureTurn, Textures};
 use rc2k_core::stage_edit::road_over::Band;
 use rc2k_core::stage_edit::road_route::{RoadEnds, RouteEnd};
 use rc2k_core::stage_edit::road_sections::{
-    GROUNDS, KERBS, RoadSection, SIDEWALKS, SideWalk, Sides,
+    EASE, GROUNDS, KERBS, RoadSection, SIDEWALKS, SideWalk, Sides,
 };
 use rc2k_core::stage_edit::selection::{Combine, Rect};
 use rc2k_core::stage_edit::stream::{self as stream_rules, RoadRef, Stream};
@@ -217,24 +217,39 @@ pub struct LineTool {
     pub old_shape: Vec<ReadNote>,
 }
 
-/// `notes` of lines read in an older shape kept for the next save, and logged; what the editor
-/// says of them at once (none: there were none): how many, and each one that let go of something.
-pub(super) fn note_old_shape(editor: &mut Editor, notes: Vec<ReadNote>) -> Option<String> {
+/// `notes` of what reading the lines file `file` found to tell, logged with the file's name: the
+/// lines read in an older shape are kept for the next save, a retired key is passed over. What the
+/// editor says of them at once (none: there were none): how many of each, and each line in an
+/// older shape that let go of something.
+pub(super) fn note_old_shape(
+    editor: &mut Editor,
+    file: &str,
+    notes: Vec<ReadNote>,
+) -> Option<String> {
     if notes.is_empty() {
         return None;
     }
     for note in &notes {
-        crate::program_log::log(&format!("editor: {}", note.text()));
+        crate::program_log::log(&format!("editor: {file}: {}", note.text()));
     }
-    let mut said = format!(
-        "{} road line(s) were saved in an older shape: their looks are read as each one's section 1 and the stage builds the same; the next save writes them in the new shape",
-        notes.len()
-    );
-    for note in notes.iter().filter(|n| n.let_go()) {
-        said = format!("{said}; {}", note.text());
+    let (shapes, retired): (Vec<ReadNote>, Vec<ReadNote>) =
+        notes.into_iter().partition(ReadNote::older_shape);
+    let mut said = Vec::new();
+    if !shapes.is_empty() {
+        said.push(format!(
+            "{} road line(s) were saved in an older shape: their looks are read as each one's section 1 and the stage builds the same; the next save writes them in the new shape",
+            shapes.len()
+        ));
+        said.extend(shapes.iter().filter(|n| n.let_go()).map(ReadNote::text));
     }
-    editor.lines.old_shape.extend(notes);
-    Some(said)
+    if !retired.is_empty() {
+        said.push(format!(
+            "{} road line(s) have the retired key `land`: it is passed over (every stage's land is one surface with its roads) and the next save writes them without it",
+            retired.len()
+        ));
+    }
+    editor.lines.old_shape.extend(shapes);
+    Some(said.join("; "))
 }
 
 /// What a save that wrote the lines says of those read in an older shape (none: there were none);
@@ -451,19 +466,6 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         super::commands::run(editor, cmd);
         return editor.message.clone();
     }
-    // `land eased | banked`: the land beside the stage's roads, on the main road being edited.
-    if let Some(how) = what.strip_prefix("land ") {
-        let on = match how {
-            "eased" => true,
-            "banked" => false,
-            _ => return "land eased | banked".to_owned(),
-        };
-        if !current(editor).is_some_and(|l| matches!(l.spec, Spec::Road(r) if r.main)) {
-            return "edit the main road first".to_owned();
-        }
-        edit(editor, |l, _| line_tool::set_land_eased(l, on));
-        return format!("land {how}");
-    }
     // `land-face METRES [REACH]`: the size of the land's faces and how far past the roads' edges a
     // finer size reaches, in metres, on the main road being edited.
     if let Some(rest) = what.strip_prefix("land-face ") {
@@ -580,6 +582,26 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
             l.spec = Spec::Road(Road { junctions, ..road });
         });
         return format!("junctions: {junctions:?}");
+    }
+    // The main road's "Corner pictures follow the arc" checkbox ticked or not.
+    if let Some(corner_fill) = match what {
+        "fill-arc" => Some(road_line::CornerFill::Arc),
+        "fill-mirrored" => Some(road_line::CornerFill::Mirrored),
+        _ => None,
+    } {
+        let Some(Spec::Road(road)) = current(editor).map(|l| l.spec) else {
+            return "choose a road line first".to_owned();
+        };
+        if !road.main {
+            return "the corners' picture is the main road's setting".to_owned();
+        }
+        edit(editor, |l, _| {
+            l.spec = Spec::Road(Road {
+                corner_fill,
+                ..road
+            });
+        });
+        return format!("corner fill: {corner_fill:?}");
     }
     // The main road's "Road ends at its points" ticked or not.
     if let Some(on) = match what {
@@ -2267,7 +2289,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             }
         }
         ends_option(ui, editor, road);
-        land_option(ui, editor, road);
         land_grain_option(ui, editor, road);
     } else {
         {
@@ -2467,8 +2488,31 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "Lays every junction of the stage with the patch builder: where roads meet, the road that comes first (the main road, then a road that goes on through, then the older line) keeps its faces whole, the others are cut to what is left of them and every corner has one height, so there is no crack or step at any angle. The pictures of the cut faces run on through the junction. Corners are sharp for now (the kerb radius waits for the rounded corners), square corners and a ford in a junction are not laid yet. Off: hubs and claims, as before.",
+                "Lays every junction of the stage with the patch builder: where roads meet, the road that comes first (the main road, then a road that goes on through, then the older line) keeps its faces whole, the others are cut to what is left of them and every corner has one height, so there is no crack or step at any angle. The pictures of the cut faces run on through the junction, and the corners between the roads are rounded by the kerb radius. Off: hubs and claims, as before.",
             );
+        }
+        // What the road surface inside the patch junctions' rounded corners shows.
+        if patch {
+            let mut arc = road.corner_fill == road_line::CornerFill::Arc;
+            if ui.checkbox("Corner pictures follow the arc##roadfill", &mut arc) {
+                let corner_fill = if arc {
+                    road_line::CornerFill::Arc
+                } else {
+                    road_line::CornerFill::Mirrored
+                };
+                edit(editor, |l, _| {
+                    l.spec = Spec::Road(Road {
+                        corner_fill,
+                        ..road
+                    });
+                });
+            }
+            if ui.is_item_hovered() {
+                super::hint::tip(
+                    ui,
+                    "What the piece of road inside a rounded corner of a patch junction shows. Off: the road's picture turned over the road's edge, so it runs on from the road without a seam, but the picture's own edge (a painted line, a worn rim) lies along the road's straight edge and not round the corner. On: the picture's edge follows the corner's arc, piece by piece, the picture turning a little at each piece as a frame's does at a mitre; a piece whose picture would not reach stays turned over the edge.",
+                );
+            }
         }
         if ui.button("Lay the stage again from the lines##roadbare") {
             apply::ask_bare(editor, line.id);
@@ -2504,30 +2548,9 @@ fn ends_option(ui: &Ui, editor: &mut Editor, road: Road) {
     }
 }
 
-/// "Land follows the roads": the land beside the stage's roads eases from their heights to the flat
-/// ground as their points set (on), or is banked as a stage's land was before (off).
-fn land_option(ui: &Ui, editor: &mut Editor, road: Road) {
-    let mut eased = road.land == LandBuild::Eased;
-    if ui.checkbox("Land follows the roads##roadland", &mut eased) {
-        edit(editor, |l, _| line_tool::set_land_eased(l, eased));
-    }
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            format!(
-                "On: the land beside every road of the stage takes the road's height at its edge and eases down (or up) to the flat ground over an ease distance, on a smooth curve; where the land of two roads meets it is one surface, with no step or ridge. By default the ease distance is {:.0} times the road's height over the flat ground (never less than the section's ground, at most {:.0} m), so a raised road stands on a broad hill, not on a steep bank; a chosen point's Land settings (Point tab) change the distance, the curve and the land's height at the edge from that point on. Off: the ground falls from the verge to the flat height at the ground's outer edge, as a stage's ground was before (a stage made before this choice is so until you tick it; Apply builds it the new way then).",
-                land_ease::AUTO_RUN,
-                land_ease::MOST_EASE
-            ),
-        );
-    }
-}
-
 /// "Land face size": how finely the stage's land is laid (16 m as before, or finer, for the Sculpt
-/// tool to shape it finely), and how far past the roads' edges a finer size reaches. Only land that
-/// follows the roads is laid so.
+/// tool to shape it finely), and how far past the roads' edges a finer size reaches.
 fn land_grain_option(ui: &Ui, editor: &mut Editor, road: Road) {
-    let off = ui.begin_disabled_with_cond(road.land != LandBuild::Eased);
     let names: Vec<String> = LAND_STEPS
         .iter()
         .map(|&mm| {
@@ -2552,7 +2575,7 @@ fn land_grain_option(ui: &Ui, editor: &mut Editor, road: Road) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "The size of the faces the land beside the roads is laid in (the land follows the roads). The Sculpt tool and its Bumps move the land's points, so they cannot shape anything smaller than a face: a finer size shows smaller bumps and dips. 16 m is the land as it was laid before; each finer size has about four times the faces of the one before, 8 m about one and a half times the 16 m land's, 1 m about forty times. The picture on the land repeats as before. The roads' own ground is laid at the size wherever it reaches; the land past it out to the reach below. Apply tells how many faces the stage makes of the game's 524,287, how many megabytes of the 64 MB room for a mod's course it fills and the most faces one view of the race may hold (of 65,536, and where), and refuses a stage past any of them, with the reason: fine land far out from the roads fills a view first.",
+            "The size of the faces the land beside the roads is laid in. The Sculpt tool and its Bumps move the land's points, so they cannot shape anything smaller than a face: a finer size shows smaller bumps and dips. 16 m is the land as it was laid before; each finer size has about four times the faces of the one before, 8 m about one and a half times the 16 m land's, 1 m about forty times. The picture on the land repeats as before. The roads' own ground is laid at the size wherever it reaches; the land past it out to the reach below. Apply tells how many faces the stage makes of the game's 524,287, how many megabytes of the 64 MB room for a mod's course it fills and the most faces one view of the race may hold (of 65,536, and where), and refuses a stage past any of them, with the reason: fine land far out from the roads fills a view first.",
         );
     }
     if road.land_step != DEFAULT_LAND_STEP {
@@ -2574,7 +2597,6 @@ fn land_grain_option(ui: &Ui, editor: &mut Editor, road: Road) {
             });
         }
     }
-    drop(off);
 }
 
 fn junction_settings(ui: &Ui, editor: &mut Editor, road: Road) {

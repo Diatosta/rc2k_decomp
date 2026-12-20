@@ -1248,22 +1248,37 @@ if bpy:
     # ---- import ----
 
     def picture_image(name, path):
-        """A Blender image of a picture file (PCX or PNG), packed into the .blend, named `name`."""
+        """A Blender image of a picture file (PCX or PNG), packed into the .blend, named `name`. The game's see-through
+        colour (`keyed_alpha`) is clear in the image's alpha, where the picture has none of its own (a PNG of 32 bits
+        keeps its alpha); the colours stay as they are, so the picture exports unchanged."""
         if path.lower().endswith(".pcx"):
             with open(path, "rb") as f:
                 width, height, rgb = read_pcx(f.read())
-            image = bpy.data.images.new(name, width, height, alpha=False)
+            image = bpy.data.images.new(name, width, height, alpha=True)
+            alpha = keyed_alpha(rgb)
             pixels = [0.0] * (width * height * 4)
             for y in range(height):
                 row = (height - 1 - y) * width  # Blender keeps the bottom row first
                 for x in range(width):
-                    at = (y * width + x) * 3
+                    at = y * width + x
                     to = (row + x) * 4
-                    pixels[to:to + 4] = (rgb[at] / 255.0, rgb[at + 1] / 255.0, rgb[at + 2] / 255.0, 1.0)
+                    pixels[to:to + 4] = (rgb[3 * at] / 255.0, rgb[3 * at + 1] / 255.0, rgb[3 * at + 2] / 255.0,
+                                         alpha[at] / 255.0)
             image.pixels = pixels
         else:
             image = bpy.data.images.load(path)
             image.name = name
+            if image.depth < 32:
+                # No alpha in the file: the game keys such a picture by colour.
+                pixels = list(image.pixels)
+                rgb = bytes(max(0, min(255, int(c * 255 + 0.5))) for k in range(0, len(pixels), 4)
+                            for c in pixels[k:k + 3])
+                alpha = keyed_alpha(rgb)
+                for k, a in enumerate(alpha):
+                    pixels[k * 4 + 3] = a / 255.0
+                image.pixels = pixels
+        # The colour of a clear texel is kept: the alpha is a channel of its own, straight, not premultiplied into the colour.
+        image.alpha_mode = "STRAIGHT"
         image.pack()
         return image
 
@@ -1299,48 +1314,20 @@ if bpy:
         return mat
 
     def see_through_magenta(mat):
-        """Makes the material's picture show the game's see-through colour (magenta, which the game draws as clear
-        in every picture) as clear in Blender: the Principled BSDF's alpha is 0 where the picture's red and blue are
-        nearly full and its green nearly none (the game keys by the top five bits of each colour, so a little under
-        full still counts), and the material's render method is one that shows alpha (Dithered, hashed, so faces
-        keep their order). Only what Blender shows changes: the exporter reads the Image Texture node, not alpha."""
+        """Makes the material show the game's see-through colour (magenta, which the game draws as clear in every
+        picture) as clear in Blender: the picture's alpha (clear where the game keys, see `picture_image`) feeds the
+        Principled BSDF's alpha, and the material's render method is one that shows alpha (Dithered, hashed, so
+        faces keep their order). The solid view's textures use the picture's own alpha too. Only what Blender shows
+        changes: the exporter reads the picture's colours, not its alpha."""
         nodes, links = mat.node_tree.nodes, mat.node_tree.links
         picture = next(n for n in nodes if n.type == "TEX_IMAGE")
-        split = nodes.new("ShaderNodeSeparateColor")
-        split.location = (-200, 400)
-        links.new(picture.outputs["Color"], split.inputs["Color"])
-
-        def compare(operation, channel, limit, y):
-            node = nodes.new("ShaderNodeMath")
-            node.operation = operation
-            node.inputs[1].default_value = limit
-            node.location = (0, y)
-            links.new(split.outputs[channel], node.inputs[0])
-            return node
-
-        red = compare("GREATER_THAN", "Red", 0.96, 500)
-        green = compare("LESS_THAN", "Green", 0.04, 350)
-        blue = compare("GREATER_THAN", "Blue", 0.96, 200)
-        both = nodes.new("ShaderNodeMath")
-        both.operation = "MULTIPLY"
-        both.location = (200, 450)
-        links.new(red.outputs[0], both.inputs[0])
-        links.new(green.outputs[0], both.inputs[1])
-        key = nodes.new("ShaderNodeMath")
-        key.operation = "MULTIPLY"
-        key.location = (350, 350)
-        links.new(both.outputs[0], key.inputs[0])
-        links.new(blue.outputs[0], key.inputs[1])
-        opaque = nodes.new("ShaderNodeMath")
-        opaque.operation = "SUBTRACT"
-        opaque.inputs[0].default_value = 1.0
-        opaque.location = (500, 350)
-        links.new(key.outputs[0], opaque.inputs[1])
-        links.new(opaque.outputs[0], nodes["Principled BSDF"].inputs["Alpha"])
+        links.new(picture.outputs["Alpha"], nodes["Principled BSDF"].inputs["Alpha"])
         if hasattr(mat, "surface_render_method"):
             mat.surface_render_method = "DITHERED"
         else:
             mat.blend_method = "HASHED"
+        if hasattr(mat, "use_transparent_shadow"):
+            mat.use_transparent_shadow = True  # clear texels cast no shadow
 
     def model_mesh(name, points, faces, images, to_blender, origin=(0.0, 0.0, 0.0), extra_normals=None, edges=()):
         """A mesh of a read model's faces: `points` in the file's axes, `to_blender` turning a point into Blender's;

@@ -181,7 +181,10 @@ The add-ons read what they write, so a car can be opened again in Blender (insta
   contacts, which the game adds itself to a mod car) are left out. A face drawn with a picture of the game other
   than the car's eight (the glass, whose magenta is the game's see-through colour) shows it through a material whose
   custom property `rc2k_game_picture` names it, and is exported naming that picture of the game. The collection is
-  named `car_<n>` and the car `Car <n>`: rename them.
+  named `car_<n>` and the car `Car <n>`: rename them. The pictures are imported with the game's see-through colour
+  (magenta: red and blue full, green none, by their top five bits) clear in the picture's alpha, so the glass shows
+  through in the Solid view's textures and in Material Preview, and casts no shadow; the picture's colours are
+  untouched, and the exporter ignores alpha, so an untouched import exports the same files.
 
 The game's models are yours to look at and to start from on your own machine. A mod that ships them gives away the
 game's art: a mod you share must carry models of its own.

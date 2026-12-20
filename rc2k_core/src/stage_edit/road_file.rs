@@ -19,7 +19,9 @@ use super::lines::{LinePoint, Poles, Spec, Wall};
 use super::lines_tie::Tie;
 use super::look::Look;
 use super::road_blend::PictureBlend;
-use super::road_line::{DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, JunctionBuild, LandBuild, Road};
+use super::road_line::{
+    CornerFill, DEFAULT_BLEND_LENGTH, DEFAULT_KERB_RADIUS, JunctionBuild, Road,
+};
 use super::road_looks::PictureTurns;
 use super::road_over::Fades;
 use super::road_route::RoadEnds;
@@ -41,6 +43,7 @@ pub enum SpecText {
 /// line) are read and never written; the order of the keys is the one the older shape was written
 /// in, so that the check number of an older line can be taken again (`legacy_fingerprint`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RoadText {
     /// Older shape: the road's look.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -78,10 +81,15 @@ pub struct RoadText {
     pub blend_length: i32,
     #[serde(default, skip_serializing_if = "JunctionBuild::is_default")]
     pub junctions: JunctionBuild,
+    #[serde(default, skip_serializing_if = "CornerFill::is_default")]
+    pub corner_fill: CornerFill,
     #[serde(default, skip_serializing_if = "RoadEnds::is_default")]
     pub ends: RoadEnds,
-    #[serde(default, skip_serializing_if = "LandBuild::is_default")]
-    pub land: LandBuild,
+    /// Retired: how the whole road's land was laid (`"banked"` or `"eased"`; every stage's land is
+    /// one surface with its roads now). Read, told (`Upgrade::LandKey`) and passed over; held, in
+    /// the place it was written in, only to take again the check number of a line saved with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land: Option<String>,
     #[serde(
         default = "default_land_step",
         skip_serializing_if = "is_default_land_step"
@@ -96,6 +104,9 @@ pub struct RoadText {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<RoadSection>,
 }
+
+/// The value of the retired key `land` of a road whose land followed its roads, as it is laid now.
+const EASED_LAND: &str = "eased";
 
 fn yes() -> bool {
     true
@@ -156,8 +167,9 @@ impl RoadText {
             kerb_radius: road.kerb_radius,
             blend_length: road.blend_length,
             junctions: road.junctions,
+            corner_fill: road.corner_fill,
             ends: road.ends,
-            land: road.land,
+            land: None,
             land_step: road.land_step,
             land_reach: road.land_reach,
             section: None,
@@ -198,8 +210,8 @@ impl RoadText {
             kerb_radius: self.kerb_radius,
             blend_length: self.blend_length,
             junctions: self.junctions,
+            corner_fill: self.corner_fill,
             ends: self.ends,
-            land: self.land,
             land_step: self.land_step,
             land_reach: self.land_reach,
         }
@@ -252,6 +264,8 @@ pub enum Upgrade {
         /// which go by the section's now.
         widths: bool,
     },
+    /// The line had the retired key `land`: it is passed over, and not written again.
+    LandKey,
 }
 
 /// A line read in an older shape: its label and what there is to tell.
@@ -271,12 +285,20 @@ impl ReadNote {
     pub fn let_go(&self) -> bool {
         matches!(self.upgrade, Upgrade::LooksKept { pictures, widths } if pictures || widths)
     }
+
+    /// Whether it tells of a line written in the older shape (else of a retired key).
+    pub fn older_shape(&self) -> bool {
+        self.upgrade != Upgrade::LandKey
+    }
 }
 
 impl Upgrade {
     /// What the editor tells of a line `label` read so.
     pub fn note(self, label: &str) -> String {
         match self {
+            Upgrade::LandKey => format!(
+                "{label} has the retired key `land`: it is passed over (every stage's land is one surface with its roads) and the next save writes the line without it"
+            ),
             Upgrade::LooksMoved => format!(
                 "{label} was saved before every road line had a first section: its looks are the section at point 1 now (the road is built the same)"
             ),
@@ -309,6 +331,8 @@ pub struct Read {
     pub points: Vec<LinePoint>,
     pub made_for: Option<u32>,
     pub upgrade: Option<Upgrade>,
+    /// Whether the line had the retired key `land` (`Upgrade::LandKey`).
+    pub retired_land: bool,
 }
 
 /// The line `label` as the file has it: `spec`, `points`, its check number `made_for` and its `tie`.
@@ -325,6 +349,9 @@ pub fn read(
         SpecText::Stream(s) => return Ok(plain(Spec::Stream(s), points, made_for)),
         SpecText::Road(text) => text,
     };
+    let retired_land = text.land.is_some();
+    // A line saved with the land that followed its roads was made as it is made now.
+    let same_land = text.land.as_deref() == Some(EASED_LAND);
     let legacy = text.legacy_section(label)?;
     let own = match (points.first_mut(), text.section) {
         (Some(_), Some(_)) => {
@@ -349,18 +376,26 @@ pub fn read(
         }
     };
     let spec = Spec::Road(text.road(first));
-    // A line built in the older shape is built in the new: what it was made from is the same.
+    // A line built in the older shape, or with the retired key of the land it still has, is built
+    // in the new: what it was made from is the same.
     let made_for = match made_for {
-        Some(old) if upgrade.is_some() => {
-            let mut before = points.clone();
-            if let (Some(p), Some(_)) = (before.first_mut(), own) {
-                p.section = own;
-            }
-            let was = super::lines::fingerprint_of(
-                &before,
-                &SpecText::Road(text.as_written_before()),
-                tie,
-            );
+        Some(old) if upgrade.is_some() || same_land => {
+            let (before, written) = if upgrade.is_some() {
+                let mut before = points.clone();
+                if let (Some(p), Some(_)) = (before.first_mut(), own) {
+                    p.section = own;
+                }
+                (before, SpecText::Road(text.as_written_before()))
+            } else {
+                // (In the new shape the first section is written on the first point, or on a line
+                // with no points; the key in the place it was written in.)
+                let (mut written, before) = spec_text(&Spec::Road(text.road(first)), &points);
+                if let SpecText::Road(road) = &mut written {
+                    road.land.clone_from(&text.land);
+                }
+                (before, written)
+            };
+            let was = super::lines::fingerprint_of(&before, &written, tie);
             if was == old {
                 let (now_spec, now_points) = spec_text(&spec, &points);
                 Some(super::lines::fingerprint_of(&now_points, &now_spec, tie))
@@ -375,6 +410,7 @@ pub fn read(
         points,
         made_for,
         upgrade,
+        retired_land,
     })
 }
 
@@ -384,6 +420,7 @@ fn plain(spec: Spec, points: Vec<LinePoint>, made_for: Option<u32>) -> Read {
         points,
         made_for,
         upgrade: None,
+        retired_land: false,
     }
 }
 
@@ -420,6 +457,7 @@ impl RoadMadeText {
 }
 #[cfg(test)]
 mod tests {
+    use super::super::land_ease::{LandFrom, SetLand};
     use super::super::lines::{Line, LinePoint, LineText, Spec};
     use super::super::look::Look;
     use super::super::road_line::{self, Road};
@@ -509,9 +547,8 @@ z = 120000
 smooth = true
 "#;
 
-    /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines built
-    /// before every road line had a first section.
-    const OLD_COURSE: (u64, usize) = (0xfe2a_ae19_ece9_b742, 67052);
+    /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines build.
+    const OLD_COURSE: (u64, usize) = (0x0845_41bc_581f_0651, 82700);
 
     fn look(kind: u8, texture: u16) -> Look {
         Look {
@@ -598,6 +635,85 @@ smooth = true
             ]
         );
         assert!(!notes[0].let_go() && notes[1].let_go());
+    }
+
+    #[test]
+    fn a_roads_retired_land_key_is_passed_over_told_and_not_written_and_any_other_is_refused() {
+        let with_key =
+            |text: &str, key: &str| text.replace("main = false", &format!("main = false\n{key}"));
+        let old = with_key(OLD_SIDE, "land = \"eased\"");
+        assert_ne!(old, OLD_SIDE);
+        let (mut notes, mut plain_notes) = (Vec::new(), Vec::new());
+        let (line, plain) = (read(&old, &mut notes), read(OLD_SIDE, &mut plain_notes));
+        // The line reads as it does without the key, which is told once and not written again.
+        assert_eq!((&line.spec, &line.points), (&plain.spec, &plain.points));
+        let told: Vec<&ReadNote> = notes.iter().filter(|n| !n.older_shape()).collect();
+        assert_eq!(told.len(), 1, "{notes:?}");
+        assert!(
+            told[0].text().contains("retired key `land`"),
+            "{}",
+            told[0].text()
+        );
+        assert!(plain_notes.iter().all(ReadNote::older_shape));
+        let written = toml::to_string(&LineText::of(&line)).unwrap();
+        assert!(!written.contains("land ="), "{written}");
+        // Any other key that is not listed is refused.
+        let why = toml::from_str::<LineText>(&with_key(OLD_SIDE, "lanes = 2"))
+            .unwrap_err()
+            .to_string();
+        assert!(why.contains("unknown field `lanes`"), "{why}");
+    }
+
+    #[test]
+    fn a_line_built_with_the_land_that_followed_its_roads_stays_built() {
+        // A built line as the file had it while the road's land had a key: the key in its place,
+        // the check number taken with it.
+        let mut notes = Vec::new();
+        let line = read(OLD_MAIN, &mut notes);
+        assert!(line.is_built());
+        let saved_with = |land: &str| {
+            let (mut spec, points) = spec_text(&line.spec, &line.points);
+            if let SpecText::Road(road) = &mut spec {
+                road.land = Some(land.to_owned());
+            }
+            let made_for = super::super::lines::fingerprint_of(&points, &spec, &line.tie);
+            let mut text = LineText::of(&line);
+            text.spec = spec;
+            text.made_for = Some(made_for);
+            toml::to_string(&text).unwrap()
+        };
+        let eased = saved_with("eased");
+        assert!(eased.contains("land = \"eased\""), "{eased}");
+        let back = read(&eased, &mut notes);
+        assert!(back.is_built());
+        assert_eq!(back, line);
+        // The banked ground is laid no more: such a line is to be applied again.
+        let banked = read(&saved_with("banked"), &mut notes);
+        assert!(!banked.is_built());
+        assert_eq!(banked.points, line.points);
+    }
+
+    #[test]
+    fn a_sections_land_is_written_and_read_back() {
+        let mut notes = Vec::new();
+        // A section's land, each side its own, is written with the section and read back; a side
+        // that follows the road has no key.
+        let mut line = read(OLD_MAIN, &mut notes);
+        let mut section = line.points[2].section.unwrap();
+        section.land_left = Some(SetLand {
+            height: -6000,
+            from: LandFrom::Stage,
+            ease: 20_000,
+        });
+        line.points[2].section = Some(section);
+        let text = toml::to_string(&LineText::of(&line)).unwrap();
+        assert!(
+            text.contains("land_left = { height = -6000, from = \"stage\", ease = 20000 }")
+                || text.contains("[points.section.land_left]"),
+            "{text}"
+        );
+        assert!(!text.contains("land_right"), "{text}");
+        assert_eq!(read(&text, &mut notes), line);
     }
 
     #[test]

@@ -428,6 +428,45 @@ impl Corner {
         )
     }
 
+    /// The place that `p` stands for on leg `leg`'s road as if the arc's chord from `from` to
+    /// `to` were that road's straight edge: the chord's ends where they are unrolled to, and `p`
+    /// as far along the chord and as far off it (towards the corner point: into the road) as it
+    /// lies, no further in than `most_in`. A piece between the chord and the corner point is
+    /// neither squeezed nor sheared so, and the edge of the road's picture lies along the chord.
+    pub(super) fn by_chord(&self, leg: usize, (from, to): (V2, V2), p: V2, most_in: f64) -> V2 {
+        let (a, b) = (
+            self.unrolled(leg, from, most_in),
+            self.unrolled(leg, to, most_in),
+        );
+        let chord = sub(to, from);
+        let long = length(chord);
+        if long <= 0.0 {
+            return a;
+        }
+        let way = scale(chord, 1.0 / long);
+        let g = sub(p, from);
+        let side = if cross(way, sub(self.v, from)) < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let off = (side * cross(way, g)).min(most_in);
+        add(
+            add(a, scale(sub(b, a), dot(g, way) / long)),
+            scale(self.inward(leg), off),
+        )
+    }
+
+    /// The place of leg `leg`'s road beside the middle of the arc's chord from `from` to `to`,
+    /// as `by_chord` tells places, `inside` metres in from the road's edge.
+    pub(super) fn beside_chord(&self, leg: usize, (from, to): (V2, V2), inside: f64) -> V2 {
+        let middle = scale(add(from, to), 0.5);
+        add(
+            self.by_chord(leg, (from, to), middle, 0.0),
+            scale(self.inward(leg), inside),
+        )
+    }
+
     /// The share of the way round the arc from the first leg to the second that `p` is at (0 to 1).
     pub(super) fn share(&self, p: V2) -> f64 {
         (self.along(0, p).0 / (self.radius * self.sweep)).clamp(0.0, 1.0)
@@ -611,5 +650,37 @@ mod tests {
         assert!((q[1]).abs() < 1.0e-9 && (q[0] - (3.0 - c.half_length())).abs() < 1.0e-9);
         let q = c.unrolled(0, add(c.tangent(0), [0.0, 0.5]), 10.0);
         assert!((q[1] - 0.5).abs() < 1.0e-9 && (q[0] - 3.0).abs() < 1.0e-9);
+    }
+    #[test]
+    fn a_piece_laid_by_its_chord_keeps_its_shape_with_the_chord_on_the_roads_edge() {
+        let c = Corner::new([0.0, 0.0], [[1.0, 0.0], [0.0, 1.0]], 3.0, [50.0; 2], false).unwrap();
+        for leg in 0..2 {
+            let ks = if leg == 0 {
+                0..c.middle
+            } else {
+                c.middle..c.arc.len() - 1
+            };
+            for k in ks {
+                let chord = (c.arc[k], c.arc[k + 1]);
+                let at = |p: V2| c.by_chord(leg, chord, p, 10.0);
+                let (a, b, v) = (at(chord.0), at(chord.1), at(c.v));
+                // The chord's ends are where the arc's vertices are unrolled to, on the edge.
+                assert!(dist(a, c.unrolled(leg, chord.0, 10.0)) < 1.0e-9);
+                assert!(dist(b, c.unrolled(leg, chord.1, 10.0)) < 1.0e-9);
+                // The corner point is as far off the edge, into the road, as it is off the chord,
+                // and the piece is as large as it lies (but for the chord's length against the
+                // arc's).
+                let off = dot(sub(v, c.tangent(leg)), c.inward(leg));
+                let way = scale(sub(chord.1, chord.0), 1.0 / dist(chord.0, chord.1));
+                let height = cross(way, sub(c.v, chord.0)).abs();
+                assert!((off - height).abs() < 1.0e-9, "{off} against {height}");
+                let lies = shoelace(&[chord.0, chord.1, c.v]).abs();
+                let shown = shoelace(&[a, b, v]).abs();
+                assert!((shown / lies - 1.0).abs() < 0.02, "{shown} against {lies}");
+            }
+        }
+        // No further in than the most.
+        let v = c.by_chord(0, (c.arc[0], c.arc[1]), c.v, 0.25);
+        assert!((dot(sub(v, c.tangent(0)), c.inward(0)) - 0.25).abs() < 1.0e-9);
     }
 }

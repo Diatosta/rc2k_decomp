@@ -1,14 +1,14 @@
-//! The land past the roads' own ground on a stage whose land follows its roads
-//! (`road_line::LandBuild::Eased`).
+//! The land past the roads' own ground.
 //!
 //! Each road lays ground beside it only as wide as its section lays it. Past that, wherever the
-//! stage's land (`land_ease::Land`) stands above the flat ground, the land is laid here as one
+//! stage's land (`land_ease::Land`) stands off the flat ground, above it or below it, the land is
+//! laid here as one
 //! piece: the plan is cut into squares (`CELL` on a side, halved where the land bends more than two
 //! triangles of a square can follow), the places the roads' faces cover are taken out of them (with
 //! the exact planar map, `plan_map`), and what is left is laid at the land's heights. A corner of a
 //! piece on the edge of a road's face takes that face's height there, so the land meets the roads
 //! with no step and no slit: the land between roads near one another is one surface, and no edge of
-//! a road's ground is left standing above the flat ground with nothing beyond it.
+//! a road's ground is left standing off the flat ground with nothing beyond it.
 //!
 //! A finer grain (`land_grain::Grain`) halves every square within its reach of the roads' edges down
 //! to the grain, the picture still laid over the whole square (`CELL`), so the land's picture
@@ -26,7 +26,7 @@
 use super::EditError;
 use super::image::{Point, UNIT};
 use super::junction_patch::{PictureRecords, clockwise_from, inner_diagonal, window};
-use super::land_ease::Land;
+use super::land_ease::{self, Land};
 use super::land_grain::Grain;
 use super::look::Look;
 use super::new_stage::HEIGHT;
@@ -187,6 +187,20 @@ impl Heights<'_> {
             .or_insert_with(|| land.height([i as f64 * step, j as f64 * step]))
     }
 
+    /// Whether the land at a corner of the grid is laid: it stands above the flat ground (by any
+    /// height, as it always was), or below it (by a height the course can hold), or it lies
+    /// between land above the flat ground and land below it (at the flat height on the line where
+    /// the one goes over to the other). A square is laid when any corner of it is, so the open rim of the land is
+    /// at the flat height.
+    fn off_flat(&mut self, i: i64, j: i64) -> bool {
+        let height = self.at(i, j);
+        if height > 0.0 || height <= -land_ease::FLAT_WITHIN {
+            return true;
+        }
+        let step = self.laying.step();
+        self.land.between([i as f64 * step, j as f64 * step])
+    }
+
     /// How far the land stands off the two triangles of the square (`x`, `z`, its side `side` in
     /// finest steps, an even number) at the middles of its sides and its middle.
     fn bend(&mut self, x: i64, z: i64, side: i64) -> f64 {
@@ -223,14 +237,24 @@ impl Heights<'_> {
                 <= self.laying.reach + CELL * std::f64::consts::FRAC_1_SQRT_2;
         let raised = (0..=n)
             .flat_map(|a| (0..=n).map(move |b| (a, b)))
-            .any(|(a, b)| self.at(x + a, z + b) > 0.0);
+            .any(|(a, b)| self.off_flat(x + a, z + b));
         if raised {
             self.halve(x, z, n, out);
         }
     }
 
+    /// Whether the land stands above the flat ground at a corner of the square of land (`cx`,
+    /// `cz`), at the grain it is laid in.
+    fn above(&mut self, cx: i64, cz: i64) -> bool {
+        let n = self.laying.per_cell();
+        let (x, z) = (cx * n, cz * n);
+        (0..=n)
+            .flat_map(|a| (0..=n).map(move |b| (a, b)))
+            .any(|(a, b)| self.at(x + a, z + b) > 0.0)
+    }
+
     fn halve(&mut self, x: i64, z: i64, side: i64, out: &mut Vec<Square>) {
-        let raised = CORNERS.map(|(a, b)| self.at(x + a * side, z + b * side) > 0.0);
+        let raised = CORNERS.map(|(a, b)| self.off_flat(x + a * side, z + b * side));
         // Where the land comes down to the flat ground the squares are halved once more than their
         // bend asks, so that the land's edge follows it more closely.
         let edge = raised.contains(&true) && raised.contains(&false);
@@ -444,12 +468,17 @@ pub(super) fn fill(
     let cells_of = |v: f64| (v / CELL).floor() as i64;
     let mut tiles: BTreeMap<(i64, i64), Vec<Square>> = BTreeMap::new();
     let mut by_cell: BTreeMap<(i64, i64), Vec<Square>> = BTreeMap::new();
+    // The squares with land above the flat ground: the rest are laid for land below it alone.
+    let mut above: BTreeSet<(i64, i64)> = BTreeSet::new();
     for cx in cells_of(low[0])..=cells_of(high[0]) {
         for cz in cells_of(low[1])..=cells_of(high[1]) {
             let mut squares = Vec::new();
             heights.squares(cx, cz, &mut squares);
             if squares.is_empty() {
                 continue;
+            }
+            if heights.above(cx, cz) {
+                above.insert((cx, cz));
             }
             tiles
                 .entry((cx.div_euclid(tile), cz.div_euclid(tile)))
@@ -540,6 +569,24 @@ pub(super) fn fill(
                 if ring.len() == 4 && !inner_diagonal(&ring) {
                     ring.rotate_left(1);
                 }
+                // The square of land the piece lies in: the one its middle is in.
+                let middle = {
+                    let m = |axis: usize| {
+                        ring.iter().map(|p| metres_of(*p)[axis]).sum::<f64>() / ring.len() as f64
+                    };
+                    [m(0), m(1)]
+                };
+                let square = (cells_of(middle[0]), cells_of(middle[1]));
+                // Where a road below the flat ground has its land back at the flat height at the
+                // edge of its own ground, what is left of a square that edge runs through is flat
+                // ground: it closes nothing and is not laid. (A square with land above the flat
+                // ground is laid whole, as it always was.)
+                let flat = HEIGHT * UNIT;
+                if !above.contains(&square)
+                    && ring.iter().all(|&p| height_at(&edges, land, p) == flat)
+                {
+                    continue;
+                }
                 let corner_ids: Vec<u32> = ring
                     .iter()
                     .map(|&p| point_id(resolved, &mut ids, &edges, land, p))
@@ -550,14 +597,6 @@ pub(super) fn fill(
                     [0, 1, 3, 2]
                 };
                 let corners = order.map(|k| corner_ids[k]);
-                // The square of land the piece lies in: the one its middle is in.
-                let middle = {
-                    let m = |axis: usize| {
-                        ring.iter().map(|p| metres_of(*p)[axis]).sum::<f64>() / ring.len() as f64
-                    };
-                    [m(0), m(1)]
-                };
-                let square = (cells_of(middle[0]), cells_of(middle[1]));
                 let look = looks.get(&square).copied().unwrap_or(fallback);
                 let picture = match pictures.corners(&look) {
                     Some(whole) => {
@@ -632,19 +671,25 @@ fn point_id(
     if let Some(&id) = ids.get(&p) {
         return id;
     }
-    let unit = f64::from(UNIT);
-    let own = (f64::from(HEIGHT) + land.height(metres_of(p))) * unit;
-    let up = edges
-        .heights_at(p)
-        .into_iter()
-        .min_by(|a, b| (a - own).abs().total_cmp(&(b - own).abs()))
-        .unwrap_or(own);
     let id = resolved.points.len() as u32;
     resolved
         .points
-        .push([p.x as i32, up.round() as i32, p.y as i32]);
+        .push([p.x as i32, height_at(edges, land, p), p.y as i32]);
     ids.insert(p, id);
     id
+}
+
+/// The height of the land's point at `p`, in the course's units: on the edge of a road's face, the
+/// face's height there (of two, the one nearest the land's), elsewhere the land's.
+fn height_at(edges: &Edges, land: &Land, p: Pt) -> i32 {
+    let unit = f64::from(UNIT);
+    let own = (f64::from(HEIGHT) + land.height(metres_of(p))) * unit;
+    edges
+        .heights_at(p)
+        .into_iter()
+        .min_by(|a, b| (a - own).abs().total_cmp(&(b - own).abs()))
+        .unwrap_or(own)
+        .round() as i32
 }
 
 /// The look of each square of land: that of the ground face of the roads whose middle is nearest
