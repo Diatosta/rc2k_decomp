@@ -203,7 +203,7 @@ pub fn rebuild_between(base: &CourseImage, edited: &CourseImage) -> Result<Rebui
         if face[0] >= DRAWN_BELOW && face[0] != MARKER {
             continue;
         }
-        let added = AddedFace::of(face);
+        let added = AddedFace::whole(face);
         let corners = added.corners();
         if !(is_drawn(face) || is_object(face))
             || &added.to_bytes() != face

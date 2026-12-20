@@ -1129,15 +1129,17 @@ entries and, in a race, packs the course for the loader
 new faces and points after the last). A race builds both phases
 in one call from the rally's document, and a build with the entries equals, byte for byte, a build of the same entries
 as tables of the joins file (the golden test
-`connected_joins_golden`, all twelve targets). On the interpreter the second phase of Wales takes 0.15 to 0.2 s
-whatever the entry (the pictures
+`connected_joins_golden`, all twelve targets). On the game's interpreter the second phase of a whole rally's
+document of about 1,560 entries (Wales forwards, Isle of Man backwards) takes 6.5 to 7.5 s on a desktop PC whatever the
+entry, about 15.7 thousand million instructions; natively it is about 13 times faster (the pictures
 are read only for the stages an entry names a face of by its picture, the faces a name needs are looked through when
 it first needs them, and the
 interpreter keeps the last modules it compiled). A corner or merge entry gives a face a point of its own: the editor's
 scene is loaded with room for
 2048 such points after the course's own and the second phase's result is shown in place, the faces pointed at the new
 points included, so a move,
-a merge, a picture over a face or a change of light shows within about 0.2 s of the edit, with no new load. A new
+a merge, a picture over a face or a change of light shows once the second phase has run again (the time above),
+with no new load. A new
 scene is made only when an entry lays
 a face (the scene has no room for a face), when the points added are more than the room, or when a face has moved to
 another cell of the course. A document that already has entries when the editor is opened is applied before the stage
