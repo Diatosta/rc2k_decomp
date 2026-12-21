@@ -1709,12 +1709,7 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
         super::hint::note(
             ui,
             "Click the ground to add points; Apply (Enter) builds the line.",
-            "Click the ground: a point of the line being edited (the first click starts a line). Click the \
-             curve: a point goes into it. Drag a point to move it, Shift+click chooses several, a drag \
-             over empty ground is a box, Delete takes chosen points away, Escape lets go. Nothing is \
-             built until Apply (Enter): it replaces what the line made before. A wall line is a fence, a \
-             wall, stands or a tree wall (the buttons below once there is a line). Click a point or the \
-             curve of any line in the view, or its row in the outliner (F4), to choose that line.",
+            "Click the ground to add a point (the first click starts a line), or the curve to put a point into it. Drag a point to move it; Shift+click chooses several. Nothing is built until Apply (Enter). Click a line in the view or its row in the outliner (F4) to choose it.",
         );
     }
     let road_off = road_unavailable(editor);
@@ -1741,7 +1736,7 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "A stream is a channel cut into the ground along the line and laid with water, as the game's streams are: its banks, bed and the water's picture are set once the line is there. Where it meets a road, the road needs a ford.",
+            "A channel cut into the ground along the line and filled with water. Where it meets a road, the road needs a ford.",
         );
     }
     flow.next_label(ui, "the road");
@@ -1758,9 +1753,7 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "Select faces first (the Move tool: a wall's faces, or the ground's). A new wall line is made \
-             through their corners at the foot, in order from one end of them to the other; its points are \
-             then yours to move, add or take away.",
+            "Makes a wall line through the corners of the faces you picked (Move tool), so you can move, add or remove its points.",
         );
     }
     let lines = editor.session.lines().len();
@@ -1778,7 +1771,7 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "The outliner lists every line: a click chooses one and takes the camera to it, the eye hides what it made.",
+                "Lists every line: click one to choose it and fly to it; the eye hides what it made.",
             );
         }
     }
@@ -2111,7 +2104,7 @@ fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
     super::hint::note(
         ui,
         "A channel is cut along the line and laid with water.",
-        "The channel is cut into the ground along the line and laid as the game's streams are: the water is flat at its level with a water picture over it, the bed below is wet for the wheels (splash, sound, slowing), and the banks rise from the water's edge to the ground. The water lies under the lowest ground beside it by the sink and follows the ground along the line; the channel closes to the ground at both ends. Where the line comes near a road, the road needs a ford there (the stream stops short of the ford's banks) or the stream must be set to pass under the road as a small bridge; a road with neither refuses the stream, naming the place.",
+        "A channel is cut into the ground along the line, with water in it and banks up to the ground. Where the line comes near a road, the road needs a ford there, or the stream must pass under it as a small bridge; otherwise the stream is refused, naming the place.",
     );
     let set = |editor: &mut Editor, change: &dyn Fn(&mut Stream)| {
         edit(editor, |l, _| {
@@ -2126,14 +2119,38 @@ fn stream_options(ui: &Ui, editor: &mut Editor, stream: Stream) {
     if let Some(mm) = metres_field(ui, "Water width (m)##streamwidth", stream.width) {
         set(editor, &|s| s.width = clamp(mm, &stream_rules::WIDTHS));
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "How wide the water is, from bank to bank at the water's level.",
+        );
+    }
     if let Some(mm) = metres_field(ui, "Depth of the bed (m)##streamdepth", stream.depth) {
         set(editor, &|s| s.depth = clamp(mm, &stream_rules::DEPTHS));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "How far the bed lies below the water. The wheels get wet there.",
+        );
     }
     if let Some(mm) = metres_field(ui, "Bank each side (m)##streambank", stream.bank) {
         set(editor, &|s| s.bank = clamp(mm, &stream_rules::BANKS));
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "How wide each sloping bank is, from the water's edge up to the ground. 0 is an upright side.",
+        );
+    }
     if let Some(mm) = metres_field(ui, "Water below the ground (m)##streamsink", stream.sink) {
         set(editor, &|s| s.sink = clamp(mm, &stream_rules::SINKS));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "How far the water lies under the lowest ground beside it.",
+        );
     }
     super::stream_looks::whole_looks(ui, editor, stream);
     for part in rc2k_core::stage_edit::stream::StreamPart::ALL {
@@ -2176,7 +2193,7 @@ fn bridge_options(ui: &Ui, editor: &mut Editor, stream: Stream, set: StreamSette
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "Where the line crosses a road line's road (square to it, on a straight, away from junctions and fords) the road keeps its height and faces as the deck; the water dips under it, stone walls with an arch picture close the channel's two mouths at the road's edges, and nothing under or beside the deck is driven on. The pictures come from stage 72's culvert and are brought into the stage when it has none.",
+            "Lets the stream run under a road it crosses, through an arched stone bridge, instead of needing a ford. The road keeps its height; crossings must be square to a straight road, away from junctions and fords.",
         );
     }
     let Some(bridge) = stream.bridge else {
@@ -2192,6 +2209,12 @@ fn bridge_options(ui: &Ui, editor: &mut Editor, stream: Stream, set: StreamSette
                 b.headroom = mm.clamp(*HEADROOMS.start(), *HEADROOMS.end());
             }
         });
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "How much clear height there is under the road at the bridge.",
+        );
     }
     {
         let _id = ui.push_id("bridge arch");
@@ -2249,7 +2272,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 Some(why) => super::hint::tip(ui, format!("Not now: {why}")),
                 None => super::hint::tip(
                     ui,
-                    "Turns the main road round: its last point becomes its first, so the start and the finish swap. The splits, checkpoints, cameras and route follow when the road is applied again; sections swap their sides and mirror their picture turns, and the kerb radii, fords, heights and gaps go with their points.",
+                    "Turns the main road round: the start and the finish swap. Splits, checkpoints, cameras and route follow when you Apply again.",
                 ),
             }
         }
@@ -2261,10 +2284,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             super::hint::note(
                 ui,
                 "A secondary road: no route; it makes junctions where it meets a road.",
-                "A secondary road: laid beside the main road with no route. Where it meets the main road (or another \
-                 secondary road, or crosses it) a junction is made: the road faces are joined with no step or seam, \
-                 and kerbs come down to nothing there. A secondary road ends on another by having its last point on \
-                 that road. Junctions need an angle of 40 degrees or more (a fork, under 30 degrees, needs the road within 6 m of the stage's flat ground).",
+                "A secondary road has no route. Where it meets or crosses another road a junction is made: the road faces join with no step or seam. To end on another road, put its last point on that road. Junctions need an angle of 40 degrees or more.",
             );
         }
         if ui.button("Make this the main road##roadmain") {
@@ -2273,7 +2293,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "The stage has one main road (its route, timed places, cameras, map and the computer drivers' line); the road that is now the main one becomes secondary.",
+                "Makes this the stage's route road (route, timed places, cameras, map). The road that was main becomes secondary.",
             );
         }
     }
@@ -2282,11 +2302,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         super::hint::note(
             ui,
             "Apply makes the whole stage again around the road line.",
-            "The road line is the middle of the stage's road. Apply makes the whole stage again from it, keeping what was done by hand and \
-             undoable with Ctrl+Z: the road, its verges and the flat ground beside them, the route (a run-up before the first \
-             point, the start line there, splits, the finish line at the last point, a run-out), the \
-             replay cameras and the route's map. Bends need a radius of at least the road's half width \
-             plus the verge (and a little more); two parts of the road need room for both.",
+            "Apply makes the stage again around the road line: road, verges, ground, route, cameras and map. What you did by hand is kept, and Ctrl+Z undoes it. A bend needs a radius of at least the road's half width plus the verge.",
         );
     }
     ui.checkbox(
@@ -2296,7 +2312,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "A see-through shaded picture of the road, its kerbs and sidewalks, the verges and the ground beside them, as Apply would make them; it follows the line when a point is let go.",
+            "Shows a see-through picture of what Apply would make, and follows the line when you let a point go.",
         );
     }
     if editor.lines.preview.on
@@ -2351,7 +2367,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "Takes out of the stage the hand work kept where it was, and clears this list (one step: Ctrl+Z puts the faces back)",
+                "Takes the hand work that could not be placed out of the stage and clears this list. Ctrl+Z puts it back.",
             );
         }
     }
@@ -2386,7 +2402,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         super::hint::note(
             ui,
             "The looks are in the Section tab: section 1 starts at point 1.",
-            "Every look of the road is a section's: the road's and the verge's pictures (with the ready-made road looks), the widths, the sidewalks, the ground (its picture is the whole line's) and the pictures' turns and fades. Section 1 starts at point 1; this tab holds what is the whole line's.",
+            "Every look of the road (pictures, widths, sidewalks, ground, picture turns) belongs to a section; section 1 starts at point 1. This tab holds only what is the whole line's.",
         );
     }
     if ui.button("The looks of section 1##roadfirstlooks") {
@@ -2396,15 +2412,22 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         editor.lines.tabs.forget_drawn();
     }
     // A secondary road has no route, so no splits.
-    if road.main
-        && let Some(mm) = metres_field(ui, "Splits every (m)##roads", road.split_every)
-    {
-        edit(editor, |l, _| {
-            l.spec = Spec::Road(Road {
-                split_every: mm,
-                ..road
+    if road.main {
+        let typed = metres_field(ui, "Splits every (m)##roads", road.split_every);
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "How far apart the timed splits are along the road, from the start (at least 100 m). A split you place on a point is kept besides these.",
+            );
+        }
+        if let Some(mm) = typed {
+            edit(editor, |l, _| {
+                l.spec = Spec::Road(Road {
+                    split_every: mm,
+                    ..road
+                });
             });
-        });
+        }
     }
     junction_settings(ui, editor, road);
     let mut blend = road.blend;
@@ -2414,14 +2437,21 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "Where a section gives the road, its verge or its sidewalk a different picture (tarmac to gravel, say), the new picture fades in over the faces before the section's start instead of cutting: Apply lays it over their own with more of it at each cut across the road, whole where the section starts. A face with a picture over its own already keeps it.",
+            "Where a section changes the road's, verge's or sidewalk's picture, fades the new one in over the faces before the section starts instead of cutting. A face that already has a picture over its own keeps it.",
         );
     }
-    if blend.on
-        && let Some(mm) = metres_field(ui, "Blend length (m)##roadblendlen", blend.length)
-    {
-        blend.length = mm;
-        edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
+    if blend.on {
+        let typed = metres_field(ui, "Blend length (m)##roadblendlen", blend.length);
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "How many metres before a section starts the new picture fades in.",
+            );
+        }
+        if let Some(mm) = typed {
+            blend.length = mm;
+            edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
+        }
     }
     // The posts at the start line, the splits and the finish line are the main road's.
     if road.main {
@@ -2435,7 +2465,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "Apply stands the game's own posts each side of the road at the start line, at every split and at the finish line, as its stages have them. They are the road line's: Apply puts them again where the timed places are; one you move or take away stays as you left it.",
+                "Stands the game's posts either side of the road at the start, every split and the finish. A post you move or remove stays as you left it.",
             );
         }
         if ui.button("Lay the stage again from the lines##roadbare") {
@@ -2444,7 +2474,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "Lays the whole stage again from its road lines alone, as a first Apply lays it, and builds its other lines again on it: nothing done by hand since (sculpted ground, faces and objects put, looks changed, faces taken away) is kept, and the record of what the lines laid last is made afresh. It asks first when there is hand work it would leave out, and lists it. One step: Ctrl+Z takes it back.",
+                "Lays the whole stage again from its road lines, as the first Apply did. Hand work since (sculpting, faces, objects, looks) is not kept; it asks first and lists what would be lost. Ctrl+Z takes it back.",
             );
         }
     }
@@ -2464,7 +2494,7 @@ fn ends_option(ui: &Ui, editor: &mut Editor, road: Road) {
         super::hint::tip(
             ui,
             format!(
-                "On: the road ends exactly at its first and last points, so its ends curve as drawn. The run-up ({RUN_UP} checkpoints, about {:.0} m) and the run-out ({RUN_OUT}, about {:.0} m) are inside the line: the start line is that far after the first point and the finish line that far before the last, unless a point is marked \"Start line here\" or \"Finish line here\" (Point tab). A line too short for them is refused with the length it needs. Off: the start line is on the first point, the finish line on the last, and the road goes on straight past them for the run-up and run-out (a stage made before this choice is so until you tick it; Apply builds it the new way then). Turning it off takes the start and finish marks off.",
+                "On: the road starts and ends at its first and last points, with the run-up (about {:.0} m) and run-out (about {:.0} m) inside the line, so the line must be long enough. Off: the start and finish lines sit on those points and the road runs straight on past them. Turning it off removes the start and finish marks.",
                 RUN_UP as f64 * f64::from(TILE),
                 RUN_OUT as f64 * f64::from(TILE)
             ),
@@ -2499,14 +2529,14 @@ fn land_grain_option(ui: &Ui, editor: &mut Editor, road: Road) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "The size of the faces the land beside the roads is laid in. The Sculpt tool and its Bumps move the land's points, so they cannot shape anything smaller than a face: a finer size shows smaller bumps and dips. 16 m is the land as it was laid before; each finer size has about four times the faces of the one before, 8 m about one and a half times the 16 m land's, 1 m about forty times. The picture on the land repeats as before. The roads' own ground is laid at the size wherever it reaches; the land past it out to the reach below. Apply tells how many faces the stage makes of the game's 524,287, how many megabytes of the 64 MB room for a mod's course it fills and the most faces one view of the race may hold (of 65,536, and where), and refuses a stage past any of them, with the reason: fine land far out from the roads fills a view first.",
+            "How finely the land beside the roads is divided. Smaller faces let the Sculpt tool shape smaller bumps and dips, but make many more faces: Apply refuses a stage over the game's limits. 16 m is the original size.",
         );
     }
     if road.land_step != DEFAULT_LAND_STEP {
         let (low, high) = LAND_REACHES.into_inner();
         ui.set_next_item_width(ui.current_font_size() * 14.0);
         let reach_tip = format!(
-            "How far past the roads' edges the land is laid at the finer face size: past it the land is laid as before (16 m faces, finer where it bends), joined with no gap or step. 200 m is all the land. A shorter reach keeps a long or high stage's faces within the game's room. Not set, it is {} m at this face size (50 m at 8 m and 4 m, 20 m at 2 m, 10 m at 1 m); setting it keeps it as set.",
+            "How far out from the roads the finer faces reach; beyond it the land is laid as before. A shorter reach keeps a large stage within the game's limits. Unset it is {} m at this face size.",
             default_land_reach(road.land_step) / 1000
         );
         let reach = Field::new(
@@ -2547,7 +2577,7 @@ fn junction_settings(ui: &Ui, editor: &mut Editor, road: Road) {
         },
         Format::metres(1),
     )
-    .tip("The radius of the kerbs round the corners where this road starts or ends on another road: 0 is a sharp corner, up to 60 m a wide sweep (a corner the roads' edges are too short for to hold it is refused, with the largest that fits). A point's own kerb radius overrides it.");
+    .tip("How round the kerbs are where this road starts or ends on another road: 0 is a sharp corner. A point's own kerb radius overrides it; a corner too short for the radius is refused, with the largest that fits.");
     if let Some(metres) = kerb.finished(ui, f64::from(road.kerb_radius) / 1000.0) {
         let mm = line_tool::typed_kerb(metres);
         edit(editor, |l, _| {
@@ -2566,7 +2596,7 @@ fn junction_settings(ui: &Ui, editor: &mut Editor, road: Road) {
         },
         Format::metres(1),
     )
-    .tip("The metres over which this road eases between a junction's straight stretch and its drawn curve; it is the room kept free between two near junctions on a bent road. 8 m unless set.");
+    .tip("How many metres the road takes to ease into a junction from its curve. It is also the room kept between two close junctions on a bent road. 8 m unless set.");
     if let Some(metres) = blend.finished(ui, f64::from(road.blend_length) / 1000.0) {
         let mm = line_tool::typed_blend(metres);
         edit(editor, |l, _| {

@@ -245,11 +245,7 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
 }
 
 /// What the Thickness fields say, as a tooltip.
-pub(super) const THICKNESS_HELP: &str = "How thick the wall is, in metres. 0: a thin wall, one face seen from both \
-     sides. Above 0: a solid block this many metres thick, with a top and closed ends; at a bend the two pieces \
-     meet cleanly. Stands says where the block is: across the line, or all to one side of it with its inner face \
-     on the line. A solid block is met at its faces: the ground is cut along its foot's outline, so a car stops at \
-     the face it drives into, from either side or an end.";
+pub(super) const THICKNESS_HELP: &str = "How thick the wall is, in metres. 0 is a thin wall: one face seen from both sides. Above 0 it is a solid block with a top and closed ends, and a car stops against its faces. Stands says where the block lies.";
 
 /// The Stands choice of a block: three radio buttons and a small picture of the line (an arrow, drawn \
 /// as it is walked from its first point, pointing up) with the block beside it. `automatic` says the \

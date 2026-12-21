@@ -336,10 +336,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Option<Wall>) {
     super::hint::note(
         ui,
         "Choose a look by its picture; the last one chosen starts the next wall line.",
-        "A look is the whole look of a wall: the layers' heights and the pictures along it (its \
-         columns), how each picture lies, the post spacing, the thickness and whether the car \
-         meets it. A picture the stage lacks is added to the stage. The last one chosen starts \
-         the next wall line.",
+        "A look is a wall's whole look: layer heights and pictures, post spacing, thickness and whether the car meets it. A picture the stage lacks is added to the stage. The last one chosen starts the next wall line.",
     );
     let last = remembered_name();
     if wall.is_none() {
@@ -496,9 +493,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Option<Wall>) {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "Pick the wall's faces (Move tool): one stack of faces, or up to four stacks side by side \
-             along the wall for a pattern. The layers, their pictures and how each lies are kept, \
-             with the post spacing, thickness and solid of the wall line.",
+                "Keeps the look of the wall you picked (Move tool): its layers, pictures and how each lies. Pick one stack of faces, or up to four side by side along the wall for a pattern.",
             );
         }
     }
@@ -841,8 +836,7 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "The pictures repeat along the wall in this many columns: the first piece between posts \
-             takes the first column's pictures, the next the second's, and so on round again.",
+            "The pictures repeat along the wall in this many columns: the first piece between posts takes the first column's pictures, the next the second's, and so on.",
         );
     }
     if wall.columns() > 1 || wall.pattern.orders.iter().flatten().any(|&o| o != 0) {
@@ -855,6 +849,12 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
                 let mut number = i32::from(wall.texture_at(layer, column));
                 ui.set_next_item_width(ui.current_font_size() * 5.0);
                 ui.input_int("##cell", &mut number);
+                if ui.is_item_hovered() {
+                    super::hint::tip(
+                        ui,
+                        "The picture of this layer in this column, by its number in the stage's texture list.",
+                    );
+                }
                 if ui.is_item_deactivated_after_edit() {
                     match u16::try_from(number)
                         .ok()
@@ -881,7 +881,7 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
                 if ui.is_item_hovered() {
                     super::hint::tip(
                         ui,
-                        "How the picture lies on the face: its order, 0 to 7 (turns and flips).",
+                        "How the picture lies on the face, 0 to 7 (turns and flips).",
                     );
                 }
             }
@@ -899,6 +899,12 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
             }
             Err(why) => editor.refuse(format!("not changed: {why}")),
         }
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Copies the layers and columns of pictures from the faces you picked (Move tool).",
+        );
     }
 }
 

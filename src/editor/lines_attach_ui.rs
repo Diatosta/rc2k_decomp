@@ -114,7 +114,7 @@ pub(super) fn buttons(ui: &Ui, editor: &mut Editor, line: &Line) {
                 super::hint::tip(
                     ui,
                     format!(
-                        "The {name} then lies on the middle of {host}, {:.1} m along it from its point {} ({away:.1} m from where it is now), at its height, and follows that point (and the road) when it is moved, reshaped or given other heights. The point is not moved on its own until you Detach it.",
+                        "Carries the {name} on the middle of {host}, {:.1} m along it from its point {} ({away:.1} m from where it is now): it follows that point when the road is moved or reshaped. Detach lets it go.",
                         f64::from(attach.from) / 1000.0,
                         attach.point + 1
                     ),

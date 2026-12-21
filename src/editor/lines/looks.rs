@@ -87,7 +87,7 @@ pub(super) fn section_bands(
     crate::editor::hint::note(
         ui,
         "The Ground band's picture is the whole line's.",
-        "The ground's picture is the whole road line's: a section sets how it fades and turns, and the ground's widths, but every section lays the one picture (Apply lays the stage's land round the main road with it too).",
+        "Every section lays the ground's one picture, the whole line's; a section sets how it fades and turns and the ground's widths.",
     );
 }
 
@@ -107,7 +107,7 @@ pub(super) fn sidewalk_band(ui: &Ui, editor: &mut Editor, section: &RoadSection,
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "Off: both sides have the one sidewalk. On: the right and the left side each have their own picture, fade, turns, kerb, width (the left starts as a copy of the right).",
+                "Off: both sides have the one sidewalk. On: each side has its own picture, fade, turns, kerb and width (the left starts as a copy of the right).",
             );
         }
     });
@@ -200,7 +200,14 @@ pub(super) fn walk_rows(
         || {
             walk.kerb_look.is_some() && {
                 ui.same_line();
-                ui.button("As the top")
+                let pressed = ui.button("As the top");
+                if ui.is_item_hovered() {
+                    crate::editor::hint::tip(
+                        ui,
+                        "Gives the kerb the same picture as the sidewalk's top.",
+                    );
+                }
+                pressed
             }
         },
     ) {
@@ -223,7 +230,7 @@ pub(super) fn pick_button(ui: &Ui, editor: &Editor, target: PickTarget, label: &
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "Then click a texture in the Textures window: it goes here (Escape gives up).",
+            "Then click a texture in the Textures window to put it here (Escape gives up).",
         );
     }
     pressed
@@ -336,6 +343,9 @@ pub(super) fn texture_number(
 ) {
     let mut number = i32::from(look.texture);
     ui.input_int(label, &mut number);
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(ui, "The picture's number in the stage's texture list.");
+    }
     if ui.is_item_deactivated_after_edit() {
         let table = editor.texture_table();
         match line_tool::listed_texture(&table, number) {
@@ -445,7 +455,7 @@ pub(in crate::editor) fn turn_combo(
         crate::editor::hint::tip(
             ui,
             format!(
-                "How the {name}'s picture lies against the road: along (as the game's own stages lay it, its edge on the road's side), across (turned a quarter), or either one mirrored along the road."
+                "How the {name}'s picture lies against the road: along it (as the game lays it), across it, or either one mirrored."
             ),
         );
     }
