@@ -72,6 +72,11 @@ pub fn text_with(id: u32, with: &str) -> String {
 /// waiting ones are taken (`take_waiting`).
 pub fn notice(text: &str) {
     crate::program_log::log(&format!("notice: {text}"));
+    #[cfg(test)]
+    RAISED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(text.to_string());
     let shown = SINK.with(Cell::get).is_some_and(|sink| (sink.show)(text));
     if !shown {
         queue_item(Queued::Text(text.to_string()));
@@ -159,6 +164,22 @@ pub fn notice_picture_lost(label: &str, reason: &str) {
     } else {
         notice_own_each_time(id, &with);
     }
+}
+
+/// The notices raised in a test run (they are not queued for a screen there).
+#[cfg(test)]
+static RAISED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The notices raised so far in this test run that contain `part`.
+#[cfg(test)]
+pub(crate) fn raised_with(part: &str) -> Vec<String> {
+    RAISED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .filter(|text| text.contains(part))
+        .cloned()
+        .collect()
 }
 
 /// Whether notices wait for a screen.

@@ -222,6 +222,10 @@ refused: the game draws its own copy of that picture and shows a notice once, na
 three notices a mod, then one saying the rest are in the program's log), so that you
 can switch the mod off on this page ([Adding models and pictures](Adding-models-and-pictures)).
 
+A course a mod's program builds whose program says it could not make the course's map (`OUT_NO_MAP`) is not refused
+either: the race is played, its stage page shows the first stage's picture and its race the first stage's map, and a
+notice says so once a run, naming the mod, the course and the program's reason ([Course builders](Program-course-builders)).
+
 ## Records, replays, saved games, network games
 
 - A mod of pictures and sounds changes none of them: replays play with or without it, and the game's

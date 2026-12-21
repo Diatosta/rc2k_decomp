@@ -1186,6 +1186,7 @@ mod tests {
             ),
             slots: vec![(40, 0x123)],
             skipped: Vec::new(),
+            no_map: None,
             pictures: vec![
                 built::ExtraPicture {
                     picture: 2000,

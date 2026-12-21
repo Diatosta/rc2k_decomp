@@ -108,6 +108,9 @@ pub mod course_builder {
     /// Output, optional, once: the faces that carry picture corners of their own
     /// (`built::FacePicture`).
     pub const OUT_FACE_PICTURES: u16 = 0x0194;
+    /// Output, optional, once, never with `OUT_MAP`: why the course has no map of its own though
+    /// it should have one (`built::Parts::no_map`); the game tells the player.
+    pub const OUT_NO_MAP: u16 = 0x0195;
 
     /// An `OUT_PLACES` role: the start line.
     pub const ROLE_START: u8 = 0;
@@ -383,6 +386,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(course_builder::OUT_TEXTURE_RECORDS),
     named!(course_builder::OUT_PLAN_MODE_DOCUMENTS),
     named!(course_builder::OUT_FACE_PICTURES),
+    named!(course_builder::OUT_NO_MAP),
     named!(interface::IN_INIT),
     named!(interface::IN_PLACE),
     named!(interface::IN_BASE_ENTRY),
@@ -548,6 +552,7 @@ mod tests {
             OUT_TEXTURE_RECORDS,
             OUT_PLAN_MODE_DOCUMENTS,
             OUT_FACE_PICTURES,
+            OUT_NO_MAP,
         ];
         for (n, tag) in outputs.into_iter().enumerate() {
             assert_eq!(tag >> 8, kind);
