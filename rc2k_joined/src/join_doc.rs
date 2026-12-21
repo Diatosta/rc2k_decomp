@@ -12,8 +12,9 @@ use super::BuildError;
 use super::course_joins::{Ends, ends_word};
 use super::join_edit::{
     AnchorText, CornerLightText, CornerRefText, CornerText, CutText, FaceKey, FaceRef,
-    FacesOverText, FacesSwitchesText, FacesTextureText, HideFacesText, LayText, MergeAt, MergeText,
-    MoveCornersText, QuadText, SculptText, SplitText, StanceText, TextureAddText, TextureText,
+    FacesLookText, FacesOverText, FacesSwitchesText, FacesTextureText, HideFacesText, LayText,
+    MergeAt, MergeText, MoveCornersText, QuadText, SculptText, SplitText, StanceText,
+    TextureAddText, TextureText,
 };
 use super::joins::{GroundText, LightText, ObjectText, RunText, TreeWallText};
 
@@ -38,6 +39,7 @@ pub enum Entry {
     FacesTexture(FacesTextureText),
     FacesSwitches(FacesSwitchesText),
     FacesOver(FacesOverText),
+    FacesLook(FacesLookText),
     CornerOpacity(CornerLightText),
     CornerLamp(CornerLightText),
     Run(RunText),
@@ -183,6 +185,16 @@ impl Entry {
                 o.texture
                     .map_or("taken off".to_owned(), |t| format!("texture {t}")),
                 faces(&o.faces, &o.runs)
+            ),
+            Entry::FacesLook(l) => format!(
+                "look of {}: type {:#04x}, texture {}, over {:#04x} texture {}, switches {:#06x}, opacity {:?}",
+                faces(&l.faces, &l.runs),
+                l.look.type_byte,
+                l.look.texture,
+                l.look.over_type_byte,
+                l.look.over_texture,
+                l.look.switches,
+                l.look.opacity
             ),
             Entry::CornerOpacity(c) => format!(
                 "opacity {} of {}",
@@ -453,6 +465,24 @@ impl Entry {
                 out.push_str(&runs(&o.runs));
                 for face in &o.faces {
                     out.push_str(&format!("[[join.faces_over.face]]\n{}", body(face)));
+                }
+                out
+            }
+            Entry::FacesLook(l) => {
+                let look = &l.look;
+                let mut out = format!(
+                    "[[join.faces_look]]\ntype_byte = {}\ntexture = {}\nover_type_byte = {}\n\
+                     over_texture = {}\nswitches = {}\nopacity = {:?}\n",
+                    look.type_byte,
+                    look.texture,
+                    look.over_type_byte,
+                    look.over_texture,
+                    look.switches,
+                    look.opacity
+                );
+                out.push_str(&runs(&l.runs));
+                for face in &l.faces {
+                    out.push_str(&format!("[[join.faces_look.face]]\n{}", body(face)));
                 }
                 out
             }
@@ -902,6 +932,18 @@ mod tests {
                 texture: None,
                 runs: Vec::new(),
             }),
+            Entry::FacesLook(FacesLookText {
+                faces: vec![key(5), key(6)],
+                runs: Vec::new(),
+                look: super::super::join_edit::FaceLook {
+                    type_byte: 0x0B,
+                    texture: 0,
+                    over_type_byte: 3,
+                    over_texture: 0x2E00,
+                    switches: 0xC2,
+                    opacity: [0, 0, 153, 153],
+                },
+            }),
             Entry::CornerOpacity(CornerLightText {
                 corners: vec![CornerRefText {
                     face: key(5),
@@ -978,10 +1020,39 @@ mod tests {
         let again = Document::new(&text).unwrap();
         assert_eq!(again.entries([41, 42], false), doc.entries([41, 42], false));
         assert_eq!(again.entries([42, 43], true), doc.entries([42, 43], true));
-        assert_eq!(again.count(), 20);
+        assert_eq!(again.count(), 21);
         assert!(!again.changed());
         // The builder reads the same text: the file is a joins file.
         assert!(text.contains("[[join.quad.corner]]") && text.contains("direction = \"backward\""));
+    }
+
+    #[test]
+    fn a_faces_look_is_written_as_the_wiki_shows_it_and_read_back() {
+        let mut doc = Document::new("").unwrap();
+        let shaft = Entry::FacesLook(FacesLookText {
+            faces: vec![FaceRef::of(&FaceKey::Stage {
+                stage: 41,
+                face: 40110,
+                kind: 3,
+            })],
+            runs: Vec::new(),
+            look: super::super::join_edit::FaceLook {
+                type_byte: 11,
+                texture: 0,
+                over_type_byte: 3,
+                over_texture: 11776,
+                switches: 194,
+                opacity: [0, 0, 153, 153],
+            },
+        });
+        doc.add([41, 42], false, shaft.clone());
+        let text = doc.text();
+        let example = "[[join.faces_look]]\ntype_byte = 11\ntexture = 0\nover_type_byte = 3\n\
+                       over_texture = 11776\nswitches = 194\nopacity = [0, 0, 153, 153]\n\
+                       [[join.faces_look.face]]\nstage = 41\nface = 40110\nkind = 3\n";
+        assert!(text.contains(example), "{text}");
+        let again = Document::new(&text).unwrap();
+        assert_eq!(again.entries([41, 42], false), &[shaft][..]);
     }
 
     #[test]

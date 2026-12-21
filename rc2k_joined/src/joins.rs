@@ -147,6 +147,8 @@ struct JoinText {
     #[serde(default)]
     faces_over: Vec<Spanned<join_edit::FacesOverText>>,
     #[serde(default)]
+    faces_look: Vec<Spanned<join_edit::FacesLookText>>,
+    #[serde(default)]
     corner_opacity: Vec<Spanned<join_edit::CornerLightText>>,
     #[serde(default)]
     corner_lamp: Vec<Spanned<join_edit::CornerLightText>>,
@@ -706,6 +708,10 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
             o.get_ref().edit().map_err(|w| bad("a faces over", w))?;
             entries.push(Entry::FacesOver(o.get_ref().clone()));
         }
+        for l in &join.faces_look {
+            l.get_ref().edit().map_err(|w| bad("a faces look", w))?;
+            entries.push(Entry::FacesLook(l.get_ref().clone()));
+        }
         for c in &join.corner_opacity {
             c.get_ref()
                 .opacity_edit()
@@ -1163,6 +1169,10 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
             for o in &join.faces_over {
                 let l = line_of(source, o.span().start);
                 out.edits.push(edit(l, o.get_ref().edit())?);
+            }
+            for f in &join.faces_look {
+                let l = line_of(source, f.span().start);
+                out.edits.push(edit(l, f.get_ref().edit())?);
             }
             for c in &join.corner_opacity {
                 let l = line_of(source, c.span().start);

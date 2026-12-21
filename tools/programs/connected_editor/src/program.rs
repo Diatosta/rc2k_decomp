@@ -10,10 +10,10 @@ use rc2k_joined::ground_under::ground_under;
 use rc2k_joined::join_doc::Entry;
 use rc2k_joined::join_edit::join_ends;
 use rc2k_joined::join_edit::{
-    ANY_KIND, CornerLightText, CornerRefText, CornerText, CutText, FaceRef, FacesOverText,
-    FacesSwitchesText, FacesTextureText, HideFacesText, LayText, LightBy,
-    MOST_FACES as MOST_ENTRY_FACES, MergeAt, MergeText, MoveCornersText, OBJECT_KIND, SculptText,
-    SplitText, StanceText,
+    ANY_KIND, CornerLightText, CornerRefText, CornerText, CutText, FaceLook, FaceRef,
+    FacesLookText, FacesOverText, FacesSwitchesText, FacesTextureText, HideFacesText, LayText,
+    LightBy, MOST_FACES as MOST_ENTRY_FACES, MergeAt, MergeText, MoveCornersText, OBJECT_KIND,
+    SculptText, SplitText, StanceText,
 };
 use rc2k_joined::join_frame::{RouteFrame, spans_of_checkpoints};
 use rc2k_joined::joins::{
@@ -24,7 +24,8 @@ use rc2k_joined::stage_names::StageNames;
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
 use rc2k_program::editor::calls::{
-    CUT_ACROSS, EditorCallIn, HostEditIn, OpenIn, PlaceMove, PosedObject, SculptedPlace, TranslateIn,
+    CUT_ACROSS, EditorCallIn, HostEditIn, LookedFace, OpenIn, PlaceMove, PosedObject,
+    SculptedPlace, TranslateIn,
 };
 use rc2k_program::editor::fade;
 use rc2k_program::editor::ops::{Op, ops_reply};
@@ -723,6 +724,7 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
             },
             "picture over taken off faces".to_owned(),
         ),
+        HostEditIn::Looks { faces } => looks(faces),
         HostEditIn::OverOpacity(value) => opacity_places(Opacity::To(*value)),
         HostEditIn::OverFade => opacity_places(Opacity::Fade),
         HostEditIn::Hide { faces } => hide(faces),
@@ -801,6 +803,44 @@ fn placed(
         "{} face(s) with their picture laid another way",
         faces.len()
     );
+    Ok(vec![
+        Op::Group {
+            label: label.clone(),
+            ops,
+        },
+        status(label, false),
+    ])
+}
+
+/// Faces each given a whole look (the editor's light shaft), as one step: the faces of one look in
+/// as few entries as hold them.
+fn looks(faces: &[LookedFace]) -> Result<Vec<Op>, String> {
+    let mut groups: Vec<(FaceLook, Vec<u32>)> = Vec::new();
+    for f in faces {
+        let look = FaceLook {
+            type_byte: f.type_byte,
+            texture: f.texture,
+            over_type_byte: f.over_type_byte,
+            over_texture: f.over_texture,
+            switches: f.switches,
+            opacity: f.opacity,
+        };
+        match groups.iter_mut().find(|(l, _)| *l == look) {
+            Some((_, list)) => list.push(f.face),
+            None => groups.push((look, vec![f.face])),
+        }
+    }
+    let mut ops = Vec::new();
+    for (look, numbers) in &groups {
+        ops.extend(face_ops(named_faces(numbers)?, |faces, runs| {
+            Entry::FacesLook(FacesLookText {
+                faces,
+                runs,
+                look: *look,
+            })
+        })?);
+    }
+    let label = format!("{} face(s) given a whole look", faces.len());
     Ok(vec![
         Op::Group {
             label: label.clone(),
@@ -2169,7 +2209,7 @@ fn panel() -> Result<Page, String> {
                 value: total.to_string(),
             },
             Widget::Text(
-                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates, G and the handle move places or faces whole, the Light section lights them (and sets or clears their lamp light, the light of a night stage's street lamps)."
+                "Pick faces and places (Tab for corners) and use the editor's own keys and panels: Del deletes faces of the build, Ctrl+J merges places, Ctrl+T gives faces the picked face's picture, the coordinates, G and the handle move places or faces whole, the Light section lights them (and sets or clears their lamp light, the light of a night stage's street lamps). R turns and scales, Shift+K cuts, Y splits; objects, sculpting, new faces, light shafts and lines are entries too."
                     .into(),
             ),
             Widget::Heading("A picked wall or fence".into()),
@@ -2227,6 +2267,7 @@ fn names_of(entry: &Entry) -> Vec<(&'static str, FaceRef, [u8; 4])> {
             .iter()
             .map(|f| ("picture over", f.clone(), BLUE))
             .collect(),
+        Entry::FacesLook(l) => l.faces.iter().map(|f| ("look", f.clone(), BLUE)).collect(),
         Entry::Merge(m) => m
             .corners
             .iter()

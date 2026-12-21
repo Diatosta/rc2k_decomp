@@ -977,6 +977,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         add_texture: None,
         put_after_add: false,
         shaft_after_add: false,
+        shaft_after_build: false,
         browser: super::browser::Browser::made(),
         look_at: None,
         map: None,
@@ -3178,6 +3179,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             super::host_edits::resume_line(editor);
             super::program::poll(editor);
             super::browser::choose_added(editor);
+            super::light_shaft_ui::make_after_build(editor);
             super::wall_presets::lay_waiting(editor);
             editor.refresh_nearby();
             if editor.check_structure {
