@@ -477,7 +477,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     match &editor.details.measured {
         None => ui.text_colored(
             [1.0, 0.8, 0.4, 1.0],
-            "These times are estimates, from the base stage's pace over this route's bends and straights. Timing the stage drives it with the game's computer driver in a car of each class and makes them fit this road.",
+            "These times are estimates from the base stage's pace over this route. Timing the stage drives it with the game's computer driver in each class and fits them to this road.",
         ),
         Some(m) if !m.by_class() => ui.text_colored(
             [1.0, 0.8, 0.4, 1.0],

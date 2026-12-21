@@ -21,6 +21,7 @@ use rc2k_core::programs::interface::draw::{DrawContext, DrawList};
 use rc2k_core::programs::interface::reply::{Decoded, ReplyContext};
 use rc2k_core::programs::key::Digest;
 use rc2k_program::course::{CarCourse, CourseIn, CoursePlace, ROLE_FINISH, ROLE_SPLIT, ROLE_START};
+use rc2k_program::draw::{DrawCmd, RectF, Rgba};
 use rc2k_program::event::Event;
 use rc2k_program::hud::{
     CarState, HudBar, HudFrameIn, HudInput, HudInputs, HudScreen, HudView, ViewMode,
@@ -224,6 +225,36 @@ struct Cost {
     failed: Option<u32>,
     /// The first step whose drawing is not the one of the program it is compared with.
     differs: Option<u32>,
+    /// The first step whose drawing has no mark of the car on the thin bar, if one has none.
+    unmarked: Option<u32>,
+    /// The most rectangles one drawing had.
+    most_rects: usize,
+}
+
+/// The rectangles of a drawing.
+fn rects(list: &DrawList) -> Vec<(&RectF, &Rgba)> {
+    list.commands
+        .iter()
+        .filter_map(|cmd| match cmd {
+            DrawCmd::Rect { rect, color } => Some((rect, color)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether the drawing ends with the car's mark on the thin bar (a black rectangle of 5 x 8 with a
+/// white one of 3 x 6 over it, both centred on the car's place) and the triangle over the band.
+fn has_car_mark(list: &DrawList) -> bool {
+    let rects = rects(list);
+    let [.., (black, black_color), (white, white_color)] = rects[..] else {
+        return false;
+    };
+    matches!(list.commands.last(), Some(DrawCmd::Poly { .. }))
+        && *black_color == [0, 0, 0, 255]
+        && *white_color == [255, 255, 255, 255]
+        && (black.w, black.h) == (5.0, 8.0)
+        && (white.w, white.h) == (3.0, 6.0)
+        && white.x - black.x == 1.0
 }
 
 /// The bar's calls with the car driven down a course of `places` places over `km` km at `size`
@@ -236,6 +267,7 @@ fn cost(places: usize, km: f64, size: (u32, u32), same_as: Option<&[u8]>) -> Cos
     let length = f64::from(places.last().unwrap().metres);
     let (mut worst, mut total, mut calls) = ((0, 0), 0, 0);
     let mut differs = None;
+    let (mut unmarked, mut most_rects) = (None, 0);
     for step in 0..=STEPS {
         let input = frame(&places, length * f64::from(step) / f64::from(STEPS), size);
         let Some((list, used)) = call(&mut measured, &input) else {
@@ -244,6 +276,8 @@ fn cost(places: usize, km: f64, size: (u32, u32), same_as: Option<&[u8]>) -> Cos
                 mean: total / calls.max(1),
                 failed: Some(step),
                 differs,
+                unmarked,
+                most_rects,
             };
         };
         if let (Some(wasm), Some(other)) = (same_as, other.as_mut()) {
@@ -257,6 +291,10 @@ fn cost(places: usize, km: f64, size: (u32, u32), same_as: Option<&[u8]>) -> Cos
                 differs = Some(step);
             }
         }
+        if unmarked.is_none() && !has_car_mark(&list) {
+            unmarked = Some(step);
+        }
+        most_rects = most_rects.max(rects(&list).len());
         if used > worst.0 {
             worst = (used, step);
         }
@@ -268,6 +306,8 @@ fn cost(places: usize, km: f64, size: (u32, u32), same_as: Option<&[u8]>) -> Cos
         mean: total / calls,
         failed: None,
         differs,
+        unmarked,
+        most_rects,
     }
 }
 
@@ -287,34 +327,48 @@ fn the_route_bar_runs_under_half_a_hud_calls_instructions_on_long_courses() {
     let same_as = wasm("RC2K_ROUTE_BAR_SAME_AS");
     let cases = [
         (71, 95.0, (5120, 1412)),
+        (71, 95.0, (1920, 1080)),
+        (71, 95.0, (5120, 1440)),
+        (71, 95.0, (7680, 1080)),
         (71, 95.0, (800, 600)),
         (MAX_COURSE_PLACES, 340.0, (5120, 1412)),
         (MAX_COURSE_PLACES, 1000.0, (5120, 1412)),
         (MAX_COURSE_PLACES, 95.0, (5120, 1412)),
         (MAX_COURSE_PLACES, 340.0, (800, 600)),
+        (MAX_COURSE_PLACES, 340.0, (7680, 1080)),
+        // The widest screen the game's size setting allows.
+        (MAX_COURSE_PLACES, 340.0, (16384, 240)),
     ];
     let mut over = Vec::new();
     for (places, km, size) in cases {
         let cost = cost(places, km, size, same_as.as_deref());
         let case = format!("{places} places over {km} km at {}x{}", size.0, size.1);
         println!(
-            "{case}: worst {} (step {} of {STEPS}), mean {}, of {HUD_FUEL_PER_CALL}{}{}",
+            "{case}: worst {} (step {} of {STEPS}), mean {}, of {HUD_FUEL_PER_CALL}; up to {} rectangles{}{}{}",
             cost.worst.0,
             cost.worst.1,
             cost.mean,
+            cost.most_rects,
             cost.failed.map_or(String::new(), |step| format!(
                 "; nothing drawn at step {step}"
             )),
             cost.differs.map_or(String::new(), |step| format!(
                 "; not the drawing of RC2K_ROUTE_BAR_SAME_AS from step {step}"
             )),
+            cost.unmarked.map_or(String::new(), |step| format!(
+                "; no mark of the car at step {step}"
+            )),
         );
-        if cost.worst.0 > MOST_USED || cost.failed.is_some() || cost.differs.is_some() {
+        if cost.worst.0 > MOST_USED
+            || cost.failed.is_some()
+            || cost.differs.is_some()
+            || cost.unmarked.is_some()
+        {
             over.push(case);
         }
     }
     assert!(
         over.is_empty(),
-        "calls ran more than {MOST_USED} instructions, drew nothing or drew otherwise: {over:?}"
+        "calls ran more than {MOST_USED} instructions, drew nothing, drew otherwise or left out the car's mark: {over:?}"
     );
 }

@@ -899,7 +899,9 @@ off, the picture over is the texture chosen in the browser if its record adds li
 a stage that has it if the table lacks it; the button says so when the game has no such texture), the opacity goes from clear at the lowest
 corners to 153 of 255 at the highest, the face is not driven on (the switches are the game's), and the picture is laid with its streaks along the
 face's height. Draw the face first (the New face tool, leaning, a few metres wide and tall); a face with no height and a triangle are refused. The browser's "Default: Light (added)"
-list shows the other textures that add light.
+list shows the other textures that add light. In a mod's mode that takes whole looks (host edit `LOOKS`, as the connected rally's join editor
+does) the shafts are entries of the mode's document; a course whose table lacks the shaft texture gets it by the mode first, and the shafts are
+made once the course is built again with it.
 
 ### More than 256 textures
 

@@ -55,9 +55,21 @@ const BEND: f64 = 0.5;
 /// The squares on a side of a tile of the plan laid at a time (for the coarse grain; a finer one
 /// lays smaller tiles, of about as many pieces).
 const TILE: i64 = 8;
-/// How near a corner of a piece must lie to the edge of a road's face to be on it, in grid units of
-/// the plan (the planar map moves an edge by about one unit where it bends it through a crossing).
-const ON_EDGE: f64 = 4.0;
+/// How near a corner of a piece must lie to the edge of a road's face to be on it, in metres. A
+/// corner of the land's squares can fall a hair off the edge of a road's ground without lying on
+/// it (the planar map keeps it a corner of its own, with a sliver of land between it and the
+/// edge); at the land's height it would stand a step off the edge's, a few centimetres high in
+/// a millimetre, so it takes the edge's height as a corner on it does. The same reach as
+/// `land_grain` takes a point to lie on an edge by; a corner this near is off by no more than the
+/// land's slope over a centimetre.
+const ON_EDGE_METRES: f64 = 0.01;
+/// The same, in grid units of the plan.
+const ON_EDGE: f64 = ON_EDGE_METRES * UNIT as f64;
+/// How near a corner lies to an edge to be taken as exactly on it, in grid units of the plan (the
+/// planar map moves an edge by about one unit where it bends it through a crossing). Edges this
+/// near are all the edges the corner is on (two roads' edges crossing, one over the other); else
+/// the nearest edge within `ON_EDGE` is the one.
+const ON_EDGE_EXACT: f64 = 4.0;
 /// How many squares away the ground of a road is looked for to give a square its look.
 const LOOK_REACH: i64 = 16;
 /// How far past a squeezed place's reach the holes round it are looked for, in metres.
@@ -416,14 +428,18 @@ impl Edges {
         Edges { edges, near, cell }
     }
 
-    /// The heights of the roads' faces at `p` where it lies on an edge of one, in grid units.
+    /// The heights of the roads' faces at `p` where it lies on an edge of one, in grid units: those
+    /// of the edges it is exactly on (`ON_EDGE_EXACT`), else that of the one edge nearest within
+    /// `ON_EDGE`. (Two edges a hair apart, one a face's own and one the next face's bending away,
+    /// give the nearer.)
     fn heights_at(&self, p: Pt) -> Vec<f64> {
         let cell = self.cell;
         let key = (p.x.div_euclid(cell), p.y.div_euclid(cell));
         let Some(list) = self.near.get(&key) else {
             return Vec::new();
         };
-        let mut out = Vec::new();
+        // Each edge within the reach: its distance from `p` and its height there.
+        let mut near: Vec<(f64, f64)> = Vec::new();
         for &id in list {
             let (a, b, ya, yb) = self.edges[id as usize];
             let (dx, dz) = ((b.x - a.x) as f64, (b.y - a.y) as f64);
@@ -435,11 +451,17 @@ impl Edges {
                 0.0
             };
             let (ox, oz) = (px - t * dx, pz - t * dz);
-            if ox * ox + oz * oz <= ON_EDGE * ON_EDGE {
-                out.push(f64::from(ya) + t * (f64::from(yb) - f64::from(ya)));
+            let off = (ox * ox + oz * oz).sqrt();
+            if off <= ON_EDGE {
+                near.push((off, f64::from(ya) + t * (f64::from(yb) - f64::from(ya))));
             }
         }
-        out
+        let nearest = near.iter().map(|n| n.0).fold(f64::INFINITY, f64::min);
+        let reach = nearest.max(ON_EDGE_EXACT);
+        near.into_iter()
+            .filter(|n| n.0 <= reach)
+            .map(|n| n.1)
+            .collect()
     }
 }
 
@@ -965,4 +987,72 @@ fn ground_looks(
         out.insert((cx, cz), plain(best.map_or(fallback, |b| b.1)));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A road's ground face on the plan: a strip 4 m long and 1 m wide with its far edge slanted,
+    /// the corners at `heights` (metres over the flat ground's height).
+    fn strip(heights: [f64; 4]) -> RoadFace {
+        let at =
+            |x: f64, z: f64| Pt::new((x * f64::from(UNIT)) as i64, (z * f64::from(UNIT)) as i64);
+        let high = |h: f64| ((f64::from(HEIGHT) + h) * f64::from(UNIT)) as i32;
+        RoadFace {
+            ring: vec![at(0.0, 0.0), at(4.0, 1.0), at(4.0, 2.0), at(0.0, 1.0)],
+            ys: heights.map(high).to_vec(),
+            band: Band::Ground,
+            look: Look::default(),
+        }
+    }
+
+    /// The height `height_at` gives a point of the plan, in metres over the flat ground's height.
+    fn height_over(edges: &Edges, x: f64, z: f64) -> f64 {
+        let land = Land::new(Vec::new());
+        let p = Pt::new(
+            (x * f64::from(UNIT)).round() as i64,
+            (z * f64::from(UNIT)).round() as i64,
+        );
+        f64::from(height_at(edges, &land, p)) / f64::from(UNIT) - f64::from(HEIGHT)
+    }
+
+    /// A corner of a square of land a millimetre off the edge of a road's face takes the edge's
+    /// height there, as one on the edge does (it lay a step off the edge before, the land's own
+    /// height standing against the edge's in a millimetre of plan). One further off than the
+    /// reach, or past the edge's end, keeps the land's.
+    #[test]
+    fn a_corner_a_hair_off_a_road_edge_takes_the_edges_height() {
+        let face = strip([1.0, 1.5, 1.7, 1.2]);
+        let edges = Edges::new(&[face], cell_units());
+        // The edge from (0, 0) to (4, 1) rises from 1.0 to 1.5 m: at x = 2 it is at 1.25 m, on the
+        // line z = x / 4.
+        let on = height_over(&edges, 2.0, 0.5);
+        assert!((on - 1.25).abs() < 1e-4, "on the edge: {on}");
+        // A millimetre to the side of the edge (the land's own height there is the flat ground's).
+        for off in [0.001, -0.001, 0.005] {
+            let h = height_over(&edges, 2.0 + off * 0.25, 0.5 - off);
+            assert!((h - 1.25).abs() < 1e-3, "{off} m off the edge: {h}");
+        }
+        // Twice the reach off the edge, the land's own.
+        let far = height_over(&edges, 2.0 + 0.02 * 0.25, 0.5 - 0.02);
+        assert!(far.abs() < 1e-6, "2 cm off the edge: {far}");
+        // Past the edge's end by more than the reach.
+        let past = height_over(&edges, -0.05, 0.0);
+        assert!(past.abs() < 1e-6, "past the end: {past}");
+    }
+
+    /// Of two edges within the reach, one the point lies on and one bending away from it by a
+    /// few millimetres, the point takes the height of the one it lies on, not of the one nearer
+    /// the land's own height.
+    #[test]
+    fn a_corner_on_one_edge_and_near_another_takes_the_edge_it_is_on() {
+        let on = strip([1.0, 1.5, 1.7, 1.2]);
+        let mut bending = strip([1.0, 1.3, 1.5, 1.2]);
+        // Its first edge runs from the same corner to a point 1.6 cm further along z.
+        bending.ring[1] = Pt::new(4 * i64::from(UNIT), i64::from(UNIT) + i64::from(UNIT) / 64);
+        let edges = Edges::new(&[on, bending], cell_units());
+        let h = height_over(&edges, 2.0, 0.5);
+        assert!((h - 1.25).abs() < 1e-4, "on the first edge: {h}");
+    }
 }

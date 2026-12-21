@@ -369,7 +369,7 @@ pub(super) fn group(ui: &Ui, editor: &mut Editor) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "Saves the tool, the view, the overlays and the windows as they are now. A key (F5 to F8) puts the layout on at once; a key another layout has is taken from it. A name of the built-in ones replaces that one.",
+            "Saves the tool, the view, the overlays and the windows as they are now, under this name and key (F5 to F8). A key another layout has is taken from it; a built-in name replaces that layout.",
         );
     }
     let _wrap = ui.push_text_wrap_pos(0.0);

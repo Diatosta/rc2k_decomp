@@ -279,7 +279,7 @@ pub(super) fn run_band(ui: &Ui, editor: &mut Editor, section: &RoadSection, poin
             if ui.is_item_hovered() {
                 super::hint::tip(
                     ui,
-                    "Take the run from the picked faces: pick a row of faces one after another along the road (Move tool), one round of the pattern. Their pictures are read in order along the road and the section lays them so, the first as the road's own; the faces' turn is kept.",
+                    "Reads the pictures of the picked faces (Move tool) in order along the road as the run this section lays. Pick one row of faces, one round of the pattern.",
                 );
             }
         });
@@ -504,9 +504,7 @@ fn presets(ui: &Ui, editor: &mut Editor, section: &RoadSection, point: usize) {
     super::hint::note(
         ui,
         "A road look lays a run of pictures along the road, one after another.",
-        "A road look is a run of pictures laid one after another along the road, round again: the \
-         way the game's dirt roads are laid. A picture the stage lacks is added to the stage (in a \
-         stage of a mod).",
+        "A run of pictures laid one after another along the road, round again, as the game's dirt roads are. A picture the stage lacks is added to it.",
     );
     let mut chosen: Option<RoadPreset> = ready_made(ui, &mut panel);
     ui.separator();
@@ -650,7 +648,7 @@ fn presets(ui: &Ui, editor: &mut Editor, section: &RoadSection, point: usize) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "Pick a row of road faces one after another along the road (Move tool), one round of the pattern: their pictures are kept in order along the road, with the turn they lie in.",
+            "Keeps the pictures of the picked row of road faces (Move tool), in order along the road, with the turn they lie in. Pick one round of the pattern.",
         );
     }
     if !panel.note.is_empty() {

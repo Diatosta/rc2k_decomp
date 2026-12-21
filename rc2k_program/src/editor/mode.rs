@@ -401,12 +401,41 @@ impl HostEdits {
     pub const SPLIT: u16 = 512;
     /// The lamp light of corners (the item panel's Lamp light, set and cleared).
     pub const LAMP: u16 = 1024;
+    /// Whole looks given faces in one step (the Face tool's Light shaft): their pictures, type
+    /// bytes, switches and the opacity of the picture over at their corners.
+    pub const LOOKS: u16 = 2048;
     /// Every edit above.
-    pub const ALL: u16 = 2047;
+    pub const ALL: u16 = 4095;
 
     /// Whether the set holds the edit `edit` (one of the bits above).
     pub const fn takes(self, edit: u16) -> bool {
         self.0 & edit != 0
+    }
+
+    /// Each edit of the set in a few words, as the editor tells a player what a mode takes, in
+    /// the order of the bits.
+    pub fn words(self) -> impl Iterator<Item = &'static str> {
+        const WORDS: [(u16, &str); 12] = [
+            (
+                HostEdits::MOVE_CORNERS,
+                "moving and merging corners, sculpting",
+            ),
+            (HostEdits::HIDE, "deleting faces (Del)"),
+            (HostEdits::TEXTURE, "textures and how pictures lie"),
+            (HostEdits::ADD_FACES, "new faces, walls and lines"),
+            (HostEdits::OBJECTS, "objects"),
+            (HostEdits::SWITCHES, "face switches"),
+            (HostEdits::LIGHT, "light"),
+            (HostEdits::OVER, "the picture over"),
+            (HostEdits::CUT, "the knife"),
+            (HostEdits::SPLIT, "splitting faces off"),
+            (HostEdits::LAMP, "lamp light"),
+            (HostEdits::LOOKS, "light shafts"),
+        ];
+        WORDS
+            .into_iter()
+            .filter(move |&(bit, _)| self.takes(bit))
+            .map(|(_, words)| words)
     }
 }
 
@@ -757,5 +786,17 @@ pub(crate) mod tests {
         assert!(HostEdits(HostEdits::SWITCHES).takes(HostEdits::SWITCHES));
         assert!(HostEdits(3).takes(HostEdits::HIDE));
         assert!(!HostEdits(1).takes(HostEdits::HIDE));
+    }
+
+    #[test]
+    fn every_host_edit_bit_has_its_words_and_a_set_names_only_its_own() {
+        assert_eq!(HostEdits(HostEdits::ALL).words().count(), 12);
+        assert_eq!(HostEdits(0).words().count(), 0);
+        let some: alloc::vec::Vec<&str> = HostEdits(HostEdits::HIDE | HostEdits::LOOKS)
+            .words()
+            .collect();
+        assert_eq!(some, ["deleting faces (Del)", "light shafts"]);
+        // Every bit of ALL is one of the twelve.
+        assert_eq!(HostEdits::ALL.count_ones(), 12);
     }
 }

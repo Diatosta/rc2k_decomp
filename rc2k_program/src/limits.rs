@@ -211,7 +211,11 @@ pub const MAX_TEXT_SIZE: f32 = 200.0;
 /// How far a coordinate or a size of a draw list may be from 0, either way, in HUD units. A drawing
 /// over it is refused: the frame is skipped and counted as a failed one
 /// ([`Event::HudFrame`](crate::event::Event::HudFrame)).
-pub const MAX_COORDINATE: f32 = 4096.0;
+///
+/// It is as far as the widest screen the game is run on reaches: a piece that stretches to the
+/// screen's edges ([`HudScreen`](crate::hud::HudScreen)) names them in these units, and a screen
+/// of 16384 x 240 pixels (the widest the game's size setting allows) is 40960 units wide.
+pub const MAX_COORDINATE: f32 = 65536.0;
 /// The steps a whole turn of an arc is cut into. An arc costs 2 vertices for each of its steps and
 /// 2 more; its steps follow from its angle, this many to a turn and at least one
 /// ([`DrawCmd::Arc`](crate::draw::DrawCmd::Arc)).

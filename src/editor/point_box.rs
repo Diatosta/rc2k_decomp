@@ -209,7 +209,8 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
             }
             let _width = ui.push_item_width(size * 14.0);
             let (low, high) = line_tool::SLIDER_HEIGHTS;
-            let height = Field::new("Height##boxh", Scale::Slider { low, high }, Format::metres(2));
+            let height = Field::new("Height##boxh", Scale::Slider { low, high }, Format::metres(2))
+                .tip("Holds this point at a height (the flat ground is 10 m); the road climbs smoothly through it.");
             if let Some(metres) = height.finished(ui, values.height) {
                 edits.push(Edit::Height(Some(line_tool::typed_millimetres(metres))));
             }
@@ -219,7 +220,7 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                     edits.push(Edit::Height(None));
                 }
                 if ui.is_item_hovered() {
-                    super::hint::tip(ui, "Let the height go: the road's height is worked out again.");
+                    super::hint::tip(ui, "Lets the height go: the road works its height out again.");
                 }
                 let mut slope = !values.bump;
                 if ui.checkbox("Part of the road's long slope##boxslope", &mut slope) {
@@ -227,7 +228,7 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                 }
                 if ui.is_item_hovered() {
                     super::hint::tip(ui,
-                        "On: the road runs smoothly through this height to the next points that fix one. Off: a bump here only: the height eases back to what the road would have without it, over the reach each side.",
+                        "On: the road rises smoothly through this height to the next point that fixes one. Off: a bump, where the height eases back to the road's own over the reach each side.",
                     );
                 }
                 if !slope {
@@ -237,6 +238,15 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                     ] {
                         if let Some(metres) = field(ui, label, reach, 1) {
                             edits.push(Edit::Reach(side, line_tool::typed_reach(metres)));
+                        }
+                        if ui.is_item_hovered() {
+                            super::hint::tip(
+                                ui,
+                                match side {
+                                    ReachSide::Before => "How far before this bump the road starts to rise.",
+                                    ReachSide::After => "How far after this bump the road takes to come back down.",
+                                },
+                            );
                         }
                     }
                 }
@@ -248,7 +258,9 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                 };
                 let least = values.least_radius as f32;
                 let rest = |m: f64| f64::from(line_tool::slider_rest(m as f32, least));
-                let field = Field::new("Bend radius##boxr", scale, Format::metres(1)).rest(&rest);
+                let field = Field::new("Bend radius##boxr", scale, Format::metres(1))
+                    .tip("The radius of the arc that rounds the corner at this point (0 is none).")
+                    .rest(&rest);
                 if focus == Some(BoxField::Radius) {
                     ui.set_keyboard_focus_here();
                 }
@@ -261,13 +273,17 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                     low: 0.0,
                     high: line_tool::SLIDER_MOST_RADIUS,
                 };
-                let field = Field::new("Kerb radius##boxk", scale, Format::metres(1));
+                let field = Field::new("Kerb radius##boxk", scale, Format::metres(1)).tip(
+                    "How round the kerbs are where a road meets this one here (0 is a sharp corner).",
+                );
                 if let Some(metres) = field.finished(ui, kerb) {
                     edits.push(Edit::Kerb(line_tool::typed_kerb(metres)));
                 }
             }
             let (low, high) = line_tool::slider_widths();
-            let width = Field::new("Road width##boxw", Scale::Slider { low, high }, Format::metres(1));
+            let width = Field::new("Road width##boxw", Scale::Slider { low, high }, Format::metres(1)).tip(
+                "The road's width from this point on. Typing a width starts a section here.",
+            );
             if let Some(metres) = width.finished(ui, values.width) {
                 edits.push(Edit::Width(metres));
             }
@@ -294,6 +310,9 @@ fn fields(ui: &Ui, editor: &mut Editor, free: box_place::Area) {
                 && ui.checkbox("Split here##boxsplit", &mut on)
             {
                 edits.push(Edit::Split(on));
+            }
+            if values.split.is_some() && ui.is_item_hovered() {
+                super::hint::tip(ui, "Makes this point a timed split of the stage.");
             }
             {
                 let _wrap = ui.push_text_wrap_pos(size * (WIDTH - 2.0));

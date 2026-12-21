@@ -7,6 +7,8 @@ use super::panel::{looks_to_change, said};
 use super::state::Editor;
 use rc2k_core::stage_edit::light_shaft::{DrawKind, SHAFT_KIND, shaft_of};
 use rc2k_core::stage_edit::look::{Look, corner_points};
+use rc2k_program::editor::calls::{HostEditIn, LookedFace, MOST_LOOKED};
+use rc2k_program::editor::mode::HostEdits;
 
 /// What the picture over a shaft is to be.
 enum Picture {
@@ -50,11 +52,32 @@ pub(super) fn make(editor: &mut Editor) {
         editor.message = "select a drawn face first".to_owned();
         return;
     }
-    if editor.program_looks_refused("a light shaft cannot be made in this course") {
+    let by_mode = editor.mode_takes(HostEdits::LOOKS);
+    if !by_mode && editor.program_looks_refused("a light shaft cannot be made in this course") {
         return;
     }
     let texture = match picture(editor) {
         Ok(Picture::Slot(texture)) => texture,
+        Ok(Picture::Add { .. }) if by_mode => {
+            // The course's table is the program's: the mode adds the shaft texture to it by an
+            // entry, and the shafts are made once the course built again has it.
+            if !editor.mode_takes(HostEdits::TEXTURE) {
+                editor.refuse(
+                    "not changed: the course's table has no light shaft texture, and the mode open \
+                     cannot add one",
+                );
+                return;
+            }
+            editor.ask_mode(HostEditIn::TextureAdd {
+                kind: SHAFT_KIND,
+                record: None,
+            });
+            editor.shaft_after_build = true;
+            editor.message = "adding the light shaft texture to the course's table (the course is \
+                              built again; the shafts are made then)"
+                .to_owned();
+            return;
+        }
         Ok(Picture::Add { course, texture }) => {
             editor.add_texture = Some((course, texture));
             editor.shaft_after_add = true;
@@ -92,6 +115,10 @@ pub(super) fn make(editor: &mut Editor) {
             }
         }
     }
+    if by_mode {
+        ask_looks(editor, &made, texture);
+        return;
+    }
     let did = editor
         .session
         .give_looks_and_opacities(&mut editor.image, &made);
@@ -105,4 +132,59 @@ pub(super) fn make(editor: &mut Editor) {
         }
         Err(why) => editor.message = format!("not changed: {why}"),
     }
+}
+
+/// The shafts `made` (each face with its look and opacities) asked of the open mode as one step: its
+/// program makes entries of them. The textures go by their kinds, which another build keeps.
+fn ask_looks(editor: &mut Editor, made: &[(u32, Look, [u8; 4])], texture: u16) {
+    if made.len() > MOST_LOOKED {
+        editor.refuse(format!(
+            "not changed: {MOST_LOOKED} faces at most are made light shafts at once"
+        ));
+        return;
+    }
+    let kind_of = |slot: u16| match slot {
+        0 => Some(0),
+        _ => editor.texture_kind(usize::from(slot)),
+    };
+    let mut faces = Vec::with_capacity(made.len());
+    for &(face, look, opacity) in made {
+        let (Some(own), Some(over)) = (kind_of(look.texture), kind_of(look.second_texture)) else {
+            editor.refuse(format!(
+                "not changed: a texture face {face} is to have is not in the course's table"
+            ));
+            return;
+        };
+        faces.push(LookedFace {
+            face,
+            type_byte: look.kind,
+            texture: own,
+            over_type_byte: look.second_kind,
+            over_texture: over,
+            switches: look.switches,
+            opacity,
+        });
+    }
+    let count = faces.len();
+    editor.ask_mode(HostEditIn::Looks { faces });
+    editor.message = format!(
+        "{} made a light shaft (texture {texture} over it, fading from the foot)",
+        super::words::count(count, "face")
+    );
+}
+
+/// The selected faces made light shafts once the course a mode built again has the shaft texture
+/// its program was asked to add (`shaft_after_build`).
+pub(super) fn make_after_build(editor: &mut Editor) {
+    if !editor.shaft_after_build
+        || !editor
+            .texture_table()
+            .iter()
+            .skip(1)
+            .any(|&k| k == SHAFT_KIND)
+    {
+        return;
+    }
+    editor.shaft_after_build = false;
+    make(editor);
 }

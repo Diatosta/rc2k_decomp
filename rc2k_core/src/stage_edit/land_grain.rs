@@ -1302,8 +1302,12 @@ pub(super) mod tests {
         // Both were taken again when the ground of a bend's leg was no longer cut short, beyond
         // the bend's zone, halfway to the other leg where the halving line parts them (21574
         // faces now 21569, and 5062 now 5059; the same gaps, nothing on anything).
+        // The 19 December track was taken again when a corner of the land a hair off a road's
+        // edge came to take the edge's height (a few corners within a centimetre of an edge moved by at most 11 mm; no face changed).
+        // With the bends and square corners above, the faces stay 21569 and 5059: the 14 December
+        // hash is as before, the 19 December one taken again (heights only).
         let golden = [
-            ("1219", 0xd4c0_db6b_e7e3_e6fe_u64),
+            ("1219", 0x0d8e_d887_7b9c_05e7_u64),
             ("1214", 0xcc9b_b6cc_1bfe_0a02),
         ];
         let mut changed = Vec::new();

@@ -588,6 +588,9 @@ pub struct Editor {
     /// The selected faces are made light shafts once the texture added by the next frame is in the
     /// table.
     pub shaft_after_add: bool,
+    /// The selected faces are made light shafts once the course a mod's mode builds again has the
+    /// shaft texture its program was asked to add to the table.
+    pub shaft_after_build: bool,
     /// The texture browser's own state (the filter, the lists of favourites and collections).
     pub browser: super::browser::Browser,
     /// The camera is to be put before this face.
@@ -917,6 +920,17 @@ impl Editor {
         self.rebase.is_some() || self.rebase_kept.is_some() || !self.reapply_lines.is_empty()
     }
 
+    /// What the course open is called in the panels' lines: its stage ("Stage 41 Clocaenog Mid"),
+    /// or a course a mod's program built, by its target and mod ("Course manx_back of connected"):
+    /// the stage the editor keeps then is only where the built course is loaded, not where its
+    /// faces come from.
+    pub fn course_title(&self) -> String {
+        match &self.program {
+            Some(program) => format!("Course {} of {}", program.target, program.mod_id),
+            None => format!("Stage {}", super::words::stage(self.stage)),
+        }
+    }
+
     /// Whether the editor's own edits (moving, taking away, new faces, looks) are refused: a course a
     /// mod's program built is changed by the mod's document alone, since another build would number
     /// its faces otherwise. The reason is told.
@@ -924,12 +938,26 @@ impl Editor {
         let Some(program) = &self.program else {
             return false;
         };
-        let why = format!(
-            "this edit cannot be made in a course built by a mod's program ({}): it has no entry kind for it. \
-             Possible here: Del (delete faces), Ctrl+J merge, Ctrl+T picture, the coordinates and arrows, \
-             light, texture, picture over, switches",
-            program.mod_id
-        );
+        let taken: Vec<&str> = self
+            .modes
+            .open
+            .as_ref()
+            .map(|open| open.spec.host_edits.words().collect())
+            .unwrap_or_default();
+        let why = if taken.is_empty() {
+            format!(
+                "this edit cannot be made in a course built by a mod's program ({}): no mode open \
+                 takes the editor's edits",
+                program.mod_id
+            )
+        } else {
+            format!(
+                "this edit cannot be made in a course built by a mod's program ({}): it has no entry \
+                 kind for it. Possible here: {}",
+                program.mod_id,
+                taken.join(", ")
+            )
+        };
         self.refuse(why);
         true
     }

@@ -180,6 +180,7 @@ does not take is refused with "not changed: this course is built by a mod's prog
 | `LIGHT` | The light of corners |
 | `LAMP` | The lamp light of corners (the Light section's Set lamp light and Clear lamp light, `HostEditIn::LampTo`: 1 to 255 sets, 0 clears): how much of a night stage's lamp colours a lamp-lit face adds to its corners' light. The section shows the lamp controls only to a mode that takes this |
 | `OVER` | The picture over a face's own and its opacity |
+| `LOOKS` | Whole looks given faces in one step: the Face tool's **Light shaft** (`HostEditIn::Looks`: each face with its type bytes, the kinds of its two pictures, its switches and the opacity of the picture over at its four corners, as the editor works the shaft out; at most 4096 faces, `MOST_LOOKED`) |
 | `SPLIT` | Faces split off the faces they share corners with (`HostEditIn::Split`; `rc2k_program::face_copy::split_points`) |
 | `CUT` | The knife: faces cut in two along a line (`HostEditIn::Cut`: a place on the cut, a direction square to it, the faces, and whether the exact look is kept; `rc2k_program::knife` works out the pieces as the editor does) |
 
@@ -213,7 +214,7 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
 - Only `open`, `tool`, `command`, `menu_pick`, `translate` and `panel_event` may return ops (`Vec<Op>`). Panel pages are the
   widgets of [Program interface](Program-interface#pages), under the same limits.
 - `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
-  `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `OverCorners`, `LightTo`, `LightStep`, `LightCorners`, `LampTo`, `Hide`, `Merge`, `MergePairs`,
+  `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `OverCorners`, `LightTo`, `LightStep`, `LightCorners`, `LampTo`, `Looks`, `Hide`, `Merge`, `MergePairs`,
   `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `ObjectsPosed`, `Placed`, `TextureAdd`,
   `Sculpted`, `MovedEach`). `MovedEach` (the `MOVE_CORNERS` bit, and `OBJECTS` for its objects) is the editor's turn or
   scale of a selection (R): `places` lists the places of drawn faces' corners, each with how far everything there moves

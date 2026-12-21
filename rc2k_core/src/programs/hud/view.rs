@@ -172,6 +172,7 @@ impl ViewBox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rc2k_program::limits::MAX_COORDINATE;
 
     fn anchor(h: HAnchor, v: VAnchor) -> Anchor {
         Anchor { h, v }
@@ -191,6 +192,26 @@ mod tests {
             ViewBox::new([0, 0, 1920, 1080], [0, 0, 1920, 1080], BoxRatio::FourThree).unwrap();
         assert_eq!(boxed.units, (800.0, 600.0));
         assert_eq!(boxed.area.x, 240.0);
+    }
+
+    #[test]
+    fn the_widest_screen_the_game_runs_on_is_within_a_drawings_coordinates() {
+        // The size setting's widest and flattest screen: a piece stretching to its edges, from the
+        // view's centre or its corner, names units a drawing may hold.
+        let widest = ViewBox::new([0, 0, 16384, 240], [0, 0, 16384, 240], BoxRatio::Full).unwrap();
+        let [left, _, width, _] = widest.screen_units();
+        let from_centre = [
+            left - widest.units.0 / 2.0,
+            left + width - widest.units.0 / 2.0,
+        ];
+        for reach in [
+            width,
+            left.abs(),
+            from_centre[0].abs(),
+            from_centre[1].abs(),
+        ] {
+            assert!(reach <= MAX_COORDINATE, "{reach}");
+        }
     }
 
     #[test]

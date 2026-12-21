@@ -281,6 +281,9 @@ pub enum Edit {
         faces: Vec<FaceKey>,
         kind: Option<u32>,
     },
+    /// The faces given a whole look, as the editor gives one in a step (its light shaft): `look`'s
+    /// type bytes, textures, switches and the opacity of the picture over at the four corners.
+    FacesLook { faces: Vec<FaceKey>, look: FaceLook },
     /// The opacity (0 clear .. 255 full) of the picture over the face's own at corners of faces
     /// (each face's own corner) set to a value or stepped.
     CornerOpacity {
@@ -356,6 +359,7 @@ impl Edit {
             | Edit::FacesTexture { faces, .. }
             | Edit::FacesSwitches { faces, .. }
             | Edit::FacesOver { faces, .. }
+            | Edit::FacesLook { faces, .. }
             | Edit::Cut { faces, .. }
             | Edit::Split(faces) => faces.iter().collect(),
         }
@@ -412,7 +416,8 @@ impl Edit {
             Edit::HideFaces(faces)
             | Edit::FacesTexture { faces, .. }
             | Edit::FacesSwitches { faces, .. }
-            | Edit::FacesOver { faces, .. } => faces.iter_mut().for_each(key),
+            | Edit::FacesOver { faces, .. }
+            | Edit::FacesLook { faces, .. } => faces.iter_mut().for_each(key),
             Edit::Lay { corners, .. } => {
                 for c in corners {
                     for k in 0..3 {
@@ -1021,6 +1026,42 @@ impl FacesOverText {
         Ok(Edit::FacesOver {
             faces: face_keys(&self.faces, &self.runs, "a faces over entry")?,
             kind: self.texture,
+        })
+    }
+}
+
+/// A look a `faces_look` entry gives faces whole: the type byte of the face's own picture (its
+/// corner order in the low three bits, how it is drawn in the others), the kind of its texture (0:
+/// no picture of its own), the type byte and kind of the picture over it (0: none), the switches
+/// word, and the opacity of the picture over at the face's four corners (0 clear .. 255 full).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FaceLook {
+    pub type_byte: u8,
+    pub texture: u32,
+    pub over_type_byte: u8,
+    pub over_texture: u32,
+    pub switches: u16,
+    pub opacity: [u8; 4],
+}
+
+/// A `faces_look` entry: the faces, and the look each of them is given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FacesLookText {
+    #[serde(rename = "face", default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<FaceRef>,
+    /// More faces, in runs (`face_runs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
+    #[serde(flatten)]
+    pub look: FaceLook,
+}
+
+impl FacesLookText {
+    /// Refused: no faces.
+    pub fn edit(&self) -> Result<Edit, String> {
+        Ok(Edit::FacesLook {
+            faces: face_keys(&self.faces, &self.runs, "a faces look entry")?,
+            look: self.look,
         })
     }
 }
@@ -2369,6 +2410,29 @@ fn apply_one(
                         set_second_opacity(face, [0; 4]);
                     }
                 }
+            }
+        }
+        Edit::FacesLook { faces, look } => {
+            let slot = |kind: u32| -> Result<u16, String> {
+                if kind == 0 {
+                    return Ok(0);
+                }
+                let at = textures
+                    .iter()
+                    .skip(1)
+                    .position(|&k| k == kind)
+                    .ok_or_else(|| format!("the course's textures have none of kind {kind}"))?;
+                u16::try_from(at + 1).map_err(|_| "texture entry out of range".to_owned())
+            };
+            let (first, second) = (slot(look.texture)?, slot(look.over_texture)?);
+            let found = find_all(image, finder, faces, &find)?;
+            for n in found {
+                let face = &mut image.faces[n];
+                face[0] = look.type_byte;
+                set_textures(face, first, second);
+                face[2..4].copy_from_slice(&look.switches.to_le_bytes());
+                face[0x20] = look.over_type_byte;
+                set_second_opacity(face, look.opacity);
             }
         }
         Edit::FacesSwitches { faces, set, clear } => {
@@ -3901,6 +3965,62 @@ mod tests {
         assert!(why.contains("none of kind 555"), "{why}");
         let (_, _) = refused(&mut image, give(200, &[3, 99]), &frame);
         assert_eq!(texture_of(&image.faces[c]), 1);
+    }
+
+    #[test]
+    fn a_face_is_given_a_whole_look_its_way_bits_kept_and_a_kind_not_in_the_table_refused() {
+        let frame = frame(8);
+        let mut image = tagged(8);
+        let (a, b) = (
+            image.face_from(41, 1).unwrap(),
+            image.face_from(41, 2).unwrap(),
+        );
+        set_textures(&mut image.faces[a], 1, 0);
+        image.faces[a][0x25] = 0x04;
+        let shaft = FaceLook {
+            type_byte: 0x0B,
+            texture: 0,
+            over_type_byte: 3,
+            over_texture: 32193,
+            switches: 0xC2,
+            opacity: [0, 0, 153, 153],
+        };
+        let give = |look: FaceLook| {
+            edit(Edit::FacesLook {
+                faces: vec![stage_face(1), stage_face(2)],
+                look,
+            })
+        };
+        applied(&mut image, &[give(shaft)], &frame);
+        for n in [a, b] {
+            let face = &image.faces[n];
+            // No picture of its own, entry 3 of the table over it, the type bytes and switches as
+            // given.
+            assert_eq!((texture_of(face), second_texture_of(face)), (0, 3));
+            assert_eq!((face[0], face[0x20]), (0x0B, 3));
+            assert_eq!(switches(face), 0xC2);
+            assert_eq!(face[0x22..0x25], [0, 0, 153]);
+        }
+        // The fourth corner's opacity shares its byte with the face's direction flags: they stay.
+        assert_eq!(image.faces[a][0x25] & 0x06, 0x04);
+        assert_eq!(image.faces[a][0x25] & !0x06, 153 & !0x06);
+        // A kind the course's table has not is refused, and no face is changed.
+        let (why, _) = refused(
+            &mut image,
+            give(FaceLook {
+                over_texture: 555,
+                ..shaft
+            }),
+            &frame,
+        );
+        assert!(why.contains("none of kind 555"), "{why}");
+        // The entry's text names its faces and gives the look whole; with no face it is refused.
+        let text = FacesLookText {
+            faces: Vec::new(),
+            runs: Vec::new(),
+            look: shaft,
+        };
+        assert!(text.edit().is_err());
     }
 
     #[test]

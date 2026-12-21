@@ -66,13 +66,13 @@ pub fn mode() -> ModeSpec {
     let mut mode = ModeSpec::new(MODE, "Connected rally joins");
     mode.course = ModeCourse::BuiltInTwoPhases;
     mode.handler = EDITOR;
-    mode.help = "Pick faces and corner places (Tab switches), then use the editor's own keys and panels; each becomes an entry of the rally's joins:\n\
-               Del deletes the picked faces from the built course.\n\
-               Ctrl+J merges the picked places.\n\
-               Ctrl+T gives the other selected faces the picture of the one clicked last.\n\
-               The coordinates, the arrows, G and the handle move the picked places, or the picked faces whole; the Light section (light, and lamp light: a night stage's street lamps), the texture list, the picture over and the face switches act on them too.\n\
-               Ctrl+G takes the picked wall's foot down to the ground; Ctrl+U joins two picked fences or walls end to end.\n\
-               The Joins section's buttons make a barrier run, drop the wall of trees, widen the road's land or light it about the picked face: these are drawn over the view until the course is built again (the banner's or the Entries section's button).\n\
+    mode.help = "Pick faces and corner places (Tab switches), then use the editor's own keys, tools and panels; each edit becomes an entry of the rally's joins:\n\
+               Del deletes faces; Ctrl+J merges places; Ctrl+T gives the selected faces the picture of the one clicked last.\n\
+               The coordinates, the arrows, G and the handle move places or faces; R turns and scales them; Shift+K cuts, Y splits off.\n\
+               Light, lamp light, the texture list, the picture over, switches and Light shaft change their looks.\n\
+               The Object, Sculpt, Face and Lines tools' work is kept too.\n\
+               Ctrl+G takes a wall's foot down to the ground; Ctrl+U joins two fences or walls end to end.\n\
+               The Joins section's buttons make a barrier run, drop the wall of trees, widen the road's land or light it about the picked face: drawn over the view until the course is built again (the banner's or the Entries section's button).\n\
                Ctrl+S saves the joins of this rally."
             .into();
     mode.documents = vec![DocumentSpec::new(
@@ -106,6 +106,7 @@ pub fn mode() -> ModeSpec {
             | HostEdits::SWITCHES
             | HostEdits::LIGHT
             | HostEdits::LAMP
+            | HostEdits::LOOKS
             | HostEdits::OVER
             | HostEdits::HIDE
             | HostEdits::MOVE_CORNERS

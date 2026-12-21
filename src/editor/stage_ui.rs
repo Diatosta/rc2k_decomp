@@ -84,8 +84,7 @@ fn form(ui: &Ui, editor: &mut Editor) {
         super::hint::note(
             ui,
             "Makes a stage of a mod, looking like a game stage.",
-            "Makes a stage in the mod named below (the Mod field), with its base stage's (the stage it looks \
-             from) texts, map, pictures and settings. It is raced from a rally of the mod (rallies/<name>.toml) once the editor is closed.",
+            "Makes a stage in the mod named below, with its base stage's texts, map, pictures and settings. It is raced from a rally of the mod once the editor is closed.",
         );
     }
     if !editor.form.looks.is_empty() {
@@ -120,12 +119,24 @@ fn form(ui: &Ui, editor: &mut Editor) {
             NewKind::Copy
         };
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Start from flat ground with a straight road, or from a copy of the stage open now.",
+        );
+    }
     mod_choice_fields(ui, editor);
     if ui.input_text("Name", &mut editor.form.display).build() && !editor.form.name_typed {
         editor.form.name = folder_name_of(&editor.form.display);
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "The stage's name as the game shows it.");
+    }
     if editor.form.name_typed {
         ui.input_text("Folder name", &mut editor.form.name).build();
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, "The name of the stage's folder in the mod.");
+        }
         if ui.small_button("Follow the name again") {
             editor.form.name_typed = false;
             editor.form.name = folder_name_of(&editor.form.display);
@@ -153,7 +164,7 @@ fn form(ui: &Ui, editor: &mut Editor) {
         super::hint::note(
             ui,
             "A straight road to start with.",
-            "Only the straight road the blank stage starts with: a road line laid later (the Lines tool) replaces it.",
+            "How long the stage's first straight road is. A road line you lay later replaces it.",
         );
     }
     let create_off = editor
@@ -256,7 +267,7 @@ fn mod_choice_fields(ui: &Ui, editor: &mut Editor) {
         super::hint::note(
             ui,
             "The mod the stage goes into.",
-            "The mods in the mods folder (the ones the editor made first). A mod the editor did not make is asked about before the stage is written into it; a stage name the mod has already is refused.",
+            "The mods the editor made come first. A mod it did not make is asked about before the stage is written into it; a stage name the mod already has is refused.",
         );
     }
 }

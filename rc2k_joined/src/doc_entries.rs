@@ -12,10 +12,10 @@ use crate::course_joins::{self, ALL_ENDS, Ends, REPEAT_STEP, ends_word};
 use crate::face_runs;
 use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
-    ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, CutText, FaceRef,
-    FacesOverText, FacesSwitchesText, FacesTextureText, HideFacesText, LayText, MOST_FACES,
-    MOST_LEAN, MOST_RUNS, MergeAt, MergeText, MoveCornersText, QuadText, SIZES, SculptText, Side,
-    SplitText, StanceText, TextureAddText, TextureText,
+    ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, CutText, FaceLook, FaceRef,
+    FacesLookText, FacesOverText, FacesSwitchesText, FacesTextureText, HideFacesText, LayText,
+    MOST_FACES, MOST_LEAN, MOST_RUNS, MergeAt, MergeText, MoveCornersText, QuadText, SIZES,
+    SculptText, Side, SplitText, StanceText, TextureAddText, TextureText,
 };
 use crate::joins::{
     GroundText, LightText, ObjectText, PictureText, RunText, SideText, TreeWallText,
@@ -56,6 +56,7 @@ pub const KIND_CUT: u16 = 21;
 pub const KIND_SPLIT: u16 = 22;
 pub const KIND_CORNER_LAMP: u16 = 23;
 pub const KIND_STANCE: u16 = 24;
+pub const KIND_FACES_LOOK: u16 = 25;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -137,6 +138,14 @@ pub const F_EXACT_LOOK: u16 = 62;
 pub const F_LEAN: u16 = 63;
 pub const F_LEAN_HEADING: u16 = 64;
 pub const F_SIZE: u16 = 65;
+/// A look given faces whole: the type byte of the face's own picture, the type byte and texture kind
+/// of the picture over it, the switches word, and the opacity of the picture over at the four
+/// corners (the texture kind of the face's own picture is `F_TEXTURE_KIND`).
+pub const F_TYPE_BYTE: u16 = 66;
+pub const F_OVER_TYPE_BYTE: u16 = 67;
+pub const F_OVER_TEXTURE: u16 = 68;
+pub const F_SWITCHES: u16 = 69;
+pub const F_OPACITY: [u16; 4] = [70, 71, 72, 73];
 /// What a cut's direction is told in: millionths.
 const ACROSS_UNIT: f64 = 1_000_000.0;
 /// The highest stage number a document names a stage of the game by (a stage of a mod is named by
@@ -294,6 +303,66 @@ fn face_fields(count: usize) -> Vec<Field> {
             )
         })
         .collect()
+}
+
+/// The fields of a `faces_look` entry's look (`FaceLook`), its faces aside.
+fn faces_look_fields() -> Vec<Field> {
+    let byte = FieldType::Int { min: 0, max: 255 };
+    let texture = |tag, key: &str, label: &str| {
+        field(
+            tag,
+            key,
+            label,
+            FieldType::Int {
+                min: 0,
+                max: MOST_TEXTURE_KIND,
+            },
+            true,
+        )
+    };
+    let mut fields = vec![
+        field(
+            F_TYPE_BYTE,
+            "type_byte",
+            "Type byte of its own picture (low three bits: corner order)",
+            byte.clone(),
+            true,
+        ),
+        texture(
+            F_TEXTURE_KIND,
+            "texture",
+            "Texture kind of the face's own picture (0: none)",
+        ),
+        field(
+            F_OVER_TYPE_BYTE,
+            "over_type_byte",
+            "Type byte of the picture over it",
+            byte.clone(),
+            true,
+        ),
+        texture(
+            F_OVER_TEXTURE,
+            "over_texture",
+            "Texture kind of the picture over it (0: none)",
+        ),
+        field(
+            F_SWITCHES,
+            "switches",
+            "Switches",
+            FieldType::Int { min: 0, max: 65535 },
+            true,
+        ),
+    ];
+    fields.extend(F_OPACITY.iter().enumerate().map(|(k, &tag)| {
+        field(
+            tag,
+            &format!("opacity{k}"),
+            &format!("Opacity of the picture over at corner {k}"),
+            byte.clone(),
+            true,
+        )
+    }));
+    fields
 }
 
 fn kind(id: u16, name: &str, phase: Phase, mut fields: Vec<Field>) -> EntryKind {
@@ -891,6 +960,15 @@ fn build_kinds() -> Vec<EntryKind> {
             .collect(),
         ),
         kind(
+            KIND_FACES_LOOK,
+            "Look of faces (a light shaft)",
+            after,
+            faces_look_fields()
+                .into_iter()
+                .chain(face_fields(MOST_FACES))
+                .collect(),
+        ),
+        kind(
             KIND_CORNER_OPACITY,
             "Opacity of the picture over corners",
             after,
@@ -1061,6 +1139,7 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::Cut(_) => KIND_CUT,
         Entry::Split(_) => KIND_SPLIT,
         Entry::Stance(_) => KIND_STANCE,
+        Entry::FacesLook(_) => KIND_FACES_LOOK,
     }
 }
 
@@ -1088,6 +1167,7 @@ pub fn is_after_build(kind: u16) -> bool {
             | KIND_CUT
             | KIND_SPLIT
             | KIND_STANCE
+            | KIND_FACES_LOOK
     )
 }
 
@@ -1621,6 +1701,19 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
             }
             push_faces(&mut v, &o.faces, &o.runs)?;
         }
+        Entry::FacesLook(l) => {
+            let look = &l.look;
+            let kind = |k: u32| i32::try_from(k).map_err(|_| "the texture's kind".to_owned());
+            v.push((F_TYPE_BYTE, Value::Int(i32::from(look.type_byte))));
+            v.push((F_TEXTURE_KIND, Value::Int(kind(look.texture)?)));
+            v.push((F_OVER_TYPE_BYTE, Value::Int(i32::from(look.over_type_byte))));
+            v.push((F_OVER_TEXTURE, Value::Int(kind(look.over_texture)?)));
+            v.push((F_SWITCHES, Value::Int(i32::from(look.switches))));
+            for (&tag, &o) in F_OPACITY.iter().zip(&look.opacity) {
+                v.push((tag, Value::Int(i32::from(o))));
+            }
+            push_faces(&mut v, &l.faces, &l.runs)?;
+        }
         Entry::FacesSwitches(f) => {
             if f.set != 0 {
                 v.push((F_SWITCHES_SET, Value::Int(i32::from(f.set))));
@@ -1998,6 +2091,34 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
             };
             entry.edit()?;
             Entry::FacesOver(entry)
+        }
+        KIND_FACES_LOOK => {
+            let (faces, runs) = faces_of(v)?;
+            let byte = |tag, what: &str| {
+                u8::try_from(int_of(v, tag, what)?).map_err(|_| format!("{what} is 0 to 255"))
+            };
+            let kind = |tag, what: &str| {
+                u32::try_from(int_of(v, tag, what)?).map_err(|_| format!("{what} is no kind"))
+            };
+            let mut opacity = [0u8; 4];
+            for (k, &tag) in F_OPACITY.iter().enumerate() {
+                opacity[k] = byte(tag, "an opacity")?;
+            }
+            let entry = FacesLookText {
+                faces,
+                runs,
+                look: FaceLook {
+                    type_byte: byte(F_TYPE_BYTE, "the type byte")?,
+                    texture: kind(F_TEXTURE_KIND, "the texture's kind")?,
+                    over_type_byte: byte(F_OVER_TYPE_BYTE, "the picture over's type byte")?,
+                    over_texture: kind(F_OVER_TEXTURE, "the picture over's kind")?,
+                    switches: u16::try_from(int_of(v, F_SWITCHES, "the switches")?)
+                        .map_err(|_| "the switches are 0 to 65535")?,
+                    opacity,
+                },
+            };
+            entry.edit()?;
+            Entry::FacesLook(entry)
         }
         KIND_FACES_SWITCHES => {
             let bits = |tag| match get(v, tag) {
@@ -2593,6 +2714,18 @@ mod tests {
                 texture: None,
                 runs: Vec::new(),
             })),
+            e(Entry::FacesLook(FacesLookText {
+                faces: vec![a.clone(), b.clone()],
+                runs: Vec::new(),
+                look: FaceLook {
+                    type_byte: 0x0B,
+                    texture: 0,
+                    over_type_byte: 3,
+                    over_texture: 0x2E00,
+                    switches: 0xC2,
+                    opacity: [0, 0, 153, 153],
+                },
+            })),
             e(Entry::CornerOpacity(CornerLightText {
                 corners: vec![CornerRefText {
                     face: a.clone(),
@@ -2944,9 +3077,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_twenty_four_with_unique_numbers_and_tags() {
+    fn the_kinds_are_twenty_five_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 24);
+        assert_eq!(kinds.len(), 25);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -2957,7 +3090,7 @@ mod tests {
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 24);
+        assert_eq!(ids.len(), 25);
     }
 
     #[test]
