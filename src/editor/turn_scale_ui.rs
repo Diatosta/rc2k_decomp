@@ -8,11 +8,11 @@ use super::panel::{Screen, said};
 use super::state::{Editor, Tool};
 use crate::platform::ffi::imgui::ui::{MouseButton, Ui};
 use rc2k_core::stage_edit::handle::{self, Axis};
-use rc2k_core::stage_edit::image::{Point, dword};
+use rc2k_core::stage_edit::image::{Point, dword, is_drawn};
 use rc2k_core::stage_edit::line_grab::axis_colour;
 use rc2k_core::stage_edit::look::is_object;
 use rc2k_core::stage_edit::selection::with_coincident;
-use rc2k_core::stage_edit::turn_scale::{Change, TurnScale};
+use rc2k_core::stage_edit::turn_scale::{Change, TurnScale, carried_moves};
 use rc2k_program::editor::calls::{HostEditIn, MOST_MOVED_PLACES, MOST_OBJECTS, PlaceMove};
 use rc2k_program::editor::mode::HostEdits;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -262,7 +262,12 @@ fn ask_mode(editor: &mut Editor, turning: &TurnScaling, moves: &[(u32, Point)], 
             .copied()
             .filter(|&f| super::host_edits::is_object_face(editor, f))
             .collect(),
-        super::state::Mode::Corner => Vec::new(),
+        // A corner picked at an object's place picks the object (it has the one corner); the
+        // faces with every corner picked are the same rule Delete goes by.
+        super::state::Mode::Corner => super::panel::faces_to_take_away(editor)
+            .into_iter()
+            .filter(|&f| super::host_edits::is_object_face(editor, f))
+            .collect(),
     };
     if !object_faces.is_empty() && !super::host_edits::takes_objects(editor) {
         editor.refuse("not made: the mode does not move objects; select faces without them");
@@ -274,6 +279,23 @@ fn ask_mode(editor: &mut Editor, turning: &TurnScaling, moves: &[(u32, Point)], 
         .filter_map(|&f| Some(dword(editor.image.faces.get(f as usize)?, 4)))
         .zip(known)
         .collect();
+    // A marker that is neither a drawn face nor an object has no corner in the built course: it is
+    // left out, the rest turn or scale as they would have.
+    let (moves, left_out) = carried_moves(moves, |p| {
+        object_points.contains_key(&p)
+            || editor.users.of(p).iter().any(|&f| {
+                !editor.session.is_removed(f)
+                    && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+            })
+    });
+    if moves.is_empty() {
+        editor.refuse(
+            "not made: only markers are picked; the mode turns and scales drawn faces and objects"
+                .to_owned(),
+        );
+        return;
+    }
+    let moves = &moves[..];
     let before: HashMap<u32, Point> = turning.points.iter().copied().collect();
     let mut places: BTreeMap<Point, Point> = BTreeMap::new();
     let mut objects: Vec<PlaceMove> = Vec::new();
@@ -326,7 +348,14 @@ fn ask_mode(editor: &mut Editor, turning: &TurnScaling, moves: &[(u32, Point)], 
             .collect(),
         objects,
     });
-    editor.message = format!("{done}: told to the mode");
+    editor.message = if left_out == 0 {
+        format!("{done}: told to the mode")
+    } else {
+        format!(
+            "{done}: told to the mode ({} left out: no drawn face or object)",
+            super::words::count(left_out, "marker")
+        )
+    };
 }
 
 /// The pivot marked while turning or scaling, with the axis line through it in the axis's colour
