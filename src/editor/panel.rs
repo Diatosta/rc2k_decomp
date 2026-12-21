@@ -1712,6 +1712,10 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         }
         return;
     }
+    if super::turn_scale_ui::active(editor) {
+        super::turn_scale_ui::follow_mouse(ui, editor);
+        return;
+    }
     if editor.objects.turning.is_some() {
         // R turns, tips or sizes the New object tool's object or the selected objects by the mouse
         // (and Shift and the wheel a notch at a time): a click keeps the change, the right button

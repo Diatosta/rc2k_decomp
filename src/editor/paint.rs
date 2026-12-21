@@ -205,9 +205,13 @@ pub(super) fn escape(editor: &mut Editor) -> bool {
     }
 }
 
-/// Whether a grab (G) is going, a face's or the Lines tool's: the keys are then its own.
+/// Whether a grab (G) is going, a face's or the Lines tool's, or a turn or a scale (R): the keys
+/// (X the axis's) are then its own.
 fn grabbing(editor: &Editor) -> bool {
-    editor.grab.is_some() || super::line_grab::active(editor)
+    editor.grab.is_some()
+        || super::line_grab::active(editor)
+        || editor.objects.turning.is_some()
+        || editor.turn_scale.is_some()
 }
 
 /// Whether another gesture of the mouse is going on that paint must leave alone.
@@ -216,7 +220,6 @@ fn busy(editor: &Editor) -> bool {
         || editor.drag.is_some()
         || editor.lines.drag.is_some()
         || editor.boxing.is_some()
-        || editor.objects.turning.is_some()
         || editor.sculpt.is_stroking()
         || editor.placing
         || editor.map.is_some()

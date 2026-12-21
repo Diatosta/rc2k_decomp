@@ -70,6 +70,7 @@ pub fn applies(cmd: Cmd, clicked: Clicked) -> bool {
         Cmd::TakeAway => &[Face, Object, LinePoint],
         Cmd::Hide | Cmd::Duplicate | Cmd::FrameFace => &[Face, Object],
         Cmd::SelectNone | Cmd::Grab => &[Face, Object, Corner, LinePoint],
+        Cmd::TurnScale => &[Face, Object, Corner],
         Cmd::SwitchPicking | Cmd::Darken | Cmd::Lighten => &[Face, Corner],
         Cmd::Knife
         | Cmd::Extrude

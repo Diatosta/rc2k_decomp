@@ -258,7 +258,11 @@ fn apply(editor: &mut Editor, w: &Workspace) {
 
 /// F5 to F8: the workspace on the key put on. Not while a grab, a drag or a turn is in progress.
 pub(super) fn take_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool) {
-    if editor.grab.is_some() || editor.drag.is_some() || editor.objects.turning.is_some() {
+    if editor.grab.is_some()
+        || editor.drag.is_some()
+        || editor.objects.turning.is_some()
+        || editor.turn_scale.is_some()
+    {
         return;
     }
     for number in KEYS {

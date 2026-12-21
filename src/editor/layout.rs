@@ -261,6 +261,7 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
         super::boxsel::draw(ui, &screen, editor);
         super::knife_ui::draw(ui, editor);
         super::face_copy_ui::draw(ui, &screen, editor);
+        super::turn_scale_ui::draw(ui, &screen, editor);
         super::inset::marks(ui, &screen, editor);
         super::status::draw_rings(ui, &screen, editor);
         super::problem_spot::draw(ui, &screen, editor);

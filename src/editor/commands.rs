@@ -127,6 +127,10 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
             .moving_points()
             .is_empty()
             .then(|| "pick faces or corners first".to_owned()),
+        Cmd::TurnScale => (!super::turn_scale_ui::takes_r(editor)
+            && editor.tool != Tool::Object
+            && super::panel::selected_objects(editor).is_empty())
+        .then(|| "pick faces, corners or objects first (the Move tool)".to_owned()),
         Cmd::MergeCorners => (editor.merge_picks.len() < 2).then(|| {
             "pick two corners first (Tab for corners, click one, Shift+click the other)".to_owned()
         }),
@@ -250,6 +254,13 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         }
         Cmd::SwitchPicking => super::panel::switch_mode(editor),
         Cmd::Grab => editor.asks.grab = true,
+        Cmd::TurnScale => {
+            if super::turn_scale_ui::takes_r(editor) {
+                super::turn_scale_ui::begin(editor);
+            } else {
+                super::panel::begin_turn(editor);
+            }
+        }
         Cmd::Knife => super::knife_ui::begin(editor),
         Cmd::Split => super::face_copy_ui::split(editor),
         Cmd::Extrude => editor.asks.extrude = true,
