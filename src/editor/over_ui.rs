@@ -51,8 +51,7 @@ pub(super) fn target_choice(ui: &Ui, editor: &mut Editor) {
         (
             TextureTarget::Over,
             TARGET_NAMES[1],
-            "A click on a texture puts it on the second picture of the selected faces, laid over the face's own and \
-             showing by its opacity at each corner; the face's own picture stays.",
+            "A click on a texture puts it on a second picture laid over the face's own, showing by its opacity at each corner.",
         ),
     ]
     .into_iter()
@@ -82,7 +81,7 @@ pub(super) fn over_controls(ui: &Ui, editor: &mut Editor) {
     super::hint::note(
         ui,
         "Opacity of the picture over, at each picked corner.",
-        "Opacity of the picture over the face's own, at each picked corner (Tab picks corners): 0 clear, 255 full.",
+        "How much of the picture over shows at each picked corner (Tab picks corners): 0 clear, 255 full.",
     );
     // What the picked corners show now, and the field set to it whenever the pick or the opacities
     // there change (the lowest, when they differ); typing in the field changes neither.
@@ -106,9 +105,14 @@ pub(super) fn over_controls(ui: &Ui, editor: &mut Editor) {
         None => editor.over_seen = None,
     }
     ui.set_next_item_width(ui.content_region_avail()[0] * 0.5);
-    greyed_item(ui, grey, None, || {
-        ui.slider("Opacity##over", 0, 255, &mut editor.over_opacity);
-    });
+    greyed_item(
+        ui,
+        grey,
+        Some("The opacity to give the picked corners when you press Set (0 clear, 255 full)."),
+        || {
+            ui.slider("Opacity##over", 0, 255, &mut editor.over_opacity);
+        },
+    );
     ui.same_line();
     let set = greyed_item(
         ui,
@@ -123,8 +127,7 @@ pub(super) fn over_controls(ui: &Ui, editor: &mut Editor) {
         ui,
         grey,
         Some(
-            "The opacity goes from 0 at the first corner picked to full at the last, each picked corner by how far \
-             along the way from the first to the last it is: pick an edge's corner first and the other edge's last.",
+            "The opacity goes from 0 at the first picked corner to full at the last, in step with each corner's place between them. Pick one edge's corners first and the other edge's last.",
         ),
         || ui.button("Fade along the picked corners"),
     );
