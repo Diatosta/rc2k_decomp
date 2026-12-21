@@ -1424,10 +1424,10 @@ pub(super) mod tests {
                 fork[0] = plain(lifted_main(lift));
                 let built = stage(&fork);
                 trouble.extend(unsound(&built, &format!("fork {degrees} {lift}")));
-                if let Ok(built) = built {
-                    if !built.warnings.is_empty() {
-                        trouble.push(format!("fork {degrees} {lift}: told {:?}", built.warnings));
-                    }
+                if let Ok(built) = built
+                    && !built.warnings.is_empty()
+                {
+                    trouble.push(format!("fork {degrees} {lift}: told {:?}", built.warnings));
                 }
             }
         }

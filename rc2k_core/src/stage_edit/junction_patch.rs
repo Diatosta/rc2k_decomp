@@ -194,11 +194,9 @@ pub(super) fn claim_order(
     // A road's end is at one junction: where its line, taken on past the end, crosses the road
     // it ends on a second time (a road that turns by its end), the end is the leg of the
     // junction nearest it, and a junction left with one road's legs alone is none.
-    for road in 0..n {
+    for (road, prep) in preps.iter().enumerate().take(n) {
         for end in 0..2 {
-            let own = preps[road]
-                .centre
-                .at(if end == 0 { 0.0 } else { preps[road].length });
+            let own = prep.centre.at(if end == 0 { 0.0 } else { prep.length });
             let has = |m: &Meeting| m.legs.iter().any(|l| l.road == road && l.end == Some(end));
             let nearest = (0..meetings.len())
                 .filter(|&m| has(&meetings[m]))
@@ -4378,7 +4376,7 @@ mod tests {
                     (u1 * d2[1] - u2 * d1[1]) / det,
                     (u2 * d1[0] - u1 * d2[0]) / det,
                 ];
-                if grows[0].hypot(grows[1]) < 1.0e-9 {
+                if dist(grows, [0.0, 0.0]) < 1.0e-9 {
                     continue;
                 }
                 let mut key: Vec<(i64, i64)> = c

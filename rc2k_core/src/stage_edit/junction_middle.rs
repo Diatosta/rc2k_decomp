@@ -632,7 +632,7 @@ fn follow_roads(ends: &[End], piece: &mut Piece) {
                 return p;
             }
             let by = [sum[0] / weights, sum[1] / weights];
-            bent |= by[0].hypot(by[1]) > BENT;
+            bent |= (by[0] * by[0] + by[1] * by[1]).sqrt() > BENT;
             [p[0] + by[0], p[1] + by[1]]
         })
         .collect();
