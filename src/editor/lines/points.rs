@@ -683,9 +683,8 @@ fn side_land_options(
         crate::editor::hint::tip(
             ui,
             format!(
-                "The land beyond the verge goes from the road's height at the verge's edge to a height you set, over a slope width you set, and holds that height out to the land's edge ({:.0} m from the verge, its last {:.0} m coming down to the flat ground). A cutting: both sides over the road. An embankment: both under it. A road along a hillside: one side over, the other under. It blends only with another road's land where the two meet, and where the next section sets another height (or follows the road), from the one to the other over the run the widths ease over ({EASE:.0} m).",
-                land_ease::SET_REACH,
-                land_ease::SET_RIM
+                "The land beyond the verge goes from the road's height at the verge's edge to a height you set, over a slope width you set, and holds that height out to the land width you set ({:.0} m to start with), where it ends: an open edge, in the air or under the flat ground, with nothing laid beyond it. A cutting: both sides over the road. An embankment: both under it. A road along a hillside: one side over, the other under. It blends only with another road's land where the two meet, and where the next section sets another height (or follows the road), from the one to the other over the run the widths ease over ({EASE:.0} m).",
+                f64::from(land_ease::DEFAULT_SET_WIDTH) / 1000.0
             ),
         );
     }
@@ -744,16 +743,34 @@ fn side_land_options(
     if let Some(mm) = metres_field(ui, &format!("Slope width (m)##secland{name}d"), land.ease) {
         let ease = mm.clamp(nearest, furthest);
         set(editor, &|s| {
-            s.set_land(side, Some(SetLand { ease, ..land }));
+            s.set_land(side, Some(land.with_ease(ease)));
         });
     }
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
             format!(
-                "How far from the verge's edge the land reaches the height ({:.0} to {:.0} m), on the curve the road's points give the land (smooth unless a point says otherwise): short is a steep bank, long a gentle slope. Past it the height holds out to the land's edge.",
+                "How far from the verge's edge the land reaches the height ({:.0} to {:.0} m), on the curve the road's points give the land (smooth unless a point says otherwise): short is a steep bank, long a gentle slope. Past it the height holds out to the land width (pushed out to the slope width when that is wider).",
                 f64::from(nearest) / 1000.0,
                 f64::from(furthest) / 1000.0
+            ),
+        );
+    }
+    let (narrowest, widest) = land_ease::SET_WIDTHS.into_inner();
+    if let Some(mm) = metres_field(ui, &format!("Land width (m)##secland{name}w"), land.width) {
+        let width = mm.clamp(narrowest, widest);
+        set(editor, &|s| {
+            s.set_land(side, Some(land.with_width(width)));
+        });
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            format!(
+                "How far from the verge's edge the land on the {name} ends ({:.0} to {:.0} m): it holds the height out to here and stops, with no slope back to the flat ground (best out of the player's sight). Where another road's land is laid past the end, it eases from the height to its own within {:.0} m past it. The section's own ground is laid whole however short this is; the slope width is drawn in to it when it is shorter.",
+                f64::from(narrowest) / 1000.0,
+                f64::from(widest) / 1000.0,
+                land_ease::PAST_END + land_ease::END_FADE
             ),
         );
     }

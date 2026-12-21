@@ -1,10 +1,10 @@
 //! The land past the roads' own ground.
 //!
-//! Each road lays ground beside it only as wide as its section lays it. Past that, wherever the
-//! stage's land (`land_ease::Land`) stands off the flat ground, above it or below it, the land is
-//! laid here as one
-//! piece: the plan is cut into squares (`CELL` on a side, halved where the land bends more than two
-//! triangles of a square can follow), the places the roads' faces cover are taken out of them (with
+//! Each road lays ground beside it only as wide as its section lays it. Past that, wherever a
+//! road's land reaches (`land_ease::Land::sample`: not past the end of a side set to a height, whose
+//! land ends there open) and the stage's land stands off the flat ground, above it or below it, the
+//! land is laid here as one piece: the plan is cut into squares (`CELL` on a side, halved where the
+//! land bends more than two triangles of a square can follow), the places the roads' faces cover are taken out of them (with
 //! the exact planar map, `plan_map`), and what is left is laid at the land's heights. A corner of a
 //! piece on the edge of a road's face takes that face's height there, so the land meets the roads
 //! with no step and no slit: the land between roads near one another is one surface, and no edge of
@@ -182,28 +182,38 @@ fn metres_of(p: Pt) -> V2 {
 struct Heights<'a> {
     land: &'a Land,
     laying: Laying,
-    known: BTreeMap<(i64, i64), f64>,
+    /// The height at each step, and whether a road's land reaches it (`Land::sample`).
+    known: BTreeMap<(i64, i64), (f64, bool)>,
     /// Whether the square of land being laid is within the grain's reach of the roads.
     near: bool,
 }
 
 impl Heights<'_> {
-    fn at(&mut self, i: i64, j: i64) -> f64 {
+    fn sample(&mut self, i: i64, j: i64) -> (f64, bool) {
         let land = self.land;
         let step = self.laying.step();
         *self
             .known
             .entry((i, j))
-            .or_insert_with(|| land.height([i as f64 * step, j as f64 * step]))
+            .or_insert_with(|| land.sample([i as f64 * step, j as f64 * step]))
     }
 
-    /// Whether the land at a corner of the grid is laid: it stands above the flat ground (by any
-    /// height, as it always was), or below it (by a height the course can hold), or it lies
-    /// between land above the flat ground and land below it (at the flat height on the line where
-    /// the one goes over to the other). A square is laid when any corner of it is, so the open rim of the land is
-    /// at the flat height.
+    fn at(&mut self, i: i64, j: i64) -> f64 {
+        self.sample(i, j).0
+    }
+
+    /// Whether the land at a corner of the grid is laid: a road's land reaches it (past the end
+    /// of a side set to a height nothing is laid: its edge is open), and it stands above the flat
+    /// ground (by any height, as it always was), or below it (by a height the course can hold), or
+    /// it lies between land above the flat ground and land below it (at the flat height on the
+    /// line where the one goes over to the other). A square is laid when any corner of it is, so
+    /// the open rim of the land is at the flat height where the land comes down to it, and at the
+    /// held height where a set side's land ends.
     fn off_flat(&mut self, i: i64, j: i64) -> bool {
-        let height = self.at(i, j);
+        let (height, reached) = self.sample(i, j);
+        if !reached {
+            return false;
+        }
         if height > 0.0 || height <= -land_ease::FLAT_WITHIN {
             return true;
         }
