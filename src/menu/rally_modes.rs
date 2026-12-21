@@ -58,6 +58,7 @@ pub fn count() -> usize {
 pub fn ring() -> Ring {
     Ring {
         game_objects: crate::menu::program_screen::ring_game_objects(),
+        entry_item: ENTRY_ITEM,
         entries: count(),
     }
 }

@@ -111,7 +111,7 @@ stage choices; the rest is the player's, as in the menus.
   that differs from the car's is chosen and the service area's own work is carried out without
   showing it (new tyres reset the tyre wear). The service time allowance does not limit a
   launch's tune.
-- Arcade: `--level` (1 .. 6; 7 .. 12 the mods' rallies), `--car`, `--gearbox`. The level's six stages come in their order and a
+- Arcade: `--level` (1 .. 6; 7 on the mods' levels, in the order of the level choice), `--car`, `--gearbox`. The level's six stages come in their order and a
   failed race retries the level, as in the menus. `--stage`, `--stage-set`, `--car2` and
   `--players 2` are refused: the arcade has fixed stages and one player.
 - Championship and A8: a new championship, with the car choice answered; its welcome and the

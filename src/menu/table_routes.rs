@@ -206,12 +206,8 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             player_actions::player_car_specs(menus, u32::from(n), &Entry::new(o))
         }
         ItemFn::ArcadeLevel(level) => arcade_levels::arcade_level(o, u32::from(level)),
-        ItemFn::ModArcade(n) => arcade_levels::mod_arcade(o, u32::from(n)),
+        ItemFn::ModArcade => arcade_levels::mod_arcade(o),
         ItemFn::ModRallyMode => crate::menu::rally_modes::pick_entry(o),
-        ItemFn::ModLevelPage { up } => {
-            arcade_levels::turn_page(o, up);
-            Ok(())
-        }
         // A program's choice of players takes the number instead of starting the game's rally.
         ItemFn::StartEvent(EventStart::SingleRally, seats)
             if crate::menu::program_screen::players_taken(o, seats) =>

@@ -2100,21 +2100,19 @@ pub fn arcade_level_names() -> Vec<String> {
         .collect()
 }
 
-/// The page of the arcade's level choice shown (from 0): its six mod items stand for the levels of
-/// the page, and their names (`level_name`) are theirs.
-static ARCADE_PAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The mods' level (from 0) the arcade level choice's mods' item stands for: the one in front on
+/// its carousel while the item is highlighted. Kept from one opening of the level choice to the
+/// next, as the highlighted item is; the level choice checks it against the levels there are.
+static ARCADE_FRONT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// The page of the arcade's level choice, kept to the pages the mods in force make.
-pub fn arcade_page() -> usize {
-    rc2k_core::menu::arcade::clamp_page(
-        ARCADE_PAGE.load(std::sync::atomic::Ordering::Relaxed),
-        arcade_level_count(),
-    )
+/// The mods' level the level choice's mods' item stands for.
+pub fn arcade_front() -> usize {
+    ARCADE_FRONT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The level choice shows page `page`.
-pub fn set_arcade_page(page: usize) {
-    ARCADE_PAGE.store(page, std::sync::atomic::Ordering::Relaxed);
+/// The level choice's mods' item stands for the mods' level `level`.
+pub fn set_arcade_front(level: usize) {
+    ARCADE_FRONT.store(level, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The first text id of a rally's name: the rally's place in `rallies()` after it.
@@ -2136,27 +2134,21 @@ pub fn drive_name_id(place: usize, n: usize) -> Option<u32> {
     (offset < FIRST_LEVEL_NAME).then(|| rc2k_core::strings::own::MOD_FIRST + offset as u32)
 }
 
-/// The name of the arcade level choice's mod item `slot` (from 0, items 7 to 12) on the page shown:
-/// its level's, which is its rally's, and for a drive of a rally of drives the rally's name and the
-/// drive's number in the arcade's order ("Rally 1"). With more than one page the name ends with
-/// the page's place ("Rally 1 (2/3)"). Nothing for an item with no level.
-fn level_name(slot: usize) -> Vec<u8> {
+/// The name of the mods' level the arcade level choice's mods' item stands for: its rally's, and
+/// for a drive of a rally of drives the rally's name and the drive's number in the arcade's order
+/// ("Rally 1"). Nothing when the mods make no such level.
+fn level_name() -> Vec<u8> {
     use rc2k_core::menu::arcade::ModLevel;
     let rallies = rallies();
     let levels = rc2k_core::menu::arcade::mod_levels(rallies.iter().map(|r| r.rally.drives.len()));
     let name = |k: usize| rallies[k].rally.name.clone();
-    let page = arcade_page();
-    let Some(level) = rc2k_core::menu::arcade::level_of_slot(page, slot, levels.len()) else {
+    let Some(&level) = levels.get(arcade_front()) else {
         return Vec::new();
     };
-    let mut text = match levels[level] {
+    let text = match level {
         ModLevel::Rally(k) => name(k),
         ModLevel::Drive { rally, number, .. } => format!("{} {number}", name(rally)),
     };
-    let pages = rc2k_core::menu::arcade::level_pages(levels.len());
-    if pages > 1 {
-        text.push_str(&format!(" ({}/{pages})", page + 1));
-    }
     text.into_bytes()
 }
 
@@ -2207,8 +2199,11 @@ pub fn text(id: u32) -> Vec<u8> {
         return name.map_or_else(Vec::new, |name| crate::files::ansi_bytes(&name));
     }
     let place = (id - MOD_FIRST) as usize;
-    if place >= FIRST_LEVEL_NAME {
-        return level_name(place - FIRST_LEVEL_NAME);
+    if place == FIRST_LEVEL_NAME {
+        return level_name();
+    }
+    if place > FIRST_LEVEL_NAME {
+        return Vec::new();
     }
     if place >= FIRST_DRIVE_NAME {
         let (k, n) = (

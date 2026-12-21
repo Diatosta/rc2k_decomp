@@ -30,9 +30,9 @@ pub(crate) fn is_own(id: u32) -> bool {
 /// them at start from the mods in force, so they have no file.
 pub const MOD_FIRST: u32 = 0x2200;
 pub const MOD_LAST: u32 = 0x22FF;
-/// The first id of the names of the arcade's levels the mods' rallies make (six, after the room for
-/// the rallies' and their drives' names): a rally's own name, or a rally of drives' name and the
-/// drive's number.
+/// The id of the name of the mods' arcade level the level choice's mods' item stands for (after the
+/// room for the rallies' and their drives' names): a rally's own name, or a rally of drives' name
+/// and the drive's number.
 pub const MOD_LEVEL_NAME: u32 = MOD_FIRST + 0xF8;
 /// The id of the name of the rally made for a program's race from its list of stages (after the
 /// six level names): the name of the program's mod, while the race lasts.
