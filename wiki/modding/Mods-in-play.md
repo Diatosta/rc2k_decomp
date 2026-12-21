@@ -133,8 +133,18 @@ A rally of six `[[drive]]`s is listed as a rally of the game's is: six stages, e
 `var/mods/records.toml` keeps, for each rally of a mod, under its content id and the mod's fingerprint:
 
 - the ten best times of each stage, in the four tables the stage pages and races use;
-- each stage's two record holders;
+- each stage's record holders: the fastest (the arcade's) and the time trial's top speed, and apart from
+  them its fastest in the rally run whole (a program's run of the rally as a section of a championship);
 - the ten best arcade scores.
+
+A stage's record holders are kept as the game keeps its own stages': a top speed that beats the holder's
+(the game's own rule) makes the driver the holder, in the arcade (on a level of the rally), in the time
+trial, and in the rally run whole; the single rally, as in the game, sets no holder. Until someone beats
+them the holders are the made-up drivers the rally starts with. The holders show where the game shows its
+own: the stage page before a race, the time trial's and the arcade's pages, and the info menu's Best times
+(its first page, with both switches off, shows the stage's holder in the rally run whole). A file written
+before the rally run whole kept its own holders is read as it is: the run's holders are then the stage's
+own.
 
 A rally's stage times are its own, shared by the single rally, the time trial and the arcade, and apart
 from the game's records of the same stages. A stage the rally's file runs in another look or in rain or snow

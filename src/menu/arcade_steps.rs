@@ -100,11 +100,6 @@ pub fn keep_arcade_stage_best(
     record: RecordRef,
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
-    // A mod's level keeps its records in the mods' own store, never in the game's rows, so there
-    // is no stage best to write.
-    if record.table.mod_rally().is_some() {
-        return Ok(());
-    }
     let (_, player) = current(menus, data)?;
     let figure = player.get().figure;
     let speed = record
@@ -114,9 +109,13 @@ pub fn keep_arcade_stage_best(
     if bests::takes_record(figure, speed) {
         name_player(&player.get())?;
         let (row, name) = crate::menu::standings::as_holder(&data.slots, &player.get())?;
-        record
-            .record_mut(&mut system.records().stage_tables_mut())?
-            .set_holder(Holder::Fastest, &row, &name);
+        // A mod's level keeps it in its rally's own table, which the mods' records keep.
+        record.keep_holder(
+            &mut system.records().stage_tables_mut(),
+            Holder::Fastest,
+            &row,
+            &name,
+        )?;
     }
     Ok(())
 }

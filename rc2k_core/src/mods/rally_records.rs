@@ -32,6 +32,8 @@
 //!                               # one stage is kept as a route)
 //! times = ["<bytes>", ...]     # four times ten best times, one per table of times
 //! holders = [ ... ]             # the record holders' words (`HOLDER_WORDS` of the stage's record)
+//! rally_holders = [ ... ]       # the same words of the stage's row of the rally run whole (absent:
+//!                               # none kept yet, the stage's own are shown)
 //!
 //! [[rally]]
 //! id = "tours:joined"           # a rally with a course program: no stages, a route
@@ -98,7 +100,20 @@ pub const HOLDER_WORDS: [usize; 22] = [
 pub struct StageRecords {
     /// Per set, the ten best times as the game's file holds them (`STAGE_LEN` bytes).
     pub times: [Vec<u8>; SETS],
+    /// The holders of the stage's own record (`HOLDER_WORDS`): the fastest is the arcade's, the
+    /// other the time trial's top speed, as on the game's stage records.
     pub holders: [u32; HOLDER_WORDS.len()],
+    /// The holders of the stage's row in the rally run whole (a section of the championship's
+    /// kind), which the game keeps apart from the stage's own record; none when none were kept.
+    pub rally_holders: Option<[u32; HOLDER_WORDS.len()]>,
+}
+
+impl StageRecords {
+    /// The holders the stage's row in the rally run whole starts with: those kept for it, else the
+    /// stage's own (what a rally that never kept its own shows).
+    pub fn run_holders(&self) -> [u32; HOLDER_WORDS.len()] {
+        self.rally_holders.unwrap_or(self.holders)
+    }
 }
 
 /// What a best drive of a course of sections crossed: its stage time at each place the course
@@ -172,6 +187,8 @@ pub struct RecordsFile {
 struct RawStage {
     times: Vec<String>,
     holders: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rally_holders: Vec<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -193,6 +210,8 @@ fn is_zero(n: &usize) -> bool {
 struct RawRoute {
     times: Vec<String>,
     holders: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rally_holders: Vec<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     drive: Vec<RawDrive>,
 }
@@ -310,7 +329,7 @@ impl RecordsFile {
             let fingerprint = u64::from_str_radix(&r.fingerprint, 16)
                 .map(Fingerprint)
                 .map_err(|_| bad("the fingerprint is not 16 hex digits"))?;
-            let stage_records = |times: &[String], holders: &[u32]| {
+            let stage_records = |times: &[String], holders: &[u32], rally_holders: &[u32]| {
                 let times = times
                     .iter()
                     .map(|t| unpack(t).filter(|b| b.len() == STAGE_LEN))
@@ -319,7 +338,18 @@ impl RecordsFile {
                     .ok_or_else(|| bad("a stage's times are not four sets of ten"))?;
                 let holders = <[u32; HOLDER_WORDS.len()]>::try_from(holders)
                     .map_err(|_| bad("a stage's record holders are not 22 words"))?;
-                Ok::<_, String>(StageRecords { times, holders })
+                let rally_holders = match rally_holders {
+                    [] => None,
+                    words => Some(
+                        <[u32; HOLDER_WORDS.len()]>::try_from(words)
+                            .map_err(|_| bad("a stage's rally record holders are not 22 words"))?,
+                    ),
+                };
+                Ok::<_, String>(StageRecords {
+                    times,
+                    holders,
+                    rally_holders,
+                })
             };
             let drive_of = |d: &RawDrive, stages: usize| {
                 if d.stage >= stages
@@ -343,7 +373,7 @@ impl RecordsFile {
                     let stages = r
                         .stage
                         .iter()
-                        .map(|s| stage_records(&s.times, &s.holders))
+                        .map(|s| stage_records(&s.times, &s.holders, &s.rally_holders))
                         .collect::<Result<Vec<_>, _>>()?;
                     if !(LEAST_STAGES..=STAGES).contains(&stages.len()) {
                         return Err(bad(&format!(
@@ -366,7 +396,14 @@ impl RecordsFile {
                         .iter()
                         .map(|d| drive_of(d, COURSE_STAGES))
                         .collect::<Result<Vec<_>, String>>()?;
-                    (vec![stage_records(&route.times, &route.holders)?], drives)
+                    (
+                        vec![stage_records(
+                            &route.times,
+                            &route.holders,
+                            &route.rally_holders,
+                        )?],
+                        drives,
+                    )
                 }
             };
             let scores = match &r.scores {
@@ -430,9 +467,12 @@ impl RecordsFile {
                 .iter()
                 .map(|r| {
                     let times = |s: &StageRecords| s.times.iter().map(|t| pack(t)).collect();
+                    let rally_holders =
+                        |s: &StageRecords| s.rally_holders.map(|w| w.to_vec()).unwrap_or_default();
                     let stage = |s: &StageRecords| RawStage {
                         times: times(s),
                         holders: s.holders.to_vec(),
+                        rally_holders: rally_holders(s),
                     };
                     // A rally of one drive keeps its one record as the route.
                     let route = r.is_route().then(|| RawRoute {
@@ -442,6 +482,7 @@ impl RecordsFile {
                             .first()
                             .map(|s| s.holders.to_vec())
                             .unwrap_or_default(),
+                        rally_holders: r.stages.first().map(rally_holders).unwrap_or_default(),
                         drive: r
                             .drives
                             .iter()
@@ -545,6 +586,7 @@ mod tests {
                 vec![seed; STAGE_LEN],
             ],
             holders: std::array::from_fn(|n| n as u32 * 7 + u32::from(seed)),
+            rally_holders: (k % 2 == 1).then(|| std::array::from_fn(|n| n as u32 + u32::from(k))),
         };
         RallyRecords {
             id: id.to_owned(),
@@ -611,6 +653,44 @@ mod tests {
             "version = 1\n[[rally]]\nid = \"a:none\"\nfingerprint = \"0000000000000001\"\n",
         );
         assert!(none.unwrap_err().contains("1 to 6 stages"));
+    }
+
+    /// A stage's holders in the rally run whole are kept apart from its own, for a route too; a
+    /// file written before they were kept reads with none, and the run then shows the stage's own.
+    #[test]
+    fn a_stages_rally_holders_are_kept_apart_and_absent_ones_follow_its_own() {
+        let mut route = route("a:joined", 2, 2);
+        route.stages[0].rally_holders = Some([9; HOLDER_WORDS.len()]);
+        let mut file = RecordsFile::default();
+        file.put(records("a:six", 1, 1));
+        file.put(route);
+        let text = file.to_text();
+        let back = RecordsFile::parse(&text).unwrap();
+        assert_eq!(back, file);
+        let six = &back.of("a:six", Fingerprint(1)).unwrap().stages;
+        assert_eq!(six[0].rally_holders, None);
+        assert_eq!(six[0].run_holders(), six[0].holders);
+        assert_eq!(six[1].run_holders(), six[1].rally_holders.unwrap());
+        assert_ne!(six[1].run_holders(), six[1].holders);
+        let joined = &back.of("a:joined", Fingerprint(2)).unwrap().stages[0];
+        assert_eq!(joined.run_holders(), [9; HOLDER_WORDS.len()]);
+        // An older file has no `rally_holders`: every stage reads with none.
+        let older: String = text
+            .lines()
+            .filter(|l| !l.starts_with("rally_holders"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let back = RecordsFile::parse(&older).unwrap();
+        for rally in &back.rallies {
+            assert!(rally.stages.iter().all(|s| s.rally_holders.is_none()));
+        }
+        // Words of another count are refused.
+        let short = text.replacen("rally_holders = [", "rally_holders = [1, ", 1);
+        assert!(
+            RecordsFile::parse(&short)
+                .unwrap_err()
+                .contains("rally record holders")
+        );
     }
 
     #[test]
