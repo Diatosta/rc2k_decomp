@@ -2719,11 +2719,11 @@ fn unsaved_words(editor: &Editor) -> String {
     } else {
         format!(" (into the mod {})", editor.mod_id.trim())
     };
-    let stage = match &editor.target {
-        Target::Stage(target) => target.display.clone(),
-        _ => super::words::stage(editor.stage),
+    let course = match &editor.target {
+        Target::Stage(target) => format!("Stage {}", target.display),
+        _ => editor.course_title(),
     };
-    format!("Stage {stage}: {what} not saved{into}.")
+    format!("{course}: {what} not saved{into}.")
 }
 
 /// The question asked when a way out is taken with edits unsaved: Save (then close), Don't save
