@@ -113,7 +113,7 @@ impl Footprint {
         let by_junction: Vec<bool> = (0..n)
             .map(|i| {
                 let s = along[i];
-                plan.hub_at(s).is_some()
+                plan.junction_at(s).is_some()
                     || plan.zone_of_cut(&along, i).is_some()
                     || plan
                         .mouths

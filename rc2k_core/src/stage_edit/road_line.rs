@@ -2857,7 +2857,7 @@ pub(super) fn lay(
             }
             // The legs of one junction are as near each other as they are, and the junction's far
             // mouths are where their ground stops meeting.
-            if let (Some(a), Some(b)) = (plan.hub_at(along[i]), plan.hub_at(mid[j]))
+            if let (Some(a), Some(b)) = (plan.junction_at(along[i]), plan.junction_at(mid[j]))
                 && a == b
             {
                 continue;
@@ -3376,7 +3376,7 @@ fn clip_crossings(
                     continue;
                 }
                 // The legs of one junction cross each other's lines: the hub lays that ground.
-                if let (Some(a), Some(b)) = (plan.hub_at(along[i]), plan.hub_at(along[k]))
+                if let (Some(a), Some(b)) = (plan.junction_at(along[i]), plan.junction_at(along[k]))
                     && a == b
                 {
                     continue;
@@ -3906,7 +3906,7 @@ pub fn build_stage_pictured(
     // hub, the hub's road face under the place).
     // The road faces of the junctions' hubs, the ones a place with no road face of the main road's
     // own is looked for among.
-    let hub_road_faces: Vec<usize> = (0..resolved.faces.len())
+    let junction_road_faces: Vec<usize> = (0..resolved.faces.len())
         .filter(|&k| resolved.sources[k].0 >= roads && resolved.faces[k].band == Band::Road)
         .collect();
     let road_face_under = |s: f64| -> Result<u32, EditError> {
@@ -3916,7 +3916,7 @@ pub fn build_stage_pictured(
                 let at = centre.route_at(s);
                 let scale = f64::from(UNIT);
                 let m = [at[0] * scale, at[1] * scale];
-                hub_road_faces
+                junction_road_faces
                     .iter()
                     .copied()
                     .find(|&k| {
@@ -3953,7 +3953,7 @@ pub fn build_stage_pictured(
                     let n = face.corners.len() as f64;
                     [sum[0] / n, sum[1] / n]
                 };
-                hub_road_faces
+                junction_road_faces
                     .iter()
                     .copied()
                     .min_by(|&a, &b| {

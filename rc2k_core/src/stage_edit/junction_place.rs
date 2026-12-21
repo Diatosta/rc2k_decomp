@@ -2,7 +2,7 @@
 //! on a chosen point of a road line. Placing one sets what the point's switches and a side road's
 //! start would (a square corner flag with its kerb radius, side roads leaving the point in the
 //! right directions with a length to drag); the junction itself is worked out
-//! by the road builder as ever (`road_line`, `road_junction`, `road_hub`), so a layout that cannot
+//! by the road builder as ever (`road_line`, `road_junction`, `junction_patch`), so a layout that cannot
 //! be built is refused there and named by the preview. What is refused here is only what shows in
 //! the directions: a wedge between roads under the least angle, a point with no road each side,
 //! another road already starting at the point.

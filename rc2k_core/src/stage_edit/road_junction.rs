@@ -8,8 +8,8 @@
 //!   both go on the earlier one continues (the road that continues is the host, the other the arm);
 //! - the host is cut across at the places the arm's edges meet its own, so that the road faces of the
 //!   two share their corner points; the arm's heights are made level at the host's there, and
-//!   the kerbs of both come down to nothing over the junction (`Plan`), except at a junction laid as a
-//!   hub (`road_hub`), which carries the kerb and the sidewalk round its corners;
+//!   the kerbs of both come down to nothing over the junction (`Plan`); the junction's middle
+//!   piece (`junction_patch`, laid over these) carries the kerb and the sidewalk round its corners;
 //! - the faces of the two strips are then put together by claim: road over verge (and sidewalk) over
 //!   ground, and the host over the arm where both are of one kind; a face is cut to what no
 //!   claim of another road covers, so no place has two faces of different roads over it
@@ -26,7 +26,7 @@ use super::road_work::RoadWork;
 use crate::race::extended_course::PictureCorners;
 
 /// The smallest angle, in degrees, two roads may meet at as a T, and the smallest a side road may
-/// leave a road at as a fork (`Meeting::fork`; a hub is laid from `road_hub::LEAST_HUB_ANGLE`).
+/// leave a road at as a fork (`Meeting::fork`).
 pub const LEAST_ANGLE: f64 = 40.0;
 pub const LEAST_FORK_ANGLE: f64 = 5.0;
 /// How far a road that ends on another is taken on to find where its centre meets the other's, in
@@ -68,8 +68,8 @@ pub(super) struct Plan {
     pub fades: Vec<Fade>,
     /// The junctions on the road: the way along and the half length of the stretch each takes.
     pub mouths: Vec<(f64, f64)>,
-    /// The legs of hubs the road has (`road_hub`): where each leaves its junction and how far its
-    /// zone reaches.
+    /// The legs of junctions laid whole that the road has: where each leaves its junction and how
+    /// far its zone reaches.
     pub legs: Vec<LegZone>,
     /// The stretches along the road between the near mouths of two of its legs: laid by the hub.
     pub gaps: Vec<(f64, f64)>,
@@ -258,10 +258,10 @@ impl Plan {
 
     /// The way of the centre of the hub whose legs reach (with the ground beyond their far mouths)
     /// over the way `w`.
-    pub fn hub_at(&self, w: f64) -> Option<f64> {
+    pub fn junction_at(&self, w: f64) -> Option<f64> {
         self.legs
             .iter()
-            .find(|z| (w - z.way).abs() <= z.far + HUB_MARGIN)
+            .find(|z| (w - z.way).abs() <= z.far + JUNCTION_GROUND_MARGIN)
             .map(|z| z.way)
     }
 
@@ -435,7 +435,7 @@ pub(super) fn shared_stretch(host: f64, arm: f64, sine: f64) -> f64 {
 }
 
 /// How far beyond a leg's far mouth its ground is laid as the junction's own, in metres.
-const HUB_MARGIN: f64 = 90.0;
+const JUNCTION_GROUND_MARGIN: f64 = 90.0;
 /// How far beyond a hub's reach its legs are made straight, in metres (the direction is measured
 /// over a window).
 const STRAIGHT_MARGIN: f64 = 2.0;
