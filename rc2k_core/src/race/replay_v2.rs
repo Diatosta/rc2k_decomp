@@ -27,6 +27,7 @@
 //! The blocks are packed by runs and indexed as the first format's are, so the viewer's cutting,
 //! pasting and camera editing work on them unchanged.
 
+use crate::drive::teleport::TeleportTo;
 use crate::mods::id::ContentId;
 use crate::mods::rally::ArcadeLevel;
 use crate::mods::record::{self, ModRecord};
@@ -635,6 +636,82 @@ pub struct Extension {
     /// What an arcade race was set up with besides its header (`ARCD`): none for any other race,
     /// and in a file written before it was kept.
     pub arcade: Option<ArcadeRecord>,
+    /// The cars teleported in the race, in their order (`TELE`): none in a race without one, and
+    /// in a file written before teleports waited for a frame (whose viewer does not put cars).
+    pub teleports: Vec<TeleportRecord>,
+}
+
+/// A car teleported in the race: on the step of the car's clock `clock` (one
+/// `drive::teleport::lands_on_step` takes), the car `car` was put at `to` before its controls
+/// were read. The viewer puts it there on the same step, so the replay plays the race that was
+/// driven; the frame after it holds the car where it was put.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TeleportRecord {
+    pub clock: u32,
+    pub car: u32,
+    pub to: TeleportTo,
+}
+
+// The places are whole numbers of bits in the file: a record compares by them.
+impl Eq for TeleportRecord {}
+
+/// The dwords of a teleport in the `TELE` section: the clock, the car, the kind (`TELE_CHECKPOINT`,
+/// `TELE_PLACE`), then eight: the checkpoint and seven zeros, or the place's four `f64`.
+const TELEPORT_DWORDS: usize = 11;
+const TELE_CHECKPOINT: u32 = 0;
+const TELE_PLACE: u32 = 1;
+
+impl TeleportRecord {
+    fn to_bytes(self) -> Vec<u8> {
+        let mut out: Vec<u8> = [self.clock, self.car]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        match self.to {
+            TeleportTo::Checkpoint(n) => {
+                out.extend(TELE_CHECKPOINT.to_le_bytes());
+                out.extend(n.to_le_bytes());
+                out.resize(4 * TELEPORT_DWORDS, 0);
+            }
+            TeleportTo::Place(place) => {
+                out.extend(TELE_PLACE.to_le_bytes());
+                out.extend(place.iter().flat_map(|v| v.to_bits().to_le_bytes()));
+            }
+        }
+        out
+    }
+
+    /// The records of a `TELE` section's body; none when it is damaged.
+    fn list_from_bytes(body: &[u8]) -> Option<Vec<Self>> {
+        let (entries, rest) = body.as_chunks::<{ 4 * TELEPORT_DWORDS }>();
+        if !rest.is_empty() {
+            return None;
+        }
+        entries
+            .iter()
+            .map(|entry| {
+                let w =
+                    |k: usize| u32::from_le_bytes(entry[4 * k..4 * k + 4].try_into().expect("4"));
+                let f = |k: usize| {
+                    f64::from_bits(u64::from_le_bytes(
+                        entry[4 * k..4 * k + 8].try_into().expect("8"),
+                    ))
+                };
+                let to = match w(2) {
+                    TELE_CHECKPOINT if (4..TELEPORT_DWORDS).all(|k| w(k) == 0) => {
+                        TeleportTo::Checkpoint(w(3))
+                    }
+                    TELE_PLACE => TeleportTo::Place([f(3), f(5), f(7), f(9)]),
+                    _ => return None,
+                };
+                Some(Self {
+                    clock: w(0),
+                    car: w(1),
+                    to,
+                })
+            })
+            .collect()
+    }
 }
 
 /// What an arcade race reads at its set-up besides the replay's header: the game's level and
@@ -746,6 +823,7 @@ const TAG_LEAGUE_BY_CLASS: [u8; 4] = *b"LGCL";
 const TAG_PLAY: [u8; 4] = *b"PLAY";
 const TAG_DIRECTION: [u8; 4] = *b"DIRN";
 const TAG_ARCADE: [u8; 4] = *b"ARCD";
+const TAG_TELEPORTS: [u8; 4] = *b"TELE";
 
 /// What the sound for more than two cars and the split-screen replay use, in words: kept in the
 /// file as the `NEXT` section so that a reader sees it. Every car's engine, gear and speed
@@ -816,6 +894,10 @@ impl Extension {
         if let Some(arcade) = self.arcade {
             put_section(&mut out, TAG_ARCADE, &arcade.to_bytes());
         }
+        if !self.teleports.is_empty() {
+            let body: Vec<u8> = self.teleports.iter().flat_map(|t| t.to_bytes()).collect();
+            put_section(&mut out, TAG_TELEPORTS, &body);
+        }
         if let Some(play) = self.play.as_ref().filter(|p| p.changes_play()) {
             put_section(&mut out, TAG_PLAY, &play.to_bytes());
         }
@@ -875,6 +957,7 @@ impl Extension {
         let mut play = None;
         let mut direction = None;
         let mut arcade = None;
+        let mut teleports = Vec::new();
         let mut league_by_class = false;
         let mut added = Vec::new();
         while at + 8 <= bytes.len() {
@@ -913,6 +996,8 @@ impl Extension {
                 TAG_DIRECTION => direction = body.try_into().ok().map(u32::from_le_bytes),
                 // A damaged record is not skipped: the race would be set up as another one.
                 TAG_ARCADE => arcade = Some(ArcadeRecord::from_bytes(body)?),
+                // A damaged list is not skipped: the viewer would drive another race.
+                TAG_TELEPORTS => teleports = TeleportRecord::list_from_bytes(body)?,
                 _ => {}
             }
         }
@@ -934,6 +1019,7 @@ impl Extension {
             play,
             direction,
             arcade,
+            teleports,
         };
         layout_ok.then_some(ext)
     }
@@ -1013,10 +1099,12 @@ impl Extension {
     }
 
     /// Whether the first format's file can hold the race and what it was made with: as
-    /// `old_format_holds`, and made with no mod (that format has no place for them, and its files
-    /// are read by programs that do not know mods).
+    /// `old_format_holds`, made with no mod (that format has no place for them, and its files
+    /// are read by programs that do not know mods) and with no car teleported (its viewer would
+    /// not put the car).
     pub fn fits_old_format(&self) -> bool {
         self.old_format_holds()
+            && self.teleports.is_empty()
             && self.mods.is_empty()
             && self.stage.is_none()
             && self.program.is_none()
@@ -1167,6 +1255,62 @@ pub struct ReplayFile {
 
 fn dword_at(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes_at(data, at, 4)?.try_into().ok()?))
+}
+
+/// The block places of a table of (place, size) pairs moved by `by` bytes, the first `blocks`
+/// pairs': a file whose blocks were moved so. None (nothing moved) when the table is shorter or a
+/// place would leave a file's room.
+pub fn move_places(pairs: &mut [u32], blocks: usize, by: i64) -> Option<()> {
+    let moved: Vec<u32> = pairs
+        .get(..2 * blocks)?
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| {
+            u32::try_from(i64::from(pair[0]) + by)
+                .ok()
+                .filter(|&p| p <= MOST_FILE_BYTES)
+        })
+        .collect::<Option<_>>()?;
+    for (pair, place) in pairs.as_chunks_mut::<2>().0.iter_mut().zip(moved) {
+        pair[0] = place;
+    }
+    Some(())
+}
+
+/// The own format's file `data` with its extension replaced by `extension`: the header's length
+/// of it set, the blocks after it as they were, and the index's places moved with them. For a
+/// recording, whose extension was written before the race added to it. None when `data` is not a
+/// whole file of the own format.
+pub fn with_extension(data: &[u8], extension: &[u8]) -> Option<Vec<u8>> {
+    if dword_at(data, MAGIC_AT)? != MAGIC || !is_own_version(dword_at(data, VERSION_AT)?) {
+        return None;
+    }
+    let old_len = dword_at(data, EXT_LEN_AT)? as usize;
+    let blocks_at = HEADER_LEN.checked_add(old_len)?;
+    let (index, room) = own_index_place(data)?;
+    if bytes_at(data, index, 4)? != b"RCIB" || index < blocks_at {
+        return None;
+    }
+    let count = dword_at(data, index + 8)? as usize;
+    if count > room {
+        return None;
+    }
+    let mut pairs: Vec<u32> = data[index + INDEX_HEAD_LEN..index + INDEX_HEAD_LEN + 8 * room]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|w| u32::from_le_bytes(*w))
+        .collect();
+    move_places(&mut pairs, count, extension.len() as i64 - old_len as i64)?;
+    let mut out = Vec::with_capacity(data.len() + extension.len());
+    out.extend(&data[..HEADER_LEN]);
+    out[EXT_LEN_AT..EXT_LEN_AT + 4].copy_from_slice(&(extension.len() as u32).to_le_bytes());
+    out.extend(extension);
+    out.extend(&data[blocks_at..index + INDEX_HEAD_LEN]);
+    out.extend(pairs.iter().flat_map(|w| w.to_le_bytes()));
+    out.extend(&data[index + INDEX_HEAD_LEN + 8 * room..]);
+    (out.len() as u64 <= u64::from(MOST_FILE_BYTES)).then_some(out)
 }
 
 impl ReplayFile {
@@ -1449,6 +1593,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1496,6 +1641,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         let bytes = ext.to_bytes();
         assert_eq!(Extension::parse(&bytes), Some(ext.clone()));
@@ -1510,6 +1656,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
             ..ext.clone()
         };
         assert_eq!(Extension::parse(&without.to_bytes()), Some(without.clone()));
@@ -1536,6 +1683,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
             cars: vec![
                 entry(1, flag::COMPUTER | flag::LOCAL, "C"),
                 entry(2, flag::PLAYER | flag::LOCAL, "A"),
@@ -1563,6 +1711,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
             cars: vec![
                 entry(1, flag::PLAYER, "a"),
                 entry(1, flag::COMPUTER, "x"),
@@ -1598,6 +1747,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
             cars: (0..players)
                 .map(|n| entry(n as u32, flag::PLAYER | flag::LOCAL, "p"))
                 .chain((0..computers).map(|n| entry(n as u32, flag::COMPUTER | flag::LOCAL, "c")))
@@ -1661,6 +1811,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
             cars: (0..n)
                 .map(|k| entry(k as u32, flag::PLAYER | flag::STATES, "p"))
                 .collect(),
@@ -1751,6 +1902,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1776,6 +1928,122 @@ mod tests {
         assert_eq!(ReplayFile::parse(&bytes[..0x500]), None);
     }
 
+    fn one_car(teleports: Vec<TeleportRecord>) -> Extension {
+        Extension {
+            mods: vec![],
+            stage: None,
+            rally: None,
+            program: None,
+            rivals: None,
+            league: None,
+            play: None,
+            direction: Some(0),
+            arcade: None,
+            teleports,
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
+        }
+    }
+
+    fn two_teleports() -> Vec<TeleportRecord> {
+        vec![
+            TeleportRecord {
+                clock: 1299,
+                car: 0,
+                to: TeleportTo::Checkpoint(812),
+            },
+            TeleportRecord {
+                clock: 4099,
+                car: 1,
+                to: TeleportTo::Place([-12.5, 3.25, 1e6 / 3.0, 271.0]),
+            },
+        ]
+    }
+
+    /// The cars teleported come back as written, to the bit; a race without one is written as
+    /// before (no section), and a damaged list is not read (the viewer would drive another race).
+    /// A teleported race is not held by the first format.
+    #[test]
+    fn the_teleports_come_back() {
+        let ext = one_car(two_teleports());
+        let read = Extension::parse(&ext.to_bytes()).expect("reads");
+        assert_eq!(read.teleports, ext.teleports);
+        assert_eq!(ext.version(), VERSION);
+        assert!(!ext.fits_old_format());
+        assert!(one_car(vec![]).fits_old_format());
+        let plain = one_car(vec![]).to_bytes();
+        assert!(!plain.windows(4).any(|w| w == b"TELE"));
+        assert!(
+            Extension::parse(&plain)
+                .expect("reads")
+                .teleports
+                .is_empty()
+        );
+        let bytes = ext.to_bytes();
+        let at = bytes.windows(4).position(|w| w == b"TELE").expect("TELE");
+        // A kind that is not known.
+        let mut damaged = bytes.clone();
+        damaged[at + 8 + 8..at + 8 + 12].copy_from_slice(&7u32.to_le_bytes());
+        assert_eq!(Extension::parse(&damaged), None);
+        // A checkpoint's spare words not zero.
+        let mut damaged = bytes.clone();
+        damaged[at + 8 + 20] = 1;
+        assert_eq!(Extension::parse(&damaged), None);
+        // A body that is not whole records.
+        let mut damaged = bytes;
+        damaged[at + 4..at + 8].copy_from_slice(&40u32.to_le_bytes());
+        assert_eq!(Extension::parse(&damaged), None);
+    }
+
+    /// A recording's file with its extension replaced (the teleports added at its end) reads as
+    /// the same blocks with the new extension, and the places a viewer's table holds move with
+    /// them; a file of another format or a damaged one is not changed.
+    #[test]
+    fn an_extension_replaced_keeps_the_blocks() {
+        for count in [1usize, 3] {
+            let file = ReplayFile {
+                format: FileFormat::Own,
+                header: header(MAGIC, VERSION),
+                extension: Some(one_car(vec![])),
+                blocks: (0..count).map(|k| block(BLOCK_BYTES, k as u32)).collect(),
+            };
+            let bytes = file.to_bytes();
+            let longer = one_car(two_teleports());
+            let spliced = with_extension(&bytes, &longer.to_bytes()).expect("spliced");
+            let back = ReplayFile::parse(&spliced).expect("reads");
+            assert_eq!(back.extension, Some(longer.clone()));
+            assert_eq!(back.blocks, file.blocks);
+            assert_eq!(back.header[..EXT_LEN_AT], file.header[..EXT_LEN_AT]);
+            // And back: the file as it was.
+            let again = with_extension(&spliced, &one_car(vec![]).to_bytes()).expect("spliced");
+            assert_eq!(again, bytes);
+            // A table of places moves as the file's did.
+            let by = (longer.to_bytes().len() - one_car(vec![]).to_bytes().len()) as i64;
+            let (index, room) = own_index_place(&bytes).expect("index");
+            let pairs = |data: &[u8], at: usize| -> Vec<u32> {
+                (0..2 * room)
+                    .map(|k| dword_at(data, at + INDEX_HEAD_LEN + 4 * k).expect("pair"))
+                    .collect()
+            };
+            let mut table = pairs(&bytes, index);
+            move_places(&mut table, count, by).expect("moved");
+            let (new_index, _) = own_index_place(&spliced).expect("index");
+            assert_eq!(table, pairs(&spliced, new_index));
+        }
+        let original = ReplayFile {
+            format: FileFormat::Original { extra_tape: true },
+            header: header(HEADER_MAGIC, 0x50401),
+            extension: None,
+            blocks: vec![block(crate::drive::replay_frames::EXTENDED_FRAME_BYTES, 1)],
+        };
+        assert_eq!(with_extension(&original.to_bytes(), &[]), None);
+        assert_eq!(with_extension(&[0u8; 0x500], &[]), None);
+        // A place moved before the file's start is refused, nothing moved.
+        let mut table = vec![10, 5, 20, 5];
+        assert_eq!(move_places(&mut table, 2, -15), None);
+        assert_eq!(table, vec![10, 5, 20, 5]);
+        assert_eq!(move_places(&mut table, 3, 1), None);
+    }
+
     /// A stage of 50 minutes (3000 blocks, past the first format's 1800) reads in the own format and
     /// is refused in the first format's.
     #[test]
@@ -1793,6 +2061,7 @@ mod tests {
                 play: None,
                 direction: None,
                 arcade: None,
+                teleports: Vec::new(),
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],
@@ -1835,6 +2104,7 @@ mod tests {
                 play: None,
                 direction: None,
                 arcade: None,
+                teleports: Vec::new(),
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],
@@ -1908,6 +2178,7 @@ mod tests {
                 play: None,
                 direction: None,
                 arcade: None,
+                teleports: Vec::new(),
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![],
@@ -1984,6 +2255,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         let bytes = ext.to_bytes();
         assert!(!bytes.windows(4).any(|w| w == b"MODS"));
@@ -2005,6 +2277,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         assert!(!ext.to_bytes().windows(4).any(|w| w == b"RALY"));
         ext.rally = Some("wales:tour".parse().unwrap());
@@ -2035,6 +2308,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         // Nothing but the game's cars: no section, so the file is as it always was.
         assert!(!ext.to_bytes().windows(4).any(|w| w == b"CARX"));
@@ -2070,6 +2344,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         // Looks only: the first version stays, so an older program still plays it.
         assert_eq!(ext.version(), VERSION);
@@ -2117,6 +2392,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         assert_eq!(ext.version(), VERSION_MODDED);
         assert!(!ext.fits_old_format());
@@ -2145,6 +2421,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         assert_eq!(ext.version(), VERSION_MODDED);
         assert!(!ext.fits_old_format());
@@ -2176,6 +2453,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         let file = ReplayFile {
             format: FileFormat::Own,
@@ -2202,6 +2480,7 @@ mod tests {
                 play: None,
                 direction: None,
                 arcade: None,
+                teleports: Vec::new(),
                 mods: vec![],
                 stage: None,
                 rally: None,
@@ -2246,6 +2525,7 @@ mod tests {
             play: None,
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         let record = |boosts: Boosts| PlayRecord {
             boosts: vec![boosts],
@@ -2302,6 +2582,7 @@ mod tests {
             play: None,
             direction,
             arcade: None,
+            teleports: Vec::new(),
         };
         for way in [Some(0), Some(1), None] {
             let read = Extension::parse(&ext(way).to_bytes()).expect("reads");
@@ -2331,6 +2612,7 @@ mod tests {
             play: None,
             direction: Some(1),
             arcade,
+            teleports: Vec::new(),
         };
         let game = ArcadeRecord {
             level: 2,
@@ -2389,6 +2671,7 @@ mod tests {
             }),
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         assert_eq!(durable.version(), VERSION_MODDED);
         let read = Extension::parse(&durable.to_bytes()).expect("reads");
@@ -2419,6 +2702,7 @@ mod tests {
             }),
             direction: None,
             arcade: None,
+            teleports: Vec::new(),
         };
         // The same extension as a game before the durability wrote it: the section's body is the
         // version 1, one car, three boosts.

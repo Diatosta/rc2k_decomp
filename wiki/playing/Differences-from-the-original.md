@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **A race with a teleport keeps its replay, and it plays exactly**: the debug window's teleport (and the computer driver's jump past a place it stalls at twice) now waits for the car's last step before the replay's next second, at most a second, and the replay keeps where the car was put, so the viewer puts it there on the same step; such a race's auto replay is saved like any other. Replays saved before play as they did ([The debug window](The-debug-window#teleport-the-car-put-on-the-line)).
 - **A mod's stages keep their record holders**: beating a stage's top speed in the arcade (on a mod's level), in the time trial or in a program's run of a mod's rally makes you its record holder, kept in `var/mods/records.toml` with the rally's times and shown on the stage page, the arcade's and time trial's pages and the info menu's Best times, after a restart and after the mod is switched off and on again (a rally whose race files changed starts again from made-up holders): [Mods in play](Mods-in-play#records).
 - **No needle from a face to the car**: the back of a two-sided triangle seen from behind no longer draws a thin face from it to the car ([Fixed bugs](Fixed-bugs)).
 - **A race the computer drove shows "no time", not ten hours**: when the computer drove a race for you (the debug window's "computer drives", or a stage left to it), the stage and rally result pages, the duel page and the class and overall results show the game's own "no time" mark in place of `10:00:00.00` and leave the top speed out, instead of `0.0 km/h`. Saved files and replays are unchanged.
@@ -399,10 +400,13 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   wheels and runs the game 1x to 16x, at any moment of a race; a race the computer drove does not
   count for the times and records, and a replay of it plays back as driven (the driver keeps its
   own memory at a player's wheel, so the rivals drive as against a player). Its Teleport tab puts
-  the first player's car on a checkpoint (a click on the plan of the line, a number, the stage's
-  start); a race with a teleport does not count either and its replay is not saved
-  by itself. A computer driver that stalls twice in one place is put on 20 checkpoints on,
-  as a teleport (its replay is then not saved either).
+  the player's car on a checkpoint (a click on the plan of the line, a number, the stage's
+  start) at the car's last step before the replay's next second (at most a second later); a race
+  with a teleport does not count either, and its replay is saved as any other's and plays the
+  jump on the same step (the replay file keeps where the car was put, in a section of its own;
+  such a replay is not also saved in the original's format). A replay saved before this plays as
+  it did. A computer driver that stalls twice in one place is put on 20 checkpoints on, as a
+  teleport.
 
 ## Sound
 

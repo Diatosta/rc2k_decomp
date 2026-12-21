@@ -102,6 +102,8 @@ pub(super) fn cars_of_race(
         // The way the race drives its stage, which the viewer loads it in.
         direction: Some(race.shared.vars().direction),
         arcade: crate::race::arcade_level::record(&race.shared.vars()),
+        // Each car teleported in the race goes in as it is put (`drive::teleport`).
+        teleports: Vec::new(),
     }
 }
 

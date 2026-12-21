@@ -43,7 +43,7 @@ The window's size, place and open tabs are remembered in `var/imgui.ini`.
 | Kstar modes | The developers' special display modes, one section each: the car's faces by group, the camera's record, a car's light places, the road's height around the car, the sun's place on the screen, the course seen from above. |
 | Switches | The variables the developers cycled with the numeric keypad, as controls, each with a note on what reads it; also the light switch the developers held the O key for (objects of light kind 2 lit without their strength), which the key no longer does in a race. |
 | Driving | Two switches for any moment of a race: **computer drives** (the game's own computer driver takes the players' cars; off gives the keys back at once) and **game speed** (1x to 16x in whole steps). See below. |
-| Teleport | The line of checkpoints drawn on the plan with the car on it: a click puts the first player's car on the nearest checkpoint, at rest and facing along the line. Also a checkpoint number with a Go button and the start of the stage. The race then does not count. See below. |
+| Teleport | The line of checkpoints drawn on the plan with the car on it: a click puts the player's car on the nearest checkpoint, at rest and facing along the line (at its last step before the replay's next second). Also a checkpoint number with a Go button and the start of the stage. The race then does not count. See below. |
 | Rivals | The table of the other drivers that ended the display page. |
 | Effects | The effects code's own debug page (rain, snow, spray, windscreen). |
 | Dyno | A graph of the current car: drive force by speed for each gear, the drag, the gearbox's shift points and an acceleration test. Measured once per car; the car's state is put back afterwards. |
@@ -66,7 +66,7 @@ player's keys, pad or wheel have the car again at once. A car the computer canno
 as a player would reset it, with the reset key; if it stalls again in the same place (a boulder
 or a wall that the computer's line hits however the car is put back, as at checkpoint 929 of the
 first Wales stage in a time trial), the car is put on 20 checkpoints on, as a teleport would
-(the race does not count either way, but a replay of a race with such a jump is not saved).
+(the race does not count either way; its replay keeps the jump, as a teleport's).
 
 The inputs the computer gives are recorded in the race's replay as a player's would be, so a race
 driven this way, with the switch toggled as often as you like, plays back as it was driven. At a
@@ -90,16 +90,22 @@ pace. A race played at a faster speed counts as any other.
 The Teleport tab draws the checkpoints of the stage on a plan and
 the car as a white dot. Clicking the
 plan, or giving a checkpoint number, or pressing the stage's start button, puts the
-first player's car on that checkpoint at the next step: on the road, facing along it, at rest, the
-same way the game's own reset key puts a car back on the road. The stage's time, splits, the
+player's car (this machine's own in a network race) on that checkpoint at its last step before the
+replay's next second, at most a second later: on the road, facing along it, at rest, the same way
+the game's own reset key puts a car back on the road. The stage's time, splits, the
 co-driver's calls and the progress bars go on from the new place (the car counts as having passed
 the splits before it: its next split is the one at the end of its stretch). The last two checkpoints of a
 line are not used (the car stands between a checkpoint and the next).
 
 A teleported race is not a fair one, as with the computer at the wheel: the player gets no time,
-no record figure and no split times from it, and its replay is not saved by itself (the tape holds
-the inputs, not the jump, so it would play back another race). Nothing happens while a replay
-plays.
+no record figure and no split times from it. Its replay is saved as any other's and plays the race
+as it was driven: the replay keeps each second's whole state and the inputs between, and the
+teleport waits for the second's last step so that the next second's state holds the car where it
+was put; the file also keeps where the car was put and on which step (a section of the game's own
+replay format, so such a replay is not also saved in the original's format), and the viewer puts
+it there on the same step. A replay saved before teleports waited has none of this: it plays as it
+did (the car jumps at the next second). In a network race the other machines see the jump through
+the car's messages. Nothing happens while a replay plays.
 
 ## Network: the players' messages
 

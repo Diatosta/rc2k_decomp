@@ -96,7 +96,7 @@ tools/remote.py stop
 ```
 
 Other commands: `key`, `up`, `press` (a key, then wait for the screen to change), `pad`, `joy`,
-`pilot` and `drive` (the game's computer driver takes the player's car; the same switch as the debug window's, and its race does not count for the records), `speed` (the game's clock at 1 to 16 times the wall clock, at any moment), `teleport` (the first player's car put on a checkpoint; the debug window's teleport), `debugui` and `mouse` (the debug window shown, the mouse button pressed or let go in it), `chat`, `time`, `log`.
+`pilot` and `drive` (the game's computer driver takes the player's car; the same switch as the debug window's, and its race does not count for the records), `speed` (the game's clock at 1 to 16 times the wall clock, at any moment), `teleport` (the first player's car put on a checkpoint at its last step before the next replay frame; the debug window's teleport), `debugui` and `mouse` (the debug window shown, the mouse button pressed or let go in it), `chat`, `time`, `log`.
 The comment at the top of the script lists them all.
 
 On a PC the script runs the game on a **copy** of an installed game's `var` and `savedata`, so
