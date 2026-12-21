@@ -494,16 +494,26 @@ impl Centre {
         }
     }
 
+    /// The line that halves the bend `arc`: the corner point its legs' lines meet at, and the way
+    /// in from it (between the bend's inside and its legs).
+    pub(super) fn halving(&self, arc: &Arc) -> (V2, V2) {
+        let (before, after) = (
+            self.tangent(arc.from - LEG_PROBE),
+            self.tangent(arc.to + LEG_PROBE),
+        );
+        let at = self.at(arc.from);
+        (
+            [at[0] + before[0] * arc.reach, at[1] + before[1] * arc.reach],
+            sub(after, before),
+        )
+    }
+
     /// The zone of the square corner `arc` (the `k`th bend) as far along its legs as the ground
     /// of a cut there, reaching `reach` metres from the road, meets the line that halves the
     /// corner: a leg that curves towards the other one has cuts beyond the run of a straight
     /// leg whose ground would lie on the other leg's. Not past the bends either side.
     fn legs_reaching(&self, k: usize, arc: &Arc, reach: f64) -> (f64, f64) {
-        let corner = self.at(arc.from);
-        let halving = sub(
-            self.tangent(arc.to + LEG_PROBE),
-            self.tangent(arc.from - LEG_PROBE),
-        );
+        let (corner, halving) = self.halving(arc);
         let meets = |s: f64| {
             let across = side_of(self.tangent(s));
             let inward = if arc.inside == 0 {
@@ -2757,13 +2767,7 @@ pub(super) fn lay(
             } else {
                 (s - a.to + a.reach) / portable::tan(a.turn / 2.0)
             };
-            let (before, after) = (
-                centre.tangent(a.from - LEG_PROBE),
-                centre.tangent(a.to + LEG_PROBE),
-            );
-            let at = centre.at(a.from);
-            let corner = [at[0] + before[0] * a.reach, at[1] + before[1] * a.reach];
-            let halving = sub(after, before);
+            let (corner, halving) = centre.halving(&a);
             let across = side_of(ways[i]);
             let inward = if a.inside == 0 {
                 across
@@ -2867,6 +2871,25 @@ pub(super) fn lay(
             if zone_of[i].is_some() && zone_of[i] == zone_of[j] && (!back || arcs_between(i, j) < 2)
             {
                 continue;
+            }
+            // (Nor, beyond the zone, a piece of the bend's other leg with no other bend between
+            // that lies wholly across the halving line: halfway between the two would end the
+            // ground short of the line where the other leg's ground ends on it, a slit along it.)
+            if let Some(a) = zone_of[i].map(|a| centre.arcs[a])
+                && arcs_between(i, j) == 1
+                && a.from.min(a.to) >= along[i].min(mid[j])
+                && a.from.max(a.to) <= along[i].max(mid[j])
+            {
+                let (corner, halving) = centre.halving(&a);
+                let side_of_line = |p: V2| {
+                    let off = sub(p, corner);
+                    halving[0] * off[1] - halving[1] * off[0]
+                };
+                let mine = side_of_line(places[i]);
+                if mine * side_of_line(places[j]) < 0.0 && mine * side_of_line(places[j + 1]) < 0.0
+                {
+                    continue;
+                }
             }
             let there = segment_nearest(places[i], places[j], places[j + 1]);
             let d = dist(places[i], there);
@@ -9013,7 +9036,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "known: the ground of a tight bend of 110 degrees or more leaves a slit along the line that halves it (the ground of the first leg is narrower than the line, 2 m at the far end)"]
     fn a_free_bend_of_a_wide_turn_has_no_gaps_inside() {
         for turn in [110.0, 150.0] {
             tight_bend(turn, true);

@@ -1299,9 +1299,12 @@ pub(super) mod tests {
         // Both were taken again when the zone of a square corner whose legs curve came to run as
         // far along them as their ground reaches the line that halves it (21567 faces now 21574,
         // and 5061 now 5062; nothing lies on anything either way).
+        // Both were taken again when the ground of a bend's leg was no longer cut short, beyond
+        // the bend's zone, halfway to the other leg where the halving line parts them (21574
+        // faces now 21569, and 5062 now 5059; the same gaps, nothing on anything).
         let golden = [
-            ("1219", 0x40ed_ff17_1744_240a_u64),
-            ("1214", 0xfdad_b362_8530_9146),
+            ("1219", 0xd4c0_db6b_e7e3_e6fe_u64),
+            ("1214", 0xcc9b_b6cc_1bfe_0a02),
         ];
         let mut changed = Vec::new();
         for (name, hash) in golden {
