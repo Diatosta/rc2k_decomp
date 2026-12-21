@@ -1301,32 +1301,45 @@ pub(super) fn build(
             if let Some((from, to)) = across {
                 let turn = outer[from];
                 // The inner line's corners from either end of the run to its middle, each with
-                // how far from the turning place it is; the second road's side is the picture's
-                // far side.
+                // how far from the turning place it is.
                 let middle = (from..=to)
                     .rev()
                     .find(|&i| places[i].1 <= 0.5)
                     .unwrap_or(from);
-                let mut chains: [Vec<(At, f64)>; 2] = [Vec::new(), Vec::new()];
-                let start = At {
-                    across: 0.5,
-                    ..corner(&mut mesh, j + 1, from)
+                // The picture is laid as a strip of the band running from the turning place to
+                // the middle of the inner line: along it in metres, across it as a share of the
+                // band's width with the turning place half way, the first road's side nearer the
+                // picture's start (so each face shows the part of the picture it covers, as a
+                // face of the strip beside it does).
+                let axis = {
+                    let d = sub(on_line(j, middle), turn);
+                    let l = length(d).max(HAIR);
+                    scale(d, 1.0 / l)
                 };
+                let mut normal = [-axis[1], axis[0]];
+                if dot(sub(on_line(j, from), turn), normal) > 0.0 {
+                    normal = scale(normal, -1.0);
+                }
+                let width = wide_a[j].max(wide_b[j]).max(THIN);
+                let laid = |at: At, p: V2| At {
+                    along: dot(sub(p, turn), axis),
+                    across: 0.5 + dot(sub(p, turn), normal) / width,
+                    ..at
+                };
+                let mut chains: [Vec<(At, f64)>; 2] = [Vec::new(), Vec::new()];
+                let start = laid(corner(&mut mesh, j + 1, from), turn);
                 for (slot, order) in [
                     (0, (from..=middle).collect::<Vec<usize>>()),
                     (1, (middle..=to).rev().collect()),
                 ] {
                     chains[slot].push((start, 0.0));
                     for i in order {
-                        let mut at = corner(&mut mesh, j, i);
-                        if slot == 1 && i != middle {
-                            at.across = 1.0;
-                            at.along = whole - run[i];
-                        }
+                        let p = on_line(j, i);
+                        let at = laid(corner(&mut mesh, j, i), p);
                         // (Corners told in their order are no nearer than those before them.)
                         let before = chains[slot][chains[slot].len() - 1];
                         if before.0.point != at.point {
-                            let gone = length(sub(on_line(j, i), turn)).max(before.1);
+                            let gone = length(sub(p, turn)).max(before.1);
                             chains[slot].push((at, gone));
                         }
                     }
@@ -1596,6 +1609,55 @@ mod tests {
         // The other corner is as it was: only the corner told to be short is.
         let other = |piece: &Piece| count(piece, |w| matches!(w, What::Strip { sector: 1, .. }));
         assert_eq!(other(&round), other(&short));
+    }
+
+    /// In a fork at a small angle a band whose outer line turns in one place far from the road is
+    /// laid across from the one road's side to the other's: every face of it shows a part of the
+    /// picture as wide as it is long, none a line of the picture drawn over its width.
+    #[test]
+    fn a_band_laid_across_a_fork_shows_its_picture_on_every_face() {
+        let wide: &[(Band, f64)] = &[
+            (Band::Kerb, 0.02),
+            (Band::Sidewalk, 2.0),
+            (Band::Verge, 6.0),
+        ];
+        let (arms, radii) = arms_of(
+            &[(0.0, 4.0, wide), (12.0, 3.0, wide), (180.0, 4.0, wide)],
+            1.5,
+        );
+        let piece = build(&arms, &radii, &[false; 3], ROW).unwrap();
+        check(&piece);
+        // (The place the band's outer line turns in starts the faces laid across: half way across
+        // the picture.)
+        let laid_across = |f: &&Face| f.at.iter().any(|at| at.across == 0.5);
+        let strips: Vec<&Face> = piece
+            .faces
+            .iter()
+            .filter(|f| matches!(f.what, What::Strip { .. }))
+            .collect();
+        assert!(strips.iter().any(laid_across), "no band is laid across");
+        for face in strips {
+            let corners: Vec<At> = if face.is_triangle() {
+                face.at[..3].to_vec()
+            } else {
+                face.at.to_vec()
+            };
+            // Each of the face's triangles: its area on the plan and in the picture (along in
+            // metres, across as a share of the band).
+            for t in [[0, 1, 2], [1, 3, 2]].iter().take(corners.len() - 2) {
+                let [a, b, c] = t.map(|k| corners[k]);
+                let at = |x: At| piece.points[x.point];
+                let plan = cross(sub(at(b), at(a)), sub(at(c), at(a))).abs();
+                let place = |x: At| [x.along, x.across];
+                let shown = cross(sub(place(b), place(a)), sub(place(c), place(a))).abs();
+                assert!(
+                    plan < 0.02 || shown > 0.02 * plan,
+                    "a {:?} face at {:?} shows {shown} of its picture over {plan} m2",
+                    face.what,
+                    t.map(|k| at(corners[k]))
+                );
+            }
+        }
     }
 
     #[test]
