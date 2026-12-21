@@ -50,6 +50,7 @@ fn usual_section() -> RoadSection {
 fn section_of(half: i32) -> RoadSection {
     RoadSection {
         run: Default::default(),
+        blend: Default::default(),
         road: look(4, 161),
         verge: look(6, 39),
         half_width: half,

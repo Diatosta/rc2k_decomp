@@ -231,6 +231,7 @@ fn welded(first: &LinePoint, second: &LinePoint, section: Option<RoadSection>) -
         ford: first.ford.or(second.ford),
         radius: None,
         corner: None,
+        junction_blend: None,
         gap: first.gap,
         split: first.split || second.split,
         route_end: first.route_end.or(second.route_end),
@@ -371,7 +372,11 @@ pub fn joined(
             // The part that begins the line keeps its looks: its first section is the line's.
             base.first = r1.first;
             let leaving = line_tool::section_in_force(&p1, r1, n1 - 1);
-            let arriving = r2.first;
+            // (Where the looks are the same, the blend into them is moot: no section is needed.)
+            let arriving = RoadSection {
+                blend: leaving.blend,
+                ..r2.first
+            };
             let section = (leaving != arriving).then_some(arriving);
             points.push(welded(last, head, section));
             Spec::Road(base)

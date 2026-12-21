@@ -6,14 +6,14 @@
 //! how much of it each cut across the road has.
 //!
 //! The blend runs up to the section's start (the new picture is whole there, and the faces after
-//! it have it as their own), over the line's blend length or the section before, whichever is
-//! shorter. A face that already has a picture over its own keeps it.
+//! it have it as their own), over the blend length of that section or the section before,
+//! whichever is shorter. A face that already has a picture over its own keeps it.
 
 use serde::{Deserialize, Serialize};
 
-/// The blend lengths a line may ask for, in millimetres.
+/// The blend lengths a section may ask for, in millimetres.
 pub const BLEND_LENGTHS: std::ops::RangeInclusive<i32> = 500..=40_000;
-/// The blend length a line starts with, in millimetres.
+/// The blend length a section's blend starts with, in millimetres.
 pub const DEFAULT_BLEND_LENGTH: i32 = 6000;
 /// The opacity that shows the picture over whole.
 const WHOLE: f64 = 255.0;

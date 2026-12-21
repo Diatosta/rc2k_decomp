@@ -45,7 +45,6 @@ use super::new_stage::{
     plain,
 };
 use super::placement;
-use super::road_blend::PictureBlend;
 use super::road_ford::{self, Dip, FordPlan, MOST_LIFT, WET_FROM};
 use super::road_height;
 use super::road_junction::{self, Plan};
@@ -77,11 +76,11 @@ pub const HEIGHTS: std::ops::RangeInclusive<i32> =
 pub const LEAST_SPLIT: i32 = 100_000;
 /// The kerb radius a road's junction corners may be given, in millimetres: none (a sharp corner) to
 /// 60 m (about the most a corner can meet before the roads' edges that bound the arc run out), and
-/// the radius a road has unless set.
+/// the radius a road's end has unless set.
 pub const KERB_RADII: std::ops::RangeInclusive<i32> = 0..=60_000;
 pub const DEFAULT_KERB_RADIUS: i32 = 3000;
-/// The blend length a road's junctions may be given, in millimetres: 1 m (nearly abrupt) to 60 m
-/// (a long easing), and the length a road has unless set.
+/// The blend length a road's end may be given for its junction, in millimetres: 1 m (nearly
+/// abrupt) to 60 m (a long easing), and the length an end has unless set.
 pub const BLEND_LENGTHS: std::ops::RangeInclusive<i32> = 1000..=60_000;
 pub const DEFAULT_BLEND_LENGTH: i32 = 8000;
 /// The ground's width beyond the verge a road has unless a section says otherwise, in metres, and
@@ -169,7 +168,8 @@ const BANDS: usize = POINTS - 1;
 
 /// What a road line makes: its first section (the looks and widths the road has from its first
 /// point until another section says otherwise), the ground's picture, and the settings that hold for
-/// the whole line. The lines file writes the first section as the first point's `section`
+/// the whole line (a section's picture blend, and a kerb radius and junction blend of each end, are
+/// the sections' and the end points'). The lines file writes the first section as the first point's `section`
 /// (`road_file`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Road {
@@ -185,17 +185,9 @@ pub struct Road {
     /// cameras, the map and the computer drivers' line are its); a road that is not is a secondary
     /// road, laid with no route, which joins the roads it meets (`road_junction`).
     pub main: bool,
-    /// Whether the pictures blend where a section changes them, and over how far.
-    pub blend: PictureBlend,
     /// Whether the stage's timed places are given the game's own posts (`road_gates`): this road's
     /// start line, splits and finish line, when it is the main road.
     pub gates: bool,
-    /// The radius, in millimetres, of the kerbs round the corners where this road starts or ends on
-    /// another (a point's own `corner` overrides it); 0 is a sharp corner.
-    pub kerb_radius: i32,
-    /// The metres, in millimetres, over which this road eases between a junction's straight run and
-    /// its drawn curve.
-    pub blend_length: i32,
     /// For the main road: whether the road ends at its line's first and last points with its
     /// run-up and run-out inside the line, or goes on straight past them (`road_route`). A file
     /// that does not say is a road past its points, as it was built.
@@ -218,10 +210,7 @@ impl Default for Road {
             ground: Look::default(),
             split_every: 240_000,
             main: true,
-            blend: PictureBlend::default(),
             gates: true,
-            kerb_radius: DEFAULT_KERB_RADIUS,
-            blend_length: DEFAULT_BLEND_LENGTH,
             ends: RoadEnds::default(),
             land_step: DEFAULT_LAND_STEP,
             land_reach: None,
@@ -259,30 +248,11 @@ impl Road {
                 VERGES.end()
             ));
         }
-        if let Some(problem) = self.blend.problem(label) {
-            return Some(problem);
-        }
         if let Some(problem) = Grain::problem(
             self.land_step,
             land_reach_in_force(self.land_step, self.land_reach),
         ) {
             return Some(format!("{label}: {problem}"));
-        }
-        if !KERB_RADII.contains(&self.kerb_radius) {
-            return Some(format!(
-                "{label}: the kerb radius is {} mm, it must be {} to {}",
-                self.kerb_radius,
-                KERB_RADII.start(),
-                KERB_RADII.end()
-            ));
-        }
-        if !BLEND_LENGTHS.contains(&self.blend_length) {
-            return Some(format!(
-                "{label}: the blend length is {} mm, it must be {} to {}",
-                self.blend_length,
-                BLEND_LENGTHS.start(),
-                BLEND_LENGTHS.end()
-            ));
         }
         if self.split_every < LEAST_SPLIT {
             return Some(format!(
@@ -1875,6 +1845,9 @@ pub(super) struct Prep {
     /// `corner` of its first and last points where it meets another road (None where the point has
     /// none set: the junction palette's radius is taken).
     pub mouth: [Option<f64>; 2],
+    /// The metres over which the road eases between a junction's straight run and its drawn curve
+    /// at its start and at its end: the `junction_blend` of its first and last points.
+    pub blend: [f64; 2],
     /// What the line asks that the road may not be laid well with, told before it is laid.
     pub warnings: Vec<Warning>,
     /// The settings of the land beside the road, from the points that set them.
@@ -2057,6 +2030,11 @@ fn least_cuts(length: f64) -> usize {
 }
 
 impl Prep {
+    /// The longer of the road's two junction blends.
+    pub(super) fn widest_blend(&self) -> f64 {
+        self.blend[0].max(self.blend[1])
+    }
+
     pub(super) fn new(line: &Line, road: &Road) -> Result<Self, EditError> {
         let label = line.label();
         if let Some(why) = line.problem() {
@@ -2154,6 +2132,12 @@ impl Prep {
                 .collect(),
             mouth: [line.points.first(), line.points.last()]
                 .map(|p| p.and_then(|p| p.corner).map(|mm| f64::from(mm) / MM)),
+            blend: [line.points.first(), line.points.last()].map(|p| {
+                f64::from(
+                    p.and_then(|p| p.junction_blend)
+                        .unwrap_or(DEFAULT_BLEND_LENGTH),
+                ) / MM
+            }),
             land: LandAlong::default(),
         })
     }
@@ -3695,10 +3679,7 @@ pub fn build_stage_pictured(
             &preps[k].land,
         )?;
     }
-    let margin: Vec<f64> = preps
-        .iter()
-        .map(|p| f64::from(p.road.blend_length) / MM)
-        .collect();
+    let margin: Vec<f64> = preps.iter().map(Prep::widest_blend).collect();
     let fords: Vec<Vec<(f64, f64)>> = preps
         .iter()
         .map(|p| p.fords.iter().map(|f| f.dip.span()).collect())
@@ -4092,6 +4073,7 @@ pub(super) mod tests {
     use super::super::lines::Spec;
     use super::super::new_stage::{LEAST_SPAN, RUN_OUT};
     use super::super::over;
+    use super::super::road_blend::PictureBlend;
     use super::*;
 
     fn settings() -> Road {
@@ -5700,6 +5682,7 @@ pub(super) mod tests {
     fn town() -> RoadSection {
         RoadSection {
             run: Default::default(),
+            blend: Default::default(),
             road: section_look(0x45),
             verge: section_look(0x51),
             half_width: 5000,
@@ -5906,15 +5889,13 @@ pub(super) mod tests {
         let mut section = settings().first;
         section.road = section_look(0x45);
         section.verge = section_look(0x51);
+        section.blend = PictureBlend {
+            on: blend.is_some(),
+            length: blend.map_or(PictureBlend::default().length, |m| m * 1000),
+        };
         let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
         l.points[2].section = Some(section);
-        let road = Road {
-            blend: PictureBlend {
-                on: blend.is_some(),
-                length: blend.map_or(PictureBlend::default().length, |m| m * 1000),
-            },
-            ..settings()
-        };
+        let road = settings();
         l.spec = Spec::Road(road);
         (l, road)
     }
@@ -5989,6 +5970,78 @@ pub(super) mod tests {
             let last = faces.iter().rfind(|f| f.1 != 0).unwrap();
             assert!(last.2.iter().any(|&(x, o)| x > 399.9 && o >= 249));
         }
+    }
+
+    /// The road's faces that show a picture over their own, as the (nearest, farthest) x of their
+    /// corners in metres, for a line whose road goes 0x44, 0x45 at 400 m and 0x46 at 800 m with
+    /// the blends of the two sections (`None` off, else its metres).
+    fn blended_stretches(into_second: Option<i32>, into_third: Option<i32>) -> Vec<(f64, f64)> {
+        let blend = |m: Option<i32>| PictureBlend {
+            on: m.is_some(),
+            length: m.map_or(PictureBlend::default().length, |m| m * 1000),
+        };
+        let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0), (800, 0), (1000, 0)]);
+        for (k, texture, m) in [(2, 0x45, into_second), (4, 0x46, into_third)] {
+            let mut section = settings().first;
+            section.road = section_look(texture);
+            section.blend = blend(m);
+            l.points[k].section = Some(section);
+        }
+        let road = settings();
+        l.spec = Spec::Road(road);
+        let made = build(&l, &road).unwrap_or_else(|e| panic!("{e}"));
+        blended(&made, Band::Road)
+            .into_iter()
+            .filter(|f| f.1 != 0)
+            .map(|(_, _, corners)| {
+                let x = corners.iter().map(|c| c.0);
+                (
+                    x.clone().fold(f64::MAX, f64::min),
+                    x.fold(f64::MIN, f64::max),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_section_blends_over_its_own_length_or_not_at_all() {
+        let near = |stretches: &[(f64, f64)], from: f64, to: f64| {
+            stretches
+                .iter()
+                .any(|&(a, b)| a >= from - 1.0e-3 && b <= to + 1.0e-3)
+        };
+        // Only the second change blends: nothing before 800 m's section start but its blend.
+        let second_only = blended_stretches(None, Some(4));
+        assert!(near(&second_only, 796.0, 800.0), "{second_only:?}");
+        assert!(second_only.iter().all(|&(a, _)| a >= 796.0 - 1.0e-3));
+        // Only the first change blends.
+        let first_only = blended_stretches(Some(8), None);
+        assert!(near(&first_only, 392.0, 400.0), "{first_only:?}");
+        assert!(first_only.iter().all(|&(_, b)| b <= 400.0 + 1.0e-3));
+        // Both, over their own lengths.
+        let both = blended_stretches(Some(8), Some(4));
+        assert!(
+            near(&both, 392.0, 400.0) && near(&both, 796.0, 800.0),
+            "{both:?}"
+        );
+        assert!(both.iter().all(|&(a, b)| {
+            (a >= 392.0 - 1.0e-3 && b <= 400.0 + 1.0e-3)
+                || (a >= 796.0 - 1.0e-3 && b <= 800.0 + 1.0e-3)
+        }));
+        assert!(blended_stretches(None, None).is_empty());
+    }
+
+    #[test]
+    fn the_first_sections_blend_is_not_used() {
+        let mut road = settings();
+        road.first.blend = PictureBlend {
+            on: true,
+            length: 8000,
+        };
+        let (l, _) = switching(None);
+        let plain = build(&l, &settings()).unwrap_or_else(|e| panic!("{e}"));
+        let made = build(&l, &road).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(plain.image.pack(), made.image.pack());
     }
 
     #[test]

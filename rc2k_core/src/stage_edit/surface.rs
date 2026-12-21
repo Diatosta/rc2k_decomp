@@ -123,8 +123,16 @@ pub(super) struct SurfaceRoad {
     /// The cross-section from the way along the road it is at, ascending; between two the measures
     /// ease straight.
     pub sections: Vec<(f64, Section)>,
-    /// The metres beside a road it meets over which this road's surface gives way to it.
-    pub blend: f64,
+    /// The metres beside a road it meets over which this road's surface gives way to it, at the
+    /// road's start and at its end.
+    pub blend: [f64; 2],
+}
+
+impl SurfaceRoad {
+    /// The longer of the road's two blends: what it gives way over where no end is told apart.
+    fn widest_blend(&self) -> f64 {
+        self.blend[0].max(self.blend[1])
+    }
 }
 
 /// A place of the plan seen from a road.
@@ -363,7 +371,10 @@ impl Surface {
     pub(super) fn new(roads: Vec<SurfaceRoad>) -> Result<Self, EditError> {
         let mut laid = Vec::with_capacity(roads.len());
         for (n, road) in roads.into_iter().enumerate() {
-            if road.centre.len() < 2 || road.sections.is_empty() || road.blend <= 0.0 {
+            if road.centre.len() < 2
+                || road.sections.is_empty()
+                || road.blend.iter().any(|&b| b <= 0.0)
+            {
                 return Err(EditError::new(format!(
                     "road {n} has no surface: it needs two places, a cross-section and a blend length over 0 m"
                 )));
@@ -499,7 +510,7 @@ impl Surface {
             let share = if on.contains(&j) {
                 1.0
             } else if let Some(&i) = on.iter().find(|&&i| self.joined[i][j]) {
-                smooth(1.0 - self.roads[j].away(&places[j]) / self.roads[i].road.blend)
+                smooth(1.0 - self.roads[j].away(&places[j]) / self.roads[i].road.widest_blend())
             } else {
                 continue;
             };
@@ -577,7 +588,7 @@ impl Surface {
                     } else {
                         road.length() - place.way
                     };
-                    taper *= smooth(way / road.road.blend);
+                    taper *= smooth(way / road.road.blend[end]);
                 }
             }
             weight *= taper;
@@ -592,7 +603,7 @@ impl Surface {
                 edge,
                 foot,
                 share: taper,
-                blend: road.road.blend,
+                blend: road.road.widest_blend(),
             });
         }
         let mut height = if weights > NO_WEIGHT {
@@ -727,7 +738,7 @@ mod tests {
             profile: Profile::new(knots.iter().map(|&(w, h)| (w, h + FLAT)).collect()),
             flat: FLAT,
             sections: vec![(0.0, section)],
-            blend: DEFAULT_BLEND,
+            blend: [DEFAULT_BLEND; 2],
         }
     }
 
@@ -944,6 +955,38 @@ mod tests {
         assert!(both.height([0.0, 5.0 + DEFAULT_BLEND / 2.0]) < 12.0);
         assert!(both.height([0.0, 5.0 + DEFAULT_BLEND / 2.0]) > 0.0);
         assert_eq!(both.height([0.0, 5.0 + DEFAULT_BLEND]), 0.0);
+    }
+
+    #[test]
+    fn the_host_gives_way_to_a_road_over_the_longer_of_that_roads_two_blends() {
+        let with = |blend: [f64; 2]| {
+            let mut arm = level([0.0, 0.0], [0.0, 150.0], 0.0);
+            arm.blend = blend;
+            Surface::new(vec![level([-150.0, 0.0], [150.0, 0.0], 12.0), arm]).unwrap()
+        };
+        // 10 m from the host's edge the host no longer shows through under a blend of 8 m, or
+        // of 4 and 8 m, and still does under 20 m at either end.
+        let at = |surface: &Surface| surface.height([0.0, 5.0 + 10.0]);
+        assert_eq!(at(&with([8.0; 2])), 0.0);
+        assert_eq!(at(&with([4.0, 8.0])), 0.0);
+        assert!(at(&with([4.0, 20.0])) > 0.0);
+        assert_eq!(at(&with([4.0, 20.0])), at(&with([20.0, 4.0])));
+    }
+
+    #[test]
+    fn the_ground_of_a_road_ending_on_another_tapers_over_the_blend_of_that_end_only() {
+        // The side road starts (its end 0) on the host; its other end is free.
+        let ground = |blend: [f64; 2]| {
+            let mut arm = level([0.0, 0.0], [0.0, 150.0], 0.0);
+            arm.blend = blend;
+            let surface =
+                Surface::new(vec![level([-150.0, 0.0], [150.0, 0.0], 12.0), arm]).unwrap();
+            [3.0, 6.0, 9.0].map(|way| surface.ground_at([12.0, 5.0 + way]).unwrap())
+        };
+        // The longer blend is the same in all three, so only the end's own taper differs.
+        let both_long = ground([30.0, 30.0]);
+        assert_ne!(ground([3.0, 30.0]), both_long);
+        assert_eq!(ground([30.0, 3.0]), both_long);
     }
 
     #[test]

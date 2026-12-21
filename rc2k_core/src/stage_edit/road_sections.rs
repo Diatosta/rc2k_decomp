@@ -15,7 +15,7 @@
 
 use super::land_ease::{SetLand, SideLandAt};
 use super::look::Look;
-use super::road_blend::{self, Ahead};
+use super::road_blend::{self, Ahead, PictureBlend};
 use super::road_line::Road;
 use super::road_looks::{PictureTurn, PictureTurns};
 use super::road_over::{DEFAULT_KERB_ANGLE, Fade, Fades};
@@ -287,6 +287,11 @@ pub struct RoadSection {
     /// How the pictures over the road, the verge, the sidewalk's top and the ground fade.
     #[serde(default, skip_serializing_if = "Fades::is_default")]
     pub fades: Fades,
+    /// Whether the pictures blend into this section's where the section before it changes them,
+    /// and over how far back from this section's start. (The line's first section has nothing
+    /// before it, so its blend is not used.)
+    #[serde(default, skip_serializing_if = "PictureBlend::is_default")]
+    pub blend: PictureBlend,
 }
 
 /// The section a road line starts with before its pictures are chosen: no pictures yet, a road 8 m
@@ -306,6 +311,7 @@ impl Default for RoadSection {
             land_left: None,
             turns: PictureTurns::default(),
             fades: Fades::default(),
+            blend: PictureBlend::default(),
         }
     }
 }
@@ -425,6 +431,9 @@ impl RoadSection {
                 super::road_line::HALF_WIDTHS.start(),
                 super::road_line::HALF_WIDTHS.end()
             ));
+        }
+        if let Some(problem) = self.blend.problem(label) {
+            return Some(problem);
         }
         if !super::road_line::VERGES.contains(&self.verge_width) {
             return Some(format!(
@@ -567,8 +576,6 @@ pub struct Along {
     /// What the road is from its first point to the next section: the line's first section.
     base: RoadSection,
     starts: Vec<Start>,
-    /// The way over which the pictures blend where a section changes them, in metres (0: they cut).
-    blend: f64,
 }
 
 /// The share of the way through an ease: smooth, level at both ends.
@@ -608,11 +615,7 @@ impl Along {
                     .map_or(EASE, |next| (next.0 - list[k].0).min(EASE)),
             })
             .collect();
-        Self {
-            base,
-            starts,
-            blend: road.blend.metres(),
-        }
+        Self { base, starts }
     }
 
     /// These sections with the ease of every section that starts within a hair of one of `ways`
@@ -713,7 +716,8 @@ impl Along {
     /// it changes (none if the blend is off or the section keeps every picture).
     fn blend_towards(&self, k: usize) -> Option<(f64, Ahead)> {
         let next = self.starts.get(k)?;
-        if self.blend <= 0.0 {
+        let blend = next.section.blend.metres();
+        if blend <= 0.0 {
             return None;
         }
         let (was, now) = (self.section_before(k), &next.section);
@@ -734,7 +738,7 @@ impl Along {
             return None;
         }
         let from = road_blend::blend_start(
-            self.blend,
+            blend,
             k.checked_sub(1).map(|j| self.starts[j].way),
             next.way,
         );
@@ -883,7 +887,6 @@ mod tests {
             ground: look(3),
             split_every: 240_000,
             main: true,
-            blend: Default::default(),
             gates: true,
             ..Road::default()
         }
@@ -892,6 +895,7 @@ mod tests {
     fn town() -> RoadSection {
         RoadSection {
             run: Default::default(),
+            blend: Default::default(),
             road: look(10),
             verge: look(11),
             half_width: 5000,

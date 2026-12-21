@@ -3,7 +3,8 @@
 //! A road line keeps its looks in sections, and always has a first one: in memory it is the road's
 //! `first`, in the file the first point's `section`. The line itself writes only what holds for the
 //! whole line (the ground's picture, the main road, the splits' spacing, the ends, the junctions,
-//! the land, the kerb radius, the blends, the gates).
+//! the land, the gates). A section keeps its own picture blend, and an end point its own kerb radius
+//! (`corner`) and junction blend (`junction_blend`).
 //!
 //! A file written before had the looks on the line (`road`, `verge`, `half_width`, `verge_width`,
 //! `turns`, `fades`): they are read as the first section, which the road was made with when the first
@@ -12,6 +13,11 @@
 //! reading is told (`Upgrade`), so that the editor says the file will be written in the new shape;
 //! the check number of what a built line was made from is carried over to the new shape when it
 //! matched the old one, so that a line read so is still built.
+//!
+//! A file written before the picture blend was a section's, and the kerb radius and junction blend
+//! a road end's, had those three on the line (`blend`, `kerb_radius`, `blend_length`): they are read
+//! as the blend of every section after the first, and as the kerb radius (of a secondary road) and
+//! junction blend of both ends, which builds the same stage.
 
 use super::EditError;
 use super::land_grain::DEFAULT_LAND_STEP;
@@ -63,20 +69,17 @@ pub struct RoadText {
     pub turns: Option<PictureTurns>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fades: Option<Fades>,
-    #[serde(default, skip_serializing_if = "PictureBlend::is_default")]
-    pub blend: PictureBlend,
+    /// Older shape: the picture blend of every section after the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<PictureBlend>,
     #[serde(default = "yes")]
     pub gates: bool,
-    #[serde(
-        default = "default_kerb_radius",
-        skip_serializing_if = "is_default_kerb_radius"
-    )]
-    pub kerb_radius: i32,
-    #[serde(
-        default = "default_blend_length",
-        skip_serializing_if = "is_default_blend_length"
-    )]
-    pub blend_length: i32,
+    /// Older shape: the kerb radius of a secondary road's ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kerb_radius: Option<i32>,
+    /// Older shape: the junction blend of both ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend_length: Option<i32>,
     /// Retired: which of two builders laid the stage's junctions, and what one of them showed in
     /// its rounded corners (there is one builder now). Read, told (`Upgrade::JunctionKeys`) and
     /// passed over: a line saved with either is not what its stage was made from, so its check
@@ -126,28 +129,12 @@ fn is_yes(value: &bool) -> bool {
     *value
 }
 
-fn default_kerb_radius() -> i32 {
-    DEFAULT_KERB_RADIUS
-}
-
-fn is_default_kerb_radius(mm: &i32) -> bool {
-    *mm == DEFAULT_KERB_RADIUS
-}
-
 fn default_land_step() -> i32 {
     DEFAULT_LAND_STEP
 }
 
 fn is_default_land_step(mm: &i32) -> bool {
     *mm == DEFAULT_LAND_STEP
-}
-
-fn default_blend_length() -> i32 {
-    DEFAULT_BLEND_LENGTH
-}
-
-fn is_default_blend_length(mm: &i32) -> bool {
-    *mm == DEFAULT_BLEND_LENGTH
 }
 
 impl RoadText {
@@ -164,10 +151,10 @@ impl RoadText {
             main: road.main,
             turns: None,
             fades: None,
-            blend: road.blend,
+            blend: None,
             gates: road.gates,
-            kerb_radius: road.kerb_radius,
-            blend_length: road.blend_length,
+            kerb_radius: None,
+            blend_length: None,
             junctions: None,
             corner_fill: None,
             ends: road.ends,
@@ -207,23 +194,58 @@ impl RoadText {
             ground: self.ground,
             split_every: self.split_every,
             main: self.main,
-            blend: self.blend,
             gates: self.gates,
-            kerb_radius: self.kerb_radius,
-            blend_length: self.blend_length,
             ends: self.ends,
             land_step: self.land_step,
             land_reach: self.land_reach,
         }
     }
 
-    /// The settings as the older shape wrote them, for its check number: a turn or fade left at
-    /// what it is unless set was not written.
+    /// The settings as the older shape wrote them, for its check number: a turn, fade, blend,
+    /// kerb radius or junction blend left at what it is unless set was not written.
     fn as_written_before(&self) -> Self {
         Self {
             turns: self.turns.filter(|t| !t.is_default()),
             fades: self.fades.filter(|f| !f.is_default()),
+            blend: self.blend.filter(|b| !b.is_default()),
+            kerb_radius: self.kerb_radius.filter(|&mm| mm != DEFAULT_KERB_RADIUS),
+            blend_length: self.blend_length.filter(|&mm| mm != DEFAULT_BLEND_LENGTH),
             ..self.clone()
+        }
+    }
+
+    /// Whether the settings have a key that the picture blend, the kerb radius and the junction
+    /// blend were written under before they were a section's and an end's.
+    fn has_line_wide_keys(&self) -> bool {
+        self.blend.is_some() || self.kerb_radius.is_some() || self.blend_length.is_some()
+    }
+
+    /// Puts the line-wide picture blend, kerb radius and junction blend of the older shape where
+    /// they live now: the blend on every section after the first (`points` hold those of the
+    /// points after the first, whose section the first is), the kerb radius (of a secondary road)
+    /// and the junction blend on both end points, where an end has none of its own.
+    fn move_line_wide(&self, points: &mut [LinePoint]) {
+        if let Some(blend) = self.blend {
+            for section in points.iter_mut().filter_map(|p| p.section.as_mut()) {
+                section.blend = blend;
+            }
+        }
+        // (A road's own kerb radius matters at the ends of a secondary road only: the mouths where
+        // it meets another.)
+        let kerb = self
+            .kerb_radius
+            .filter(|&mm| !self.main && mm != DEFAULT_KERB_RADIUS);
+        let blend = self.blend_length.filter(|&mm| mm != DEFAULT_BLEND_LENGTH);
+        let last = points.len().saturating_sub(1);
+        for end in [0, last] {
+            if let Some(p) = points.get_mut(end) {
+                if let Some(mm) = kerb {
+                    p.corner = p.corner.or(Some(mm));
+                }
+                if let Some(mm) = blend {
+                    p.junction_blend = p.junction_blend.or(Some(mm));
+                }
+            }
         }
     }
 }
@@ -269,6 +291,10 @@ pub enum Upgrade {
     /// The line had a retired key of the junctions' builders (`junctions`, `corner_fill`): it is
     /// passed over, and not written again.
     JunctionKeys,
+    /// The line had the picture blend, the kerb radius or the junction blend on the line itself:
+    /// they are the sections' and the ends' now, read as the same on each, and the next save
+    /// writes them so.
+    SettingsMoved,
 }
 
 /// A line read in an older shape: its label and what there is to tell.
@@ -291,7 +317,15 @@ impl ReadNote {
 
     /// Whether it tells of a line written in the older shape (else of a retired key).
     pub fn older_shape(&self) -> bool {
-        !matches!(self.upgrade, Upgrade::LandKey | Upgrade::JunctionKeys)
+        !matches!(
+            self.upgrade,
+            Upgrade::LandKey | Upgrade::JunctionKeys | Upgrade::SettingsMoved
+        )
+    }
+
+    /// Whether it tells of the settings moved from the line to its sections and ends.
+    pub fn settings_moved(&self) -> bool {
+        self.upgrade == Upgrade::SettingsMoved
     }
 }
 
@@ -304,6 +338,9 @@ impl Upgrade {
             ),
             Upgrade::JunctionKeys => format!(
                 "{label} has a retired key of the junctions' builders (`junctions` or `corner_fill`): it is passed over (every junction is laid as a middle the roads end at) and the next save writes the line without it; Apply builds the stage's junctions so"
+            ),
+            Upgrade::SettingsMoved => format!(
+                "{label} has the picture blend, the kerb radius or the junction blend on the line itself: they are each section's and each end's now (read as the same on every one, so the road is built the same) and the next save writes the line so"
             ),
             Upgrade::LooksMoved => format!(
                 "{label} was saved before every road line had a first section: its looks are the section at point 1 now (the road is built the same)"
@@ -341,6 +378,9 @@ pub struct Read {
     pub retired_land: bool,
     /// Whether the line had a retired key of the junctions' builders (`Upgrade::JunctionKeys`).
     pub retired_junctions: bool,
+    /// Whether the line had the picture blend, kerb radius or junction blend on the line itself
+    /// (`Upgrade::SettingsMoved`).
+    pub moved_settings: bool,
 }
 
 /// The line `label` as the file has it: `spec`, `points`, its check number `made_for` and its `tie`.
@@ -385,11 +425,17 @@ pub fn read(
         }
     };
     let spec = Spec::Road(text.road(first));
+    // The line-wide blend, kerb radius and junction blend go to the sections and the ends.
+    let moved = text.has_line_wide_keys();
+    let mut moved_points = points.clone();
+    if moved {
+        text.move_line_wide(&mut moved_points);
+    }
     // A line built in the older shape, or with the retired key of the land it still has, is built
     // in the new: what it was made from is the same.
     let made_for = match made_for {
-        Some(old) if upgrade.is_some() || same_land => {
-            let (before, written) = if upgrade.is_some() {
+        Some(old) if upgrade.is_some() || same_land || moved => {
+            let (before, written) = if upgrade.is_some() || moved {
                 let mut before = points.clone();
                 if let (Some(p), Some(_)) = (before.first_mut(), own) {
                     p.section = own;
@@ -406,7 +452,7 @@ pub fn read(
             };
             let was = super::lines::fingerprint_of(&before, &written, tie);
             if was == old {
-                let (now_spec, now_points) = spec_text(&spec, &points);
+                let (now_spec, now_points) = spec_text(&spec, &moved_points);
                 Some(super::lines::fingerprint_of(&now_points, &now_spec, tie))
             } else {
                 Some(old)
@@ -416,11 +462,12 @@ pub fn read(
     };
     Ok(Read {
         spec,
-        points,
+        points: moved_points,
         made_for,
         upgrade,
         retired_land,
         retired_junctions,
+        moved_settings: moved,
     })
 }
 
@@ -432,6 +479,7 @@ fn plain(spec: Spec, points: Vec<LinePoint>, made_for: Option<u32>) -> Read {
         upgrade: None,
         retired_land: false,
         retired_junctions: false,
+        moved_settings: false,
     }
 }
 
@@ -460,6 +508,7 @@ impl RoadMadeText {
             None => self.road.section,
         };
         let first = own.or(legacy).unwrap_or_default();
+        self.road.move_line_wide(&mut points);
         Ok(super::lines::RoadMade {
             points,
             road: self.road.road(first),
@@ -647,6 +696,113 @@ smooth = true
             ]
         );
         assert!(!notes[0].let_go() && notes[1].let_go());
+    }
+
+    /// `line` as a file of the shape that had the picture blend, the kerb radius and the junction
+    /// blend on the line would have it (`extra` is more of the line's own keys).
+    fn with_line_wide_keys(line: &Line, extra: &str) -> String {
+        let text = toml::to_string(&LineText::of(line)).unwrap();
+        // (Keys of the line go before its tables.)
+        text.replacen(
+            "kind = \"road\"\n",
+            &format!(
+                "kind = \"road\"\n{extra}\nblend = {{ on = true, length = 3000 }}\nkerb_radius = 7000\nblend_length = 12000\n"
+            ),
+            1,
+        )
+    }
+
+    #[test]
+    fn the_line_wide_blend_kerb_radius_and_junction_blend_are_read_as_every_sections_and_both_ends()
+    {
+        let mut line = straight(5);
+        let section = RoadSection {
+            road: look(4, 9),
+            ..RoadSection::default()
+        };
+        line.points[2].section = Some(section);
+        line.points[4].section = Some(section);
+        let Spec::Road(mut road) = line.spec else {
+            unreachable!()
+        };
+        road.main = false;
+        line.spec = Spec::Road(road);
+        let old = with_line_wide_keys(&line, "");
+        // (The keys are not toml's own order of a table: they sit in the file's line table.)
+        assert!(old.contains("kerb_radius = 7000"), "{old}");
+        let mut notes = Vec::new();
+        let moved = read(&old, &mut notes);
+        let blend = PictureBlend {
+            on: true,
+            length: 3000,
+        };
+        // Every section after the first has the blend; the first has nothing before it.
+        assert_eq!(road_of(&moved).first.blend, PictureBlend::default());
+        for k in [2, 4] {
+            assert_eq!(moved.points[k].section.map(|s| s.blend), Some(blend), "{k}");
+        }
+        // Both ends have the kerb radius (a secondary road's) and the junction blend; no other point.
+        for (k, p) in moved.points.iter().enumerate() {
+            let end = k == 0 || k == 4;
+            assert_eq!(p.corner, end.then_some(7000), "{k}");
+            assert_eq!(p.junction_blend, end.then_some(12_000), "{k}");
+        }
+        assert_eq!(
+            notes,
+            [ReadNote {
+                line: "Secondary road line 1".to_owned(),
+                upgrade: Upgrade::SettingsMoved,
+            }]
+        );
+        assert!(notes[0].settings_moved() && !notes[0].older_shape());
+        // Written again, the line has none of the three keys of the line, and reads back as it is.
+        let text = toml::to_string(&LineText::of(&moved)).unwrap();
+        let table: toml::Table = text.parse().unwrap();
+        for key in ["blend", "kerb_radius", "blend_length"] {
+            assert!(!table.contains_key(key), "{key} on the line: {text}");
+        }
+        assert!(text.contains("junction_blend = 12000"), "{text}");
+        let mut again = Vec::new();
+        assert_eq!(read(&text, &mut again), moved);
+        assert!(again.is_empty(), "{again:?}");
+    }
+
+    #[test]
+    fn a_main_roads_line_wide_kerb_radius_sets_no_point_and_defaults_set_nothing() {
+        let main = straight(3);
+        let old = with_line_wide_keys(&main, "");
+        let moved = read(&old, &mut Vec::new());
+        assert!(moved.points.iter().all(|p| p.corner.is_none()));
+        assert_eq!(moved.points[0].junction_blend, Some(12_000));
+        assert_eq!(moved.points[2].junction_blend, Some(12_000));
+        // The defaults of the old shape (not written then) leave the ends as they are.
+        let plain = read_defaults(&main);
+        assert!(
+            plain
+                .points
+                .iter()
+                .all(|p| p.corner.is_none() && p.junction_blend.is_none())
+        );
+    }
+
+    fn read_defaults(line: &Line) -> Line {
+        let text = toml::to_string(&LineText::of(line)).unwrap();
+        let old = text.replacen(
+            "kind = \"road\"\n",
+            "kind = \"road\"\nkerb_radius = 3000\nblend_length = 8000\n",
+            1,
+        );
+        read(&old, &mut Vec::new())
+    }
+
+    #[test]
+    fn an_end_keeps_its_own_values_over_the_line_wide_ones() {
+        let mut line = straight(3);
+        line.points[0].junction_blend = Some(5000);
+        let old = with_line_wide_keys(&line, "");
+        let moved = read(&old, &mut Vec::new());
+        assert_eq!(moved.points[0].junction_blend, Some(5000));
+        assert_eq!(moved.points[2].junction_blend, Some(12_000));
     }
 
     #[test]

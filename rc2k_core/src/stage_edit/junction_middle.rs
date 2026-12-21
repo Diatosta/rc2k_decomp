@@ -23,7 +23,7 @@ use super::junction_patch::{Input, Meeting, MeetingLeg, PieceTile, Tile, metres,
 use super::junction_piece::{self, Arm, ArmSide, Face, Lift, Piece, What};
 use super::look::Look;
 use super::new_stage::HEIGHT;
-use super::road_line::{Band, Laid, Mitre, Prep, V2, dist, side_of, sub};
+use super::road_line::{Band, DEFAULT_KERB_RADIUS, Laid, Mitre, Prep, V2, dist, side_of, sub};
 use super::road_rivals::Footprint;
 
 /// How near its wanted place a cut of a road must be to be the arm's end line, in metres (a cut
@@ -91,7 +91,7 @@ fn radius_between(
     let of = |leg: &MeetingLeg| -> f64 {
         let prep = &preps[leg.road];
         match leg.end {
-            Some(end) => prep.mouth[end].unwrap_or(f64::from(prep.road.kerb_radius) / 1000.0),
+            Some(end) => prep.mouth[end].unwrap_or(f64::from(DEFAULT_KERB_RADIUS) / 1000.0),
             None if leg.goes_on => 0.0,
             None => prep.mouth[0].unwrap_or(0.0),
         }
