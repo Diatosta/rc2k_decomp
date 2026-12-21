@@ -631,6 +631,9 @@ pub(crate) fn draw(
                     }
                 }
                 let started = Instant::now();
+                // The average of the mod's HUD time counts what the game's thread ran for the
+                // call, not the clock: a machine busy with other work does not slow the mod's HUD.
+                let cost = super::call_clock::work_started();
                 let result = super::session::call(
                     o,
                     &piece.mod_id,
@@ -649,10 +652,10 @@ pub(crate) fn draw(
                 // A call that ran on the program's reserve is a larger job done once in a while:
                 // the reserve bounds it, and the average of the mod's HUD time does not count it;
                 // nor an abandoned call, which has had its own consequence (the program made
-                // again) and whose time may be a stall of the whole game.
+                // again).
                 if !super::session::hud_call_uncounted(&piece.mod_id) {
                     *spent.entry(piece.mod_id.clone()).or_default() +=
-                        started.elapsed().as_micros() as u64;
+                        cost.elapsed().as_micros() as u64;
                 }
                 match result {
                     CallResult::Reply(Decoded::Draw(list)) => {

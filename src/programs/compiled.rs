@@ -16,13 +16,16 @@
 //!   another count than the interpreter's (its own internal instructions); allowances and costs are
 //!   the interpreter's units, turned into the engine's and back at a measured rate
 //!   ([`GAME_UNITS_PER_OPERATORS`]);
-//! - the clock and the player's cancel are looked at whenever the engine's epoch has moved on, at
-//!   the start of each function and the head of each loop: a thread moves it on every [`TICK`] while
-//!   a call runs, and sleeps while none does.
+//! - the call's time and the player's cancel are looked at whenever the engine's epoch has moved
+//!   on, at the start of each function and the head of each loop: a thread moves it on every
+//!   [`TICK`] of the clock while a call runs, and sleeps while none does. The tick only wakes the
+//!   look; what is compared with the limit is the processor time the call's thread ran
+//!   (`call_clock`), so a call the system set aside while the clock ran on is not stopped for it.
 
+use super::call_clock::CallClock;
 use super::runtime::{
     CallOutput, CallOver, Limits, ProgramError, ProgramInstance, ProgramRuntime, Stats,
-    UNREADABLE_FILE, check_input, output_refusal, over,
+    UNREADABLE_FILE, check_input, millis, output_refusal, over,
 };
 use rc2k_core::programs::host::{Host, guest_range, output_at};
 #[cfg(test)]
@@ -38,7 +41,7 @@ use rc2k_program::api::{
 };
 use rc2k_program::kind::Kind;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use wasmtime::{
     Caller, Config, Engine, Error, ExternType, FuncType, Linker, Memory, Module, OptLevel, Store,
     StoreLimits, StoreLimitsBuilder, Strategy, Trap, TypedFunc, UpdateDeadline, ValType,
@@ -53,7 +56,7 @@ const PAGE: u64 = 1 << 16;
 /// thread, 2 MiB), with room for the game's frames above it.
 const MAX_NATIVE_STACK_BYTES: usize = 1 << 20;
 
-/// How often the clock and the cancel are looked at while a call runs.
+/// How often a running call looks at its time (its processor time) and the cancel.
 const TICK: Duration = Duration::from_millis(10);
 
 /// What this engine's units (its fuel) are worth in the game's, the interpreter's instructions:
@@ -247,14 +250,14 @@ struct State {
     host: Host,
     limits: StoreLimits,
     memory: Option<Memory>,
-    /// When the call that runs must have ended (none before the first call).
-    deadline: Option<Instant>,
+    /// The clock of the call that runs (none before the first call).
+    clock: Option<CallClock>,
 }
 
 impl State {
     /// Whether the call that runs is over already: cancelled by the player, or past its time.
     fn call_is_over(&self) -> bool {
-        self.host.control().is_cancelled() || self.deadline.is_some_and(|end| Instant::now() >= end)
+        self.host.control().is_cancelled() || self.clock.is_some_and(|clock| clock.is_over())
     }
 }
 
@@ -290,7 +293,7 @@ impl ProgramRuntime for Compiled {
                     .trap_on_grow_failure(false)
                     .build(),
                 memory: None,
-                deadline: None,
+                clock: None,
             },
         );
         store.limiter(|state| &mut state.limits);
@@ -681,7 +684,6 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
 /// What one call of the program has left to spend, in the engine's units.
 #[derive(Default)]
 struct Budget {
-    started: Option<Instant>,
     /// Units the call may still run.
     left: u64,
     used: u64,
@@ -707,17 +709,16 @@ struct Running {
 impl Running {
     /// A call starts: its fuel and its clock are the limits'.
     fn begin(&mut self) {
-        let now = Instant::now();
-        self.store.data_mut().deadline = now.checked_add(self.limits.time);
+        self.store.data_mut().clock = Some(CallClock::start(self.limits.time));
         self.budget = Budget {
-            started: Some(now),
             left: to_operators(self.limits.fuel),
             used: 0,
         };
     }
 
-    fn elapsed(&self) -> Duration {
-        self.budget.started.map_or(Duration::ZERO, |s| s.elapsed())
+    /// The call's clock (none before the first call).
+    fn clock(&self) -> Option<CallClock> {
+        self.store.data().clock
     }
 
     /// Puts what the call has left into the engine's count, before the module runs.
@@ -776,7 +777,7 @@ impl Running {
         if self.store.data().host.control().is_cancelled() {
             return Err(ProgramError::Cancelled);
         }
-        if self.elapsed() > self.limits.time {
+        if self.clock().is_some_and(|clock| clock.is_over()) {
             return Err(ProgramError::TookTooLong(self.limits.time));
         }
         if self.budget.left == 0 {
@@ -882,7 +883,8 @@ impl Running {
         Stats {
             fuel: to_game_units(self.budget.used),
             memory: self.memory.data_size(&self.store) as u64,
-            millis: u64::try_from(self.elapsed().as_millis()).unwrap_or(u64::MAX),
+            millis: millis(self.clock().map(|clock| clock.wall())),
+            cpu_millis: millis(self.clock().map(|clock| clock.used())),
             reads,
             bytes_read,
         }
@@ -968,6 +970,7 @@ mod tests {
     use super::*;
     use crate::programs::tests::{CALL_OK, INIT_OK, host_with, module, quick};
     use rc2k_core::programs::control::Control;
+    use std::time::Instant;
 
     /// A call that runs a loop `$len` times over (the input's length) and calls a function in it.
     const LOOPING: &str = "(local $n i32)
@@ -1046,7 +1049,7 @@ mod tests {
     }
 
     #[test]
-    fn a_call_past_its_time_is_stopped_by_the_clock() {
+    fn a_call_past_its_time_is_stopped() {
         for metering in [Metering::Engine, Metering::Unmetered] {
             let wasm = module(INIT_OK, "(loop $ever (br $ever)) (i32.const 0)", "");
             let limits = Limits {
@@ -1062,6 +1065,7 @@ mod tests {
                 ProgramError::TookTooLong(limits.time),
                 "{metering:?}"
             );
+            assert!(begun.elapsed() >= limits.time, "{metering:?}");
             assert!(begun.elapsed() < Duration::from_secs(2), "{metering:?}");
         }
     }

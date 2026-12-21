@@ -488,3 +488,19 @@ pub fn on_main_thread() -> bool {
     // SAFETY: `pthread_main_np` takes nothing and only reads the calling thread's identity.
     unsafe { libc::pthread_main_np() != 0 }
 }
+
+/// The processor time the calling thread has run, in nanoseconds
+/// (`clock_gettime(CLOCK_THREAD_CPUTIME_ID)`); None where the system refuses that clock.
+pub fn thread_cpu_nanos() -> Option<u64> {
+    let mut at = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `at` is a local record the call fills.
+    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut at) } != 0 {
+        return None;
+    }
+    let seconds = u64::try_from(at.tv_sec).ok()?;
+    let nanos = u64::try_from(at.tv_nsec).ok()?;
+    seconds.checked_mul(1_000_000_000)?.checked_add(nanos)
+}

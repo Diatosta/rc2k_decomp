@@ -1834,7 +1834,7 @@ A list says how long it is good for with `Meta`:
 for it. A drawing that waits for one it did not ask for, or for none (`HudInputs::NONE`), is refused ("which its piece
 did not ask for"), and the frame is skipped ([What stops a program](#what-stops-a-program)).
 `rate_divisor` (1 to 8) asks to be called every that many frames. The game keeps the average time of a mod's HUD calls
-over 60 frames. Past 1.5 ms it halves the rate the mod is called at (down to every 8th frame) and shows a notice once.
+over 60 frames, in processor time of the game's thread (the time the game waited for the system is not counted). Past 1.5 ms it halves the rate the mod is called at (down to every 8th frame) and shows a notice once.
 A call that ran on into its piece's reserve, and a call that was stopped (the program is made again), are left out of
 the average.
 
@@ -2207,11 +2207,17 @@ makes the race a teleported one: it does not count and its replay is not saved b
 
 ## Calls, allowances and what stops a program
 
-| Call | Instructions | Wall time | Output |
+| Call | Instructions | Processor time | Output |
 | --- | --- | --- | --- |
 | Start-up (`rc2k_init`) | 200 million | 5 s | 256 KB |
 | A menu, page or debug call, a race's news | 20 million | 0.5 s | 256 KB |
 | A HUD frame | 400 000, and the piece's reserve of 8 million ([HUD pieces at the limit](#hud-pieces-at-the-limit)) | 0.1 s | 16 KB |
+
+The time of a call is the processor time of the game's thread while it runs the call: the call itself, and the game's
+work for it (the files it reads, the texts it measures). The time the system gives other programs while the game waits
+is not counted, so a busy machine slows a call down by the clock but never stops it; a call that runs on (a loop that
+does not end) is stopped once it has run its time. In the browser, which gives no thread's processor time, the time is
+the clock's (the program log says so at the first call).
 
 The instance may grow to 64 MB. A program reads these numbers, and the store's, from `rc2k_program::limits`
 (`INIT_FUEL`, `INTERFACE_FUEL_PER_CALL`, `HUD_FUEL_PER_CALL`, `INTERFACE_MEMORY_BYTES`, `MAX_STORE_VALUE_BYTES`, ...). Queries: 8 and 256 KB a call; 64 and 4 MB at start-up.

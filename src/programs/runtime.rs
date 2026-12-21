@@ -19,7 +19,8 @@ pub struct Limits {
     /// interpreter's own instructions; the compiled engine counts the module's operators and turns
     /// them into these at a fixed rate).
     pub fuel: u64,
-    /// The clock, from the call's start to its end.
+    /// The processor time the thread that runs the call may give it (`call_clock`): the time the
+    /// system gives other work while the call waits is not counted.
     pub time: Duration,
     /// The bytes the module's memory may grow to (fixed when the instance is made).
     pub memory: u64,
@@ -46,10 +47,20 @@ pub struct Stats {
     pub fuel: u64,
     /// The module's memory at the end, in bytes.
     pub memory: u64,
+    /// The clock's time from the call's start to its end, in milliseconds.
     pub millis: u64,
+    /// The processor time the call ran (what its time limit holds), in milliseconds.
+    pub cpu_millis: u64,
     /// `read` and `size` calls, and the bytes the reads copied.
     pub reads: u32,
     pub bytes_read: u64,
+}
+
+/// A call's time in whole milliseconds (none: 0, a call that has not begun).
+pub(super) fn millis(time: Option<Duration>) -> u64 {
+    time.map_or(0, |time| {
+        u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
+    })
 }
 
 /// What a handler gave back.
@@ -151,7 +162,11 @@ impl fmt::Display for ProgramError {
             }
             Self::Trap(what) => write!(f, "stopped: {what}"),
             Self::OutOfFuel => f.write_str("ran more instructions than a call may"),
-            Self::TookTooLong(limit) => write!(f, "took too long (limit {} ms)", limit.as_millis()),
+            Self::TookTooLong(limit) => write!(
+                f,
+                "took too long (limit {} ms of processor time)",
+                limit.as_millis()
+            ),
             Self::OutOfMemory(limit) => {
                 write!(f, "needed more memory than the {} MB allowed", limit >> 20)
             }

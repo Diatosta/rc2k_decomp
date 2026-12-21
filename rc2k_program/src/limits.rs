@@ -20,6 +20,12 @@
 //! - The limits of **what the game tells** a program (the cars of a HUD call, the splits of a
 //!   car) are the most it gives; a program has nothing to keep to.
 //!
+//! **The time limits** of a call (the `_MILLIS` and `_SECONDS` constants) are processor time: what
+//! the thread that runs the call (the game's own, or a course build's) ran for it, not the clock.
+//! A machine busy with other programs makes a call take longer by the clock, never past its limit;
+//! only a call that itself runs too long is stopped. Where the system gives no thread's processor
+//! time (the browser build) the clock is the measure instead, and the program log says so.
+//!
 //! The numbers may grow in a later version of the game, and never shrink.
 
 /// The most bytes of an id: a car's, a rally's, a stage's (`game:3`, `modid:name`), as a query, a
@@ -149,7 +155,7 @@ pub const INTERFACE_MEMORY_BYTES: u64 = 64 << 20;
 /// The most instructions the program's `init` runs (it is called once, when the program starts).
 /// Past it the call is stopped, and so is the program.
 pub const INIT_FUEL: u64 = 200_000_000;
-/// The most milliseconds the program's `init` takes. Past it the call is stopped, and so is the
+/// The most milliseconds of processor time the program's `init` runs. Past it the call is stopped, and so is the
 /// program.
 pub const INIT_MILLIS: u32 = 5000;
 /// The most instructions one call of an interface handler runs, for every event but the HUD's
@@ -157,7 +163,7 @@ pub const INIT_MILLIS: u32 = 5000;
 /// page, a race's end), so it may take a little longer than a frame. Past it the call is stopped,
 /// and the program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 pub const INTERFACE_FUEL_PER_CALL: u64 = 20_000_000;
-/// The most milliseconds one call of an interface handler takes, for the same events as
+/// The most milliseconds of processor time one call of an interface handler runs, for the same events as
 /// [`INTERFACE_FUEL_PER_CALL`]. Past it the call is stopped, and the program is stopped ([When a
 /// handler fails](crate::event::Event#when-a-handler-fails)).
 pub const INTERFACE_MILLIS_PER_CALL: u32 = 500;
@@ -239,9 +245,10 @@ pub const MAX_RATE_DIVISOR: u8 = 8;
 /// ([`HUD_FUEL_RESERVE`]). A call that needs more than both is stopped and counted as a failed
 /// frame ([`Event::HudFrame`](crate::event::Event::HudFrame)).
 pub const HUD_FUEL_PER_CALL: u64 = 400_000;
-/// The most milliseconds a HUD call takes. The instructions are what a frame can afford; the clock
-/// is far past what they take, so a slow machine is not stopped for being slow but a stalled call
-/// is. Past it the call is stopped and counted as a failed frame.
+/// The most milliseconds of processor time a HUD call runs. The instructions are what a frame can
+/// afford; the time is far past what they take, so a slow machine is not stopped for being slow,
+/// and a busy one is not either (the time the system gives other work is not counted), but a call
+/// that runs on in the game's own work is. Past it the call is stopped and counted as a failed frame.
 pub const HUD_MILLIS_PER_CALL: u32 = 100;
 /// The instructions a HUD piece's calls may run beyond [`HUD_FUEL_PER_CALL`], kept as a reserve.
 ///
@@ -535,20 +542,20 @@ pub const MAX_EDITOR_OUTPUT_BYTES: usize = 1 << 20;
 /// The most instructions an editor call that answers the player runs (a tool, a command, a menu,
 /// the panel). Past it the call is stopped and fails ([`EDITOR_FAILURES_TO_STOP`]).
 pub const EDITOR_FUEL_UI: u64 = 100_000_000;
-/// The most milliseconds an editor call that answers the player takes. Past it the call is stopped
+/// The most milliseconds of processor time an editor call that answers the player runs. Past it the call is stopped
 /// and fails.
 pub const EDITOR_MILLIS_UI: u32 = 1000;
 /// The most instructions an editor overlay's drawing runs. Past it the call is stopped and fails.
 pub const EDITOR_FUEL_OVERLAY: u64 = 40_000_000;
-/// The most milliseconds an editor overlay's drawing takes. Past it the call is stopped and fails.
+/// The most milliseconds of processor time an editor overlay's drawing runs. Past it the call is stopped and fails.
 pub const EDITOR_MILLIS_OVERLAY: u32 = 20;
 /// The most instructions an editor call that reads or writes a document's file runs, or translates
 /// the editor's own edits: an edit of the largest selection ([`MAX_EDITOR_SELECTION`] faces) is
 /// translated into entries of all its faces and corners at once. Past it the call is stopped and
 /// fails.
 pub const EDITOR_FUEL_CODEC: u64 = 2_000_000_000;
-/// The most milliseconds an editor call that reads or writes a document's file, or translates the
-/// editor's own edits, takes. Past it the call is stopped and fails.
+/// The most milliseconds of processor time an editor call that reads or writes a document's file,
+/// or translates the editor's own edits, runs. Past it the call is stopped and fails.
 pub const EDITOR_MILLIS_CODEC: u32 = 5000;
 /// The most queries one editor call makes ([`guest::editor_query`](crate::guest::editor_query));
 /// the count starts again with every call. The next is answered
@@ -708,7 +715,7 @@ pub const BUILDER_MEMORY_BYTES: u64 = 768 << 20;
 /// The clock ([`BUILDER_SECONDS`]) is met long before it on any machine;
 /// the count keeps a build the same everywhere.
 pub const BUILDER_FUEL: u64 = 2_000_000_000_000;
-/// The most seconds a course builder's call may take. Past it the build is stopped and fails.
+/// The most seconds of processor time a course builder's call may run. Past it the build is stopped and fails.
 /// The player may cancel it before then.
 pub const BUILDER_SECONDS: u64 = 300;
 /// The most bytes of the course file of a course ([`Course::course_file`](crate::builder::Course::course_file)).

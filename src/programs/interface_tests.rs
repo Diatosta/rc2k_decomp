@@ -1756,7 +1756,10 @@ mod editor_overlay {
             &ProgramError::OutOfFuel
         ));
         // The limit is told in milliseconds.
-        assert_eq!(late.to_string(), "took too long (limit 20 ms)");
+        assert_eq!(
+            late.to_string(),
+            "took too long (limit 20 ms of processor time)"
+        );
     }
 
     #[test]

@@ -25,7 +25,7 @@ pub const MEMORY_BYTES: u64 = INTERFACE_MEMORY_BYTES;
 pub struct CallLimits {
     /// Instructions the interpreter counts.
     pub fuel: u64,
-    /// The clock from the call's start to its end.
+    /// The processor time the thread that runs the call may give it.
     pub time: Duration,
     /// The bytes of the output block.
     pub output: usize,

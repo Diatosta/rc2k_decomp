@@ -43,15 +43,15 @@ pub const MAX_CALL_DEPTH: usize = rc2k_program::limits::MAX_CALL_DEPTH;
 pub const MAX_VALUE_STACK_BYTES: usize = rc2k_program::limits::MAX_VALUE_STACK_BYTES;
 
 /// The most instructions one call (`rc2k_init` or `rc2k_call`) may run: the interpreter runs about five
-/// thousand million a second here, so this is past the time limit and the clock is the limit that is
+/// thousand million a second here, so this is past the time limit and the time is the limit that is
 /// met first; the count is what keeps a call the same on every machine. The longest build of a
 /// long rally of joined stages measured (Great Britain, 6 stages, 22 600 checkpoints) runs 191 thousand million.
 pub const MAX_FUEL_PER_CALL: u64 = rc2k_program::limits::BUILDER_FUEL;
 
 /// A call's instructions are counted in slices of this many; between slices the game checks the
-/// clock and the player's cancel.
+/// call's time and the player's cancel.
 pub const FUEL_SLICE: u64 = 50_000_000;
-/// A call that takes longer than this many seconds is stopped and refused.
+/// A call that runs longer than this many seconds of processor time is stopped and refused.
 pub const MAX_CALL_SECONDS: u64 = rc2k_program::limits::BUILDER_SECONDS;
 
 /// The largest game file the host loads whole to answer reads of it.

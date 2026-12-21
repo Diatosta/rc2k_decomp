@@ -390,14 +390,16 @@ a list of `Overlay3Cmd`:
 
 ### The time of a call
 
-| Call | Instructions | Wall time |
+| Call | Instructions | Processor time |
 | --- | --- | --- |
 | `editor.overlay` | 40 000 000 | 20 ms |
 | The other events (tools, commands, menus, panels) | 100 000 000 | 1000 ms |
 | `editor.translate` (an edit of the whole selection is translated at once) | 2 000 000 000 | 5000 ms |
 
-A call that runs out of time (the game says so in milliseconds) is a failure. An overlay that runs out of *time* is
-not held against its handler: that frame's drawing is skipped (the one before stays) and the next frame asks again.
+The time is the processor time of the game's thread for the call, as for every program call ([Interface
+programs](Program-interface#calls-allowances-and-what-stops-a-program)): a machine busy with other programs does not
+make a call run out of it. A call that runs out of time (the game says so in milliseconds) is a failure. An overlay
+that runs out of *time* (a slow machine) is not held against its handler: that frame's drawing is skipped (the one before stays) and the next frame asks again.
 Running out of instructions or any other failure counts toward the switch-off of 3 in 20. The output of a call is at
 most 1 MB.
 

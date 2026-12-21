@@ -181,8 +181,8 @@ struct Program {
     save_pace: SavePace,
     /// Whether the program's last HUD call is left out of the average of the mod's HUD time: a
     /// call that ran on into its piece's reserve (a larger job done once in a while), or one that
-    /// was abandoned (its instance thrown away already; counting its time, which a stall of the
-    /// whole game may have made, would slow the mod's HUD for good).
+    /// was abandoned (its instance thrown away already: that is its consequence, and counting its
+    /// whole allowance of time as well would slow the mod's HUD for good).
     hud_call_uncounted: bool,
 }
 
@@ -919,9 +919,10 @@ impl InterfaceHost {
                         | EditorEvent::PanelEvent
                 ) {
                     crate::program_log::log(&format!(
-                        "program of {mod_id} ran {}: {} instructions, {} ms",
+                        "program of {mod_id} ran {}: {} instructions, {} ms of processor time ({} ms by the clock)",
                         event.name(),
                         output.stats.fuel,
+                        output.stats.cpu_millis,
                         output.stats.millis
                     ));
                 }
@@ -1409,8 +1410,8 @@ fn hud_piece<'a>(live: &'a mut Live, id: &str) -> &'a mut HudPiece {
     &mut live.hud_pieces[k].1
 }
 
-/// Whether a failed call of an editor event is only skipped: an overlay that ran out of time (the
-/// machine may be busy, and the next frame asks again) is not held against its handler. Running
+/// Whether a failed call of an editor event is only skipped: an overlay that ran out of time (a
+/// slow machine, and the next frame asks again) is not held against its handler. Running
 /// out of instructions or any misbehaviour still is.
 pub(super) fn skips_late_call(event: EditorEvent, e: &ProgramError) -> bool {
     event == EditorEvent::Overlay && matches!(e, ProgramError::TookTooLong(_))
