@@ -617,7 +617,7 @@ impl Along {
 
     /// These sections with the ease of every section that starts within a hair of one of `ways`
     /// taken away: the road takes its measures in full from there. A junction's corner is such a
-    /// place: the hub lays what the corner turns into (a sidewalk that ends there is brought down
+    /// place: the junction's middle piece lays what the corner turns into (a sidewalk that ends there is brought down
     /// round it), and an ease on the leg beyond it would taper the sidewalk a second time along the
     /// leg's edge.
     pub fn with_abrupt_starts_at(mut self, ways: &[f64]) -> Self {

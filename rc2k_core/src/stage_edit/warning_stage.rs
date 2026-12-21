@@ -145,7 +145,7 @@ pub fn lines() -> Vec<Line> {
     );
     // 3. A side road ending on the main road at the ford (x = -300): a ford on a junction.
     add(false, vec![point(-300.0, 150.0), point(-300.0, 0.0)]);
-    // 4. Two roads crossing the main road 10 m apart (x = -150 and -140): hubs too close.
+    // 4. Two roads crossing the main road 10 m apart (x = -150 and -140): junctions too close.
     add(false, vec![point(-150.0, 120.0), point(-150.0, -120.0)]);
     add(false, vec![point(-140.0, 120.0), point(-140.0, -120.0)]);
     // 5. A side road at 45 degrees on the wide main road: the junction takes over 45 m of each

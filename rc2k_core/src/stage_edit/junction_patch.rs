@@ -4573,7 +4573,7 @@ mod tests {
     #[test]
     fn the_owners_track_with_its_square_corners_is_laid() {
         // (The owner's track as it is now: seven road lines, three more junctions than the
-        // older copy the hub tests use.)
+        // older copy the other tests use.)
         let list = crate::stage_edit::edits::EditList::parse(include_str!(
             "testdata/owner_track_1214_lines.toml"
         ))
@@ -4765,7 +4765,7 @@ mod tests {
     const INSIDE_STEEP: [([f64; 2], f64); 2] = [([-98.0, -333.0], 0.7), ([60.5, 524.5], 1.0)];
 
     /// The owner's track of 19 December (roads raised up to 40 m over the flat ground, junctions of
-    /// every kind) with its land following the roads, laid with patches and with hubs: it is built
+    /// every kind) with its land following the roads, laid with patches: it is built
     /// (the patch builder once refused a face of the wide eased ground more than 30 m across), its
     /// land laid past the roads' ground with its pictures, and no edge of its ground is left in the
     /// air but on a few faces of land steep enough to count as upright (where a high road's land
@@ -4823,8 +4823,7 @@ mod tests {
                     );
                 }
                 // No face of a road, a sidewalk or a verge stands up from the surface anywhere
-                // on the stage (the hubs' corners do, on this land), and the ground has no peak
-                // and no hollow.
+                // on the stage and the ground has no peak and no hollow.
                 // (The land past the roads' ground is laid by its own rule, with its own rises:
                 // the ground's peaks and hollows are looked for round the junctions.)
                 let stood: Vec<_> = upright(&b, [0.0, 0.0], f64::INFINITY)
@@ -4849,7 +4848,7 @@ mod tests {
                 let cracks = t_cracks(&b);
                 assert!(cracks.is_empty(), "{} cracks: {cracks:?}", cracks.len());
             }
-            // About twice the banked stage's faces (13,186 with patches, 10,948 with hubs).
+            // About twice the banked stage's faces (13,186 with patches).
             assert!(b.image.faces.len() < 26_000, "{}", b.image.faces.len());
         }
     }
@@ -5163,8 +5162,7 @@ mod tests {
         found
     }
 
-    /// What each junction of the owner's track of 19 December is made of, with patches and with
-    /// hubs: a table for the eye (run with `--ignored --nocapture`; the lines begin with `JT`).
+    /// What each junction of the owner's track of 19 December is made of, with patches: a table for the eye (run with `--ignored --nocapture`; the lines begin with `JT`).
     /// How steeply a corner of a face of a road, a sidewalk or a verge may stand above (or hang
     /// below) the face's edge across from it, its rise over its run, and how far a steeper one may
     /// rise, in metres.

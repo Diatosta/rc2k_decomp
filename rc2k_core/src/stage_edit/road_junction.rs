@@ -42,12 +42,6 @@ pub(super) const LEVEL: f64 = 0.10;
 pub(super) const END_MARGIN: f64 = 1.0;
 /// The most a cross-section's cut across may be from another before they are one, in metres.
 const SAME_CUT: f64 = 0.25;
-/// The most a cut across a leg is from the next, in metres.
-const STATION_STEP: f64 = 8.0;
-/// How near a line's corner is to a level of its leg to take that level as its own, in metres.
-const LEVEL_SNAP: f64 = 2.0;
-/// A stretch of a leg this much longer than a whole number of station steps is still that many.
-const SAME_STEP: f64 = 1.0e-6;
 
 /// A stretch of a road where its kerbs come down: the way along of its middle, the half length of
 /// the stretch where they are down, the metres over which they come down, and the sides they do
@@ -66,16 +60,6 @@ pub(super) struct Fade {
 pub(super) struct Plan {
     pub cuts: Vec<f64>,
     pub fades: Vec<Fade>,
-    /// The junctions on the road: the way along and the half length of the stretch each takes.
-    pub mouths: Vec<(f64, f64)>,
-    /// The legs of junctions laid whole that the road has: where each leaves its junction and how
-    /// far its zone reaches.
-    pub legs: Vec<LegZone>,
-    /// The stretches along the road between the near mouths of two of its legs: laid by the hub.
-    pub gaps: Vec<(f64, f64)>,
-    /// How wide the ground may be beyond a bent junction's far mouth, where it is not by the
-    /// legs' wedge.
-    pub partings: Vec<Parting>,
     /// The ways along the road where a stronger road's edge crosses its middle (`junction_patch`):
     /// a cut across the road that lies near one is moved onto it, so that the edge and the cut
     /// meet in a corner and no thin face lies between them.
@@ -87,80 +71,6 @@ pub(super) struct Plan {
     /// Whether a square corner's two cuts face along their own legs (`junction_patch`, which lays
     /// the corner's wedge itself) and not along the line that halves the corner.
     pub split_corners: bool,
-}
-
-/// How wide the ground of a leg of a junction whose roads are drawn bending may be beyond the far
-/// mouth, on a side that faces another leg: the ground stays nearer its own road's centre line
-/// than another leg's, so no two roads' grounds lie on each other.
-#[derive(Clone, Debug)]
-pub(super) struct Parting {
-    pub way: f64,
-    pub forward: bool,
-    pub side: usize,
-    /// The distance along the leg from the junction's centre and the widest the ground may be
-    /// from the centre line there, ascending in the distance.
-    pub widths: Vec<(f64, f64)>,
-}
-
-impl Plan {
-    /// The widest the ground of the leg `z` may be on `side`, at the distance `d` along it, if it
-    /// is limited by the roads' bends and not by the wedge.
-    pub fn parting_width(&self, z: &LegZone, side: usize, d: f64) -> Option<f64> {
-        let p = self
-            .partings
-            .iter()
-            .find(|p| p.side == side && p.forward == z.forward && (p.way - z.way).abs() < 1.0e-9)?;
-        let k = p.widths.partition_point(|w| w.0 <= d);
-        if k == 0 {
-            return p.widths.first().map(|w| w.1);
-        }
-        let a = p.widths[k - 1];
-        let Some(b) = p.widths.get(k) else {
-            return Some(f64::INFINITY);
-        };
-        Some(a.1 + (b.1 - a.1) * (d - a.0) / (b.0 - a.0))
-    }
-}
-
-/// A leg of a hub along a road: the way of the hub's centre along the road, whether the leg runs to
-/// larger ways, how far its near and far mouths are from the centre and which sides of the road
-/// (the positive offsets first) the strip leaves bare between them.
-#[derive(Clone, Debug)]
-pub(super) struct LegZone {
-    pub way: f64,
-    pub forward: bool,
-    pub near: f64,
-    pub far: f64,
-    pub inside: [bool; 2],
-    pub ground: [Option<f64>; 2],
-    pub slope: [f64; 2],
-    /// The distances from the centre where the lines of the junction's ground turn their corners:
-    /// the strip is cut across there too.
-    pub levels: [Vec<f64>; 2],
-    /// Whether a junction near cut the ground of the leg's junction back unevenly: the ground
-    /// beyond the far mouth is then parted as the junction laid it (`Plan::partings`), not along
-    /// the line that halves the corner.
-    pub uneven: bool,
-}
-
-impl LegZone {
-    /// The ways from the one end of the leg's zone to the other, the smaller first.
-    fn range(&self) -> (f64, f64) {
-        if self.forward {
-            (self.way + self.near, self.way + self.far)
-        } else {
-            (self.way - self.far, self.way - self.near)
-        }
-    }
-
-    /// The way of the far mouth.
-    fn far_way(&self) -> f64 {
-        if self.forward {
-            self.way + self.far
-        } else {
-            self.way - self.far
-        }
-    }
 }
 
 fn smooth(t: f64) -> f64 {
@@ -192,100 +102,6 @@ impl Plan {
                 d >= f.half - 1.0e-9 && d < f.half + f.ramp - 1.0e-9
             })
             .map(|f| f.ramp / 4.0)
-    }
-
-    /// The ways where the strip changes at a leg's far mouth: it is cut twice there.
-    pub fn splits(&self) -> Vec<f64> {
-        self.legs
-            .iter()
-            .filter(|z| z.far > z.near + SAME_CUT.min(1.0e-6))
-            .map(LegZone::far_way)
-            .collect()
-    }
-
-    /// The ways to cut across at for the legs of hubs: both mouths, the places between them where
-    /// a line of the junction's ground turns its corner, and a station step apart between those.
-    pub fn leg_cuts(&self) -> Vec<f64> {
-        let mut out = Vec::new();
-        for z in &self.legs {
-            let (lo, hi) = z.range();
-            let mut marks = vec![lo, hi];
-            for &level in z.levels.iter().flatten() {
-                let way = if z.forward {
-                    z.way + level
-                } else {
-                    z.way - level
-                };
-                if marks.iter().all(|m| (m - way).abs() >= LEVEL_SNAP) {
-                    marks.push(way);
-                }
-            }
-            marks.retain(|&m| m >= lo && m <= hi);
-            marks.sort_by(f64::total_cmp);
-            let last = marks.len() - 2;
-            for (n, w) in marks.windows(2).enumerate() {
-                let steps = ((w[1] - w[0] - SAME_STEP) / STATION_STEP).ceil().max(1.0);
-                // (The end of a stretch is the start of the next; the last has its own.)
-                let count = steps as usize + usize::from(n == last);
-                for k in 0..count {
-                    out.push(w[0] + (w[1] - w[0]) * k as f64 / steps);
-                }
-            }
-        }
-        out
-    }
-
-    /// Which leg's zone cut `i` of `along` is in, if any. The cut at a far mouth, which is cut
-    /// twice, is the leg's only as the strip is before the mouth (nearer the junction).
-    pub fn zone_of_cut(&self, along: &[f64], i: usize) -> Option<usize> {
-        let w = along[i];
-        self.legs.iter().position(|z| {
-            let (lo, hi) = z.range();
-            if w < lo - 1.0e-9 || w > hi + 1.0e-9 {
-                return false;
-            }
-            let at_far = (w - z.far_way()).abs() <= 1.0e-9 && z.far > z.near;
-            if !at_far {
-                return true;
-            }
-            if z.forward {
-                !(i > 0 && along[i - 1] == w)
-            } else {
-                !(i + 1 < along.len() && along[i + 1] == w)
-            }
-        })
-    }
-
-    /// Whether the square corner at the way `corner` is a junction's whose ground was cut back
-    /// unevenly.
-    pub fn uneven_corner(&self, corner: f64) -> bool {
-        self.legs
-            .iter()
-            .any(|z| z.uneven && (z.way - corner).abs() < SAME_CUT)
-    }
-
-    /// Whether the way `w` is just beyond the far mouth of a leg: where the leg's straight run
-    /// ends and is bent back into the drawn road.
-    pub fn beyond_leg(&self, w: f64) -> bool {
-        self.legs.iter().any(|z| {
-            let d = if z.forward { w - z.way } else { z.way - w };
-            d >= z.far - 1.0e-9 && d <= z.far + STRAIGHT_MARGIN + super::road_line::MOST_BLEND
-        })
-    }
-
-    /// Whether the way `w` is strictly between the near mouths of two legs (nothing of the strip is
-    /// laid there).
-    pub fn inside_gap(&self, w: f64) -> bool {
-        self.gaps
-            .iter()
-            .any(|&(a, b)| w > a + 1.0e-9 && w < b - 1.0e-9)
-    }
-
-    /// Whether the strip between the cuts at `a` and `b` is left to a hub.
-    pub fn omits(&self, a: f64, b: f64) -> bool {
-        self.gaps
-            .iter()
-            .any(|&(from, to)| a >= from - 1.0e-9 && b <= to + 1.0e-9)
     }
 
     /// The ways to cut across at, ascending: the junctions' own and the ends of the fades.
@@ -424,10 +240,6 @@ pub(super) fn shared_stretch(host: f64, arm: f64, sine: f64) -> f64 {
     let along_arm = (host + arm * cosine) / sine;
     along_host.max(along_arm) + STRETCH_SLACK
 }
-
-/// How far beyond a hub's reach its legs are made straight, in metres (the direction is measured
-/// over a window).
-const STRAIGHT_MARGIN: f64 = 2.0;
 
 // ---- putting the faces together ----
 
@@ -1702,7 +1514,7 @@ pub(super) mod tests {
     #[test]
     fn a_hub_at_a_square_corner_with_a_side_road_lays_the_kerbs_of_every_corner() {
         // The main road turns a square corner at (300, 0); a side road leaves it from the corner's
-        // point at an angle that makes sharp and rounded corners meet at one hub.
+        // point at an angle that makes sharp and rounded corners meet at one junction.
         for (corner, mouth) in [(0, 0), (3000, 3000), (3000, 0), (0, 3000)] {
             let mut main = with_sidewalks(line(1, &[(0, 0), (300, 0), (300, 300)], true));
             main.0.points[1].corner = Some(corner);
@@ -2064,7 +1876,7 @@ pub(super) mod tests {
 
     /// Builds the host and side road, and counts what is wrong with the road faces round the
     /// junction: places two faces of a band cover, and places of the host's centre line, ±30 m of
-    /// the junction, that no road face covers. The notes say whether a hub or claims laid it.
+    /// the junction, that no road face covers. The notes say whether a junction's middle piece or claims laid it.
     fn bent_junction_flaws(
         radius: f64,
         turn: f64,
@@ -2094,7 +1906,7 @@ pub(super) mod tests {
     #[test]
     fn a_side_road_on_a_bent_host_is_laid_without_overlaps_or_gaps() {
         // Hosts that bend smoothly (an arc of a radius): at 60 degrees to the host on either
-        // side, with and without kerbs. Gentle bends are laid as hubs, whose kerb arcs are tangent
+        // side, with and without kerbs. Gentle bends are laid by the junction's middle piece, whose kerb arcs are tangent
         // to the bent roads' edges and which have no crack; tighter ones by claims.
         for (radius, turn) in [
             (1000.0, 4.0),
@@ -2332,8 +2144,8 @@ pub(super) mod tests {
             .collect();
         let gaps = crate::stage_edit::gaps::gaps(&b.image, (-300.0, 513.0), 25.0, &faces);
         assert!(gaps.is_empty(), "gaps: {gaps:?}");
-        // The fork is a hub: no road face there is a needle across the junction (the longest are
-        // the hub's own, from one leg's mouth to the next).
+        // No road face there is a needle across the junction (the longest are the junction's
+        // own, from one leg's mouth to the next).
         for f in band_faces(&b, Band::Road) {
             let c: Vec<[f64; 2]> = ring_of(&f).iter().map(|p| [p[0], p[2]]).collect();
             if c.iter()
@@ -2428,7 +2240,7 @@ pub(super) mod tests {
     #[test]
     fn the_owners_track_lays_its_land_following_the_roads() {
         // Its roads raised up to 35 m over the flat ground and junctions of every kind: it is laid
-        // (hubs and claims), with the land past the roads' own ground.
+        // (junction patches and claims), with the land past the roads' own ground.
         let roads = owner_track_roads();
         let made = stage(&roads).unwrap();
         assert!(made.bands.contains(&Band::Ground));

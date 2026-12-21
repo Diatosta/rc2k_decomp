@@ -1282,8 +1282,8 @@ pub(super) mod tests {
         // way.
         // All four were taken again when the replay cameras came to be laid by the road kit's rule
         // (`rc2k_roadkit::camera::place`): the faces and points before the cameras are as they were.
-        // Both were taken again when the junctions came to be laid as middles the roads end at
-        // (the hubs' rows went with the hubs): the faces of every junction are others.
+        // Both were taken again when the junctions came to be laid as middles the roads end at:
+        // the faces of every junction are others.
         let golden = [
             ("1219", 0x39b5_52e9_8e57_3499_u64),
             ("1214", 0xcc38_0183_6c5b_8d2b),
