@@ -155,16 +155,17 @@ A **section** (`[line.points.section]`) starts at a point (the first point's is 
 | `left` | `{ kerb, kerb_angle, width, look, kerb_look, fade, turn, kerb_turn }` | none | The left side's own sidewalk when the sides differ (then the keys above, with the section's fade and turn, are the right side's). |
 
 `land_right`, `land_left` (a side **set to a height**: the land goes from the road's height at the verge's edge
-to the height over `ease`, and from the height back to the stage's flat height beyond (over 3 times the
-height over the flat ground, never short of the edge of the section's ground); where the next section
-has other values the height and the distance ease into them over the run the widths ease over; see
-[Stage editor lines](Stage-editor-lines), "The land beside the roads"):
+to the height over `ease`, and holds the height from there out to the land's edge, 200 m from the verge's
+edge (its last 16 m coming down to the flat height); there is no key for a distance at which it goes
+back to the flat ground. Where the next section has other values the height and the slope width ease
+into them over the run the widths ease over; see [Stage editor lines](Stage-editor-lines), "The land
+beside the roads"):
 
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
 | `height` | -100 000 to 100 000 from `"road"`; any height a point may have from `"stage"` | needed | The height the land goes to: over the road where the land is (under it when negative), or the level itself. |
 | `from` | `"road"` or `"stage"` | `"road"` | What `height` is measured from: the road's own height at the place (the land follows the road up and down), or the stage (a fixed level on the scale of the points' `height`: the flat ground is 10 000). Not written when it is `"road"`. |
-| `ease` | 1000 to 200 000 | needed | How far from the verge's edge the land reaches the height. |
+| `ease` | 1000 to 200 000 | needed | How far from the verge's edge the land reaches the height (the editor's **Slope width**); past it the height holds. |
 
 A road cut into a hillside (the land 6 m over the road on the left within 12 m, 6 m under it on the right
 within 20 m), and a side kept at the level 18 m:

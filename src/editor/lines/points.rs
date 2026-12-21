@@ -683,8 +683,9 @@ fn side_land_options(
         crate::editor::hint::tip(
             ui,
             format!(
-                "The land beyond the verge goes from the road's height at the verge's edge to a height you set, over a distance you set, and from that height back to the stage's flat ground beyond (over {:.0} times the height over the flat ground, never short of the section's ground). A cutting: both sides over the road. An embankment: both under it. A road along a hillside: one side over, the other under. Where the next section sets another height, the land eases from the one to the other over the run the widths ease over ({EASE:.0} m).",
-                land_ease::AUTO_RUN
+                "The land beyond the verge goes from the road's height at the verge's edge to a height you set, over a slope width you set, and holds that height out to the land's edge ({:.0} m from the verge, its last {:.0} m coming down to the flat ground). A cutting: both sides over the road. An embankment: both under it. A road along a hillside: one side over, the other under. It blends only with another road's land where the two meet, and where the next section sets another height (or follows the road), from the one to the other over the run the widths ease over ({EASE:.0} m).",
+                land_ease::SET_REACH,
+                land_ease::SET_RIM
             ),
         );
     }
@@ -740,7 +741,7 @@ fn side_land_options(
         );
     }
     let (nearest, furthest) = land_ease::EASES.into_inner();
-    if let Some(mm) = metres_field(ui, &format!("Distance (m)##secland{name}d"), land.ease) {
+    if let Some(mm) = metres_field(ui, &format!("Slope width (m)##secland{name}d"), land.ease) {
         let ease = mm.clamp(nearest, furthest);
         set(editor, &|s| {
             s.set_land(side, Some(SetLand { ease, ..land }));
@@ -750,7 +751,7 @@ fn side_land_options(
         crate::editor::hint::tip(
             ui,
             format!(
-                "How far from the verge's edge the land reaches the height ({:.0} to {:.0} m), on the curve the road's points give the land (smooth unless a point says otherwise): short is a steep bank, long a gentle slope.",
+                "How far from the verge's edge the land reaches the height ({:.0} to {:.0} m), on the curve the road's points give the land (smooth unless a point says otherwise): short is a steep bank, long a gentle slope. Past it the height holds out to the land's edge.",
                 f64::from(nearest) / 1000.0,
                 f64::from(furthest) / 1000.0
             ),

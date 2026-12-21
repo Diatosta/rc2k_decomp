@@ -9341,14 +9341,14 @@ pub(super) mod tests {
             );
             let all = land_heights(&made, [-100.0, 550.0], [-100.0, 100.0]);
             assert!(highest(&all) < 6.01 && lowest(&all) > -6.01, "{step}");
-            // Each side keeps to its side of the flat ground, and comes back to it beyond.
+            // Each side keeps to its side of the flat ground, and holds its height out to the
+            // land's edge.
             assert!(lowest(&land_heights(&made, [100.0, 350.0], [-100.0, -8.0])) > -0.01);
             assert!(highest(&land_heights(&made, [100.0, 350.0], [8.0, 100.0])) < 0.01);
-            assert!(
-                land_heights(&made, [100.0, 350.0], [-100.0, -40.0])
-                    .iter()
-                    .any(|h| h.abs() < 1.0e-3)
-            );
+            let far_left = land_heights(&made, [100.0, 350.0], [-180.0, -40.0]);
+            let far_right = land_heights(&made, [100.0, 350.0], [40.0, 180.0]);
+            assert!(!far_left.is_empty() && far_left.iter().all(|h| (h - 6.0).abs() < 0.01));
+            assert!(!far_right.is_empty() && far_right.iter().all(|h| (h + 6.0).abs() < 0.01));
             // One surface: no crack, and no edge of land off the flat ground with nothing beyond
             // it, above or below.
             assert_eq!(cracks(&made).len(), 0, "{step}: cracks");
@@ -9438,10 +9438,14 @@ pub(super) mod tests {
         assert!(!after.is_empty() && after.iter().all(|h| (h - 6.0).abs() < 0.01));
         let easing = land_heights(&made, [241.0, 251.0], [12.0, 30.0]);
         assert!(easing.iter().any(|h| *h > 0.2 && *h < 5.8), "{easing:?}");
-        // No face of the land is steeper than the land of the section itself (6 m over 12 m on
-        // the smooth curve: 3 in 4 at its steepest).
+        // The set height is held out to the land's edge, and no face of the land is steeper than
+        // the land of the section itself (6 m over 12 m on the smooth curve: 3 in 4 at its
+        // steepest; the rim at the land's edge comes down 6 m over 16 m).
+        let held = land_heights(&made, [270.0, 400.0], [150.0, 180.0]);
+        assert!(!held.is_empty() && held.iter().all(|h| (h - 6.0).abs() < 0.01));
         assert!(steepest_ground(&made) < 1.2, "{}", steepest_ground(&made));
-        assert!(ground_off_the_flat(&made).is_empty());
+        let open = ground_off_the_flat(&made);
+        assert!(open.is_empty(), "{:?}", &open[..open.len().min(3)]);
     }
 
     #[test]
