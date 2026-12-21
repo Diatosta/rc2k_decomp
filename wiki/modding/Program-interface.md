@@ -1589,7 +1589,7 @@ drawn over an earlier one). The whole list is checked before anything is drawn.
 
 Limits of a list:
 
-- Coordinates and sizes are finite numbers within 4096 either way.
+- Coordinates and sizes are finite numbers within 65536 either way (the widest screen the game runs on, 16384 x 240 pixels, is 40960 units wide).
 - At most 256 commands and 512 vertices a view (a rectangle, a line or a picture costs 4, a text 4 a letter, a polygon
   its points, a ring segment two for each of its steps plus two; a full turn is 48 steps).
 - The output is at most 16 KB.
@@ -2328,7 +2328,7 @@ cap of 1.5 ms.
 | Polygon points, clip depth | 3 to 16, 4 |
 | Drawn text | 64 characters, 6 to 200 units high |
 | Pictures, fonts, the reserve | [The limits of pictures](#the-limits-of-pictures) |
-| Coordinate | within 4096 either way |
+| Coordinate | within 65536 either way |
 | `Frames`, rate divisor | 1 to 3600, 1 to 8 |
 | Cars a HUD call is told of | 8 |
 | Timed places told, damage gauges, splits | 256, 51, 64 |
