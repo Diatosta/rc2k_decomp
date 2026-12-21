@@ -131,6 +131,8 @@ struct JoinText {
     #[serde(default)]
     corner: Vec<Spanned<join_edit::CornerText>>,
     #[serde(default)]
+    stance: Vec<Spanned<join_edit::StanceText>>,
+    #[serde(default)]
     quad: Vec<Spanned<join_edit::QuadText>>,
     #[serde(default)]
     texture: Vec<Spanned<join_edit::TextureText>>,
@@ -672,6 +674,10 @@ pub(super) fn read_entries(block: &str) -> Result<Vec<JoinEntries>, BuildError> 
             c.get_ref().edit().map_err(|w| bad("a corner", w))?;
             entries.push(Entry::Corner(c.get_ref().clone()));
         }
+        for c in &join.stance {
+            c.get_ref().edit().map_err(|w| bad("a stance", w))?;
+            entries.push(Entry::Stance(c.get_ref().clone()));
+        }
         for q in &join.quad {
             q.get_ref().edit().map_err(|w| bad("a quad", w))?;
             entries.push(Entry::Quad(q.get_ref().clone()));
@@ -1123,6 +1129,10 @@ pub fn plan(source: &str, images: &[CourseImage], course: &Course) -> Result<Pla
                 out.edits.push(edit(l, c.get_ref().edit())?);
             }
             for c in &join.corner {
+                let l = line_of(source, c.span().start);
+                out.edits.push(edit(l, c.get_ref().edit())?);
+            }
+            for c in &join.stance {
                 let l = line_of(source, c.span().start);
                 out.edits.push(edit(l, c.get_ref().edit())?);
             }

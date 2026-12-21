@@ -140,9 +140,6 @@ struct Live {
     words: HudWords,
     /// The pictures the program made (`picture_put`), shared with its host and with the drawing.
     pictures: SharedPictures,
-    /// Whether the program's last HUD call ran on into its piece's reserve: a larger job done once
-    /// in a while, which the average of the mod's HUD time does not count.
-    hud_call_was_long: bool,
     /// How many of the program's long HUD calls the log has been told of.
     long_calls_said: u8,
     /// The instructions the last editor call that finished ran (for the tests that bound them).
@@ -182,6 +179,11 @@ struct Program {
     carry: Option<Carry>,
     /// When its store may be written next.
     save_pace: SavePace,
+    /// Whether the program's last HUD call is left out of the average of the mod's HUD time: a
+    /// call that ran on into its piece's reserve (a larger job done once in a while), or one that
+    /// was abandoned (its instance thrown away already; counting its time, which a stall of the
+    /// whole game may have made, would slow the mod's HUD for good).
+    hud_call_uncounted: bool,
 }
 
 /// A piece of a program the game calls on its own, which it switches off by itself.
@@ -348,6 +350,7 @@ impl InterfaceHost {
                     spec: before,
                     carry,
                     save_pace,
+                    hud_call_uncounted: _,
                 }) if before.hash == spec.hash && before.world == spec.world => {
                     (State::Running(live), stamp, carry, save_pace)
                 }
@@ -360,6 +363,7 @@ impl InterfaceHost {
                 stamp,
                 carry,
                 save_pace,
+                hud_call_uncounted: false,
             });
         }
         for gone in old {
@@ -743,7 +747,6 @@ impl InterfaceHost {
             calls: 0,
             words: HudWords::default(),
             pictures,
-            hud_call_was_long: false,
             long_calls_said: 0,
             #[cfg(test)]
             last_editor_fuel: 0,
@@ -1044,6 +1047,7 @@ impl InterfaceHost {
         let Some(n) = self.programs.iter().position(|p| p.spec.mod_id == mod_id) else {
             return CallResult::Off;
         };
+        self.programs[n].hud_call_uncounted = false;
         self.ensure(n, sources);
         let (texts, language) = (
             self.programs[n].spec.texts.clone(),
@@ -1143,12 +1147,13 @@ impl InterfaceHost {
         let State::Running(live) = &mut self.programs[n].state else {
             return CallResult::Off;
         };
+        let mut long = false;
         write_log(&id, &mut live.log_lines, &lines);
         let fine = matches!(outcome, Outcome::Fine) && reply.is_some();
         let verdict = match &piece {
             Some(piece) => {
                 let recorded = hud_piece(live, piece).record(ran, outcome);
-                live.hud_call_was_long = recorded.long;
+                long = recorded.long;
                 if let Some(warning) = &recorded.warning {
                     let line = format!("{id}: its HUD piece `{piece}` {warning}");
                     log(&line);
@@ -1175,6 +1180,7 @@ impl InterfaceHost {
                 Outcome::Bad(why) | Outcome::Fatal(why) => Verdict::Stop(why),
             },
         };
+        self.programs[n].hud_call_uncounted = piece.is_some() && (long || abandoned.is_some());
         self.settle_store(n, fine && matches!(verdict, Verdict::Keep));
         // The list holds whatever the call came to, a skipped frame too (the program has changed
         // it on its side); a program whose instance was thrown away starts again with the
@@ -1262,13 +1268,13 @@ impl InterfaceHost {
             .collect()
     }
 
-    /// Whether the mod's program's last HUD call ran longer than a call's own allowance, on its
-    /// piece's reserve.
-    pub(crate) fn hud_call_was_long(&self, mod_id: &str) -> bool {
+    /// Whether the mod's program's last HUD call is left out of the average of its HUD time (see
+    /// [`Program::hud_call_uncounted`]).
+    pub(crate) fn hud_call_uncounted(&self, mod_id: &str) -> bool {
         self.programs
             .iter()
             .find(|p| p.spec.mod_id == mod_id)
-            .is_some_and(|p| matches!(&p.state, State::Running(live) if live.hud_call_was_long))
+            .is_some_and(|p| p.hud_call_uncounted)
     }
 
     /// The pictures the mod's running program made; none when it is not running.

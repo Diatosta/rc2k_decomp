@@ -101,6 +101,7 @@ pub(super) fn cars_of_race(
         play: crate::programs::race_setup::play_record(),
         // The way the race drives its stage, which the viewer loads it in.
         direction: Some(race.shared.vars().direction),
+        arcade: crate::race::arcade_level::record(&race.shared.vars()),
     }
 }
 

@@ -319,6 +319,62 @@ impl ModRallyTable {
     pub fn first_in_arcade(&self) -> usize {
         self.drive_at(RecordTable::ModReversed(0), 0)
     }
+
+    /// The stage of the rally (its place in the rally's file) row `index` of `table`, one of this
+    /// rally's tables, is: none for the header, a row of the run that is no stage, or a row past
+    /// the stages the menus show.
+    pub fn stage_at(&self, table: RecordTable, index: usize) -> Option<usize> {
+        let n = self.drive_at(table, index.checked_sub(1)?);
+        (n < self.stage_count).then_some(n)
+    }
+
+    /// The rows of the run (`run`) that are stage `n`.
+    fn run_rows_of(&self, n: usize) -> impl Iterator<Item = usize> + '_ {
+        (0..self.run_len).filter(move |&row| self.run_stages[row] == Some(n))
+    }
+
+    /// The first row of the run that is stage `n`: the one its holders in the rally run whole are
+    /// read from.
+    pub fn run_row_of(&self, n: usize) -> Option<usize> {
+        self.run_rows_of(n).next()
+    }
+
+    /// Stage `n`'s holder words (`HOLDER_WORDS`) in the rally run whole set to `words`, in every row
+    /// of the run that is the stage.
+    pub fn set_run_holders(
+        &mut self,
+        n: usize,
+        words: &[u32; rc2k_core::mods::rally_records::HOLDER_WORDS.len()],
+    ) {
+        for row in self.run_rows_of(n).collect::<Vec<_>>() {
+            for (&w, &v) in rc2k_core::mods::rally_records::HOLDER_WORDS
+                .iter()
+                .zip(words)
+            {
+                self.run[row].set_word(w, v);
+            }
+        }
+    }
+
+    /// Holder `h` of stage `n` as `table` shows it is `row` and `name`: in the rows of the run
+    /// for the rally run whole (which the game keeps apart, as its championship's), else in the
+    /// stage's own record, which every other list of the rally shows.
+    fn set_stage_holder(
+        &mut self,
+        table: RecordTable,
+        n: usize,
+        h: crate::records::stages_store::Holder,
+        row: &crate::records::stages_store::HolderRow,
+        name: &[u8],
+    ) {
+        if let RecordTable::ModRun(_) = table {
+            for at in self.run_rows_of(n).collect::<Vec<_>>() {
+                self.run[at].set_holder(h, row, name);
+            }
+        } else if let Some(record) = self.events.records.get_mut(1 + n) {
+            record.set_holder(h, row, name);
+        }
+    }
 }
 
 impl StageTables {
@@ -343,6 +399,44 @@ impl StageTables {
     pub fn change_mod_rally(&self, k: usize, change: impl FnOnce(&mut ModRallyTable)) {
         self.mod_rallies();
         self.mod_rallies.changed(k, change);
+    }
+
+    /// Holder `h` of `record`, a stage of a mod's rally, is `row` and `name`, kept in the rally's
+    /// table for the mods' records to keep (`saves::mod_records`): the rally run whole's in its run,
+    /// any other list's in the stage's own record, so that every list of the rally shows it.
+    /// Refused for a record of no mod's rally, or one that is no stage of it.
+    pub fn keep_mod_holder(
+        &self,
+        record: RecordRef,
+        h: crate::records::stages_store::Holder,
+        row: &crate::records::stages_store::HolderRow,
+        name: &[u8],
+    ) -> Result<(), crate::errors::BadInput> {
+        use crate::errors::BadInput;
+        let k = record
+            .table
+            .mod_rally()
+            .ok_or(BadInput("a game's record kept as a mod rally's"))?;
+        let n = self
+            .mod_table(k)
+            .and_then(|table| table.stage_at(record.table, record.index))
+            .ok_or(BadInput("a record holder of no stage of a mod's rally"))?;
+        self.change_mod_rally(k, |table| {
+            table.set_stage_holder(record.table, n, h, row, name);
+        });
+        Ok(())
+    }
+
+    /// The row of the rally run whole that is the stage `record` (a stage of a mod's rally) is:
+    /// where the stage's holders of the rally run whole are.
+    pub fn mod_run_row(&self, record: RecordRef) -> Option<RecordRef> {
+        let k = record.table.mod_rally()?;
+        let table = self.mod_table(k)?;
+        let row = table.run_row_of(table.stage_at(record.table, record.index)?)?;
+        Some(RecordRef {
+            table: RecordTable::ModRun(k),
+            index: row,
+        })
     }
 
     pub fn mod_rally_count(&self) -> usize {
@@ -1064,6 +1158,35 @@ mod tests {
         )
     }
 
+    /// A holder kept in the arcade level of one drive is that drive's stage's in every list,
+    /// whichever order the list shows the drives in.
+    #[test]
+    fn a_holder_kept_in_a_drives_level_is_its_stages_in_every_list() {
+        use crate::records::stages_store::{Holder, HolderRow};
+        let stages = StageTables::new();
+        stages.mod_rallies.install_for_test(vec![drives_table(0)]);
+        let row = HolderRow {
+            nation: 1,
+            car: 2,
+            speed: 150,
+        };
+        let at = |table, index| RecordRef { table, index };
+        let speed = |r: RecordRef| r.record(&stages).unwrap().holder(Holder::Fastest).speed;
+        stages
+            .keep_mod_holder(
+                at(RecordTable::ModDrive(0, 4), 1),
+                Holder::Fastest,
+                &row,
+                b"D",
+            )
+            .unwrap();
+        assert_eq!(speed(at(RecordTable::Mod(0), 5)), 150);
+        assert_eq!(speed(at(RecordTable::ModReversed(0), 2)), 150);
+        assert_eq!(speed(at(RecordTable::ModDrive(0, 4), 1)), 150);
+        assert_eq!(speed(at(RecordTable::ModDrive(0, 3), 1)), 0);
+        assert_eq!(speed(at(RecordTable::Mod(0), 4)), 0);
+    }
+
     /// A rally of drives has a stage for each drive, numbered by its place in the rally and named
     /// by the drive, whose record and pictures are its first stage's; it follows the stage set.
     #[test]
@@ -1208,6 +1331,65 @@ mod tests {
         let forward = RecordRef { index: 1, ..first };
         assert_eq!(stages.direction_of(forward, 0), 0);
         assert_eq!(stages.direction_of(RecordRef { index: 1, ..second }, 1), 1);
+    }
+
+    /// A holder kept for a stage of a mod's rally is in the rally's own table: from any list but
+    /// the rally run whole in the stage's own record, which every such list shows; from the rally
+    /// run whole in its run only. The header is no stage and is refused.
+    #[test]
+    fn a_kept_holder_is_the_stages_in_every_list_and_the_runs_apart() {
+        use crate::records::stages_store::{Holder, HolderRow};
+        let stages = StageTables::new();
+        stages
+            .mod_rallies
+            .install_for_test(vec![table([Direction::Forward; STAGES])]);
+        let row = HolderRow {
+            nation: 3,
+            car: 4,
+            speed: 180,
+        };
+        let at = |table, index| RecordRef { table, index };
+        let speed = |r: RecordRef, h| r.record(&stages).unwrap().holder(h).speed;
+        stages
+            .keep_mod_holder(
+                at(RecordTable::ModReversed(0), 3),
+                Holder::Fastest,
+                &row,
+                b"Ann",
+            )
+            .unwrap();
+        for table in [RecordTable::Mod(0), RecordTable::ModReversed(0)] {
+            assert_eq!(speed(at(table, 3), Holder::Fastest), 180);
+            assert_eq!(speed(at(table, 2), Holder::Fastest), 0);
+        }
+        let shown = at(RecordTable::Mod(0), 3);
+        let name = shown.record(&stages).unwrap().holder_name(Holder::Fastest);
+        assert_eq!(&name[..4], b"Ann\0");
+        let run = stages.mod_run_row(shown).unwrap();
+        assert_eq!(run.table, RecordTable::ModRun(0));
+        assert_eq!(stages.mod_rally(0).run_stages[run.index], Some(2));
+        assert_eq!(speed(run, Holder::Fastest), 0);
+        let fast = HolderRow { speed: 200, ..row };
+        stages
+            .keep_mod_holder(run, Holder::Fastest, &fast, b"Bo")
+            .unwrap();
+        assert_eq!(speed(run, Holder::Fastest), 200);
+        assert_eq!(speed(shown, Holder::Fastest), 180);
+        stages
+            .keep_mod_holder(shown, Holder::TimeTrial, &fast, b"Cy")
+            .unwrap();
+        assert_eq!(speed(shown, Holder::TimeTrial), 200);
+        assert_eq!(speed(run, Holder::TimeTrial), 0);
+        assert!(
+            stages
+                .keep_mod_holder(at(RecordTable::Mod(0), 0), Holder::Fastest, &row, b"X")
+                .is_err()
+        );
+        assert!(
+            stages
+                .keep_mod_holder(at(RecordTable::Event(0), 1), Holder::Fastest, &row, b"X")
+                .is_err()
+        );
     }
 
     /// The rally's records are the game's stages' own in the direction asked, with slots of

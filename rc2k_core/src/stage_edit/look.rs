@@ -231,13 +231,6 @@ pub fn object_ground(record: &FaceBytes) -> u32 {
     ])
 }
 
-/// The record of an object turned to `yaw`.
-pub fn turned_object(record: &FaceBytes, yaw: u8) -> FaceBytes {
-    let mut turned = *record;
-    turned[OBJECT_YAW] = yaw;
-    turned
-}
-
 /// The object slots after the stage table's own (the course's table gets kinds of models there: an
 /// object a mod's program puts for a model no stage has takes one).
 const EXTRA_SLOTS: [std::ops::RangeInclusive<u8>; 6] = [

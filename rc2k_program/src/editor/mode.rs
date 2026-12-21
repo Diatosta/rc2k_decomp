@@ -387,7 +387,7 @@ impl HostEdits {
     /// The faces the editor's tools lay (New face, New wall, the line tools), with the switches
     /// those tools change on the faces beside them.
     pub const ADD_FACES: u16 = 8;
-    /// Objects: put, moved, turned and taken away.
+    /// Objects: put, moved, turned, leant, sized and taken away.
     pub const OBJECTS: u16 = 16;
     /// The switches of faces (solid wall, no driving, wet surface).
     pub const SWITCHES: u16 = 32;

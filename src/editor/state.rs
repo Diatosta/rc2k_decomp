@@ -544,6 +544,8 @@ pub struct Editor {
     pub lines: super::lines::LineTool,
     /// The place under the mouse (the status bar tells its height).
     pub hover: super::hover::Hover,
+    /// The models of the objects on the course, which picking meets them on.
+    pub object_shapes: super::object_shapes::ObjectShapes,
     /// The Sculpt tool: its settings and the stroke in progress.
     pub sculpt: super::sculpt::SculptTool,
     /// Paint mode and the eyedropper.

@@ -1,6 +1,7 @@
 //! What is under the mouse, for the status bar in every tool: the place on the stage's surface (its
 //! x and z and its height in metres), and, with the Lines tool's road line having one point chosen,
-//! that point's height and the road's width there.
+//! that point's height and the road's width there; and the object a click of a tool that picks
+//! would take there (its outline is drawn).
 
 use super::panel::{Screen, along, game_place};
 use super::state::{Editor, Tool};
@@ -17,6 +18,9 @@ pub struct Hover {
     found_for: Option<([f32; 2], u32)>,
     /// The place on the surface (course units), if the mouse is over it.
     place: Option<Point>,
+    /// The object a click would pick there, when the tool picks (its outline is drawn), and the
+    /// way the view looks there (an object turned to the view is outlined so turned).
+    pub object: Option<(u32, [f64; 3])>,
 }
 
 /// Finds the place under the mouse (again only when the mouse or the course moved), unless the mouse
@@ -26,6 +30,7 @@ pub(super) fn update(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if ui.io().want_capture_mouse() || !mouse.iter().all(|v| v.is_finite() && *v >= 0.0) {
         editor.hover.found_for = None;
         editor.hover.place = None;
+        editor.hover.object = None;
         return;
     }
     let key = (mouse, editor.course_revision);
@@ -33,19 +38,27 @@ pub(super) fn update(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         return;
     }
     editor.hover.found_for = Some(key);
-    editor.hover.place = screen
-        .projection
-        .ray(game_place(screen, mouse))
-        .and_then(|ray| {
-            let hit = pick(&editor.image, &ray, |f| {
-                !editor.session.is_removed(f)
-                    && !editor.view_hidden.contains(&f)
-                    && editor.image.faces.get(f as usize).is_some_and(is_drawn)
-            })
-            .into_iter()
-            .next()?;
-            Some(along(&ray, hit.distance))
-        });
+    let ray = screen.projection.ray(game_place(screen, mouse));
+    editor.hover.object = match &ray {
+        Some(ray) if matches!(editor.tool, Tool::Move | Tool::Mod) => {
+            super::object_shapes::pick_pickable(editor, ray)
+                .first()
+                .map(|hit| hit.face)
+                .filter(|&f| super::host_edits::is_object_face(editor, f))
+                .map(|f| (f, ray.direction))
+        }
+        _ => None,
+    };
+    editor.hover.place = ray.and_then(|ray| {
+        let hit = pick(&editor.image, &ray, |f| {
+            !editor.session.is_removed(f)
+                && !editor.view_hidden.contains(&f)
+                && editor.image.faces.get(f as usize).is_some_and(is_drawn)
+        })
+        .into_iter()
+        .next()?;
+        Some(along(&ray, hit.distance))
+    });
 }
 
 /// The text for the status bar's right: the place under the mouse, and the chosen road point.

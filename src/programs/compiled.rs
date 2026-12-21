@@ -1066,6 +1066,52 @@ mod tests {
         }
     }
 
+    /// Many short calls on several instances, while another instance's long call keeps the shared
+    /// clock ticking: a short call is never stopped for time (the tick only makes a call look at
+    /// its own clock, which each call sets afresh).
+    #[test]
+    fn short_calls_beside_a_long_one_are_never_stopped_for_time() {
+        const CALLS: usize = 3000;
+        // The short calls' own limit is far from what they take, so a loaded machine does not
+        // run one out of it; a deadline set wrong would be met at once whatever its length.
+        let limits = Limits {
+            time: Duration::from_secs(1),
+            ..quick()
+        };
+        let long = Limits {
+            fuel: u64::MAX / 2,
+            time: Duration::from_millis(50),
+            ..quick()
+        };
+        let looping = module(INIT_OK, "(loop $ever (br $ever)) (i32.const 0)", "");
+        let ticking = std::thread::spawn(move || {
+            let mut instance =
+                made(Metering::Engine, &looping, long, Arc::new(Control::new())).unwrap();
+            for _ in 0..20 {
+                let refused = instance.call(Kind::CourseBuilder, b"").unwrap_err();
+                assert_eq!(refused, ProgramError::TookTooLong(long.time));
+            }
+        });
+        let short: Vec<_> = (0..4)
+            .map(|_| {
+                std::thread::spawn(move || {
+                    let wasm = module(INIT_OK, CALL_OK, "");
+                    let mut instance =
+                        made(Metering::Engine, &wasm, limits, Arc::new(Control::new())).unwrap();
+                    for n in 0..CALLS {
+                        if let Err(e) = instance.call(Kind::CourseBuilder, b"a") {
+                            panic!("call {n}: {e}");
+                        }
+                    }
+                })
+            })
+            .collect();
+        for thread in short {
+            thread.join().unwrap();
+        }
+        ticking.join().unwrap();
+    }
+
     #[test]
     fn a_cancel_stops_a_running_call() {
         let wasm = module(INIT_OK, "(loop $ever (br $ever)) (i32.const 0)", "");

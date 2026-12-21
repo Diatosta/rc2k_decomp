@@ -1,10 +1,12 @@
-//! The arcade start menu's level items (five of the game's, the mods' levels six at a time): a level not yet open (the unlock cheat off and its
-//! opened byte not 1) plays the closed sound; an open one is started at its first stage and the
-//! arcade event runs.
+//! The arcade start menu's level items (five of the game's, then one that stands for each of the
+//! mods' levels in turn, `rc2k_core::menu::mode_ring`): a level not yet open (the unlock cheat off
+//! and its opened byte not 1) plays the closed sound; an open one is started at its first stage
+//! and the arcade event runs.
 
 use crate::errors::Refused;
 use crate::owners::Owners;
-use std::sync::atomic::{AtomicBool, Ordering};
+use rc2k_core::menu::mode_ring::Ring;
+use rc2k_core::menu::tables_data::ItemFn;
 
 /// Arcade level `level` (1 .. 5).
 pub fn arcade_level(o: Owners<'static>, level: u32) -> Result<(), Refused> {
@@ -29,24 +31,15 @@ pub fn arcade_level(o: Owners<'static>, level: u32) -> Result<(), Refused> {
     crate::menu::arcade_event::arcade_event(o)
 }
 
-/// Set when the page changed and the level choice has to be set up again with it.
-static PAGE_TURNED: AtomicBool = AtomicBool::new(false);
-
-/// The page of the level choice, kept to the pages the mods in force make.
-pub(super) fn page() -> usize {
-    crate::mods::arcade_page()
+/// The level choice's carousel for the mods in force: the game's levels, then every mod level,
+/// then the way back.
+pub(super) fn ring() -> Ring {
+    rc2k_core::menu::arcade::level_ring(crate::mods::arcade_level_count())
 }
 
-/// The mods' level (from 0) that the level choice's item `item` (7 to 12) stands for on the page
-/// shown, if there is one.
-pub(super) fn level_of_item(item: u32) -> Option<usize> {
-    let slot = item.checked_sub(rc2k_core::menu::arcade::FIRST_MOD_LEVEL + 1)?;
-    rc2k_core::menu::arcade::level_of_slot(page(), slot as usize, crate::mods::arcade_level_count())
-}
-
-/// Whether the level item `item` (7 to 12) is one of the mods' that has no level on this page.
-pub(super) fn mod_level_hidden(item: u32) -> bool {
-    level_of_item(item).is_none()
+/// Whether the mods' item is left out of the level choice: the mods make no level.
+pub(super) fn mods_item_hidden() -> bool {
+    crate::mods::arcade_level_count() == 0
 }
 
 /// Whether the mods in force make the arcade level `level` (the game's numbering: 6 on).
@@ -55,64 +48,43 @@ pub(super) fn mod_level_exists(level: u32) -> bool {
         .is_some_and(|n| n < crate::mods::arcade_level_count())
 }
 
-/// The level choice goes to the page after or before (round the ends), keeping the highlight on
-/// the same item, or the last that has a level on the new page. Nothing with one page.
-pub(super) fn turn_page(o: Owners<'static>, up: bool) {
-    use rc2k_core::menu::arcade::{
-        FIRST_MOD_LEVEL, LEVELS_PER_PAGE, items_on_page, level_pages, step_page,
-    };
-    let count = crate::mods::arcade_level_count();
-    if level_pages(count) < 2 {
-        return;
-    }
-    let was = page();
-    let now = step_page(was, count, up);
-    crate::mods::set_arcade_page(now);
-    PAGE_TURNED.store(true, Ordering::Relaxed);
-    let screens = &o.menus.screens;
-    let item = screens.loop_flags.read().item;
-    let first = FIRST_MOD_LEVEL + 1;
-    if (first..first + LEVELS_PER_PAGE as u32).contains(&item) {
-        let last = items_on_page(now, count).max(1) as u32 - 1;
-        let item = first + (item - first).min(last);
-        screens.loop_flags.write().item = item;
-        screens.items.set_current(
-            crate::menu::screen_items_store::slot::ARCADE_SELECT_LEVEL,
-            item,
-        );
-    }
-    crate::sound::play_menu_sound::play_menu_sound(
-        o.sound,
-        o.audio,
-        o.menus,
-        &o.system.session.picture_clock,
-        1,
-    );
+/// The carousel's entry of the level choice's item `item` (`mode_ring::Ring::carousel_entry`).
+pub(super) fn carousel_entry(item: u32) -> u32 {
+    ring().carousel_entry(item, crate::mods::arcade_front())
 }
 
-/// Page Up or Page Down on a menu: the arcade's level choice turns its page, any other menu has
-/// none.
-pub(super) fn page_key(o: Owners<'static>, up: bool) {
-    if o.menus.screens.carousel.read().menu
-        == rc2k_core::scene::carousel::CarouselMenu::ArcadeSelectLevel
-    {
-        turn_page(o, up);
+/// The item a remembered item stands for now (`mode_ring::Ring::kept_item`): a mod level the mods
+/// no longer make is the first item.
+pub(super) fn kept_item(item: u32) -> u32 {
+    ring().kept_item(item, crate::mods::arcade_front())
+}
+
+/// A sideways move (`right`) from an item of action `action`: the mods' level the mods' item stands
+/// for after it, when the move stays on the item (from one level to the next); none when the move
+/// leaves the item, or the item is not the mods'.
+pub(super) fn step_on_item(action: ItemFn, right: bool) -> Option<usize> {
+    (action == ItemFn::ModArcade)
+        .then(|| ring().step(crate::mods::arcade_front(), right))
+        .flatten()
+}
+
+/// A sideways move (`right`) landed on an item of action `action`: on the mods' item it stands for
+/// the first mods' level (from the left) or the last (from the right).
+pub(super) fn arrived(action: ItemFn, right: bool) {
+    if action == ItemFn::ModArcade {
+        crate::mods::set_arcade_front(ring().arrival(right));
     }
 }
 
-/// Whether the page was turned since the level choice was set up: it is set up again, once.
-pub(super) fn take_page_turned() -> bool {
-    PAGE_TURNED.swap(false, Ordering::Relaxed)
-}
-
-/// The mods' level that item `n` (1 .. 6) of the level choice's page stands for: open from the
-/// start, with no secret car. Refused when there is no such level (the item is left out of the menu,
-/// so no move reaches it).
-pub fn mod_arcade(o: Owners<'static>, n: u32) -> Result<(), Refused> {
+/// The mods' level that the level choice's mods' item stands for: open from the start, with no
+/// secret car. Refused when there is no such level (the item is left out of the menu then, so no
+/// move reaches it).
+pub fn mod_arcade(o: Owners<'static>) -> Result<(), Refused> {
     use rc2k_core::menu::arcade::FIRST_MOD_LEVEL;
-    let Some(level) = level_of_item(n + FIRST_MOD_LEVEL) else {
+    let level = crate::mods::arcade_front();
+    if level >= crate::mods::arcade_level_count() {
         return Err(crate::errors::BadInput("an arcade level of a mod that is not there").into());
-    };
+    }
     o.menus
         .play
         .arcade

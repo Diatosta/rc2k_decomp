@@ -319,6 +319,12 @@ pub enum HostEditIn {
         /// The way each now faces, in degrees, when the edit turned them.
         turn: Option<i32>,
     },
+    /// [`OBJECTS`](super::mode::HostEdits::OBJECTS): the objects standing at these places given
+    /// a stance each (the editor's lean and size, which may also change the turn).
+    ObjectsPosed {
+        /// The objects, at most [`MOST_OBJECTS`].
+        objects: Vec<PosedObject>,
+    },
     /// [`TEXTURE`](super::mode::HostEdits::TEXTURE): the faces given a texture, with its picture
     /// laid another way (turned, flipped, laid along the face).
     Placed {
@@ -385,6 +391,8 @@ pub const CUT_ACROSS: i32 = 1_000_000;
 pub const MOST_OBJECTS: usize = crate::limits::MAX_EDITOR_OPS / 2;
 /// The most places one [`HostEditIn::Sculpted`] holds.
 pub const MOST_SCULPTED: usize = 4096;
+/// The bytes of one object of [`HostEditIn::ObjectsPosed`].
+const POSED_BYTES: usize = 25;
 // The most corners of a face and the bytes of a record.
 const LAID_CORNERS: usize = 4;
 const RECORD_BYTES: usize = 64;
@@ -435,6 +443,24 @@ pub struct PutObject {
     pub skins: Vec<[u32; 2]>,
     /// The pictures the model names outright, by number.
     pub pictures: Vec<u32>,
+}
+
+/// An object given a stance ([`HostEditIn::ObjectsPosed`]): where it stands, and how. An object's
+/// record turns its model about the vertical first, then leans it about a level line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct PosedObject {
+    /// Where it stands, in course units.
+    pub at: [i32; 3],
+    /// The way it faces, in degrees (0 to 359).
+    pub turn: i32,
+    /// How far it leans from upright, in degrees (0 to 180).
+    pub lean: i32,
+    /// The heading of the level line it leans about, in degrees (0 to 359; 0 is the course's x
+    /// axis).
+    pub lean_heading: i32,
+    /// Its size, in sixteenths of its model as it is modelled (1 to 255).
+    pub size: u8,
 }
 
 /// What [`EditorMode::translate`](crate::handlers::EditorMode::translate) is given: an edit of the
@@ -590,6 +616,13 @@ impl TranslateIn {
                 out.u8(14).i32(by[0]).i32(by[1]).i32(by[2]);
                 out.bool(turn.is_some()).i32(turn.unwrap_or(0));
                 write_places(out, at);
+            }
+            HostEditIn::ObjectsPosed { objects } => {
+                out.u8(27).count(objects.len());
+                for o in objects {
+                    out.i32(o.at[0]).i32(o.at[1]).i32(o.at[2]);
+                    out.i32(o.turn).i32(o.lean).i32(o.lean_heading).u8(o.size);
+                }
             }
             HostEditIn::Sculpted { moves } => {
                 out.u8(15).count(moves.len());
@@ -771,6 +804,24 @@ impl TranslateIn {
                     })
                     .collect::<Option<Vec<_>>>()?;
                 HostEditIn::Sculpted { moves }
+            }
+            27 => {
+                let n = usize::from(f.u16()?);
+                if n > MOST_OBJECTS || n * POSED_BYTES > f.left() {
+                    return None;
+                }
+                let objects = (0..n)
+                    .map(|_| {
+                        Some(PosedObject {
+                            at: [f.i32()?, f.i32()?, f.i32()?],
+                            turn: f.i32()?,
+                            lean: f.i32()?,
+                            lean_heading: f.i32()?,
+                            size: f.u8()?,
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                HostEditIn::ObjectsPosed { objects }
             }
             _ => return None,
         };
@@ -1275,6 +1326,17 @@ mod tests {
                     at: vec![[1, 2, 3]],
                     by: [7, 8, 9],
                     turn: Some(-30),
+                },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::ObjectsPosed {
+                    objects: vec![PosedObject {
+                        at: [1, -2, 3],
+                        turn: 45,
+                        lean: 30,
+                        lean_heading: 270,
+                        size: 24,
+                    }],
                 },
             }),
             EditorCallIn::Overlay(OverlayIn {

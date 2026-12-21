@@ -103,10 +103,13 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
     };
     let both_off =
         (champ.read().switches.records_set ^ 1) & (champ.read().switches.records_alt ^ 1);
-    // The rallies of the mods have their holders in their own records, which the game's search of
-    // the championship's table would not find.
+    // The rallies of the mods have their holders in their own tables, which the game's search of
+    // the championship's table would not find: the holders of a mod's rally run whole are in the
+    // stage's row of its run.
     let game_rally = champ.read().shown_stage.group < rc2k_core::menu::steps::GAME_RALLIES;
-    let fastest = if both_off == 1 && game_rally {
+    let fastest = if both_off != 1 {
+        record
+    } else if game_rally {
         crate::records::find_stage_record::find_stage_record(
             &o.system.records().stage_tables(),
             stages.championship(),
@@ -114,7 +117,9 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
             champ.read().shown_stage.number,
         )?
     } else {
-        record
+        stages.mod_run_row(record).ok_or(BadInput(
+            "a stage of a mod's rally without its row in the rally run whole",
+        ))?
     };
     let holder = if both_off != 1 && champ.read().switches.records_alt == 1 {
         Holder::TimeTrial

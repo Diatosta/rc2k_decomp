@@ -108,10 +108,16 @@ fn gather(
     let times: [Vec<u8>; SETS] = times
         .try_into()
         .map_err(|_| BadInput("a rally's best times of the wrong number of tables"))?;
+    let words = |record: &crate::records::stages_store::Record| {
+        let all = record.to_words();
+        HOLDER_WORDS.map(|w| all[w])
+    };
     let record = &RecordTable::Mod(k).rows(stages)[1 + n];
+    let rally = stages.mod_rally(k);
     Ok(StageRecords {
         times,
-        holders: HOLDER_WORDS.map(|w| record.to_words()[w]),
+        holders: words(record),
+        rally_holders: rally.run_row_of(n).map(|row| words(&rally.run[row])),
     })
 }
 
@@ -241,6 +247,7 @@ fn apply(
                     record.set_word(w, v);
                 }
             }
+            rally.set_run_holders(n, &stage.run_holders());
         });
     }
     Ok(())
@@ -264,10 +271,17 @@ fn made_up(o: &Owners<'static>, k: usize, table: &ModRallyTable) -> Result<(), R
         o.data,
     )?;
     let made = scratch.events[0];
+    // The rally run whole starts with the stages' own made-up holders.
     o.system
         .records()
         .stage_tables()
-        .change_mod_rally(k, |rally| rally.events = made);
+        .change_mod_rally(k, |rally| {
+            rally.events = made;
+            for n in 0..rally.stage_count {
+                let all = made.records[1 + n].to_words();
+                rally.set_run_holders(n, &HOLDER_WORDS.map(|w| all[w]));
+            }
+        });
     let stages = &*o.system.records().stage_tables();
     // The times are made as for the original stage (the maker knows the game's 36 only), then
     // put in the rally's own slots.
@@ -635,6 +649,7 @@ mod tests {
         let stage = StageRecords {
             times: std::array::from_fn(|_| vec![0; rc2k_core::saves::entries::PER_LIST * TIME_LEN]),
             holders: [0; HOLDER_WORDS.len()],
+            rally_holders: None,
         };
         file.put(RallyRecords {
             id: "m:r".into(),

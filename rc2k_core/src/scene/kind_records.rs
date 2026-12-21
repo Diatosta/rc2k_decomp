@@ -6,6 +6,8 @@ use crate::Invalid;
 pub const RECORD_LEN: usize = 0x80;
 /// How many kinds there are.
 pub const KINDS: usize = 1200;
+/// Where a kind's record holds its material (how a race turns its model as it draws it).
+pub const MATERIAL_AT: usize = 0x20;
 
 /// The kinds one file holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +79,11 @@ impl KindRecords {
             return Err(Invalid("a kind past the kind records"));
         }
         Ok(&self.bytes[kind * RECORD_LEN..(kind + 1) * RECORD_LEN])
+    }
+
+    /// The material of kind `kind`. Refused: a kind past the records.
+    pub fn material(&self, kind: usize) -> Result<u8, Invalid> {
+        Ok(self.record(kind)?[MATERIAL_AT])
     }
 
     /// The record of kind `kind`, to change. Refused: a kind past the records.

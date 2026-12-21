@@ -17,8 +17,8 @@ use rc2k_core::scene::carousel::CarouselMenu;
 // ---- game data ----
 /// Where each menu's list of string numbers starts in `CAPTIONS.caption_lists`. The item is not
 /// checked against a list's length (the last list's 32 items still end inside the table).
-const LISTS: [usize; 7] = [0, 6, 29, 36, 40, 44, 58];
-const PLAYERS_LIST: usize = 94;
+const LISTS: [usize; 7] = [0, 6, 29, 36, 40, 44, 53];
+const PLAYERS_LIST: usize = 89;
 const CAPTION_LEN: usize = 0x100;
 const ITEMS: u32 = 32;
 

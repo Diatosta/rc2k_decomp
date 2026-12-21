@@ -326,7 +326,31 @@ impl Model {
     /// `UNIT` to a metre) has them where a race draws it: turned about the vertical, leant, sized
     /// and shifted as `Stance::turn` and `Stance::shift` say.
     pub fn placed(&self, at: [i32; 3], stance: &Stance) -> Vec<[i32; 3]> {
-        let turn = stance.turn();
+        self.placed_by(at, stance, &stance.turn())
+    }
+
+    /// `placed`, for an object of `facing` seen looking along `toward` (any length): one that
+    /// turns to the view is turned to it (sized by its stance, its turn and lean left aside).
+    pub fn placed_facing(
+        &self,
+        at: [i32; 3],
+        stance: &Stance,
+        facing: Facing,
+        toward: [f64; 3],
+    ) -> Vec<[i32; 3]> {
+        let turn = match facing {
+            Facing::Stance => None,
+            Facing::View => Turn::toward(toward, false),
+            Facing::UprightToView => Turn::toward(toward, true),
+        };
+        match turn {
+            Some(turn) => self.placed_by(at, stance, &turn.scaled(stance.scale())),
+            None => self.placed(at, stance),
+        }
+    }
+
+    /// The model's points turned by `turn` and placed at `at` with the stance's shift.
+    fn placed_by(&self, at: [i32; 3], stance: &Stance, turn: &Turn) -> Vec<[i32; 3]> {
         let shift = stance.shift.map(i64::from);
         self.points
             .iter()
@@ -367,6 +391,44 @@ impl Model {
     pub fn size(&self) -> (f32, f32) {
         let (low, high) = self.bounds();
         ((high[0] - low[0]).max(high[2] - low[2]), high[1] - low[1])
+    }
+}
+
+/// How a race turns an object's model as it draws it, by the material of its kind (the byte
+/// `kind_records::MATERIAL_AT` of the kind's record).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Facing {
+    /// As its record stands it: turned, leant and sized.
+    #[default]
+    Stance,
+    /// Turned whole to the view (a picture always seen face on); its record's turn and lean do not
+    /// count, its size does.
+    View,
+    /// Turned about the vertical to the view (a picture standing upright that turns to the eye).
+    UprightToView,
+}
+
+/// The materials of the kinds a race turns whole to the view.
+const MATERIALS_FACING_THE_VIEW: [u8; 2] = [1, 2];
+/// The material of the kinds a race turns about the vertical to the view.
+const MATERIAL_TURNING_TO_THE_VIEW: u8 = 5;
+
+impl Facing {
+    /// The facing of the kinds of `material`.
+    pub fn of_material(material: u8) -> Self {
+        if MATERIALS_FACING_THE_VIEW.contains(&material) {
+            Self::View
+        } else if material == MATERIAL_TURNING_TO_THE_VIEW {
+            Self::UprightToView
+        } else {
+            Self::Stance
+        }
+    }
+
+    /// Whether the model is drawn as it stands, so that its faces are seen from their drawn side
+    /// only from where they face (one turned to the view always shows that side).
+    pub fn as_it_stands(self) -> bool {
+        self == Self::Stance
     }
 }
 
@@ -432,6 +494,20 @@ impl Stance {
     }
 }
 
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// `v` made one long, if it has a length.
+fn unit(v: [f64; 3]) -> Option<[f64; 3]> {
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    (length > f64::EPSILON).then(|| v.map(|c| c / length))
+}
+
 /// A record's byte angle (a turn is 256) in radians.
 fn angle(byte: u8) -> f32 {
     f32::from(byte) / 256.0 * std::f32::consts::TAU
@@ -452,6 +528,23 @@ impl Turn {
     fn about_x(radians: f32) -> Self {
         let (s, c) = (portable::sinf(radians), portable::cosf(radians));
         Self([[1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c]])
+    }
+
+    /// The model's axes laid along a view looking along `toward`: x to the view's right, y up the
+    /// view, z along it away from the eye; `upright`: turned about the vertical only (y stays
+    /// up). None when `toward` gives no way (nought, or straight up or down while upright).
+    fn toward(toward: [f64; 3], upright: bool) -> Option<Self> {
+        let along = if upright {
+            [toward[0], 0.0, toward[2]]
+        } else {
+            toward
+        };
+        let along = unit(along)?;
+        // Looking along +z, +x is to the right: the right is up across the way looked.
+        let right = unit(cross([0.0, 1.0, 0.0], along)).unwrap_or([1.0, 0.0, 0.0]);
+        let up = cross(along, right);
+        let row = |v: [f64; 3]| v.map(|c| c as f32);
+        Some(Self([row(right), row(up), row(along)]))
     }
 
     /// This turn, then `next`.

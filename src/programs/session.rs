@@ -81,9 +81,12 @@ pub(crate) fn pictures(mod_id: &str) -> Option<rc2k_core::programs::pictures::Sh
     host().as_ref().and_then(|h| h.pictures(mod_id))
 }
 
-/// Whether the mod's program's last HUD call ran on its reserve of instructions.
-pub(crate) fn hud_call_was_long(mod_id: &str) -> bool {
-    host().as_ref().is_some_and(|h| h.hud_call_was_long(mod_id))
+/// Whether the mod's program's last HUD call is left out of the average of its HUD time: it ran
+/// on its reserve of instructions, or it was abandoned.
+pub(crate) fn hud_call_uncounted(mod_id: &str) -> bool {
+    host()
+        .as_ref()
+        .is_some_and(|h| h.hud_call_uncounted(mod_id))
 }
 
 /// Starts the mod's interface program now, as its first call would (a check of the mod): how it

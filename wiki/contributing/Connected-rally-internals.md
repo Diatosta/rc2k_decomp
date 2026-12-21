@@ -967,20 +967,43 @@ faces, whatever it is: New face, the Lines tool (its walls too); the call `Laid`
 units), its record and the kinds of its two pictures, and the faces of the course the tool took away (the ground a
 fence cuts), the objects it put (the poles of a line) and the switches the tool changed on faces beside them; the game
 tells a long plan in calls of 64 and joins their steps into one undo step) and `OBJECTS` (the calls `PutObject`,
-`ObjectsMoved` and `ObjectsAway`: an object put with its kind, place, turn, record, pictures and skins; objects moved
-and turned; objects taken away). A face a tool lays is a *Face laid by a tool* entry (`[[join.lay]]`: `corner` x, y, z
+`ObjectsMoved`, `ObjectsPosed` and `ObjectsAway`: an object put with its kind, place, turn, record (its lean and size
+in it), pictures and skins; objects moved and turned; objects leant or sized; objects taken away). A face a tool lays is a *Face laid by a tool* entry (`[[join.lay]]`: `corner` x, y, z
 in metres in the engine's corner order, three or four; `record`, the 64 bytes of the face's record (128 hexadecimal
 digits) of which the corners and pictures are the builder's to set; `texture` and `over`, the kinds of the table's
 entries for its two pictures, 0 for none); each corner is a point of the face's own, as a *Lay a face* entry's are. An
 object is named in the document by where it stands (`centre 3008.577 121.838 1137.978 kind 65534`: the kind 65534 says
 an object, found within a centimetre of the place, the nearest first), whoever made it (a stage, the builder or an
 earlier entry): *Delete a face* with such a name takes the object away, and *Move a corner* (corner 0; its optional
-`turn`, the way the object turns to in degrees) moves and turns it. The object keeps its face number: its record is
+`turn`, the way the object turns to in degrees) moves and turns it, and *An object's stance* (`[[join.stance]]`) leans
+and sizes it (below). The object keeps its face number: its record is
 set on a point of its own, standing on the ground under its new place, so the editor shows the move in the scene as it
 is, without making the scene again. A model or a picture a mod adds is written in the document file as its id (a
 `Model` or `Pictures` field of the entry kind), not as the number the game gives it while the mods in force are these.
 The entries are applied in the order they were made, whatever their kinds and joins, so that an entry made after
 another that moved an object names it where it stood then.
+
+**An object's stance.** The stage editor's lean and size (R then X, Z or S; the Item panel's Lean, Lean heading and
+Size sliders) make an *An object's stance (turn, lean, size)* entry for each object (`[[join.stance]]`, kind 24, applied
+to the finished course as the other entries of objects are, so it shows in place): the object's name, `turn` (degrees
+about the vertical), `lean` (0 to 180 degrees from upright), `heading` (degrees, the heading of the level line it leans
+about, 0 the course's x axis; a record turns its model about the vertical first, then leans it) and `size` (1 to 255,
+sixteenths of its model as it is modelled). The whole stance is written, since a tip of an object that leans already
+changes its turn too. The builder sets the object's record so (a record of no lean keeps its heading 0); the object
+keeps its place, so later entries still find it by its name. A name no object is at leaves the entry out with the
+reason (red in the outliner). For example, the object standing at (3008.577, 121.838, 1137.978) turned 45 degrees,
+leant 30 degrees about the course's z axis and drawn one and a half times its model:
+
+<!-- example: toml -->
+```toml
+[[join.stance]]
+centre = [3008.577, 121.838, 1137.978]
+kind = 65534
+turn = 45.0
+lean = 30.0
+heading = 90.0
+size = 24
+```
 
 A face is named in one text: a stage's face by its stage and number (`stage 41 face 40764`, the picture optional), a
 face the builder made

@@ -369,3 +369,60 @@ fn fitted_name(ui: &Ui, name: &str, width: f32) -> String {
     }
     String::new()
 }
+
+/// What the change of an object being turned, tipped or sized (R) is at, for the panels.
+pub(super) fn turning_note(editor: &Editor) -> String {
+    use super::objects::Axis;
+    let tool = &editor.objects;
+    let Some(turning) = &tool.turning else {
+        return String::new();
+    };
+    let now = match turning.axis {
+        Axis::Upright => format!("{:.0} degrees", tool.degrees),
+        Axis::Level(_) => format!("{:.0} degrees", turning.amount),
+        Axis::Size => format!(
+            "x{:.2}",
+            rc2k_core::stage_edit::object_pose::times_of_size(turning.amount.round() as u8)
+        ),
+    };
+    let typed = if turning.typed.is_empty() {
+        String::new()
+    } else {
+        format!(", typed \"{}\"", turning.typed)
+    };
+    let mut what = turning.axis.what().to_owned();
+    if let Some(first) = what.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    format!(
+        "{what}: {now}{typed} (X, Z tip, Y turns, S sizes; Enter or a click keeps it, Esc gives it back)"
+    )
+}
+
+/// The New object tool's lean, heading and size: sliders, and the kind's usual size again.
+pub(super) fn tool_pose_sliders(ui: &Ui, editor: &mut Editor, usual: u8) {
+    use super::objects::PosePart;
+    use rc2k_core::stage_edit::object_pose::times_of_size;
+    let tool = &mut editor.objects;
+    let pose = tool.record_pose(usual);
+    for part in [PosePart::Lean, PosePart::Heading, PosePart::Size] {
+        let mut value = part.of(pose);
+        let ((least, most), (label, _)) = (part.range(), part.label());
+        ui.set_next_item_width(ui.current_font_size() * 8.0);
+        if ui.slider(label, least, most, &mut value) {
+            let set = part.set(pose, value);
+            tool.lean = set.lean;
+            tool.lean_heading = set.lean_heading;
+            if part == PosePart::Size {
+                tool.size = Some(set.size);
+            }
+        }
+        if part == PosePart::Size {
+            ui.same_line();
+            ui.text_disabled(format!("x{:.2}", times_of_size(pose.size)));
+        }
+    }
+    if tool.size.is_some() && ui.small_button("Usual size") {
+        tool.size = None;
+    }
+}
