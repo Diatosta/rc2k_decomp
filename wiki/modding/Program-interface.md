@@ -1120,7 +1120,7 @@ A program makes its pages when the game asks (`page.build`, given the page's num
 | `Fact` | `label`, `value`: a line that cannot be changed |
 | `Heading` | a line of text in the game's heading style, over the rows that follow |
 | `Gauge` | `label`, `value`, `max`: a bar, filled to `value` of `max`, that cannot be changed |
-| `State` | `token`, `enabled`, `highlight`, `tick`, `help`: how the widget, list item or table row with that token is shown (not a row itself) |
+| `State` | `token`, `enabled`, `highlight`, `tick`, `help`, `tip`: how the widget, list item or table row with that token is shown (not a row itself) |
 | `Table` | `columns` (1 to 6: `head`, `weight` 1 to 8, `right`, `kind`, `colour`), `rows` (`cells` as many as the columns, `highlight`, `token`) |
 
 A `Picture` takes its `rows` rows (blank, never picked) and the game draws the picture over them at the left, as large
@@ -1133,7 +1133,25 @@ start, since the rows a screen cuts off from it are blank on the next. The stage
 A `State` names a token that a widget, list item or table row has (once; otherwise the page is refused): `enabled: false`
 makes the row grey and the moves pass it (any widget), `highlight` draws it in the player's own row's colour (a table row in the own row's font of the game's tables; any other row in its own size, the menu rows'), `tick` draws a
 switch as the options checklist's tick or cross instead of "on" and "off", and a non-empty `help` replaces the keys' line
-under the rows while the row is the one chosen. A choice's arrows are the page's own setting marker, drawn on every
+under the rows while the row is the one chosen. A non-empty `tip` is the **tooltip** of the row's control: the stage
+editor's panel (a mode's section, [Program editor modes](Program-editor-modes)) shows it, wrapped, when the pointer rests on the button,
+switch, number, slider, entry, choice, question or list or table row, in the style and after the delay of the editor's own tooltips;
+the game's own screens have no pointer and use `help`. Leave it empty for none. It is a paragraph of at most 240 characters
+(no new line, nothing a screen could be fooled by, as any text), is not counted in the page's text bytes, and may be a `text:<key>`
+of the mod's texts. A tip over the length refuses the page. Say first what the control is for, then at most a sentence or two
+more (what it does with what is picked, what is kept); a button whose label says it all (Apply, Delete, Cancel) needs none.
+
+```rust
+Widget::Button { token: BARRIER, label: "Barrier run here".into() },
+Widget::State {
+    token: BARRIER,
+    enabled: true,
+    highlight: false,
+    tick: false,
+    help: String::new(),
+    tip: "Makes a run of crash barrier along the road beside the picked face.".into(),
+},
+``` are the page's own setting marker, drawn on every
 choice, switch and number row.
 
 A column's `kind` is `Text`, `Flag`, `Car` or `Figures`: in a `Flag` column each cell is a nationality's number in decimal (0 to 39) and in a
@@ -1162,7 +1180,7 @@ editor's panel sections ([Program editor modes](Program-editor-modes#tools-comma
 
 A program's texts may be keys of the mod's own texts ([Mod texts](Mod-texts)): a text that begins with `text:` is replaced by
 the host, in the player's language, before the game uses it. This holds for a page's title and the labels, values,
-options and paragraphs of its widgets, for a menu entry's label and the reason of a locked entry and for the text of `show_message`; the program learns
+options, paragraphs and tooltips of its widgets, for a menu entry's label and the reason of a locked entry and for the text of `show_message`; the program learns
 nothing of the language and reads no file. A key no language of the mod has makes the reply refused (the program is told
 nothing, and counts it as a failed reply). A key is a whole text; a text that holds figures follows its key with the figures
 after `|`s, `text:over|30|0:20`, and the text's `{0}`, `{1}` ... are replaced by them in order (`"{0} s (over {1})"` in
@@ -2310,6 +2328,7 @@ cap of 1.5 ms.
 | Entry key, id | 48 bytes, 80 bytes |
 | Label | 64 characters |
 | Lock reason | 128 characters |
+| Tooltip (`State::tip`) | 240 characters (`MAX_TIP_CHARS`) |
 | Message text | 512 characters |
 | Setting or HUD piece name | 32 bytes |
 | HUD pieces of a mod | 3 |

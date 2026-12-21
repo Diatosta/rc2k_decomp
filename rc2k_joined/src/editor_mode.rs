@@ -28,15 +28,39 @@ pub const TREE_WALL_HERE: &str = "tree_wall_here";
 pub const GROUND_HERE: &str = "ground_here";
 pub const LIGHT_HERE: &str = "light_here";
 
-/// The commands, with their names in the menus and on the panel's buttons (a button's token is
-/// its command's place here).
-pub const COMMANDS: [(&str, &str); 6] = [
-    (FOOT, "Foot to the ground"),
-    (JOIN_ENDS, "Join the ends"),
-    (RUN_HERE, "Barrier run here"),
-    (TREE_WALL_HERE, "Drop the wall of trees here"),
-    (GROUND_HERE, "Widen the road's land here"),
-    (LIGHT_HERE, "Light of the land here"),
+/// The commands, with their names in the menus and on the panel's buttons and their tooltips (a
+/// button's token is its command's place here).
+pub const COMMANDS: [(&str, &str, &str); 6] = [
+    (
+        FOOT,
+        "Foot to the ground",
+        "Takes the two lowest corners of the picked wall or fence straight down to the ground under them. The faces that meet the wall there follow.",
+    ),
+    (
+        JOIN_ENDS,
+        "Join the ends",
+        "Joins two picked fences or walls end to end: their nearest tops meet midway, and so do their feet.",
+    ),
+    (
+        RUN_HERE,
+        "Barrier run here",
+        "Makes a run of barrier, wall or bank along the 20 m of road about the picked face. Set its numbers in the Entries list.",
+    ),
+    (
+        TREE_WALL_HERE,
+        "Drop the wall of trees here",
+        "Drops the wall of trees beside the 20 m of road about the picked face, so the view past it opens. Choose to move it instead in the Entries list.",
+    ),
+    (
+        GROUND_HERE,
+        "Widen the road's land here",
+        "Makes the land beside the 20 m of road about the picked face wider or lower. Set how much in the Entries list.",
+    ),
+    (
+        LIGHT_HERE,
+        "Light of the land here",
+        "Sets the light of the land beside the 20 m of road about the picked face, from 0 (dark) to 255 (full).",
+    ),
 ];
 /// The place in `COMMANDS` of the first that makes an entry the course is built from.
 pub const FIRST_HERE: usize = 2;
@@ -44,8 +68,9 @@ pub const FIRST_HERE: usize = 2;
 fn commands() -> Vec<CommandSpec> {
     COMMANDS
         .iter()
-        .map(|&(id, label)| {
+        .map(|&(id, label, tip)| {
             let mut command = CommandSpec::new(id, label);
+            command.tip = tip.into();
             match id {
                 FOOT => {
                     command.key = Some(Key::with(KeyCode::Char(b'G'), CTRL));
@@ -94,12 +119,14 @@ pub fn mode() -> ModeSpec {
         OverlayValidity::UntilChange(CHANGE_DOCUMENT | CHANGE_COURSE),
     );
     overlay.default_on = true;
+    overlay.tip = "Marks, in colour, the faces the rally's entries delete, move, light or give a picture, with a word for what each does.".into();
     let mut waiting = OverlaySpec::new(
         WAITING_OVERLAY,
         "Changes not built yet",
         OverlayValidity::UntilChange(CHANGE_DOCUMENT | CHANGE_COURSE),
     );
     waiting.default_on = true;
+    waiting.tip = "Draws the entries you have made that the course does not show yet, where they will be, until you build the course again.".into();
     mode.overlays = vec![overlay, waiting];
     mode.host_edits = HostEdits(
         HostEdits::TEXTURE

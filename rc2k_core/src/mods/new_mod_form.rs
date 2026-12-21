@@ -79,6 +79,7 @@ impl Form {
                 highlight: false,
                 tick: true,
                 help: words.program_help.clone(),
+                tip: String::new(),
             });
         }
         widgets.push(Widget::Button {

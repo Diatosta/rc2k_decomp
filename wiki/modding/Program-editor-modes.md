@@ -141,12 +141,17 @@ per field; `encode_payload` and `decode_payload` (`rc2k_program::editor::entry`)
 
 | Spec | Fields | Notes |
 | --- | --- | --- |
-| `ToolSpec` | `id`, `label`, `key`, `pick`, `hint` | One tool is active at a time; it stays active after a click. |
-| `CommandSpec` | `id`, `label`, `key`, `enabled_when` | A one-shot action. |
+| `ToolSpec` | `id`, `label`, `key`, `pick`, `hint`, `tip` | One tool is active at a time; it stays active after a click. |
+| `CommandSpec` | `id`, `label`, `key`, `enabled_when`, `tip` | A one-shot action. |
 | `PanelSpec` | `id`, `title`, `when`, `order` | A section of the item panel; smaller `order` first. |
-| `OverlaySpec` | `id`, `label`, `default_on`, `valid_for` | A drawing in the view; the player switches it on and off. |
+| `OverlaySpec` | `id`, `label`, `default_on`, `valid_for`, `tip` | A drawing in the view; the player switches it on and off. |
 
-`hint` of a tool is its status line.
+`hint` of a tool is its status line. `tip` of a tool, a command or an overlay is its tooltip: a paragraph of at most 240
+characters (no new line) the editor shows when the pointer rests on the tool's, command's or overlay's control (the mode's
+lists and the overlays' switches; the command palette shows it as the line under the entry), wrapped, in the style and
+after the delay of the editor's own tooltips. Empty (the default) is none; a longer one refuses the mode. Say what the
+control is for in the first sentence; a command whose label says it all needs none. A mode's panel section gives its
+controls' tooltips with a `State` widget ([Pages](Program-interface#pages)).
 Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
 
 - `PickMode` of a tool: `None` (the click's screen place only), `Face` (the face under the cursor and the point of it
@@ -544,6 +549,7 @@ What the game does with the second phase's result:
 | Fields of a kind, options of an enum | 32, 64 |
 | Text field, metres decimals | 256 characters, 3 |
 | Mode help, tool hint | 1024 bytes, 128 characters |
+| Tooltip of a tool, command or overlay | 240 characters |
 | Document file, template, target | 1 MB, 96 bytes, 48 bytes |
 | Entries of a document, payload of an entry, all of a document | 8192, 4096 bytes, 4 MB |
 | History of a document | 200 steps, 8 MB |
@@ -694,6 +700,7 @@ place_mode.kinds = vec![marker_kind()];
 let mut put_tool = ToolSpec::new("put", "Put a marker", PickMode::Face);
 put_tool.key = Some(Key::plain(b'J'));
 put_tool.hint = "Click a face to put a marker there".into();
+put_tool.tip = "Puts a marker pole on the face you click; rename it later from the list.".into();
 place_mode.tools = vec![put_tool];
 
 place_mode.commands = vec![/* at_corner (P), rename (Ctrl+K), clear */];

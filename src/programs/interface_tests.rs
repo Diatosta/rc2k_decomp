@@ -1472,6 +1472,7 @@ mod editor_overlay {
                 label: "Poles".into(),
                 default_on: true,
                 valid_for,
+                tip: String::new(),
             }],
             host_edits: HostEdits(0),
         }

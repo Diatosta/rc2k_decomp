@@ -2179,8 +2179,11 @@ fn command(id: &str) -> Vec<Op> {
 
 /// The panel's buttons: each runs the command at its place in the mode's list.
 fn panel_event(token: u32) -> Vec<Op> {
-    match editor_mode::COMMANDS.get(token as usize) {
-        Some((id, _)) => command(id),
+    match token
+        .checked_sub(BUTTON_TOKEN_BASE)
+        .and_then(|place| editor_mode::COMMANDS.get(place as usize))
+    {
+        Some((id, ..)) => command(id),
         None => vec![status("the panel has no such control", true)],
     }
 }
@@ -2227,12 +2230,28 @@ fn panel() -> Result<Page, String> {
         .collect()))
 }
 
-/// The buttons of the commands at `range` of the mode's list: a button's token is its command's
-/// place there.
+/// A button's token is its command's place in the mode's list plus this: a page's token is never 0
+/// (a `State`, which carries the tooltip, cannot name 0).
+const BUTTON_TOKEN_BASE: u32 = 1;
+
+/// The buttons of the commands at `range` of the mode's list, each with its tooltip.
 fn buttons(range: std::ops::Range<usize>) -> impl Iterator<Item = Widget> {
-    range.map(|n| Widget::Button {
-        token: n as u32,
-        label: editor_mode::COMMANDS[n].1.to_owned(),
+    range.flat_map(|n| {
+        let (_, label, tip) = editor_mode::COMMANDS[n];
+        [
+            Widget::Button {
+                token: n as u32 + BUTTON_TOKEN_BASE,
+                label: label.to_owned(),
+            },
+            Widget::State {
+                token: n as u32 + BUTTON_TOKEN_BASE,
+                enabled: true,
+                highlight: false,
+                tick: false,
+                help: String::new(),
+                tip: tip.to_owned(),
+            },
+        ]
     })
 }
 
@@ -2765,6 +2784,43 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
         _ => Vec::new(),
     };
     ops_reply(&ops).map_err(|e| format!("the ops do not fit: {e:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_button_has_a_token_that_is_not_zero_and_a_tooltip_state_of_its_own() {
+        let widgets: Vec<Widget> = buttons(0..editor_mode::COMMANDS.len()).collect();
+        let mut buttons_seen = Vec::new();
+        for widget in &widgets {
+            if let Widget::Button { token, .. } = widget {
+                assert_ne!(*token, 0);
+                buttons_seen.push(*token);
+            }
+        }
+        assert_eq!(buttons_seen.len(), editor_mode::COMMANDS.len());
+        for (n, token) in buttons_seen.iter().enumerate() {
+            let states: Vec<&str> = widgets
+                .iter()
+                .filter_map(|w| match w {
+                    Widget::State { token: t, tip, .. } if t == token => Some(tip.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(states, [editor_mode::COMMANDS[n].2], "button {n}");
+        }
+    }
+
+    #[test]
+    fn a_panel_button_runs_the_command_of_its_place() {
+        // The token past the last command, and the token 0 no button has, run nothing.
+        for token in [0, editor_mode::COMMANDS.len() as u32 + BUTTON_TOKEN_BASE] {
+            let ops = panel_event(token);
+            assert!(matches!(&ops[..], [Op::Status { refused: true, .. }]));
+        }
+    }
 }
 
 rc2k_program::interface_program!(init);

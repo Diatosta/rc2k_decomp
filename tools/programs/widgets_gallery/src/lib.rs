@@ -386,6 +386,7 @@ fn widgets_page() -> Page {
                 highlight: false,
                 tick: true,
                 help: "text:help_toggle".into(),
+                tip: "Turns the example switch on or off.".into(),
             },
             // The first row of the list in the colour of the player's own row.
             Widget::State {
@@ -394,6 +395,7 @@ fn widgets_page() -> Page {
                 highlight: true,
                 tick: false,
                 help: String::new(),
+                tip: String::new(),
             },
             // A line of help for the button.
             Widget::State {
@@ -402,6 +404,7 @@ fn widgets_page() -> Page {
                 highlight: false,
                 tick: false,
                 help: "text:help_button".into(),
+                tip: "Shown in the editor's panel while the pointer rests on the button; the game's own screens use the line of help instead.".into(),
             },
         ],
     )

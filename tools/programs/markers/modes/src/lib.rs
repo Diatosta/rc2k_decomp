@@ -105,12 +105,15 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut put_tool = ToolSpec::new("put", "Put a marker", PickMode::Face);
     put_tool.key = Some(Key::plain(b'J'));
     put_tool.hint = "Click a face to put a marker there".into();
+    // The tooltip says what the tool is for; the hint is the status bar's line while it is in hand.
+    put_tool.tip = "Puts a marker pole on the face you click. Pick its height and colour in the Markers section first.".into();
     place_mode.tools = vec![put_tool];
     // The commands: an id (what `command_run` is told), the words in the editor's menu, a key,
     // and what must be picked for the command to be offered.
     let mut at_corner = CommandSpec::new("at_corner", "Marker at the picked corner");
     at_corner.key = Some(Key::plain(b'P'));
     at_corner.enabled_when = SelectionRule::Places(1);
+    at_corner.tip = "Puts a marker pole on the picked corner place, with the height and colour chosen in the Markers section.".into();
     let mut rename = CommandSpec::new("rename", "Rename the chosen marker");
     rename.key = Some(Key::with(KeyCode::Char(b'K'), CTRL));
     rename.enabled_when = SelectionRule::Entry;
@@ -127,6 +130,7 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
         OverlayValidity::UntilChange(CHANGE_DOCUMENT),
     );
     pins.default_on = true;
+    pins.tip = "Draws a coloured pole at each marker, so you can see where they stand.".into();
     place_mode.overlays = vec![pins];
 
     // The same mode on the course of the mod's rally, which the mod's course builder makes
@@ -326,6 +330,16 @@ fn panel_section(_asked: PanelIn) -> Result<Page, Failure> {
             value: NEW_HEIGHT.get(),
             decimals: 2,
         },
+        // A `State` gives the tooltip of the widget with its token; a button whose label says it
+        // all (the last one) has none.
+        Widget::State {
+            token: T_HEIGHT,
+            enabled: true,
+            highlight: false,
+            tick: false,
+            help: String::new(),
+            tip: "How tall the poles of the markers you put next are, from 0.50 m to 20 m.".into(),
+        },
         Widget::Choice {
             token: T_COLOUR,
             label: String::new(),
@@ -335,6 +349,14 @@ fn panel_section(_asked: PanelIn) -> Result<Page, Failure> {
                 COLOURS[2].0.into(),
             ],
             selected: u32::from(NEW_COLOUR.get()),
+        },
+        Widget::State {
+            token: T_COLOUR,
+            enabled: true,
+            highlight: false,
+            tick: false,
+            help: String::new(),
+            tip: "The colour of the poles of the markers you put next.".into(),
         },
         Widget::Button {
             token: T_CLEAR,

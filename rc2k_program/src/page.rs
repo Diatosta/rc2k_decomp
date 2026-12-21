@@ -397,6 +397,11 @@ pub enum Widget {
         /// A line shown under the rows while the row is the one the player is on: 0 to
         /// [`MAX_LABEL_CHARS`](crate::limits::MAX_LABEL_CHARS) characters. Empty: none.
         help: String,
+        /// The tooltip the editor's panel shows while the pointer rests on the row's control (a
+        /// button, switch, number, slider, entry, choice, question or list row): 0 to
+        /// [`MAX_TIP_CHARS`](crate::limits::MAX_TIP_CHARS) characters, one paragraph. Empty: none.
+        /// The game's own screens have no pointer and ignore it.
+        tip: String,
     },
     /// A whole number in a range shown as a bar with a marker, as the game's setup bars are, and
     /// the number beside it.
@@ -1041,12 +1046,14 @@ impl Widget {
                 highlight,
                 tick,
                 help,
+                tip,
             } => {
                 out.u32(*token)
                     .bool(*enabled)
                     .bool(*highlight)
                     .bool(*tick)
-                    .text(help);
+                    .text(help)
+                    .text(tip);
             }
             Widget::Table { columns, rows } => {
                 out.count(columns.len());
@@ -1188,6 +1195,7 @@ impl Widget {
                 highlight: f.bool()?,
                 tick: f.bool()?,
                 help: String::from(f.text()?),
+                tip: String::from(f.text()?),
             },
             tag::OUT_WIDGET_TABLE => {
                 let mut columns = Vec::new();
