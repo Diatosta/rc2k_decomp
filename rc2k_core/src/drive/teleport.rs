@@ -1,6 +1,28 @@
 //! Where the debug window's teleport puts the player's car: the checkpoint chosen by a click on
 //! the map, a number or the stage's start. Pure choices over the checkpoints' places; the
 //! race puts the car there.
+//!
+//! A teleport asked for waits for the car's last step before a replay frame (at most one second):
+//! the frame, which keeps every car's whole state, then holds the jump, and the replay keeps where
+//! the car was put (`replay_v2::TeleportRecord`), so the viewer puts it there on the same step.
+
+use crate::drive::replay_frames::TENTHS;
+
+/// Where a teleport puts the car.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TeleportTo {
+    /// On a checkpoint of the line (one `usable_checkpoint` gave), at rest, facing along it.
+    Checkpoint(u32),
+    /// At a place, at rest: x, y, z in metres and the heading in degrees.
+    Place([f64; 4]),
+}
+
+/// Whether a car whose step clock is `step_clock` takes a teleport asked for on this step: its
+/// last step before a replay frame, so the frame (kept at the clock's next whole hundred) holds
+/// the car where it was put.
+pub fn lands_on_step(step_clock: u32) -> bool {
+    step_clock % TENTHS == TENTHS - 1
+}
 
 /// The checkpoints at the lines' ends the car is not put on: the car is placed between a
 /// checkpoint and the next, so the last one has no next to face.
@@ -40,6 +62,23 @@ pub fn splits_passed_at(check_count: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drive::replay_frames::frame_and_tenth;
+
+    #[test]
+    fn a_teleport_lands_on_the_step_before_a_frame() {
+        assert!(!lands_on_step(0));
+        assert!(!lands_on_step(98));
+        assert!(lands_on_step(99));
+        assert!(!lands_on_step(100));
+        assert!(lands_on_step(4199));
+        // The step after it is a whole frame: the frame kept there holds the jump.
+        assert_eq!(frame_and_tenth(99 + 1).1, 0);
+        // It waits at most one second (a frame's steps) from any step.
+        for clock in 0..1000u32 {
+            let waited = (0..TENTHS).find(|k| lands_on_step(clock + k));
+            assert!(waited.is_some_and(|k| k < TENTHS));
+        }
+    }
 
     #[test]
     fn the_nearest_checkpoint_is_found() {

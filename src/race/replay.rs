@@ -376,7 +376,65 @@ pub fn close_replay(race: &Race, system: &System) -> Result<(), Refused> {
         }
         block.replay_closed = 1;
     }
+    keep_teleports(race)?;
     Ok(())
+}
+
+/// The last race's file given the extension its race ended with, when a car was teleported in it
+/// (`drive::teleport` adds to the extension, which the file got at the race's start): its blocks
+/// move after the longer extension, and the index in memory with them. A file that cannot be
+/// read or written is told in the log (one not read keeps its blocks: its viewer plays without the
+/// teleports, the frames putting the car; one not written whole does not open). Refuses an index
+/// in memory that does not follow the file's.
+fn keep_teleports(race: &Race) -> Result<(), BadInput> {
+    let Some(extension) = race
+        .replay
+        .v2()
+        .lock()
+        .ext
+        .as_ref()
+        .filter(|ext| !ext.teleports.is_empty())
+        .map(rc2k_core::race::replay_v2::Extension::to_bytes)
+    else {
+        return Ok(());
+    };
+    let path = crate::race::replay_path::last_race(&race.replay);
+    let Some(old_len) = rewrite_extension(&path, &extension) else {
+        crate::program_log::log(
+            "replay: the last race's file could not be read or written again with its teleports",
+        );
+        return Ok(());
+    };
+    let mut file = race.shared.replay_file_mut();
+    let blocks = file.index.block_count as usize;
+    let by = extension.len() as i64 - old_len as i64;
+    // The file's index (the same places) moved so: the table in memory, which saving reads the
+    // blocks by, moves alike.
+    rc2k_core::race::replay_v2::move_places(&mut file.index.block_places, blocks, by).ok_or(
+        BadInput("the replay's index in memory is not the last race's file's"),
+    )
+}
+
+/// The own format's file at `path` rewritten with `extension` (`replay_v2::with_extension`): the
+/// length of the extension it had, or none when it could not be read or written.
+fn rewrite_extension(path: &[u8], extension: &[u8]) -> Option<usize> {
+    use crate::files::handle;
+    use rc2k_core::race::replay_v2::{EXT_LEN_AT, with_extension};
+    let from = handle::open_by_mode(path, 0).ok()??;
+    let size = handle::open_file_size(from);
+    let mut data = vec![0u8; size.unwrap_or(0) as usize];
+    let (n, ok) = handle::read_slice(from, &mut data);
+    handle::close(from);
+    if size.is_none() || !ok || n as usize != data.len() {
+        return None;
+    }
+    let old_len =
+        u32::from_le_bytes(data.get(EXT_LEN_AT..EXT_LEN_AT + 4)?.try_into().ok()?) as usize;
+    let spliced = with_extension(&data, extension)?;
+    let to = handle::open_by_mode(path, 1).ok()??;
+    let (n, ok) = handle::write_slice(to, &spliced);
+    handle::close(to);
+    (ok && n as usize == spliced.len()).then_some(old_len)
 }
 
 /// Opens the replay: `replay_closed` 0; with replays on (`no_replay_switch` off,

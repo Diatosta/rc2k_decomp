@@ -26,7 +26,7 @@ parts and the physics step are handed the one value they read (`no_place`, `step
 | `race_tick` | `src/drive/race_tick.rs` | One simulation step (a hundredth of a second). |
 | `replay_step` | `src/drive/replay_step.rs` | The cars' part of a step: inputs, physics, recording. |
 | `race_frame` | `src/drive/race_frame.rs` | Draws one picture of the race. |
-| `teleport` | `src/drive/teleport.rs` | The debug window's teleport: the first player's car put on a checkpoint (`physics::reset_car_on_line::put_car_on_checkpoint`) at the next step, the race marked as not counting; its pure choices are `rc2k_core::drive::teleport`. |
+| `teleport` | `src/drive/teleport.rs` | The debug window's teleport: the player's car put on a checkpoint (`physics::reset_car_on_line::put_car_on_checkpoint`) or at a place at its last step before a replay frame, kept in the recording's `TELE` section and put again by the viewer on the same step; the race marked as not counting; its pure choices are `rc2k_core::drive::teleport`. |
 | `pilot` | `src/drive/pilot.rs` | The computer driver at the players' wheels (the debug window's "computer drives", the test driver's `drive on`): its controls become the input words a device gives, so the race records and replays as driven; the cars it drove, whose race does not count. |
 | `read_car_controls` | `src/drive/read_car_controls.rs` | Turns keys and controller axes into a car's inputs. |
 | `drive_computer_car` | `src/drive/drive_computer_car.rs` | The computer driver's steering, throttle and brake. |

@@ -2203,7 +2203,8 @@ course, or the course of a mod that depends on it), telling it the timed places 
 - at most 128 marks, each a label, a checkpoint and a colour: a dot on the tab's plan, listed under the section.
 
 A button or mark at a checkpoint the race does not have is left out, with a line in the log. A car put on a checkpoint
-makes the race a teleported one: it does not count and its replay is not saved by itself.
+makes the race a teleported one (at the car's last step before the replay's next second): it does not count; its
+replay keeps the jump.
 
 ## Calls, allowances and what stops a program
 

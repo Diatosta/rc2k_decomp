@@ -305,13 +305,10 @@ pub fn save_network_replay(o: Owners<'static>) -> Result<(), Refused> {
     save_recorded(o)
 }
 
-/// Whether the last race recorded a replay that may be kept: not with a car teleported in it.
+/// Whether the last race recorded a replay that may be kept (a car teleported in it too: the
+/// replay keeps where it was put).
 fn recorded(o: Owners<'static>) -> bool {
     let race = o.race;
-    if crate::drive::teleport::teleported() {
-        crate::program_log::log("saves: no auto replay: a car was teleported in the race");
-        return false;
-    }
     !race.shared.state.data().settings.no_replay_set()
         && race.shared.replay_file().replay_closed == 1
 }

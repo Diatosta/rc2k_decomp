@@ -1,8 +1,8 @@
 //! The "Teleport" tab: the line of checkpoints drawn on the plan with the car on it; a click puts
-//! the first player's car on the nearest checkpoint, at rest and facing along the line. Also a
+//! the player's car on the nearest checkpoint, at rest and facing along the line. Also a
 //! checkpoint number and the start of the stage. The mods that have a say on the race's course add
 //! their own section: buttons for checkpoints and marks on the plan (`programs::debug_section`). A
-//! teleported race does not count and its replay is not saved by itself.
+//! teleported race does not count; its replay keeps where the car was put (`drive::teleport`).
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -151,13 +151,13 @@ pub fn tab(o: &crate::owners::Owners<'static>, race: &Race, ui: &Ui) {
         }
     }
     if crate::drive::teleport::teleported() {
-        ui.text("A car was teleported in this race: it does not count, its replay is not saved.");
+        ui.text("A car was teleported in this race: it does not count.");
     }
     note(
         ui,
         "White: the car. The car is put on the line \
-         at rest; time, splits and the co-driver go on from there, but the race gives no time or \
-         record.",
+         at rest, at its last step before the replay's next second (at most a second later); \
+         time, splits and the co-driver go on from there, but the race gives no time or record.",
     );
 }
 
