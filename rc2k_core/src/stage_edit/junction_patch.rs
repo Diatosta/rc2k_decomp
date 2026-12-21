@@ -1081,9 +1081,14 @@ const NO_LENGTH: f64 = 1.0e-6;
 /// How near the rim of a junction's middle a corner of the ground beside it is put on the rim, in
 /// metres.
 const RIM_SNAP: f64 = 0.15;
+/// How near a corner of the rim a corner of the ground beside it is put on that corner, in metres:
+/// further than on the rim's sides, as two corners that near are a face too thin to lay between
+/// them (and one of them at the land's height, the other at the road's, a step).
+const RIM_CORNER_SNAP: f64 = 0.3;
 
 /// Puts the corners of the ground tiles of `tiles` that lie within `RIM_SNAP` of the rim of a
-/// junction's middle on that rim (but for those `fixed`, which faces outside the patch share).
+/// junction's middle on that rim, and those within `RIM_CORNER_SNAP` of a corner of the rim on the
+/// corner (but for those `fixed`, which faces outside the patch share).
 /// The ground a road lays beside its verge follows the road as it was laid alone, and the
 /// middle's rim runs straight from the road's end line: where the two lie a few centimetres
 /// apart the ground would be cut into slivers along the rim. A tile so moved keeps its outline
@@ -1140,10 +1145,8 @@ fn ground_to_rim(tiles: &mut [Tile], fixed: impl Fn(&Tile, usize) -> bool) {
                 .flat_map(|&(a, b)| [a, b])
                 .map(|c| (dist(p, c), c))
                 .min_by(|a, b| a.0.total_cmp(&b.0))
-                .filter(|c| c.0 <= RIM_SNAP);
-            if let Some((away, on)) = corner.or(nearest)
-                && away <= RIM_SNAP
-            {
+                .filter(|c| c.0 <= RIM_CORNER_SNAP);
+            if let Some((_, on)) = corner.or(nearest.filter(|n| n.0 <= RIM_SNAP)) {
                 tile.pts[k][0] = (on[0] * f64::from(UNIT)).round() as i32;
                 tile.pts[k][2] = (on[1] * f64::from(UNIT)).round() as i32;
             }
@@ -5507,6 +5510,75 @@ mod tests {
     /// The owner's track of 19 December, laid with patch junctions: a fan's tile of the ground (its
     /// corners 0 and 1 at one place) cut by a junction has a piece with a corner at that place,
     /// whose place along the picture was no number (the build was refused).
+    /// The owner's track of 19 December with its land laid in faces of 8, 4 and 2 m: at every
+    /// grain no corner within 40 m of a junction lies on another face's edge off its height (a
+    /// corner of the land or of the roads' ground on the rim of a junction's middle has the rim's
+    /// height there), and no junction has a gap within 40 m.
+    #[test]
+    fn the_owners_track_has_no_crack_and_no_gap_at_any_finer_land_face_size() {
+        let list = crate::stage_edit::edits::EditList::parse(include_str!(
+            "testdata/owner_track_1219_lines.toml"
+        ))
+        .unwrap();
+        for land_step in [8_000, 4_000, 2_000] {
+            let roads: Vec<(Line, Road)> = list
+                .lines
+                .iter()
+                .filter_map(|l| match &l.spec {
+                    Spec::Road(r) => {
+                        let road = Road { land_step, ..*r };
+                        let line = Line {
+                            spec: Spec::Road(road),
+                            ..l.clone()
+                        };
+                        Some((line, road))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let b = build_all(&roads);
+            let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+            let net = super::super::road_network::of_lines(&refs, &[]).unwrap();
+            // (Away from the junctions a corner of a square of land that falls within a
+            // millimetre of a road's edge without lying on it keeps the land's height: the
+            // land's own matter, not looked at here.)
+            let cracks: Vec<String> = t_cracks(&b)
+                .into_iter()
+                .filter(|c| {
+                    let tail = c.split("corner at x ").nth(1).unwrap_or("");
+                    let mut n = tail.split([',', ' ']).filter_map(|t| t.parse::<f64>().ok());
+                    let (Some(x), Some(z)) = (n.next(), n.next()) else {
+                        return true;
+                    };
+                    net.places
+                        .iter()
+                        .filter(|p| p.is_meeting())
+                        .any(|p| (x - p.at[0]).abs() <= 40.0 && (z - p.at[1]).abs() <= 40.0)
+                })
+                .collect();
+            assert!(
+                cracks.is_empty(),
+                "{land_step}: {} cracks: {:?}",
+                cracks.len(),
+                cracks[0]
+            );
+            let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
+                .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+                .collect();
+            for place in net.places.iter().filter(|p| p.is_meeting()) {
+                let at = (place.at[0], place.at[1]);
+                let gaps = crate::stage_edit::gaps::gaps(&b.image, at, 40.0, &drawn);
+                assert!(
+                    gaps.is_empty(),
+                    "{land_step}: {} gaps at {:?}: {:?}",
+                    gaps.len(),
+                    place.at,
+                    gaps[0]
+                );
+            }
+        }
+    }
+
     /// The three places of the owner's track of 19 December that the junctions were made anew
     /// for, each a road with sidewalks that a side road leaves (with sidewalks at the first place,
     /// without at the others): no road face's picture is stretched or squeezed, no face stands up

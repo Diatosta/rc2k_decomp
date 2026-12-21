@@ -16,7 +16,8 @@
 //! the face's picture (the face's own picture corners where it has them, else its texture's), so the
 //! ground looks exactly as before. An edge of the ground is cut into equal parts only where every face
 //! along it is cut (an edge the ground shares with the road, a verge or a sidewalk keeps its two
-//! ends), so the pieces either side of an edge share its points and no point lies on an edge it is
+//! ends, and so does a stretch of an edge that lies along one of theirs without having its points:
+//! the ground beside a junction's middle), so the pieces either side of an edge share its points and no point lies on an edge it is
 //! not a corner of. The points the pieces add take the stage's land's height (as every other point of
 //! the ground does).
 
@@ -333,6 +334,59 @@ impl PointIndex {
     }
 }
 
+/// The edges that take no new point (those of a face that is not cut), found by the place they
+/// pass: an edge that may be cut can lie along one of them without having its points (the ground
+/// beside a junction's middle, whose corners are at the places of the middle's own).
+struct FixedEdges {
+    edges: Vec<([f64; 2], [f64; 2])>,
+    cells: HashMap<(i64, i64), Vec<u32>>,
+}
+
+impl FixedEdges {
+    fn new(points: &[Point], keys: &[(u32, u32)]) -> Self {
+        let mut edges = Vec::with_capacity(keys.len());
+        let mut cells: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
+        for &(a, b) in keys {
+            let (pa, pb) = (metres(points[a as usize]), metres(points[b as usize]));
+            let id = edges.len() as u32;
+            edges.push((pa, pb));
+            let cell = |v: f64| ((v - ON_EDGE) / INDEX).floor() as i64;
+            let high = |v: f64| ((v + ON_EDGE) / INDEX).floor() as i64;
+            for x in cell(pa[0].min(pb[0]))..=high(pa[0].max(pb[0])) {
+                for z in cell(pa[1].min(pb[1]))..=high(pa[1].max(pb[1])) {
+                    cells.entry((x, z)).or_default().push(id);
+                }
+            }
+        }
+        Self { edges, cells }
+    }
+
+    /// Whether the stretch from `from` to `to` lies along one of the edges.
+    fn along(&self, from: [f64; 2], to: [f64; 2]) -> bool {
+        let on = |edge: &([f64; 2], [f64; 2]), m: [f64; 2]| {
+            let (a, b) = *edge;
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let long = d[0] * d[0] + d[1] * d[1];
+            if long <= 0.0 {
+                return false;
+            }
+            let r = [m[0] - a[0], m[1] - a[1]];
+            let t = ((r[0] * d[0] + r[1] * d[1]) / long).clamp(0.0, 1.0);
+            let off = [r[0] - t * d[0], r[1] - t * d[1]];
+            off[0] * off[0] + off[1] * off[1] <= ON_EDGE * ON_EDGE
+        };
+        let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
+        let key = (
+            (middle[0] / INDEX).floor() as i64,
+            (middle[1] / INDEX).floor() as i64,
+        );
+        self.cells.get(&key).into_iter().flatten().any(|&id| {
+            let edge = &self.edges[id as usize];
+            on(edge, from) && on(edge, middle) && on(edge, to)
+        })
+    }
+}
+
 /// The key of the edge between two points, the same from either end.
 fn edge_key(a: u32, b: u32) -> (u32, u32) {
     (a.min(b), a.max(b))
@@ -464,6 +518,13 @@ pub(super) fn divide(
         }
     }
     let index = PointIndex::new(points, &used);
+    let mut fixed: Vec<(u32, u32)> = free
+        .iter()
+        .filter(|&(_, &yes)| !yes)
+        .map(|(&k, _)| k)
+        .collect();
+    fixed.sort_unstable();
+    let fixed = FixedEdges::new(points, &fixed);
     // The points each edge cut is cut at, from its lower point to its higher, with where each lies
     // along it.
     let mut edge_points: BTreeMap<(u32, u32), Vec<(u32, f64)>> = BTreeMap::new();
@@ -502,11 +563,15 @@ pub(super) fn divide(
         let mut list: Vec<(u32, f64)> = Vec::new();
         for pair in stops.windows(2) {
             let ((t0, _), (t1, end)) = (pair[0], pair[1]);
-            let parts = if grain.is_coarse() || thin.contains(&(a, b)) {
-                1
-            } else {
-                grain.parts(length * (t1 - t0))
-            };
+            // (A stretch along an edge that is not cut takes no new point: one added there at
+            // the land's height would lie off the line of the face beside it.)
+            let at = |t: f64| [pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t];
+            let parts =
+                if grain.is_coarse() || thin.contains(&(a, b)) || fixed.along(at(t0), at(t1)) {
+                    1
+                } else {
+                    grain.parts(length * (t1 - t0))
+                };
             for k in 1..parts {
                 let t = t0 + (t1 - t0) * k as f64 / parts as f64;
                 let id = add_point(
@@ -1220,8 +1285,8 @@ pub(super) mod tests {
         // Both were taken again when the junctions came to be laid as middles the roads end at
         // (the hubs' rows went with the hubs): the faces of every junction are others.
         let golden = [
-            ("1219", 0x457a_932f_7e64_580b_u64),
-            ("1214", 0x375a_67d4_5577_39e3),
+            ("1219", 0xe280_3a73_5411_3f52_u64),
+            ("1214", 0x782c_9386_5b47_8963),
         ];
         let mut changed = Vec::new();
         for (name, hash) in golden {
@@ -1878,6 +1943,41 @@ pub(super) mod tests {
         assert!(
             cut.faces.len() > 2,
             "the ground is cut: {} faces",
+            cut.faces.len()
+        );
+        assert!((area - whole).abs() < 1.0e-6, "{area}, it was {whole}");
+    }
+
+    #[test]
+    fn ground_is_not_cut_along_a_longer_edge_of_a_verge_with_points_of_its_own() {
+        // A square of ground beside a verge whose edge runs on past the square and has its own
+        // points (the ground beside a junction's middle): the ground's edge lies along the
+        // verge's without being it, and takes no new point.
+        let ground = by_hand(
+            &[
+                [0.0, 0.0],
+                [6.0, 0.0],
+                [0.0, 6.0],
+                [6.0, 6.0],
+                [-4.0, 0.0],
+                [6.0, 0.0],
+                [-4.0, -3.0],
+                [6.0, -3.0],
+            ],
+            &[([0, 1, 2, 3], Band::Ground), ([4, 6, 5, 7], Band::Verge)],
+        );
+        let whole = strays(&ground).1;
+        let cut = met(ground);
+        let (stray, area) = strays(&cut);
+        // (The ground's own corner on the verge's edge was there before.)
+        let stray: Vec<_> = stray.into_iter().filter(|s| s.0 >= 8).collect();
+        assert!(
+            stray.is_empty(),
+            "new points on the verge's edge: {stray:?}"
+        );
+        assert!(
+            cut.faces.len() > 2,
+            "the ground is cut: {}",
             cut.faces.len()
         );
         assert!((area - whole).abs() < 1.0e-6, "{area}, it was {whole}");
