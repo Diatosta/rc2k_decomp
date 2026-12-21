@@ -778,32 +778,77 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     ) {
         tool.falloff = Falloff::ALL[curve];
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "How much of a stroke each point takes by its distance from the middle: smooth hill, dome, peak or cone.",
+        );
+    }
     ui.slider(
         "Radius (m)##sculpt",
         *RADIUS.start(),
         *RADIUS.end(),
         &mut tool.radius,
     );
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "The size of the circle the stroke works in. The wheel sets it too.",
+        );
+    }
     ui.slider(
         "Strength##sculpt",
         *STRENGTH.start(),
         *STRENGTH.end(),
         &mut tool.strength,
     );
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "How much the ground moves for each drag, or each second of brushing. 1 is the normal pace; up to 3 is faster, 0.1 is slow and fine.",
+        );
+    }
     ui.checkbox(
         "Include the ground beyond the course##sculpt",
         &mut tool.reach.scenery,
     );
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Lets strokes move the hills and banks beyond the course's edge too.",
+        );
+    }
     ui.checkbox("Include the road##sculpt", &mut tool.reach.road);
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Lets strokes move the road too; off, the road stays as it is.",
+        );
+    }
     ui.checkbox("Include walls and fences##sculpt", &mut tool.reach.walls);
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Lets strokes move walls and fences too; off, they stay as they are.",
+        );
+    }
     if tool.mode == Mode::Flatten {
         let mut typed = tool.typed_height.is_some();
         if ui.checkbox("Flatten to a typed height##sculpt", &mut typed) {
             tool.typed_height = typed.then(|| tool.hover.map_or(0.0, |h| h[1] as f32));
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Flattens to a height you type, not the height of the ground first clicked.",
+            );
+        }
         if let Some(height) = tool.typed_height.as_mut() {
             ui.set_next_item_width(ui.current_font_size() * 6.0);
             ui.input_float("Height (m)##sculpt", height);
+            if ui.is_item_hovered() {
+                super::hint::tip(ui, "The height to flatten to.");
+            }
         } else {
             ui.text_disabled("Flattens to the height of the ground first clicked.");
         }

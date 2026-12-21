@@ -138,6 +138,9 @@ fn body(ui: &Ui, editor: &mut Editor) {
     ui.set_next_item_width(em * FILTER_EMS);
     ui.input_text("Filter", &mut editor.objects_window.text)
         .build();
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "Shows only the objects whose names contain this text.");
+    }
     ui.same_line();
     if let Some(progress) = editor.objects.catalogue.progress() {
         ui.text_disabled(progress);
@@ -379,7 +382,8 @@ pub(super) fn turning_note(editor: &Editor) -> String {
     };
     let now = match turning.axis {
         Axis::Upright => format!("{:.0} degrees", tool.degrees),
-        Axis::Level(_) => format!("{:.0} degrees", turning.amount),
+        Axis::Level(_) if turning.absolute => format!("tip set to {:.0} degrees", turning.amount),
+        Axis::Level(_) => format!("{:.0} degrees more", turning.amount),
         Axis::Size => format!(
             "x{:.2}",
             rc2k_core::stage_edit::object_pose::times_of_size(turning.amount.round() as u8)
@@ -417,12 +421,20 @@ pub(super) fn tool_pose_sliders(ui: &Ui, editor: &mut Editor, usual: u8) {
                 tool.size = Some(set.size);
             }
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, part.tip());
+        }
         if part == PosePart::Size {
             ui.same_line();
             ui.text_disabled(format!("x{:.2}", times_of_size(pose.size)));
         }
     }
-    if tool.size.is_some() && ui.small_button("Usual size") {
-        tool.size = None;
+    if tool.size.is_some() {
+        if ui.small_button("Usual size") {
+            tool.size = None;
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, "Goes back to the kind's usual size.");
+        }
     }
 }

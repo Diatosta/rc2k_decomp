@@ -6396,8 +6396,9 @@ pub(super) mod tests {
         assert_eq!(a, built(&gravel_town_gravel()).image.pack());
     }
 
-    /// The length and the check number of the hills' packed course.
-    const GOLDEN_HILLS: (usize, u64) = (108724, 3_774_616_998_001_665_127);
+    /// The length and the check number of the hills' packed course (taken again when a corner of the
+    /// land a hair off a road's edge came to take the edge's height).
+    const GOLDEN_HILLS: (usize, u64) = (108724, 13_628_348_334_285_888_476);
 
     #[test]
     fn what_a_road_was_made_from_is_kept_in_the_edit_lists_text() {
@@ -6455,7 +6456,7 @@ pub(super) mod tests {
             (
                 "hills",
                 hills(),
-                (0x3462_2229_310a_6467, 0x17ab_d5c6_fd2f_c7ec, 1342, 1115),
+                (0xbd21_9e9a_9c65_9bdc, 0x17ab_d5c6_fd2f_c7ec, 1342, 1115),
             ),
             (
                 "town",

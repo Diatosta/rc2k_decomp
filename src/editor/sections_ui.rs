@@ -247,8 +247,7 @@ fn chooser(ui: &Ui, editor: &mut Editor) {
     super::hint::note(
         ui,
         "Click a mod to load its sections for editing.",
-        "Click a mod to load its sections for editing; Ctrl+S saves into the mod chosen. The race reads \
-         the first mod in force that has them (the mods page says which is left out).",
+        "Click a mod to load its sections for editing; Ctrl+S saves into it. The race reads the first mod in force that has sections (the Mods page says which is left out).",
     );
     if let Some(started) = editor.sections.started.clone()
         && editor.mod_id == started
@@ -804,9 +803,40 @@ fn figure_slider(
     figure: &rc2k_core::stage_edit::sections::Figure,
 ) -> Option<i32> {
     let mut value = figure.get(prefs);
-    ui.slider(figure.name, figure.low, figure.high, &mut value)
-        .then_some(value)
+    let moved = ui.slider(figure.name, figure.low, figure.high, &mut value);
+    if ui.is_item_hovered()
+        && let Some((_, tip)) = FIGURE_TIPS.iter().find(|(name, _)| *name == figure.name)
+    {
+        super::hint::tip(ui, tip);
+    }
+    moved.then_some(value)
 }
+
+/// What each look slider is for, by its name.
+const FIGURE_TIPS: [(&str, &str); 7] = [
+    (
+        "Light level",
+        "How bright the light on the objects and the cars is.",
+    ),
+    (
+        "Light strength",
+        "How strongly the light shades the objects and the cars.",
+    ),
+    ("Sky turn", "Turns the sky round."),
+    (
+        "Sun turn",
+        "Which way the sun is: it turns the cars' shadows and the sun's glare.",
+    ),
+    (
+        "Sun height",
+        "How high the sun is (negative: below the horizon).",
+    ),
+    (
+        "Weather least",
+        "The least rain or snow that falls; it varies between least and most.",
+    ),
+    ("Weather most", "The most rain or snow that falls."),
+];
 
 /// Before the window is drawn: a slider let go ends the gesture that was one step of undo.
 pub(super) fn begin_frame(ui: &Ui, editor: &mut Editor) {
@@ -851,7 +881,7 @@ fn shown_choice(ui: &Ui, editor: &mut Editor) {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "The selected section's look is shown wherever the camera is, so every change of it is seen at once; the look at the camera is the race's (each section where it is, changing over its blend); the stage's own is the look without sections",
+            "What the view shows: the selected section's look wherever the camera is; the race's look at the camera (each section where it is, easing in over its blend); or the stage's own look, without sections.",
         );
     }
     ui.same_line();
@@ -943,11 +973,23 @@ fn add_form(ui: &Ui, editor: &mut Editor) {
     }
     ui.set_next_item_width(ui.current_font_size() * 7.0);
     ui.input_int("Starts at checkpoint", &mut editor.sections.new_start);
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "The checkpoint of the route where the new section begins.",
+        );
+    }
     ui.same_line();
     if ui.button("Here")
         && let Some(c) = editor.sections.here
     {
         editor.sections.new_start = c as i32;
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Uses the checkpoint of the route nearest to the camera.",
+        );
     }
     ui.same_line();
     if ui.button(if editor.sections.picking {
@@ -957,7 +999,19 @@ fn add_form(ui: &Ui, editor: &mut Editor) {
     }) {
         editor.sections.picking = !editor.sections.picking;
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Click the route in the view to choose the checkpoint where the new section begins.",
+        );
+    }
     ui.input_text("Name", &mut editor.sections.new_name).build();
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "A name to tell the sections apart; it may be left empty.",
+        );
+    }
     let labels: Vec<&str> = editor
         .sections
         .sources
@@ -970,6 +1024,12 @@ fn add_form(ui: &Ui, editor: &mut Editor) {
         .min(labels.len().saturating_sub(1));
     if ui.combo_simple_string("Look of", &mut chosen, &labels) {
         editor.sections.new_source = chosen;
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Where the new section's look starts from: the stage's own look, or another look in the list.",
+        );
     }
     if ui.button("Add the section") {
         let s = &mut editor.sections;
@@ -988,6 +1048,9 @@ fn add_form(ui: &Ui, editor: &mut Editor) {
         });
         said(editor, result);
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "Adds a section that begins at that checkpoint.");
+    }
     if editor.sections.doc.items().len() >= MOST_SECTIONS {
         ui.text_disabled("A course has at most 64 sections.");
     }
@@ -1004,6 +1067,12 @@ fn selected_section(ui: &Ui, editor: &mut Editor) {
     let item = editor.sections.doc.items()[n].clone();
     let mut name = item.name.clone();
     ui.input_text("Name##selected", &mut name).build();
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "A name to tell the sections apart; it may be left empty.",
+        );
+    }
     if name != item.name {
         gesture(ui, editor);
         let result = editor
@@ -1017,6 +1086,9 @@ fn selected_section(ui: &Ui, editor: &mut Editor) {
         let mut start = item.start as i32;
         ui.set_next_item_width(ui.current_font_size() * 7.0);
         ui.input_int("Starts at checkpoint##selected", &mut start);
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, "The checkpoint of the route where this section begins.");
+        }
         if start != item.start as i32 {
             gesture(ui, editor);
             let result = u32::try_from(start)
@@ -1059,6 +1131,12 @@ fn blend_controls(ui: &Ui, editor: &mut Editor, n: usize, blend: &Option<Blend>)
         .map(|()| String::new());
         said(editor, result);
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "On: the look eases in over some checkpoints before the section starts, instead of changing all at once.",
+        );
+    }
     if let Some(Blend { from, to }) = *blend {
         let shown = to.saturating_sub(from) as i32;
         let mut over = shown;
@@ -1067,6 +1145,12 @@ fn blend_controls(ui: &Ui, editor: &mut Editor, n: usize, blend: &Option<Blend>)
             "Checkpoints it takes (ends where the section starts)",
             &mut over,
         );
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "How many checkpoints before the section starts the change begins.",
+            );
+        }
         if over != shown && over >= 0 {
             gesture(ui, editor);
             editor.sections.blend_over = over;
@@ -1097,6 +1181,12 @@ fn sky_and_look_remove(ui: &Ui, editor: &mut Editor, n: usize) {
     let mut slot = item.sky_slot as i32;
     ui.set_next_item_width(ui.current_font_size() * 7.0);
     ui.input_int("Sky (object slot)", &mut slot);
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Which of the stage's object slots draws the sky in this section.",
+        );
+    }
     if slot != item.sky_slot as i32 {
         gesture(ui, editor);
         let result = u32::try_from(slot)
@@ -1126,9 +1216,18 @@ fn sky_and_look_remove(ui: &Ui, editor: &mut Editor, n: usize) {
     if ui.combo_simple_string("Look to take", &mut chosen, &labels) {
         editor.sections.section_source = chosen;
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "Another look to copy into this section.");
+    }
     ui.same_line();
     if ui.button("Take") {
         take_look(editor, n);
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Copies the chosen look into this section; the sliders below then adjust it.",
+        );
     }
     // The look as the section has it, adjusted by what the sliders say.
     let prefs = item
@@ -1146,6 +1245,16 @@ fn sky_and_look_remove(ui: &Ui, editor: &mut Editor, n: usize) {
                 }
             }));
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                [
+                    "The colour the objects and the cars take in the shade.",
+                    "The colour the objects and the cars take in the light.",
+                    "The colour distant things fade into.",
+                ][group],
+            );
+        }
     }
     for figure in &FIGURES {
         if let Some(value) = figure_slider(ui, &prefs, figure) {
@@ -1160,13 +1269,25 @@ fn sky_and_look_remove(ui: &Ui, editor: &mut Editor, n: usize) {
     ) {
         change = Some(Box::new(move |p: &mut [u8]| set_snow(p, snowing)));
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Snow instead of rain. The weather sliders set how much falls.",
+        );
+    }
     let mut lights = cars_lights(&prefs);
     if ui.checkbox("The cars' lights are on", &mut lights) {
         change = Some(Box::new(move |p: &mut [u8]| set_cars_lights(p, lights)));
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "The cars drive with their lights on.");
+    }
     let mut lamps_on = lamps(&prefs);
     if ui.checkbox("The lamps along the road are lit", &mut lamps_on) {
         change = Some(Box::new(move |p: &mut [u8]| set_lamps(p, lamps_on)));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "The lamps along the road are lit.");
     }
     ui.text_disabled(
         "As in the race, the light's level and strength light the objects and the cars (the ground keeps its own shading), and the sun turns the cars' shadows and the sun's glare.",
@@ -1404,4 +1525,21 @@ pub(super) fn remote(editor: &mut Editor, words: &[&str]) -> Result<String, Stri
     };
     adjust_look(editor, n, change);
     Ok(format!("section {} changed: {}", n + 1, words.join(" ")))
+}
+
+#[cfg(all(test, debug_ui))]
+mod tests {
+    use super::*;
+    use rc2k_core::stage_edit::sections::FIGURES;
+
+    #[test]
+    fn every_look_slider_has_a_tip() {
+        for figure in &FIGURES {
+            assert!(
+                FIGURE_TIPS.iter().any(|(name, _)| *name == figure.name),
+                "no tip for {}",
+                figure.name
+            );
+        }
+    }
 }

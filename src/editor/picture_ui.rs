@@ -53,8 +53,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     super::hint::note(
         ui,
         "How the picture lies on the selected faces.",
-        "How the picture lies on the selected faces: turning and flipping change the face's corner order; \
-         the rest give it a texture of its own (the same picture, laid another way).",
+        "Turning and flipping change the face's corner order; the other buttons give it a texture of its own (the same picture, laid another way).",
     );
     let mut ask = None;
     let mut button = |ui: &Ui, label: &str, tip: &str, op: Op| {
@@ -101,25 +100,19 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     button(
         ui,
         "Lay along the longest edge##picture",
-        "Lays the picture with its right along the face's longest edge, by the face's corners (a picture \
-         laid from above is laid by the corners again), turned the least from how it lies.",
+        "Lays the picture along the face's longest edge, turned the least from how it lies.",
         Op::LayAlong,
     );
     button(
         ui,
         "Lay from above##picture",
-        "Lays the picture from the world's x and z, at the scale nearest to how it is now (4, 8, 16 or 32 pixels \
-         a metre): faces with it join without a seam, whichever way they lie. Only for a \
-         picture that is a whole texture page (the game repeats the whole page: a picture that is a part of a \
-         page is refused). Gives the faces a texture of their own.",
+        "Lays the picture from above, at the scale nearest to how it is now, so faces with it join without a seam, whichever way they lie. Only for a picture that is a whole texture page. Gives the faces a texture of their own.",
         Op::FromAbove,
     );
     button(
         ui,
         "Repeat x2##picture",
-        "The picture repeats twice as often (smaller). A picture laid from above goes to the next scale; \
-         otherwise the window of the picture gets twice as wide, which a picture that is a part of a page \
-         cannot do beyond its own place (refused: the pictures next to it would show). Gives the faces a texture of their own.",
+        "The picture repeats twice as often (smaller). A picture that is only a part of a page cannot, beyond its own place. Gives the faces a texture of their own.",
         Op::Repeat(2.0),
     );
     ui.same_line();
@@ -139,18 +132,12 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         (
             "Mirror across##picture",
             MirrorAxis::Across,
-            "Each repeated copy of the picture is flipped sideways against its neighbour (along the \
-             picture's u), so the picture's side edges meet and trees stay upright. It shows only once \
-             the picture repeats (Repeat x2). Ticked when all the selected faces' pictures have it, \
-             marked mixed when some do. Gives the faces a texture of their own.",
+            "Flips each repeated copy of the picture sideways against its neighbour, so the side edges meet and trees stay upright. It shows only once the picture repeats (Repeat x2). Gives the faces a texture of their own.",
         ),
         (
             "Mirror up/down##picture",
             MirrorAxis::UpDown,
-            "Each repeated copy of the picture is flipped up and down against its neighbour (along the \
-             picture's v), so the picture's top and bottom edges meet. It shows only once the picture \
-             repeats (Repeat x2). Ticked when all the selected faces' pictures have it, marked mixed when \
-             some do. Gives the faces a texture of their own.",
+            "Flips each repeated copy of the picture up and down against its neighbour, so the top and bottom edges meet. It shows only once the picture repeats (Repeat x2). Gives the faces a texture of their own.",
         ),
     ] {
         let stand = editor.picture_mirror[axis as usize];
@@ -185,8 +172,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
         button(
             ui,
             label,
-            "Moves the part of the picture that shows by a quarter of its width or height: only inside the \
-             picture (zoom in first with Repeat /2). Gives the faces a texture of their own.",
+            "Moves the part of the picture that shows by a quarter of its size, inside the picture only (zoom in first with Repeat /2). Gives the faces a texture of their own.",
             Op::Shift(by),
         );
         ui.same_line();

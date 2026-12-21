@@ -236,6 +236,12 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
                 next.reach = fit;
             }
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "What a car does when it meets this kind of object; the line below describes it.",
+            );
+        }
         let reaches = reaches_of(props.hit);
         let mut at = reaches.iter().position(|&r| r == props.reach).unwrap_or(0);
         let names: Vec<&str> = reaches.iter().map(|r| r.name()).collect();
@@ -245,16 +251,34 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
             if ui.combo_simple_string("Reach##props", &mut at, &names) {
                 next.reach = reaches[at];
             }
+            if ui.is_item_hovered() {
+                super::hint::tip(
+                    ui,
+                    "How far from the object that response reaches; the line below describes it.",
+                );
+            }
         }
         let mut sound = i32::from(props.sound);
         ui.set_next_item_width(ui.current_font_size() * 8.0);
         if ui.input_int("Sound (0 to 11)##props", &mut sound) {
             next.sound = sound.clamp(0, i32::from(SOUNDS) - 1) as u8;
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Which of the game's 12 sounds the object makes when it is hit.",
+            );
+        }
         let mut fades = i32::from(props.fades_at);
         ui.set_next_item_width(ui.current_font_size() * 8.0);
         if ui.input_int("Drawn to (units, 0 = always)##props", &mut fades) {
             next.fades_at = fades.clamp(0, i32::from(u16::MAX)) as u16;
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "How far from the camera the object is still drawn, in units. 0 means always.",
+            );
         }
     }
     ui.text_disabled(format!("Hit: {}.", props.hit.describe()));

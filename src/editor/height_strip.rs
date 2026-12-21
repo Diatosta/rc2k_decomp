@@ -109,10 +109,7 @@ pub(super) fn strip(ui: &Ui, editor: &mut Editor, line: &Line) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "The road's height from its start (left) to its end (right). The squares are the points \
-             that fix a height: drag one up or down to fix its height. A small circle is a point \
-             that fixes none, at the height the road works out for it (click it to choose it). A \
-             bar under the strip is a bump's reach.",
+            "The road's height from its start (left) to its end (right). Drag a square (a point that fixes a height) up or down to change it; click a small circle to choose that point. A bar under the strip is a bump's reach.",
         );
     }
     let width = ui.content_region_avail()[0].max(size * 8.0);

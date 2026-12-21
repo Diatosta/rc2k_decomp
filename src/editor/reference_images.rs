@@ -527,7 +527,7 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
         super::hint::note(
             ui,
             "Name a file and press Load.",
-            "Name a file and press Load: a copy of the picture is kept on this machine (not in the mod), laid on this side's plane at the middle of the view, and stays where it is in the course.",
+            "Name a file and press Load: a copy of the picture is kept on this machine (not in the mod), laid on this side's plane at the middle of the view.",
         );
         return;
     };
@@ -562,7 +562,7 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "Drawn in the 3D scene at the far end of this side's view: seen where no face of the stage is (the sky's place), hidden by the faces. With the wireframe (Z) on it is seen between the lines.",
+            "Drawn behind the stage in this side's view: seen where no face is (the sky's place), hidden by the faces; with the wireframe (Z) on, seen between the lines.",
         );
     }
     ui.checkbox("Also in perspective", &mut changed.perspective);

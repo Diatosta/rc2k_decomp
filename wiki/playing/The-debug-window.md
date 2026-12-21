@@ -69,7 +69,10 @@ first Wales stage in a time trial), the car is put on 20 checkpoints on, as a te
 (the race does not count either way, but a replay of a race with such a jump is not saved).
 
 The inputs the computer gives are recorded in the race's replay as a player's would be, so a race
-driven this way, with the switch toggled as often as you like, plays back as it was driven.
+driven this way, with the switch toggled as often as you like, plays back as it was driven. At a
+player's wheel the driver keeps a memory of its own (when it last checked whether the car is
+stuck, and where, and its reversing), apart from the one the rivals' driver shares, so the rivals
+drive as they would against a player and the replay goes through the race's states exactly.
 
 **A race the computer drove at any moment does not count.** The car's stage time is dropped as
 if the player had not finished (the results show no time), and its record figure and the times

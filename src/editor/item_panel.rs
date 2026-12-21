@@ -132,7 +132,7 @@ fn open_name(editor: &Editor) -> String {
             editor.mod_id,
             super::words::stage(editor.stage)
         ),
-        Target::Edits | Target::Program => format!("Stage {}", super::words::stage(editor.stage)),
+        Target::Edits | Target::Program => editor.course_title(),
     }
 }
 
@@ -282,6 +282,9 @@ fn turn_section(ui: &Ui, editor: &mut Editor) {
     if ui.slider("Turn (degrees)##selected", 0, 359, &mut degrees) {
         editor.objects.slide = Some(degrees);
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "Turns the selected objects about their upright axis.");
+    }
     if ui.is_item_deactivated_after_edit() {
         let to = editor.objects.slide.take().unwrap_or(degrees);
         turn_selected(editor, Turn::To(to as f32));
@@ -296,6 +299,12 @@ fn turn_section(ui: &Ui, editor: &mut Editor) {
     }
     if ui.button("Turn with the mouse (R)##selected") {
         begin_turn(editor);
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Turns them as you move the mouse; Enter or a click keeps it, Esc gives it back.",
+        );
     }
     pose_sliders(ui, editor, first);
 }
@@ -319,6 +328,9 @@ fn pose_sliders(ui: &Ui, editor: &mut Editor, first: u32) {
         if ui.is_item_deactivated_after_edit() {
             editor.objects.slide_pose = None;
             super::panel::pose_selected(editor, done, |pose| part.set(pose, value));
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, part.tip());
         }
         if part == PosePart::Size {
             ui.same_line();
@@ -424,9 +436,7 @@ const SWITCHES: [(&str, u16, &str); 3] = [
     (
         "Solid wall",
         switch::SOLID_WALL,
-        "An invisible wall: a car whose wheel crosses the edge of this face, onto another face or back from one, \
-         meets a wall there and is stopped. The face still draws and can be driven on as it is. \
-         (Both wall bits of the face; the game's own walls have one bit on each of two faces.)",
+        "An invisible wall along this face's edges: a car whose wheel crosses one is stopped. The face still draws and can be driven on.",
     ),
     (
         "The car does not drive on it",
@@ -436,8 +446,7 @@ const SWITCHES: [(&str, u16, &str); 3] = [
     (
         "Wet surface (grip)",
         switch::WET,
-        "The wheels take this face as a wet surface, whatever its texture is: the grip is that of wet \
-         ground. Only the grip changes, not how the face looks.",
+        "The wheels grip this face as wet ground, whatever its texture. Only the grip changes, not how it looks.",
     ),
 ];
 
@@ -559,10 +568,7 @@ fn face(ui: &Ui, editor: &mut Editor) {
 }
 
 /// What the Light shaft button says it does.
-const LIGHT_SHAFT_TIP: &str = "Makes the selected faces light shafts, as the game's \"god rays\" (stage 22): no picture of their own, \
-     a texture that adds light laid over them (the one chosen in the list if it adds light, else the game's own), \
-     fading from clear at the foot to a part of full at the top, not driven on, with the picture's streaks \
-     along the face's height. One undo step. Draw the face first (New face), leaning, a few metres wide and tall.";
+const LIGHT_SHAFT_TIP: &str = "Makes the selected faces light shafts, like the game's god rays: no picture of their own, a light-adding texture fading from clear at the foot to part of full at the top, and not driven on. Draw the face first (New face), leaning, a few metres wide and tall.";
 
 /// The light the corners picked (Tab picks corners; in face mode every corner of the selected faces)
 /// are drawn with: 0 is dark, 255 full. Each is set to a value, or darkened or lightened by a step;
@@ -699,12 +705,9 @@ const LAMP_NOTE: &str = "Lamp light: the light of a night stage's street lamps. 
 const LAMP_VALUE_TIP: &str =
     "The lamp light Set lamp light gives the picked corners (1 faint, 255 full).";
 /// What the Set lamp light button's tooltip says.
-const SET_LAMP_TIP: &str = "Gives the picked corners (in face mode every corner of the selected faces) the lamp light in the field: \
-     the faces become lamp lit, and their other corners have none unless they had it. \
-     An entry of the joins; seen at night, where the stage has lamps.";
+const SET_LAMP_TIP: &str = "Gives the picked corners (in face mode every corner of the selected faces) the lamp light in the field, so the faces are lamp lit. Seen at night, where the stage has lamps.";
 /// What the Clear lamp light button's tooltip says.
-const CLEAR_LAMP_TIP: &str = "Takes the lamp light off the picked corners (in face mode every corner of the selected faces): \
-     a face with none left at any corner is no longer lamp lit. An entry of the joins.";
+const CLEAR_LAMP_TIP: &str = "Takes the lamp light off the picked corners (in face mode every corner of the selected faces).";
 
 /// What the step's tooltip says.
-const STEP_TIP: &str = "How much Darken and Lighten change the light of the picked corners (0 is dark, 255 full): each press moves it by this many.";
+const STEP_TIP: &str = "How much Darken and Lighten change the light of the picked corners each press (0 is dark, 255 full).";

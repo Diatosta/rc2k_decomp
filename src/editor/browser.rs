@@ -690,9 +690,21 @@ fn controls(ui: &Ui, editor: &mut Editor, b: &mut Browser) {
         b.scope = offered[at].1.clone();
         b.rename.clear();
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Which textures the list shows: this stage's, another stage's, a mod's, your favourites or a collection.",
+        );
+    }
     flow.next(ui, field("Filter", FIELD_EMS));
     ui.set_next_item_width(width * FIELD_EMS);
     ui.input_text("Filter", &mut b.text).build();
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Shows only the textures that have every word typed here in their name, origin or number.",
+        );
+    }
     flow.next(ui, field("Size", SIZE_EMS));
     ui.set_next_item_width(width * SIZE_EMS);
     if let Ok(slider) = ui
@@ -700,6 +712,9 @@ fn controls(ui: &Ui, editor: &mut Editor, b: &mut Browser) {
         .try_display_format("%.0f")
     {
         slider.build(&mut b.side);
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "How big the pictures are drawn in the list.");
     }
     b.refresh_shown();
     let count = format!(
@@ -749,6 +764,9 @@ fn collection_controls(ui: &Ui, b: &mut Browser) {
     let width = ui.current_font_size();
     ui.set_next_item_width(width * 10.0);
     ui.input_text("##new collection", &mut b.new_name).build();
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "The name of a new collection of textures.");
+    }
     ui.same_line();
     if ui.button("Make collection") {
         let made = b.sets.make_collection(b.new_name.trim()).map(|at| {
@@ -1360,16 +1378,31 @@ fn by_number(ui: &Ui, editor: &mut Editor) {
     ));
     ui.set_next_item_width(ui.current_font_size() * 5.0);
     ui.input_int("Add: stage", &mut editor.add_from.0);
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "The game stage to take a texture from.");
+    }
     ui.set_next_item_width(ui.current_font_size() * 5.0);
     ui.input_int("texture", &mut editor.add_from.1);
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "The number of that texture in the stage.");
+    }
     if ui.button("Add to the stage") {
         let (stage, texture) = editor.add_from;
         editor.add_texture = Some((stage.max(0) as u32, texture.max(0) as u32));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "Adds that texture of that stage to this stage's list.");
     }
     ui.set_next_item_width(ui.current_font_size() * 14.0);
     ui.input_text("Picture file", &mut editor.picture_path)
         .hint("picture file (PNG, JPEG or PCX)")
         .build();
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "A PNG, JPEG or PCX file to add as a texture of its own.",
+        );
+    }
     super::file_choice::button(
         ui,
         super::file_choice::Asker::TexturePicture,

@@ -412,6 +412,18 @@ fn bar_button(ui: &Ui, full: f32, n: usize, count: usize, label: &str, on: bool)
     ui.button_with_size(label, [width, 0.0])
 }
 
+/// What a tool is for, for the bar's tooltip.
+fn tool_purpose(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Move => "pick faces and corners and move them",
+        Tool::Face => "draw a new face or wall",
+        Tool::Object => "put objects on the ground",
+        Tool::Line => "draw roads, walls, fences and streams as lines",
+        Tool::Sculpt => "raise and lower the ground",
+        Tool::Mod => "work in the open mod mode",
+    }
+}
+
 /// The bar: the tools in two rows, then Save, Undo and Redo, then Help and Close.
 fn tool_bar(ui: &Ui, editor: &mut Editor) {
     let full = ui.content_region_avail()[0];
@@ -434,7 +446,10 @@ fn tool_bar(ui: &Ui, editor: &mut Editor) {
                 bar_button(ui, full, n, per_row, name, editor.tool == *tool)
             });
             if off.is_none() && ui.is_item_hovered() {
-                super::hint::tip(ui, format!("{name} tool (key {key})"));
+                super::hint::tip(
+                    ui,
+                    format!("{name} tool: {} (key {key})", tool_purpose(*tool)),
+                );
             }
             if chosen {
                 editor.tool = *tool;
@@ -569,7 +584,9 @@ fn command_button(
     let why = commands::why_not(editor, cmd);
     let label = commands::label(editor, cmd);
     let off = ui.begin_disabled_with_cond(why.is_some());
-    let (pressed, hovered) = group_button(ui, &label, &cmd.key_name(), tip, on);
+    // A button with no tooltip of its own says what the command does, as the palette does.
+    let said = sentence(cmd.info().help);
+    let (pressed, hovered) = group_button(ui, &label, &cmd.key_name(), tip.or(Some(&said)), on);
     drop(off);
     if hovered && let Some(why) = &why {
         super::hint::tip(ui, format!("Not now: {why}"));
@@ -578,6 +595,15 @@ fn command_button(
         commands::run(editor, cmd);
     }
     (pressed, hovered)
+}
+
+/// `text` with its first letter a capital, to stand as a sentence.
+fn sentence(text: &str) -> String {
+    let mut letters = text.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
 }
 
 /// Show hidden, the merges and the picture copy (taking away and hiding are the Item panel's).
@@ -589,7 +615,7 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
         editor,
         Cmd::MergePairs,
         Some(
-            "Two rows of corners picked: each corner of the row picked first meets the corner across, and the faces left with no area are taken away.",
+            "Merges two picked rows of corners: each corner of the first row meets the one across, and faces left with no area go.",
         ),
         false,
     );
@@ -601,7 +627,7 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
         editor,
         Cmd::Collapse,
         Some(
-            "A strip of faces picked: each shorter edge collapses to its top, its bottom or its middle, and the strip's faces are taken away.",
+            "Collapses a picked strip of faces: each shorter edge becomes a point (its top, bottom or middle), and the strip's faces go.",
         ),
         false,
     );
@@ -612,7 +638,7 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
         ui,
         editor,
         Cmd::CopyPicture,
-        Some("The face clicked last gives its own picture to the other selected faces."),
+        Some("The face clicked last gives its picture to the other selected faces."),
         false,
     );
     command_button(
@@ -620,7 +646,7 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
         editor,
         Cmd::Extrude,
         Some(
-            "The picked face's edge nearest the mouse (or, picking corners, the edge of the two picked) carried on: a new face beyond it, the face's copy; the mouse places its far edge.",
+            "Carries the picked face's nearest edge on as a new copy of the face; the mouse places its far edge.",
         ),
         false,
     );
@@ -628,7 +654,7 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
         ui,
         editor,
         Cmd::Duplicate,
-        Some("The picked faces copied; the mouse places the copies."),
+        Some("Copies the picked faces; the mouse places the copies."),
         false,
     );
     command_button(
@@ -636,7 +662,7 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
         editor,
         Cmd::Split,
         Some(
-            "The picked faces get points of their own where they share corners with faces not picked: moving them then leaves the others where they are.",
+            "Gives the picked faces points of their own where they share corners with other faces, so moving them leaves the others where they are.",
         ),
         false,
     );
@@ -645,7 +671,7 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
         editor,
         Cmd::Knife,
         Some(
-            "Draw a line over the view (two clicks or a drag): the selected faces it crosses (or, with none selected, the faces under it) are cut in two along it.",
+            "Draw a line over the view (two clicks or a drag): the selected faces it crosses (or the faces under it, when none is selected) are cut in two along it.",
         ),
         false,
     );
@@ -656,12 +682,27 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
 fn view_group(ui: &Ui, editor: &mut Editor) {
     let wide = ui.content_region_avail()[0];
     ui.checkbox("Faces taken away", &mut editor.show_ghosts);
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Draws the faces you took away as faint ghosts, so you can see what is gone.",
+        );
+    }
     super::panel::taken_away_list(ui, editor);
     if ui.checkbox("Wireframe (Z)", &mut editor.wireframe) {
         editor.nearby_stale = true;
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "Draws the stage as lines.");
+    }
     if ui.checkbox("Gaps in red (V)", &mut editor.show_gaps) {
         editor.nearby = None;
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Marks in red the places where faces leave a gap you could see through.",
+        );
     }
     super::overlaps::section(ui, editor, wide);
     super::work_light::section(ui, editor);
@@ -758,7 +799,15 @@ fn stage_group(ui: &Ui, editor: &mut Editor) {
         {
             editor.sections.open = !editor.sections.open;
         }
-        if group_button(ui, "Stage details", "", None, editor.details.open).0 {
+        if group_button(
+            ui,
+            "Stage details",
+            "",
+            Some("The stage's page: its name, length, surfaces and description"),
+            editor.details.open,
+        )
+        .0
+        {
             editor.details.open = !editor.details.open;
         }
     }
@@ -825,6 +874,9 @@ fn stage_group(ui: &Ui, editor: &mut Editor) {
     ui.text("Mod");
     ui.set_next_item_width(ui.content_region_avail()[0]);
     ui.input_text("##mod", &mut editor.mod_id).build();
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "The mod new stages are made in.");
+    }
     super::new_mod_ui::button(ui, editor);
     if super::stage_ui::form_applies(editor)
         && ui.button_with_size("New stage...", [ui.content_region_avail()[0], 0.0])
