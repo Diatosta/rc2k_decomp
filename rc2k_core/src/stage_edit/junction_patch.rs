@@ -4486,15 +4486,16 @@ mod tests {
     fn crossroads_and_ts_on_a_turning_road_are_laid() {
         use super::super::junction_place::Junction;
         let mut bad = Vec::new();
-        // (The needles left: a kerb that only one of two arms has narrows to nothing along that
-        // arm's edge, and ends in a three-cornered face at each of the crossroads' four corners.)
+        // (The needles left: a kerb that only one of two arms has goes round the corner and
+        // narrows to nothing there, and ends in a three-cornered face at each of the crossroads'
+        // four corners.)
         for degrees in [20.0, 25.0, 35.0, 45.0] {
             for walks in [false, true] {
                 bad.extend(report(
                     &format!("crossroads on a {degrees} degree turn, sidewalks {walks}"),
                     placed_on_a_turn(degrees, Junction::Crossroads, walks),
                     [160.0, 0.0],
-                    if walks { 4 } else { 1 },
+                    if walks { 5 } else { 1 },
                 ));
             }
         }
@@ -4755,8 +4756,12 @@ mod tests {
         assert!(cracks.is_empty(), "{} cracks: {cracks:?}", cracks.len());
     }
 
-    /// The steepest a verge's face inside the corner of a road that climbs a quarter may be.
-    const INSIDE_STEEP: f64 = 0.7;
+    /// The verges inside a sharp corner between two roads far apart in height on the owner's track
+    /// of 19 December, each with the steepest its faces may be: the verge's outer line is much
+    /// shorter than the roads' edges it lies beside, so it is as much steeper than they are. At
+    /// the first one arm climbs a quarter; at the second a road with sidewalks climbs 2.4 m above
+    /// the road it leaves within 8 m, and the sidewalk goes round the corner.
+    const INSIDE_STEEP: [([f64; 2], f64); 2] = [([-98.0, -333.0], 0.7), ([60.5, 524.5], 1.0)];
 
     /// The owner's track of 19 December (roads raised up to 40 m over the flat ground, junctions of
     /// every kind) with its land following the roads, laid with patches and with hubs: it is built
@@ -4829,13 +4834,11 @@ mod tests {
                                 (s.3[0] - p.at[0]).abs() <= 40.0 && (s.3[2] - p.at[1]).abs() <= 40.0
                             })
                     })
-                    // (The verge inside the corner at (-108, -337), where one arm climbs a
-                    // quarter: its outer line is shorter than the road's edge it lies beside, so
-                    // it is steeper than the road by as much.)
                     .filter(|s| {
                         !(s.1 == Band::Verge
-                            && s.2 < INSIDE_STEEP
-                            && dist([s.3[0], s.3[2]], [-98.0, -333.0]) < 4.0)
+                            && INSIDE_STEEP
+                                .iter()
+                                .any(|&(at, most)| s.2 < most && dist([s.3[0], s.3[2]], at) < 4.0))
                     })
                     .collect();
                 assert!(
@@ -5506,6 +5509,113 @@ mod tests {
     /// The owner's track of 19 December, laid with patch junctions: a fan's tile of the ground (its
     /// corners 0 and 1 at one place) cut by a junction has a piece with a corner at that place,
     /// whose place along the picture was no number (the build was refused).
+    /// The three places of the owner's track of 19 December that the junctions were made anew
+    /// for, each a road with sidewalks that a side road leaves (with sidewalks at the first place,
+    /// without at the others): no road face's picture is stretched or squeezed, no face stands up
+    /// or lies in a dip, no place has two heights; the side road's mouth is open (the road's
+    /// surface alone over its middle for 30 m, no kerb, sidewalk or verge across it); and the
+    /// sidewalks, in their own picture, come round both of the mouth's corners to the side road's
+    /// edges.
+    #[test]
+    fn the_owners_three_places_are_laid_sound_with_open_mouths_and_sidewalks_round_the_corners() {
+        const PLACES: [[f64; 2]; 3] = [[-306.0, 518.3], [-670.2, 315.3], [-785.7, 406.3]];
+        // How far from the side road's edge a sidewalk that has come round the corner ends.
+        const AT_THE_EDGE: f64 = 0.3;
+        // How much further than the road's half width from the side road's end its sides begin.
+        const PAST_THE_END: f64 = 1.0;
+        // Millimetres (a road's half width) in a metre.
+        const MM: f64 = 1000.0;
+        let list = crate::stage_edit::edits::EditList::parse(include_str!(
+            "testdata/owner_track_1219_lines.toml"
+        ))
+        .unwrap();
+        let roads: Vec<(Line, Road)> = list
+            .lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect();
+        let b = build_all(&roads);
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        let net = super::super::road_network::of_lines(&refs, &[]).unwrap();
+        let walks: Vec<usize> = (0..b.image.faces.len())
+            .filter(|&n| is_drawn(&b.image.faces[n]) && b.bands.get(n) == Some(&Band::Sidewalk))
+            .collect();
+        let pictures: BTreeSet<u16> = walks
+            .iter()
+            .map(|&n| Look::of(&b.image.faces[n]).texture)
+            .collect();
+        assert_eq!(pictures.len(), 1, "the sidewalks' pictures: {pictures:?}");
+        for want in PLACES {
+            let place = net
+                .places
+                .iter()
+                .filter(|p| p.is_meeting())
+                .min_by(|a, c| dist(a.at, want).total_cmp(&dist(c.at, want)))
+                .unwrap();
+            assert!(dist(place.at, want) < 1.0, "{want:?}: {:?}", place.at);
+            assert_eq!(squeezed(&b, place.at, 20.0), vec![], "{want:?}: pictures");
+            assert_eq!(upright(&b, place.at, 30.0), vec![], "{want:?}: standing up");
+            assert_eq!(steps(&b, place.at, 30.0), vec![], "{want:?}: two heights");
+            let side = place.legs.iter().find(|l| l.end.is_some()).unwrap();
+            let way = side.angle.to_radians();
+            for metre in 1..=30 {
+                let d = f64::from(metre);
+                let (x, z) = (
+                    place.at[0] + d * crate::math::portable::cos(way),
+                    place.at[1] + d * crate::math::portable::sin(way),
+                );
+                assert_eq!(j::covering(&b, Band::Road, x, z), 1, "{want:?}: {d} m in");
+                for band in [Band::Kerb, Band::Sidewalk, Band::Verge] {
+                    let over = j::covering(&b, band, x, z);
+                    assert_eq!(over, 0, "{want:?}: {band:?} across the mouth {d} m in");
+                }
+            }
+            // The sidewalks near, as the sheets they are joined into; those that end at the side
+            // road's edge.
+            let near: Vec<usize> = walks
+                .iter()
+                .copied()
+                .filter(|&n| {
+                    let corners = b.image.corners(&b.image.faces[n]);
+                    corners.iter().any(|p| dist(metres(*p), place.at) < 25.0)
+                })
+                .collect();
+            let numbers = |n: usize| b.image.corner_numbers(&b.image.faces[n]);
+            let mut sheet: Vec<usize> = (0..near.len()).collect();
+            for _ in 0..near.len() {
+                for a in 0..near.len() {
+                    for c in 0..a {
+                        if numbers(near[a])
+                            .iter()
+                            .any(|q| numbers(near[c]).contains(q))
+                        {
+                            let least = sheet[a].min(sheet[c]);
+                            (sheet[a], sheet[c]) = (least, least);
+                        }
+                    }
+                }
+            }
+            let (line, road) = roads.iter().find(|(l, _)| l.id == side.road).unwrap();
+            let half = f64::from(road.first.half_width) / MM;
+            let at_the_side: BTreeSet<usize> = (0..near.len())
+                .filter(|&a| {
+                    // (The sidewalk across the road from the mouth is as near the side road's
+                    // end, which is in the middle of the road it leaves: it is not beside it.)
+                    b.image.corners(&b.image.faces[near[a]]).iter().any(|p| {
+                        dist(metres(*p), place.at) > half + PAST_THE_END
+                            && super::super::road_line::nearest_way(line, *road, metres(*p))
+                                .is_ok_and(|(_, off)| off <= half + AT_THE_EDGE)
+                    })
+                })
+                .map(|a| sheet[a])
+                .collect();
+            assert_eq!(at_the_side.len(), 2, "{want:?}: sidewalks at the side road");
+        }
+    }
+
     #[test]
     fn the_owners_track_of_19_december_is_laid() {
         let list = crate::stage_edit::edits::EditList::parse(include_str!(

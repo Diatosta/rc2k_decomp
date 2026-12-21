@@ -12,7 +12,7 @@
 //!   line of a band goes round the corner by an arc of its own where it has the room for one, and
 //!   turns in one place where it has not; where that place is far from the line inside it (two
 //!   roads that part slowly) the band is laid across from the one road's side to the other's. A
-//!   band only one arm has narrows to nothing along that arm's own edge.
+//!   band only one arm has goes round the corner and narrows to nothing at the other arm's edge.
 //! - The road's surface is laid arm by arm, between the arm's two edges as two chains of places
 //!   zipped together (`zip`): rows across the arm from its end line, no longer than `row`, down
 //!   to the nearer tangent point; then the deeper side goes on level with the places of the line
@@ -41,8 +41,8 @@ use crate::math::portable;
 pub(super) const ROW: f64 = 8.0;
 /// How far beyond the place it needs an arm's end line is asked for, in metres.
 pub(super) const END_MARGIN: f64 = 0.5;
-/// The length a sidewalk narrows to nothing over before a corner whose other road has none, in
-/// metres.
+/// The length a sidewalk narrows to nothing over once it is round a corner whose other road has
+/// none, in metres.
 pub(super) const TAPER: f64 = 3.0;
 /// The least and the most an arm's end line lies from the place the roads meet, in metres.
 pub(super) const LEAST_REACH: f64 = 1.0;
@@ -261,8 +261,8 @@ struct Sector {
 /// the arms' edges and bands to be clear of one another there: by the half width of each arm's
 /// road (`half`: clockwise side, then the other), how far out its bands reach (`outer`, from the
 /// road's middle), the direction it leaves in (`angles`, radians, x towards z, ascending) and the
-/// radius of the corner after each arm (`radii`). A side with a sidewalk (`walks`) beside an arm
-/// without one has `TAPER` more, for the sidewalk to narrow over.
+/// radius of the corner after each arm (`radii`). A side without a sidewalk (`walks`) beside an arm
+/// with one has `TAPER` more, for that sidewalk to narrow over once it is round the corner.
 pub(super) fn reaches(
     half: &[[f64; 2]],
     outer: &[[f64; 2]],
@@ -304,7 +304,7 @@ pub(super) fn reaches(
             };
             edge.max(bands) + END_MARGIN
         };
-        let taper = |own: bool, other: bool| if own && !other { TAPER } else { 0.0 };
+        let taper = |own: bool, other: bool| if other && !own { TAPER } else { 0.0 };
         let (walk_a, walk_b) = (walks[k][1], walks[next][0]);
         out[k] = out[k].max(need(ha, hb, wa, wb) + taper(walk_a, walk_b));
         out[next] = out[next].max(need(hb, ha, wb, wa) + taper(walk_b, walk_a));
@@ -1017,26 +1017,64 @@ pub(super) fn build(arms: &[Arm], radii: &[f64], row: f64) -> Result<Piece, Stri
             .unwrap_or(last);
         // How far each band has gone from what the first arm has it as (0) to what the second has
         // it as (1) at each place. A band both arms have turns from the one's to the other's round
-        // the corner. A band only one arm has narrows to nothing along that arm's own edge, from
-        // its end line to its tangent point: it does not go round the corner.
-        let gone = |band: usize, i: usize| -> f64 {
-            let has = |side: &ArmSide| side.bands.contains(&bands[band]);
-            match (has(first), has(second)) {
-                (true, false) if i >= first_ends || run[first_ends] <= HAIR => 1.0,
-                (true, false) => run[i] / run[first_ends],
-                (false, true) if i <= second_starts || whole - run[second_starts] <= HAIR => 0.0,
-                (false, true) => (run[i] - run[second_starts]) / (whole - run[second_starts]),
-                _ => places[i].1,
-            }
-        };
-        // How wide each band is on each arm, and how far out line `j` is at place `i` (a band that
-        // has narrowed to a hair has ended).
+        // the corner. A band only one arm has goes round the corner with that arm's width and
+        // narrows to nothing over the last `TAPER` metres of the arc (the whole arc when it is
+        // shorter); where the bands have no arcs of their own (a sharp corner, or one too tight
+        // for them) it turns the corner and narrows along the other arm's edge. Where there is no
+        // room for that (the other arm's end line at the corner) it narrows along its own arm's
+        // edge.
+        // How wide each band is on each arm.
         let widths = |line: &[V2], out: V2| -> Vec<f64> {
             (0..bands.len())
                 .map(|b| dot(sub(line[b + 1], line[b]), out))
                 .collect()
         };
         let (wide_a, wide_b) = (widths(&from, out_a), widths(&to, out_b));
+        let widest: f64 = (0..bands.len()).map(|b| wide_a[b].max(wide_b[b])).sum();
+        let round = match sector.shape {
+            Shape::Corner {
+                arc: Some((radius, ..)),
+                ..
+            } if radius - widest >= LEAST_BAND_RADIUS => run[second_starts] - run[first_ends],
+            _ => 0.0,
+        };
+        let gone = |band: usize, i: usize| -> f64 {
+            let has = |side: &ArmSide| side.bands.contains(&bands[band]);
+            // How far the band of the arm before the corner has narrowed.
+            let ends = |i: usize| -> f64 {
+                let beyond = (whole - run[second_starts]).min(TAPER);
+                if round > HAIR {
+                    let over = round.min(TAPER);
+                    ((run[i] - (run[second_starts] - over)) / over).clamp(0.0, 1.0)
+                } else if beyond > HAIR {
+                    ((run[i] - run[second_starts]) / beyond).clamp(0.0, 1.0)
+                } else if i >= first_ends || run[first_ends] <= HAIR {
+                    1.0
+                } else {
+                    run[i] / run[first_ends]
+                }
+            };
+            // How far the band of the arm after the corner has widened to its own.
+            let begins = |i: usize| -> f64 {
+                let before = run[first_ends].min(TAPER);
+                if round > HAIR {
+                    let over = round.min(TAPER);
+                    ((run[i] - run[first_ends]) / over).clamp(0.0, 1.0)
+                } else if before > HAIR {
+                    (1.0 - (run[first_ends] - run[i]) / before).clamp(0.0, 1.0)
+                } else if i <= second_starts || whole - run[second_starts] <= HAIR {
+                    0.0
+                } else {
+                    (run[i] - run[second_starts]) / (whole - run[second_starts])
+                }
+            };
+            match (has(first), has(second)) {
+                (true, false) => ends(i),
+                (false, true) => begins(i),
+                _ => places[i].1,
+            }
+        };
+        // How far out line `j` is at place `i` (a band that has narrowed to a hair has ended).
         let off_at = |j: usize, i: usize| -> f64 {
             (0..j)
                 .map(|b| wide_a[b] + (wide_b[b] - wide_a[b]) * gone(b, i))
