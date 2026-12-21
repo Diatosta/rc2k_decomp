@@ -210,7 +210,7 @@ const TOPICS: [Topic; 28] = [
                 ),
                 (
                     "R, then X or Z",
-                    "tips the object about that level axis of the course instead (Y or R turns it again); a tip of an object that leans already is made exactly, its turn taking up what one lean cannot",
+                    "tips the object about that level axis of the course instead (Y or R turns it again); the mouse and the wheel tip it more, a typed number sets the tip about that axis (the other tip stays); a tip of an object that leans already is made exactly, its turn taking up what one lean cannot",
                 ),
                 (
                     "R, then S",
@@ -218,7 +218,7 @@ const TOPICS: [Topic; 28] = [
                 ),
                 (
                     "Digits, minus, point",
-                    "while R is on: type the degrees (of the turn, or of the tip since R) or the size",
+                    "while R is on: type the turn (Y) or the tip about the axis (X, Z) in degrees, or the size (S) in times the model; always the value itself, not a change",
                 ),
                 ("Enter or click", "keeps the change"),
                 ("Escape or right click", "gives the change back"),
@@ -515,7 +515,7 @@ const TOPICS: [Topic; 28] = [
                 ),
                 (
                     "Digits, minus, point (turning or scaling)",
-                    "the degrees or the factor; Backspace edits",
+                    "the degrees more than they have, or the factor (faces and corners have no angle of their own to set); Backspace edits",
                 ),
                 (
                     "Click or Enter (turning or scaling)",
