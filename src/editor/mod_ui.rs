@@ -500,8 +500,12 @@ fn carry_out_adding(editor: &mut Editor, ops: Vec<Op>) -> Vec<u32> {
                 }
                 if refused {
                     crate::program_log::log(&format!("editor: {who}: refused: {text}"));
-                    // What was shown moved is not moved: the program made no entry of it.
+                    // What was shown moved is not moved: the program made no entry of it (nor are
+                    // the objects shown where the step was to put them: a later step names them
+                    // by where they stand).
                     editor.settling = None;
+                    editor.moving.clear();
+                    editor.follow_objects.clear();
                     editor.points_stale = true;
                     editor.refuse(format!("{who}: {text}"));
                 } else {

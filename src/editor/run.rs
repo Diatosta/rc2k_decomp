@@ -2144,7 +2144,7 @@ fn take_pad(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         super::panel::toggle_removed(editor);
     }
     if next_face {
-        super::panel::next_hit(editor);
+        super::panel::next_hit(editor, false);
     }
     if mode {
         // The move tool's mode; with the new face or wall tool the same button makes what the

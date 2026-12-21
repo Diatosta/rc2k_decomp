@@ -231,6 +231,66 @@ impl Combine {
     }
 }
 
+/// `chosen` with `face` added, or taken out when it is in already (a Shift+click on a face).
+pub fn toggled(chosen: &BTreeSet<u32>, face: u32) -> BTreeSet<u32> {
+    let mut next = chosen.clone();
+    if !next.remove(&face) {
+        next.insert(face);
+    }
+    next
+}
+
+/// The faces chosen after a click on a corner of `face`: that face alone, or with `add` (Shift)
+/// the faces chosen before and that one. A command on "the picked faces" (Hide, say) then acts
+/// on the face of every corner clicked, not only the last.
+pub fn after_corner_click(chosen: &BTreeSet<u32>, face: u32, add: bool) -> BTreeSet<u32> {
+    let mut next = if add { chosen.clone() } else { BTreeSet::new() };
+    next.insert(face);
+    next
+}
+
+/// The faces that have every one of their corners among `corners` (points picked in Corner mode,
+/// with the points standing at the same places): what Delete takes away there. A face with only
+/// some corners picked stays; a marker (one point) goes when its point is picked. `users` names the
+/// faces using a point, `corners_of` the points of a face; a face with no corner is never named.
+pub fn faces_with_all_corners(
+    corners: &[u32],
+    users: impl Fn(u32) -> Vec<u32>,
+    corners_of: impl Fn(u32) -> Vec<u32>,
+) -> BTreeSet<u32> {
+    let picked: HashSet<u32> = corners.iter().copied().collect();
+    let mut found = BTreeSet::new();
+    for &point in corners {
+        for face in users(point) {
+            if found.contains(&face) {
+                continue;
+            }
+            let own = corners_of(face);
+            if !own.is_empty() && own.iter().all(|p| picked.contains(p)) {
+                found.insert(face);
+            }
+        }
+    }
+    found
+}
+
+/// The faces chosen after Alt+click again went on from the face `left` to `now` (the next face
+/// under the click): that face alone, or with `add` (Shift) the faces chosen before with `left`
+/// swapped for it.
+pub fn after_cycle(
+    chosen: &BTreeSet<u32>,
+    left: Option<u32>,
+    now: Option<u32>,
+    add: bool,
+) -> BTreeSet<u32> {
+    let mut next = if add { chosen.clone() } else { BTreeSet::new() };
+    if let Some(left) = left {
+        next.remove(&left);
+    }
+    next.extend(now);
+    next
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,5 +408,74 @@ mod tests {
             coincident(&[diagonal], at(0), COINCIDENT),
             Vec::<u32>::new()
         );
+    }
+
+    fn faces(of: &[u32]) -> BTreeSet<u32> {
+        of.iter().copied().collect()
+    }
+
+    #[test]
+    fn a_toggled_face_joins_the_choice_or_leaves_it() {
+        assert_eq!(toggled(&faces(&[1, 2]), 3), faces(&[1, 2, 3]));
+        assert_eq!(toggled(&faces(&[1, 2, 3]), 2), faces(&[1, 3]));
+        assert_eq!(toggled(&faces(&[]), 7), faces(&[7]));
+    }
+
+    #[test]
+    fn corner_clicks_with_shift_keep_the_face_of_each_corner() {
+        // Two objects' corners clicked one after the other: both faces are chosen, so that Delete
+        // takes both away.
+        let first = after_corner_click(&faces(&[9]), 4, false);
+        assert_eq!(first, faces(&[4]));
+        assert_eq!(after_corner_click(&first, 6, true), faces(&[4, 6]));
+        // The same face twice is chosen once; a click with no Shift starts again.
+        assert_eq!(after_corner_click(&faces(&[4, 6]), 6, true), faces(&[4, 6]));
+        assert_eq!(after_corner_click(&faces(&[4, 6]), 8, false), faces(&[8]));
+    }
+
+    #[test]
+    fn cycling_to_the_next_face_swaps_only_the_face_it_leaves() {
+        let chosen = faces(&[3, 10, 20]);
+        assert_eq!(
+            after_cycle(&chosen, Some(10), Some(11), true),
+            faces(&[3, 11, 20])
+        );
+        assert_eq!(
+            after_cycle(&chosen, Some(10), Some(11), false),
+            faces(&[11])
+        );
+        // No face under the click leaves the others (or nothing) chosen.
+        assert_eq!(after_cycle(&chosen, Some(10), None, true), faces(&[3, 20]));
+        assert!(after_cycle(&chosen, Some(10), None, false).is_empty());
+    }
+
+    #[test]
+    fn delete_in_corner_mode_takes_the_faces_whose_corners_are_all_picked() {
+        // Face 0: a quad on points 0..4; face 1: a quad on 2,3,4,5 (shares two points with 0);
+        // face 2: a marker on point 6; face 3: a marker on 7.
+        let faces: [&[u32]; 4] = [&[0, 1, 2, 3], &[2, 3, 4, 5], &[6], &[7]];
+        let users = |p: u32| -> Vec<u32> {
+            (0..4u32)
+                .filter(|&f| faces[f as usize].contains(&p))
+                .collect()
+        };
+        let corners_of = |f: u32| faces[f as usize].to_vec();
+        let named = |picked: &[u32]| -> Vec<u32> {
+            faces_with_all_corners(picked, users, corners_of)
+                .into_iter()
+                .collect()
+        };
+        // Only some corners of the quads: they stay; a picked marker goes.
+        assert_eq!(named(&[0, 1, 2]), Vec::<u32>::new());
+        assert_eq!(named(&[2, 3]), Vec::<u32>::new());
+        assert_eq!(named(&[6]), vec![2]);
+        // All four corners of face 0 take it, not face 1 beside it.
+        assert_eq!(named(&[0, 1, 2, 3]), vec![0]);
+        // Both quads and a marker, in any order.
+        assert_eq!(named(&[7, 5, 4, 3, 2, 1, 0]), vec![0, 1, 3]);
+        // Nothing picked, nothing named; a face with no corner is never named.
+        assert_eq!(named(&[]), Vec::<u32>::new());
+        let none = faces_with_all_corners(&[0], |_| vec![9], |_| Vec::new());
+        assert!(none.is_empty());
     }
 }

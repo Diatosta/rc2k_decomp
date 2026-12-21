@@ -307,7 +307,8 @@ fn look(editor: &Editor, id: &ItemId) -> Option<Look> {
 
 /// What a click asked for.
 enum Act {
-    /// A thing chosen (with Ctrl: added to the choice, where things are chosen several at once).
+    /// A thing chosen (with Ctrl: added to the choice, where things are chosen several at once: faces,
+    /// objects and entries).
     Choose(ItemId, bool),
     Eye(ItemId),
     GroupEye(GroupId),
@@ -656,6 +657,17 @@ fn set_hidden(editor: &mut Editor, faces: &[u32], hide: bool) {
 fn choose(editor: &mut Editor, item: ItemId, add: bool) {
     match item {
         ItemId::Line(n) => choose_line(editor, n),
+        ItemId::Object(face) | ItemId::Face(face) if add => {
+            // Ctrl+click adds the face to the faces picked, or lets it go when it is among them;
+            // the camera stays where it is.
+            let chosen = rc2k_core::stage_edit::selection::toggled(&editor.selected, face);
+            pick_face(editor, face);
+            editor.selected = chosen;
+            editor.message = format!(
+                "{} picked",
+                super::words::count(editor.selected.len(), "face")
+            );
+        }
         ItemId::Object(face) | ItemId::Face(face) => {
             pick_face(editor, face);
             super::run::look_at_face(editor, face);

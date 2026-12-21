@@ -227,7 +227,8 @@ fn actions(ui: &Ui, editor: &mut Editor) {
 /// Take away (or Delete, or Put back) and Hide, for the faces picked.
 fn edit_actions(ui: &Ui, editor: &mut Editor) {
     let faces = super::panel::faces_to_act_on(editor);
-    let picked = !faces.is_empty();
+    // With corners picked, Delete says itself when no face has all its corners picked.
+    let picked = !faces.is_empty() || super::panel::corners_decide(editor);
     let _off = ui.begin_disabled_with_cond(!picked);
     let deletes = editor.mode_takes(rc2k_program::editor::mode::HostEdits::HIDE);
     if ui.button(super::commands::label_with_key(editor, Cmd::TakeAway)) {
@@ -520,7 +521,7 @@ fn face(ui: &Ui, editor: &mut Editor) {
     {
         let _off = ui.begin_disabled_with_cond(super::panel::faces_to_act_on(editor).is_empty());
         if ui.button("Next face under cursor") {
-            next_hit(editor);
+            next_hit(editor, false);
         }
     }
     // The switches of the selected faces.

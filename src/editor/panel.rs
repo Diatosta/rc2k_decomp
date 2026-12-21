@@ -24,7 +24,7 @@ use rc2k_core::stage_edit::look::Look;
 use rc2k_core::stage_edit::object_pose::{Pose, degrees_of_byte, times_of_size};
 use rc2k_core::stage_edit::objects::{self, NATURAL_SIZE};
 use rc2k_core::stage_edit::pick::{Ray, pick};
-use rc2k_core::stage_edit::selection::Combine;
+use rc2k_core::stage_edit::selection::{self, Combine};
 use rc2k_core::stage_edit::session::Changed;
 use rc2k_core::stage_edit::timeline::Owner;
 use rc2k_core::stage_edit::view::Projection;
@@ -157,7 +157,11 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
 /// The picked faces (all the selected, or the one picked) taken away, or put back when they all are
 /// away already, as one step.
 pub(super) fn toggle_removed(editor: &mut Editor) {
-    let faces = faces_to_act_on(editor);
+    let faces = faces_to_take_away(editor);
+    if faces.is_empty() && corners_decide(editor) {
+        editor.message = "no face has all its corners picked".to_owned();
+        return;
+    }
     if editor.mode_takes(HostEdits::HIDE) && !faces.is_empty() {
         // The mode deletes the faces from the built course (an entry; deleting the entry puts them
         // back); the objects among them go the way of objects.
@@ -173,6 +177,11 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         if !drawn.is_empty() {
             editor.ask_mode(HostEditIn::Hide { faces: drawn });
         }
+        // The program's own reply replaces this when it comes.
+        editor.message = format!(
+            "{} taken away, told to the mode",
+            super::words::count(faces.len(), "face")
+        );
         return;
     }
     if faces.is_empty() {
@@ -219,6 +228,42 @@ pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
             },
         );
     }
+}
+
+/// Whether Delete goes by the corners picked: in Corner mode with corners picked, a face is taken
+/// away when all of its corners are picked, whatever faces were clicked on.
+pub(super) fn corners_decide(editor: &Editor) -> bool {
+    editor.mode == Mode::Corner && !editor.merge_picks.is_empty()
+}
+
+/// The faces Delete (Take away, Put back) acts on: those with every corner picked in Corner mode
+/// (a ground face with only some corners picked stays, a marker goes with its point), else the
+/// faces picked.
+pub(super) fn faces_to_take_away(editor: &Editor) -> Vec<u32> {
+    if !corners_decide(editor) {
+        return faces_to_act_on(editor);
+    }
+    selection::faces_with_all_corners(
+        &editor.corners,
+        |point| {
+            editor
+                .users
+                .of(point)
+                .iter()
+                .copied()
+                .filter(|&f| !editor.view_hidden.contains(&f) && !editor.session.is_removed(f))
+                .collect()
+        },
+        |face| {
+            editor
+                .image
+                .faces
+                .get(face as usize)
+                .map_or_else(Vec::new, |bytes| editor.image.face_points(bytes))
+        },
+    )
+    .into_iter()
+    .collect()
 }
 
 /// The faces an edit of the picked faces acts on: the selection, or the face picked when the
@@ -627,11 +672,13 @@ pub(super) fn put_stage(
     Ok(done)
 }
 
-/// The next face the last click met, farther along its line of sight.
-pub(super) fn next_hit(editor: &mut Editor) {
+/// The next face the last click met, farther along its line of sight. With `add` (Shift) it takes
+/// the place of the face left among the faces picked; the others stay picked.
+pub(super) fn next_hit(editor: &mut Editor, add: bool) {
     if !editor.hits.is_empty() {
+        let left = editor.picked_face();
         editor.picked = (editor.picked + 1) % editor.hits.len();
-        editor.selected = editor.picked_face().into_iter().collect();
+        editor.selected = selection::after_cycle(&editor.selected, left, editor.picked_face(), add);
         editor.sync_corners();
     }
 }
@@ -766,11 +813,7 @@ pub(super) fn pick_at(editor: &mut Editor, projection: &Projection, game: [f64; 
     editor.hits = hits;
     editor.sync_corners();
     match (editor.picked_face(), add) {
-        (Some(face), true) => {
-            if !editor.selected.remove(&face) {
-                editor.selected.insert(face);
-            }
-        }
+        (Some(face), true) => editor.selected = selection::toggled(&editor.selected, face),
         (Some(face), false) => editor.selected = std::iter::once(face).collect(),
         (None, true) => {}
         (None, false) => editor.selected.clear(),
@@ -1179,8 +1222,17 @@ pub(super) fn game_place(screen: &Screen, at: [f32; 2]) -> [f64; 2] {
 /// mouse is the corner chosen; it is also the next of the corners to merge. A plain click replaces
 /// the corners picked with that one; `add` (Shift) adds it to them.
 fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bool) {
+    let chosen = editor.selected.clone();
     pick_at(editor, &screen.projection, game_place(screen, at), false);
+    // The faces the corners were picked through are the faces a command on the picked faces
+    // (Delete, Hide) acts on: Shift+click keeps those of the corners picked before.
+    let keep_chosen = |editor: &mut Editor| {
+        if add {
+            editor.selected = chosen.clone();
+        }
+    };
     let Some(face) = editor.picked_face() else {
+        keep_chosen(editor);
         editor.refuse("not picked: no face there, click the ground or a wall");
         return;
     };
@@ -1198,6 +1250,7 @@ fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bo
         })
         .min_by(|a, b| a.1.total_cmp(&b.1));
     let Some((point, _)) = nearest else {
+        keep_chosen(editor);
         editor.refuse("not picked: that face has no corner in view");
         return;
     };
@@ -1205,11 +1258,13 @@ fn pick_merge_corner(editor: &mut Editor, screen: &Screen, at: [f32; 2], add: bo
         editor.drop_picks();
     }
     if !editor.pick_corner(face, point) {
+        keep_chosen(editor);
         editor.refuse(format!(
             "not added: the place of point {point} is picked already"
         ));
         return;
     }
+    editor.selected = selection::after_corner_click(&chosen, face, add);
     editor.refusal = None;
     let n = editor.merge_picks.len();
     editor.message = match n {
@@ -1827,7 +1882,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                     && near(editor.last_click, begun.from)
                 {
                     // Alt+click again where the last click was: the next face under it.
-                    next_hit(editor);
+                    next_hit(editor, begun.combine == Combine::Add);
                     editor.message = format!(
                         "face {} of the {} under the cursor",
                         editor.picked + 1,

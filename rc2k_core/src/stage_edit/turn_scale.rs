@@ -253,6 +253,18 @@ fn placed(pivot: Point, offset: [f64; 3]) -> Option<Point> {
     Some(out)
 }
 
+/// The moves a mode that builds the course can carry out, and how many it cannot: a point `carried`
+/// by no drawn face and no object (a marker that is neither) has no corner to move in the course,
+/// so it is left out, and the rest turn or scale as they would have.
+pub fn carried_moves(
+    moves: &[(u32, Point)],
+    carried: impl Fn(u32) -> bool,
+) -> (Vec<(u32, Point)>, usize) {
+    let kept: Vec<(u32, Point)> = moves.iter().copied().filter(|&(p, _)| carried(p)).collect();
+    let left_out = moves.len() - kept.len();
+    (kept, left_out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,5 +409,18 @@ mod tests {
         // R turns about the upright again.
         change.turn_key();
         assert_eq!(change, TurnScale::default());
+    }
+
+    #[test]
+    fn markers_with_no_face_or_object_are_left_out_of_a_modes_moves() {
+        let moves = [(1, [10, 0, 0]), (2, [20, 0, 0]), (3, [30, 0, 0])];
+        // Point 2 is a marker's alone.
+        let (kept, left) = carried_moves(&moves, |p| p != 2);
+        assert_eq!(kept, vec![(1, [10, 0, 0]), (3, [30, 0, 0])]);
+        assert_eq!(left, 1);
+        let (kept, left) = carried_moves(&moves, |_| true);
+        assert_eq!((kept.len(), left), (3, 0));
+        let (kept, left) = carried_moves(&moves, |_| false);
+        assert_eq!((kept.len(), left), (0, 3));
     }
 }

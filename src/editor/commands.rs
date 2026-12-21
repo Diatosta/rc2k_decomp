@@ -71,7 +71,7 @@ pub(super) fn op_of(cmd: Cmd) -> Option<Op> {
 pub(super) fn label(editor: &Editor, cmd: Cmd) -> String {
     match cmd {
         Cmd::TakeAway => {
-            let faces = super::panel::faces_to_act_on(editor);
+            let faces = super::panel::faces_to_take_away(editor);
             if editor.mode_takes(HostEdits::HIDE) {
                 "Delete".to_owned()
             } else if !faces.is_empty() && faces.iter().all(|&f| editor.session.is_removed(f)) {
@@ -116,6 +116,11 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
             .selected
             .is_empty()
             .then(|| "choose a point of a line first".to_owned()),
+        Cmd::TakeAway if super::panel::corners_decide(editor) => {
+            super::panel::faces_to_take_away(editor)
+                .is_empty()
+                .then(|| "no face has all its corners picked".to_owned())
+        }
         Cmd::TakeAway | Cmd::Hide if faces.is_empty() => no_face(),
         Cmd::SelectNone => (!editor.has_selection()).then(|| "nothing is picked".to_owned()),
         Cmd::Grab if editor.tool == Tool::Line => editor

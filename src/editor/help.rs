@@ -92,8 +92,9 @@ const TOPICS: [Topic; 28] = [
             "Shift+click adds to the selection.",
             "Ctrl+click picks a row: with a face (or, picking corners, a corner) picked, it picks every face (corner) on the shortest way to the one clicked over shared edges; Shift+Ctrl+click adds the row to the picks.",
             "A drag draws a box that chooses every face (or corner) inside it that is not hidden behind others (Shift+drag adds, Ctrl+drag takes away).",
-            "Alt+click again at the same place picks the next face under the cursor.",
-            "Tab switches between picking faces and corners.",
+            "Alt+click again at the same place picks the next face under the cursor (with Shift, it swaps only the face it leaves).",
+            "Tab switches between picking faces and corners; picking corners, Delete takes away the faces whose corners are all picked (a box round a sign takes its faces; a ground face with only some corners picked stays, and the status line says when no face has all its corners picked).",
+            "In the outliner, Ctrl+click adds a face or an object to the picks (or lets it go).",
         ])],
     },
     Topic {
@@ -121,7 +122,7 @@ const TOPICS: [Topic; 28] = [
                 "Take away (Del) takes the picked faces away; pressed again it puts them back.",
                 "Select nothing (Alt+A) lets go of everything picked. Hide (H) hides the picked faces in the view only; Show hidden (Alt+H) shows them again.",
                 "Grab with the mouse (G): the picked faces follow the mouse. X, Y or Z locks the move to that axis (the same key again, or Shift with it, to the plane without it), a typed number is the exact distance in metres, a click or Enter keeps it, Escape or a right click cancels. In the Lines tool it grabs the chosen points.",
-                "Turn or scale (R): the picked faces or corners turn about their middle (the centre of the box of their corners, marked with a yellow ring) with the mouse, about the upright axis; X, Y or Z turns about that axis instead. S scales them (along every axis; then X, Y or Z along that one, the same key again along all). A typed number is the degrees or the factor exactly, Shift and the wheel step it (15 degrees, a tenth), a click or Enter keeps it as one undo step, Escape or a right click gives it back. Corners shared with faces not picked go along, and objects among the picked faces go to their new places standing as they stood; objects alone are turned in their own stance (New objects).",
+                "Turn or scale (R): the picked faces or corners turn about their middle (the centre of the box of their corners, marked with a yellow ring) with the mouse, about the upright axis; X, Y or Z turns about that axis instead. S scales them (along every axis; then X, Y or Z along that one, the same key again along all). A typed number is the degrees or the factor exactly, Shift and the wheel step it (15 degrees, a tenth), a click or Enter keeps it as one undo step, Escape or a right click gives it back. Corners shared with faces not picked go along, and objects among the picked faces go to their new places standing as they stood; objects alone are turned in their own stance (New objects). In a mod's mode that builds the course (the join editor) a marker that is neither a drawn face nor an object is left out, and the status line says how many.",
             ]),
             Block::Heading("Cut, extend, copy and join"),
             Block::Bullets(&[
@@ -481,7 +482,7 @@ const TOPICS: [Topic; 28] = [
                 ),
                 (
                     "Alt+click",
-                    "again at the same place picks the next face under the cursor",
+                    "again at the same place picks the next face under the cursor (Shift: swaps only the face it leaves)",
                 ),
                 (
                     "Tab",
