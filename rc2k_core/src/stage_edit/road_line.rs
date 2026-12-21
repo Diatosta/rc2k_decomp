@@ -8426,7 +8426,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "open: side roads 30 m apart on the inside of a bend, with sidewalks: one ground triangle 2 cm wide at the foot of a kerb's end (x 173.5, z 27.3) is turned over"]
     fn side_roads_close_together_are_one_laid_junction_area_without_overlaps_or_cracks() {
         let mut problems: Vec<String> = Vec::new();
         for bent in [false, true] {
