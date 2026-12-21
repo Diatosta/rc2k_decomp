@@ -32,11 +32,10 @@ model or picture is `modid/name`.
 
 - In the stage choice of the **single rally** and of the **time trial**, after the game's six rallies, the
   same in both stage sets.
-- In the **arcade**: the level choice has an object for each level the mods in force make, after the game's
-  six, six to a page (the most is 96 levels, 16 pages). With more than six, the names of the mods' levels
-  end with the page's place ("Line Stages (2/3)"); Up and Down (the pad's up and down) on one of the mods'
-  levels, or Page Up and Page Down on the level choice, turn the page round. `--level 7` on counts the
-  mods' levels through the pages (`--level 13` is the seventh, the first of page 2).
+- In the **arcade**: the level choice's carousel has an object for each level the mods in force make, after
+  the game's six and before the way back (the most is 96 levels). Left and Right (the pad's left and right)
+  turn through them one at a time, as through the game's levels and the cars; the caption names the level
+  in front. `--level 7` on starts the mods' levels in that order (`--level 13` is the seventh).
 - Not in the **championship**, which is the game's own.
 - In a **network game**, the rallies of the session's mods.
 

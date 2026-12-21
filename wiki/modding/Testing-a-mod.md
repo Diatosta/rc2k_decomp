@@ -102,8 +102,8 @@ setting's values is refused when the mod is read ([Mod settings](Mod-settings)).
 
 ## 3. Race, replay, saved game
 
-1. **Race it.** Pick what the mod gives: its stage in the stage choice, its rally in the stage choice or (the first six
-   rallies of the mods) the arcade's levels 7 to 12, its cars in the car choice. Play a short race, or one stage.
+1. **Race it.** Pick what the mod gives: its stage in the stage choice, its rally in the stage choice or the arcade's
+   level choice (after the game's six levels), its cars in the car choice. Play a short race, or one stage.
 2. **Save a replay** of the race and watch it. A race made with mods keeps them with the replay: each mod, its version,
    its fingerprint and the areas it has files in.
 3. **Watch the replay with the mod off.** The replay is played with exactly its own mods: the mod is switched in for it,

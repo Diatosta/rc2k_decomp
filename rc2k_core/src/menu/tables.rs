@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn counts() {
         assert_eq!(MENUS.len(), 99);
-        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 620);
+        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 615);
         assert_eq!(MENUS.iter().filter(|m| !m.referenced).count(), 8);
         assert_eq!(LISTS.len(), 305);
         assert_eq!(LISTS.iter().filter(|l| !l.referenced).count(), 10);
@@ -146,8 +146,10 @@ mod tests {
     // program's players' results), and again with it at the end of the time trial's best times'
     // draw list (a program's best times), and again with it at the end of the overall best
     // scores' draw list (a program's best scores), and again with it in the single rally review's
-    // draw list (a program's review).
-    const FROZEN_MENUS: u64 = 0xd143_76d7_df1c_0a5d;
+    // draw list (a program's review). Then the arcade's six mod items became one (`ModArcade`,
+    // the mods' level in front on the carousel, Left and Right turning through them), the way
+    // back item 8, and its Up and Down lead nowhere.
+    const FROZEN_MENUS: u64 = 0x96ec_ab1d_f6ca_9817;
     const FROZEN_LISTS: u64 = 0x98dc_8453_7f04_e411;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
@@ -233,15 +235,15 @@ mod tests {
         let behind = |b| items().filter(|i| i.behind == b).count();
         assert_eq!(behind(Behind::NothingEither), 273);
         assert_eq!(behind(Behind::RightButton), 177);
-        assert_eq!(behind(Behind::Nothing), 164);
+        assert_eq!(behind(Behind::Nothing), 159);
         assert_eq!(behind(Behind::CentredButton), 6);
         assert_eq!(behind(Behind::OwnButton) + behind(Behind::Sprite), 0);
         let links = |l| items().flat_map(|i| i.links).filter(|&k| k == l).count();
-        // The arcade's six mod items page the level choice up and down (12 links asked); the rally
-        // modes menu's one item for the mods' entries leads nowhere up or down.
+        // The rally modes menu's one item for the mods' entries and the arcade's one item for the
+        // mods' levels lead nowhere up or down.
         // The advanced screen's turn button asks its left and right keys too (2 links).
-        assert_eq!(links(Link::Ask), 294);
-        assert_eq!(links(Link::None), 652);
+        assert_eq!(links(Link::Ask), 282);
+        assert_eq!(links(Link::None), 654);
         assert_eq!(items().filter(|i| i.passed_over).count(), 2);
         assert_eq!(items().filter(|i| i.sprites == ItemSprite::None).count(), 1);
     }

@@ -15,7 +15,7 @@
 //!   stage; a single rally and a time trial need it, the arcade's and the championships' stages
 //!   come with the event.
 //! - `--level <1 .. 102>`: the arcade's level as the level screen shows them (1 unless given: its
-//!   start item; 7 on are the mods' levels, counting through the level screen's pages, open from the start; a level not yet opened by winning the one before it is refused unless the
+//!   start item; 7 on are the mods' levels in the order the level screen turns through them, open from the start; a level not yet opened by winning the one before it is refused unless the
 //!   Unlock Arcade cheat is on).
 //! - `--stage-set <name or number>`: the stage screen's set (its group switch: the simulation's
 //!   or the arcade's, by the game's name for it or 1 / 2); the first unless given.
@@ -357,7 +357,8 @@ impl Tune {
 /// start item, then its five level items).
 pub const ARCADE_LEVELS: u32 = 6;
 
-/// The levels a launch can name: those, then the mods' levels' (items 7 on, through the pages of the screen).
+/// The levels a launch can name: those, then the mods' levels (7 on, in the order the level screen
+/// turns through them).
 pub const LAUNCH_LEVELS: u32 = ARCADE_LEVELS + super::arcade::MOST_MOD_LEVELS as u32;
 
 /// The stage: by name, or by its rally and stage (1-based).
