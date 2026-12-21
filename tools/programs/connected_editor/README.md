@@ -265,8 +265,11 @@ The main bar is a window of 21.6 km of the course (`WINDOW_METRES`) with the car
 (`CAR_SHARE`), drawn as the game draws its stage bar: a frame, parts with their borders, colours by how the car
 did at the place that ends each, a line between parts. A stage's start is marked by two white lines and its
 finish by a chequer; a road (a finish line to the next start line) is striped. A thin bar under it shows the
-whole course. A call may cost `MAX_RECTS` rectangles of the view's 512 vertices; what does not fit is left out,
-stripes first.
+whole course. A call may cost `MAX_RECTS` rectangles of the view's 512 vertices, and `MARK_RECTS` of them are kept
+for the car's mark on the thin bar, which is always drawn. What does not fit is simplified before it is left
+out: the road stripes go first, then the thin bar's edges between parts, then the thin bar's narrowest parts are
+merged into their neighbours (the bar has `THIN_BUDGET` rectangles however many parts the course has), and last
+the band's rightmost stretches are cut.
 
 The bar is drawn again whenever a car's way along the course changes, so its calls must stay well within a HUD
 call's instructions on the longest course (see "How instructions are counted" in the wiki's Program interface
@@ -279,17 +282,20 @@ call's instructions.
 - `Span` is where the bar's parts lie across the strip. `Span::of` takes the game's bar of the view, `right` its
   right end and `pixel` a place across it (`round` rounds as `f64::round` does, in fewer instructions).
 - `alpha` and `alpha_of` give a colour an alpha.
-- `Route` is the course's timed places, the thin bar's parts (`Part`, a stage or a road) and how many rectangles
+- `Route` is the course's timed places, the course's parts (`Part`, a stage or a road), the parts the thin bar
+  draws (`drawn`: the parts, or those merged by `merged`, and whether they have edges) and how many rectangles
   the thin bar has. `Route::of` makes it from the course and answers none for a course with fewer than two places
-  or places out of order; `fit` places the parts across a bar's width. `length` is the course's length,
+  or places out of order; `fit` places the parts across a bar's width and `shape_thin` chooses what the thin bar
+  draws there, within its budget. `length` is the course's length,
   `road_after(i)` says whether the stretch after place `i` is a road, and `window(at)` is the window with the car
   a third in, held inside the course.
 - `Kept` (in the thread-local `KEPT`) is what a call keeps for the next: the route, the frame (a `Piece`) and the
   thin bar (a `ThinBar`). A `Piece` is rectangles written once, of which a drawing takes as many as it has room
   for. A `ThinBar` writes its parts only as far as the drawings have needed them, and writes a part's fill again
   in its place when the car passes the part's end.
-- `Canvas` writes rectangles into a block (or only counts them), with the rectangles the drawing has cost:
-  `Canvas::rect` adds one, `put` puts a piece in, and `room` and `full` say whether more fit.
+- `Canvas` writes rectangles into a block (or only counts them), with the rectangles the drawing has cost and
+  the most it may have (`limit`: `BODY_RECTS` until the marks, then `MAX_RECTS`): `Canvas::rect` adds one, `put`
+  puts a piece in, and `room` and `full` say whether more fit.
 - `kind(figures, i)` gives the colour of the stretch that ends at place `i + 1`, from the figures the car made
   there (the game's split colours).
 - `frame` draws the strip's frame, with its end pieces and the black line under it reaching the screen's edges;

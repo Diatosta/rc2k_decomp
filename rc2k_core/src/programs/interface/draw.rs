@@ -464,10 +464,10 @@ mod tests {
 
     #[test]
     fn numbers_must_be_finite_and_in_range() {
-        for w in [f32::NAN, f32::INFINITY, -1.0, 5000.0, f32::NEG_INFINITY] {
+        for w in [f32::NAN, f32::INFINITY, -1.0, 70000.0, f32::NEG_INFINITY] {
             assert!(refused(&[rect_cmd(w)]), "{w}");
         }
-        assert!(!refused(&[rect_cmd(4096.0)]));
+        assert!(!refused(&[rect_cmd(65536.0)]));
         assert!(refused(&[DrawCmd::Line {
             from: p(f32::NAN, 0.0),
             to: p(0.0, 0.0),
@@ -562,7 +562,7 @@ mod tests {
         )]));
         assert!(refused(&[poly(vec![
             p(0.0, 0.0),
-            p(9000.0, 0.0),
+            p(70000.0, 0.0),
             p(0.0, 4.0)
         ])]));
     }
