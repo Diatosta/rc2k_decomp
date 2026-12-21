@@ -1128,6 +1128,23 @@ impl RecordRef {
             .ok_or(BadInput("a table's end mark read as a record"))
     }
 
+    /// Its holder `h` becomes `row` and `name`: in the record of a game's table, in its rally's own
+    /// table for a stage of a mod's rally (`StageTables::keep_mod_holder`), which the mods' records
+    /// keep. Refused for the end mark, or a mod rally's row that is no stage.
+    pub fn keep_holder(
+        self,
+        stages: &mut StageTables,
+        h: Holder,
+        row: &HolderRow,
+        name: &[u8],
+    ) -> Result<(), BadInput> {
+        if self.table.mod_rally().is_some() {
+            return stages.keep_mod_holder(self, h, row, name);
+        }
+        self.record_mut(stages)?.set_holder(h, row, name);
+        Ok(())
+    }
+
     /// Its tag (the end mark's: -1).
     pub fn tag(self, stages: &StageTables) -> u32 {
         self.record(stages)
@@ -1194,8 +1211,8 @@ const OLD_LISTS: [u32; 30] = [
 mod tests {
     use super::*;
 
-    /// Every table of a mod's rally says it is one and refuses a write, so the callers that keep
-    /// a record (which skip such tables) can rely on `mod_rally`.
+    /// Every table of a mod's rally says it is one and refuses a write, so a holder kept on one goes
+    /// through `RecordRef::keep_holder` (to the rally's own table) by `mod_rally`.
     #[test]
     fn a_mod_rallys_tables_are_known_and_refuse_writes() {
         let mut stages = StageTables::new();
