@@ -11,7 +11,8 @@
 //! game's start or after a race. Then the race's sounds are set up
 //! (`race::set_up_race_sound_objects`, `sound::set_up_race_sounds`), the fonts built unless there
 //! are some (`gfx::build_fonts`, `viewer_fonts_built` 1), the header read in
-//! (`race::read_replay_header`), the stage loaded (`race::load_stage`), the sounds reset
+//! (`race::read_replay_header`), an arcade race's level and its settings put back as the race had
+//! them (`race::arcade_level::set_for_replay`), the stage loaded (`race::load_stage`), the sounds reset
 //! (`race::reset_race_sounds`), the page's palettes made (`palettes`) and
 //! `viewer_stage_loaded` set to 1. In every case the pending key is taken last
 //! (`input::take_key`).
@@ -169,6 +170,9 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
         race_shell::set_replay_needle_signs(race);
         select_replays_stage(race)?;
         set_replays_direction(race)?;
+        // An arcade race's level, stage, rivals, pace and clock as its race had them.
+        let arcade = race.replay.v2().lock().ext.as_ref().and_then(|e| e.arcade);
+        crate::race::arcade_level::set_for_replay(&mut shared.vars_mut(), arcade);
         // A replay looks the same at every viewing: its random numbers start from its own seed.
         crate::menu::launch::seed_next_stage(rc2k_core::race::replay::viewing_seed(
             race.replay_work().header_seed,

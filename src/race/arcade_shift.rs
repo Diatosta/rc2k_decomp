@@ -23,7 +23,6 @@ pub fn clear() {
 
 #[cfg(test)]
 mod tests {
-    #[test]
     fn a_mod_level_leaves_no_shift_or_level_behind() {
         super::set(3);
         crate::race::arcade_level::set(rc2k_core::mods::rally::ArcadeLevel {
@@ -38,5 +37,51 @@ mod tests {
             crate::race::arcade_level::get(),
             rc2k_core::mods::rally::ArcadeLevel::default()
         );
+    }
+
+    /// (One test with the one above: both use the same state.) A replay of a mod level's arcade
+    /// race is set up again as the race was, though the menus cleared the level after the race
+    /// and the race variables hold another race's level and stage; it leaves nothing behind when
+    /// it closes, and a replay that keeps none is played with the game's tables.
+    #[test]
+    fn a_replay_sets_its_arcade_race_up_as_it_was() {
+        use crate::race::arcade_level;
+        use crate::race::vars_store::RaceVars;
+        use rc2k_core::mods::rally::ArcadeLevel;
+        a_mod_level_leaves_no_shift_or_level_behind();
+        let own = ArcadeLevel {
+            rivals: Some(85),
+            pace: Some((990, 700)),
+            clock: Some(840),
+        };
+        let mut race = RaceVars::new();
+        race.run_kind = 2;
+        race.race_level = 0;
+        race.race_stage = 5;
+        super::set(2);
+        arcade_level::set(own);
+        let kept = arcade_level::record(&race).expect("an arcade race's set-up");
+        super::clear();
+        arcade_level::clear();
+        let mut viewed = RaceVars::new();
+        viewed.race_level = 3;
+        viewed.race_stage = 1;
+        arcade_level::set_for_replay(&mut viewed, Some(kept));
+        assert_eq!((viewed.race_level, viewed.race_stage), (0, 5));
+        assert_eq!((super::get(), arcade_level::get()), (2, own));
+        arcade_level::clear_for_replay();
+        assert_eq!(
+            (super::get(), arcade_level::get()),
+            (0, ArcadeLevel::default())
+        );
+        super::set(2);
+        arcade_level::set(own);
+        arcade_level::set_for_replay(&mut viewed, None);
+        assert_eq!(
+            (super::get(), arcade_level::get()),
+            (0, ArcadeLevel::default())
+        );
+        race.run_kind = 0;
+        assert_eq!(arcade_level::record(&race), None);
     }
 }
