@@ -65,7 +65,7 @@ pub enum EditorEvent {
 pub struct EditorLimits {
     /// The most WebAssembly instructions the call may run.
     pub fuel: u64,
-    /// The most milliseconds the call may take, by the clock.
+    /// The most milliseconds of processor time the call may run (the game's thread's, not the clock's).
     pub millis: u32,
     /// The most bytes of the call's answer.
     pub output_bytes: usize,

@@ -34,6 +34,7 @@ pub mod pool;
 pub mod safe_area;
 pub mod sound;
 pub mod sync;
+pub mod thread_clock;
 pub mod timing;
 #[cfg(phone)]
 pub mod touch;

@@ -10,11 +10,12 @@
 //!   anything else is refused naming the import, and there is no WASI, clock, random or thread;
 //! - memory and tables are bounded by the store's limiter, the stack and the depth of calls by the
 //!   engine's own limits, and the instructions of each call by fuel, which is given in slices so
-//!   the clock and the player's cancel are looked at between them.
+//!   the call's time and the player's cancel are looked at between them.
 
+use super::call_clock::CallClock;
 use super::runtime::{
     CallOutput, CallOver, Limits, ProgramError, ProgramInstance, ProgramRuntime, Stats,
-    UNREADABLE_FILE, check_input, output_refusal, over,
+    UNREADABLE_FILE, check_input, millis, output_refusal, over,
 };
 use rc2k_core::programs::host::{Host, guest_range, output_at};
 #[cfg(test)]
@@ -30,7 +31,6 @@ use rc2k_program::api::{
 };
 use rc2k_program::kind::Kind;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
 use wasmi::{
     Caller, CompilationMode, Config, EnforcedLimits, Engine, Error, ExternType, FuncType, Linker,
     Memory, Module, Store, StoreLimits, StoreLimitsBuilder, TrapCode, TypedFunc,
@@ -127,8 +127,8 @@ struct State {
     host: Host,
     limits: StoreLimits,
     memory: Option<Memory>,
-    /// When the call that runs must have ended (none before the first call).
-    deadline: Option<Instant>,
+    /// The clock of the call that runs (none before the first call).
+    clock: Option<CallClock>,
 }
 
 impl State {
@@ -136,7 +136,7 @@ impl State {
     /// clock is otherwise only looked at between slices of fuel, and a module can ask for a great
     /// deal of the game's work (thousands of files loaded and hashed) within one slice.
     fn call_is_over(&self) -> bool {
-        self.host.control().is_cancelled() || self.deadline.is_some_and(|end| Instant::now() >= end)
+        self.host.control().is_cancelled() || self.clock.is_some_and(|clock| clock.is_over())
     }
 }
 
@@ -171,7 +171,7 @@ impl ProgramRuntime for Interpreter {
                     .trap_on_grow_failure(false)
                     .build(),
                 memory: None,
-                deadline: None,
+                clock: None,
             },
         );
         store.limiter(|state| &mut state.limits);
@@ -556,7 +556,6 @@ fn define_imports(linker: &mut Linker<State>) -> Result<(), ProgramError> {
 /// What one call of the program has left to spend.
 #[derive(Default)]
 struct Budget {
-    started: Option<Instant>,
     /// Instructions not yet put into the store.
     left: u64,
     /// Instructions put into the store for the slice that runs.
@@ -590,20 +589,17 @@ fn map_error(e: &Error) -> ProgramError {
 impl Running {
     /// A call starts: its fuel and its clock are the limits'.
     fn begin(&mut self) {
-        let now = Instant::now();
-        self.store.data_mut().deadline = now.checked_add(self.limits.time);
+        self.store.data_mut().clock = Some(CallClock::start(self.limits.time));
         self.budget = Budget {
-            started: Some(now),
             left: self.limits.fuel,
             slice: 0,
             used: 0,
         };
     }
 
-    fn elapsed(&self) -> std::time::Duration {
-        self.budget
-            .started
-            .map_or(std::time::Duration::ZERO, |s| s.elapsed())
+    /// The call's clock (none before the first call).
+    fn clock(&self) -> Option<CallClock> {
+        self.store.data().clock
     }
 
     /// Puts the next slice of fuel into the store; `need` is what the instruction that stopped needs
@@ -612,7 +608,7 @@ impl Running {
         if self.store.data().host.control().is_cancelled() {
             return Err(ProgramError::Cancelled);
         }
-        if self.elapsed() > self.limits.time {
+        if self.clock().is_some_and(|clock| clock.is_over()) {
             return Err(ProgramError::TookTooLong(self.limits.time));
         }
         let slice = FUEL_SLICE.max(need).min(self.budget.left);
@@ -766,7 +762,8 @@ impl Running {
         Stats {
             fuel: self.budget.used,
             memory: self.memory.data_size(&self.store) as u64,
-            millis: u64::try_from(self.elapsed().as_millis()).unwrap_or(u64::MAX),
+            millis: millis(self.clock().map(|clock| clock.wall())),
+            cpu_millis: millis(self.clock().map(|clock| clock.used())),
             reads,
             bytes_read,
         }

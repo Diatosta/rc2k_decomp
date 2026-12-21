@@ -283,8 +283,10 @@ fn an_endless_loop_runs_out_of_fuel() {
     );
 }
 
+/// The loop is stopped once it has run its limit of processor time: never before (the thread ran
+/// no longer than the clock), and soon after.
 #[test]
-fn an_endless_loop_is_stopped_by_the_clock_too() {
+fn an_endless_loop_is_stopped_by_its_time_too() {
     let wasm = module(INIT_OK, "(loop $l (br $l)) (i32.const 0)", "");
     let limits = Limits {
         fuel: u64::MAX / 2,
@@ -294,6 +296,7 @@ fn an_endless_loop_is_stopped_by_the_clock_too() {
     let started = std::time::Instant::now();
     let e = run(&wasm, b"", limits).unwrap_err();
     assert_eq!(e, ProgramError::TookTooLong(Duration::from_millis(200)));
+    assert!(started.elapsed() >= Duration::from_millis(200));
     assert!(started.elapsed() < Duration::from_secs(10));
 }
 

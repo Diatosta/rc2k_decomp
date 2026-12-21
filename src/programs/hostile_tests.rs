@@ -2,7 +2,7 @@
 //! that runs them. Each is refused with its reason: no panic, no crash, memory and time bounded.
 //! The friendly cases and the first limits are in `tests`.
 
-use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance};
+use super::runtime::{CallOutput, Limits, ProgramError, ProgramInstance, ProgramRuntime};
 use super::tests::{CALL_OK, HANDLERS, INIT_OK, LEVEL, instance, module, module_with, quick, run};
 use rc2k_core::programs::control::Control;
 use rc2k_core::programs::host::{FileError, Files, Host};
@@ -582,6 +582,17 @@ fn a_query_with_its_whole_memory_as_arguments_is_refused_at_once() {
 /// A game whose every file takes a while to load, and counts the loads.
 struct SlowFiles {
     loads: Arc<AtomicU32>,
+    /// How the time of a load goes.
+    load: Load,
+}
+
+/// How a load of `SlowFiles` spends its time.
+#[derive(Clone, Copy)]
+enum Load {
+    /// The thread waits (a slow disk, or a machine busy with other work): no processor time.
+    Waits,
+    /// The thread works: processor time.
+    Works,
 }
 
 /// How long `SlowFiles` takes over a file.
@@ -590,10 +601,29 @@ const SLOW_LOAD: Duration = Duration::from_millis(40);
 impl Files for SlowFiles {
     fn load(&mut self, _key: &str, _most: u64) -> Result<Vec<u8>, FileError> {
         self.loads.fetch_add(1, Ordering::Relaxed);
-        std::thread::sleep(SLOW_LOAD);
+        match self.load {
+            Load::Waits => std::thread::sleep(SLOW_LOAD),
+            Load::Works => {
+                let begun = Instant::now();
+                while begun.elapsed() < SLOW_LOAD {
+                    std::hint::spin_loop();
+                }
+            }
+        }
         Ok(vec![0; 16])
     }
 }
+
+/// Asks the size of ten files of its own, each with another name, and ends.
+const ASKS_FOR_TEN_FILES: &str = "(local $n i32)
+      (i64.store (i32.const 3072) (i64.const 0x736d6172676f7270))
+      (i32.store8 (i32.const 3080) (i32.const 47))
+      (loop $l
+        (i32.store8 (i32.const 3081) (i32.add (i32.const 97) (local.get $n)))
+        (drop (call $size (i32.const 3072) (i32.const 10)))
+        (local.set $n (i32.add (local.get $n) (i32.const 1)))
+        (br_if $l (i32.lt_u (local.get $n) (i32.const 10))))
+      (i32.const 0)";
 
 /// Asks the size of a file of its own with another name each time, forever: each is a file the
 /// game has to load, and a few instructions of the program.
@@ -613,8 +643,9 @@ const ASKS_FOR_FILES_FOREVER: &str = "(local $n i32)
 
 #[test]
 fn the_games_work_for_a_program_stops_when_the_calls_time_is_over() {
-    // The whole loop fits one slice of fuel, so the clock between slices never sees it: the
-    // game's own functions look at the clock before they work.
+    // The whole loop fits one slice of fuel, so the time between slices never sees it: the
+    // game's own functions look at the call's time before they work. The loads work the
+    // processor: the game's work for a program counts as the program's.
     let loads = Arc::new(AtomicU32::new(0));
     let guest = Guest {
         call: ASKS_FOR_FILES_FOREVER,
@@ -624,6 +655,7 @@ fn the_games_work_for_a_program_stops_when_the_calls_time_is_over() {
     let limits = Limits { time, ..quick() };
     let files = Box::new(SlowFiles {
         loads: loads.clone(),
+        load: Load::Works,
     });
     let mut made = instance_of(&guest.wasm(), files, limits).unwrap();
     made.init().unwrap();
@@ -647,6 +679,7 @@ fn the_games_work_for_a_program_stops_when_the_player_cancels() {
     };
     let files = Box::new(SlowFiles {
         loads: loads.clone(),
+        load: Load::Waits,
     });
     let host = Host::new(files, control.clone());
     let mut made = crate::programs::runtime::standard()
@@ -665,6 +698,45 @@ fn the_games_work_for_a_program_stops_when_the_player_cancels() {
     canceller.join().unwrap();
     assert!(started.elapsed() < Duration::from_secs(5));
     assert!(loads.load(Ordering::Relaxed) <= 20);
+}
+
+/// A call whose thread waits far past its time limit (its files are slow to come) runs to its
+/// end on either engine: the limit holds what the call ran, and its time by the clock is not
+/// that. The cost it reports, which the HUD's average is made of, leaves the waiting out too.
+#[test]
+fn a_call_that_waits_is_not_stopped_for_its_time() {
+    if crate::platform::thread_clock::measure() != crate::platform::thread_clock::Measure::ThreadCpu
+    {
+        return;
+    }
+    let guest = Guest {
+        call: ASKS_FOR_TEN_FILES,
+        ..Guest::default()
+    };
+    let limits = Limits {
+        time: Duration::from_millis(100),
+        ..quick()
+    };
+    let mut runtimes: Vec<Arc<dyn ProgramRuntime + Send + Sync>> =
+        vec![Arc::new(super::interpreter::Interpreter::new())];
+    #[cfg(compiled_programs)]
+    runtimes.push(Arc::new(super::compiled::Compiled::new(
+        super::compiled::Metering::Engine,
+    )));
+    for runtime in runtimes {
+        let loads = Arc::new(AtomicU32::new(0));
+        let files = Box::new(SlowFiles {
+            loads: loads.clone(),
+            load: Load::Waits,
+        });
+        let host = Host::new(files, Arc::new(Control::new()));
+        let mut made = runtime.instantiate(&guest.wasm(), 1, host, limits).unwrap();
+        made.init().unwrap();
+        let done = made.call(Kind::CourseBuilder, b"").unwrap();
+        assert_eq!(loads.load(Ordering::Relaxed), 10);
+        assert!(done.stats.millis >= 400, "{:?}", done.stats);
+        assert!(done.stats.cpu_millis < 100, "{:?}", done.stats);
+    }
 }
 
 /// The handlers' block of a program that registers the interface kind only.

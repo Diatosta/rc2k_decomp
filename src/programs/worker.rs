@@ -174,11 +174,12 @@ fn run(
             drop(handlers);
             let s = &output.stats;
             crate::program_log::log(&format!(
-                "program of {mod_id} {module_hash} ran {name}: {} instructions, {} KB of memory, {} reads ({} KB), {} ms",
+                "program of {mod_id} {module_hash} ran {name}: {} instructions, {} KB of memory, {} reads ({} KB), {} ms of processor time ({} ms by the clock)",
                 s.fuel,
                 s.memory >> 10,
                 s.reads,
                 s.bytes_read >> 10,
+                s.cpu_millis,
                 s.millis,
             ));
             Ok(Finished {

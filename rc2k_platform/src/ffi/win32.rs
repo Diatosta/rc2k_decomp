@@ -493,6 +493,20 @@ pub fn current_thread_id() -> u32 {
     unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }
 }
 
+/// The processor cycles the calling thread has run (`QueryThreadCycleTime`), counted at the
+/// processor's fixed time-stamp rate; None where the system refuses it.
+pub fn thread_cycles() -> Option<u64> {
+    let mut cycles = 0u64;
+    // SAFETY: the pseudo handle of the calling thread, and a local count the call fills.
+    let done = unsafe {
+        windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime(
+            windows_sys::Win32::System::Threading::GetCurrentThread(),
+            &mut cycles,
+        )
+    };
+    (done != 0).then_some(cycles)
+}
+
 /// An open thread the profiler samples (suspend and context rights), kept open for the
 /// program's life.
 pub struct SampledThread(usize);

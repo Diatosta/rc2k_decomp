@@ -7,11 +7,13 @@
 //!
 //! An instance of a program lives as long as the session: it is made once, its `rc2k_init` names the
 //! handlers it registers, and the game calls those as often as it has a moment for them. Each call
-//! has its own budget of instructions and of time; the player's cancel ends the call that is running.
+//! has its own budget of instructions and of time (the processor time of the thread that runs it,
+//! `call_clock`); the player's cancel ends the call that is running.
 //! A program's calls run on the worker thread, also during a race (the mods' HUD pieces, `hud`).
 
 pub(crate) mod answers;
 pub(crate) mod cache;
+mod call_clock;
 pub(crate) mod car_picker;
 #[cfg(compiled_programs)]
 pub(crate) mod compiled;
