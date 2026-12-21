@@ -205,17 +205,23 @@ fn set_table_shift(o: Owners<'static>) {
         rc2k_core::menu::arcade_event::table_shift(stages.stages_in_level(level))
     };
     crate::race::arcade_shift::set(shift);
-    // The rivals the rally's file sets for its level (none for the game's own levels).
-    let rivals = rc2k_core::menu::arcade::mod_level_of(level)
+    // The rivals and clock the rally's file sets for its level, a drive's own over its rally's
+    // (none for the game's own levels).
+    let own = rc2k_core::menu::arcade::mod_level_of(level)
         .and_then(|n| stages.mod_levels().get(n).copied())
         .map(|mod_level| {
             use rc2k_core::menu::arcade::ModLevel;
-            let rally = match mod_level {
-                ModLevel::Rally(k) => k,
-                ModLevel::Drive { rally, .. } => rally,
-            };
-            stages.mod_rally(rally).rally.rally.arcade
+            match mod_level {
+                ModLevel::Rally(k) => stages.mod_rally(k).rally.rally.arcade,
+                ModLevel::Drive { rally, drive, .. } => {
+                    let rally = &stages.mod_rally(rally).rally.rally;
+                    rally
+                        .drives
+                        .get(drive)
+                        .map_or(rally.arcade, |d| d.arcade.over(rally.arcade))
+                }
+            }
         })
         .unwrap_or_default();
-    crate::race::arcade_rivals::set(rivals);
+    crate::race::arcade_level::set(own);
 }

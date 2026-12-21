@@ -283,6 +283,26 @@ pub enum GameScreen {
     /// Enter (or a click) gives [`ScreenAnswer::Continue`]; Esc gives [`ScreenAnswer::Back`],
     /// without the game's "leave?" question.
     BestScores(BestScoresTable),
+    /// The game's review menu: the menu a single rally shows after its stage's results, its list
+    /// of items on the right of the turning object of the item in front. It offers the game's
+    /// own items for the race the program ran last ("watch the replay", "save the replay",
+    /// "options") between the program's two: [`Review::next`], first, when the program has a next
+    /// race to go on to, and [`Review::leave`], last, the way out of the program's flow. The
+    /// title and the two items' labels are the program's ([`Review`]).
+    ///
+    /// The replay items act on the replay of the last race driven, when that race is one this
+    /// program started ([`Action::StartRace`](crate::action::Action::StartRace)): watching it
+    /// and saving it work as on the game's own review, and the player is back on the review
+    /// after. When the last race driven is not the program's (it started none, or the player
+    /// has driven another race or watched a saved replay since), the two items do nothing but
+    /// a short pause and the game's "closed" sound, as the game's own "view replay" does when
+    /// there is no replay. The
+    /// options item opens the game's options, as on the game's own review.
+    ///
+    /// Enter on the next item gives [`ScreenAnswer::Continue`], on the leaving item
+    /// [`ScreenAnswer::Leave`] (without the game's "leave?" question: the program asks its own,
+    /// if it wants one). Esc gives [`ScreenAnswer::Back`], without the question too.
+    Review(Review),
 }
 
 impl GameScreen {
@@ -410,6 +430,10 @@ impl GameScreen {
                         .u32(row.score)
                         .bool(row.marked);
                 }
+            }
+            GameScreen::Review(review) => {
+                out.u8(13).text(&review.title).text(&review.leave);
+                crate::action::write_option_text(out, review.next.as_deref());
             }
             GameScreen::PlayersResults(table) => {
                 out.u8(10)
@@ -617,6 +641,11 @@ impl GameScreen {
                     rows,
                 })
             }
+            13 => GameScreen::Review(Review {
+                title: String::from(f.text()?),
+                leave: String::from(f.text()?),
+                next: crate::action::read_option_text(f)?,
+            }),
             10 => {
                 let title = String::from(f.text()?);
                 let heading = String::from(f.text()?);
@@ -1468,12 +1497,49 @@ impl BestScoreRow {
     }
 }
 
+/// What the game's review menu offers ([`GameScreen::Review`]). Build one with [`Review::new`].
+///
+/// Every text may be `text:<key>`. The title and the leaving item's label are the program's own
+/// and required: the menu never shows the game's title or the game's words for where the player
+/// goes next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct Review {
+    /// The screen's title, in the title bar at the top right, in capitals: 1 to
+    /// [`MAX_SCREEN_TITLE_CHARS`](crate::limits::MAX_SCREEN_TITLE_CHARS) characters. Required:
+    /// an empty title stops the program.
+    pub title: String,
+    /// The label of the first item, which goes on to the program's next race ("next stage",
+    /// "on to round 3"): 1 to [`MAX_REVIEW_ITEM_CHARS`](crate::limits::MAX_REVIEW_ITEM_CHARS)
+    /// characters. `None`: the program has no next race, and the menu has no such item (it
+    /// opens on "watch the replay"). An empty label stops the program.
+    pub next: Option<String>,
+    /// The label of the last item, which leaves the review to where the program's flow goes on
+    /// ("main menu", "back to the season"): 1 to
+    /// [`MAX_REVIEW_ITEM_CHARS`](crate::limits::MAX_REVIEW_ITEM_CHARS) characters. Required: an
+    /// empty label stops the program.
+    pub leave: String,
+}
+
+impl Review {
+    /// The review under the title `title` whose last item, labelled `leave`, leaves it, with no
+    /// next race. Set [`Review::next`] to offer one.
+    pub fn new(title: impl Into<String>, leave: impl Into<String>) -> Review {
+        Review {
+            title: title.into(),
+            next: None,
+            leave: leave.into(),
+        }
+    }
+}
+
 /// How the player closed a screen a program showed ([`ScreenClosedIn::answer`]). Which answers
 /// a screen gives is said at its variant of [`GameScreen`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum ScreenAnswer {
-    /// The player went on (Enter, or a click) from a screen that only shows something.
+    /// The player went on (Enter, or a click) from a screen that only shows something, or took
+    /// the next item of [`GameScreen::Review`] ([`Review::next`]).
     Continue,
     /// The player left the screen with Esc, without answering it.
     Back,
@@ -1494,6 +1560,8 @@ pub enum ScreenAnswer {
     /// The stage the player took on [`GameScreen::ChooseStage`]: its number and the way it is
     /// driven.
     Stage(StageRef),
+    /// The player took the item that leaves [`GameScreen::Review`] ([`Review::leave`]).
+    Leave,
 }
 
 impl ScreenAnswer {
@@ -1511,6 +1579,7 @@ impl ScreenAnswer {
                 out
             }
             ScreenAnswer::SplitScreen(count) => out.u8(7).u32(count),
+            ScreenAnswer::Leave => out.u8(8),
         };
     }
 
@@ -1524,6 +1593,7 @@ impl ScreenAnswer {
             5 => ScreenAnswer::Index(f.u32()?),
             6 => ScreenAnswer::Stage(StageRef::read(f)?),
             7 => ScreenAnswer::SplitScreen(f.u32()?),
+            8 => ScreenAnswer::Leave,
             _ => return None,
         })
     }
@@ -1575,7 +1645,7 @@ impl ScreenClosedIn {
 mod tests {
     use super::*;
 
-    fn samples() -> [ScreenSpec; 17] {
+    fn samples() -> [ScreenSpec; 19] {
         let mut question = Question::new("Sure?");
         question.title = "Leave".into();
         let mut picture = PictureScreen::new(PictureSource::Own("programs/a.png".into()));
@@ -1665,6 +1735,8 @@ mod tests {
             alloc::vec![BestScoreRow::new("Ann", 0, "game:4", 9_999_999), mine],
         );
         scores.subheading = "Class A".into();
+        let mut review = Review::new("Review", "text:season");
+        review.next = Some("Round 3".into());
         [
             ScreenSpec::new(7, GameScreen::Question(question)),
             ScreenSpec::new(u64::MAX, GameScreen::Picture(picture)),
@@ -1698,6 +1770,8 @@ mod tests {
             ScreenSpec::new(13, GameScreen::PlayersResults(stage_players)),
             ScreenSpec::new(14, GameScreen::BestTimes(best)),
             ScreenSpec::new(16, GameScreen::BestScores(scores)),
+            ScreenSpec::new(17, GameScreen::Review(review)),
+            ScreenSpec::new(18, GameScreen::Review(Review::new("R", "Leave"))),
         ]
     }
 
@@ -1740,12 +1814,13 @@ mod tests {
             ScreenAnswer::Index(u32::MAX),
             ScreenAnswer::Stage(StageRef::new(1004, true)),
             ScreenAnswer::SplitScreen(4),
+            ScreenAnswer::Leave,
         ] {
             let given = ScreenClosedIn::new(9, answer);
             assert_eq!(ScreenClosedIn::parse(&given.block().unwrap()), Some(given));
         }
         let mut out = Out::new(1);
-        out.u64(1).u8(8);
+        out.u64(1).u8(9);
         let mut block = BlockWriter::new();
         block
             .record(tag::IN_SCREEN_CLOSED, &out.finish().unwrap())

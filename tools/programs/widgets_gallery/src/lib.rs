@@ -4,7 +4,9 @@
 //! the game's own screens (its question, its welcome picture, its choice of players, the rally
 //! modes menu's ring, the stage choice, the stage page, the itinerary, the results table (also
 //! with a points column), a driver's result page, the banner, the players' results with and
-//! without points, the best times and the best scores) with the mod's words, picture and offer.
+//! without points, the best times, the best scores and the review menu after the gallery's own
+//! race) with the mod's words, picture and offer, and the game's own best times of a stage, read
+//! with a query, on its best times page.
 //!
 //! How the game and this program work together:
 //!
@@ -22,20 +24,21 @@
 //! player's language. The mod has English only, so every player sees the English words.
 #![deny(unsafe_code)]
 
-use rc2k_program::action::{Action, StageRef};
-use rc2k_program::guest::Failure;
+use rc2k_program::action::{Action, CourseRef, MessageKind, Mode, PlayerSpec, StageRef, StartSpec};
+use rc2k_program::guest::{self, Failure};
 use rc2k_program::handlers::Handlers;
 use rc2k_program::menu::{EntriesIn, EntriesOut, Entry, MenuObject, PickIn, Place};
 use rc2k_program::page::{
     CarouselItem, Column, ColumnKind, ListItem, Page, PageBuildIn, PageEventIn, PageLayout,
     PageValue, PictureSource, TableRow, Widget,
 };
+use rc2k_program::query::{QueryArgs, RecordRow, StageRecord};
 use rc2k_program::registration::InitIn;
 use rc2k_program::screen::{
     Banner, BestScoreRow, BestScoresTable, BestTimeRow, BestTimesTable, GameScreen, Itinerary,
     ItineraryRow, PictureScreen, PlayerResult, PlayersRow, PlayersScreen, PlayersTable, Question,
-    ResultRow, ResultTime, ResultsTable, RingItem, RingScreen, ScreenAnswer, ScreenClosedIn,
-    ScreenSpec, StageChoice, StagePage,
+    ResultRow, ResultTime, ResultsTable, Review, RingItem, RingScreen, ScreenAnswer,
+    ScreenClosedIn, ScreenSpec, StageChoice, StagePage,
 };
 use std::cell::{Cell, RefCell};
 
@@ -77,6 +80,10 @@ const SHOW_PLAYERS_POINTS: u32 = 27;
 const SHOW_BEST_TIMES: u32 = 28;
 const SHOW_STANDINGS: u32 = 29;
 const SHOW_BEST_SCORES: u32 = 30;
+const DRIVE_STAGE: u32 = 31;
+const SHOW_REVIEW: u32 = 32;
+const SHOW_LAST_REVIEW: u32 = 33;
+const SHOW_STAGE_TIMES: u32 = 34;
 const LIST_ROW_ON: u32 = 21;
 const LIST_ROW_OFF: u32 = 22;
 const TABLE_ROW_1: u32 = 101;
@@ -100,6 +107,13 @@ const PLAYERS_RESULTS_SCREEN: u64 = 12;
 const BEST_TIMES_SCREEN: u64 = 13;
 const STANDINGS_SCREEN: u64 = 14;
 const BEST_SCORES_SCREEN: u64 = 15;
+const REVIEW_SCREEN: u64 = 16;
+const STAGE_TIMES_SCREEN: u64 = 17;
+
+/// The stage whose best times the page shows: the game's stage 41, driven forwards.
+const TIMES_STAGE: u32 = 41;
+/// The most bytes the program takes as an answer to a query: ten rows of times, or the stages.
+const QUERY_ROOM: usize = 64 * 1024;
 
 // What the widgets show. The program runs for as long as the mod is on, so its statics keep
 // their values from one call to the next (they start again when the game starts).
@@ -209,6 +223,10 @@ fn page_changed(change: PageEventIn) -> Result<Action, Failure> {
         (SHOW_BEST_TIMES, PageValue::None) => return Ok(best_times_screen()),
         (SHOW_STANDINGS, PageValue::None) => return Ok(standings_screen()),
         (SHOW_BEST_SCORES, PageValue::None) => return Ok(best_scores_screen()),
+        (DRIVE_STAGE, PageValue::None) => return Ok(gallery_race()),
+        (SHOW_REVIEW, PageValue::None) => return Ok(review_screen(true)),
+        (SHOW_LAST_REVIEW, PageValue::None) => return Ok(review_screen(false)),
+        (SHOW_STAGE_TIMES, PageValue::None) => return Ok(stage_times_screen()),
         // Anything else (a list or table row picked, a question answered no) changes nothing.
         _ => {}
     }
@@ -608,6 +626,10 @@ fn screens_page() -> Page {
             button(SHOW_BEST_TIMES, "text:show_best_times"),
             button(SHOW_STANDINGS, "text:show_standings"),
             button(SHOW_BEST_SCORES, "text:show_best_scores"),
+            button(DRIVE_STAGE, "text:drive_stage"),
+            button(SHOW_REVIEW, "text:show_review"),
+            button(SHOW_LAST_REVIEW, "text:show_last_review"),
+            button(SHOW_STAGE_TIMES, "text:show_stage_times"),
             Widget::Fact {
                 label: "text:last_answer".into(),
                 value: LAST_ANSWER.with_borrow(Clone::clone),
@@ -1005,10 +1027,87 @@ fn best_scores_screen() -> Action {
     )))
 }
 
+/// The gallery's own race, for its review: the game's stage 41 as a time trial, in the game's
+/// car 4. The player comes back to page 5 after it.
+fn gallery_race() -> Action {
+    let course = CourseRef::Stage(StageRef::new(41, false));
+    let race = StartSpec::new(Mode::TimeTrial, course, PlayerSpec::new("game:4"));
+    Action::StartRace(Box::new(race))
+}
+
+/// The game's review menu with the mod's title and items: "drive it again" first when `next`
+/// (else no such item), then the game's replay and options items, then "back to the gallery".
+/// The replay items act on the gallery's own race ("Drive a stage") when it was the last race
+/// driven. The item taken comes to `screen_closed` with the token `REVIEW_SCREEN`: `Continue`
+/// for the next item, `Leave` for the last, `Back` for Escape.
+fn review_screen(next: bool) -> Action {
+    // `rv_title` is "The gallery's review", `rv_leave` "Back to the gallery", `rv_next` "Drive
+    // it again".
+    let mut review = Review::new("text:rv_title", "text:rv_leave");
+    if next {
+        review.next = Some("text:rv_next".into());
+    }
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        REVIEW_SCREEN,
+        GameScreen::Review(review),
+    )))
+}
+
+/// The game's own best times of its stage 41 (the time trial's, driven forwards), read with a
+/// query and shown on the best times page, as the information menu's best times show them. The
+/// game's times are in hundredths of a second, the page's in milliseconds. A row whose car is not
+/// in force (its id is empty) is left out: the page draws each row's car. When the game cannot
+/// tell them, a message says why. `Continue` or `Back` comes to `screen_closed` with the token
+/// `STAGE_TIMES_SCREEN`.
+fn stage_times_screen() -> Action {
+    let message = |text: String| Action::ShowMessage {
+        text,
+        kind: MessageKind::Info,
+    };
+    let stage = StageRef::new(TIMES_STAGE, false);
+    // A stage's best times are rows of `Topic::Records`, asked for by the stage and the list.
+    let times = match guest::query::<RecordRow>(&QueryArgs::stage_times(stage, true), QUERY_ROOM) {
+        Ok(times) => times,
+        Err(e) => return message(format!("The stage's best times cannot be read: {e}")),
+    };
+    // The stage's name, for the line over the list: the record of the stage whose number it is.
+    let name = guest::query::<StageRecord>(&QueryArgs::none(), QUERY_ROOM)
+        .ok()
+        .and_then(|stages| stages.into_iter().find(|s| s.place == TIMES_STAGE))
+        .map(|s| s.name)
+        .unwrap_or_else(|| format!("Stage {TIMES_STAGE}"));
+    let rows: Vec<BestTimeRow> = times
+        .into_iter()
+        .filter(|row| !row.car.is_empty())
+        .filter_map(|row| {
+            // A nationality is a flag's number, 0 to 39.
+            let nation = u8::try_from(row.nation).ok()?;
+            let mut time = BestTimeRow::new(row.name, nation, row.car, row.figure * 10);
+            time.marked = row.own;
+            Some(time)
+        })
+        .collect();
+    if rows.is_empty() {
+        return message("The stage has no best times to show.".to_owned());
+    }
+    // `stt_title` is "The game's best times", `stt_line` "Time trial".
+    let mut table = BestTimesTable::new("text:stt_title", name, rows);
+    table.subheading = "text:stt_line".into();
+    Action::ShowScreen(Box::new(ScreenSpec::new(
+        STAGE_TIMES_SCREEN,
+        GameScreen::BestTimes(table),
+    )))
+}
+
 /// The handler of `Event::ScreenClosed`: a game screen the program showed was closed. The
 /// program keeps how, for the line "Last answer" of page 5. `Action::Nothing` takes the player
 /// back to page 5, which the game builds again.
 fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
+    // The review's next item drives the gallery's stage again.
+    if (closed.token, closed.answer) == (REVIEW_SCREEN, ScreenAnswer::Continue) {
+        LAST_ANSWER.set("text:answer_continue".to_owned());
+        return Ok(gallery_race());
+    }
     let words = match (closed.token, closed.answer) {
         // The question gives a yes or a no; Escape on any screen gives `Back`.
         (QUESTION_SCREEN, ScreenAnswer::Yes) => "text:answer_yes".to_owned(),
@@ -1026,7 +1125,8 @@ fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
             | PLAYERS_RESULTS_SCREEN
             | BEST_TIMES_SCREEN
             | STANDINGS_SCREEN
-            | BEST_SCORES_SCREEN,
+            | BEST_SCORES_SCREEN
+            | STAGE_TIMES_SCREEN,
             ScreenAnswer::Continue,
         ) => "text:answer_continue".to_owned(),
         // The choices give what the player took.
@@ -1043,6 +1143,8 @@ fn screen_closed(closed: ScreenClosedIn) -> Result<Action, Failure> {
                 "forwards"
             }
         ),
+        // The review's way out.
+        (REVIEW_SCREEN, ScreenAnswer::Leave) => "text:answer_leave".to_owned(),
         (_, ScreenAnswer::Back) => "text:answer_back".to_owned(),
         // A later version of the game may add answers: this program has no words for them.
         _ => "text:answer_other".to_owned(),

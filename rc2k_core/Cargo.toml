@@ -29,22 +29,19 @@ ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
 ab_glyph_rasterizer = "0.1"
 qrcode = { version = "0.14", default-features = false }
 rqrr = { version = "0.11", default-features = false }
-# A program module's sections bounded and an instruction count written into it (`programs::module_check`,
-# `programs::metering`), for the compiled engine: the reader and writer of WebAssembly that engine reads
-# with (pure Rust, Apache-2.0 WITH LLVM-exception / MIT).
+# A program module's sections bounded (`programs::module_check`), for the compiled engine: the reader
+# of WebAssembly that engine reads with (pure Rust, Apache-2.0 WITH LLVM-exception / MIT).
 wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "validate", "features"] }
-wasm-encoder = { version = "0.263", optional = true, default-features = false, features = ["std", "wasmparser"] }
 
 [lints]
 workspace = true
 
 [features]
-# The checks and the rewriting of a program module that the compiled engine needs (`programs::module_check`,
-# `programs::metering`).
-module-tools = ["dep:wasmparser", "dep:wasm-encoder"]
+# The checks of a program module that the compiled engine needs (`programs::module_check`).
+module-check = ["dep:wasmparser"]
 
 [dev-dependencies]
-# Modules written as text for the tests of `programs::module_check` and `programs::metering`.
+# Modules written as text for the tests of `programs::module_check`.
 wat = "1.264"
 # The connected rally's builder: only a test checks that the numbers the game keeps of its result's
 # parts are the builder's own (`programs::output`). The engine does not depend on it.

@@ -43,24 +43,30 @@ A file with `[[drive]]` and any of `[[stage]]`, `[course]` or `description` is r
 | `[[stage]]` | 1 to 6, in the order driven (a stage may come again, even straight after itself); 2 to 64 for a rally with a `[course]` |
 | `[course]` | a program that builds the course from the stages (one drive) |
 | `[[drive]]` | exactly six, in the order the simulation drives them |
-| `[arcade]` | optional: the rivals of the rally's arcade level (below) |
+| `[arcade]` | optional: the rivals and the clock of the rally's arcade level (below) |
 
-### `[arcade]`: the rivals of the arcade level
+### `[arcade]`: the rivals and the clock of the arcade level
 
 The arcade level of a rally (one of the mods' levels, items 7 on of the arcade menu) races the stages against computer drivers whose
-number and strength the game's own levels set by table. A rally of a mod has the game's level of the rally its first stage is in
-unless its file sets them:
+number and strength the game's own levels set by table, and against the game's clock: each stage's start time (with
+its difficulty's extra time) and the seconds each split gives. A rally of a mod has the game's level of the rally its
+first stage is in and the game's clock unless its file sets them:
 
 | Key | Rule |
 | --- | --- |
 | `rivals` | 1 to 89 computer drivers (the game's levels have 30 to 85) |
 | `pace_first`, `pace_last` | together, each 0.6 to 1.0, `pace_last` not above `pace_first`: the share of its pace the computer driver on the first and on the last place of the grid drives with (the drivers between follow in steps); the game's levels run from 0.6 to 1.0 too, a higher share is a stronger driver |
+| `clock` | 0.25 to 2.0: the share of the game's clock the level gives. The start time (with the difficulty's extra time) and every split's seconds are scaled by it, each rounded to a whole second and never below one; 1.0 is the game's clock, 0.5 half of it. For a course of several stages (a `[course]` or a drive), the course's one clock is scaled ([Mods in play](Mods-in-play#a-rally-whose-course-a-program-builds)). The race's log (`rc2k.log`) says the seconds before and after. |
 
-Either `rivals` or the pair may be left out: what is left out is the game's level's. Refusals, quoted:
+Any key may be left out (the pace's two together): what is left out is the game's level's, or the game's clock.
+Refusals, quoted:
 `` `arcade.rivals` is 0: a level has 1 to 89 rivals ``, `` `arcade.pace_first` and `arcade.pace_last` come together (the drivers between them follow) ``,
 `` `arcade.pace_first` is 1.2: a pace share is 0.6 to 1 ``,
-`` `arcade.pace_last` (0.8) is above `arcade.pace_first` (0.6): the first on the grid is the strongest ``.
-The stage editor's Rallies window has the three fields (blank is the game's level's). The table holds for a rally of drives too.
+`` `arcade.pace_last` (0.8) is above `arcade.pace_first` (0.6): the first on the grid is the strongest ``,
+`` `arcade.clock` is 3: a share of the clock is 0.25 to 2 ``.
+The stage editor's Rallies window has the four fields (blank is the game's level's and the game's clock). For a rally
+of drives the table holds for every drive, and a drive's own `[drive.arcade]` (the same keys) sets what that drive's
+level has instead, key by key ([below](#drive-a-rally-of-six-drives)).
 
 <!-- example: rally mod=my_rallies id=strong -->
 
@@ -74,6 +80,7 @@ course = 41
 rivals = 60
 pace_first = 0.95
 pace_last = 0.75
+clock = 0.9
 ```
 
 Refusals, quoted:
@@ -272,6 +279,7 @@ Each of the six stages of the rally is a course a program builds from 2 to 64 st
 | `description` | optional; as above; 400 characters |
 | `[drive.course]` | needed; as `[course]` (`program`, `document`, `args`, `rules`) |
 | `[[drive.stage]]` | 2 to 64, in the order driven; `course` or `stage` as above; `reversed = true` for a stage driven backwards; no `direction` |
+| `[drive.arcade]` | optional; the keys of `[arcade]` (above) for this drive's arcade level, each over the rally's `[arcade]`; its refusals start with `drive N: ` |
 
 A drive's stages are listed as the simulation drives them: each forwards, or backwards where it says `reversed = true`.
 The stage set then decides the way the drive goes: in the simulation as listed, in the arcade every stage turned the
@@ -590,18 +598,25 @@ own, as it does for the connected rally.
 
 **Six drives, 36 stages.** Mod `my_rallies`, file `rallies/six_drives.toml`. Each drive builds a course from the six
 stages of one group with the builder of the mod `connected`, so the manifest has
-`depends = { connected = ">= 1.0" }`.
+`depends = { connected = ">= 1.0" }`. Every drive's arcade level has 85 rivals; the first drive's gives 0.85 of the
+game's clock, the others the game's own.
 
 <!-- example: rally mod=my_rallies id=six_drives -->
 
 ```toml
 name = "Six Drives"
 
+[arcade]
+rivals = 85
+
 [[drive]]
 name = "Drive one"
 
 [drive.course]
 program = "connected:course_builder"
+
+[drive.arcade]
+clock = 0.85
 
 [[drive.stage]]
 course = 21

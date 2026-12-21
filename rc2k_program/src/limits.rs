@@ -848,6 +848,12 @@ pub const MAX_BEST_SCORE_ROWS: usize = 10;
 /// ([`BestScoreRow::score`](crate::screen::BestScoreRow::score)): seven figures, as many as the
 /// score's column holds. An answer over it is refused, and the program is stopped.
 pub const MAX_BEST_SCORE: u32 = 9_999_999;
+/// The most characters of the label of an item a program gives the game's review menu
+/// ([`Review::next`](crate::screen::Review::next), [`Review::leave`](crate::screen::Review::leave)):
+/// a little longer than the game's own longest ("save replay highlights" and its translations). An
+/// answer over it is refused, and the program is stopped; the words of a `text:` key are cut to
+/// it.
+pub const MAX_REVIEW_ITEM_CHARS: usize = 32;
 
 const _: () = {
     assert!(MAX_HUD_CARS <= 8);

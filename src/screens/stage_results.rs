@@ -25,19 +25,33 @@ fn records(
     ))
 }
 
-/// The times table: `ChampView.switches.records_set` (+ 2 when `ChampView.switches.records_alt`
-/// is 1) names which of the four holds it (the stage, course, time trial and alternate best
-/// times; see
-/// `saves::best_times::BestTables`), or None. Refuses a list entry that names none of them.
+/// The times table of the page's switches: `ChampView.switches.records_set` and
+/// `ChampView.switches.records_alt` (`times_table_of`).
 fn times_table<'t>(
     champ: &ChampView,
     stages: &crate::records::stages_store::StageTables,
     tables: &'t crate::saves::best_times::BestTables,
 ) -> Result<Option<&'t StageTable>, BadInput> {
-    let mut n = champ.read().switches.records_set;
-    if champ.read().switches.records_alt == 1 {
-        n += 2;
-    }
+    let switches = champ.read().switches;
+    times_table_of(
+        stages,
+        tables,
+        switches.records_set,
+        switches.records_alt == 1,
+    )
+}
+
+/// The times table of the stage set `set` (+ 2 with `alt`, the time trial's): which of the four
+/// holds it (the stage, course, time trial and alternate best times; see
+/// `saves::best_times::BestTables`), or None when it is not read. Refuses a list entry that names
+/// none of them.
+pub(crate) fn times_table_of<'t>(
+    stages: &crate::records::stages_store::StageTables,
+    tables: &'t crate::saves::best_times::BestTables,
+    set: u32,
+    alt: bool,
+) -> Result<Option<&'t StageTable>, BadInput> {
+    let n = if alt { set + 2 } else { set };
     use crate::menu::champ_store::TimesVariable;
     let table = match stages.result_table(n)? {
         TimesVariable::StageTimes => &tables.stage_times,
@@ -51,7 +65,7 @@ fn times_table<'t>(
 /// How many rows the stage's list has: up to the first entry (1 .. 10 on: the tenth is the next
 /// stage's first, or the block's zeros past the table) that is the end mark, at most ten.
 /// Refuses one past the block.
-fn rows_of(table: &StageTable, stage: usize) -> Result<usize, BadInput> {
+pub(crate) fn rows_of(table: &StageTable, stage: usize) -> Result<usize, BadInput> {
     table.with(|t| {
         for n in 1..=10 {
             let first = t.first_at(stage * 10 + n).ok_or(BadInput(

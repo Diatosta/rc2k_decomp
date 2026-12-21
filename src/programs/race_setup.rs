@@ -102,6 +102,9 @@ struct State {
     active: Option<Active>,
     /// Its times are not for the game's best times.
     apart: bool,
+    /// The mod whose program started the last race driven, while the last race's replay is that
+    /// race's (none for a race of the game's own, or once a saved replay took its place).
+    last_driven: Option<String>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -109,6 +112,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     rally: None,
     active: None,
     apart: false,
+    last_driven: None,
 });
 /// Whether any car of the race that runs has a boost (read every physics step, so it is the
 /// only thing a plain race looks at).
@@ -479,8 +483,20 @@ pub(crate) fn race_starting(
 ) -> Result<Option<Started>, String> {
     let mut state = state();
     let started = state.race_starting(rivals, stage, player);
+    state.last_driven = state.active.as_ref().and_then(|a| a.owner.clone());
     BOOSTED.store(state.any_boost(), Ordering::Relaxed);
     started
+}
+
+/// The mod whose program started the last race driven, while the last race's replay is still
+/// that race's: what a program's review acts on (none for a race of the game's own).
+pub(crate) fn last_race_owner() -> Option<String> {
+    state().last_driven.clone()
+}
+
+/// A saved replay was copied over the last race's: the last race's replay is no program's race.
+pub(crate) fn last_race_replaced() {
+    state().last_driven = None;
 }
 
 /// The token of the race that runs (0 for a race the player started in the menus).

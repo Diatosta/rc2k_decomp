@@ -1,7 +1,9 @@
-//! The tables of the game a program may read (`Topic::Mods`, `Records`, `Standings`, `Ranking`):
-//! copies the game takes on its own thread before it calls a program (and when a race ends), kept
-//! for the answers. A table the game does not hold now is `None`, and a query for it is refused.
+//! The tables of the game a program may read (`Topic::Mods`, `Records` with the stages' best
+//! times, `Standings`, `Ranking`): copies the game takes on its own thread before it calls a
+//! program (and when a race ends), kept for the answers. A table the game does not hold now is
+//! `None`, and a query for it is refused.
 
+use rc2k_program::action::StageRef;
 use rc2k_program::query::{
     ArcadeLevelRecord, BindingRecord, GameOptionRecord, ModRecord, RankingRow, RecordRow,
     SlotRecord, StandingRow,
@@ -15,8 +17,28 @@ pub const SCORE_GROUPS: usize = 5;
 pub const LEVEL_GROUPS: usize = 7;
 
 /// Which table of records.
-pub const TABLE_SCORES: i64 = 0;
-pub const TABLE_LEVELS: i64 = 1;
+pub const TABLE_SCORES: i64 = rc2k_program::query::RECORDS_BEST_SCORES;
+pub const TABLE_LEVELS: i64 = rc2k_program::query::RECORDS_ARCADE_LEVELS;
+/// A stage's two lists of best times: the times of the stage driven in a rally, the time trial's.
+pub const STAGE_TIME_LISTS: usize = 2;
+
+/// The best times of a stage the stage choice offers, driven the way `stage` names: each list's
+/// rows (`None`: the game has not read that list), in `STAGE_TIMES_NORMAL`,
+/// `STAGE_TIMES_TIME_TRIAL` order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageTimes {
+    pub stage: StageRef,
+    pub lists: [Option<Vec<RecordRow>>; STAGE_TIME_LISTS],
+}
+
+/// Why a stage's best times cannot be told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StageTimesMiss {
+    /// No rally of stages in force lists the stage.
+    NoStage,
+    /// The game has not read the list.
+    NotRead,
+}
 
 /// What the game holds now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -25,6 +47,8 @@ pub struct Tables {
     /// The best scores' groups, then the levels' (`None`: the table is not held).
     pub scores: Vec<Option<Vec<RecordRow>>>,
     pub levels: Vec<Option<Vec<RecordRow>>>,
+    /// Every stage the stage choice offers, each way round.
+    pub stage_times: Vec<StageTimes>,
     pub standings: Option<Vec<StandingRow>>,
     pub ranking: Option<Vec<RankingRow>>,
     /// The arcade's levels, in the level choice's order.
@@ -42,6 +66,7 @@ static TABLES: Mutex<Tables> = Mutex::new(Tables {
     mods: Vec::new(),
     scores: Vec::new(),
     levels: Vec::new(),
+    stage_times: Vec::new(),
     standings: None,
     ranking: None,
     arcade_levels: Vec::new(),
@@ -77,6 +102,32 @@ pub fn records(table: i64, group: i64) -> Option<Vec<RecordRow>> {
         _ => None,
     };
     list?.clone()
+}
+
+/// The best times of `stage` in its `list` (0 a rally's, 1 the time trial's; past them: none).
+pub fn stage_times(stage: StageRef, list: usize) -> Result<Vec<RecordRow>, StageTimesMiss> {
+    tables().stage_times_of(stage, list)
+}
+
+impl Tables {
+    /// The best times of `stage` in its `list`, of these tables (`stage_times`).
+    fn stage_times_of(
+        &self,
+        stage: StageRef,
+        list: usize,
+    ) -> Result<Vec<RecordRow>, StageTimesMiss> {
+        let times = self
+            .stage_times
+            .iter()
+            .find(|t| t.stage == stage)
+            .ok_or(StageTimesMiss::NoStage)?;
+        times
+            .lists
+            .get(list)
+            .cloned()
+            .flatten()
+            .ok_or(StageTimesMiss::NotRead)
+    }
 }
 
 /// The standings' rows of `class` (every class: `None`).
@@ -141,6 +192,32 @@ mod tests {
     #[test]
     fn the_programs_no_time_is_the_games() {
         assert_eq!(rc2k_program::query::NO_TIME, crate::menu::event::NO_TIME);
+    }
+
+    /// A stage's times are found by its number and way; a stage not held, or a list not read or
+    /// past the two, is told apart.
+    #[test]
+    fn a_stages_times_are_found_by_its_number_and_way() {
+        let row = RecordRow {
+            name: "A".into(),
+            figure: 12_345,
+            nation: 3,
+            car: "game:2".into(),
+            own: false,
+        };
+        let held = Tables {
+            stage_times: vec![StageTimes {
+                stage: StageRef::new(41, true),
+                lists: [Some(vec![row.clone()]), None],
+            }],
+            ..Tables::default()
+        };
+        let times =
+            |place, backwards, list| held.stage_times_of(StageRef::new(place, backwards), list);
+        assert_eq!(times(41, true, 0), Ok(vec![row]));
+        assert_eq!(times(41, true, 1), Err(StageTimesMiss::NotRead));
+        assert_eq!(times(41, true, 2), Err(StageTimesMiss::NotRead));
+        assert_eq!(times(41, false, 0), Err(StageTimesMiss::NoStage));
     }
 
     #[test]

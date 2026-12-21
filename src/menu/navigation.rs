@@ -63,9 +63,11 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
             .flatten();
         let to = match next {
             _ if stays.is_some() => Some(highlighted),
+            // An item left out of its menu (`web_limits::hidden`) is passed over as well.
             Link::To(n) if !sideways => Some(walk(n, |n| {
                 let it = item_at(menus, n).map_err(|e| rc2k_core::Invalid(e.0))?;
-                Ok((it.fixed().links[way], it.state().passed_over))
+                let passed = it.state().passed_over || crate::menu::web_limits::hidden(it.fixed());
+                Ok((it.fixed().links[way], passed))
             })?),
             Link::To(n) => passing_hidden(menus, n, way)?,
             _ => None,

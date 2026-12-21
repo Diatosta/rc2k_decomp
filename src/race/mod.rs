@@ -1,7 +1,7 @@
 //! The race: the stage's loading (`race::load_stage`) and the race's run.
 
 pub(crate) mod active_cars;
-pub(crate) mod arcade_rivals;
+pub(crate) mod arcade_level;
 pub(crate) mod arcade_shift;
 #[cfg(test)]
 pub(crate) mod asm_test;
@@ -22,6 +22,7 @@ pub(crate) mod car_specs_store;
 pub(crate) mod car_starts;
 pub(crate) mod checkpoints_store;
 mod clock_ticks_store;
+pub(crate) mod course_best_place;
 pub(crate) mod course_data;
 mod course_faces;
 #[cfg(any(test, feature = "remote"))]

@@ -90,6 +90,8 @@ pub fn open_viewed_replay(
             crate::files::log_failure("copying the replay", &path, &failure);
             return failed("the replay could not be copied to the last race's place");
         }
+        // The last race's replay is gone: it is no longer the replay of a program's race.
+        crate::programs::race_setup::last_race_replaced();
         path = last_race;
     }
     let Some(file) = handle::open_by_mode(&path, 0)? else {

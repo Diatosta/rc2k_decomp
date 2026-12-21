@@ -53,6 +53,15 @@ fn emit_system_cfgs() -> String {
     if !handheld && matches!(os.as_str(), "windows" | "linux" | "macos") {
         println!("cargo:rustc-cfg=discord_support");
     }
+    // The compiled engine for mods' programs (`programs::compiled`), the engine there: the 64-bit
+    // desktop systems (x86-64 Linux, Windows and macOS; macOS on Arm). The game's Cargo.toml
+    // links wasmtime for the same systems.
+    println!("cargo:rustc-check-cfg=cfg(compiled_programs)");
+    if (arch == "x86_64" && matches!(os.as_str(), "linux" | "windows" | "macos"))
+        || (arch == "aarch64" && os == "macos")
+    {
+        println!("cargo:rustc-cfg=compiled_programs");
+    }
     os
 }
 
