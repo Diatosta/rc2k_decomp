@@ -568,48 +568,6 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         apply::lay_bare(editor, line);
         return editor.message.clone();
     }
-    // The main road's "Patch junctions" checkbox ticked or not.
-    if let Some(on) = match what {
-        "patch-on" => Some(true),
-        "patch-off" => Some(false),
-        _ => None,
-    } {
-        let Some(Spec::Road(road)) = current(editor).map(|l| l.spec) else {
-            return "choose a road line first".to_owned();
-        };
-        if !road.main {
-            return "the junction builder is the main road's setting".to_owned();
-        }
-        let junctions = if on {
-            road_line::JunctionBuild::Patch
-        } else {
-            road_line::JunctionBuild::Hubs
-        };
-        edit(editor, |l, _| {
-            l.spec = Spec::Road(Road { junctions, ..road });
-        });
-        return format!("junctions: {junctions:?}");
-    }
-    // The main road's "Corner pictures follow the arc" checkbox ticked or not.
-    if let Some(corner_fill) = match what {
-        "fill-arc" => Some(road_line::CornerFill::Arc),
-        "fill-mirrored" => Some(road_line::CornerFill::Mirrored),
-        _ => None,
-    } {
-        let Some(Spec::Road(road)) = current(editor).map(|l| l.spec) else {
-            return "choose a road line first".to_owned();
-        };
-        if !road.main {
-            return "the corners' picture is the main road's setting".to_owned();
-        }
-        edit(editor, |l, _| {
-            l.spec = Spec::Road(Road {
-                corner_fill,
-                ..road
-            });
-        });
-        return format!("corner fill: {corner_fill:?}");
-    }
     // The main road's "Road ends at its points" ticked or not.
     if let Some(on) = match what {
         "ends-on" => Some(true),
@@ -2479,47 +2437,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
                 ui,
                 "Apply stands the game's own posts each side of the road at the start line, at every split and at the finish line, as its stages have them. They are the road line's: Apply puts them again where the timed places are; one you move or take away stays as you left it.",
             );
-        }
-        // How the stage's junctions are built is the main road's setting.
-        let mut patch = road.junctions == road_line::JunctionBuild::Patch;
-        if ui.checkbox("Patch junctions (new builder)##roadpatch", &mut patch) {
-            let junctions = if patch {
-                road_line::JunctionBuild::Patch
-            } else {
-                road_line::JunctionBuild::Hubs
-            };
-            edit(editor, |l, _| {
-                l.spec = Spec::Road(Road { junctions, ..road });
-            });
-        }
-        if ui.is_item_hovered() {
-            super::hint::tip(
-                ui,
-                "Lays every junction of the stage with the patch builder: where roads meet, the road that comes first (the main road, then a road that goes on through, then the older line) keeps its faces whole, the others are cut to what is left of them and every corner has one height, so there is no crack or step at any angle. The pictures of the cut faces run on through the junction, and the corners between the roads are rounded by the kerb radius. Off: hubs and claims, as before.",
-            );
-        }
-        // What the road surface inside the patch junctions' rounded corners shows.
-        if patch {
-            let mut arc = road.corner_fill == road_line::CornerFill::Arc;
-            if ui.checkbox("Corner pictures follow the arc##roadfill", &mut arc) {
-                let corner_fill = if arc {
-                    road_line::CornerFill::Arc
-                } else {
-                    road_line::CornerFill::Mirrored
-                };
-                edit(editor, |l, _| {
-                    l.spec = Spec::Road(Road {
-                        corner_fill,
-                        ..road
-                    });
-                });
-            }
-            if ui.is_item_hovered() {
-                super::hint::tip(
-                    ui,
-                    "What the piece of road inside a rounded corner of a patch junction shows. Off: the road's picture turned over the road's edge, so it runs on from the road without a seam, but the picture's own edge (a painted line, a worn rim) lies along the road's straight edge and not round the corner. On: the picture's edge follows the corner's arc, piece by piece, the picture turning a little at each piece as a frame's does at a mitre; a piece whose picture would not reach stays turned over the edge.",
-                );
-            }
         }
         if ui.button("Lay the stage again from the lines##roadbare") {
             apply::ask_bare(editor, line.id);

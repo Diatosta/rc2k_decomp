@@ -2295,6 +2295,12 @@ impl LineText {
                 upgrade: super::road_file::Upgrade::LandKey,
             });
         }
+        if read.retired_junctions {
+            notes.push(super::road_file::ReadNote {
+                line: line.label(),
+                upgrade: super::road_file::Upgrade::JunctionKeys,
+            });
+        }
         match line.beyond_limits() {
             Some(why) => Err(EditError::new(format!("the edit list's line: {why}"))),
             None => Ok(line),

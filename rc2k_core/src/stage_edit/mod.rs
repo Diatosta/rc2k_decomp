@@ -32,7 +32,9 @@ pub mod help_search;
 pub mod image;
 pub mod inset;
 pub mod item_tabs;
+mod junction_middle;
 pub mod junction_patch;
+mod junction_piece;
 pub mod junction_place;
 pub mod knife;
 pub mod land_ease;
@@ -80,7 +82,6 @@ pub mod pace_doc;
 pub mod pace_features;
 pub mod pad;
 pub mod paint;
-mod patch_corner;
 pub mod path;
 pub mod pick;
 pub mod picture;
@@ -102,20 +103,15 @@ pub mod road_blend;
 pub mod road_carry;
 pub mod road_file;
 pub mod road_ford;
-pub mod road_fork_ground;
 pub mod road_gates;
 pub mod road_height;
-pub mod road_hub;
 pub mod road_junction;
-pub mod road_ladder;
 pub mod road_line;
 pub mod road_looks;
-pub mod road_mouth;
 pub mod road_network;
 pub mod road_over;
 pub mod road_picked;
 pub mod road_preset;
-pub mod road_retri;
 mod road_rivals;
 pub mod road_route;
 pub mod road_scan;
@@ -177,12 +173,6 @@ impl EditError {
     /// The place the refusal is about, when it has one.
     pub fn place(&self) -> Option<trouble::Where> {
         self.1
-    }
-
-    /// The refusal with `place` as its own when it has none yet.
-    pub(crate) fn or_at(mut self, place: trouble::Where) -> Self {
-        self.1.get_or_insert(place);
-        self
     }
 
     /// The refusal with its place on line `id`, unless the place already names a line.

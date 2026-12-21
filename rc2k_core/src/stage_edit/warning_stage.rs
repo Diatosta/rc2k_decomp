@@ -145,7 +145,7 @@ pub fn lines() -> Vec<Line> {
     );
     // 3. A side road ending on the main road at the ford (x = -300): a ford on a junction.
     add(false, vec![point(-300.0, 150.0), point(-300.0, 0.0)]);
-    // 4. Two roads crossing the main road 10 m apart (x = -150 and -140): hubs too close.
+    // 4. Two roads crossing the main road 10 m apart (x = -150 and -140): junctions too close.
     add(false, vec![point(-150.0, 120.0), point(-150.0, -120.0)]);
     add(false, vec![point(-140.0, 120.0), point(-140.0, -120.0)]);
     // 5. A side road at 45 degrees on the wide main road: the junction takes over 45 m of each
@@ -224,7 +224,7 @@ pub fn lines() -> Vec<Line> {
     two[3].ford = Some(ford());
     add(false, two);
     // 11. A bend with a radius under the least, a hairpin whose arms are within their own width,
-    // (the square corner turning 142 degrees is the main road's end).
+    // a square corner turning more than the most.
     let mut tight = vec![
         point(-600.0, -550.0),
         point(-450.0, -550.0),
@@ -233,18 +233,7 @@ pub fn lines() -> Vec<Line> {
     ];
     tight[1].radius = Some(2000);
     add(false, tight);
-    add(
-        false,
-        vec![
-            point(-200.0, -550.0),
-            point(-60.0, -550.0),
-            point(-60.0, -538.0),
-            point(-200.0, -538.0),
-            point(-300.0, -538.0),
-        ],
-    );
-    // A square corner turning 142 degrees, 160 m along a road, with a leg of 200 m after it (the
-    // junction of a corner reaches up to 90 m along each leg).
+    // A square corner turning 142 degrees, 160 m along a road, with a leg of 200 m after it.
     let turn = 142.0f64.to_radians();
     let mut mitre: Vec<LinePoint> = (0..5)
         .map(|k| point(450.0 + 40.0 * f64::from(k), -700.0))
@@ -255,6 +244,16 @@ pub fn lines() -> Vec<Line> {
     ));
     mitre[4].corner = Some(3000);
     add(false, mitre);
+    add(
+        false,
+        vec![
+            point(-200.0, -550.0),
+            point(-60.0, -550.0),
+            point(-60.0, -538.0),
+            point(-200.0, -538.0),
+            point(-300.0, -538.0),
+        ],
+    );
     // 12. A stream passing under the main road 12 m from the junction at x = 620.
     let mut stream = Line::new(
         id,
@@ -315,12 +314,7 @@ mod tests {
         );
         let all: Vec<&str> = made.warnings.iter().map(|w| w.message.as_str()).collect();
         for want in [
-            "has a ford",
-            "are too close",
-            "slantwise",
-            "runs along",
-            "two junctions are",
-            "bends in its height too sharply",
+            "a ford lies in a junction",
             "needs 12 m of road",
             "too steep or uneven",
             "too near each other",

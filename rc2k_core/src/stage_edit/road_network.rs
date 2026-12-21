@@ -406,7 +406,18 @@ struct Incidence {
 
 impl Network {
     pub fn new(roads: &[NetRoad], overrides: &[PlaceOverride]) -> Self {
-        let hits = hits_of(roads);
+        // (Work nobody watches is never cancelled.)
+        Self::watched(roads, overrides, &RoadWork::new()).unwrap_or_default()
+    }
+
+    /// The network of `roads`, found while `work` is not cancelled (long roads take a while to
+    /// search for the places they meet at).
+    pub fn watched(
+        roads: &[NetRoad],
+        overrides: &[PlaceOverride],
+        work: &RoadWork,
+    ) -> Result<Self, EditError> {
+        let hits = hits_of(roads, work)?;
         let mut places = places_of(roads, &hits);
         for place in &mut places {
             place.1.sort_by(|a, b| a.angle.total_cmp(&b.angle));
@@ -466,7 +477,7 @@ impl Network {
             incidences.push(inc);
         }
         net.patches_of(roads, &incidences);
-        net
+        Ok(net)
     }
 
     fn patches_of(&mut self, roads: &[NetRoad], incidences: &[Vec<Incidence>]) {
@@ -561,13 +572,17 @@ fn root(parent: &mut [usize], mut k: usize) -> usize {
 }
 
 /// The crossings, ends on roads, ends meeting and attachments of the roads.
-fn hits_of(roads: &[NetRoad]) -> Vec<Hit> {
+fn hits_of(roads: &[NetRoad], work: &RoadWork) -> Result<Vec<Hit>, EditError> {
     let lines: Vec<Vec<(f64, V2)>> = roads.iter().map(NetRoad::polyline).collect();
-    let work = RoadWork::new();
     let mut hits = Vec::new();
     for i in 0..roads.len() {
         for j in i..roads.len() {
-            let found = polylines_meet(&lines[i], &lines[j], &work).unwrap_or_default();
+            // (Only a cancel stops the search; two lines it cannot work out meet nowhere.)
+            let found = match polylines_meet(&lines[i], &lines[j], work) {
+                Ok(found) => found,
+                Err(why) if super::road_work::was_cancelled(&why) => return Err(why),
+                Err(_) => Vec::new(),
+            };
             for (wi, wj, at) in found {
                 if i == j && wi + LOOP_APART > wj {
                     continue;
@@ -634,7 +649,7 @@ fn hits_of(roads: &[NetRoad]) -> Vec<Hit> {
             });
         }
     }
-    hits
+    Ok(hits)
 }
 
 /// The places: the position, the legs (without their order) and the roads there.

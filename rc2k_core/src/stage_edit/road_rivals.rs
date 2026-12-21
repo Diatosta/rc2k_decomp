@@ -16,9 +16,6 @@ use super::road_sections::Cross;
 use super::road_work::RoadWork;
 use super::trouble::{Cause, Warning};
 
-/// How far a junction's ground is taken to reach along its roads, in metres: two roads that join
-/// are left to the junction near it.
-const JUNCTION_REACH: f64 = 90.0;
 /// The least between the edges of the road surfaces (with their sidewalks) of two roads that do not
 /// join, in metres.
 const LEAST_BETWEEN: f64 = 0.25;
@@ -110,17 +107,7 @@ impl Footprint {
                 }
             }
         }
-        let by_junction: Vec<bool> = (0..n)
-            .map(|i| {
-                let s = along[i];
-                plan.hub_at(s).is_some()
-                    || plan.zone_of_cut(&along, i).is_some()
-                    || plan
-                        .mouths
-                        .iter()
-                        .any(|&(way, half)| (s - way).abs() <= half + JUNCTION_REACH)
-            })
-            .collect();
+        let by_junction = vec![false; n];
         let reach = cross
             .iter()
             .zip(&inner)

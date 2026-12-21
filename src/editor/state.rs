@@ -400,7 +400,8 @@ pub struct Editor {
     /// What the road lines laid at the stage's last Apply, as a course file: what hand work is told
     /// from at the next one (None for a stage whose lines were not saved with it).
     pub laid_reference: Option<Vec<u8>>,
-    /// The notes about junctions from the last Apply: those laid by claims where a curved hub was tried (with the reasons), and those of roads that differ in having sidewalks.
+    /// The notes about junctions and the land from the last Apply (pictures that could not be
+    /// cut to their part).
     pub build_notes: Vec<String>,
     /// What the last build (a road line's Apply, or a line's of the other kinds) was laid with that
     /// may look or drive wrong: each is ringed in the view where it is, and listed in the Lines

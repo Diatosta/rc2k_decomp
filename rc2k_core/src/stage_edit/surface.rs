@@ -22,8 +22,6 @@ use super::road_sections::Cross;
 const MOST_BANK: f64 = 2.0;
 /// Of the way from the verge's height to the ground's edge's, the share a bank's middle has.
 const BANK_MIDDLE: f64 = 0.35;
-/// The blend length a road has unless its line says otherwise, in metres.
-pub const DEFAULT_BLEND: f64 = 8.0;
 /// Two roads whose regions are this close or closer meet, in metres.
 const TOUCH: f64 = 1.0e-9;
 /// How far off an edge of a band (a verge's, a ground's end) a place still counts as on it, in metres.
@@ -696,6 +694,9 @@ mod tests {
     use super::super::road_line::{CutLand, Road, cross_section};
     use super::super::road_sections::{Along, Sides, Sidewalks};
     use super::*;
+
+    /// The blend length a road has unless its line says otherwise, in metres.
+    const DEFAULT_BLEND: f64 = 8.0;
 
     const FLAT: f64 = HEIGHT as f64;
     const GROUND: f64 = 30.0;

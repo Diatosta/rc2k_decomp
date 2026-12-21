@@ -408,20 +408,9 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
     editor.carry_stuck = laid.carried.stuck;
     editor.build_notes = laid.built.notes;
     told_warnings(editor, laid.built.warnings);
-    // A junction laid by claims may look wrong at the corner: each is in the Messages window too,
-    // and the stage still saves.
+    // The build's notes are in the Messages window too.
     for note in &editor.build_notes {
         editor.status.noted(&format!("Warning: {note}"));
-    }
-    let claimed = editor
-        .build_notes
-        .iter()
-        .filter(|n| n.contains("laid by claims"))
-        .count();
-    if claimed > 0 {
-        editor.message.push_str(&format!(
-            " - WARNING: {claimed} junction(s) laid by claims, not as a curved hub (see the Lines panel and the Messages window)"
-        ));
     }
     if !editor.build_warnings.is_empty() {
         let tail = warnings_tail(editor.build_warnings.len());
