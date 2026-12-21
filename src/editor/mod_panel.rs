@@ -336,7 +336,7 @@ fn first_phase_row(ui: &Ui, first: Option<FirstPhase>, notice: Option<&str>, act
             if ui.is_item_hovered() {
                 super::hint::tip(
                     ui,
-                    "Builds the course from the document as it is now, with the entries the course is built from (the others are applied at once, as you edit). It can take a while; you can go on working, and what is picked is found again by its place.",
+                    "Builds the course again from the document. The entries the course is built from need this; the others apply at once as you edit. It can take a while; you can go on working.",
                 );
             }
         }
@@ -394,7 +394,7 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "Deletes from the document the entries the build left out (the red ones): they change nothing in the course. One step of undo; nothing is removed unless you press this.",
+                "Deletes the entries the build left out (the red ones); they change nothing in the course. One undo step.",
             );
         }
     }

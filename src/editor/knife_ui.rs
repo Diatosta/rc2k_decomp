@@ -68,7 +68,7 @@ pub(super) fn option(ui: &Ui) {
     super::hint::note(
         ui,
         "Off: the simplest pieces (a quad cut across is two quads).",
-        "Off, the knife (Shift+K) cuts a face into the simplest pieces where its look stays (it is flat and its picture lies evenly on it): a quad cut from edge to edge is two quads, and the light, opacity and picture of the new corners are mixed along the edges. On, each of the two triangles the game draws a face as is cut on its own, so its shading does not change at all (more pieces, some of them triangles).",
+        "Off: a face is cut into the simplest pieces (a quad cut edge to edge is two quads), mixing the light, opacity and picture along the cut. On: each of the game's two triangles is cut on its own, so the shading does not change at all, at the price of more pieces, some of them triangles.",
     );
 }
 

@@ -620,6 +620,12 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
         return;
     }
     ui.checkbox("Marks in the view", &mut editor.pace.window.marks);
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Draws the notes' places on the route in the 3D view, where you can drag them.",
+        );
+    }
     ui.same_line();
     let own = editor.pace.window.view.as_ref().map_or(0, |v| v.own_calls);
     {
@@ -631,9 +637,9 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(if own == 0 {
-            "The course has no calls of its own (a stage built from a road line has none; a copy of one of the game's stages has the game's)".to_owned()
+            "The course has no calls of its own: a stage built from a road line has none.".to_owned()
         } else {
-            format!("Replaces the notes of both directions by the {own} calls the course's own slots hold (a copy of one of the game's stages has the game's)")
+            format!("Replaces the notes of both directions by the {own} calls the course's own slots hold.")
         });
     }
     direction_tabs(ui, editor);
@@ -997,7 +1003,7 @@ fn suggestions(ui: &Ui, editor: &mut Editor, height: f32) -> f32 {
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Reads the course's route both ways: bends (auto corners the game grades), square corners, hairpins, crests, the junctions, fords and bridges of the stage's lines, the finish. Nothing changes until you take them.",
+            "Reads the route both ways and suggests notes for bends, hairpins, crests, junctions, fords, bridges and the finish. Nothing changes until you take them.",
         );
     }
     let w = &mut editor.pace.window;
@@ -1051,6 +1057,12 @@ fn suggestions(ui: &Ui, editor: &mut Editor, height: f32) -> f32 {
             let mut tick = editor.pace.window.ticked[k];
             if ui.checkbox(format!("{}##pace_tick{k}", n + 1), &mut tick) {
                 editor.pace.window.ticked[k] = tick;
+            }
+            if ui.is_item_hovered() {
+                super::hint::tip(
+                    ui,
+                    "Tick the suggestions to take; Take ticked puts them in the notes.",
+                );
             }
             ui.table_next_column();
             cell_text(ui, text, &format!("{:.1}", note.at));
@@ -1231,6 +1243,12 @@ fn selected_note(ui: &Ui, editor: &mut Editor) {
             &format!("note {} moved", n + 1),
         );
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Where along the route the note's words begin, in metres from the start.",
+        );
+    }
     ui.same_line();
     pick_button(ui, editor, Pick::Start, "pace_pick_start");
     let mut ends = note.to.is_some();
@@ -1262,6 +1280,12 @@ fn selected_note(ui: &Ui, editor: &mut Editor) {
                 &format!("note {} end moved", n + 1),
             );
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Where along the route the note ends, in metres from the start.",
+            );
+        }
         ui.same_line();
         if let Some(length) = metres_field(ui, "Length (m)##pace_length", to - note.at) {
             let mut changed = note.clone();
@@ -1272,6 +1296,12 @@ fn selected_note(ui: &Ui, editor: &mut Editor) {
                 n,
                 changed,
                 &format!("note {} length set", n + 1),
+            );
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "How long the note lasts along the route; it sets where the note ends.",
             );
         }
         ui.same_line();
@@ -1342,6 +1372,9 @@ fn words_editor(ui: &Ui, editor: &mut Editor, direction: Direction, n: usize, no
             &format!("note {} call changed", n + 1),
         );
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "What the co-driver says, from the game's recordings.");
+    }
     if let Phrase::Corner(Corner::Graded { side, grade, long }) = note.call {
         ui.same_line();
         let mut is_long = long;
@@ -1359,6 +1392,9 @@ fn words_editor(ui: &Ui, editor: &mut Editor, direction: Direction, n: usize, no
                 changed,
                 &format!("note {} long or not", n + 1),
             );
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, "Makes the graded corner a long one.");
         }
     }
     let mut taken = None;
@@ -1456,6 +1492,12 @@ fn add_form(ui: &Ui, editor: &mut Editor) {
     if let Some(at) = metres_field(ui, "At (m)##pace_new_at", shown) {
         editor.pace.window.new_at = at;
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Where along the route the new note goes, in metres from the start.",
+        );
+    }
     ui.same_line();
     if ui.button("Here##pace_new_here") {
         let near = editor
@@ -1479,6 +1521,9 @@ fn add_form(ui: &Ui, editor: &mut Editor) {
     w.new_call = w.new_call.min(all.len() - 1);
     ui.set_next_item_width(ui.current_font_size() * 10.0);
     ui.combo_simple_string("Call##pace_new_call", &mut w.new_call, &names);
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "What the co-driver says, from the game's recordings.");
+    }
     let (at, call) = (w.new_at, all[w.new_call]);
     ui.same_line();
     if ui.button("Add the note##pace_add") {
