@@ -395,6 +395,17 @@ impl PosePart {
             PosePart::Size => ("Size (sixteenths)", "sized"),
         }
     }
+
+    /// What the slider is for, for its tooltip.
+    pub fn tip(self) -> &'static str {
+        match self {
+            PosePart::Lean => "How far the object leans over, in degrees (180 is upside down).",
+            PosePart::Heading => "Which way the object leans, in degrees round it.",
+            PosePart::Size => {
+                "How big the object is; the x beside it is how many times the model's own size."
+            }
+        }
+    }
 }
 
 /// The most lean a slider sets, in degrees: upside down (a lean the other way is the opposite

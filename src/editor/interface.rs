@@ -455,7 +455,7 @@ pub(super) fn group(ui: &Ui) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "On: the text grows with the window's height (a tall window has larger text) and Size multiplies that. Off: Size is the whole size, 1.00x being the text the windows were laid out for (13 pixels).",
+            "On: the text grows with the window's height and Size multiplies that. Off: Size is the whole size (1.00x is the 13 pixel text the windows were laid out for).",
         );
     }
     let mut compact = now.compact;

@@ -135,7 +135,7 @@ pub(super) fn buttons(ui: &Ui, editor: &mut Editor, line: &Line) {
                 None => super::hint::tip(
                     ui,
                     format!(
-                        "Makes {} and {label} one line: the points run on, the two meeting points are one, and each point keeps its settings. A road whose looks or widths differ gets a section at the weld. One step of undo.",
+                        "Makes {} and {label} one line: the meeting points become one and each keeps its settings. A road whose looks or widths differ gets a section at the weld. One undo step.",
                         line.label()
                     ),
                 ),
@@ -152,7 +152,7 @@ pub(super) fn buttons(ui: &Ui, editor: &mut Editor, line: &Line) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "Choose an end point of this line first, then the line to join: that end and the nearer end of the other (up to 20 m apart) are welded into one point. With no end chosen, only lines whose ends meet this line's are joined.",
+            "Joins this line to another at their ends. Choose an end point first; it is welded to the nearer end of the other line (up to 20 m away). With no end chosen, only lines whose ends already meet this line's can be joined.",
         );
     }
     if let Some((id, by_end)) = join {
