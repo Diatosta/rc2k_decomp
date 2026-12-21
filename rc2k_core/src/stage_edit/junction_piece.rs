@@ -181,6 +181,9 @@ pub(super) struct Piece {
     pub faces: Vec<Face>,
     /// The bands of each sector's strips, from the road's edge outwards.
     pub bands: Vec<Vec<Band>>,
+    /// How far into the junction from its end line each arm's edges run straight along it: to
+    /// the tangent point of each side (the clockwise side, then the other).
+    pub depths: Vec<[f64; 2]>,
 }
 
 fn add(a: V2, b: V2) -> V2 {
@@ -660,6 +663,7 @@ pub(super) fn build(arms: &[Arm], radii: &[f64], row: f64) -> Result<Piece, Stri
     let mut edges: Vec<[Vec<V2>; 2]> = Vec::with_capacity(n);
     for k in 0..n {
         let tangents = [0, 1].map(|side| depth(k, side, side_points(k, side).0).max(0.0));
+        mesh.piece.depths.push(tangents);
         let shared = tangents[0].min(tangents[1]);
         let rows = if shared < HAIR {
             0
