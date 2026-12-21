@@ -707,6 +707,12 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
             tool.place = Place::ALL[place];
             tool.drawing = None;
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Where the bumps go: a box or an outline you draw, a brush, or beside a road.",
+            );
+        }
         let mut shape = Shape::ALL
             .iter()
             .position(|&s| s == tool.noise.shape)
@@ -714,18 +720,30 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         if ui.combo_simple_string("Shape##bumps", &mut shape, &Shape::ALL.map(Shape::name)) {
             tool.noise.shape = Shape::ALL[shape];
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Rolling land goes up and down; mounds only rise; hollows only dip.",
+            );
+        }
         ui.slider(
             "Height (m)##bumps",
             *HEIGHTS.start(),
             *HEIGHTS.end(),
             &mut tool.noise.height,
         );
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, "The most a place rises or falls.");
+        }
         ui.slider(
             "Size (m)##bumps",
             *SIZES.start(),
             *SIZES.end(),
             &mut tool.noise.size,
         );
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, "About how wide a bump is.");
+        }
         let mut detail = i32::from(tool.noise.detail);
         if ui.slider(
             "Detail##bumps",
@@ -735,14 +753,26 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         ) {
             tool.noise.detail = detail.clamp(1, 4) as u8;
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, "Layers of smaller bumps laid on the first.");
+        }
         let mut seed = tool.noise.seed as i32;
         ui.set_next_item_width(ui.current_font_size() * 8.0);
         if ui.input_int("Seed##bumps", &mut seed) {
             tool.noise.seed = seed as u32;
         }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Another seed makes other bumps; the same seed makes the same bumps everywhere.",
+            );
+        }
         ui.same_line();
         if ui.button("Next seed##bumps") {
             tool.noise.seed = tool.noise.seed.wrapping_add(1);
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(ui, "Tries the next seed.");
         }
         match tool.place {
             Place::Box | Place::Outline => {
@@ -752,6 +782,12 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
                     *EDGES.end(),
                     &mut tool.edge,
                 );
+                if ui.is_item_hovered() {
+                    super::hint::tip(
+                        ui,
+                        "The bumps rise from nothing at the border over this many metres, so there is no step.",
+                    );
+                }
             }
             Place::Brush => {
                 ui.slider(
@@ -760,6 +796,9 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
                     *sculpt::RADIUS.end(),
                     radius,
                 );
+                if ui.is_item_hovered() {
+                    super::hint::tip(ui, "The size of the brush circle.");
+                }
             }
             Place::Road => {
                 let mut side = Sides::ALL
@@ -769,18 +808,33 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
                 if ui.combo_simple_string("Side##bumps", &mut side, &Sides::ALL.map(Sides::name)) {
                     tool.band.sides = Sides::ALL[side];
                 }
+                if ui.is_item_hovered() {
+                    super::hint::tip(ui, "Which side of the road gets the bumps.");
+                }
                 ui.slider(
                     "From (m beyond the edge)##bumps",
                     *BAND.start(),
                     *BAND.end() - LEAST_BAND,
                     &mut tool.band.from,
                 );
+                if ui.is_item_hovered() {
+                    super::hint::tip(
+                        ui,
+                        "Where the band of bumps starts, in metres beyond the edge of what the road lays.",
+                    );
+                }
                 ui.slider(
                     "To (m beyond the edge)##bumps",
                     *BAND.start() + LEAST_BAND,
                     *BAND.end(),
                     &mut tool.band.to,
                 );
+                if ui.is_item_hovered() {
+                    super::hint::tip(
+                        ui,
+                        "Where the band of bumps ends, in metres beyond the edge of what the road lays.",
+                    );
+                }
                 tool.band.to = tool.band.to.max(tool.band.from + LEAST_BAND);
                 ui.slider(
                     "Edge (m)##bumps_band",
@@ -788,8 +842,17 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
                     *EDGES.end(),
                     &mut tool.band.edge,
                 );
+                if ui.is_item_hovered() {
+                    super::hint::tip(
+                        ui,
+                        "The bumps rise from nothing at the band's border over this many metres.",
+                    );
+                }
                 if ui.button("Every road##bumps") {
                     chosen_road = Some(None);
+                }
+                if ui.is_item_hovered() {
+                    super::hint::tip(ui, "Bumps the land beside every road.");
                 }
             }
         }
@@ -799,11 +862,23 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
             *CLEARS.end(),
             &mut tool.clear,
         );
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "The bumps come down to nothing this many metres from the roads.",
+            );
+        }
         // What may move changes: the bumps shown go (they were worked out on the other points).
         reach_changed = ui.checkbox(
             "Include the ground beyond the course##bumps",
             &mut reach.scenery,
         );
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                "Lets the bumps move the hills and banks beyond the course's edge too.",
+            );
+        }
         if tool.preview.is_some() {
             apply_now = ui.button("Apply bumps (Enter)##bumps");
             ui.same_line();
