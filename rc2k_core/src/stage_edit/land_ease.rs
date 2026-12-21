@@ -8,9 +8,10 @@
 //!
 //! Each side of a road section either follows the road so, or is set to a height (`SetLand`): the
 //! land goes from the road's height at the verge's edge to a height over (or under) the road there,
-//! or to a fixed level, over the side's own distance, and holds that height from there out to the
-//! land's edge on that side (`SET_REACH`, its last metres a rim down to the flat ground so that the
-//! land has no step there). It blends only with the land of another road where the two meet (the
+//! or to a fixed level, over the side's own distance (its slope width), and holds that height from
+//! there out to the side's land width, where the land ends: an open edge, in the air or below the
+//! flat ground, with no rim down to the flat ground (`land_fill` lays nothing past it). It blends
+//! only with the land of another road where the two meet (the
 //! land is the one whose road is nearer, blended where the two are about as near: `HELD_MEET`) and
 //! along the road where the section changes: there the two sections' heights and distances ease
 //! into one another (`SideLandAt`), so the land has no step. Past a road's end the land is the
@@ -63,14 +64,22 @@ pub const DEFAULT_SET_EASE: i32 = 12_000;
 /// height: small, so that where it reaches the height the side's own land counts far more than the
 /// land of a road beside it that follows its road.
 const SET_SAY: f64 = 1.0 / 16.0;
-/// How far from the verge's edge the land of a side set to a height reaches, in metres: the land's
-/// edge on that side, as far as any road's land reaches (`MOST_EASE`). Past it the land is the
-/// flat ground's.
-pub const SET_REACH: f64 = MOST_EASE;
-/// The last metres of a set side's land, before its edge, over which it comes down to the flat
-/// ground along the curve: one square of the land laid past the roads (`land_fill`), so the land
-/// has no step at its edge.
-pub const SET_RIM: f64 = 16.0;
+/// The land widths a side set to a height may have (how far from the verge's edge its land ends),
+/// in millimetres: as the slope widths.
+pub const SET_WIDTHS: RangeInclusive<i32> = EASES;
+/// The land width of a side when it is first set, or read from a lines file that gives none, in
+/// millimetres: the widest ground a section lays (`road_sections::GROUNDS`), so the held land
+/// reaches past the road's own ground (never short of the side's slope width: `SetLand::new`).
+pub const DEFAULT_SET_WIDTH: i32 = *road_sections::GROUNDS.end();
+/// How far past the end of a set side's land, in metres, it still stands in for the flat ground
+/// (alone, its height is the held height): the corners of the squares laid across the land's end
+/// take that height (no corner of a square is farther than its diagonal, `land_fill`'s 16 m square
+/// times the square root of two, from one on the land), so the land ends at the held height.
+pub const PAST_END: f64 = 24.0;
+/// The run past `PAST_END`, in metres, over which a set side's land stops standing in for the flat
+/// ground; its say against the land of other roads goes over both runs. Where another road's land
+/// is laid past the end, it so eases from the held height to its own with no step.
+pub const END_FADE: f64 = 16.0;
 /// Where the lands of two sides set to heights overlap, the land is the one whose road's edge is
 /// nearer; they blend where the two distances differ by less than this many metres.
 const HELD_MEET: f64 = 16.0;
@@ -228,9 +237,9 @@ impl LandFrom {
 
 /// The land of one side of a road section set to a height: the land goes from the road's height at
 /// the verge's edge to `height` over `ease`, along the curve the road's points give the land, and
-/// holds `height` from there out to the land's edge (`SET_REACH`).
+/// holds `height` from there out to `width`, where it ends (an open edge).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "SetLandFile")]
 pub struct SetLand {
     /// The height, in millimetres: over the road's (under it when negative) from the road, the
     /// level itself from the stage.
@@ -239,21 +248,73 @@ pub struct SetLand {
     pub from: LandFrom,
     /// How far from the verge's edge the land reaches the height, in millimetres.
     pub ease: i32,
+    /// How far from the verge's edge the land ends, in millimetres (the section's own ground is
+    /// laid whole however short it is).
+    pub width: i32,
+}
+
+/// A side set to a height as a lines file has it: the land width may be left out (files written
+/// before it was kept), and is then the default one (`SetLand::new`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetLandFile {
+    height: i32,
+    #[serde(default)]
+    from: LandFrom,
+    ease: i32,
+    width: Option<i32>,
+}
+
+impl From<SetLandFile> for SetLand {
+    fn from(file: SetLandFile) -> Self {
+        let set = SetLand::new(file.height, file.from, file.ease);
+        match file.width {
+            Some(width) => SetLand { width, ..set },
+            None => set,
+        }
+    }
 }
 
 impl Default for SetLand {
     /// What a side starts with when it is first set: a shelf at the road's own height, for a
     /// height to be typed.
     fn default() -> Self {
-        Self {
-            height: 0,
-            from: LandFrom::Road,
-            ease: DEFAULT_SET_EASE,
-        }
+        Self::new(0, LandFrom::Road, DEFAULT_SET_EASE)
     }
 }
 
 impl SetLand {
+    /// A side set to `height` from `from`, reached over `ease`, its land as wide as the default
+    /// (`DEFAULT_SET_WIDTH`) or as the slope where that is wider.
+    pub fn new(height: i32, from: LandFrom, ease: i32) -> Self {
+        Self {
+            height,
+            from,
+            ease,
+            width: DEFAULT_SET_WIDTH.max(ease),
+        }
+    }
+
+    /// The settings with the slope width `ease`, the land width pushed out to it where it was
+    /// shorter (the land ends no nearer the road than it reaches its height).
+    pub fn with_ease(self, ease: i32) -> Self {
+        Self {
+            ease,
+            width: self.width.max(ease),
+            ..self
+        }
+    }
+
+    /// The settings with the land width `width`, the slope width drawn in to it where it was
+    /// longer.
+    pub fn with_width(self, width: i32) -> Self {
+        Self {
+            ease: self.ease.min(width),
+            width,
+            ..self
+        }
+    }
+
     /// The heights the side may be set to, in millimetres: so far over or under the road, or any
     /// level a point of a road line may fix.
     pub fn heights(from: LandFrom) -> RangeInclusive<i32> {
@@ -280,6 +341,21 @@ impl SetLand {
                 f64::from(self.ease) / MM,
                 f64::from(*EASES.start()) / MM,
                 f64::from(*EASES.end()) / MM
+            ));
+        }
+        if !SET_WIDTHS.contains(&self.width) {
+            return Some(format!(
+                "the land's width is {:.1} m, it goes from {:.0} to {:.0} m",
+                f64::from(self.width) / MM,
+                f64::from(*SET_WIDTHS.start()) / MM,
+                f64::from(*SET_WIDTHS.end()) / MM
+            ));
+        }
+        if self.width < self.ease {
+            return Some(format!(
+                "the land ends {:.1} m from the verge, before it reaches its set height ({:.1} m)",
+                f64::from(self.width) / MM,
+                f64::from(self.ease) / MM
             ));
         }
         None
@@ -461,6 +537,9 @@ pub struct LandCut {
     /// How much of each side is set (0 where it follows the road, 1 where it is set, between the
     /// two through the ease from a section of the one into a section of the other).
     pub set: [f64; 2],
+    /// How far from the verge's edge each side's land ends where it is set to a height (its ease
+    /// distance where it follows the road).
+    pub width: [f64; 2],
     /// The width of the ground the road's section lays each side.
     pub ground: [f64; 2],
     pub here: Here,
@@ -472,13 +551,15 @@ impl LandCut {
     /// the section laying `ground` metres of ground each side, with the settings `here`.
     pub fn new(place: V2, inner: [f64; 2], level: [f64; 2], ground: [f64; 2], here: Here) -> Self {
         let edge = level.map(|l| l + here.offset());
+        let ease = [here.ease(ground[0], edge[0]), here.ease(ground[1], edge[1])];
         Self {
             place,
             inner,
             edge,
-            ease: [here.ease(ground[0], edge[0]), here.ease(ground[1], edge[1])],
+            ease,
             target: [0.0; 2],
             set: [0.0; 2],
+            width: ease,
             ground,
             here,
         }
@@ -486,17 +567,22 @@ impl LandCut {
 
     /// The cut with the land of `side` as its section has it at the place (`at`), where the road is
     /// `road` metres over the flat ground and the flat ground is at `flat` metres on the points'
-    /// scale. Through the ease between two sections the height and the distance go from the one's
-    /// to the other's; a side that follows the road counts as set to the flat ground over its own
-    /// ease distance, which alone is the same land.
+    /// scale. Through the ease between two sections the height, the distance and the land's width
+    /// go from the one's to the other's; a side that follows the road counts as set to the flat
+    /// ground over its own ease distance (its land as wide), which alone is the same land.
     pub fn with_side(mut self, side: usize, at: &SideLandAt, road: f64, flat: f64) -> Self {
         if at.before.is_none() && at.now.is_none() {
             return self;
         }
         let follows = self.ease[side];
         let of = |set: Option<SetLand>| match set {
-            Some(set) => (set.target(road, flat), f64::from(set.ease) / MM, 1.0),
-            None => (0.0, follows, 0.0),
+            Some(set) => (
+                set.target(road, flat),
+                f64::from(set.ease) / MM,
+                1.0,
+                f64::from(set.width) / MM,
+            ),
+            None => (0.0, follows, 0.0, follows),
         };
         let (before, now) = (of(at.before), of(at.now));
         let t = at.t.clamp(0.0, 1.0);
@@ -504,6 +590,7 @@ impl LandCut {
         self.target[side] = mix(before.0, now.0);
         self.ease[side] = mix(before.1, now.1);
         self.set[side] = mix(before.2, now.2);
+        self.width[side] = mix(before.3, now.3);
         self
     }
 
@@ -518,6 +605,7 @@ impl LandCut {
             ease: mix(a.ease, b.ease),
             target: mix(a.target, b.target),
             set: mix(a.set, b.set),
+            width: mix(a.width, b.width),
             ground: mix(a.ground, b.ground),
             here,
         }
@@ -542,15 +630,17 @@ impl LandCut {
     /// What the cut says of the land `beyond` metres out from the verge's edge on `side`, where
     /// that side is set to a height (or eases into or out of a section that sets it)
     /// (`Land::height`). `lets_go` is how far the side has eased into land that follows the road,
-    /// past the road's end (0 to 1).
+    /// past the road's end (0 to 1), and `width` how far from the verge's edge the side's land ends
+    /// at the place (`land_width`, between the cuts either side of it).
     ///
     /// The land goes from the edge's height to the set height along the curve, the say giving up a
-    /// small share of itself on the way (`SET_SAY`); from there it holds the height, and over the
-    /// last of its land (`SET_RIM`) it comes down to the flat ground along the curve, its say going
-    /// with it. Through the ease from a section that follows the road the share given up goes from
+    /// small share of itself on the way (`SET_SAY`); from there it holds the height out to the
+    /// land's end, and past it it still stands in for the flat ground as far as `PAST_END` (the
+    /// land laid across the end keeps its height there), then less and less over `END_FADE`, its
+    /// say against the land of other roads going to nothing over both runs. Through the ease from a section that follows the road the share given up goes from
     /// the whole (the land that follows the road) to the small one, so the say changes along the
     /// road as smoothly as the land does.
-    fn held(&self, side: usize, beyond: f64, lets_go: f64) -> HeldSays {
+    fn held(&self, side: usize, beyond: f64, lets_go: f64, width: f64) -> HeldSays {
         let keep = 1.0 - lets_go;
         let (edge, target, ease) = (self.edge[side], self.target[side] * keep, self.ease[side]);
         let set = self.set[side] * keep;
@@ -570,26 +660,27 @@ impl LandCut {
                 firm: say,
                 set,
                 left: set + (1.0 - set) * (1.0 - s),
+                on: 1.0,
+                inside: true,
             };
         }
-        if set <= 0.0 {
+        let past = beyond - width;
+        if set <= 0.0 || past >= PAST_END + END_FADE {
             return HeldSays::NOTHING;
         }
-        let down = self
-            .here
-            .fall(share(beyond - (self.land_width(side) - SET_RIM), SET_RIM));
-        if down >= 1.0 {
-            return HeldSays::NOTHING;
-        }
-        let left = 1.0 - down;
+        let fade = |run: f64| 1.0 - EaseShape::Smooth.fall(run);
+        let say = fade(past.max(0.0) / (PAST_END + END_FADE));
+        let on = fade((past - PAST_END).max(0.0) / END_FADE);
         let near = HELD_SAY_RUN / (HELD_SAY_RUN + beyond - ease);
         let near = near * near;
         HeldSays {
-            height: target * left,
-            say: kept / given * near * near * left,
-            firm: kept / given * left,
+            height: target,
+            say: kept / given * near * near * say,
+            firm: kept / given * say,
             set,
-            left: set * left,
+            left: set * on,
+            on,
+            inside: past <= 0.0,
         }
     }
 
@@ -598,23 +689,32 @@ impl LandCut {
         if self.set[side] <= 0.0 {
             return self.here.height(self.edge[side], beyond, self.ease[side]);
         }
-        self.held(side, beyond, 0.0).height
+        self.held(side, beyond, 0.0, self.land_width(side)).height
     }
 
     /// How far from the verge's edge the land of `side` reaches: its ease distance where it
-    /// follows the road, the land's edge where it is set to a height (past where the side reaches
-    /// its height by its rim at the least).
+    /// follows the road; where it is set to a height its land's width, but never short of where it
+    /// reaches the height nor of the ground the section lays (laid whole at the land's heights).
     fn land_width(&self, side: usize) -> f64 {
         if self.set[side] > 0.0 {
-            SET_REACH.max(self.ease[side] + SET_RIM)
+            self.width[side].max(self.ease[side]).max(self.ground[side])
         } else {
             self.ease[side]
         }
     }
 
-    /// How far from the middle the land of the cut reaches, at the most.
+    /// How far from the middle the land of the cut gives a height, at the most (past the end of a
+    /// set side's land by `PAST_END` and `END_FADE`).
     fn reach(&self) -> f64 {
-        (self.inner[0] + self.land_width(0)).max(self.inner[1] + self.land_width(1))
+        let side = |s: usize| {
+            let past = if self.set[s] > 0.0 {
+                PAST_END + END_FADE
+            } else {
+                0.0
+            };
+            self.inner[s] + self.land_width(s) + past
+        };
+        side(0).max(side(1))
     }
 
     /// How far out from the verge's edge row `k` (1 to `faces`) of the ground on `side` lies, the
@@ -671,6 +771,11 @@ struct HeldSays {
     set: f64,
     /// How much of the side's land is left there (1 to 0).
     left: f64,
+    /// How much of the place the side's land is (how far it stands in for the flat ground): 1 out
+    /// to `PAST_END` past its end, going to nothing over `END_FADE`.
+    on: f64,
+    /// Whether the place is on the side's land (not past its end).
+    inside: bool,
 }
 
 impl HeldSays {
@@ -680,6 +785,8 @@ impl HeldSays {
         firm: 0.0,
         set: 0.0,
         left: 0.0,
+        on: 0.0,
+        inside: false,
     };
 }
 
@@ -712,6 +819,10 @@ struct Seen {
     /// one proposes a height under it, that is not all gone there.
     over: bool,
     under: bool,
+    /// Whether the land of a side the place is beside reaches it: the place is on the edge, within
+    /// the ease of a side that follows the road, or on the land of a side set to a height (not past
+    /// its end).
+    reaches: bool,
 }
 
 /// What the sides of a part set to heights say of a place (`LandCut::held`), as one: past the
@@ -851,6 +962,7 @@ impl Land {
         let (mut on_edge, mut edge) = (true, 0.0);
         let (mut over, mut under) = (false, false);
         let (mut set, mut span) = (false, (0.0f64, 0.0f64));
+        let mut reaches = false;
         for side in 0..2 {
             if on[side] == 0.0 {
                 continue;
@@ -867,12 +979,17 @@ impl Land {
                 if lerp(said_a.1, said_b.1) < 1.0 {
                     over |= said_a.0.max(said_b.0) >= FLAT_WITHIN;
                     under |= said_a.0.min(said_b.0) <= -FLAT_WITHIN;
+                    reaches = true;
                 }
                 lerp(said_a.2, said_b.2)
             } else {
                 set = true;
-                let (held_a, held_b) =
-                    (a.held(side, beyond, lets_go), b.held(side, beyond, lets_go));
+                let width = lerp(a.land_width(side), b.land_width(side));
+                let (held_a, held_b) = (
+                    a.held(side, beyond, lets_go, width),
+                    b.held(side, beyond, lets_go, width),
+                );
+                reaches |= held_a.inside || held_b.inside;
                 let height = lerp(held_a.height, held_b.height);
                 let say = on[side] * lerp(held_a.say, held_b.say);
                 let firm = on[side] * lerp(held_a.firm, held_b.firm);
@@ -883,7 +1000,7 @@ impl Land {
                         held.1 + firm,
                         held.2 + firm * height,
                         held.3 + firm * set,
-                        held.4 + on[side],
+                        held.4 + on[side] * lerp(held_a.on, held_b.on),
                         held.5.min(beyond),
                     );
                     over |= height >= FLAT_WITHIN;
@@ -922,6 +1039,7 @@ impl Land {
             span,
             over,
             under,
+            reaches: reaches || on_edge,
         })
     }
 
@@ -1010,11 +1128,21 @@ impl Land {
     /// ground's weight for its own as far as it is set: alone it is its land, and against land that
     /// follows a road it is the ground that land comes down to. Where several sides set to heights
     /// overlap, the land is the one whose road's edge is nearer, blended where the two are about as
-    /// near (`HELD_MEET`).
+    /// near (`HELD_MEET`). Past the end of a set side's land it still stands in for the flat
+    /// ground for a while (`LandCut::held`), so the land laid across the end keeps its height.
     pub fn height(&self, p: V2) -> f64 {
+        self.sample(p).0
+    }
+
+    /// The land's height at `p` (`height`), and whether the land of a road reaches it: `p` is on a
+    /// road's edge, within the ease of a side that follows its road, or on the land of a side set
+    /// to a height. The land is laid only where it is (`land_fill`), so a set side's land ends at
+    /// its width with an open edge.
+    pub fn sample(&self, p: V2) -> (f64, bool) {
         let Some(parts) = self.squares.get(&(square_of(p[0]), square_of(p[1]))) else {
-            return 0.0;
+            return (0.0, false);
         };
+        let mut reaches = false;
         let (mut sum, mut weights) = (0.0, 1.0);
         let (mut at_edge, mut edges) = (0.0, 0.0);
         let (mut set, mut span) = (false, (0.0f64, 0.0f64));
@@ -1033,6 +1161,7 @@ impl Land {
                 })
                 .collect();
             from = to;
+            reaches |= seen.iter().any(|s| s.reaches);
             for (i, s) in seen.iter().enumerate() {
                 let says = s.on_edge.is_some()
                     || s.follows.is_some_and(|(_, fall, _)| fall < 1.0)
@@ -1084,7 +1213,7 @@ impl Land {
             }
         }
         if edges > 0.0 {
-            return at_edge / edges;
+            return (at_edge / edges, reaches);
         }
         // A side set to a height counts in two parts. As far as it is not set (through the ease
         // from a section that follows the road, or past the road's end) it is land that follows
@@ -1118,9 +1247,9 @@ impl Land {
         // the latter may add up past them: the land stays within the heights the sides there go
         // through.
         if set {
-            return (sum / weights).clamp(span.0, span.1);
+            return ((sum / weights).clamp(span.0, span.1), reaches);
         }
-        sum / weights
+        (sum / weights, reaches)
     }
 }
 
@@ -1386,7 +1515,19 @@ mod tests {
     fn set(height: i32, from: LandFrom, ease: i32) -> SideLandAt {
         SideLandAt {
             before: None,
-            now: Some(SetLand { height, from, ease }),
+            now: Some(SetLand::new(height, from, ease)),
+            t: 1.0,
+        }
+    }
+
+    /// The widest a set side's land may be, in millimetres.
+    const WIDEST: i32 = *SET_WIDTHS.end();
+
+    /// A side set so, its land as wide as it may be.
+    fn set_wide(height: i32, from: LandFrom, ease: i32) -> SideLandAt {
+        SideLandAt {
+            before: None,
+            now: Some(SetLand::new(height, from, ease).with_width(WIDEST)),
             t: 1.0,
         }
     }
@@ -1438,24 +1579,39 @@ mod tests {
         let left = |out: f64| land.height([100.0, -6.0 - out]);
         let right = |out: f64| land.height([100.0, 6.0 + out]);
         // At the verges' edges the road's height; at the distances the set heights; half way, half
-        // (the smooth curve); beyond, the set heights held out to the land's edge, then the flat
-        // ground.
+        // (the smooth curve); beyond, the set heights held out to the lands' ends (the default
+        // width), with no rim: past them the land is not laid.
         assert_eq!(left(0.0), 0.0);
         assert_eq!(right(0.0), 0.0);
         assert!((left(12.0) - 6.0).abs() < 1.0e-9, "{}", left(12.0));
         assert!((right(20.0) + 6.0).abs() < 1.0e-9, "{}", right(20.0));
         assert!((left(6.0) - 3.0).abs() < 1.0e-9, "{}", left(6.0));
         assert!((right(10.0) + 3.0).abs() < 1.0e-9, "{}", right(10.0));
-        for out in [22.0, 40.0, 80.0, 150.0, SET_REACH - SET_RIM] {
+        let end = f64::from(DEFAULT_SET_WIDTH) / MM;
+        let laid = |out: f64| {
+            let (l, r) = (
+                land.sample([100.0, -6.0 - out]),
+                land.sample([100.0, 6.0 + out]),
+            );
+            assert_eq!(l.1, r.1, "{out}");
+            l.1
+        };
+        for out in [22.0, 40.0, end - 0.01] {
             assert!((left(out) - 6.0).abs() < 1.0e-9, "{out}: {}", left(out));
             assert!((right(out) + 6.0).abs() < 1.0e-9, "{out}: {}", right(out));
+            assert!(laid(out), "{out}");
         }
-        // Over its rim the land comes down to the flat ground: half way at its middle.
-        let rim = SET_REACH - SET_RIM / 2.0;
-        assert!((left(rim) - 3.0).abs() < 1.0e-9, "{}", left(rim));
-        assert!((right(rim) + 3.0).abs() < 1.0e-9, "{}", right(rim));
-        assert_eq!(left(SET_REACH + 0.01), 0.0);
-        assert_eq!(right(SET_REACH + 0.01), 0.0);
+        // Past the end the height is still given (for the edge of the land laid across it) but
+        // the land is not laid; farther, the flat ground.
+        for out in [end + 0.01, end + 10.0, end + PAST_END - 0.01] {
+            assert!((left(out) - 6.0).abs() < 1.0e-9, "{out}: {}", left(out));
+            assert!((right(out) + 6.0).abs() < 1.0e-9, "{out}: {}", right(out));
+            assert!(!laid(out), "{out}");
+        }
+        let gone = end + PAST_END + END_FADE + 0.01;
+        assert_eq!(left(gone), 0.0);
+        assert_eq!(right(gone), 0.0);
+        assert!(!laid(gone));
         // Never over the set height nor on the wrong side of the flat ground, and no step.
         for k in 0..=800 {
             let out = f64::from(k) * 0.05;
@@ -1463,6 +1619,57 @@ mod tests {
             assert!((-6.0 - 1.0e-9..=0.0).contains(&right(out)), "{out}");
         }
         assert!(greatest_step(&land, [100.0, -60.0], [100.0, 60.0], 0.05) < 0.05);
+    }
+
+    #[test]
+    fn a_set_side_s_land_ends_at_its_width_and_reaches_its_height_at_its_slope_width() {
+        // The right 8 m over the road within 20 m, its land 70 m wide; the left 5 m under it
+        // within 10 m, its land 40 m wide (wider than the road's 32 m of ground).
+        let side = |height: i32, ease: i32, width: i32| SideLandAt {
+            before: None,
+            now: Some(SetLand::new(height, LandFrom::Road, ease).with_width(width)),
+            t: 1.0,
+        };
+        let land = Land::new(vec![road_with(
+            [0.0, 0.0],
+            [200.0, 0.0],
+            (0.0, 0.0),
+            [side(8000, 20_000, 70_000), side(-5000, 10_000, 40_000)],
+        )]);
+        let right = |out: f64| land.sample([100.0, 6.0 + out]);
+        let left = |out: f64| land.sample([100.0, -6.0 - out]);
+        assert!((right(20.0).0 - 8.0).abs() < 1.0e-9);
+        assert!((left(10.0).0 + 5.0).abs() < 1.0e-9);
+        // Held with no rim right up to the end, open past it.
+        for out in [20.0, 45.0, 69.99] {
+            assert_eq!(right(out), (8.0, true), "{out}");
+        }
+        for out in [10.0, 25.0, 39.99] {
+            assert_eq!(left(out), (-5.0, true), "{out}");
+        }
+        assert_eq!(right(70.01), (8.0, false));
+        assert_eq!(left(40.01), (-5.0, false));
+        assert_eq!(right(70.0 + PAST_END + END_FADE + 0.01), (0.0, false));
+        // A land width short of the road's own ground ends with the ground (laid whole).
+        let short = Land::new(vec![road_with(
+            [0.0, 0.0],
+            [200.0, 0.0],
+            (0.0, 0.0),
+            [side(8000, 10_000, 20_000), SideLandAt::FOLLOWS],
+        )]);
+        assert_eq!(short.sample([100.0, 6.0 + 31.9]), (8.0, true));
+        assert_eq!(short.sample([100.0, 6.0 + 32.1]), (8.0, false));
+        // The slope width pushes the land width out, the land width draws the slope width in.
+        let s = SetLand::new(0, LandFrom::Road, 12_000).with_width(30_000);
+        assert_eq!(
+            (s.with_ease(50_000).ease, s.with_ease(50_000).width),
+            (50_000, 50_000)
+        );
+        assert_eq!(
+            (s.with_width(8_000).ease, s.with_width(8_000).width),
+            (8_000, 8_000)
+        );
+        assert_eq!(SetLand::new(0, LandFrom::Road, 60_000).width, 60_000);
     }
 
     #[test]
@@ -1521,12 +1728,8 @@ mod tests {
     fn the_land_eases_along_the_road_between_two_sections() {
         // From a section that follows the road into one 6 m over it, eased over 12 m of the road
         // from x = 100: the land beside the road has no step along it, is the road's own before
-        // the section and the set height after its ease.
-        let section = SetLand {
-            height: 6000,
-            from: LandFrom::Road,
-            ease: 12_000,
-        };
+        // the section and the set height after its ease. (Its land is as wide as it may be.)
+        let section = SetLand::new(6000, LandFrom::Road, 12_000).with_width(WIDEST);
         let mut cuts = straight([0.0, 0.0], [200.0, 0.0], 0.0, Here::DEFAULT);
         for c in &mut cuts {
             let through = ((c.place[0] - 100.0) / 12.0).clamp(0.0, 1.0);
@@ -1548,14 +1751,17 @@ mod tests {
         assert!((land.height([130.0, 18.0]) - 6.0).abs() < 1.0e-9);
         let half = land.height([106.0, 18.0]);
         assert!(half > 1.0 && half < 5.0, "{half}");
-        // Held out to the land's edge, the change along the road is the same far out.
-        assert_eq!(land.height([80.0, 150.0]), 0.0);
+        // Held out to the land's end, the change along the road is the same farther out, as far
+        // as the land's width (easing along the road from the ease distance of the land that
+        // follows the road to the section's) reaches.
+        assert_eq!(land.height([80.0, 60.0]), 0.0);
         assert!((land.height([130.0, 150.0]) - 6.0).abs() < 1.0e-9);
+        assert!(land.sample([130.0, 150.0]).1);
         // (Out there it is half the set height: by the road, the section's distance to its height
         // is still easing from the land's that follows the road.)
-        let far_half = land.height([106.0, 150.0]);
+        let far_half = land.height([106.0, 60.0]);
         assert!((far_half - 3.0).abs() < 1.0e-9, "{far_half}");
-        for out in [2.0, 6.0, 12.0, 20.0, 28.0, 60.0, 120.0, 180.0] {
+        for out in [2.0, 6.0, 12.0, 20.0, 28.0, 60.0] {
             let step = greatest_step(&land, [60.0, 6.0 + out], [160.0, 6.0 + out], 0.05);
             assert!(step < 0.1, "{out} m out: a step of {step}");
         }
@@ -1564,13 +1770,10 @@ mod tests {
     #[test]
     fn a_set_height_blends_into_the_next_section_s_along_the_road_however_far_out() {
         // A section 6 m over the road, then from x = 100 one 4 m under it, eased over 12 m of the
-        // road: each holds its height out to the land's edge, and between them the land goes from
-        // the one to the other along the road with no step, as far out as the land reaches.
-        let over = SetLand {
-            height: 6000,
-            from: LandFrom::Road,
-            ease: 12_000,
-        };
+        // road: each holds its height out to the land's end (as wide as it may be), and between
+        // them the land goes from the one to the other along the road with no step, as far out as
+        // the land reaches.
+        let over = SetLand::new(6000, LandFrom::Road, 12_000).with_width(WIDEST);
         let under = SetLand {
             height: -4000,
             ..over
@@ -1607,11 +1810,11 @@ mod tests {
     }
 
     #[test]
-    fn a_set_side_holds_its_height_out_to_the_land_s_edge() {
+    fn a_set_side_holds_its_height_out_to_the_land_s_end() {
         // A road climbing from the flat ground to 20 m over it: the right 5 m over the road, the
         // left at the level 16 m (6 m over the flat ground), both reached within 10 m. Each side
-        // keeps its height all the way out to the land's edge, where over the rim it comes down to
-        // the flat ground.
+        // keeps its height all the way out to the land's end; far past it, the flat ground, not
+        // laid.
         let land = Land::new(vec![road_with(
             [0.0, 0.0],
             [400.0, 0.0],
@@ -1623,14 +1826,15 @@ mod tests {
         )]);
         for x in [60.0, 200.0, 340.0] {
             let road = 20.0 * x / 400.0;
-            for out in [10.0, 30.0, 100.0, SET_REACH - SET_RIM] {
+            for out in [10.0, 30.0, 47.9] {
                 let right = land.height([x, 6.0 + out]);
                 assert!((right - (road + 5.0)).abs() < 1.0e-9, "{x}, {out}: {right}");
                 let left = land.height([x, -6.0 - out]);
                 assert!((left - 6.0).abs() < 1.0e-9, "{x}, {out}: {left}");
             }
-            assert_eq!(land.height([x, 6.0 + SET_REACH + 0.5]), 0.0);
-            assert_eq!(land.height([x, -6.0 - SET_REACH - 0.5]), 0.0);
+            let end = f64::from(DEFAULT_SET_WIDTH) / MM + PAST_END + END_FADE;
+            assert_eq!(land.sample([x, 6.0 + end + 0.5]), (0.0, false));
+            assert_eq!(land.sample([x, -6.0 - end - 0.5]), (0.0, false));
         }
     }
 
@@ -1663,11 +1867,11 @@ mod tests {
 
     #[test]
     fn a_road_that_follows_its_road_meets_a_set_side_s_land_with_no_step() {
-        // A level road in a cutting 6 m deep, held out to the land's edge, and a side road on the
-        // flat ground leaving it at a right angle, its land following it: by the side road the
-        // land is the side road's height, and it rises to the cutting's height over the side
+        // A level road in a cutting 6 m deep, its land as wide as it may be, and a side road on
+        // the flat ground leaving it at a right angle, its land following it: by the side road
+        // the land is the side road's height, and it rises to the cutting's height over the side
         // road's ease distance, with no step anywhere.
-        let cutting = set(6000, LandFrom::Road, 12_000);
+        let cutting = set_wide(6000, LandFrom::Road, 12_000);
         let land = Land::new(vec![
             road_with([0.0, 0.0], [300.0, 0.0], (0.0, 0.0), [cutting, cutting]),
             road_with(
@@ -1705,6 +1909,54 @@ mod tests {
     }
 
     #[test]
+    fn a_road_that_follows_its_road_leaves_a_set_side_s_land_past_its_end_with_no_step() {
+        // A level road in a cutting 6 m deep, its land ending at the default width (48 m), and a
+        // side road on the flat ground leaving it at a right angle: the side road's land is laid
+        // past the cutting's end, and eases from the cutting's height to its own with no step;
+        // farther, it is its own.
+        let cutting = set(6000, LandFrom::Road, 12_000);
+        let land = Land::new(vec![
+            road_with([0.0, 0.0], [300.0, 0.0], (0.0, 0.0), [cutting, cutting]),
+            road_with(
+                [150.0, 6.0],
+                [150.0, 200.0],
+                (0.0, 0.0),
+                [SideLandAt::FOLLOWS; 2],
+            ),
+        ]);
+        let end = 6.0 + f64::from(DEFAULT_SET_WIDTH) / MM;
+        // Beside the side road, within its ease: laid all along it, past the cutting's end too.
+        for z in [20.0, end - 1.0, end + 1.0, end + 12.0, end + 30.0, 150.0] {
+            assert!(land.sample([166.0, z]).1, "{z}");
+        }
+        // Away from the side road, past the cutting's end: not laid (an open edge).
+        assert!(!land.sample([60.0, end + 1.0]).1);
+        // Far along the side road its land is its own, as without the cutting.
+        let alone = Land::new(vec![road_with(
+            [150.0, 6.0],
+            [150.0, 200.0],
+            (0.0, 0.0),
+            [SideLandAt::FOLLOWS; 2],
+        )]);
+        for x in [156.0, 166.0, 180.0] {
+            let z = end + PAST_END + END_FADE + 10.0;
+            assert_eq!(land.height([x, z]), alone.height([x, z]), "{x}");
+        }
+        for x in [157.0, 166.0, 180.0, 186.0] {
+            let step = greatest_step(&land, [x, 8.0], [x, 190.0], 0.05);
+            assert!(step < 0.1, "{x}: a step of {step}");
+        }
+        for k in 0..2000 {
+            let p = [
+                156.0 + f64::from(k % 50) * 0.6,
+                8.0 + f64::from(k / 50) * 4.5,
+            ];
+            let h = land.height(p);
+            assert!((-1.0e-9..=6.0 + 1.0e-9).contains(&h), "{p:?}: {h}");
+        }
+    }
+
+    #[test]
     fn two_roads_with_different_land_meet_at_one_height_at_their_junction() {
         // A road in a cutting (both sides 6 m over it) and a side road on an embankment (both
         // sides 4 m under it, the road 2 m up) leaving it at a right angle: across the corner
@@ -1719,7 +1971,7 @@ mod tests {
         assert_eq!(land.height([40.0, 6.0]), 0.0);
         let beside = land.height([106.0, 100.0]);
         assert!((beside - 2.0 * 94.0 / 144.0).abs() < 1.0e-9, "{beside}");
-        // Far from the other road each has its own land: both are held out to the land's edge,
+        // Far from the other road each has its own land: both are held out to their lands' ends,
         // and the nearer counts so much more that the farther moves it by under a centimetre.
         assert!((land.height([20.0, 18.0]) - 6.0).abs() < 0.01);
         assert!((land.height([114.0, 140.0]) - (2.0 * 134.0 / 144.0 - 4.0)).abs() < 0.01);
@@ -1788,11 +2040,7 @@ mod tests {
                 0,
                 &SideLandAt {
                     before: None,
-                    now: Some(SetLand {
-                        height: 6000,
-                        from: LandFrom::Road,
-                        ease: 8000,
-                    }),
+                    now: Some(SetLand::new(6000, LandFrom::Road, 8000)),
                     t: 0.5,
                 },
                 0.0,
@@ -1808,11 +2056,7 @@ mod tests {
 
     #[test]
     fn a_set_side_s_limits_are_held_and_its_height_is_kept_when_the_measure_changes() {
-        let ok = SetLand {
-            height: 6000,
-            from: LandFrom::Road,
-            ease: 12_000,
-        };
+        let ok = SetLand::new(6000, LandFrom::Road, 12_000);
         assert_eq!(ok.problem(), None);
         assert!(SetLand { ease: 500, ..ok }.problem().is_some());
         assert!(

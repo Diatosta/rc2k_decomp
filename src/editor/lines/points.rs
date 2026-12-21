@@ -689,9 +689,8 @@ fn side_land_options(
         crate::editor::hint::tip(
             ui,
             format!(
-                "The land beside the verge goes to a height you set and holds it out to the land's edge ({:.0} m from the verge; the last {:.0} m come down to the flat ground). Use it for a cutting (both sides over the road), an embankment (both under) or a road along a hillside. It changes over {EASE:.0} m where the next section differs.",
-                land_ease::SET_REACH,
-                land_ease::SET_RIM
+                "The land beside the verge goes to a height you set and holds it out to the land width ({:.0} m to start with), where it ends in an open edge, with nothing laid beyond. Use it for a cutting (both sides over the road), an embankment (both under) or a road along a hillside. It changes over {EASE:.0} m where the next section differs.",
+                f64::from(land_ease::DEFAULT_SET_WIDTH) / 1000.0
             ),
         );
     }
@@ -750,16 +749,34 @@ fn side_land_options(
     if let Some(mm) = metres_field(ui, &format!("Slope width (m)##secland{name}d"), land.ease) {
         let ease = mm.clamp(nearest, furthest);
         set(editor, &|s| {
-            s.set_land(side, Some(SetLand { ease, ..land }));
+            s.set_land(side, Some(land.with_ease(ease)));
         });
     }
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
             format!(
-                "How far from the verge's edge the land takes to reach that height ({:.0} to {:.0} m): short is a steep bank, long a gentle slope. Past it the height holds out to the land's edge.",
+                "How far from the verge's edge the land takes to reach that height ({:.0} to {:.0} m): short is a steep bank, long a gentle slope. Past it the height holds out to the land width.",
                 f64::from(nearest) / 1000.0,
                 f64::from(furthest) / 1000.0
+            ),
+        );
+    }
+    let (narrowest, widest) = land_ease::SET_WIDTHS.into_inner();
+    if let Some(mm) = metres_field(ui, &format!("Land width (m)##secland{name}w"), land.width) {
+        let width = mm.clamp(narrowest, widest);
+        set(editor, &|s| {
+            s.set_land(side, Some(land.with_width(width)));
+        });
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            format!(
+                "Where the land on the {name} ends, in metres from the verge's edge ({:.0} to {:.0} m): an open edge, best out of the player's sight. Another road's land laid past it eases to its own within {:.0} m; the section's own ground is always laid whole.",
+                f64::from(narrowest) / 1000.0,
+                f64::from(widest) / 1000.0,
+                land_ease::PAST_END + land_ease::END_FADE
             ),
         );
     }

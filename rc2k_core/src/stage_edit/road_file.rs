@@ -767,20 +767,40 @@ smooth = true
         // that follows the road has no key.
         let mut line = read(OLD_MAIN, &mut notes);
         let mut section = line.points[2].section.unwrap();
-        section.land_left = Some(SetLand {
-            height: -6000,
-            from: LandFrom::Stage,
-            ease: 20_000,
-        });
+        section.land_left = Some(SetLand::new(-6000, LandFrom::Stage, 20_000));
         line.points[2].section = Some(section);
         let text = toml::to_string(&LineText::of(&line)).unwrap();
         assert!(
-            text.contains("land_left = { height = -6000, from = \"stage\", ease = 20000 }")
-                || text.contains("[points.section.land_left]"),
+            text.contains(
+                "land_left = { height = -6000, from = \"stage\", ease = 20000, width = 48000 }"
+            ) || text.contains("[points.section.land_left]"),
             "{text}"
         );
         assert!(!text.contains("land_right"), "{text}");
         assert_eq!(read(&text, &mut notes), line);
+        // A side written before the land's width was kept has the default width, or its slope
+        // width where that is wider.
+        let with_land = |ease: i64| {
+            let mut table: toml::Table = text.parse().unwrap();
+            let point = &mut table["points"].as_array_mut().unwrap()[2];
+            let land = point["section"]["land_left"].as_table_mut().unwrap();
+            assert_eq!(land.remove("width"), Some(toml::Value::Integer(48_000)));
+            land.insert("ease".into(), toml::Value::Integer(ease));
+            toml::to_string(&table).unwrap()
+        };
+        assert_eq!(read(&with_land(20_000), &mut notes), line);
+        let read_steep = read(&with_land(60_000), &mut notes);
+        let land = read_steep.points[2].section.unwrap().land_left.unwrap();
+        assert_eq!((land.ease, land.width), (60_000, 60_000));
+        // A land width short of the slope width is refused.
+        assert!(
+            SetLand {
+                width: 10_000,
+                ..land
+            }
+            .problem()
+            .is_some()
+        );
     }
 
     #[test]

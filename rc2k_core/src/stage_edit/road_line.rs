@@ -5334,6 +5334,38 @@ pub(super) mod tests {
             .collect()
     }
 
+    /// The open edges of a built stage's ground off the flat ground (`ground_off_the_flat`) within
+    /// the plan's rectangle `x` by `z` (beside the roads, away from their ends, where the land of a
+    /// set side eases into the land that follows the road) that are not the end of a side set to a
+    /// height: an end of them lies nearer than `width` metres (the sides' land width) to a road's
+    /// edge, where the land of a set side is never open.
+    pub(in crate::stage_edit) fn open_short_of(
+        made: &Built,
+        width: f64,
+        x: [f64; 2],
+        z: [f64; 2],
+    ) -> Vec<super::super::gaps::Gap> {
+        let edges: Vec<[f64; 3]> = made
+            .image
+            .faces
+            .iter()
+            .zip(&made.bands)
+            .filter(|(_, band)| !matches!(band, Band::Ground | Band::Water))
+            .flat_map(|(face, _)| made.image.corner_numbers(face))
+            .map(|k| metres(&made.image, k))
+            .collect();
+        let near = |p: [f64; 3]| {
+            edges
+                .iter()
+                .any(|e| dist([e[0], e[2]], [p[0], p[2]]) < width)
+        };
+        let within = |p: [f64; 3]| (x[0]..=x[1]).contains(&p[0]) && (z[0]..=z[1]).contains(&p[2]);
+        ground_off_the_flat(made)
+            .into_iter()
+            .filter(|g| (within(g.from) || within(g.to)) && (near(g.from) || near(g.to)))
+            .collect()
+    }
+
     /// Whether some face (not water) of a built stage lies over `p` on the plan.
     fn covered(made: &Built, p: V2) -> bool {
         (0..made.bands.len() as u32)
@@ -9288,11 +9320,7 @@ pub(super) mod tests {
     }
 
     fn over_road(metres: i32, ease: i32) -> Option<SetLand> {
-        Some(SetLand {
-            height: metres * 1000,
-            from: LandFrom::Road,
-            ease: ease * 1000,
-        })
+        Some(SetLand::new(metres * 1000, LandFrom::Road, ease * 1000))
     }
 
     /// The heights over the flat ground of the ground's points of a built stage within `x` along
@@ -9343,17 +9371,22 @@ pub(super) mod tests {
             let all = land_heights(&made, [-100.0, 550.0], [-100.0, 100.0]);
             assert!(highest(&all) < 6.01 && lowest(&all) > -6.01, "{step}");
             // Each side keeps to its side of the flat ground, and holds its height out to the
-            // land's edge.
+            // land's end (the default width, 48 m from the verge's edge), where the land ends at
+            // that height (within a square of the land past it), open.
             assert!(lowest(&land_heights(&made, [100.0, 350.0], [-100.0, -8.0])) > -0.01);
             assert!(highest(&land_heights(&made, [100.0, 350.0], [8.0, 100.0])) < 0.01);
-            let far_left = land_heights(&made, [100.0, 350.0], [-180.0, -40.0]);
-            let far_right = land_heights(&made, [100.0, 350.0], [40.0, 180.0]);
+            let far_left = land_heights(&made, [100.0, 350.0], [-80.0, -40.0]);
+            let far_right = land_heights(&made, [100.0, 350.0], [40.0, 80.0]);
             assert!(!far_left.is_empty() && far_left.iter().all(|h| (h - 6.0).abs() < 0.01));
             assert!(!far_right.is_empty() && far_right.iter().all(|h| (h + 6.0).abs() < 0.01));
+            assert!(land_heights(&made, [100.0, 350.0], [-200.0, -80.0]).is_empty());
+            assert!(land_heights(&made, [100.0, 350.0], [80.0, 200.0]).is_empty());
             // One surface: no crack, and no edge of land off the flat ground with nothing beyond
-            // it, above or below.
+            // it, above or below, but at the land's end.
             assert_eq!(cracks(&made).len(), 0, "{step}: cracks");
-            let open = ground_off_the_flat(&made);
+            let ends = ground_off_the_flat(&made);
+            assert!(ends.len() > 4, "{step}: the land's end is open");
+            let open = open_short_of(&made, 47.5, [20.0, 430.0], [-200.0, 200.0]);
             assert!(open.is_empty(), "{step}: {:?}", &open[..open.len().min(3)]);
             // (Behind the road's ends the land goes round from the one side to the other, 12 m
             // apart in height.)
@@ -9376,11 +9409,7 @@ pub(super) mod tests {
             road,
             0,
             over_road(3, 10),
-            Some(SetLand {
-                height: 20_000,
-                from: LandFrom::Stage,
-                ease: 10_000,
-            }),
+            Some(SetLand::new(20_000, LandFrom::Stage, 10_000)),
         );
         let made = build(&road, &settings()).unwrap();
         assert_eq!(course_problem(&made.image.pack()), None);
@@ -9417,7 +9446,7 @@ pub(super) mod tests {
                 "{x}: {right:?}"
             );
         }
-        let open = ground_off_the_flat(&made);
+        let open = open_short_of(&made, 47.5, [20.0, 480.0], [-200.0, 200.0]);
         assert!(open.is_empty(), "{:?}", &open[..open.len().min(4)]);
     }
 
@@ -9439,14 +9468,18 @@ pub(super) mod tests {
         assert!(!after.is_empty() && after.iter().all(|h| (h - 6.0).abs() < 0.01));
         let easing = land_heights(&made, [241.0, 251.0], [12.0, 30.0]);
         assert!(easing.iter().any(|h| *h > 0.2 && *h < 5.8), "{easing:?}");
-        // The set height is held out to the land's edge, and no face of the land is steeper than
-        // the land of the section itself (6 m over 12 m on the smooth curve: 3 in 4 at its
-        // steepest; the rim at the land's edge comes down 6 m over 16 m).
-        let held = land_heights(&made, [270.0, 400.0], [150.0, 180.0]);
+        // The set height is held out to the land's end (48 m from the verge's edge), where the
+        // land ends at that height, open; and no face of the land is steeper than the land of the
+        // section itself (6 m over 12 m on the smooth curve: 3 in 4 at its steepest).
+        let held = land_heights(&made, [270.0, 400.0], [40.0, 56.0]);
         assert!(!held.is_empty() && held.iter().all(|h| (h - 6.0).abs() < 0.01));
+        assert!(land_heights(&made, [270.0, 400.0], [80.0, 200.0]).is_empty());
         assert!(steepest_ground(&made) < 1.2, "{}", steepest_ground(&made));
-        let open = ground_off_the_flat(&made);
-        assert!(open.is_empty(), "{:?}", &open[..open.len().min(3)]);
+        // (Where the section starts, the land's open end rises from the flat ground with it.)
+        for x in [[20.0, 236.0], [256.0, 460.0]] {
+            let open = open_short_of(&made, 47.5, x, [-200.0, 200.0]);
+            assert!(open.is_empty(), "{:?}", &open[..open.len().min(3)]);
+        }
     }
 
     #[test]
@@ -9489,14 +9522,16 @@ pub(super) mod tests {
                     steepest_ground(&made)
                 );
                 // One surface: no more cracks than the same roads have 6 m up with land that
-                // follows them, and no edge of land off the flat ground with nothing beyond it.
+                // follows them, and no edge of land off the flat ground with nothing beyond it but
+                // at the lands' ends.
                 assert!(
                     cracks(&made).len() <= cracks(&plain).len(),
                     "{what}: {} cracks, {} with land that follows the roads 6 m up",
                     cracks(&made).len(),
                     cracks(&plain).len()
                 );
-                let open = ground_off_the_flat(&made);
+                // (The side road ends 60 m from the main road's middle.)
+                let open = open_short_of(&made, 47.5, [20.0, 300.0], [-200.0, 50.0]);
                 assert!(open.is_empty(), "{what}: {:?}", &open[..open.len().min(3)]);
             }
         }
