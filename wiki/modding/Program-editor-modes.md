@@ -215,7 +215,10 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
 - `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
   `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `OverCorners`, `LightTo`, `LightStep`, `LightCorners`, `LampTo`, `Hide`, `Merge`, `MergePairs`,
   `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `ObjectsPosed`, `Placed`, `TextureAdd`,
-  `Sculpted`). `ObjectsPosed` gives each object (by its place) its whole stance after the editor's lean or size: `turn`,
+  `Sculpted`, `MovedEach`). `MovedEach` (the `MOVE_CORNERS` bit, and `OBJECTS` for its objects) is the editor's turn or
+  scale of a selection (R): `places` lists the places of drawn faces' corners, each with how far everything there moves
+  (`PlaceMove`: `at`, `by`, course units; at most 512, `MOST_MOVED_PLACES`), and `objects` the places of the objects
+  among the picked faces with how far each moves (their stance kept; at most `MOST_OBJECTS`), as one step. `ObjectsPosed` gives each object (by its place) its whole stance after the editor's lean or size: `turn`,
   `lean` (0 to 180) and `lean_heading` in degrees, `size` in sixteenths of its model (`PosedObject`).
   An `ObjectsAway`, `ObjectsMoved` or `ObjectsPosed` edit names up to 1024 objects (`MOST_OBJECTS`: an entry for each object fits half
   a call's 2048 ops), and the editor refuses a step of more; a `Laid` edit holds 64 faces of each of its lists, and a

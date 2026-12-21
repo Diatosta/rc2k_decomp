@@ -363,7 +363,7 @@ fn selection(ui: &Ui, editor: &mut Editor) {
         ),
         _ => format!("{} corners: their centre", points.len()),
     });
-    let busy = editor.grab.is_some() || editor.drag.is_some();
+    let busy = editor.grab.is_some() || editor.drag.is_some() || editor.turn_scale.is_some();
     let _off = ui.begin_disabled_with_cond(busy);
     let units = handle::in_units(centre);
     for axis in Axis::ALL {

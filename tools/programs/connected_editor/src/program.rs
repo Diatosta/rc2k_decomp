@@ -24,7 +24,7 @@ use rc2k_joined::stage_names::StageNames;
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
 use rc2k_program::editor::calls::{
-    CUT_ACROSS, EditorCallIn, HostEditIn, OpenIn, PosedObject, SculptedPlace, TranslateIn,
+    CUT_ACROSS, EditorCallIn, HostEditIn, OpenIn, PlaceMove, PosedObject, SculptedPlace, TranslateIn,
 };
 use rc2k_program::editor::fade;
 use rc2k_program::editor::ops::{Op, ops_reply};
@@ -748,6 +748,7 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::ObjectsMoved { at, by, turn } => objects_moved(at, *by, *turn),
         HostEditIn::ObjectsPosed { objects } => objects_posed(objects),
         HostEditIn::Sculpted { moves } => sculpted(moves),
+        HostEditIn::MovedEach { places, objects } => moved_each(places, objects),
         HostEditIn::LightTo(value) => light_places(LightBy::To(*value), Lit::Light),
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by), Lit::Light),
         HostEditIn::LampTo(value) => light_places(LightBy::To(*value), Lit::Lamp),
@@ -923,6 +924,66 @@ fn objects_moved(at: &[[i32; 3]], by: [i32; 3], turn: Option<i32>) -> Result<Vec
             ops,
         },
         status(format!("{n} object(s) moved"), false),
+    ])
+}
+
+/// A turn or a scale of a selection: the corners of the drawn faces at each of `places` moved by
+/// that place's distance (a corner entry each, the faces named as the entries before them leave
+/// them), and the objects standing at `objects` moved by theirs, told as one step.
+fn moved_each(places: &[PlaceMove], objects: &[PlaceMove]) -> Result<Vec<Op>, String> {
+    let places: Vec<&PlaceMove> = places.iter().filter(|m| m.by != [0; 3]).collect();
+    let mut ops = Vec::new();
+    let mut corners = 0;
+    if !places.is_empty() {
+        let mut points = Points::default();
+        let sources = info()?.sources;
+        let at: Vec<[i32; 3]> = places.iter().map(|m| m.at).collect();
+        let mut found = corners_at_places(&at, &mut points)?;
+        // The drawn faces' corners: an object standing at a corner's place is not moved with it.
+        for (here, _) in &mut found {
+            here.retain(|(f, _)| f.kind < 0x10);
+        }
+        if found.iter().any(|(here, _)| here.is_empty()) {
+            return Err("no face has a corner at a place moved".into());
+        }
+        let moves: Vec<(&PlaceCorners, [i32; 3])> =
+            found.iter().zip(&places).map(|(f, m)| (f, m.by)).collect();
+        corners = moves.iter().map(|((here, _), _)| here.len()).sum();
+        ops.extend(corner_entries(&moves, &sources, &points)?);
+    }
+    let mut moved_objects = 0;
+    for o in objects.iter().filter(|o| o.by != [0; 3]) {
+        ops.push(entry_op(
+            Entry::Corner(CornerText {
+                face: object_name(o.at),
+                corner: 0,
+                by: o.by.map(|v| f64::from(v) / UNITS),
+                turn: None,
+            }),
+            &[],
+        )?);
+        moved_objects += 1;
+    }
+    if ops.is_empty() {
+        return Err("nothing moved".into());
+    }
+    // The group and the status line come with them.
+    if ops.len() + 2 > rc2k_program::limits::MAX_EDITOR_OPS {
+        return Err(format!(
+            "{} corners and objects are more than one step holds ({} at most): turn or scale fewer",
+            ops.len(),
+            rc2k_program::limits::MAX_EDITOR_OPS - 2
+        ));
+    }
+    Ok(vec![
+        Op::Group {
+            label: "turn or scale".into(),
+            ops,
+        },
+        status(
+            format!("{corners} corner(s) and {moved_objects} object(s) moved"),
+            false,
+        ),
     ])
 }
 

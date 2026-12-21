@@ -959,6 +959,14 @@ puts every point of the course at each place up or down by its distance (the fac
 objects the editor made follow the ground are places of the entry too), then the faces the builder made are named by
 their centres as they now are. A place that no point of the course is at leaves the entry out with a note.
 
+**A turn or a scale of a selection.** The stage editor's R (and R then S) moves each corner place of the picked faces
+by a distance of its own; the call `MovedEach` (the `MOVE_CORNERS` bit) carries each place and its distance, and the
+places of the objects among the picked faces with theirs. The program writes it with the entry kinds a move already
+has, as one undo step: a *Move a corner* entry (`[[join.corner]]`) for each corner of a drawn face at each
+place, the faces named as the entries before them leave them (as a move of a few places is written), and one for each
+object (named by where it stands, its turn kept). So "Build the course again" makes the same turn or scale, and no
+new entry kind was needed. A step of more than 2046 corners and objects is refused with the reason.
+
 **The stage editor's tools in the mode.** All of the stage editor's own tools work in a course the mode builds: what a
 tool makes is said to the mode (`editor.translate`) and its program writes it as entries of the document, so the
 document stays the one source of the course and a rebuilt first phase keeps the edits. Besides the bits above
