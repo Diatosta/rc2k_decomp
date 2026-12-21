@@ -350,6 +350,28 @@ pub enum HostEditIn {
         /// The places and how far each went up, at most [`MOST_SCULPTED`].
         moves: Vec<SculptedPlace>,
     },
+    /// [`MOVE_CORNERS`](super::mode::HostEdits::MOVE_CORNERS) (and
+    /// [`OBJECTS`](super::mode::HostEdits::OBJECTS) for objects): places moved each by its own
+    /// distance, as one step: the editor's turn or scale of a selection about its middle. Every
+    /// corner of a drawn face at each of `places` moves by that place's distance; each of `objects`
+    /// is the object standing at its place, moved by its distance (its own turn, lean and size
+    /// kept).
+    MovedEach {
+        /// The places of drawn faces' corners, at most [`MOST_MOVED_PLACES`].
+        places: Vec<PlaceMove>,
+        /// The places objects stand at, at most [`MOST_OBJECTS`].
+        objects: Vec<PlaceMove>,
+    },
+}
+
+/// A place of [`HostEditIn::MovedEach`] and how far what is there moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct PlaceMove {
+    /// The place, in course units (x, y up, z).
+    pub at: [i32; 3],
+    /// How far, in course units.
+    pub by: [i32; 3],
 }
 
 /// The corner order of [`PlacedFace`] that leaves a face's order as it is.
@@ -391,6 +413,12 @@ pub const CUT_ACROSS: i32 = 1_000_000;
 pub const MOST_OBJECTS: usize = crate::limits::MAX_EDITOR_OPS / 2;
 /// The most places one [`HostEditIn::Sculpted`] holds.
 pub const MOST_SCULPTED: usize = 4096;
+/// The most places of corners one [`HostEditIn::MovedEach`] holds: a place is a corner of a few
+/// faces, each an entry of a mode, and a call may make
+/// [`MAX_EDITOR_OPS`](crate::limits::MAX_EDITOR_OPS) ops; the editor refuses a step of more.
+pub const MOST_MOVED_PLACES: usize = crate::limits::MAX_EDITOR_OPS / 4;
+/// The bytes of one [`PlaceMove`].
+const PLACE_MOVE_BYTES: usize = 24;
 /// The bytes of one object of [`HostEditIn::ObjectsPosed`].
 const POSED_BYTES: usize = 25;
 // The most corners of a face and the bytes of a record.
@@ -624,6 +652,11 @@ impl TranslateIn {
                     out.i32(o.turn).i32(o.lean).i32(o.lean_heading).u8(o.size);
                 }
             }
+            HostEditIn::MovedEach { places, objects } => {
+                out.u8(28);
+                write_place_moves(out, places);
+                write_place_moves(out, objects);
+            }
             HostEditIn::Sculpted { moves } => {
                 out.u8(15).count(moves.len());
                 for m in moves {
@@ -823,6 +856,10 @@ impl TranslateIn {
                     .collect::<Option<Vec<_>>>()?;
                 HostEditIn::ObjectsPosed { objects }
             }
+            28 => HostEditIn::MovedEach {
+                places: read_place_moves(f, MOST_MOVED_PLACES)?,
+                objects: read_place_moves(f, MOST_OBJECTS)?,
+            },
             _ => return None,
         };
         Some(TranslateIn { edit })
@@ -916,6 +953,30 @@ fn read_places(f: &mut Fields<'_>) -> Option<Vec<[i32; 3]>> {
     }
     (0..n)
         .map(|_| Some([f.i32()?, f.i32()?, f.i32()?]))
+        .collect()
+}
+
+fn write_place_moves(out: &mut Out, moves: &[PlaceMove]) {
+    out.count(moves.len());
+    for m in moves {
+        out.i32(m.at[0]).i32(m.at[1]).i32(m.at[2]);
+        out.i32(m.by[0]).i32(m.by[1]).i32(m.by[2]);
+    }
+}
+
+/// At most `most` of them.
+fn read_place_moves(f: &mut Fields<'_>, most: usize) -> Option<Vec<PlaceMove>> {
+    let n = usize::from(f.u16()?);
+    if n > most || n * PLACE_MOVE_BYTES > f.left() {
+        return None;
+    }
+    (0..n)
+        .map(|_| {
+            Some(PlaceMove {
+                at: [f.i32()?, f.i32()?, f.i32()?],
+                by: [f.i32()?, f.i32()?, f.i32()?],
+            })
+        })
         .collect()
 }
 
@@ -1314,6 +1375,24 @@ mod tests {
                             dy: 7,
                         },
                     ],
+                },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::MovedEach {
+                    places: vec![
+                        PlaceMove {
+                            at: [1, 2, 3],
+                            by: [-4, 5, -6],
+                        },
+                        PlaceMove {
+                            at: [7, -8, 9],
+                            by: [0, 65_536, 0],
+                        },
+                    ],
+                    objects: vec![PlaceMove {
+                        at: [10, 11, 12],
+                        by: [-13, 0, 14],
+                    }],
                 },
             }),
             EditorCallIn::Translate(TranslateIn {

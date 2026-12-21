@@ -201,6 +201,7 @@ pub enum Cmd {
     SelectNone,
     SwitchPicking,
     Grab,
+    TurnScale,
     Knife,
     Extrude,
     Duplicate,
@@ -406,6 +407,13 @@ pub const TABLE: [Info; COUNT] = [
         Edit,
         Some(Chord::plain("G")),
         "moves the selection with the mouse (X, Y, Z lock an axis, again its plane; type a distance; a click keeps it); in the Lines tool, the chosen points (Y raises or lowers a road there)",
+    ),
+    edit(
+        Cmd::TurnScale,
+        "Turn or scale",
+        Edit,
+        Some(Chord::plain("R")),
+        "turns the picked faces or corners about their middle with the mouse (X, Y, Z choose the axis; S scales, then X, Y, Z along one axis; type degrees or a factor; a click keeps it); objects alone are turned in their own stance (X, Z tip them, S sizes them)",
     ),
     edit(
         Cmd::Knife,

@@ -988,6 +988,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         views: super::views::Views::new(),
         refs: super::reference_images::State::new(),
         grab: None,
+        turn_scale: None,
         settling: None,
         follow_objects: Vec::new(),
         merge_picks: Vec::new(),
@@ -1592,6 +1593,9 @@ fn show_points(race: &Race, editor: &mut Editor) -> Result<(), Refused> {
     }
     if let Some(grab) = &editor.grab {
         dragging.extend(grab.points.iter().map(|(p, _)| *p));
+    }
+    if let Some(turning) = &editor.turn_scale {
+        dragging.extend(turning.moving());
     }
     if let Some(settling) = &editor.settling {
         dragging.extend(settling.points.iter().map(|(p, _)| *p));
@@ -2250,15 +2254,33 @@ pub(super) fn typed_characters(pressed: &dyn Fn(usize) -> bool) -> Vec<char> {
 fn take_turning_keys(editor: &mut Editor, pressed: &dyn Fn(usize) -> bool) {
     use super::objects::Axis;
     use rc2k_core::stage_edit::object_pose::LevelAxis;
+    let sizing = editor
+        .objects
+        .turning
+        .as_ref()
+        .is_some_and(|t| t.axis == Axis::Size);
     for (code, axis) in [
         (key::X, Axis::Level(LevelAxis::X)),
         (key::Y, Axis::Upright),
         (key::Z, Axis::Level(LevelAxis::Z)),
-        (key::S, Axis::Size),
     ] {
         if pressed(code) {
-            super::panel::choose_axis(editor, axis);
+            if sizing {
+                // As with faces, an axis key while sizing would size along that axis: an object
+                // has one size, so it is said, and R goes back to turning.
+                editor.message =
+                    "an object's size is the same along every axis: R turns it again, then X or Z tips it"
+                        .to_owned();
+            } else {
+                super::panel::choose_axis(editor, axis);
+            }
         }
+    }
+    if pressed(key::S) {
+        super::panel::choose_axis(editor, Axis::Size);
+    }
+    if pressed(key::R) {
+        super::panel::choose_axis(editor, Axis::Upright);
     }
     for character in typed_characters(pressed) {
         editor.objects.type_char(character);
@@ -2376,7 +2398,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     };
     let pressed = |k: usize| devices.keys_pressed.byte(k) & 1 != 0;
     let control = down(key::CONTROL);
-    if control && editor.objects.turning.is_none() {
+    if control && editor.objects.turning.is_none() && !super::turn_scale_ui::active(editor) {
         super::interface::take_keys(&pressed);
     }
     if control && pressed(key::SPACE) {
@@ -2393,6 +2415,8 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
             editor.message = "box cancelled".to_owned();
         } else if editor.texture_pick.disarm() {
             editor.message = "no texture picked".to_owned();
+        } else if super::turn_scale_ui::active(editor) {
+            super::turn_scale_ui::cancel(editor);
         } else if editor.objects.turning.is_some() {
             editor.objects.cancel_turning();
             editor.message = "turn given back".to_owned();
@@ -2488,17 +2512,23 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         super::overview::keys(editor, seconds, &down, &pressed, size);
         return;
     }
+    // While an object, or the selection, is turned or scaled, the keys are the change's only (the
+    // letters choose what it does, the digits and the keypad type a number; the camera stays): the
+    // keys that end it are not also the editor's own that frame.
+    if editor.objects.turning.is_some() {
+        take_turning_keys(editor, &pressed);
+        return;
+    }
+    if super::turn_scale_ui::active(editor) {
+        super::turn_scale_ui::take_keys(editor, &pressed);
+        return;
+    }
     let line_grabbing = super::line_grab::active(editor);
     if !line_grabbing {
         take_view_keys(editor, &pressed, control);
     }
     if !control {
         super::workspace_ui::take_keys(editor, &pressed);
-    }
-    // The keys that end a turn are not also the editor's own that frame.
-    let was_turning = editor.objects.turning.is_some();
-    if was_turning {
-        take_turning_keys(editor, &pressed);
     }
     if line_grabbing {
         super::line_grab::take_keys(editor, &pressed, down(key::SHIFT));
@@ -2517,20 +2547,17 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
                 }
             }
         };
-        // While an object is turned the keys are the change's (S sizes it): the camera stays.
-        let flies = |k: usize| !was_turning && down(k);
-        add(flies(key::W), ahead, 1.0);
-        add(flies(key::S), ahead, -1.0);
-        add(flies(key::D), right, 1.0);
-        add(flies(key::A), right, -1.0);
-        add(flies(key::E), [0.0, 1.0, 0.0], 1.0);
-        add(flies(key::Q), [0.0, 1.0, 0.0], -1.0);
+        add(down(key::W), ahead, 1.0);
+        add(down(key::S), ahead, -1.0);
+        add(down(key::D), right, 1.0);
+        add(down(key::A), right, -1.0);
+        add(down(key::E), [0.0, 1.0, 0.0], 1.0);
+        add(down(key::Q), [0.0, 1.0, 0.0], -1.0);
         if editor.views.is_ortho() {
             // The keys pan the picture (W up, S down, A left, D right) and slide the slice of the
             // stage that is drawn along the view (E into the picture, Q out of it).
-            let axis = |plus: usize, minus: usize| {
-                f64::from(i8::from(flies(plus)) - i8::from(flies(minus)))
-            };
+            let axis =
+                |plus: usize, minus: usize| f64::from(i8::from(down(plus)) - i8::from(down(minus)));
             let by = [
                 axis(key::D, key::A),
                 axis(key::W, key::S),
@@ -2561,8 +2588,14 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::P) && !mode_has_p {
             run_command(editor, Cmd::PlaceCar);
         }
-        if pressed(key::R) && !was_turning {
-            if editor.tool == Tool::Object || !super::panel::selected_objects(editor).is_empty() {
+        if pressed(key::R) {
+            if super::turn_scale_ui::takes_r(editor) {
+                // R turns the selected faces or corners (and the objects among them, by their
+                // places) about their middle, as Blender's rotate does.
+                super::turn_scale_ui::begin(editor);
+            } else if editor.tool == Tool::Object
+                || !super::panel::selected_objects(editor).is_empty()
+            {
                 // R turns the New object tool's object, or the objects selected, by the mouse, as
                 // Blender's rotate does; the panel's button makes the scene again.
                 super::panel::begin_turn(editor);
@@ -2590,7 +2623,7 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
         if pressed(key::TAB) {
             super::panel::switch_mode(editor);
         }
-        if editor.grab.is_none() && editor.drag.is_none() && !was_turning && !line_grabbing {
+        if editor.grab.is_none() && editor.drag.is_none() && !line_grabbing {
             for (code, tool) in [
                 (key::ONE, Tool::Move),
                 (key::TWO, Tool::Face),

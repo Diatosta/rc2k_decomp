@@ -599,6 +599,8 @@ pub struct Editor {
     pub overview_map: super::overview_map::State,
     /// A grab (G) in progress.
     pub grab: Option<Grab>,
+    /// A turn or a scale of the selection (R) in progress.
+    pub turn_scale: Option<super::turn_scale_ui::TurnScaling>,
     /// A move a mod's program is still making the course of.
     pub settling: Option<Settling>,
     /// Where the objects a mod's program is still putting or moving will stand: they are picked
@@ -1277,6 +1279,9 @@ impl Editor {
             return Some(at);
         }
         if let Some(at) = self.sculpt.shown(point) {
+            return Some(at);
+        }
+        if let Some(at) = self.turn_scale.as_ref().and_then(|t| t.shown(point)) {
             return Some(at);
         }
         if let Some(grab) = &self.grab

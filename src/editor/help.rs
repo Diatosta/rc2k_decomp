@@ -121,6 +121,7 @@ const TOPICS: [Topic; 28] = [
                 "Take away (Del) takes the picked faces away; pressed again it puts them back.",
                 "Select nothing (Alt+A) lets go of everything picked. Hide (H) hides the picked faces in the view only; Show hidden (Alt+H) shows them again.",
                 "Grab with the mouse (G): the picked faces follow the mouse. X, Y or Z locks the move to that axis (the same key again, or Shift with it, to the plane without it), a typed number is the exact distance in metres, a click or Enter keeps it, Escape or a right click cancels. In the Lines tool it grabs the chosen points.",
+                "Turn or scale (R): the picked faces or corners turn about their middle (the centre of the box of their corners, marked with a yellow ring) with the mouse, about the upright axis; X, Y or Z turns about that axis instead. S scales them (along every axis; then X, Y or Z along that one, the same key again along all). A typed number is the degrees or the factor exactly, Shift and the wheel step it (15 degrees, a tenth), a click or Enter keeps it as one undo step, Escape or a right click gives it back. Corners shared with faces not picked go along, and objects among the picked faces go to their new places standing as they stood; objects alone are turned in their own stance (New objects).",
             ]),
             Block::Heading("Cut, extend, copy and join"),
             Block::Bullets(&[
@@ -209,11 +210,11 @@ const TOPICS: [Topic; 28] = [
                 ),
                 (
                     "R, then X or Z",
-                    "tips the object about that level axis of the course instead (Y turns it again); a tip of an object that leans already is made exactly, its turn taking up what one lean cannot",
+                    "tips the object about that level axis of the course instead (Y or R turns it again); a tip of an object that leans already is made exactly, its turn taking up what one lean cannot",
                 ),
                 (
                     "R, then S",
-                    "sizes the object instead (the mouse, or type how many times the model: 1.5); the camera does not fly while R is on",
+                    "sizes the object instead (the mouse, or type how many times the model: 1.5); an object has one size, so X or Z then do not tip it (R turns it again); the camera does not fly while R is on",
                 ),
                 (
                     "Digits, minus, point",
@@ -503,6 +504,23 @@ const TOPICS: [Topic; 28] = [
                 ),
                 ("Escape or right click (while grabbing)", "cancels it"),
                 ("Drag a handle axis", "moves along it"),
+                (
+                    "R, then the mouse",
+                    "turns the picked faces or corners about their middle (half a degree a pixel)",
+                ),
+                ("X, Y, Z (while turning)", "turn about that axis instead"),
+                (
+                    "S (while turning)",
+                    "scales instead: along every axis, then X, Y, Z along one (the same key again: all); R turns again",
+                ),
+                (
+                    "Digits, minus, point (turning or scaling)",
+                    "the degrees or the factor; Backspace edits",
+                ),
+                (
+                    "Click or Enter (turning or scaling)",
+                    "keeps it (one undo step); Escape or a right click gives it back",
+                ),
             ]),
             Block::Heading("The rest of the keys"),
             Block::Text(

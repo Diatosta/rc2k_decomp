@@ -288,6 +288,36 @@ click or Enter keeps the move, Escape or a right click gives it up. The Item pan
 Each move is one step, and Ctrl+Z / Ctrl+Y undo and redo moves with the rest. A point moved back to where the stage
 has it leaves the list.
 
+### Turning and scaling
+
+With faces or corners picked (the Move tool), **R** turns them about their middle, as Blender's rotate does, and **R then
+S** scales them:
+
+- **R** turns about the upright axis (y); then **X**, **Y** or **Z** turns about that axis of the course instead. The mouse
+  turns half a degree a pixel to the right, Shift and the wheel 15 degrees a notch, and a typed number (digits, a minus
+  first, one point; Backspace edits) is the degrees exactly, whatever the mouse does. A positive turn goes the way the same
+  degrees turn (y) or tip (x, z) an object, so faces and objects turned together go alike; a turn by a whole number of
+  quarter turns is exact (the corners keep whole places, and four quarter turns give them back).
+- **S** (while R is on) scales along every axis; then **X**, **Y** or **Z** scales along that axis only, and the same key
+  again along all of them. The mouse doubles the size every 200 pixels to the right (halves it to the left), Shift and the
+  wheel add a tenth a notch, and a typed number is the factor (1.5). A factor of 0 along one axis flattens the selection
+  onto a plane through its middle (a sloping strip made level); a negative factor (the faces would be turned inside out,
+  and a face is seen from one side) and 0 along every axis are refused.
+- **R** again turns about y again. Each of these keys starts again from where the points were when R was pressed.
+
+The middle (the pivot) is the centre of the box the picked corners fill, where the handle sits; it is marked with a yellow
+ring and cross while the change goes on, with the axis line through it in the axis's colour. The status line shows what is
+done and how much ("turning about x: 30.0 degrees"). The points move live; a click or Enter keeps the change as one step of
+undo, and Escape or a right click gives it back. While R is on its keys are the only ones: the camera does not fly (S scales)
+and the digits of the number row and the keypad type the number.
+
+As with G, every corner of the picked faces moves, and with it every face that uses it (a corner shared with faces not
+picked goes with the selection, so nothing tears); the points of other faces kept apart at the same places go too. The
+objects among the picked faces go to their turned or scaled places, standing as they stood (their own turn, lean and size
+are kept; R on objects alone turns them in their own stance, see [New objects](#new-objects)). In the connected rally's join
+editor the change is recorded as corner entries (*Move a corner*, one for each corner of a picked place, each by
+its own distance, and one for each object), so "Build the course again" keeps it.
+
 A face moved a whole cell (32 units) or more is drawn from its new cell once the scene has been
 made again (see below): the editor does that by itself a moment after the last edit, so the face is
 shown right in the editor too, and saved and raced the stage rebuilds its cells from the moved points.
@@ -451,6 +481,7 @@ whole-stage view.
 | Select nothing | Alt+A | lets go of everything picked |
 | Pick faces or corners | Tab | switches between picking faces and corners |
 | Grab with the mouse | G | moves the selection with the mouse (X, Y, Z lock an axis, again its plane; type a distance; a click keeps it); in the Lines tool, the chosen points (Y raises or lowers a road there) |
+| Turn or scale | R | turns the picked faces or corners about their middle with the mouse (X, Y, Z choose the axis; S scales, then X, Y, Z along one axis; type degrees or a factor; a click keeps it); objects alone are turned in their own stance (X, Z tip them, S sizes them) |
 | Merge corners | Ctrl+J | merges the picked corners (a menu: at first, last, middle) |
 | Merge in pairs | Ctrl+Shift+J | merges two rows of picked corners in pairs (a menu) |
 | Collapse the faces |  | collapses the shorter edges of a strip of picked faces |
@@ -908,7 +939,7 @@ refused with the reason (the mod is refused at start, as for any course that is 
 
 Some edits cannot be shown by changing the stage's tables in place: faces added or deleted, objects taken
 away or put back, a face moved into another cell. The panel then says so, and about a second after the last
-edit (or at once with R or the button) the editor loads the stage again, with the edits in its course, and goes
+edit (or at once with R, with nothing picked, or the button) the editor loads the stage again, with the edits in its course, and goes
 on where it was: the camera, the selection and the undo steps stay. It takes a stage's loading time, with the
 loading picture. Faces added in the meantime are drawn as green outlines. Edits of a look, a texture, a switch, a place
 and taking a drawn face away are shown at once without it.

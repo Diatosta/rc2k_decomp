@@ -140,6 +140,7 @@ pub mod timeline;
 pub mod top_view;
 pub mod tour;
 pub mod trouble;
+pub mod turn_scale;
 pub mod ui_scale;
 pub mod view;
 pub mod view_room;
