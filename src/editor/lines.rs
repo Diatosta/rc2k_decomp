@@ -42,6 +42,7 @@ use rc2k_core::stage_edit::objects;
 use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::road_apply;
 use rc2k_core::stage_edit::road_attach::{self, Renumber};
+use rc2k_core::stage_edit::road_blend;
 use rc2k_core::stage_edit::road_carry;
 use rc2k_core::stage_edit::road_file::ReadNote;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
@@ -234,6 +235,8 @@ pub(super) fn note_old_shape(
     for note in &notes {
         crate::program_log::log(&format!("editor: {file}: {}", note.text()));
     }
+    let (moved, notes): (Vec<ReadNote>, Vec<ReadNote>) =
+        notes.into_iter().partition(ReadNote::settings_moved);
     let (shapes, retired): (Vec<ReadNote>, Vec<ReadNote>) =
         notes.into_iter().partition(ReadNote::older_shape);
     let mut said = Vec::new();
@@ -250,7 +253,14 @@ pub(super) fn note_old_shape(
             retired.len()
         ));
     }
+    if !moved.is_empty() {
+        said.push(format!(
+            "{} road line(s) had the picture blend, kerb radius or junction blend on the line: they are each section's and each end's now, the same on every one, and the next save writes them so",
+            moved.len()
+        ));
+    }
     editor.lines.old_shape.extend(shapes);
+    editor.lines.old_shape.extend(moved);
     Some(said.join("; "))
 }
 
@@ -263,7 +273,7 @@ pub(super) fn old_shape_saved(editor: &mut Editor) -> Option<String> {
     let count = editor.lines.old_shape.len();
     editor.lines.old_shape.clear();
     Some(format!(
-        "{count} road line(s) saved in an older shape were written in the new one (the looks in each one's section 1)"
+        "{count} road line(s) saved in an older shape were written in the new one"
     ))
 }
 
@@ -2429,30 +2439,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             });
         }
     }
-    junction_settings(ui, editor, road);
-    let mut blend = road.blend;
-    if ui.checkbox("Blend where the picture changes##roadblend", &mut blend.on) {
-        edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
-    }
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "Where a section changes the road's, verge's or sidewalk's picture, fades the new one in over the faces before the section starts instead of cutting. A face that already has a picture over its own keeps it.",
-        );
-    }
-    if blend.on {
-        let typed = metres_field(ui, "Blend length (m)##roadblendlen", blend.length);
-        if ui.is_item_hovered() {
-            super::hint::tip(
-                ui,
-                "How many metres before a section starts the new picture fades in.",
-            );
-        }
-        if let Some(mm) = typed {
-            blend.length = mm;
-            edit(editor, |l, _| l.spec = Spec::Road(Road { blend, ..road }));
-        }
-    }
     // The posts at the start line, the splits and the finish line are the main road's.
     if road.main {
         let mut gates = road.gates;
@@ -2480,8 +2466,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     }
 }
 
-/// The sliders of the road's junction settings: the kerb radius at the corners where it starts or
-/// ends on another road (0 sharp), and the blend length over which it eases into a junction.
 /// "Road ends at its points": the main road ends at its line's first and last points with the
 /// run-up and run-out inside the line, or (off, as a stage's road was before) goes on straight past
 /// them.
@@ -2562,48 +2546,5 @@ fn land_grain_option(ui: &Ui, editor: &mut Editor, road: Road) {
                 shown / 1000
             ));
         }
-    }
-}
-
-fn junction_settings(ui: &Ui, editor: &mut Editor, road: Road) {
-    let (kerb_low, kerb_high) = road_line::KERB_RADII.into_inner();
-    let (blend_low, blend_high) = road_line::BLEND_LENGTHS.into_inner();
-    ui.set_next_item_width(ui.current_font_size() * 14.0);
-    let kerb = Field::new(
-        "Kerb radius (m)##roadkerb",
-        Scale::Slider {
-            low: f64::from(kerb_low) / 1000.0,
-            high: f64::from(kerb_high) / 1000.0,
-        },
-        Format::metres(1),
-    )
-    .tip("How round the kerbs are where this road starts or ends on another road: 0 is a sharp corner. A point's own kerb radius overrides it; a corner too short for the radius is refused, with the largest that fits.");
-    if let Some(metres) = kerb.finished(ui, f64::from(road.kerb_radius) / 1000.0) {
-        let mm = line_tool::typed_kerb(metres);
-        edit(editor, |l, _| {
-            l.spec = Spec::Road(Road {
-                kerb_radius: mm,
-                ..road
-            });
-        });
-    }
-    ui.set_next_item_width(ui.current_font_size() * 14.0);
-    let blend = Field::new(
-        "Junction blend (m)##roadjoinblend",
-        Scale::Slider {
-            low: f64::from(blend_low) / 1000.0,
-            high: f64::from(blend_high) / 1000.0,
-        },
-        Format::metres(1),
-    )
-    .tip("How many metres the road takes to ease into a junction from its curve. It is also the room kept between two close junctions on a bent road. 8 m unless set.");
-    if let Some(metres) = blend.finished(ui, f64::from(road.blend_length) / 1000.0) {
-        let mm = line_tool::typed_blend(metres);
-        edit(editor, |l, _| {
-            l.spec = Spec::Road(Road {
-                blend_length: mm,
-                ..road
-            });
-        });
     }
 }

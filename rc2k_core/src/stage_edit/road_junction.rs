@@ -472,6 +472,7 @@ pub(super) mod tests {
     pub(crate) fn with_sidewalks(mut l: (Line, Road)) -> (Line, Road) {
         l.0.points[0].section = Some(RoadSection {
             run: Default::default(),
+            blend: Default::default(),
             road: look(0x45),
             verge: look(0x51),
             half_width: 4000,
@@ -1959,6 +1960,7 @@ pub(super) mod tests {
     pub(crate) fn plain(mut l: (Line, Road)) -> (Line, Road) {
         l.0.points[0].section = Some(RoadSection {
             run: Default::default(),
+            blend: Default::default(),
             road: look(0x44),
             verge: look(0x50),
             half_width: 4000,
@@ -2458,12 +2460,10 @@ pub(super) mod tests {
     }
 
     /// A host along x with a side road leaving its middle at `degrees`, the side road's kerbs set by
-    /// the road's own radius (`kerb_radius` mm) and its blend length (`blend` mm).
+    /// its first point's radius (`kerb_radius` mm) and its junction blend (`blend` mm).
     pub(crate) fn road_set_roads(degrees: f64, kerb_radius: i32, blend: i32) -> Vec<(Line, Road)> {
-        let mut roads = fork_roads(degrees, 0);
-        roads[1].0.points[0].corner = None;
-        roads[1].1.kerb_radius = kerb_radius;
-        roads[1].1.blend_length = blend;
+        let mut roads = fork_roads(degrees, kerb_radius);
+        roads[1].0.points[0].junction_blend = Some(blend);
         roads
     }
 
@@ -2496,16 +2496,11 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_roads_kerb_radius_is_the_default_of_its_points_and_a_points_own_wins() {
-        let by_road = stage(&road_set_roads(90.0, 6000, 8000)).unwrap();
-        let mut by_point = fork_roads(90.0, 6000);
-        by_point[1].1.kerb_radius = 0;
-        let by_point = stage(&by_point).unwrap();
-        assert_eq!(by_road.image.pack(), by_point.image.pack());
+    fn a_road_end_with_no_kerb_radius_has_the_default_and_its_own_wins() {
         // The default 3 m is what a palette junction starts with.
-        let mut plain_roads = fork_roads(90.0, 3000);
-        plain_roads[1].0.points[0].corner = None;
-        let by_default = stage(&plain_roads).unwrap();
+        let mut unset = fork_roads(90.0, 3000);
+        unset[1].0.points[0].corner = None;
+        let by_default = stage(&unset).unwrap();
         let set_3 = stage(&road_set_roads(90.0, 3000, 8000)).unwrap();
         assert_eq!(by_default.image.pack(), set_3.image.pack());
         let sharp = stage(&road_set_roads(90.0, 0, 8000)).unwrap();
@@ -2513,15 +2508,28 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_roads_blend_length_is_kept_in_its_file_and_limits() {
-        let mut road = Road::default();
-        assert_eq!((road.kerb_radius, road.blend_length), (3000, 8000));
-        assert_eq!(road.limit_problem("road"), None);
-        road.blend_length = 500;
-        assert!(road.limit_problem("road").unwrap().contains("blend length"));
-        road.blend_length = 60_000;
-        road.kerb_radius = 60_001;
-        assert!(road.limit_problem("road").unwrap().contains("kerb radius"));
+    fn a_road_end_with_no_junction_blend_has_the_default() {
+        let blended = |start: Option<i32>| {
+            let mut roads = fork_roads(90.0, 3000);
+            roads[1].0.points[0].junction_blend = start;
+            stage(&roads).unwrap().image.pack()
+        };
+        assert_eq!(
+            blended(None),
+            blended(Some(super::super::road_line::DEFAULT_BLEND_LENGTH))
+        );
+    }
+
+    #[test]
+    fn an_ends_junction_blend_is_kept_in_its_file_and_limits() {
+        let (mut line, _) = fork_roads(90.0, 3000).remove(1);
+        assert_eq!(line.problem(), None);
+        line.points[0].junction_blend = Some(500);
+        assert!(line.problem().unwrap().contains("junction blend"));
+        line.points[0].junction_blend = Some(60_000);
+        assert_eq!(line.problem(), None);
+        let text = toml::to_string(&super::super::lines::LineText::of(&line)).unwrap();
+        assert!(text.contains("junction_blend = 60000"), "{text}");
         assert_eq!(super::super::line_tool::typed_kerb(500.0), 60_000);
         assert_eq!(super::super::line_tool::typed_blend(0.1), 1000);
     }

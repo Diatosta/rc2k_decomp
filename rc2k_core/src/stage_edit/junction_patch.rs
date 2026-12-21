@@ -477,7 +477,7 @@ pub(super) fn surface_of(
                 profile: preps[k].profile.clone(),
                 flat: f64::from(HEIGHT),
                 sections,
-                blend: f64::from(preps[k].road.blend_length) / 1000.0,
+                blend: preps[k].blend,
             }
         })
         .collect();
@@ -4876,6 +4876,82 @@ mod tests {
         let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
         build_stage_pictured(&refs, &[], &RoadWork::new(), &all_records())
             .unwrap_or_else(|e| panic!("{}", e.0))
+    }
+
+    /// The check number (FNV-1a) of a built stage's packed course.
+    fn pack_check(b: &Built) -> u32 {
+        let mut h: u32 = 0x811C_9DC5;
+        for byte in b.image.pack() {
+            h ^= u32::from(byte);
+            h = h.wrapping_mul(0x0100_0193);
+        }
+        h
+    }
+
+    /// The owner's tracks, as lines files in the shape that had the picture blend, the kerb radius
+    /// and the junction blend on the line: read, they build the stages they built before those
+    /// moved to the sections and the ends. The checks are those of the stages as the builder laid
+    /// them with the settings on the line.
+    #[test]
+    fn the_owners_tracks_with_line_wide_settings_build_the_same_stage() {
+        // (The lines of each that were built, as the file had them, stay built when read.)
+        for (name, text, check, built) in [
+            (
+                "1219",
+                include_str!("testdata/owner_track_1219_lines.toml"),
+                0x2625_4ae7,
+                16,
+            ),
+            (
+                "1218",
+                include_str!("testdata/owner_track_1218_lines.toml"),
+                0x817b_b150,
+                15,
+            ),
+            (
+                "1214",
+                include_str!("testdata/owner_track_1214_lines.toml"),
+                0x24d4_6242,
+                7,
+            ),
+        ] {
+            let list = crate::stage_edit::edits::EditList::parse(text).unwrap();
+            let roads: Vec<(Line, Road)> = list
+                .lines
+                .iter()
+                .filter_map(|l| match &l.spec {
+                    Spec::Road(r) => Some((l.clone(), *r)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(pack_check(&build_all(&roads)), check, "{name}");
+            assert_eq!(
+                list.lines.iter().filter(|l| l.is_built()).count(),
+                built,
+                "{name}"
+            );
+        }
+    }
+
+    /// The owner's track of 19 December as a file that also had a kerb radius and a junction blend
+    /// of 6 m and 12 m on every road line (they were the line's, one for both ends).
+    #[test]
+    fn the_owners_track_with_a_line_wide_kerb_radius_and_junction_blend_builds_the_same_stage() {
+        let text = include_str!("testdata/owner_track_1219_lines.toml").replace(
+            "kind = \"road\"\n",
+            "kind = \"road\"\nkerb_radius = 6000\nblend_length = 12000\n",
+        );
+        let list = crate::stage_edit::edits::EditList::parse(&text).unwrap();
+        let roads: Vec<(Line, Road)> = list
+            .lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect();
+        // (The check is of the stage as the builder laid it with the two settings on the line.)
+        assert_eq!(pack_check(&build_all(&roads)), 0xcc0f_de83);
     }
 
     /// How far the picture of a band (the ground, a verge) is drawn out of shape on each face of it

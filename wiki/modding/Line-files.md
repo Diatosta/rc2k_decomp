@@ -43,7 +43,8 @@ them.
 | `reach_before`, `reach_after` | 1000 to 1 000 000 | 30 000 | A bump's reach before and after it. |
 | `smooth` | true / false | false | The line curves through the point (else a corner). |
 | `radius` | up to 1 000 000 (a bend of 1000 m) | none | The radius of the bend made through the point; not on an end. |
-| `corner` | kerb radius, 0 to 60 000 | none (the road's `kerb_radius`) | A road's square junction corner (a T); not with `radius`, not on an end. |
+| `corner` | kerb radius, 0 to 60 000 | none | A road's square junction corner (a T); not with `radius`, not on an end. On the **first or last point of a secondary road** it is the radius of the kerbs where that end meets another road (0 is a sharp corner), 3000 unless set. |
+| `junction_blend` | 1000 to 60 000 | none (8000) | On the **first or last point of a road line**: the metres (in millimetres) over which the road eases between a junction's straight run and its drawn curve at that end, and, the longer of the two ends, the room it keeps free between two near junctions. Each end has its own. |
 | `gap` | true / false | false | The line is cut before this point. |
 | `free` | true / false | false | A wall line with `snap`: this point is not taken to a ground corner but stays where it is, and the stretches to and from it are laid as a wall that does not snap (straight, cutting the faces they cross). |
 | `split` | true / false | false | The main road: a timed place here, besides the ones `split_every` makes. Not on an end. |
@@ -112,15 +113,12 @@ more. The line itself holds what is the whole line's:
 | --- | --- | --- | --- |
 | `ground` | a look | needed | The ground's picture beyond the verge, the whole line's (a section sets the ground's widths, fade and turn). |
 | `split_every` | at least 100 000 | needed | The spacing of the timed places along the main road. |
-| `kerb_radius` | 0 to 60 000 | 3000 | The radius, in millimetres, of the kerbs round the corners where the road starts or ends on another road: 0 is a sharp corner. A point's own `corner` overrides it. Not written when it is 3000. |
-| `blend_length` | 1000 to 60 000 | 8000 | The metres (in millimetres) the road keeps free for easing between two near junctions and its drawn curve. Not written when it is 8000. |
 | `junctions`, `corner_fill` | (retired) | | Earlier files chose between two junction builders with `junctions` (`"hubs"` or `"patch"`) and, for one of them, what a rounded corner showed with `corner_fill` (`"mirrored"` or `"arc"`). There is one builder now (see [Stage editor lines](Stage-editor-lines), "How a junction is laid"): both keys are read and passed over, the editor says so when it opens the file, and the next save writes the line without them. A stage whose main road had either is to be applied again: its junctions are laid as the builder lays them now. |
 | `main` | true / false | true | The stage's main road (the route, the timed places, the cameras and the map are its); false: a secondary road that joins the roads it meets. |
 | `gates` | true / false | true | The main road stands the game's posts at the start line, the splits and the finish. |
 | `ends` | `"past_points"` or `"at_points"` | `"past_points"` | The main road: `"at_points"`, the road ends at its first and last points and the run-up and run-out (7 checkpoints each) are inside the line, the start line a run-up after the first point and the finish a run-out before the last unless a point's `route_end` places them; `"past_points"`, the start line is on the first point, the finish on the last, and the road goes on straight past them for the run-up and run-out (how every road line was built before the choice; a file that does not say is this). A new road line of the editor is `"at_points"`. Not written when it is `"past_points"`. |
 | `land_step` | 16 000, 8000, 4000, 2000 or 1000 | 16 000 | The size, in millimetres, of the faces the land beside the roads is laid in; the **main road's** value is the stage's. 16 000 is the land as it was always laid (16 m squares, smaller where the land bends; a file that does not say is this); a smaller size lays the roads' own ground and the land past it out to `land_reach` in faces no larger, so the Sculpt tool and its bumps can shape it finely (see [Stage editor lines](Stage-editor-lines), "Land face size"). Each halving takes about four times the faces. Not written when it is 16 000. |
 | `land_reach` | 0 to 200 000 | 50 000 | How far past the roads' edges (where the verge ends), in millimetres, the land is laid at `land_step`; past it the land is laid as at 16 000, joined with no gap. 200 000 is all the land. The main road's value is the stage's. Not written when it is 50 000. |
-| `blend` | `{ on, length }` | off, 6000 | Where a section gives the road, the verge or a sidewalk a different picture, the new picture fades in over `length` mm (500 to 40 000) before the section's start: it is laid over the faces' own with more of it at each cut across the road. A face with a picture over its own keeps it. |
 | `section` | a section, below | none | Only on a road line with **no points**: its first section, which a first point would hold (with points it is refused: the first point holds it). |
 
 **The older shape.** A file written before every road line had a first section has the looks on the line: `road` and `verge` (looks),
@@ -128,6 +126,11 @@ more. The line itself holds what is the whole line's:
 section when the first point has none, so the line builds the same course, and as nothing when the first point has a section of its own (the
 road was made with that; the editor names the line). The four that were needed come together: some of them without the others refuse the file.
 The editor writes the new shape at its next save and says so; `made_for` is carried over, so a line that was applied stays applied.
+
+A file written before the picture blend, the kerb radius and the junction blend were a section's and an end's has them on the line: `blend`
+(`{ on, length }`), `kerb_radius` and `blend_length`. They are read as the `blend` of every section after the first, and as the `corner`
+(a secondary road's kerb radius) and the `junction_blend` of both end points (an end that has its own keeps it), so the line builds the same
+stage; the editor says so and writes the new keys at its next save, and `made_for` is carried over as above.
 
 A **section** (`[line.points.section]`) starts at a point (the first point's is the road's first section) and sets, from there on:
 
@@ -141,6 +144,7 @@ A **section** (`[line.points.section]`) starts at a point (the first point's is 
 | `land_right`, `land_left` | `{ height, from, ease }`, below | none: the land follows the road | The land beyond the verge on the driver's right and left, set to a height from here on. Not written for a side that follows the road. |
 | `turns` | `{ verge, sidewalk, ground, kerb }` | `along` each | How each strip's picture is turned against the road from here on: `along`, `across`, `along_mirrored`, `across_mirrored`. |
 | `fades` | `{ road, verge, sidewalk, ground }` | none | How the picture over a strip fades from here on: each is `{ inner, outer }`, 0 (clear) to 255 (whole), 255 each. |
+| `blend` | `{ on, length }` | off, 6000 | Where this section gives the road, the verge or a sidewalk a different picture from the section before's, the new picture fades in over `length` mm (500 to 40 000) before this section's start (no further back than the section before starts): it is laid over the faces' own with more of it at each cut across the road. A face with a picture over its own keeps it. Not used by the first section, which has nothing before it. Not written when it is off at 6000. |
 
 `sidewalks`:
 
