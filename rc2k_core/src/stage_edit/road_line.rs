@@ -363,6 +363,16 @@ pub(super) fn unit(v: V2) -> V2 {
     }
 }
 
+/// How far before and after a bend its legs' directions are taken, in metres.
+const LEG_PROBE: f64 = 1.0e-3;
+/// The most a cut's own line may reach the line that halves a corner further (or nearer) than a
+/// cut square to the leg would, as a factor: a cut slanted more than that is not of a straight
+/// leg, and the distance along the road is its measure.
+const MOST_SLANT: f64 = 2.0;
+/// The least two directions turn from one another (as the cross product of unit vectors) for
+/// their lines to be taken to cross.
+const NO_TURN: f64 = 1.0e-6;
+
 /// The side of the way the cross-section's positive offsets are on.
 pub(super) fn side_of(t: V2) -> V2 {
     [-t[1], t[0]]
@@ -2736,10 +2746,38 @@ pub(super) fn lay(
         if a.radius == 0.0 && plan.uneven_corner(a.from) {
             continue;
         }
-        let cap = if s < a.from {
-            (a.from - s + a.reach) / portable::tan(a.turn / 2.0)
-        } else if s > a.to {
-            (s - a.to + a.reach) / portable::tan(a.turn / 2.0)
+        // On a leg, as far as the line that halves the bend along the cut's own line (a cut
+        // square to a straight leg, or the slanted cut of a point near the bend): the ground of
+        // the two legs meets along the halving line, with no slit and nothing lying double.
+        let cap = if s < a.from || s > a.to {
+            let square = if s < a.from {
+                (a.from - s + a.reach) / portable::tan(a.turn / 2.0)
+            } else {
+                (s - a.to + a.reach) / portable::tan(a.turn / 2.0)
+            };
+            let (before, after) = (
+                centre.tangent(a.from - LEG_PROBE),
+                centre.tangent(a.to + LEG_PROBE),
+            );
+            let at = centre.at(a.from);
+            let corner = [at[0] + before[0] * a.reach, at[1] + before[1] * a.reach];
+            let halving = sub(after, before);
+            let across = side_of(ways[i]);
+            let inward = if a.inside == 0 {
+                across
+            } else {
+                [-across[0], -across[1]]
+            };
+            let from = sub(corner, places[i]);
+            let turned = inward[0] * halving[1] - inward[1] * halving[0];
+            let along_cut = (from[0] * halving[1] - from[1] * halving[0]) / turned;
+            // (A bend with a radius has its legs' own run: only a corner's legs are straight.)
+            if a.radius == 0.0 && turned.abs() > NO_TURN && along_cut.is_finite() && along_cut > 0.0
+            {
+                along_cut.clamp(square / MOST_SLANT, square * MOST_SLANT)
+            } else {
+                square
+            }
         } else {
             a.radius
         };
@@ -2852,13 +2890,6 @@ pub(super) fn lay(
             // (Within one bend's zone the bend's own halving line parts its legs; a hairpin of two
             // bends is parted by the line halfway between its legs.)
             if zone_of[i].is_some() && zone_of[i] == zone_of[j] && (!back || arcs_between(i, j) < 2)
-            {
-                continue;
-            }
-            // The legs of one junction are as near each other as they are, and the junction's far
-            // mouths are where their ground stops meeting.
-            if let (Some(a), Some(b)) = (plan.junction_at(along[i]), plan.junction_at(mid[j]))
-                && a == b
             {
                 continue;
             }
@@ -2988,7 +3019,6 @@ pub(super) fn lay(
         inner[i][side] = reach;
     }
     clip_crossings(
-        plan,
         label,
         length,
         &CutLines {
@@ -3329,7 +3359,6 @@ struct CutLines<'a> {
 /// line between them and no place has two faces. A cut with no room left for the verge and a metre
 /// of ground is told, and has what ground there is room for (none at the least).
 fn clip_crossings(
-    plan: &Plan,
     label: &str,
     length: f64,
     cuts: &CutLines,
@@ -3372,12 +3401,6 @@ fn clip_crossings(
         for j in squares.near(places[i], 2.0 * reach + 8.0) {
             for k in [j, j + 1] {
                 if k == i || seen.contains(&k) || (zone_of[i].is_some() && zone_of[i] == zone_of[k])
-                {
-                    continue;
-                }
-                // The legs of one junction cross each other's lines: the hub lays that ground.
-                if let (Some(a), Some(b)) = (plan.junction_at(along[i]), plan.junction_at(along[k]))
-                    && a == b
                 {
                     continue;
                 }
@@ -8018,7 +8041,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "open: a point 6 m past a square corner leaves 3 gaps along line 1 (the first from x -268.7 z 494.8 to x -264.3 z 502.6) and a 'where the sky may show' warning"]
     fn a_point_6_m_past_a_square_corner_is_laid_sound() {
         let roads = angled_road_with_a_corner(6_000);
         let made = stage_of(&roads).unwrap_or_else(|e| panic!("{}", e.0));

@@ -256,15 +256,6 @@ impl Plan {
         })
     }
 
-    /// The way of the centre of the hub whose legs reach (with the ground beyond their far mouths)
-    /// over the way `w`.
-    pub fn junction_at(&self, w: f64) -> Option<f64> {
-        self.legs
-            .iter()
-            .find(|z| (w - z.way).abs() <= z.far + JUNCTION_GROUND_MARGIN)
-            .map(|z| z.way)
-    }
-
     /// Whether the square corner at the way `corner` is a junction's whose ground was cut back
     /// unevenly.
     pub fn uneven_corner(&self, corner: f64) -> bool {
@@ -434,8 +425,6 @@ pub(super) fn shared_stretch(host: f64, arm: f64, sine: f64) -> f64 {
     along_host.max(along_arm) + STRETCH_SLACK
 }
 
-/// How far beyond a leg's far mouth its ground is laid as the junction's own, in metres.
-const JUNCTION_GROUND_MARGIN: f64 = 90.0;
 /// How far beyond a hub's reach its legs are made straight, in metres (the direction is measured
 /// over a window).
 const STRAIGHT_MARGIN: f64 = 2.0;
@@ -1615,13 +1604,7 @@ pub(super) mod tests {
                 ramp: 8.0,
                 sides: [true, false],
             }],
-            mouths: Vec::new(),
-            legs: Vec::new(),
-            gaps: Vec::new(),
-            partings: Vec::new(),
-            nudges: Vec::new(),
-            corner_cuts: Vec::new(),
-            split_corners: false,
+            ..Plan::default()
         };
         assert_eq!(plan.factors(50.0), [1.0, 1.0]);
         assert_eq!(plan.factors(100.0), [0.0, 1.0]);
