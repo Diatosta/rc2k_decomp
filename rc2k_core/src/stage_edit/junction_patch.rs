@@ -4610,7 +4610,7 @@ mod tests {
                 draw(b, &format!("{dir}/zoom.svg"), [v[0], v[1]], v[2]);
             }
             for (k, place) in net.places.iter().filter(|p| p.is_meeting()).enumerate() {
-                draw(&today, &format!("{dir}/owner_{k}_hubs.svg"), place.at, 45.0);
+                draw(&today, &format!("{dir}/owner_{k}_plain.svg"), place.at, 45.0);
                 draw(b, &format!("{dir}/owner_{k}_patch.svg"), place.at, 45.0);
                 let gaps = |b: &Built| {
                     crate::stage_edit::gaps::gaps(
@@ -4664,7 +4664,7 @@ mod tests {
                     }
                 }
                 eprintln!(
-                    "junction {k} at {:?}: gaps hubs {} patch {}, overlaps hubs {} patch {}",
+                    "junction {k} at {:?}: gaps plain {} patch {}, overlaps plain {} patch {}",
                     place.at,
                     gaps(&today),
                     gaps(b),
