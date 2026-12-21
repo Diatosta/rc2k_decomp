@@ -223,7 +223,8 @@ pub fn lines() -> Vec<Line> {
     two[2].ford = Some(ford());
     two[3].ford = Some(ford());
     add(false, two);
-    // 11. A bend with a radius under the least, a hairpin whose arms are within their own width.
+    // 11. A bend with a radius under the least, a hairpin whose arms are within their own width,
+    // a square corner turning more than the most.
     let mut tight = vec![
         point(-600.0, -550.0),
         point(-450.0, -550.0),
@@ -232,6 +233,17 @@ pub fn lines() -> Vec<Line> {
     ];
     tight[1].radius = Some(2000);
     add(false, tight);
+    // A square corner turning 142 degrees, 160 m along a road, with a leg of 200 m after it.
+    let turn = 142.0f64.to_radians();
+    let mut mitre: Vec<LinePoint> = (0..5)
+        .map(|k| point(450.0 + 40.0 * f64::from(k), -700.0))
+        .collect();
+    mitre.push(point(
+        610.0 + 200.0 * portable::cos(turn),
+        -700.0 + 200.0 * portable::sin(turn),
+    ));
+    mitre[4].corner = Some(3000);
+    add(false, mitre);
     add(
         false,
         vec![
@@ -308,6 +320,7 @@ mod tests {
             "too near each other",
             "the bend's radius",
             "comes within",
+            "the square corner",
         ] {
             assert!(
                 all.iter().any(|w| w.contains(want)),

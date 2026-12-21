@@ -2558,7 +2558,7 @@ pub fn nearest_way(line: &Line, road: Road, at: V2) -> Result<(f64, f64), EditEr
 }
 
 /// `nearest_way` on a road already prepared.
-fn nearest_on(prep: &Prep, at: V2) -> (f64, f64) {
+pub(super) fn nearest_on(prep: &Prep, at: V2) -> (f64, f64) {
     let steps = (prep.length / 0.5).ceil().max(1.0) as usize;
     let near = |w: f64| dist(prep.centre.at(w.clamp(0.0, prep.length)), at);
     let mut best = (0.0, near(0.0));
@@ -3730,6 +3730,15 @@ pub fn build_stage_pictured(
         },
         work,
     )?;
+    for (road, way, why) in &report.plain {
+        warnings.push(Warning::new(
+            preps[*road].centre.spot(*way).on(preps[*road].id),
+            format!(
+                "{}: the junction here has no middle piece ({why}): its roads are cut to one another as they lie, with sharp corners; a longer side road, a wider angle or a smaller kerb radius lets the middle be laid",
+                preps[*road].label
+            ),
+        ));
+    }
     for &(road, way) in &report.fords {
         warnings.push(Warning::new(
             preps[road].centre.spot(way).on(preps[road].id),
@@ -4071,7 +4080,7 @@ pub fn build_stage_pictured(
             timed: &timed_places_xz,
         },
     )?;
-    warnings.extend(junction_patch::gap_warnings(&image, &report, &preps));
+    warnings.extend(junction_patch::gap_warnings(&image, &report, &preps, &laid));
     work.reached(1.0)?;
     Ok(Built {
         image,
@@ -7793,7 +7802,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "open: a side road in line with a leg of a square corner of 108 degrees is refused (the middle would be bent in)"]
     fn a_side_road_at_the_owners_sharp_square_corner_is_a_t_exactly_on_the_point_or_off_it() {
         for (case, from) in [
             ("on the point", (-671_329, 314_865)),
@@ -8690,7 +8698,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: the warnings are others"]
     fn side_roads_whose_mouths_cross_are_built_and_warned_of_naming_the_place() {
         // 6 m apart on one side the two roads' road surfaces run into each other.
         let roads = close_pair(6.0, 1, 0, false, false);
@@ -8822,7 +8829,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: a square corner past the most is refused"]
     fn a_square_corner_turning_past_the_most_is_built_and_warned_of_at_the_corner() {
         // 142 degrees is past the 137 the mitre is told from, and the two legs still leave at over
         // 30 degrees to each other.

@@ -54,6 +54,9 @@ pub(super) struct Zone {
 pub(super) struct Middle {
     pub zones: Vec<Zone>,
     pub tiles: Vec<Tile>,
+    /// For a junction that has no middle: the road and the way along it of the place, and why
+    /// none could be laid. Its roads are cut to one another as they lie (the stronger whole).
+    pub plain: Option<(usize, f64, String)>,
 }
 
 /// The direction a leg leaves its junction in at the cut `cut` of its road.
@@ -732,8 +735,10 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
 
 /// The middle of every junction, by meeting: the arms' end lines found among the roads' cuts,
 /// the piece between them, and its tiles. A junction whose piece cannot be laid with the cuts
-/// nearest the wanted end lines is tried with the cuts beyond them; refused, with the reason and
-/// the place, when it still cannot.
+/// nearest the wanted end lines is tried with the cuts beyond them; when it still cannot, the
+/// junction has no middle and says why (a road too short for its end line to be clear of the
+/// others, say): its roads are then cut to one another as the patch cuts all that lies on
+/// another.
 pub(super) fn middles(input: &Input) -> Result<Vec<Middle>, EditError> {
     let wanted = end_ways(input.preps, input.feet, input.meetings, input.mitres);
     let mut out = Vec::with_capacity(input.meetings.len());
@@ -744,37 +749,41 @@ pub(super) fn middles(input: &Input) -> Result<Vec<Middle>, EditError> {
             .map(|k| radius_between(input.preps, input.mitres, &legs[k], &legs[(k + 1) % n]))
             .collect();
         let mut tries = 0;
-        let (ends, piece) = loop {
+        let laid = loop {
             let ends = legs
                 .iter()
                 .zip(wanted)
                 .map(|(leg, &way)| end_of(input, leg, way, tries))
-                .collect::<Result<Vec<End>, EditError>>()?;
-            let arms: Vec<Arm> = ends
-                .iter()
-                .map(|e| Arm {
-                    way: e.way,
-                    sides: e.sides.clone(),
-                })
-                .collect();
-            // (No row longer than the shortest of the roads' tiles: a face shows one picture.)
-            let row = ends.iter().map(|e| e.nominal).fold(f64::INFINITY, f64::min);
-            match junction_piece::build(&arms, &radii, row) {
-                Ok(piece) => break (ends, piece),
-                Err(why) if tries >= MOST_TRIES => {
-                    let leg = &legs[0];
-                    let at = input.preps[leg.road].centre.at(leg.way);
-                    return Err(EditError::new(format!(
-                        "the junction at x {:.0} m, z {:.0} m could not be laid: {why}",
-                        at[0], at[1]
-                    )));
-                }
+                .collect::<Result<Vec<End>, EditError>>();
+            let built = ends.map_err(|e| e.0).and_then(|ends| {
+                let arms: Vec<Arm> = ends
+                    .iter()
+                    .map(|e| Arm {
+                        way: e.way,
+                        sides: e.sides.clone(),
+                    })
+                    .collect();
+                // (No row longer than the shortest of the roads' tiles: a face shows one picture.)
+                let row = ends.iter().map(|e| e.nominal).fold(f64::INFINITY, f64::min);
+                junction_piece::build(&arms, &radii, row).map(|piece| (ends, piece))
+            });
+            match built {
+                Ok(laid) => break Ok(laid),
+                Err(why) if tries >= MOST_TRIES => break Err(why),
                 Err(_) => tries += 1,
             }
         };
-        out.push(Middle {
-            zones: ends.iter().map(|e| e.zone.clone()).collect(),
-            tiles: tiles_of(input, &ends, &piece),
+        out.push(match laid {
+            Ok((ends, piece)) => Middle {
+                zones: ends.iter().map(|e| e.zone.clone()).collect(),
+                tiles: tiles_of(input, &ends, &piece),
+                plain: None,
+            },
+            Err(why) => Middle {
+                zones: Vec::new(),
+                tiles: Vec::new(),
+                plain: Some((legs[0].road, legs[0].way, why)),
+            },
         });
     }
     Ok(out)

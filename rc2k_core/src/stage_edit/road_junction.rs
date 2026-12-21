@@ -612,7 +612,7 @@ pub(super) mod tests {
         ]
     }
 
-    fn owner_1213_roads() -> Vec<(Line, Road)> {
+    pub(crate) fn owner_1213_roads() -> Vec<(Line, Road)> {
         let text = include_str!("testdata/owner_track_1213_lines.toml");
         let list = crate::stage_edit::edits::EditList::parse(text).unwrap();
         list.lines
@@ -2323,7 +2323,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "open: a fork at 15 degrees on a bend of 40 m is refused (the middle would be bent in)"]
     fn a_fork_on_a_bent_host_follows_the_hosts_curve() {
         // (A straight side road on the inside of a bend is crossed by the host's curve a few tens
         // of metres on: those are forks on the outside, and on a bend that is nearly straight.)
@@ -2516,7 +2515,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "open: a fork at 15 degrees on a bend of 40 m is refused (the middle would be bent in)"]
     fn forks_and_bent_junctions_of_every_kind_have_no_overlap_in_any_band_and_no_crack() {
         let mut stages: Vec<(String, Vec<(Line, Road)>)> = Vec::new();
         for degrees in [5.0, 10.0, 15.0, 20.0, 35.0] {
@@ -2800,7 +2798,7 @@ pub(super) mod tests {
 
     /// The owner's line 5 with its sidewalks `walk` mm wide and its third point `extra` metres
     /// further along from the second.
-    fn owner_1213_with(walk: i32, extra: f64) -> Vec<(Line, Road)> {
+    pub(crate) fn owner_1213_with(walk: i32, extra: f64) -> Vec<(Line, Road)> {
         let mut roads = owner_1213_roads();
         let line = &mut roads.iter_mut().find(|r| r.0.id == 5).unwrap().0;
         for point in &mut line.points[..2] {

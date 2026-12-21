@@ -139,7 +139,8 @@ pub(super) fn claim_order(
     let mut joined = vec![vec![false; n]; n];
     // before[a][b]: a is stronger than b at some place.
     let mut before = vec![vec![false; n]; n];
-    let mut meetings = Vec::new();
+    let mut meetings: Vec<Meeting> = Vec::new();
+    let mut places: Vec<V2> = Vec::new();
     for place in net.places.iter().filter(|p| p.is_meeting()) {
         let order: Vec<usize> = place.order.iter().filter_map(|&id| index(id)).collect();
         let first = order.first().copied();
@@ -179,6 +180,7 @@ pub(super) fn claim_order(
             }
         }
         meetings.push(Meeting { legs });
+        places.push(place.at);
         for (x, &a) in order.iter().enumerate() {
             for &b in &order[x + 1..] {
                 joined[a][b] = true;
@@ -189,6 +191,29 @@ pub(super) fn claim_order(
             }
         }
     }
+    // A road's end is at one junction: where its line, taken on past the end, crosses the road
+    // it ends on a second time (a road that turns by its end), the end is the leg of the
+    // junction nearest it, and a junction left with one road's legs alone is none.
+    for road in 0..n {
+        for end in 0..2 {
+            let own = preps[road]
+                .centre
+                .at(if end == 0 { 0.0 } else { preps[road].length });
+            let has = |m: &Meeting| m.legs.iter().any(|l| l.road == road && l.end == Some(end));
+            let nearest = (0..meetings.len())
+                .filter(|&m| has(&meetings[m]))
+                .min_by(|&a, &b| dist(places[a], own).total_cmp(&dist(places[b], own)));
+            let Some(nearest) = nearest else { continue };
+            for (m, meeting) in meetings.iter_mut().enumerate() {
+                if m != nearest {
+                    meeting
+                        .legs
+                        .retain(|l| !(l.road == road && l.end == Some(end)));
+                }
+            }
+        }
+    }
+    meetings.retain(|m| m.legs.iter().any(|l| l.road != m.legs[0].road));
     let key = |a: usize| (!preps[a].road.main, preps[a].id);
     let mut rank = vec![0usize; n];
     let mut left: Vec<usize> = (0..n).collect();
@@ -289,28 +314,87 @@ fn crossing(p0: V2, p1: V2, q0: V2, q1: V2) -> Option<f64> {
     ((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)).then_some(t)
 }
 
-/// How far from the middle of a patch the gaps are looked for, in metres.
+/// How far from the middle line of a patch's roads the gaps are looked for, in metres: the places
+/// looked from lie this far apart along each road (less than the ground's outer edge is from the
+/// road's middle: that edge is open where a stage has no land).
 const GAP_REACH: f64 = 30.0;
+/// How far inside the outer edge of a road's ground and inside the road's ends a gap lies that is
+/// told of, in metres: those edges are open where a stage has no land or the road ends in nothing.
+const GAP_EDGE: f64 = 1.0;
+/// How much further than `GAP_REACH` the faces are taken that may close a gap, in metres.
+const GAP_NEIGHBOURS: f64 = 10.0;
 
 /// A warning for each patch the built course has a gap in (where the sky may show), found by the
-/// gap finder of the Gaps view: a face beside the road too steep for the gap finder's flat faces to
-/// close it (a road far above or below its side road's ground).
+/// gap finder of the Gaps view along the stretches of the patch's roads: a face beside the road too
+/// steep for the gap finder's flat faces to close it (a road far above or below its side road's
+/// ground).
 pub(super) fn gap_warnings(
     image: &super::image::CourseImage,
     report: &Report,
     preps: &[Prep],
+    laid: &[Laid],
 ) -> Vec<super::trouble::Warning> {
-    let drawn: Vec<u32> = (0..image.faces.len() as u32)
-        .filter(|&n| super::image::is_drawn(&image.faces[n as usize]))
-        .collect();
+    // Whether a place lies within what the patch's roads laid between them: on a road or its
+    // verge, or on the ground of two of the roads (the ground of one road alone ends in an open
+    // edge, also where it is narrowed on the inside of a corner).
+    let within = |stretches: &[(usize, f64, f64)], at: V2| {
+        let mut grounds: Vec<usize> = Vec::new();
+        for &(road, _, _) in stretches {
+            let prep = &preps[road];
+            let (way, off) = super::road_line::nearest_on(prep, at);
+            if way < GAP_EDGE || way > prep.length - GAP_EDGE {
+                continue;
+            }
+            let along = &laid[road].along;
+            let cut = along
+                .partition_point(|&w| w < way)
+                .min(along.len().saturating_sub(1));
+            let (inner, ground) = laid[road].shape[cut];
+            if off < inner[0].min(inner[1]) + GAP_EDGE {
+                return true;
+            }
+            if off < (inner[0] + ground[0]).min(inner[1] + ground[1]) - GAP_EDGE
+                && !grounds.contains(&road)
+            {
+                grounds.push(road);
+            }
+        }
+        grounds.len() > 1
+    };
     report
         .spots
         .iter()
-        .filter_map(|&(road, way, at)| {
-            let prep = &preps[road];
-            let found = super::gaps::gaps(image, (at[0], at[1]), GAP_REACH, &drawn);
+        .filter_map(|stretches| {
+            let &(road, from, to) = stretches.first()?;
+            let mut centres: Vec<(f64, f64)> = Vec::new();
+            for &(road, from, to) in stretches {
+                let prep = &preps[road];
+                let (from, to) = (from.clamp(0.0, prep.length), to.clamp(0.0, prep.length));
+                let steps = ((to - from) / GAP_REACH).ceil().max(1.0) as usize;
+                for k in 0..=steps {
+                    let at = prep.centre.at(from + (to - from) * k as f64 / steps as f64);
+                    centres.push((at[0], at[1]));
+                }
+            }
+            let faces = super::gaps::faces_near_any(image, &centres, GAP_REACH + GAP_NEIGHBOURS);
+            let mut found: Vec<super::gaps::Gap> = Vec::new();
+            for &centre in &centres {
+                for gap in super::gaps::gaps(image, centre, GAP_REACH, &faces) {
+                    let middle = [
+                        0.5 * (gap.from[0] + gap.to[0]),
+                        0.5 * (gap.from[2] + gap.to[2]),
+                    ];
+                    if !found.contains(&gap) && within(stretches, middle) {
+                        found.push(gap);
+                    }
+                }
+            }
             let first = found.first()?;
-            let spot = prep.centre.spot(way.clamp(0.0, prep.length)).on(prep.id);
+            let prep = &preps[road];
+            let spot = prep
+                .centre
+                .spot((0.5 * (from + to)).clamp(0.0, prep.length))
+                .on(prep.id);
             Some(super::trouble::Warning::new(
                 spot,
                 format!(
@@ -560,9 +644,11 @@ pub struct Report {
     pub corners: usize,
     /// The places of the fords that lie in a patch: the road, the way along it.
     pub fords: Vec<(usize, f64)>,
-    /// Where each patch is: the strongest road in it and the way along that road of the middle of
-    /// its stretch, with the middle's place in metres.
-    pub spots: Vec<(usize, f64, V2)>,
+    /// The junctions laid with no middle: the road, the way along it, and why.
+    pub plain: Vec<(usize, f64, String)>,
+    /// Where each patch is: the stretches of its roads laid again, strongest road first (the road,
+    /// and the ways along it the stretch begins and ends at).
+    pub spots: Vec<Vec<(usize, f64, f64)>>,
     /// Points of the roads' own faces that were joined into another's (the first goes into the
     /// second), as numbers among the points of all the roads.
     pub joins: Vec<(u32, u32)>,
@@ -1147,15 +1233,14 @@ fn wedge_tiles(
                 let o = (q[0] - at[0]) * n[0] + (q[1] - at[1]) * n[1];
                 sign * o * tan
             };
-            let (ta, tb) = (reach(a), reach(b));
-            if ta.abs().max(tb.abs()) > MOST_WEDGE {
-                return Err(EditError::new(format!(
-                    "a square corner at x {:.0} m, z {:.0} m turns too sharply: its wedge would reach {:.0} m along the road",
-                    at[0],
-                    at[1],
-                    ta.abs().max(tb.abs())
-                )));
-            }
+            // A wedge reaches no further than `MOST_WEDGE` along its leg: past that (a wide band
+            // on the outside of a very sharp corner) its line ends short of the line that halves
+            // the corner, and the corner's point is cut off square across that line.
+            let (whole_a, whole_b) = (reach(a), reach(b));
+            let (ta, tb) = (
+                whole_a.clamp(-MOST_WEDGE, MOST_WEDGE),
+                whole_b.clamp(-MOST_WEDGE, MOST_WEDGE),
+            );
             let moved = |c: Point, d: f64| -> Point {
                 let q = metres(c);
                 let k = if ahead { d } else { -d };
@@ -1166,6 +1251,36 @@ fn wedge_tiles(
                 ]
             };
             let (na, nb) = (moved(a, ta), moved(b, tb));
+            // The piece between the two legs' wedges where a line ends short: from each line's
+            // end on this leg to its end on the other, which lies as far beyond the halving line.
+            if ahead && (whole_a > MOST_WEDGE || whole_b > MOST_WEDGE) && whole_b >= 0.0 {
+                let across = |c: Point, whole: f64, got: f64| -> Point {
+                    let q = metres(moved(c, whole));
+                    // (The other leg's line leaves the halving line the other way along it.)
+                    let back = whole - got;
+                    [
+                        ((q[0] + m.tout[0] * back) * f64::from(UNIT)).round() as i32,
+                        c[1],
+                        ((q[1] + m.tout[1] * back) * f64::from(UNIT)).round() as i32,
+                    ]
+                };
+                let (oa, ob) = (across(a, whole_a, ta), across(b, whole_b, tb));
+                out.push(Tile {
+                    road,
+                    face: f,
+                    corners: None,
+                    pts: [na, oa, nb, ob],
+                    proto: Some(proto),
+                    rows: None,
+                    fill: Vec::new(),
+                    cuts: vec![[na, oa]],
+                    band: face.band,
+                    look: face.look,
+                    opacity: face.opacity,
+                    priority: 0,
+                    piece: None,
+                });
+            }
             let centre: Point = [
                 (at[0] * f64::from(UNIT)).round() as i32,
                 a[1],
@@ -1391,7 +1506,10 @@ pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Repo
     }
     let mut out_faces: Vec<LaidFace> = Vec::new();
     let mut sources: Vec<(usize, usize)> = Vec::new();
-    let mut report = Report::default();
+    let mut report = Report {
+        plain: middles.iter().filter_map(|m| m.plain.clone()).collect(),
+        ..Report::default()
+    };
     let mut pictures: Vec<(usize, PictureCorners)> = Vec::new();
     for (road, laid) in input.laid.iter().enumerate() {
         for (f, face) in laid.faces.iter().enumerate() {
@@ -1431,7 +1549,8 @@ pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Repo
     }
     let nominal: Vec<f64> = input.laid.iter().map(|l| tile_length(&l.along)).collect();
     let mut made: Vec<Made> = Vec::new();
-    let mut laid_middles = vec![false; middles.len()];
+    // (A junction with no middle has none to lay.)
+    let mut laid_middles: Vec<bool> = middles.iter().map(|m| m.plain.is_some()).collect();
     for members in patches.values() {
         work.look()?;
         let mut tiles: Vec<Tile> = Vec::new();
@@ -1516,19 +1635,22 @@ pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Repo
         });
         report.patches += 1;
         report.tiles += tiles.len();
-        if let Some(&k) = members.iter().min_by_key(|&&k| input.rank[nodes[k].road]) {
-            let nd = &nodes[k];
-            let along = &input.laid[nd.road].along;
-            let way = 0.5 * (along[nd.lo] + along[(nd.hi + 1).min(along.len() - 1)]);
-            let at = tiles
+        let mut strongest_first = members.clone();
+        strongest_first.sort_by_key(|&k| input.rank[nodes[k].road]);
+        report.spots.push(
+            strongest_first
                 .iter()
-                .find(|t| t.road == nd.road)
-                .map_or([0.0, 0.0], |t| {
-                    let c = t.pts.map(metres);
-                    [(c[0][0] + c[3][0]) / 2.0, (c[0][1] + c[3][1]) / 2.0]
-                });
-            report.spots.push((nd.road, way, at));
-        }
+                .map(|&k| {
+                    let nd = &nodes[k];
+                    let along = &input.laid[nd.road].along;
+                    (
+                        nd.road,
+                        along[nd.lo],
+                        along[(nd.hi + 1).min(along.len() - 1)],
+                    )
+                })
+                .collect(),
+        );
         let fixed_at: BTreeMap<Pt, (usize, u32)> = {
             let mut m = BTreeMap::new();
             for t in &tiles {
