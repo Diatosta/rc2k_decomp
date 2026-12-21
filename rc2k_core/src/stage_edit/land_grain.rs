@@ -1296,9 +1296,12 @@ pub(super) mod tests {
         // the faces of every junction are others. The 14 December track's was taken again when a
         // face's own corner all but on its edge was no longer taken as a point of that edge (two
         // pieces of ground there were each laid twice, once turned over: 5064 faces, now 5061).
+        // Both were taken again when the zone of a square corner whose legs curve came to run as
+        // far along them as their ground reaches the line that halves it (21567 faces now 21574,
+        // and 5061 now 5062; nothing lies on anything either way).
         let golden = [
-            ("1219", 0xef64_603d_7e12_a1d1_u64),
-            ("1214", 0xc991_d5a3_5fdd_7a65),
+            ("1219", 0x40ed_ff17_1744_240a_u64),
+            ("1214", 0xfdad_b362_8530_9146),
         ];
         let mut changed = Vec::new();
         for (name, hash) in golden {
