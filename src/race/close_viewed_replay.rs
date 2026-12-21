@@ -16,6 +16,8 @@ pub fn close_viewed_replay(race: &Race) -> Result<(), Refused> {
         }
         // The changes a replay brought to its cars end with it.
         crate::programs::race_setup::race_over();
+        // So do its arcade level's settings.
+        crate::race::arcade_level::clear_for_replay();
     }
     Ok(())
 }
