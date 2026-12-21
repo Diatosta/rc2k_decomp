@@ -803,7 +803,10 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
         &mut tool.strength,
     );
     if ui.is_item_hovered() {
-        super::hint::tip(ui, "How strongly each stroke moves the ground.");
+        super::hint::tip(
+            ui,
+            "How much the ground moves for each drag, or each second of brushing. 1 is the normal pace; up to 3 is faster, 0.1 is slow and fine.",
+        );
     }
     ui.checkbox(
         "Include the ground beyond the course##sculpt",

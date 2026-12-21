@@ -2417,7 +2417,7 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "How far apart the timed splits are along the road, from the start (at least 100 m). A split you place on a point is kept besides these.",
+                "How far apart the timed splits are along the road, from the start (at least 100 m). A split you place on a point is kept as well.",
             );
         }
         if let Some(mm) = typed {
