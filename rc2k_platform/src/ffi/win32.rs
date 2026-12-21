@@ -501,7 +501,7 @@ pub fn thread_cycles() -> Option<u64> {
     let done = unsafe {
         windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime(
             windows_sys::Win32::System::Threading::GetCurrentThread(),
-            &mut cycles,
+            &raw mut cycles,
         )
     };
     (done != 0).then_some(cycles)

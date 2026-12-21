@@ -603,8 +603,9 @@ impl Files for SlowFiles {
         self.loads.fetch_add(1, Ordering::Relaxed);
         match self.load {
             Load::Waits => std::thread::sleep(SLOW_LOAD),
+            // Its own processor time, however busy the machine is with other work.
             Load::Works => {
-                let begun = Instant::now();
+                let begun = crate::platform::thread_clock::CpuStamp::now();
                 while begun.elapsed() < SLOW_LOAD {
                     std::hint::spin_loop();
                 }
@@ -717,12 +718,13 @@ fn a_call_that_waits_is_not_stopped_for_its_time() {
         time: Duration::from_millis(100),
         ..quick()
     };
-    let mut runtimes: Vec<Arc<dyn ProgramRuntime + Send + Sync>> =
-        vec![Arc::new(super::interpreter::Interpreter::new())];
-    #[cfg(compiled_programs)]
-    runtimes.push(Arc::new(super::compiled::Compiled::new(
-        super::compiled::Metering::Engine,
-    )));
+    let runtimes: [Arc<dyn ProgramRuntime + Send + Sync>; _] = [
+        Arc::new(super::interpreter::Interpreter::new()),
+        #[cfg(compiled_programs)]
+        Arc::new(super::compiled::Compiled::new(
+            super::compiled::Metering::Engine,
+        )),
+    ];
     for runtime in runtimes {
         let loads = Arc::new(AtomicU32::new(0));
         let files = Box::new(SlowFiles {
