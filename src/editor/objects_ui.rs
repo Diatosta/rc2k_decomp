@@ -382,7 +382,8 @@ pub(super) fn turning_note(editor: &Editor) -> String {
     };
     let now = match turning.axis {
         Axis::Upright => format!("{:.0} degrees", tool.degrees),
-        Axis::Level(_) => format!("{:.0} degrees", turning.amount),
+        Axis::Level(_) if turning.absolute => format!("tip set to {:.0} degrees", turning.amount),
+        Axis::Level(_) => format!("{:.0} degrees more", turning.amount),
         Axis::Size => format!(
             "x{:.2}",
             rc2k_core::stage_edit::object_pose::times_of_size(turning.amount.round() as u8)

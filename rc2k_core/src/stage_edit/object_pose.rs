@@ -7,6 +7,13 @@
 //! followed by one tip about a level line), so a tip about x or z of an object that leans already
 //! is made exactly: the new lean and its heading take the way the object's own up now points, and
 //! the turn about the vertical takes the rest. Only the bytes round it (a 256th of a turn).
+//!
+//! A tip is set two ways. `tipped` adds a tip to the pose (the mouse and the wheel: so many degrees
+//! more). `tipped_to` sets the tip about an axis to a number (a typed value): the *tip about an axis*
+//! (`tip_of`) is the angle, in the plane of that axis and the vertical, at which the object's up
+//! leans from the vertical. The tip about x is the angle of the up seen along x (positive: up
+//! toward -z), about z the angle of the up seen along z (positive: up toward -x); an object tipped
+//! about one axis only has that tip equal to its lean. Setting one keeps the other.
 
 use super::image::FaceBytes;
 use super::look::{OBJECT_LEAN, OBJECT_LEAN_HEADING, OBJECT_SIZE, OBJECT_YAW};
@@ -122,6 +129,110 @@ pub fn tipped(pose: Pose, axis: LevelAxis, degrees: f64) -> Pose {
     let tip = lean_rows(degrees.to_radians(), axis.heading());
     from_rows(&then(&rows(pose), &tip), pose.size)
 }
+
+/// The tip of `pose` about the course's level `axis`, in degrees (-180 up to 180): the angle from
+/// the vertical, in the plane of that axis and the vertical, of the object's up (see the module).
+/// An up that lies level along the other axis has no tip about this one: 0.
+pub fn tip_of(pose: Pose, axis: LevelAxis) -> f64 {
+    let up = rows(pose)[1];
+    let (side, _) = tip_components(axis);
+    if (up[side] * up[side] + up[1] * up[1]).sqrt() < UPRIGHT {
+        return 0.0;
+    }
+    portable::atan2(-up[side], up[1]).to_degrees()
+}
+
+/// The component of the up that `axis` tips it into, and the one of the other level axis.
+fn tip_components(axis: LevelAxis) -> (usize, usize) {
+    match axis {
+        LevelAxis::X => (2, 0),
+        LevelAxis::Z => (0, 2),
+    }
+}
+
+/// `pose` with its tip about the course's level `axis` set to `degrees`, the tip about the other
+/// level axis kept (as the tilt of the up seen along it, up to half a turn: an object set upside
+/// down keeps the other tip's way, not its side). The object swings the shortest way, so its turn
+/// about its own up is kept as far as the record allows. The size is kept. Near a quarter turn the
+/// up is almost along the axis it is set into and the other tip is only as exact as the record's
+/// bytes (a 256th of a turn) make it. Where the up lies
+/// level along the other axis (that tip a quarter turn) the tip about `axis` cannot be told, and
+/// the up stays level.
+pub fn tipped_to(pose: Pose, axis: LevelAxis, degrees: f64) -> Pose {
+    let m = rows(pose);
+    let old = m[1];
+    let (set, kept) = tip_components(axis);
+    // The kept tip as a direction in the plane of the other axis and the vertical, with the
+    // vertical's side up (a half turn of it is the same tilt).
+    let (mut beside, mut high) = (old[kept], old[1]);
+    if high < 0.0 || (high == 0.0 && beside < 0.0) {
+        (beside, high) = (-beside, -high);
+    }
+    let along = (beside * beside + high * high).sqrt();
+    let (beside, high) = if along < UPRIGHT {
+        (0.0, 1.0)
+    } else {
+        (beside / along, high / along)
+    };
+    let (sin, cos) = portable::sin_cos(degrees.to_radians());
+    let mut up = [0.0; 3];
+    up[kept] = cos * beside;
+    up[1] = cos * high;
+    up[set] = -sin * high;
+    let length = (up[0] * up[0] + up[1] * up[1] + up[2] * up[2]).sqrt();
+    if length < UPRIGHT {
+        // A quarter turn about both: the up lies along the axis it is tipped into.
+        up = [0.0; 3];
+        up[set] = -sin;
+    } else {
+        up = up.map(|c| c / length);
+    }
+    from_rows(&then(&m, &swing(old, up)), pose.size)
+}
+
+/// The turn (rows) about the world that takes the unit vector `from` the shortest way to the unit
+/// vector `to`.
+fn swing(from: [f64; 3], to: [f64; 3]) -> Rows {
+    let cross = [
+        from[1] * to[2] - from[2] * to[1],
+        from[2] * to[0] - from[0] * to[2],
+        from[0] * to[1] - from[1] * to[0],
+    ];
+    let dot: f64 = (0..3).map(|k| from[k] * to[k]).sum();
+    let sine = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+    let axis = if sine < UPRIGHT {
+        if dot > 0.0 {
+            return IDENTITY;
+        }
+        // Turned end for end: any line across `from`; the world axis it is least along.
+        let least = (0..3)
+            .min_by(|&a, &b| from[a].abs().total_cmp(&from[b].abs()))
+            .unwrap_or(0);
+        let mut other = [0.0; 3];
+        other[least] = 1.0;
+        let across = [
+            from[1] * other[2] - from[2] * other[1],
+            from[2] * other[0] - from[0] * other[2],
+            from[0] * other[1] - from[1] * other[0],
+        ];
+        let long = (across[0] * across[0] + across[1] * across[1] + across[2] * across[2]).sqrt();
+        across.map(|c| c / long)
+    } else {
+        cross.map(|c| c / sine)
+    };
+    let (s, c) = (sine, dot);
+    let t = 1.0 - c;
+    let [x, y, z] = axis;
+    // The usual axis-and-angle matrix for a column; transposed, it turns rows.
+    let columns = [
+        [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+        [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+        [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
+    ];
+    transposed(&columns)
+}
+
+const IDENTITY: Rows = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// Three rows of a turn: a point (a row) times it, as `objects::Turn` and the game turn.
 type Rows = [[f64; 3]; 3];
@@ -335,5 +446,123 @@ mod tests {
         assert_eq!(canonical, pose(9, 6, 138));
         assert!(apart(&rows(past), &rows(canonical)) < 1e-9);
         assert_eq!(pose(9, 128, 10).canonical(), pose(9, 128, 10));
+    }
+
+    /// How far a tip read back can be from the one set: the lean and its heading are bytes.
+    const TIP_ROUND: f64 = 2.5;
+
+    /// The angle between two tips (degrees), whole turns left out.
+    fn tips_apart(a: f64, b: f64) -> f64 {
+        let d = (a - b).rem_euclid(360.0);
+        d.min(360.0 - d)
+    }
+
+    #[test]
+    fn the_tip_of_a_tipped_object_is_the_tip_made() {
+        for degrees in [
+            -170.0, -90.0, -45.0, -10.0, 0.0, 20.0, 60.0, 90.0, 135.0, 180.0,
+        ] {
+            for axis in [LevelAxis::X, LevelAxis::Z] {
+                let p = tipped(pose(33, 0, 0), axis, degrees);
+                assert!(
+                    tips_apart(tip_of(p, axis), degrees) < TIP_ROUND,
+                    "{axis:?} {degrees}: {p:?} {}",
+                    tip_of(p, axis)
+                );
+            }
+        }
+        assert_eq!(tip_of(pose(5, 0, 0), LevelAxis::X), 0.0);
+        // Seen along an axis the tip about the other is nothing: an object tipped about z only.
+        let about_z = tipped(pose(0, 0, 0), LevelAxis::Z, 40.0);
+        assert!(tip_of(about_z, LevelAxis::X).abs() < TIP_ROUND);
+    }
+
+    #[test]
+    fn a_typed_tip_sets_the_tip_and_does_not_add_to_it() {
+        let once = tipped(pose(0, 0, 0), LevelAxis::X, 30.0);
+        // The mouse's tip adds; the typed one sets.
+        let more = tipped(once, LevelAxis::X, 30.0);
+        let set = tipped_to(once, LevelAxis::X, 30.0);
+        assert!(tips_apart(tip_of(more, LevelAxis::X), 60.0) < TIP_ROUND);
+        assert!(tips_apart(tip_of(set, LevelAxis::X), 30.0) < TIP_ROUND);
+        assert_eq!(set, once);
+        // The same as one tip of an upright object where only one axis is tipped.
+        let from_upright = tipped_to(pose(40, 0, 0), LevelAxis::Z, -45.0);
+        assert_eq!(from_upright, tipped(pose(40, 0, 0), LevelAxis::Z, -45.0));
+        // A tip of none stands it up again, the turn kept.
+        assert_eq!(tipped_to(once, LevelAxis::X, 0.0).lean, 0);
+        assert_eq!(tipped_to(pose(77, 0, 0), LevelAxis::X, 0.0), pose(77, 0, 0));
+    }
+
+    #[test]
+    fn a_typed_tip_keeps_the_tip_about_the_other_axis() {
+        for kept in [-70.0, -30.0, 0.0, 15.0, 55.0, 80.0] {
+            for set in [-170.0, -100.0, -45.0, 0.0, 10.0, 60.0, 89.0, 120.0, 180.0] {
+                for (first, second) in [(LevelAxis::Z, LevelAxis::X), (LevelAxis::X, LevelAxis::Z)]
+                {
+                    let start = tipped_to(pose(90, 0, 0), first, kept);
+                    let end = tipped_to(start, second, set);
+                    assert!(
+                        tips_apart(tip_of(end, second), set) < TIP_ROUND,
+                        "{second:?} {set} after {first:?} {kept}: {end:?} reads {}",
+                        tip_of(end, second)
+                    );
+                    // The kept tip is kept up to half a turn (an object set upside down); near a
+                    // quarter turn of the set tip the up is almost along that axis and the other
+                    // tip is only as exact as the record's bytes make it, so it is not asked.
+                    if portable::sin_cos(set.to_radians()).1.abs() < 0.3 {
+                        continue;
+                    }
+                    let after = tip_of(end, first);
+                    assert!(
+                        tips_apart(after, kept) < TIP_ROUND
+                            || tips_apart(after, kept + 180.0) < TIP_ROUND,
+                        "{first:?} {kept} then {second:?} {set}: {end:?} reads {after}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn setting_a_tip_swings_the_object_the_short_way() {
+        // The up of the result is where the set tips put it, and the size is kept.
+        let big = Pose {
+            size: 40,
+            ..pose(200, 30, 100)
+        };
+        let end = tipped_to(big, LevelAxis::X, 25.0);
+        assert_eq!(end.size, 40);
+        assert!(tips_apart(tip_of(end, LevelAxis::X), 25.0) < TIP_ROUND);
+        // A tip typed again, whatever the pose in between, gives the same pose.
+        let again = tipped_to(tipped_to(big, LevelAxis::X, -50.0), LevelAxis::X, 25.0);
+        assert!(apart(&rows(end), &rows(again)) < 2.0 * BYTES_ROUND);
+        // Upside down to upright: the up turned end for end is still a turn.
+        let flipped = tipped_to(pose(0, 128, 0), LevelAxis::X, 0.0);
+        assert_eq!(flipped.lean, 0);
+        // A quarter turn about both: the object lies along the axis it is set into.
+        let flat = tipped_to(
+            tipped(pose(0, 0, 0), LevelAxis::Z, 90.0),
+            LevelAxis::X,
+            90.0,
+        );
+        assert!(rows(flat)[1][2].abs() > 0.99, "{flat:?}");
+    }
+
+    #[test]
+    fn the_swing_takes_the_up_to_its_place() {
+        for from in [[0.0, 1.0, 0.0], [0.6, 0.0, 0.8], [0.0, -1.0, 0.0]] {
+            for to in [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, -1.0],
+                [0.0, -1.0, 0.0],
+            ] {
+                let got = apply(&swing(from, to), from);
+                for k in 0..3 {
+                    assert!((got[k] - to[k]).abs() < 1e-9, "{from:?} {to:?} {got:?}");
+                }
+            }
+        }
     }
 }
