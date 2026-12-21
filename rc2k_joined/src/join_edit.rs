@@ -1463,13 +1463,18 @@ impl Hasher for Cheap {
 }
 
 /// What finds faces by their names in a course that changes as the edits are applied: a made face
-/// is found by where its centre is now. What it finds them in is made when a name first needs it
-/// (an entry that names a stage's face has no use for the made faces' cells, and a course has more
-/// than a hundred thousand faces to look through).
+/// is found by where its centre is now, and by the picture it had when the name was written (a
+/// name says the picture the face had then, and an entry before may have changed it since). What
+/// it finds them in is made when a name first needs it (an entry that names a stage's face has no
+/// use for the made faces' cells, and a course has more than a hundred thousand faces to look
+/// through).
 struct Finder<'a> {
     frame: &'a RouteFrame,
     by_origin: OnceCell<ByOrigin>,
     made: OnceCell<MadeCells>,
+    /// The pictures (table entries) a face had before an entry of the document changed its own
+    /// picture, by face number: a name written before that change still says one of them.
+    former: HashMap<usize, Vec<u16>>,
     /// The objects of the course (the markers), by face number, and those taken away since.
     objects: OnceCell<Vec<usize>>,
     gone: Vec<usize>,
@@ -1481,9 +1486,27 @@ impl<'a> Finder<'a> {
             frame,
             by_origin: OnceCell::new(),
             made: OnceCell::new(),
+            former: HashMap::new(),
             objects: OnceCell::new(),
             gone: Vec::new(),
         }
+    }
+
+    /// Face `n` was of picture `was` before an entry changed its own picture: the names that are
+    /// still to be read and say `was` mean it, not a face of that picture lying beside it (the two
+    /// faces of a thin wall, a road's ground and the land under it).
+    fn retextured(&mut self, n: usize, was: u16) {
+        let list = self.former.entry(n).or_default();
+        if !list.contains(&was) {
+            list.push(was);
+        }
+    }
+
+    /// Whether the name's picture `kind` is face `n`'s: its own, or one it had before an entry of
+    /// the document changed it.
+    fn has_picture(&self, image: &CourseImage, n: usize, kind: u16) -> bool {
+        texture_of(&image.faces[n]) == kind
+            || self.former.get(&n).is_some_and(|l| l.contains(&kind))
     }
 
     /// The object whose place is nearest `at` (metres), within `OBJECT_WITHIN`, not one taken away.
@@ -1719,7 +1742,7 @@ impl<'a> Finder<'a> {
                     if d > FIND_WITHIN {
                         continue;
                     }
-                    if texture_of(&image.faces[n]) == kind {
+                    if self.has_picture(image, n, kind) {
                         of_kind.push((d, n));
                     } else if d <= SAME_CENTRE {
                         any.push((d, n));
@@ -1970,6 +1993,16 @@ pub fn apply_hiding_with(
         }
     }
     done
+}
+
+/// Face `n`'s own picture and its second set (table entries), the finder told when the first
+/// changed: names written before that still say the old one.
+fn set_pictures(image: &mut CourseImage, finder: &mut Finder, n: usize, first: u16, second: u16) {
+    let was = texture_of(&image.faces[n]);
+    set_textures(&mut image.faces[n], first, second);
+    if was != first {
+        finder.retextured(n, was);
+    }
 }
 
 /// The faces `keys` name, all found before any is changed (one that is not there refuses the whole
@@ -2317,8 +2350,10 @@ fn apply_one(
                 // As the editor's own texture change: both triangles take it when the face has a
                 // second texture of its own.
                 let second = second_texture_of(&image.faces[n]);
-                set_textures(
-                    &mut image.faces[n],
+                set_pictures(
+                    image,
+                    finder,
+                    n,
                     slot,
                     if second == 0 || *first_only || slot == 0 {
                         second
@@ -2427,9 +2462,9 @@ fn apply_one(
             let (first, second) = (slot(look.texture)?, slot(look.over_texture)?);
             let found = find_all(image, finder, faces, &find)?;
             for n in found {
+                set_pictures(image, finder, n, first, second);
                 let face = &mut image.faces[n];
                 face[0] = look.type_byte;
-                set_textures(face, first, second);
                 face[2..4].copy_from_slice(&look.switches.to_le_bytes());
                 face[0x20] = look.over_type_byte;
                 set_second_opacity(face, look.opacity);
@@ -2449,7 +2484,7 @@ fn apply_one(
                 texture_of(&image.faces[f]),
                 second_texture_of(&image.faces[f]),
             );
-            set_textures(&mut image.faces[n], texture, second);
+            set_pictures(image, finder, n, texture, second);
         }
         Edit::Quad {
             like,
@@ -3501,6 +3536,70 @@ mod tests {
         assert_eq!(at(two, 2), first);
         assert_eq!(at(one, 2), first);
         assert_eq!(at(2, 0), first);
+    }
+
+    /// A made face and a copy of it `UNIT * 3 / 10` (0.3 m) above, as a thin wall's two faces
+    /// lie: both of picture 1, their light 100 at each corner. Returns the course and the two
+    /// faces' numbers.
+    fn two_faces_of_one_picture_a_hand_apart() -> (CourseImage, [usize; 2]) {
+        let mut image = straight(8, 0, 0);
+        let front = 2;
+        set_textures(&mut image.faces[front], 1, 0);
+        image.faces[front][LIGHTS_AT..LIGHTS_AT + 4].fill(100);
+        let mut behind = image.faces[front];
+        for k in 0..4 {
+            let point = image.points[dword(&image.faces[front], 4 + 4 * k) as usize];
+            set_dword(&mut behind, 4 + 4 * k, image.points.len() as u32);
+            image
+                .points
+                .push([point[0], point[1] + UNIT * 3 / 10, point[2]]);
+        }
+        image.faces.push(behind);
+        let behind = image.faces.len() - 1;
+        (image, [front, behind])
+    }
+
+    #[test]
+    fn a_look_given_in_steps_reaches_the_face_named_and_not_the_one_beside_it_of_the_old_picture() {
+        let frame = frame(8);
+        let (mut image, [front, behind]) = two_faces_of_one_picture_a_hand_apart();
+        // The editor names the face it gives a look to as it is when the player clicks: its
+        // centre to the centimetre and its picture, 1. Every step of the gift names it so, the
+        // picture's own entry being the first of them.
+        let centre = centre_of(&image, &image.faces[front])
+            .unwrap()
+            .map(|v| (v * 100.0).round() / 100.0);
+        let named = FaceKey::Centre {
+            at: centre,
+            kind: 1,
+        };
+        let texture = Edit::FacesTexture {
+            faces: vec![named.clone()],
+            kind: 200,
+            first_only: true,
+            orders: [None; 2],
+            record: None,
+        };
+        let light = Edit::CornerLight {
+            corners: vec![CornerKey {
+                face: named,
+                corner: 0,
+            }],
+            light: LightBy::To(7),
+        };
+        applied(&mut image, &[edit(texture), edit(light)], &frame);
+        // Entry 2 of the table is kind 200.
+        assert_eq!(texture_of(&image.faces[front]), 2);
+        assert_eq!(texture_of(&image.faces[behind]), 1);
+        assert_eq!(
+            image.faces[front][LIGHTS_AT..LIGHTS_AT + 4],
+            [7, 100, 100, 100]
+        );
+        assert_eq!(
+            image.faces[behind][LIGHTS_AT..LIGHTS_AT + 4],
+            [100; 4],
+            "the face beside it was not given the light"
+        );
     }
 
     #[test]

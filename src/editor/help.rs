@@ -140,7 +140,7 @@ const TOPICS: [Topic; 28] = [
         name: "Paint and the eyedropper",
         blocks: &[Block::Bullets(&[
             "Eyedropper (hold I): click a face to take its whole look (picture, how it lies, the corner lights, the switches). The Paint and eyedropper window lists it with a tick for each part to give: picture, lay, light, switches. Then a plain click on a face gives it the ticked parts; Escape puts the eyedropper down so that clicks pick again.",
-            "Paint mode (hold X): press the left button over the course and sweep. A ring shows the brush (the wheel sets its radius while X is held); the faces it touches are lit. A stroke gives the picture chosen in the Textures window, the taken look, a step lighter or darker, or one set light.",
+            "Paint mode (hold X): press the left button over the course and sweep. A ring shows the brush (the wheel sets its radius while X is held, down to 1 cm and then the face-only brush, which covers the face under the mouse alone); the faces it touches are lit. A stroke gives the picture chosen in the Textures window, the taken look, a step lighter or darker, or one set light.",
             "Nothing changes until the button is let go; the whole sweep is then one step of undo. The right button or Escape gives a stroke up.",
             "X and I are also the grab's axis keys: while a grab goes on they only lock it.",
         ])],

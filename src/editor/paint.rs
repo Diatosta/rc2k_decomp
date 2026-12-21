@@ -11,7 +11,7 @@ use super::give::{Gift, give};
 use super::panel::{Screen, game_place};
 use super::state::Editor;
 use crate::input::held_keys::is_down;
-use crate::platform::ffi::imgui::ui::{Condition, MouseButton, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{Condition, MouseButton, SliderFlags, Ui, WindowFlags};
 use rc2k_core::stage_edit::dropper::{Parts, Taken};
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::light::LightEdit;
@@ -31,6 +31,8 @@ const NOTCH: f32 = 1.15;
 const FINE_NOTCH: f32 = 1.03;
 /// The ring's segments.
 const RING: usize = 64;
+/// The dot the face-only brush is drawn as, its radius in pixels.
+const FACE_ONLY_DOT: f32 = 5.0;
 const RING_COLOUR: [f32; 4] = [0.4, 0.9, 1.0, 0.95];
 const STROKE_COLOUR: [f32; 4] = [1.0, 0.85, 0.2, 0.95];
 
@@ -307,9 +309,8 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) -> bool {
             } else {
                 NOTCH
             };
-            editor.paint.radius =
-                (editor.paint.radius * step.powi(notches)).clamp(*RADIUS.start(), *RADIUS.end());
-            editor.message = format!("brush radius {:.1} m", editor.paint.radius);
+            editor.paint.radius = rules::wheel_radius(editor.paint.radius, notches, step);
+            editor.message = format!("brush: {}", rules::radius_text(editor.paint.radius));
         }
         if ui.is_mouse_clicked(MouseButton::Left) {
             begin(editor);
@@ -357,8 +358,9 @@ fn refresh_hover(editor: &mut Editor, screen: &Screen, at: [f32; 2], wanted: boo
                 .faces
                 .get(hover.face as usize)
                 .and_then(|f| Surface::of(&editor.image, f));
-            rules::covered(
+            rules::brush_faces(
                 &editor.image,
+                hover.face,
                 hover.centre,
                 f64::from(editor.paint.radius),
                 surface,
@@ -440,17 +442,33 @@ fn follow(editor: &mut Editor) {
         editor.paint.going = Some(going);
         return;
     }
-    let radius = f64::from(editor.paint.radius);
+    let face_only = rules::is_face_only(editor.paint.radius);
     let from = going.last;
     let length = (0..3)
         .map(|k| (hover.centre[k] - from[k]).powi(2))
         .sum::<f64>()
         .sqrt();
-    let steps = (length / (radius * 0.5)).ceil().max(1.0) as usize;
+    // A sphere is put down at half its radius apart; the face-only brush at the places between
+    // two the mouse was seen at, a good deal fewer than a metre apart (and not too many).
+    let gap = if face_only {
+        rules::POINT_STEP
+    } else {
+        f64::from(editor.paint.radius) * 0.5
+    };
+    let most = if face_only {
+        rules::MOST_POINTS
+    } else {
+        usize::MAX
+    };
+    let steps = ((length / gap).ceil().max(1.0) as usize).min(most);
     for n in 1..=steps {
         let t = n as f64 / steps as f64;
         let at = std::array::from_fn(|k| from[k] + (hover.centre[k] - from[k]) * t);
-        touch(editor, &mut going, hover.face, at);
+        if face_only && n < steps {
+            going.faces.pass(&editor.image, at, |f| live(editor, f));
+        } else {
+            touch(editor, &mut going, hover.face, at);
+        }
     }
     going.last = hover.centre;
     editor.message = format!(
@@ -527,6 +545,22 @@ pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &Editor) {
     let Some((u, v)) = plane_of(editor, face) else {
         return;
     };
+    if rules::is_face_only(tool.radius) {
+        // The face-only brush has no size: a dot where the mouse meets the face.
+        if let Some(at) = screen.on_window(std::array::from_fn(|a| {
+            (hover.centre[a] * f64::from(UNIT)) as i32
+        })) {
+            let colour = if tool.going.is_some() {
+                STROKE_COLOUR
+            } else {
+                RING_COLOUR
+            };
+            list.add_circle(at, FACE_ONLY_DOT, colour)
+                .thickness(2.0)
+                .build();
+        }
+        return;
+    }
     let radius = f64::from(tool.radius);
     let ring: Vec<[f32; 2]> = (0..=RING)
         .filter_map(|k| {
@@ -633,18 +667,25 @@ fn contents(ui: &Ui, editor: &mut Editor) {
         ui.same_line();
     }
     ui.new_line();
-    ui.slider(
-        "Brush radius (m)##paint",
-        *RADIUS.start(),
-        *RADIUS.end(),
-        &mut tool.radius,
-    );
+    // Logarithmic: fine steps among the centimetres, coarse among the tens of metres; the far
+    // left (0) is the brush that covers the face under it alone.
+    if let Ok(slider) = ui
+        .slider_config("Brush radius (m)##paint", *RADIUS.start(), *RADIUS.end())
+        .flags(SliderFlags::LOGARITHMIC | SliderFlags::ALWAYS_CLAMP)
+        .try_display_format("%.3f")
+    {
+        slider.build(&mut tool.radius);
+    }
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "The size of the brush circle. The wheel sets it while X is held.",
+            "The size of the brush circle, in metres: a sphere that covers the faces within its \
+             radius of the place the mouse points at. The wheel sets it while X is held (Shift: \
+             finer). At 0 the brush covers the face under the mouse alone, however small it is \
+             (a kerb strip, a sliver).",
         );
     }
+    ui.text_disabled(format!("Brush: {}", rules::radius_text(tool.radius)));
     if matches!(tool.what, What::Lighten | What::Darken) {
         ui.slider(
             "Light step##paint",
