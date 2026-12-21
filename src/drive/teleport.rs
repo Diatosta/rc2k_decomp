@@ -62,6 +62,10 @@ pub fn request_at(place: [f64; 4]) {
 }
 
 /// Whether a car was teleported in this race (it does not count).
+#[cfg_attr(
+    not(debug_ui),
+    allow(dead_code, reason = "only the debug window's Teleport tab asks")
+)]
 pub fn teleported() -> bool {
     TELEPORTED.load(Ordering::Relaxed)
 }
