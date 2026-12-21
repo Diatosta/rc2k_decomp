@@ -624,17 +624,27 @@ pub(super) fn divide(
         } else {
             &QUAD_EDGES
         };
-        // Each edge's points from its first corner to its second (its ends among them).
+        // Each edge's points from its first corner to its second (its ends among them). A corner
+        // of the face that lies all but on another of its edges (a face bent all but flat there,
+        // a kerb's top a hair from its foot) is no point of that edge for this face: its outline
+        // would pass the corner twice, and the pieces between would be laid once each way.
         let sides: Vec<Vec<(u32, f64)>> = edges
             .iter()
             .map(|&(i, j)| {
                 let (a, b) = (corners[i], corners[j]);
                 let mut list = vec![(a, 0.0)];
                 if let Some(inner) = edge_points.get(&edge_key(a, b)) {
+                    let others = |&&(p, _): &&(u32, f64)| !corners.contains(&p);
                     if a < b {
-                        list.extend(inner.iter().copied());
+                        list.extend(inner.iter().filter(others).copied());
                     } else {
-                        list.extend(inner.iter().rev().map(|&(p, t)| (p, 1.0 - t)));
+                        list.extend(
+                            inner
+                                .iter()
+                                .rev()
+                                .filter(others)
+                                .map(|&(p, t)| (p, 1.0 - t)),
+                        );
                     }
                 }
                 list.push((b, 1.0));
@@ -1283,12 +1293,22 @@ pub(super) mod tests {
         // All four were taken again when the replay cameras came to be laid by the road kit's rule
         // (`rc2k_roadkit::camera::place`): the faces and points before the cameras are as they were.
         // Both were taken again when the junctions came to be laid as middles the roads end at:
-        // the faces of every junction are others.
+        // the faces of every junction are others. The 14 December track's was taken again when a
+        // face's own corner all but on its edge was no longer taken as a point of that edge (two
+        // pieces of ground there were each laid twice, once turned over: 5064 faces, now 5061).
+        // Both were taken again when the zone of a square corner whose legs curve came to run as
+        // far along them as their ground reaches the line that halves it (21567 faces now 21574,
+        // and 5061 now 5062; nothing lies on anything either way).
+        // Both were taken again when the ground of a bend's leg was no longer cut short, beyond
+        // the bend's zone, halfway to the other leg where the halving line parts them (21574
+        // faces now 21569, and 5062 now 5059; the same gaps, nothing on anything).
         // The 19 December track was taken again when a corner of the land a hair off a road's
         // edge came to take the edge's height (a few corners within a centimetre of an edge moved by at most 11 mm; no face changed).
+        // With the bends and square corners above, the faces stay 21569 and 5059: the 14 December
+        // hash is as before, the 19 December one taken again (heights only).
         let golden = [
-            ("1219", 0xe517_c5e4_ff9e_bdac_u64),
-            ("1214", 0x5c5d_c6c7_237b_3653),
+            ("1219", 0x0d8e_d887_7b9c_05e7_u64),
+            ("1214", 0xcc9b_b6cc_1bfe_0a02),
         ];
         let mut changed = Vec::new();
         for (name, hash) in golden {
@@ -2034,6 +2054,48 @@ pub(super) mod tests {
                 "a piece of no area: {ring:?}"
             );
         }
+    }
+
+    #[test]
+    fn ground_made_to_meet_cuts_a_face_with_a_corner_all_but_on_its_own_edge_once() {
+        // A four-cornered face of ground at a kerb's end (side roads close together on the
+        // inside of a bend): its corner 2, the kerb's top 2 cm from its foot at corner 0, lies
+        // within a hair of its own edge from corner 0 to corner 1.
+        let ground = by_hand(
+            &[
+                [0.0, 0.0],
+                [4.247_07, 2.219_61],
+                [0.020_22, 0.005_16],
+                [1.945_33, 0.496_72],
+            ],
+            &[([0, 1, 2, 3], Band::Ground)],
+        );
+        let whole = strays(&ground).1;
+        // (Half of it is a sliver: it is cut only where points lie on its edges, and its own
+        // corner is none of them, so it stays whole.)
+        let cut = met(ground);
+        let mut seen: HashSet<Vec<u32>> = HashSet::new();
+        let mut area = 0.0;
+        for face in &cut.faces {
+            let c = face.corners;
+            let ids: Vec<u32> = if c[2] == c[3] {
+                vec![c[0], c[1], c[2]]
+            } else {
+                vec![c[0], c[1], c[3], c[2]]
+            };
+            let ring: Vec<[f64; 2]> = ids
+                .iter()
+                .map(|&p| metres(cut.points[p as usize]))
+                .collect();
+            // (The face runs clockwise, as the faces of the roads do.)
+            let turn = twice_area(&ring);
+            assert!(turn < 0.0, "a piece turned over: {ring:?}");
+            area -= turn / 2.0;
+            let mut key = ids.clone();
+            key.sort_unstable();
+            assert!(seen.insert(key), "a piece laid twice: {ring:?}");
+        }
+        assert!((area - whole).abs() < 1.0e-3, "{area}, it was {whole}");
     }
 
     #[test]

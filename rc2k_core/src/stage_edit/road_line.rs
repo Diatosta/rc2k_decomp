@@ -107,6 +107,9 @@ pub const MOST_MITRE_TURN: f64 = 2.4;
 /// and the most run of leg either side of a bend whose ground meets.
 const ZONE_REACH: f64 = SKIRT + 12.0;
 const MOST_ZONE_RUN: f64 = 150.0;
+/// How far apart the places along a square corner's legs are where their ground is looked at for
+/// meeting the line that halves the corner, in metres.
+const ZONE_STEP: f64 = 1.0;
 /// The least the inner edge of the road at a bend is from the bend's centre, in metres (the road's
 /// half width plus this is the least radius of a bend).
 pub const CORNER_EDGE: f64 = 1.0;
@@ -478,12 +481,77 @@ impl Centre {
     /// `ZONE_REACH` (a wide road, verge, sidewalk and ground): the legs' ground then still meets
     /// along the halving line, not in doubled faces.
     pub(super) fn widen_zones(&mut self, sections: &Along) {
-        for arc in &mut self.arcs {
+        for k in 0..self.arcs.len() {
+            let mut arc = self.arcs[k];
             let reach = sections
                 .widest_reach(arc.zone.0, arc.zone.1)
                 .max(ZONE_REACH);
             arc.set_zone(reach);
+            if arc.radius == 0.0 {
+                arc.zone = self.legs_reaching(k, &arc, reach);
+            }
+            self.arcs[k] = arc;
         }
+    }
+
+    /// The line that halves the bend `arc`: the corner point its legs' lines meet at, and the way
+    /// in from it (between the bend's inside and its legs).
+    pub(super) fn halving(&self, arc: &Arc) -> (V2, V2) {
+        let (before, after) = (
+            self.tangent(arc.from - LEG_PROBE),
+            self.tangent(arc.to + LEG_PROBE),
+        );
+        let at = self.at(arc.from);
+        (
+            [at[0] + before[0] * arc.reach, at[1] + before[1] * arc.reach],
+            sub(after, before),
+        )
+    }
+
+    /// The zone of the square corner `arc` (the `k`th bend) as far along its legs as the ground
+    /// of a cut there, reaching `reach` metres from the road, meets the line that halves the
+    /// corner: a leg that curves towards the other one has cuts beyond the run of a straight
+    /// leg whose ground would lie on the other leg's. Not past the bends either side.
+    fn legs_reaching(&self, k: usize, arc: &Arc, reach: f64) -> (f64, f64) {
+        let (corner, halving) = self.halving(arc);
+        let meets = |s: f64| {
+            let across = side_of(self.tangent(s));
+            let inward = if arc.inside == 0 {
+                across
+            } else {
+                [-across[0], -across[1]]
+            };
+            let from = sub(corner, self.at(s));
+            let turned = inward[0] * halving[1] - inward[1] * halving[0];
+            if turned.abs() <= NO_TURN {
+                return false;
+            }
+            // How far along the cut's line, and along the halving line, the two lines cross.
+            let along_cut = (from[0] * halving[1] - from[1] * halving[0]) / turned;
+            let along_halving = (from[0] * inward[1] - from[1] * inward[0]) / turned;
+            (0.0..=reach).contains(&along_cut) && along_halving >= 0.0
+        };
+        let before = k
+            .checked_sub(1)
+            .map_or(0.0, |j| self.arcs[j].to)
+            .max(arc.from - MOST_ZONE_RUN);
+        let after = self
+            .arcs
+            .get(k + 1)
+            .map_or(self.total, |b| b.from)
+            .min(arc.to + MOST_ZONE_RUN);
+        let steps = (MOST_ZONE_RUN / ZONE_STEP).ceil() as usize;
+        let first = (1..=steps)
+            .map(|n| arc.from - ZONE_STEP * n as f64)
+            .take_while(|&s| s >= before)
+            .filter(|&s| meets(s))
+            .fold(arc.zone.0, f64::min);
+        let last = (1..=steps)
+            .map(|n| arc.to + ZONE_STEP * n as f64)
+            .take_while(|&s| s <= after)
+            .filter(|&s| meets(s))
+            .fold(arc.zone.1, f64::max);
+        (first, last)
     }
 
     /// The centre line of the road a line's points make; the reason when it has none (every point
@@ -2699,13 +2767,7 @@ pub(super) fn lay(
             } else {
                 (s - a.to + a.reach) / portable::tan(a.turn / 2.0)
             };
-            let (before, after) = (
-                centre.tangent(a.from - LEG_PROBE),
-                centre.tangent(a.to + LEG_PROBE),
-            );
-            let at = centre.at(a.from);
-            let corner = [at[0] + before[0] * a.reach, at[1] + before[1] * a.reach];
-            let halving = sub(after, before);
+            let (corner, halving) = centre.halving(&a);
             let across = side_of(ways[i]);
             let inward = if a.inside == 0 {
                 across
@@ -2809,6 +2871,25 @@ pub(super) fn lay(
             if zone_of[i].is_some() && zone_of[i] == zone_of[j] && (!back || arcs_between(i, j) < 2)
             {
                 continue;
+            }
+            // (Nor, beyond the zone, a piece of the bend's other leg with no other bend between
+            // that lies wholly across the halving line: halfway between the two would end the
+            // ground short of the line where the other leg's ground ends on it, a slit along it.)
+            if let Some(a) = zone_of[i].map(|a| centre.arcs[a])
+                && arcs_between(i, j) == 1
+                && a.from.min(a.to) >= along[i].min(mid[j])
+                && a.from.max(a.to) <= along[i].max(mid[j])
+            {
+                let (corner, halving) = centre.halving(&a);
+                let side_of_line = |p: V2| {
+                    let off = sub(p, corner);
+                    halving[0] * off[1] - halving[1] * off[0]
+                };
+                let mine = side_of_line(places[i]);
+                if mine * side_of_line(places[j]) < 0.0 && mine * side_of_line(places[j + 1]) < 0.0
+                {
+                    continue;
+                }
             }
             let there = segment_nearest(places[i], places[j], places[j + 1]);
             let d = dist(places[i], there);
@@ -7897,7 +7978,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "open: a curve into a square corner with no kerb radius: the grounds of its two legs lie on one another inside the corner, 58 m from it (three places, 5 m2 in all)"]
     fn a_curve_into_a_square_corner_is_made_straight_by_the_corner() {
         for (kerb, after) in [(0, 45), (0, 25), (3000, 45), (0, 60)] {
             let roads = curve_into_a_square_corner(kerb, after);
@@ -8459,7 +8539,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "open: side roads 30 m apart on the inside of a bend, with sidewalks: one ground triangle 2 cm wide at the foot of a kerb's end (x 173.5, z 27.3) is turned over"]
     fn side_roads_close_together_are_one_laid_junction_area_without_overlaps_or_cracks() {
         let mut problems: Vec<String> = Vec::new();
         for bent in [false, true] {
@@ -8990,7 +9069,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "known: the ground of a tight bend of 110 degrees or more leaves a slit along the line that halves it (the ground of the first leg is narrower than the line, 2 m at the far end)"]
     fn a_free_bend_of_a_wide_turn_has_no_gaps_inside() {
         for turn in [110.0, 150.0] {
             tight_bend(turn, true);

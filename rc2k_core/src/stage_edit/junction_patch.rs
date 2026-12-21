@@ -4878,17 +4878,17 @@ mod tests {
             .unwrap_or_else(|e| panic!("{}", e.0))
     }
 
-    /// How far the ground's picture is drawn out of shape on each face of ground within `reach` of
-    /// `near`: how many times longer than wide one picture lies on the face, against the middle
-    /// of that over all the stage's faces of ground (the roads' own ground shows one picture per
-    /// tile, as long as the tile and as wide as the ground). Each as its middle and how many times
-    /// the middle it is; faces too small to see are left out.
-    fn stretched(b: &Built, near: [f64; 2], reach: f64) -> Vec<([f64; 2], f64)> {
+    /// How far the picture of a band (the ground, a verge) is drawn out of shape on each face of it
+    /// within `reach` of `near`: how many times longer than wide one picture lies on the face,
+    /// against the middle of that over all the stage's faces of the band (the roads' own ground
+    /// shows one picture per tile, as long as the tile and as wide as the ground). Each as its
+    /// middle and how many times the middle it is; faces too small to see are left out.
+    fn stretched(b: &Built, band: Band, near: [f64; 2], reach: f64) -> Vec<([f64; 2], f64)> {
         let rec = all_records();
         let mut all: Vec<f64> = Vec::new();
         let mut found: Vec<([f64; 2], f64)> = Vec::new();
         for (n, f) in b.image.faces.iter().enumerate() {
-            if !is_drawn(f) || b.bands.get(n) != Some(&Band::Ground) {
+            if !is_drawn(f) || b.bands.get(n) != Some(&band) {
                 continue;
             }
             let c: Vec<[f64; 3]> = b
@@ -4919,7 +4919,20 @@ mod tests {
             let (u1, u2) = (sub(pic(1), pic(0)), sub(pic(2), pic(0)));
             let det = u1[0] * u2[1] - u1[1] * u2[0];
             let area = (w1[0] * w2[1] - w1[1] * w2[0]).abs();
-            if det.abs() < 1.0e-9 || area < 2.0 * UNSEEN_AREA {
+            if area < 2.0 * UNSEEN_AREA {
+                continue;
+            }
+            let middle = [
+                c.iter().map(|p| p[0]).sum::<f64>() / c.len() as f64,
+                c.iter().map(|p| p[2]).sum::<f64>() / c.len() as f64,
+            ];
+            let near_enough =
+                (middle[0] - near[0]).abs() <= reach && (middle[1] - near[1]).abs() <= reach;
+            // (A picture whose corners lie on one line is drawn out to stripes: endlessly.)
+            if det.abs() < 1.0e-9 {
+                if near_enough {
+                    found.push((middle, f64::INFINITY));
+                }
                 continue;
             }
             let along = [
@@ -4944,11 +4957,7 @@ mod tests {
             }
             let shape = longest / shortest;
             all.push(shape);
-            let middle = [
-                c.iter().map(|p| p[0]).sum::<f64>() / c.len() as f64,
-                c.iter().map(|p| p[2]).sum::<f64>() / c.len() as f64,
-            ];
-            if (middle[0] - near[0]).abs() <= reach && (middle[1] - near[1]).abs() <= reach {
+            if near_enough {
                 found.push((middle, shape));
             }
         }
@@ -5322,7 +5331,7 @@ mod tests {
             .map(|p| p.at)
             .collect();
         eprintln!(
-            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground upright stretch stretched-faces"
+            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground upright stretch stretched-faces verge-stretch verge-stretched"
         );
         for name in ["patch"] {
             let b = build_all(&roads);
@@ -5486,18 +5495,25 @@ mod tests {
                         longest
                     })
                     .sum();
-                // How far out of shape the ground's picture is drawn at the worst, and on how
-                // many faces it is more than twice as far out of shape as on the stage's ground.
-                let drawn_out = stretched(&b, *at, 40.0);
-                let worst = drawn_out.iter().map(|d| d.1).fold(0.0, f64::max);
-                let many = drawn_out.iter().filter(|d| d.1 > 2.0).count();
-                if std::env::var("P1_STRETCH").is_ok() {
-                    for (m, r) in drawn_out.iter().filter(|d| d.1 > 2.0) {
-                        eprintln!("  stretched {name}: {r:.2} at {m:?}");
+                // How far out of shape the ground's and the verges' pictures are drawn at the
+                // worst, and on how many faces they are more than twice as far out of shape as on
+                // the stage's ground (verges).
+                let measure = |band: Band| {
+                    let drawn_out = stretched(&b, band, *at, 40.0);
+                    if std::env::var("P1_STRETCH").is_ok() {
+                        for (m, r) in drawn_out.iter().filter(|d| d.1 > 2.0) {
+                            eprintln!("  stretched {name} {band:?}: {r:.2} at {m:?}");
+                        }
                     }
-                }
+                    (
+                        drawn_out.iter().map(|d| d.1).fold(0.0, f64::max),
+                        drawn_out.iter().filter(|d| d.1 > 2.0).count(),
+                    )
+                };
+                let (worst, many) = measure(Band::Ground);
+                let (verge_worst, verge_many) = measure(Band::Verge);
                 eprintln!(
-                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3} {:7} {worst:7.2} {many:4}",
+                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3} {:7} {worst:7.2} {many:4} {verge_worst:7.2} {verge_many:4}",
                     at[0],
                     at[1],
                     gaps.len(),
