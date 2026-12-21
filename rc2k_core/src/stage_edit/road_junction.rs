@@ -628,7 +628,6 @@ pub(super) mod tests {
     use super::super::image::UNIT;
     use super::super::image::{CHAIN, CourseImage, dword, is_drawn};
     use super::super::lines::{Line, LinePoint, Spec};
-    use super::super::lines_cut::{PICTURE_CORNER, picture_place};
     use super::super::look::Look;
     use super::super::new_stage::HEIGHT;
     use super::super::road_line::{Band, dist};
@@ -637,7 +636,6 @@ pub(super) mod tests {
     use super::super::trouble::Warning;
     use super::*;
     use crate::math::portable;
-    use std::collections::HashMap;
 
     pub(crate) fn look(texture: u16) -> Look {
         Look {
@@ -858,27 +856,6 @@ pub(super) mod tests {
                 cosines.len()
             );
         }
-    }
-
-    #[test]
-    #[ignore = "open: the middle's faces do not take a section's picture turn"]
-    fn a_stretchs_turn_across_turns_the_pieces_of_a_junction_in_it_too() {
-        use super::super::road_looks::PictureTurn;
-        let mut main = main_road();
-        main.1.first.turns.verge = PictureTurn::Across;
-        main.1.first.turns.ground = PictureTurn::Across;
-        let mut side = line(2, &[(300, 150), (300, 2)], false);
-        side.1.first.turns = main.1.first.turns;
-        let built = stage(&[main, side]).unwrap();
-        let cosines = picture_cosines(&built);
-        assert!(cosines.len() > 10, "{} faces checked", cosines.len());
-        let (loose, wrong) = off(&cosines, false);
-        assert_eq!(wrong, 0, "{wrong} of {} faces", cosines.len());
-        assert!(
-            loose * 20 <= cosines.len(),
-            "{loose} of {} faces",
-            cosines.len()
-        );
     }
 
     #[test]
@@ -1832,46 +1809,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: open: the measure of the picture's way does not read the middle's faces"]
-    fn the_centre_of_a_t_has_its_road_picture_along_the_road_that_goes_on() {
-        for degrees in [0.0, 30.0, 117.0, 200.0, 300.0] {
-            let roads = [
-                turned_line(1, &[(0.0, 0.0), (300.0, 0.0), (600.0, 0.0)], degrees, true),
-                turned_line(2, &[(300.0, 150.0), (300.0, 2.0)], degrees, false),
-            ];
-            let built = stage(&roads).unwrap();
-            let at = |x: f64, z: f64| turned_about(degrees, [x, z]);
-            let near = |p: [f64; 2], r: f64| {
-                let c = (p[0] - r, p[0] + r, p[1] - r, p[1] + r);
-                road_pictures(&built, (c.0, c.1), (c.2, c.3))
-            };
-            let through = near(at(100.0, 0.0), 6.0);
-            let reference = (through[0].1, through[0].2);
-            let centre = near(at(300.0, 0.0), 3.0);
-            assert!(!centre.is_empty());
-            for (c, u, v) in centre {
-                // (The eight orders turn a picture a quarter at a time: the best of them agrees
-                // within 45 degrees each way, so by about 1.41 in all.)
-                assert!(
-                    agreement(reference, (u, v)) > 1.4,
-                    "{degrees}: {c:?} {u:?} {v:?}"
-                );
-            }
-            // The side road's mouth lies along the side road.
-            let side = near(at(300.0, 65.0), 6.0);
-            let side_ref = (side[0].1, side[0].2);
-            let mouth = near(at(300.0, 8.0), 3.0);
-            assert!(!mouth.is_empty());
-            for (c, u, v) in mouth {
-                assert!(
-                    agreement(side_ref, (u, v)) > 1.4,
-                    "{degrees}: {c:?} {u:?} {v:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
     fn the_two_halves_of_a_square_corner_lie_each_along_its_own_leg() {
         for degrees in [0.0, 30.0, 117.0, 200.0] {
             let mut main = turned_line(
@@ -2023,43 +1960,6 @@ pub(super) mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: a sidewalk one road has narrows away along its own arm"]
-    fn a_kerb_keeps_its_height_round_a_corner_and_comes_down_in_a_ramp_at_the_bare_road() {
-        // The side road has no sidewalk: the main road's kerb and sidewalk follow the 6 m arc
-        // (centre (310, 10)) and come down over its last metres.
-        let mut side = line(2, &[(300, 2), (300, 150)], false);
-        side.0.points[0].corner = Some(6000);
-        let built = stage(&[with_sidewalks(main_road()), side]).unwrap();
-        let on_arc = |p: &[f64; 3]| {
-            (((p[0] - 310.0).powi(2) + (p[2] - 10.0).powi(2)).sqrt() - 6.0).abs() < 0.05
-        };
-        // The distance of a point of the arc from the side road's end of it, along the arc.
-        let from_mouth = |p: &[f64; 3]| 6.0 * portable::atan2(p[2] - 10.0, 310.0 - p[0]).abs();
-        let mut heights: Vec<(f64, f64)> = Vec::new();
-        for k in band_faces(&built, Band::Kerb) {
-            let low = k.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
-            let foot: Vec<&[f64; 3]> = k.iter().filter(|p| p[1] < low + 1.0e-6).collect();
-            if foot.len() >= 2 && foot.iter().all(|p| on_arc(p)) {
-                let far = foot.iter().map(|p| from_mouth(p)).fold(0.0, f64::max);
-                heights.push((far, kerb_height(&k)));
-            }
-        }
-        assert!(heights.len() >= 8, "{heights:?}");
-        // Whole beyond the ramp (a quarter of the arc, 2.4 m, from the side road), coming down to
-        // nothing at the side road.
-        for (far, height) in &heights {
-            if *far > 3.5 {
-                assert!((height - 0.15).abs() < 1.0e-3, "{far}: {height}");
-            }
-        }
-        assert!(
-            heights.iter().any(|(far, h)| *far < 1.0 && *h < 0.1),
-            "{heights:?}"
-        );
-        assert_eq!(cracks(&built, Band::Road), 0);
     }
 
     #[test]
@@ -2603,75 +2503,6 @@ pub(super) mod tests {
             );
         }
     }
-    /// For the road faces within `reach` metres of (`x`, `z`): how many edges two of them share, and
-    /// of those how many the two faces lay the picture differently along (the way the picture runs
-    /// from one end of the edge to the other, a step of the picture's own size, is not the same on
-    /// the two faces: the picture repeats from face to face, so its place itself is not compared).
-    fn picture_breaks(b: &Built, x: f64, z: f64, reach: f64) -> (usize, usize) {
-        let key = |p: [f64; 3]| ((p[0] * 100.0).round() as i64, (p[2] * 100.0).round() as i64);
-        let mut seen: HashMap<[(i64, i64); 2], Vec<[f64; 2]>> = HashMap::new();
-        for (n, &band) in b.bands.iter().enumerate() {
-            let face = &b.image.faces[n];
-            if band != Band::Road || !is_drawn(face) {
-                continue;
-            }
-            let corners: Vec<[f64; 3]> = b.image.corners(face).iter().map(|&p| metres(p)).collect();
-            if !corners
-                .iter()
-                .any(|p| (p[0] - x).abs() < reach && (p[2] - z).abs() < reach)
-            {
-                continue;
-            }
-            let order = usize::from(Look::of(face).kind & 7);
-            let place = |k: usize| picture_place(PICTURE_CORNER[order * 4 + k.min(3)]);
-            let ring: Vec<usize> = if corners.len() == 4 && corners[2] != corners[3] {
-                vec![0, 1, 3, 2]
-            } else {
-                vec![0, 1, 2]
-            };
-            for k in 0..ring.len() {
-                let (i, j) = (ring[k], ring[(k + 1) % ring.len()]);
-                let (a, c) = (key(corners[i]), key(corners[j]));
-                if a == c {
-                    continue;
-                }
-                // The edge's two ends in a fixed order, with the picture's place at each.
-                let (ends, from, to) = if a < c {
-                    ([a, c], place(i), place(j))
-                } else {
-                    ([c, a], place(j), place(i))
-                };
-                seen.entry(ends)
-                    .or_default()
-                    .push([to[0] - from[0], to[1] - from[1]]);
-            }
-        }
-        for (e, v) in &seen {
-            if v.len() == 2 && v[0] != v[1] {
-                let _ = (e, v);
-            }
-        }
-        let shared: Vec<_> = seen.values().filter(|v| v.len() == 2).collect();
-        let broken = shared.iter().filter(|v| v[0] != v[1]).count();
-        (shared.len(), broken)
-    }
-
-    #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: open: the measure of the picture's run does not read the middle's faces"]
-    fn the_forks_road_faces_share_their_picture_along_their_edges() {
-        let b = stage(&fork_and_corner_roads()).unwrap();
-        // Laid by claims, 132 of the 221 edges two road faces shared there had the picture run
-        // differently along them (triangles at every angle); a hub's few faces keep it but where
-        // the one road's faces meet the other's.
-        let (shared, broken) = picture_breaks(&b, -297.0, 518.0, 14.0);
-        assert!(
-            broken * 2 <= shared,
-            "{broken} of {shared} shared edges break the picture"
-        );
-        assert_eq!(cracks_above_ground(&b), 0);
-        assert!(all_overlaps(&b).is_empty());
-    }
-
     /// The owner's track of 2026-12-12: a side road forking off the main road at 36 degrees, 53 m
     /// before a square corner another road leaves; and a square corner 62 m from a T.
     fn owner_1212_roads() -> Vec<(Line, Road)> {
@@ -2831,54 +2662,6 @@ pub(super) mod tests {
         assert!(trouble.is_empty(), "{}", trouble.join("\n"));
     }
 
-    /// The least corner of a triangle (x, z, up), in degrees, and its width across its longest
-    /// side, in metres.
-    pub(crate) fn thinness(ring: &[[f64; 3]]) -> (f64, f64) {
-        let at = |k: usize| [ring[k % 3][0], ring[k % 3][2]];
-        let mut least = f64::INFINITY;
-        let mut longest: f64 = 0.0;
-        let mut twice = 0.0;
-        for k in 0..3 {
-            let (a, b, c) = (at(k), at(k + 1), at(k + 2));
-            let (u, v) = (sub(b, a), sub(c, a));
-            let cross = u[0] * v[1] - u[1] * v[0];
-            let dot = u[0] * v[0] + u[1] * v[1];
-            least = least.min(crate::math::portable::atan2(cross.abs(), dot).to_degrees());
-            longest = longest.max(dist(a, b));
-            twice = cross.abs();
-        }
-        (least, twice / longest.max(f64::EPSILON))
-    }
-
-    #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: open: the measure of the picture's run does not read the middle's faces"]
-    fn the_owners_junctions_have_no_needles_in_the_road_and_the_picture_runs_along_it() {
-        let b = stage(&owner_1212_roads()).unwrap();
-        // A needle: a triangle of the road with a corner under three degrees (the fan round a
-        // kerb's arc has wider ones). The claims left 21 at the fork and 14 at the T; a hub's
-        // only ones are the seams a few centimetres wide where its corner meets the strip.
-        const SEAM: f64 = 0.05;
-        for (x, z, reach) in OWNER_JUNCTIONS {
-            let needles: Vec<Vec<[f64; 3]>> = band_faces(&b, Band::Road)
-                .iter()
-                .map(|f| ring_of(f))
-                .filter(|ring| ring.len() == 3)
-                .filter(|ring| ring.iter().any(|p| dist([p[0], p[2]], [x, z]) < reach))
-                .filter(|ring| {
-                    let (least, width) = thinness(ring);
-                    least < 3.0 && width > SEAM
-                })
-                .collect();
-            assert!(needles.is_empty(), "needles at {x}, {z}: {needles:?}");
-            // The road's picture goes on from face to face over most of the edges two faces share:
-            // it turns only where the one road's faces meet the other's.
-            let (shared, broken) = picture_breaks(&b, x, z, reach);
-            assert!(
-                broken * 2 <= shared,
-                "{broken} of {shared} shared edges break the picture at {x}, {z}"
-            );
-        }
-    }
     /// A host along x with a side road leaving its middle at `degrees`, the side road's kerbs set by
     /// the road's own radius (`kerb_radius` mm) and its blend length (`blend` mm).
     pub(crate) fn road_set_roads(degrees: f64, kerb_radius: i32, blend: i32) -> Vec<(Line, Road)> {

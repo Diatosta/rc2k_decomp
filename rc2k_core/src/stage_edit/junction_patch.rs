@@ -4331,6 +4331,90 @@ mod tests {
     }
 
     #[test]
+    fn a_sections_picture_turn_turns_the_bands_of_a_junctions_middle_too() {
+        use super::super::road_looks::PictureTurn;
+        // A T, its verges' pictures laid along the roads and then across them.
+        let lay = |turn: PictureTurn| -> Built {
+            let mut roads = [
+                j::plain(j::main_road()),
+                road(2, &[(300.0, 150.0), (300.0, 2.0)], false),
+            ];
+            for (line, road) in &mut roads {
+                road.first.turns.verge = turn;
+                if let Some(section) = line.points[0].section.as_mut() {
+                    section.turns.verge = turn;
+                }
+            }
+            build(&roads).unwrap()
+        };
+        // The way each verge face near the junction has its picture: the direction on the plan
+        // its picture's first axis grows in, by the face's corners (to the millimetre).
+        let ways = |b: &Built| -> BTreeMap<Vec<(i64, i64)>, V2> {
+            let mut out = BTreeMap::new();
+            for (n, f) in b.image.faces.iter().enumerate() {
+                if !is_drawn(f) || b.bands.get(n) != Some(&Band::Verge) {
+                    continue;
+                }
+                let Some(uv) = b.image.pictures.get(&(n as u32)) else {
+                    continue;
+                };
+                let c: Vec<V2> = b
+                    .image
+                    .corner_numbers(f)
+                    .iter()
+                    .map(|&q| metres(b.image.points[q as usize]))
+                    .collect();
+                if c.iter().any(|&p| dist(p, [300.0, 0.0]) > 14.0) {
+                    continue;
+                }
+                let (d1, d2) = (sub(c[1], c[0]), sub(c[2], c[0]));
+                let det = d1[0] * d2[1] - d1[1] * d2[0];
+                if det.abs() < 1.0e-3 {
+                    continue;
+                }
+                let u = |k: usize| f64::from(uv[k][0]);
+                let (u1, u2) = (u(1) - u(0), u(2) - u(0));
+                let grows = [
+                    (u1 * d2[1] - u2 * d1[1]) / det,
+                    (u2 * d1[0] - u1 * d2[0]) / det,
+                ];
+                if grows[0].hypot(grows[1]) < 1.0e-9 {
+                    continue;
+                }
+                let mut key: Vec<(i64, i64)> = c
+                    .iter()
+                    .map(|p| {
+                        (
+                            (p[0] * 1000.0).round() as i64,
+                            (p[1] * 1000.0).round() as i64,
+                        )
+                    })
+                    .collect();
+                key.sort_unstable();
+                out.insert(key, unit(grows));
+            }
+            out
+        };
+        let (along, across) = (
+            ways(&lay(PictureTurn::Along)),
+            ways(&lay(PictureTurn::Across)),
+        );
+        let both: Vec<f64> = along
+            .iter()
+            .filter_map(|(key, a)| across.get(key).map(|b| (a[0] * b[0] + a[1] * b[1]).abs()))
+            .collect();
+        assert!(both.len() >= 10, "{} verge faces in both", both.len());
+        // Turned a quarter: the two ways are square to one another on every face.
+        let unturned = both.iter().filter(|&&cos| cos > 0.3).count();
+        assert_eq!(
+            unturned,
+            0,
+            "{unturned} of {} faces: {both:.2?}",
+            both.len()
+        );
+    }
+
+    #[test]
     fn junctions_on_a_bent_road_are_laid() {
         let mut bad = Vec::new();
         for (radius, turn, angles) in [
