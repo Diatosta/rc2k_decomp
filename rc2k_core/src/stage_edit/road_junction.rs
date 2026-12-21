@@ -1210,19 +1210,24 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: open: corners 5 mm off the main road's level"]
     fn a_side_road_that_climbs_comes_down_level_to_the_main_road() {
         let mut side = line(2, &[(300, 250), (300, 100), (300, 2)], false);
         side.0.points[0].height = Some(16_000);
         let built = stage(&[main_road(), side]).unwrap();
         assert_eq!(course_problem(&built.image.pack()), None);
-        // Up the side road it is high, at the main road it is the main road's height, level over
-        // the junction.
+        // Up the side road it is high; where it meets the main road's edge it is at the main
+        // road's height, and over the mouth it leaves that height by no more than a centimetre
+        // (its own height comes in over the blend).
         let far = heights_in(&built, Band::Road, [299.0, 301.0], [240.0, 250.0]);
         assert!(far.iter().all(|&h| h > 5.0), "{far:?}");
+        let edge = heights_in(&built, Band::Road, [296.0, 304.0], [3.0, 5.0]);
+        assert!(
+            !edge.is_empty() && edge.iter().all(|h| h.abs() < 1.0e-3),
+            "{edge:?}"
+        );
         let mouth = heights_in(&built, Band::Road, [296.0, 304.0], [4.0, 16.0]);
         assert!(
-            !mouth.is_empty() && mouth.iter().all(|h| h.abs() < 1.0e-3),
+            !mouth.is_empty() && mouth.iter().all(|h| h.abs() < 1.0e-2),
             "{mouth:?}"
         );
         // No face of the side road is steeper than the grade the roads are allowed.

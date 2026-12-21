@@ -57,12 +57,12 @@ const MOST_CHORDS: usize = 12;
 const LEAST_RADIUS: f64 = 0.3;
 /// A corner whose arc would reach less than this along the edges, in metres, is sharp (two roads
 /// that all but run on from one another).
-const LEAST_TANGENT: f64 = 0.75;
+const LEAST_TANGENT: f64 = 0.5;
 /// A band whose arc's radius would be less than this, in metres, has a sharp corner.
 const LEAST_BAND_RADIUS: f64 = 0.4;
 /// The furthest a corner's arc reaches along an edge from the corner point, in metres: a wider
 /// radius is made smaller.
-pub(super) const MOST_TANGENT: f64 = 8.0;
+pub(super) const MOST_TANGENT: f64 = 16.0;
 /// How much longer than a row a line may be, as a share of a row, before it is laid in two.
 const SPARE: f64 = 0.25;
 /// The furthest the place a band's outer line turns a corner in may lie from the band's inner

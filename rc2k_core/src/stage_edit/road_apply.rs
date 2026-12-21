@@ -1112,9 +1112,9 @@ mod tests {
         assert_eq!(
             applied.pin,
             Pin {
-                bytes: 70364,
-                check: 5_691_844,
-                message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground; 881 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 881 of 65536, at Road line 1, 0 m along it; 2 note(s) about the build (the Lines panel) (Ctrl+Z takes it back)".to_owned(),
+                bytes: 71216,
+                check: 592_564_833,
+                message: "Road line 1 built: the stage is made again, 480 m between the start line and the finish line, 60 checkpoints, 1 split(s); the stage's other 1 line(s) are applied again on the new ground; 893 faces of the game's 524287, the course 0.1 MB of its 64 MB; most faces in one view: 893 of 65536, at Road line 1, 0 m along it; 2 note(s) about the build (the Lines panel) (Ctrl+Z takes it back)".to_owned(),
             }
         );
         assert_eq!(applied.finished.others, vec![4]);

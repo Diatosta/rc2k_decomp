@@ -7397,7 +7397,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "open: the inside of a square corner no road leaves is sharp"]
     fn the_inside_of_a_square_corner_is_rounded_by_its_kerb_radius() {
         for turn in [90.0, 60.0, 120.0] {
             for kerb in [1.0, 3.0, 8.0] {
@@ -9185,8 +9184,8 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "open: a fork whose side road ends before its edges are clear of the road's is refused (the middle would be bent in)"]
-    fn a_side_road_slantwise_to_a_street_corner_is_a_fork_and_one_under_five_degrees_is_refused() {
+    fn a_side_road_slantwise_to_a_street_corner_is_a_fork_and_one_under_five_degrees_has_no_middle()
+    {
         // A bend of 60 degrees: the side road straight on meets the road's middle at 30 degrees,
         // a fork.
         let (main, side) = street(60.0, 10.0);
@@ -9194,15 +9193,13 @@ pub(super) mod tests {
         road.main = false;
         let made = build_stage(&[(&main, settings()), (&side, road)]).unwrap();
         assert_eq!(doubled(&made), vec![]);
-        // A bend of 8 degrees leaves it at 4: refused with the angle.
+        assert_eq!(told(&made, "has no middle piece").len(), 0);
+        assert_eq!(told(&made, "where the sky may show").len(), 0);
+        // A bend of 8 degrees leaves it at 4: laid with no middle, and told.
         let (main, side) = street(8.0, 10.0);
-        let why = build_stage(&[(&main, settings()), (&side, road)])
-            .unwrap_err()
-            .0;
-        assert!(
-            why.contains("degrees") && why.contains("at least 5"),
-            "{why}"
-        );
+        let made = build_stage(&[(&main, settings()), (&side, road)]).unwrap();
+        assert_eq!(doubled(&made), vec![]);
+        assert_eq!(told(&made, "has no middle piece").len(), 1);
     }
 
     #[test]

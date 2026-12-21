@@ -214,6 +214,32 @@ pub(super) fn claim_order(
         }
     }
     meetings.retain(|m| m.legs.iter().any(|l| l.road != m.legs[0].road));
+    // A square corner no other road leaves, with a kerb radius: a junction of the road's two legs,
+    // whose middle rounds the corner's inside.
+    for (road, prep) in preps.iter().enumerate() {
+        for m in prep.centre.mitres.iter().filter(|m| m.kerb > 0.0) {
+            let taken = meetings.iter().any(|meeting| {
+                meeting
+                    .legs
+                    .iter()
+                    .any(|l| l.road == road && (l.way - m.way).abs() < STUB)
+            });
+            if taken {
+                continue;
+            }
+            let leg = |forward: bool, d: V2| MeetingLeg {
+                road,
+                way: m.way,
+                forward,
+                angle: crate::math::portable::atan2(d[1], d[0]).rem_euclid(std::f64::consts::TAU),
+                end: None,
+                goes_on: true,
+            };
+            meetings.push(Meeting {
+                legs: vec![leg(false, [-m.tin[0], -m.tin[1]]), leg(true, m.tout)],
+            });
+        }
+    }
     let key = |a: usize| (!preps[a].road.main, preps[a].id);
     let mut rank = vec![0usize; n];
     let mut left: Vec<usize> = (0..n).collect();
