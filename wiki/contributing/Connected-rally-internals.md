@@ -851,7 +851,7 @@ A document is a rally driven one way, of the kinds of entries a rally's joins ha
 
 | Kind | Phase | What it does |
 | --- | --- | --- |
-| Delete a face (the `[[join.hide]]` table of old files), Delete faces (`[[join.hide_faces]]`), Move a corner, Move corners (`[[join.move_corners]]`), Lay a face, Take a picture, Merge corners, Light of corners, Texture of faces, Switches of faces, Picture over faces, Opacity of the picture over corners, Face laid by a tool (`[[join.lay]]`), Object put on the course (`[[join.object]]`), Ground sculpted (`[[join.sculpt]]`), Cut faces (`[[join.knife]]`), Split faces off (`[[join.split]]`) | after the build | change the finished course's faces and objects (the second phase) |
+| Delete a face (the `[[join.hide]]` table of old files), Delete faces (`[[join.hide_faces]]`), Move a corner, Move corners (`[[join.move_corners]]`), Lay a face, Take a picture, Merge corners, Light of corners, Texture of faces, Switches of faces, Picture over faces, Look of faces (`[[join.faces_look]]`), Opacity of the picture over corners, Face laid by a tool (`[[join.lay]]`), Object put on the course (`[[join.object]]`), Ground sculpted (`[[join.sculpt]]`), Cut faces (`[[join.knife]]`), Split faces off (`[[join.split]]`) | after the build | change the finished course's faces and objects (the second phase) |
 | Barrier run, Road's land, Wall of trees, Light of the land | before the build | shape the road and what stands beside it (the first phase; a change shows once the course is built again: **Build the course again** in the Entries section) |
 
 
@@ -1101,6 +1101,32 @@ the builder's own fades set it (the fourth corner's byte also holds the face's d
 opacity is within a few of what is asked). The fade runs from 0 at the first place picked to full at the last
 (`rc2k_program::editor::fade::along`, the rule the stage editor uses too). The faces the entries name are marked
 "picture over" and "faded". Every edit is of the whole selection, however many faces that is, and one step of undo.
+
+**Light shafts.** The Face tool's **Light shaft** (the host edit bit `LOOKS`, call `Looks`) makes *Look of faces (a
+light shaft)* entries (`[[join.faces_look]]`, kind 25): the faces, and the whole look the editor worked out for them,
+as the stage editor gives it in one step: `type_byte` (the face's own picture's type byte: its corner order in the low
+three bits, a shaft's bit 8 drawn from both sides), `texture` (the kind of its own picture, 0 for none: a shaft has
+none), `over_type_byte` and `over_texture` (the picture over it: the shaft's additive streaks, laid along the face's
+height), `switches` (a shaft is not driven on and takes no lamp light) and `opacity`, the picture over's opacity at the
+four corners (clear at the foot, three fifths at the top). The faces of one look go in as few entries as hold them, the
+whole selection one step of undo; the faces are marked "look". A course whose table lacks the game's shaft texture gets
+it by a *Texture added* entry first, and the shafts are made once the course built again has it. For example, a face
+of stage 41 made a shaft:
+
+<!-- example: toml -->
+```toml
+[[join.faces_look]]
+type_byte = 11
+texture = 0
+over_type_byte = 3
+over_texture = 11776
+switches = 194
+opacity = [0, 0, 153, 153]
+[[join.faces_look.face]]
+stage = 41
+face = 40110
+kind = 3
+```
 
 **Lamp light.** In this mode the Light section also has **Set lamp light** (with its field, 1 to 255) and **Clear
 lamp light**, and says what lamp light is and how much the picked corners have (host edit bit `LAMP`, call `LampTo` of

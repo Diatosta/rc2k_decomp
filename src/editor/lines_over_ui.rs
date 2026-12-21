@@ -123,7 +123,7 @@ pub(super) fn fade_rows(ui: &Ui, name: &str, fade: Fade) -> Option<Fade> {
                 super::hint::tip(
                     ui,
                     format!(
-                        "How much of the {name}'s picture over shows (0 none, 255 whole) at the edge {} the road; across the strip it goes from one to the other.",
+                        "How much of the {name}'s picture over shows at the edge {} the road (0 none, 255 all); across the strip it fades from one edge to the other.",
                         if outer { "farther from" } else { "nearer to" }
                     ),
                 );
@@ -161,7 +161,11 @@ pub(super) fn over_rows(
         || {
             look.second_texture != 0 && {
                 ui.same_line();
-                ui.button("No picture over")
+                let pressed = ui.button("No picture over");
+                if ui.is_item_hovered() {
+                    super::hint::tip(ui, "Takes the picture over this one away.");
+                }
+                pressed
             }
         },
     );
@@ -200,7 +204,7 @@ pub(super) fn kerb_angle_row(ui: &Ui, angle: i32) -> Option<i32> {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "The angle between the road and the kerb's face, in degrees: 90 is an upright step, 180 a face lying flat; Port Soderick's kerbs lean 127. The sidewalk's top begins where the face ends.",
+                "The angle of the kerb's face against the road: 90 degrees is an upright step, 180 lies flat. The sidewalk's top starts where the face ends.",
             );
         }
     });

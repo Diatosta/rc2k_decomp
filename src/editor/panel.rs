@@ -21,7 +21,7 @@ use rc2k_core::stage_edit::free_corner::Landing;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::{FaceBytes, Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::look::Look;
-use rc2k_core::stage_edit::object_pose::{Pose, degrees_of_byte, times_of_size, tipped};
+use rc2k_core::stage_edit::object_pose::{Pose, degrees_of_byte, times_of_size};
 use rc2k_core::stage_edit::objects::{self, NATURAL_SIZE};
 use rc2k_core::stage_edit::pick::{Ray, pick};
 use rc2k_core::stage_edit::selection::Combine;
@@ -2265,8 +2265,7 @@ pub(super) fn keep_turn(editor: &mut Editor) {
     match turning.axis {
         Axis::Upright => turn_selected(editor, Turn::To(degrees)),
         Axis::Level(axis) => {
-            let by = f64::from(turning.amount);
-            pose_selected(editor, "tipped", |own| tipped(own, axis, by));
+            pose_selected(editor, "tipped", |own| turning.tip(own, axis));
         }
         Axis::Size => {
             let Some(size) = size else {
@@ -2719,11 +2718,11 @@ fn unsaved_words(editor: &Editor) -> String {
     } else {
         format!(" (into the mod {})", editor.mod_id.trim())
     };
-    let stage = match &editor.target {
-        Target::Stage(target) => target.display.clone(),
-        _ => super::words::stage(editor.stage),
+    let course = match &editor.target {
+        Target::Stage(target) => format!("Stage {}", target.display),
+        _ => editor.course_title(),
     };
-    format!("Stage {stage}: {what} not saved{into}.")
+    format!("{course}: {what} not saved{into}.")
 }
 
 /// The question asked when a way out is taken with edits unsaved: Save (then close), Don't save

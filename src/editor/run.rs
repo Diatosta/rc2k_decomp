@@ -977,6 +977,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         add_texture: None,
         put_after_add: false,
         shaft_after_add: false,
+        shaft_after_build: false,
         browser: super::browser::Browser::made(),
         look_at: None,
         map: None,
@@ -1349,8 +1350,8 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
     let class = classify(&editor.image, face, surface_kinds.first().copied());
     let mut details = Vec::new();
     let mut lines = vec![format!(
-        "Stage {}, face {face_number}: {}{}",
-        super::words::stage(editor.stage),
+        "{}, face {face_number}: {}{}",
+        editor.course_title(),
         class.word(),
         if editor.session.is_removed(face_number) {
             " (taken away)"
@@ -3178,6 +3179,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             super::host_edits::resume_line(editor);
             super::program::poll(editor);
             super::browser::choose_added(editor);
+            super::light_shaft_ui::make_after_build(editor);
             super::wall_presets::lay_waiting(editor);
             editor.refresh_nearby();
             if editor.check_structure {

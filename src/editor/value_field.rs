@@ -161,11 +161,9 @@ impl<'a> Field<'a> {
             return;
         }
         let how = match self.scale {
-            Scale::Slider { .. } => {
-                "Drag to change it, or Ctrl+click it (Tab reaches it too) and type a value."
-            }
+            Scale::Slider { .. } => "Drag to change it, or Ctrl+click it and type a value.",
             Scale::Drag { .. } => {
-                "Drag to change it (Shift finer, Alt faster), or click it without moving (Ctrl+click works too) and type a value."
+                "Drag to change it (Shift finer, Alt faster), or click without moving and type a value."
             }
         };
         if self.tip.is_empty() {

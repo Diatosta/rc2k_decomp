@@ -130,6 +130,9 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
                 });
             });
         }
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(ui, "Gives the top the same picture as the sides.");
+        }
     }
     if let Some(mm) = metres_field(ui, "Height (m)##fenceh", fence.height) {
         edit(editor, |l, _| {
@@ -138,6 +141,9 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
                 ..fence
             });
         });
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(ui, "How tall the wall is.");
     }
     fence_bands(ui, editor, fence);
     crate::editor::wall_presets::pattern_ui(ui, editor, fence);
@@ -148,6 +154,12 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
                 ..fence
             });
         });
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "How far apart the posts are along the wall. The pictures repeat between posts.",
+        );
     }
     if let Some(mm) = metres_field(ui, "Thickness (m)##fencet", fence.thickness) {
         edit(editor, |l, _| {
@@ -193,6 +205,12 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
             l.spec = Spec::Wall(Wall { solid, ..fence });
         });
     }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "On: the car stops against the wall. Off: it is scenery only and the car drives through it.",
+        );
+    }
     let mut snap = fence.snap;
     if ui.checkbox("Snap to the ground's corners", &mut snap) {
         edit(editor, |l, _| {
@@ -202,22 +220,25 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "Each point goes to the nearest corner of the ground within the reach, and between two \
-             points the wall always follows the ground's edges (the way nearest the line you drew, \
-             inside the reach each side of it), so that it cuts no face. Shown in blue before \
-             Apply; a stretch with no edges near it is ringed in red and Apply refuses it. Off, \
-             the wall is a straight line that cuts the ground faces it crosses.",
+            "Each point goes to the nearest corner of the ground within the reach, and the wall follows the ground's edges between points, so it cuts no face. Shown in blue before Apply; a stretch with no edges near it is ringed in red and refused. Off: a straight wall that cuts the faces it crosses.",
         );
     }
-    if fence.snap
-        && let Some(mm) = metres_field(ui, "Reach (m)##fencer", fence.reach)
-    {
-        edit(editor, |l, _| {
-            l.spec = Spec::Wall(Wall {
-                reach: clamp_reach(mm),
-                ..fence
+    if fence.snap {
+        let typed = metres_field(ui, "Reach (m)##fencer", fence.reach);
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "How far each side of the line to look for ground corners and edges to snap to.",
+            );
+        }
+        if let Some(mm) = typed {
+            edit(editor, |l, _| {
+                l.spec = Spec::Wall(Wall {
+                    reach: clamp_reach(mm),
+                    ..fence
+                });
             });
-        });
+        }
     }
 }
 
@@ -333,6 +354,9 @@ pub(super) fn pole_options(ui: &Ui, editor: &mut Editor, poles: Poles) {
             });
         });
     }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(ui, "How far apart the objects stand along the line.");
+    }
     if let Some(mm) = metres_field(ui, "Offset to the left (m)##poleso", poles.offset) {
         edit(editor, |l, _| {
             l.spec = Spec::Poles(Poles {
@@ -341,16 +365,28 @@ pub(super) fn pole_options(ui: &Ui, editor: &mut Editor, poles: Poles) {
             });
         });
     }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "How far to the left of the line the objects stand (negative: to the right).",
+        );
+    }
     let mut turn = poles.turn;
     ui.set_next_item_width(ui.current_font_size() * 8.0);
     if ui.slider("Turn (degrees)##polest", -180, 180, &mut turn) {
         edit(editor, |l, _| l.spec = Spec::Poles(Poles { turn, ..poles }));
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(ui, "Turns each object about its upright axis.");
     }
     let mut across = poles.across;
     if ui.checkbox("Faces across the line", &mut across) {
         edit(editor, |l, _| {
             l.spec = Spec::Poles(Poles { across, ..poles });
         });
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(ui, "On: each object faces across the line. Off: along it.");
     }
     ui.separator();
     crate::editor::objects_ui::item_part(ui, editor);
@@ -370,9 +406,18 @@ pub(super) fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
                 l.spec = Spec::Wall(line_tool::with_layer_height(fence, k, mm));
             });
         }
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(ui, "How tall this layer is.");
+        }
         let mut number = i32::from(band.texture);
         ui.set_next_item_width(ui.current_font_size() * 7.0);
         ui.input_int("texture", &mut number);
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "The picture of this layer, by its number in the stage's texture list.",
+            );
+        }
         if ui.is_item_deactivated_after_edit() {
             let table = editor.texture_table();
             match line_tool::listed_texture(&table, number) {
@@ -421,11 +466,14 @@ pub(super) fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
             Err(why) => editor.refuse(format!("no layers taken: {why}")),
         }
     }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "Copies the layers' heights and pictures from the wall you picked (Move tool).",
+        );
+    }
 }
 
-const ONE_SIDED_HELP: &str = "A thin wall is made of one face seen from both sides. With this on it is seen \
-     from one side only, as the game's own walls are (one face towards the road and nothing behind it): \
-     it has half the faces to draw and nothing shows through from the back. From behind it is not drawn.";
+const ONE_SIDED_HELP: &str = "A thin wall is one face seen from both sides. On: it is seen from one side only, as the game's own walls are, with half the faces to draw. From behind it is not drawn.";
 
-const TURNED_HELP: &str = "A wall seen from one side is seen from the right-hand side of the way the line \
-     runs (the way its points were put down). Turned, it is seen from the left-hand side.";
+const TURNED_HELP: &str = "Which side a one-sided wall is seen from: by default the right-hand side as the line runs from its first point; turned, the left-hand side.";

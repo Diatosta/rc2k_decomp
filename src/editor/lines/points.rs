@@ -35,7 +35,7 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "Make the chosen points corners: the line runs straight into and out of each. A wall that snaps to the ground's corners always runs straight along ground edges.",
+                "Makes the chosen points sharp corners: the line runs straight into and out of each.",
             );
         }
         ui.same_line();
@@ -45,7 +45,7 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "Make the chosen points curves: the line bends smoothly through each (a wall that snaps to the ground's corners keeps to the ground's edges instead).",
+                "Makes the chosen points smooth curves: the line bends gently through each.",
             );
         }
         ui.same_line();
@@ -66,7 +66,7 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "Opens the little box beside the point in the view with its height, bend radius, kerb radius and road width. Folded, it lets clicks through to the road.",
+                "Opens a small box beside the point in the view with its height, bend radius, kerb radius and road width.",
             );
         }
         crate::editor::point_box::junction_row(ui, editor);
@@ -94,9 +94,9 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         crate::editor::hint::tip(
             ui,
             if road {
-                "Let the chosen points' heights go: the road's height is worked out again."
+                "Lets the chosen points' fixed heights go: the road works its height out again."
             } else {
-                "Let the chosen points' fixed heights go: they stand on the ground again (the wall's foot follows the ground's height there)."
+                "Lets the chosen points' fixed heights go: they stand on the ground again."
             },
         );
     }
@@ -117,7 +117,7 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "This point fixes no height: the road works its height out from the points around it, as the build will (the view and the strip show it there). Fix it to keep it where it is.",
+                "This point fixes no height: the road works it out from the points around it. Fix it to keep it where it is.",
             );
         }
         if ui.button(format!("Fix at {metres:.2} m##fixfollowed")) {
@@ -136,6 +136,12 @@ pub(super) fn points_options(ui: &Ui, editor: &mut Editor, line: &Line) {
         .try_display_format("%.3f")
     {
         field.build(&mut typed);
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "Holds the chosen points at this height (the flat ground is 10 m); the road climbs smoothly through them.",
+        );
     }
     if followed.is_none() {
         editor.lines.height = typed;
@@ -306,9 +312,7 @@ pub(super) fn end_kerb_option(ui: &Ui, editor: &mut Editor, line: &Line, road: R
     crate::editor::hint::note(
         ui,
         "Where this end meets another road its kerbs have this radius.",
-        "Where the road starts or ends on another road its mouth is a junction with rounded kerbs \
-         of this radius (3 m until set; 0 leaves the corners sharp). It does nothing at an end that \
-         is on no road. The roads must meet at 40 degrees or more.",
+        "How round the kerbs are where this road starts or ends on another road (3 m until set; 0 is sharp). Does nothing at an end that is on no road.",
     );
 }
 
@@ -330,9 +334,7 @@ pub(super) fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "On: the road runs smoothly through this height to the next points that fix one (the \
-             main road's ends are at the flat ground). Off: a bump here only: the height eases back to \
-             what the road would have without it, over the reach each side.",
+            "On: the road rises smoothly through this height to the next point that fixes one. Off: a bump, where the height eases back to the road's own over the reach each side.",
         );
     }
     if slope {
@@ -355,17 +357,21 @@ pub(super) fn bump_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
             let mm = line_tool::typed_reach(f64::from(mm) / 1000.0);
             edit(editor, |l, s| line_tool::set_reach(l, s, side, mm));
         }
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                match side {
+                    ReachSide::Before => "How far before this bump the road starts to rise.",
+                    ReachSide::After => "How far after this bump the road takes to come back down.",
+                },
+            );
+        }
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
     crate::editor::hint::note(
         ui,
         "Chosen points next to each other that are bumps make one raised stretch.",
-        "A bump's height eases back to the height the road would have without it over its reach \
-         before and after it, so the road beyond is as it was. Points next to each other that \
-         are all bumps make one stretch: the road runs smoothly between them and eases back at its \
-         ends (the first point's reach before, the last point's after). Where two stretches' reaches \
-         meet the road runs smoothly from one to the other. A junction stands at any height; its \
-         side road follows the road's surface there.",
+        "A bump's height eases back to the road's own height over its reach before and after, so the road beyond is as it was. Neighbouring bumps make one raised stretch.",
     );
 }
 
@@ -390,7 +396,7 @@ pub(super) fn snap_point_option(ui: &Ui, editor: &mut Editor, line: &Line, chose
     if snaps && ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "Ticked, the point goes to the ground's nearest corner and the wall keeps to the ground's edges to and from it. Not ticked, the point stays where it is put, and the stretches to and from it are laid as a wall that does not snap: straight, cutting the faces they cross. Alt+click while drawing places a point that is not snapped.",
+            "On: the point goes to the ground's nearest corner and the wall follows the ground's edges to and from it. Off: the point stays where you put it and the wall there is a straight cut. Alt+click while drawing places an unsnapped point.",
         );
     }
     if toggled {
@@ -428,7 +434,7 @@ pub(super) fn land_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "On: the land beside the road takes these settings at this point, and eases to the next point's that sets them (or keeps them to the road's end). Off: the land here follows the points around it (the defaults where none sets it). A side's own height and distance are its section's (Section tab, Land on the right / left).",
+            "On: the land beside the road takes these settings at this point, and eases to the next point that sets them. Off: the land follows the points around it. A side's own height and distance are set in the Section tab.",
         );
     }
     let Some(land) = p.land else {
@@ -443,7 +449,7 @@ pub(super) fn land_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
         crate::editor::hint::tip(
             ui,
             format!(
-                "On: the land reaches the flat ground {:.0} times as far out as the road stands over (or under) it, never nearer than the section's ground, at most {:.0} m. Off: type how far. (A side its section sets to a height has the section's distance.)",
+                "On: the land eases to the flat ground over {:.0} times the road's height above (or below) it, at most {:.0} m. Off: type the distance. A side set to a height uses its section's distance.",
                 land_ease::AUTO_RUN,
                 land_ease::MOST_EASE
             ),
@@ -472,7 +478,7 @@ pub(super) fn land_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "How the land comes down from the road's edge to the flat ground (and, on a side its section sets to a height, goes to that height and from it to the flat ground): smooth (level at both ends, steepest half way), an even slope, steep by the road then flat (a bank with a long foot), or flat by the road then steep (a shelf).",
+            "How the land comes down from the road's edge to the flat ground: smooth, an even slope, steep by the road then flat (a bank), or flat by the road then steep (a shelf).",
         );
     }
     if let Some(typed) = metres_field(ui, "Land at the edge (m)##landoffset", land.offset) {
@@ -484,7 +490,7 @@ pub(super) fn land_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "How far the land at the road's edge is over the road (under it when negative: a ditch beside the road), the land easing from there.",
+            "How far the land at the road's edge is above the road (below it when negative: a ditch). The land eases from there.",
         );
     }
 }
@@ -512,7 +518,7 @@ pub(super) fn split_option(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[
         ui,
         "A split is a timed place of the stage.",
         format!(
-            "A split placed on a point is a timed place of the stage, kept besides the splits the road's spacing makes (\"Splits every\"). The spacing fills the road between them: a spaced split nearer than {:.0} m to a placed one is left out. A placed split nearer than {:.0} m to the start, the finish or another placed split is refused, with the metres to move it. A stage has at most {} timed places (the start, the splits and the finish).",
+            "A timed place of the stage on this point, kept besides the ones \"Splits every\" makes (a spaced split within {:.0} m of it is dropped). A split is refused within {:.0} m of the start, the finish or another placed split, with the metres to move it. A stage has at most {} timed places.",
             f64::from(road_line::LEAST_SPLIT) / 1000.0,
             f64::from(road_line::LEAST_SPLIT) / 1000.0,
             rc2k_core::stage_edit::new_stage::MOST_TIMED
@@ -557,7 +563,7 @@ fn route_end_options(ui: &Ui, editor: &mut Editor, line: &Line, road: &Road, cho
         ui,
         "The start or finish line is at this point.",
         format!(
-            "Unless a point is marked, the start line is a run-up's length ({RUN_UP} checkpoints, about {:.0} m) after the road's first point and the finish line a run-out's length ({RUN_OUT}, about {:.0} m) before its last. A marked point is the start (or finish) line instead; the run-up still needs that much road before the start line and the run-out that much after the finish line, and Apply refuses with the metres to move when there is not. A road has one of each: marking a point takes the mark off another. The view shows both lines across the road, start green, finish red.",
+            "Puts the line here instead of a run-up ({RUN_UP} checkpoints, about {:.0} m) after the first point, or a run-out ({RUN_OUT}, about {:.0} m) before the last. The road needs that much room before the start line and after the finish line. A road has one of each: marking a point takes the mark off another. The view shows the start in green and the finish in red.",
             RUN_UP as f64 * f64::from(TILE),
             RUN_OUT as f64 * f64::from(TILE)
         ),
@@ -573,7 +579,7 @@ fn start_section(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize
     crate::editor::hint::note(
         ui,
         "No section starts at this point.",
-        "No section starts at this point: the road is as the section before it has it (section 1 starts at point 1).",
+        "The road here is as the section before it has it.",
     );
     if ui.button("Start a section here") {
         start_section_here(editor, line, road, k);
@@ -613,8 +619,8 @@ pub(super) fn sections_tab(ui: &Ui, editor: &mut Editor, line: &Line, road: Road
     }
     crate::editor::hint::note(
         ui,
-        "Every look of the road is a section's.",
-        "Every look of the road is a section's: the road's and the verge's pictures, the widths, the sidewalks, the ground's widths and the pictures' turns and fades. Section 1 starts at point 1 and holds until the next; the ground's picture is the whole line's (in every section's Ground band).",
+        "A section changes the road's looks from this point on.",
+        "From this point the road can have its own pictures, widths, sidewalks and ground. Section 1 starts at point 1 and holds until the next section.",
     );
     ui.separator();
     ui.text("Sections:");
@@ -668,7 +674,7 @@ fn side_land_options(
         crate::editor::hint::tip(
             ui,
             format!(
-                "The land beyond the verge takes the road's height at the verge's edge and eases to the stage's flat ground: by default over {:.0} times the road's height over the flat ground (never less than the section's ground, at most {:.0} m). A point's \"Land set here\" (Point tab) changes the distance and the curve.",
+                "The land takes the road's height at the verge's edge and eases to the flat ground over {:.0} times that height, at most {:.0} m. A point's \"Land set here\" changes the distance and the curve.",
                 land_ease::AUTO_RUN,
                 land_ease::MOST_EASE
             ),
@@ -683,7 +689,7 @@ fn side_land_options(
         crate::editor::hint::tip(
             ui,
             format!(
-                "The land beyond the verge goes from the road's height at the verge's edge to a height you set, over a slope width you set, and holds that height out to the land width you set ({:.0} m to start with), where it ends: an open edge, in the air or under the flat ground, with nothing laid beyond it. A cutting: both sides over the road. An embankment: both under it. A road along a hillside: one side over, the other under. It blends only with another road's land where the two meet, and where the next section sets another height (or follows the road), from the one to the other over the run the widths ease over ({EASE:.0} m).",
+                "The land beside the verge goes to a height you set and holds it out to the land width ({:.0} m to start with), where it ends in an open edge, with nothing laid beyond. Use it for a cutting (both sides over the road), an embankment (both under) or a road along a hillside. It changes over {EASE:.0} m where the next section differs.",
                 f64::from(land_ease::DEFAULT_SET_WIDTH) / 1000.0
             ),
         );
@@ -707,10 +713,10 @@ fn side_land_options(
                 ui,
                 match from {
                     LandFrom::Road => {
-                        "The height is metres over the road where the land is (under it when negative): the land follows the road up and down."
+                        "Metres above the road (below it when negative): the land follows the road up and down."
                     }
                     LandFrom::Stage => {
-                        "The height is a level of the stage, on the scale the points' heights are on (the flat ground is at 10 m): the land stays at it however the road climbs."
+                        "A level of the stage, on the same scale as the points' heights (the flat ground is 10 m): the land stays there however the road climbs."
                     }
                 },
             );
@@ -750,7 +756,7 @@ fn side_land_options(
         crate::editor::hint::tip(
             ui,
             format!(
-                "How far from the verge's edge the land reaches the height ({:.0} to {:.0} m), on the curve the road's points give the land (smooth unless a point says otherwise): short is a steep bank, long a gentle slope. Past it the height holds out to the land width (pushed out to the slope width when that is wider).",
+                "How far from the verge's edge the land takes to reach that height ({:.0} to {:.0} m): short is a steep bank, long a gentle slope. Past it the height holds out to the land width.",
                 f64::from(nearest) / 1000.0,
                 f64::from(furthest) / 1000.0
             ),
@@ -767,7 +773,7 @@ fn side_land_options(
         crate::editor::hint::tip(
             ui,
             format!(
-                "How far from the verge's edge the land on the {name} ends ({:.0} to {:.0} m): it holds the height out to here and stops, with no slope back to the flat ground (best out of the player's sight). Where another road's land is laid past the end, it eases from the height to its own within {:.0} m past it. The section's own ground is laid whole however short this is; the slope width is drawn in to it when it is shorter.",
+                "Where the land on the {name} ends, in metres from the verge's edge ({:.0} to {:.0} m): an open edge, best out of the player's sight. Another road's land laid past it eases to its own within {:.0} m; the section's own ground is always laid whole.",
                 f64::from(narrowest) / 1000.0,
                 f64::from(widest) / 1000.0,
                 land_ease::PAST_END + land_ease::END_FADE
@@ -791,13 +797,13 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             crate::editor::hint::note(
                 ui,
                 "The road's first section: it starts at point 1 and is always there.",
-                "The road's first section: from the line's first point (and its run-up) the road has these looks, widths and sidewalks until the next section. Every road line has one; it cannot be taken away.",
+                "From the first point the road has these looks, widths and sidewalks until the next section. Every road has one; it cannot be removed.",
             );
         } else {
             crate::editor::hint::note(
                 ui,
                 "From here the road has these looks, widths and sidewalks.",
-                "From here the road has these looks, widths and sidewalks until the next section. The widths and the sidewalks ease in over a short run, the looks change in one cut across the road; a kerb starts and ends with a ramp.",
+                "Until the next section the road has these looks, widths and sidewalks. Widths and sidewalks ease in over a short run; the looks change in one cut across the road.",
             );
         }
     }
@@ -814,17 +820,27 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
         crate::editor::hint::note(
             ui,
             "The road's picture is laid from the world: Apply gives it a texture of its own.",
-            "The road's picture is laid from the world's x and z, so it would turn with the road's \
-             direction: Apply gives the road a texture of its own with the same picture, laid along \
-             the road.",
+            "The road's picture is laid from the world, so it would turn with the road's direction. Apply gives the road a texture of its own, laid along the road.",
         );
     }
     section_bands(ui, editor, &section, road.ground, k, &set);
     if let Some(mm) = metres_field(ui, "Road half width (m)##secroadh", section.half_width) {
         set(editor, &|s| s.half_width = mm);
     }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "Half the width of the road surface, from the middle to the edge, as the section has it.",
+        );
+    }
     if let Some(mm) = metres_field(ui, "Verge width (m)##secroadv", section.verge_width) {
         set(editor, &|s| s.verge_width = mm);
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "How wide the verge is on each side of the road, beside the road surface.",
+        );
     }
     if let Some(mm) = metres_field(
         ui,
@@ -918,7 +934,7 @@ fn take_looks_from_stage(ui: &Ui, editor: &mut Editor, k: usize) {
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "Gives this section the stage's own road and verge pictures (the verge with the picture over it and its fade) and the line the stage's ground picture; the taken looks count only the ground a car drives on.",
+                "Gives this section the stage's own road and verge pictures, and the line the stage's ground picture (only the ground a car drives on counts).",
             );
         }
         return;
@@ -955,7 +971,7 @@ pub(super) fn side_road_options(ui: &Ui, editor: &mut Editor, line: &Line, road:
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "Starts a new secondary road at this point, its first point attached to it (it follows the point and takes the road's height there): click the ground for its next points. Where it meets this road a junction is made; at a point with a bend radius it starts on the middle of the bend's arc, a street corner; at a square junction corner it makes a T.",
+                "Starts a secondary road at this point (it follows the point and takes the road's height there): click the ground for its next points. Where it meets this road a junction is made; at a bend it starts on the arc, at a square corner it makes a T.",
             );
         }
         return;
@@ -989,7 +1005,7 @@ fn make_ford(ui: &Ui, editor: &mut Editor, k: usize) {
     crate::editor::hint::note(
         ui,
         "No ford at this point.",
-        "A ford dips the road under flat water as the game's fords do: the bed flat for the bottom's length at the depth, eased over a ramp each side, the water at the road's level over the road, the verges and a bank. It is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or too near the road's end.",
+        "A ford dips the road under flat water, as the game's fords do. It is refused when too deep, too steep or uneven, on a junction, beside a sidewalk or near the road's end.",
     );
     if ui.button("Make a ford here") {
         // The water's picture starts from one of the stage's own water textures, if it has one.
@@ -1011,7 +1027,7 @@ fn make_ford(ui: &Ui, editor: &mut Editor, k: usize) {
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "The road dips under water here, as the game's fords do: the road's bed goes down, flat water is laid at the road's level over it and the verges, and the faces under the water are wet for the wheels (the game's splash, sound and slowing). Not on a junction, a sidewalk or a steep road.",
+            "The road dips under flat water here, as the game's fords do; the wheels get the game's splash, sound and slowing. Not on a junction, a sidewalk or a steep road.",
         );
     }
 }
@@ -1028,7 +1044,7 @@ pub(super) fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) 
         crate::editor::hint::note(
             ui,
             "The ford is centred on the point.",
-            "The ford is centred on the point. The bed is flat for the bottom's length and eases up over a ramp each side; the water is laid at the road's level over the road, the verges and the bank.",
+            "The bed is flat for the bottom's length and eases up over a ramp each side.",
         );
     }
     let set = move |editor: &mut Editor, change: &dyn Fn(&mut Ford)| {
@@ -1041,11 +1057,26 @@ pub(super) fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) 
     if let Some(mm) = metres_field(ui, "Bottom length (m)##fordbottom", ford.bottom) {
         set(editor, &|f| f.bottom = mm);
     }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "How long the flat bottom of the ford is along the road.",
+        );
+    }
     if let Some(mm) = metres_field(ui, "Depth (m)##forddepth", ford.depth) {
         set(editor, &|f| f.depth = mm);
     }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "How far the road dips below its own level at the ford's bottom.",
+        );
+    }
     if let Some(mm) = metres_field(ui, "Bank beyond the verge (m)##fordbank", ford.bank) {
         set(editor, &|f| f.bank = mm);
+    }
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(ui, "How far the water's bank reaches out beyond the verge.");
     }
     {
         let _id = ui.push_id("ford water");

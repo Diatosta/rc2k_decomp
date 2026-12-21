@@ -46,7 +46,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor) {
         super::hint::note(
             ui,
             "A program is code the mod runs in the game.",
-            "A Rust project that builds the program is made in the game's mod_sources folder, with a build script that puts the program into the mod. Building it needs Rust (rustup).",
+            "A Rust project that builds the program is made in the game's mod_sources folder, with a build script. Building it needs Rust (rustup).",
         );
         if !form.refusal.is_empty() {
             ui.text_wrapped(&form.refusal);

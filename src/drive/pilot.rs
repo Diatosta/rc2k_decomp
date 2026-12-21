@@ -4,9 +4,11 @@
 //! In a race that records (`drive::replay_step`) the driver's controls become the input words a
 //! player's device gives and are recorded as such (`take_wheel`), so the race replays as it was
 //! driven, and switching the driver on or off at any step is the same as a player letting go of
-//! the keys or taking them again. A held race (`RC2K_HELD_RACE`) keeps the driver's own controls
+//! the keys or taking them again. Like a player's device it leaves the race's computer-driver
+//! state alone: it drives on its own copy. A held race (`RC2K_HELD_RACE`) keeps the driver's own controls
 //! (`direct`): the checks' hashes are of those.
 
+use crate::drive::replay_state::{DriverState, driver_state, exchange_driver_state};
 use crate::errors::{BadInput, Refused};
 use crate::race::owner::Race;
 use crate::race::owner_shared::RaceShared;
@@ -54,6 +56,10 @@ pub fn force_pedals(words: Option<(u32, u32)>) {
     );
 }
 
+/// The computer driver's own state at the players' wheels (`take_wheel`), from its first step
+/// in the race.
+static OWN_STATE: Mutex<Option<Box<DriverState>>> = Mutex::new(None);
+
 /// The cars the computer drove in the race so far.
 static DRIVEN: Mutex<DrivenCars> = Mutex::new(DrivenCars::NONE);
 
@@ -94,6 +100,9 @@ pub fn new_race() {
     *STALLS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Stalls::NONE;
+    *OWN_STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }
 
 /// Whether car `car`'s race counts for the records: the computer never drove it.
@@ -197,11 +206,7 @@ fn takes_wheel(shared: &RaceShared, race: &Race, net: &crate::net::owner::Net) -
 /// The computer driver's controls for a player's car (the work car) as the car's input words, when
 /// the switch is on; recorded on the replay's tape as the words a device would have given and
 /// read back as the tape keeps them. Nothing changes with the switch off or while a replay plays.
-pub fn take_wheel(
-    race: &Race,
-    scene: &crate::scene::owner::Scene,
-    net: &crate::net::owner::Net,
-) -> Result<(), Refused> {
+pub fn take_wheel(race: &Race, net: &crate::net::owner::Net) -> Result<(), Refused> {
     let shared = &race.shared;
     if !takes_wheel(shared, race, net) {
         return Ok(());
@@ -213,12 +218,23 @@ pub fn take_wheel(
     }
     let car = shared.work().current_car;
     note_uncounted(car, "the computer drove");
+    // The driver runs on its own copy of the computer driver's state, swapped in for the call:
+    // the race's computer cars share that state's first slot (their stuck checks count every
+    // driven car's steps), and the viewer, which reads this car's words from the tape, never
+    // runs this driver. So the race goes through the states a race driven by hand would, and its
+    // replay through the same ones.
+    let mut own = OWN_STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // The first step it drives in the race: the race's state as it stands.
+    let own = own.get_or_insert_with(|| Box::new(driver_state(&mut shared.work_mut())));
+    exchange_driver_state(&mut shared.work_mut(), own);
     shared.work_mut().driver_slot = car;
-    crate::drive::start_blend::start_blend(race, scene);
     // A player's car has no computer's skill (its blend near 0 holds the wanted speed down), so
-    // it drives at the full blend.
+    // it drives at the full blend (the car's own blend, which a computer car's start sets, is
+    // left as a player's car has it).
     shared.work_mut().driver_start_blend = 1.0f32;
-    crate::drive::drive_computer_car::drive_computer_car(race, false)?;
+    let driven = crate::drive::drive_computer_car::drive_computer_car(race, false);
     let w = shared.work();
     let flags = w.driver_flags;
     let pedals = PEDALS.load(Ordering::Relaxed);
@@ -238,6 +254,8 @@ pub fn take_wheel(
         reset: false,
     };
     drop(w);
+    exchange_driver_state(&mut shared.work_mut(), own);
+    driven?;
     let reset = pedals == NO_PEDALS && driver_keys(race, shared.car().checkpoint) & RESET_KEY != 0;
     // The keys the car held the step before (`read_car_controls` reads them as they stand).
     let held_before = shared.car().input_keys;

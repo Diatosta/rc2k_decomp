@@ -639,6 +639,12 @@ fn contents(ui: &Ui, editor: &mut Editor) {
         *RADIUS.end(),
         &mut tool.radius,
     );
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "The size of the brush circle. The wheel sets it while X is held.",
+        );
+    }
     if matches!(tool.what, What::Lighten | What::Darken) {
         ui.slider(
             "Light step##paint",
@@ -646,9 +652,21 @@ fn contents(ui: &Ui, editor: &mut Editor) {
             *LIGHT_STEP.end(),
             &mut tool.light_step,
         );
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "How much each sweep lightens or darkens the corners (0 is dark, 255 full).",
+            );
+        }
     }
     if tool.what == What::SetLight {
         ui.slider("Light##paint_set", 0, 255, &mut editor.light_value);
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "The light every corner of the swept faces is set to (0 is dark, 255 full).",
+            );
+        }
     }
     ui.text_disabled(
         "The wheel sets the radius while X is held. A sweep keeps to faces of the kind it began on \
@@ -688,14 +706,44 @@ fn contents(ui: &Ui, editor: &mut Editor) {
                 "picture (with its repeat and mirror)##give",
                 &mut tool.parts.picture,
             );
+            if ui.is_item_hovered() {
+                super::hint::tip(
+                    ui,
+                    "Gives the faces the taken picture, with its repeat and mirror.",
+                );
+            }
             ui.checkbox("lay##give", &mut tool.parts.lay);
+            if ui.is_item_hovered() {
+                crate::editor::hint::tip(
+                    ui,
+                    "Gives the faces the taken look's lay: how the picture is turned.",
+                );
+            }
             ui.same_line();
             ui.checkbox("light##give", &mut tool.parts.light);
+            if ui.is_item_hovered() {
+                crate::editor::hint::tip(
+                    ui,
+                    "Gives the faces the taken look's light at their corners.",
+                );
+            }
             ui.same_line();
             ui.checkbox("switches##give", &mut tool.parts.switches);
+            if ui.is_item_hovered() {
+                crate::editor::hint::tip(
+                    ui,
+                    "Gives the faces the taken look's switches (solid, driveable, wet).",
+                );
+            }
             if taken.look.second_texture != 0 {
                 ui.same_line();
                 ui.checkbox("opacity##give", &mut tool.parts.opacity);
+                if ui.is_item_hovered() {
+                    crate::editor::hint::tip(
+                        ui,
+                        "Gives the faces the taken opacity of the picture over.",
+                    );
+                }
             }
             let selected: Vec<u32> = editor.selected.iter().copied().collect();
             if ui.button("Give to the selected faces") {
@@ -704,13 +752,27 @@ fn contents(ui: &Ui, editor: &mut Editor) {
                     editor.message = format!("{} face(s) have the look", selected.len());
                 }
             }
+            if ui.is_item_hovered() {
+                crate::editor::hint::tip(
+                    ui,
+                    "Gives the ticked parts of the taken look to the selected faces. One undo step.",
+                );
+            }
             ui.same_line();
             if editor.paint.armed {
                 if ui.button("Put the eyedropper down (Esc)") {
                     editor.paint.armed = false;
                 }
-            } else if ui.button("Click faces to give it") {
-                editor.paint.armed = true;
+            } else {
+                if ui.button("Click faces to give it") {
+                    editor.paint.armed = true;
+                }
+                if ui.is_item_hovered() {
+                    super::hint::tip(
+                        ui,
+                        "Then each face you click gets the ticked parts of the look.",
+                    );
+                }
             }
         }
     }

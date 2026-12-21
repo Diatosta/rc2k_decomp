@@ -14,6 +14,9 @@
 //! way added). The words the editor and the mods page show are plain words in the code: the mod
 //! has no language files.
 #![deny(unsafe_code)]
+// The tests build the API with its `host` feature (to make the course's places), which makes its
+// enums exhaustive: the catch-all arms the program needs are then unreachable.
+#![cfg_attr(test, allow(unreachable_patterns))]
 
 mod cheap_hash;
 mod merge;

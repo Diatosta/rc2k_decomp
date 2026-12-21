@@ -624,10 +624,7 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
         ui,
         "A stage of a mod is driven as its base stage.",
         format!(
-            "A stage of a mod is driven as its base stage (stage {}): its name, map, weather and \
-         pictures are the base's. The boxes hold what the stage page shows: the base's values, \
-         and in colour what this stage sets itself. A value left as the base's is not saved \
-         (blank is the base's too).",
+            "This stage is driven as its base stage (stage {}): its name, map, weather and pictures are the base's unless you set them. A value you set shows in colour; one left as the base's is not saved (blank is the base's too).",
             super::words::stage(editor.stage)
         ),
     );
@@ -740,12 +737,7 @@ fn pictures_section(ui: &Ui, editor: &mut Editor) {
         editor.pictures.ask = true;
     }
     ui.text_disabled(
-        "Draws the stage from above as the game's maps are drawn (paper land, water, side roads \
-         yellow with a black casing, the route red with a glow) and shows it. Saved in the mod as \
-         the race's minimap (map.sq) and as the stage page's picture (menu.png), which is the same \
-         map fitted to the page (a short road as large as a road of 400 m) with a fading edge; \
-         the stage must be saved first. Needs the places \
-         a road line's route carries.",
+        "Draws the stage from above as the game's maps are drawn and shows it. Saved in the mod as the race's minimap and the stage page's picture; the stage must be saved first. Needs the places a road line's route carries.",
     );
 }
 
@@ -800,7 +792,7 @@ fn surfaces_section(ui: &Ui, editor: &mut Editor) {
             }
         }
         None => ui.text_disabled(
-            "The stage's route has no road surface to count yet (a route from the start line to the finish, on road textures): the page shows the base stage's.",
+            "The route has no road surface to count yet, so the page shows the base stage's.",
         ),
     }
 }
@@ -904,7 +896,7 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
     match route {
         Some(m) => {
             ui.text_disabled(format!(
-                "The route is {m:.0} m with {} timed places (the splits and the finish). The times are fitted from the length above ({}) and the route's bends and straights against the base stage's.",
+                "The route is {m:.0} m with {} timed places (the splits and the finish). The times are fitted from the length above ({}) and the route's bends and straights.",
                 ways.len(),
                 length_m.map_or_else(|| "none".to_owned(), |l| format!("{l} m"))
             ));
@@ -982,7 +974,7 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
         editor.details.editing = None;
     }
     ui.text_disabled(
-        "With the fastest times set, every rival has them at each timed place plus the gap for each place down the field (the game's own rivals have a twelfth of the finish time). The place's times must rise along the stage.",
+        "With the fastest times set, every rival has them at each timed place plus a gap for each place down the field (the game's rivals have a twelfth of the finish time). The times must rise along the stage.",
     );
     ui.separator();
     if ui.checkbox(
@@ -1026,7 +1018,7 @@ fn arcade_section(ui: &Ui, editor: &mut Editor) {
     if editor.details.measured.is_none() {
         ui.text_colored(
             [1.0, 0.8, 0.4, 1.0],
-            "The clock below is an estimate from the length of each leg: a driver may run out of time on it. \"Time the stage\" (Computer drivers' times, above) fits it to this road.",
+            "The clock below is an estimate from each leg's length; a driver may run out of time on it. \"Time the stage\" (above) fits it to this road.",
         );
     }
     let legs = stage_arcade::legs_of(&ways);

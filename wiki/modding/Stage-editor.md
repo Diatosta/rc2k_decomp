@@ -295,7 +295,8 @@ S** scales them:
 
 - **R** turns about the upright axis (y); then **X**, **Y** or **Z** turns about that axis of the course instead. The mouse
   turns half a degree a pixel to the right, Shift and the wheel 15 degrees a notch, and a typed number (digits, a minus
-  first, one point; Backspace edits) is the degrees exactly, whatever the mouse does. A positive turn goes the way the same
+  first, one point; Backspace edits) is the degrees exactly, whatever the mouse does: the degrees more than the faces or
+  corners have (they have no angle of their own to set, so the status line says "from where they are"). A positive turn goes the way the same
   degrees turn (y) or tip (x, z) an object, so faces and objects turned together go alike; a turn by a whole number of
   quarter turns is exact (the corners keep whole places, and four quarter turns give them back).
 - **S** (while R is on) scales along every axis; then **X**, **Y** or **Z** scales along that axis only, and the same key
@@ -657,9 +658,11 @@ they are not on every keyboard.) One undo takes the object away, and it is shown
 
 **Lean and size.** While R is on, an axis key chooses what the mouse (and a typed number, and Shift and the wheel) changes, as
 Blender's R and S with an axis do: **X** or **Z** tips the object about that level axis of the course (the mouse half a degree a
-pixel, a typed number the degrees of the tip since R, the wheel 15 degrees a notch), **Y** turns it about the upright axis again (as
-R alone), and **S** sizes it (the mouse a tenth of a sixteenth of the model a pixel, a typed number how many times the model: 1.5,
-the wheel a sixteenth a notch). Each axis key starts again from the pose the object had when R was pressed. S alone still flies the
+pixel and the wheel 15 degrees a notch, both tipping it that much more than it was when R was pressed; a typed number *sets* the
+tip about that axis, see below), **Y** turns it about the upright axis again (as R alone; a typed number is the turn itself), and
+**S** sizes it (the mouse a tenth of a sixteenth of the model a pixel, a typed number how many times the model: 1.5,
+the wheel a sixteenth a notch). A typed number is always the value itself, never a change: the turn, the tip about the axis or
+the size (times the model, 1 is its natural size), whatever the object had before; the mouse and the wheel are relative. Each axis key starts again from the pose the object had when R was pressed. S alone still flies the
 camera back: the camera does not fly while R is on. The tool's panel has **Lean (degrees)**, **Lean heading (degrees)** and
 **Size (sixteenths)** sliders (with "Usual size" to go back to the kind's usual size): a new object still starts upright at its
 kind's usual size until they are set.
@@ -669,6 +672,14 @@ course's x axis), after its turn about the vertical. One tip is that lean exactl
 Z in a second R) is made exactly too: the new lean and heading are where the object's own up now points, and the turn about the
 vertical takes the twist that two tips about different axes give (so the turn changes a little: tipping 30 degrees about x and then
 25 about z leans the object 38 degrees and turns it about 7 degrees); only the record's bytes round it (a 256th of a turn).
+
+**The tip about an axis.** A typed tip is the *tip about x* or *about z* the object ends with: the angle at which its own up
+leans from the vertical when seen along that axis (the up's tilt in the plane of that axis and the vertical; about x positive tips
+the up toward -z, about z toward -x). An object tipped about one axis only has that tip equal to its lean. Typing a tip about x
+keeps the tip about z (and the other way about), as a tilt up to half a turn (an object typed upside down keeps the other tip's
+way, not its side), and the object swings the shortest way, so its turn about its own up changes only as much as the record's one
+lean needs. The tip about x of an object that is tipped a quarter turn about z cannot be told (its up lies level along x): the
+up then stays level. Typing 0 stands it up again. The turn stays what it was.
 
 **The preview.** While the tool is up and an object is chosen, the object is drawn as a blue ghost on the ground under the mouse, turned as set (the slider, R, Shift and the wheel turn the ghost), so that a click puts it where and as it is seen. The ghost is the model's shape, not its pictures, placed by the rule the race draws an object by: its record's turn, lean, size and shift from its point; so the ghost, the object put in the editor and the object in the race stand in the same place at the same size (the ghost of selected objects being turned too, a stage's own leaning or enlarged ones included).
 
@@ -899,7 +910,9 @@ off, the picture over is the texture chosen in the browser if its record adds li
 a stage that has it if the table lacks it; the button says so when the game has no such texture), the opacity goes from clear at the lowest
 corners to 153 of 255 at the highest, the face is not driven on (the switches are the game's), and the picture is laid with its streaks along the
 face's height. Draw the face first (the New face tool, leaning, a few metres wide and tall); a face with no height and a triangle are refused. The browser's "Default: Light (added)"
-list shows the other textures that add light.
+list shows the other textures that add light. In a mod's mode that takes whole looks (host edit `LOOKS`, as the connected rally's join editor
+does) the shafts are entries of the mode's document; a course whose table lacks the shaft texture gets it by the mode first, and the shafts are
+made once the course is built again with it.
 
 ### More than 256 textures
 

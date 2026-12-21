@@ -217,8 +217,14 @@ mod tests {
 
     /// A record whose picture is `size` pixels across from (`u`, `v`) pixels.
     fn picture(u: u16, v: u16, size: u16) -> Record {
-        let (u0, v0) = (u * 256, v * 256);
-        let (u1, v1) = (u0 + size * 256 - 1, v0 + size * 256 - 1);
+        // In 256ths of a pixel; a picture reaching the page's far edge ends on the last unit, so
+        // the sums are made wider than the record's fields.
+        let unit = |pixels: u16, extra: u16| {
+            u16::try_from(u32::from(pixels) * 256 + u32::from(extra) * 256 - u32::from(extra > 0))
+                .unwrap()
+        };
+        let (u0, v0) = (unit(u, 0), unit(v, 0));
+        let (u1, v1) = (unit(u, size), unit(v, size));
         let mut record = [0u8; 0x80];
         for (c, (u, v)) in [(u0, v0), (u1, v0), (u0, v1), (u1, v1)]
             .into_iter()

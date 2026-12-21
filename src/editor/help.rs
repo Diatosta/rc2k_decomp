@@ -210,7 +210,7 @@ const TOPICS: [Topic; 28] = [
                 ),
                 (
                     "R, then X or Z",
-                    "tips the object about that level axis of the course instead (Y or R turns it again); a tip of an object that leans already is made exactly, its turn taking up what one lean cannot",
+                    "tips the object about that level axis of the course instead (Y or R turns it again); the mouse and the wheel tip it more, a typed number sets the tip about that axis (the other tip stays); a tip of an object that leans already is made exactly, its turn taking up what one lean cannot",
                 ),
                 (
                     "R, then S",
@@ -218,7 +218,7 @@ const TOPICS: [Topic; 28] = [
                 ),
                 (
                     "Digits, minus, point",
-                    "while R is on: type the degrees (of the turn, or of the tip since R) or the size",
+                    "while R is on: type the turn (Y) or the tip about the axis (X, Z) in degrees, or the size (S) in times the model; always the value itself, not a change",
                 ),
                 ("Enter or click", "keeps the change"),
                 ("Escape or right click", "gives the change back"),
@@ -515,7 +515,7 @@ const TOPICS: [Topic; 28] = [
                 ),
                 (
                     "Digits, minus, point (turning or scaling)",
-                    "the degrees or the factor; Backspace edits",
+                    "the degrees more than they have, or the factor (faces and corners have no angle of their own to set); Backspace edits",
                 ),
                 (
                     "Click or Enter (turning or scaling)",
@@ -604,6 +604,21 @@ const TOPICS: [Topic; 28] = [
                 "Road ends at its points (the main road's settings, on for new road lines): the road you draw is the whole road, and its run-up and run-out lie inside it, with the start line a run-up's length after the first point and the finish line a run-out's length before the last.",
                 "Start line here and Finish line here (the Point tab, on one chosen point of the main road) put the start or the finish line there instead; the view draws the start line in green and the finish line in red before Apply. A line too short for its run-up is refused, with the reason.",
                 "Reverse the race direction swaps them: the route, splits, checkpoints and cameras follow on the next Apply.",
+            ]),
+            Block::Heading("The main road's Line tab"),
+            Block::Bullets(&[
+                "Splits every (at least 100 m) spaces the timed splits along the main road from the start. A split placed on a point (Point tab, Split here) is kept besides them: a spaced split nearer than 100 m to a placed one is left out, a placed split nearer than 100 m to the start, the finish or another placed split is refused with the metres to move it, and a stage has at most 16 timed places (the start, the splits and the finish).",
+                "Preview before Apply draws a see-through shaded picture of the road, its kerbs and sidewalks, the verges and the ground beside them as Apply would make them; it follows the line when a point is let go.",
+                "Blend where the picture changes: where a section gives the road, its verge or its sidewalk another picture (tarmac to gravel, say), Apply lays the new picture over the faces before the section's start with more of it at each cut across the road, whole where the section starts, instead of cutting; Blend length is how many metres that takes. A face that already has a picture over its own keeps it.",
+                "Gates stands the game's own posts each side of the road at the start line, at every split and at the finish line, as its stages have them. Apply puts them again where the timed places are; one you move or take away stays as you left it.",
+                "Kerb radius rounds the corners where this road starts or ends on another road: 0 is sharp, up to 60 m a wide sweep; a corner the roads' edges are too short for is refused with the largest that fits, and a point's own kerb radius overrides it. Junction blend is the metres over which the road eases between a junction's straight stretch and its drawn curve, and so the room kept free between two near junctions on a bent road (8 m unless set).",
+                "A secondary road ends on another by having its last point on that road. Where it meets or crosses a road a junction is made: the faces join with no step or seam and the kerbs come down to nothing there. Junctions need an angle of 40 degrees or more (a fork, under 30 degrees, needs the road within 6 m of the stage's flat ground).",
+            ]),
+            Block::Heading("Streams"),
+            Block::Bullets(&[
+                "A stream is cut into the ground along its line and laid as the game's streams are: the water is flat at its level with a water picture over it, the bed below is wet for the wheels (splash, sound, slowing), and the banks rise from the water's edge to the ground. The water lies under the lowest ground beside it by the sink and follows the ground along the line; the channel closes to the ground at both ends.",
+                "Where the line comes near a road, the road needs a ford there (the stream stops short of the ford's banks) or the stream must be set to pass under the road as a small bridge; a road with neither refuses the stream, naming the place.",
+                "Pass under roads as a small bridge: where the line crosses a road (square to it, on a straight, away from junctions and fords) the road keeps its height and faces as the deck; the water dips under it, stone walls with an arch picture close the channel's two mouths at the road's edges, and nothing under or beside the deck is driven on. The pictures come from stage 72's culvert and are brought into the stage when it has none.",
             ]),
             Block::Heading("Junctions, looks, laying again and timing"),
             Block::Bullets(&[

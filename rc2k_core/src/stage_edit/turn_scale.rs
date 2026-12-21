@@ -132,7 +132,9 @@ impl TurnScale {
         }
     }
 
-    /// The status line's words: what it does and how much ("turning about x: 30 degrees").
+    /// The status line's words: what it does and how much ("turning about x: 30.0 degrees from
+    /// where they are"). Faces and corners have no angle of their own to set: a typed number is
+    /// always the degrees more than they have, which the words say.
     pub fn status(&self) -> String {
         let typed = if self.typed.is_empty() {
             String::new()
@@ -141,7 +143,7 @@ impl TurnScale {
         };
         match self.change {
             Change::Turn(_) => format!(
-                "{}: {:.1} degrees{typed}",
+                "{}: {:.1} degrees from where they are{typed}",
                 self.change.words(),
                 self.amount()
             ),
@@ -362,7 +364,10 @@ mod tests {
         }
         change.mouse(100.0);
         assert_eq!(change.amount(), 90.0);
-        assert_eq!(change.status(), "turning about x: 90.0 degrees (typed 90)");
+        assert_eq!(
+            change.status(),
+            "turning about x: 90.0 degrees from where they are (typed 90)"
+        );
         change.backspace();
         change.backspace();
         assert_eq!(

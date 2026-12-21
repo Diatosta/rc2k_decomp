@@ -8,7 +8,11 @@
 //! at the place that ends each, a line between parts); a stage's start is marked by two white lines
 //! and its finish by a chequer, a road (a finish line to the next start line) is striped. A thin bar
 //! under the strip shows the whole course. A call costs at most `MAX_RECTS` rectangles of the
-//! view's 512 vertices: what does not fit is left out, stripes first.
+//! view's 512 vertices, and the car's mark on the thin bar is always among them (`MARK_RECTS` are
+//! kept for it). What does not fit is simplified before anything is left out: the road stripes go
+//! first, then the thin bar's edges between its parts, then its smallest parts are merged into
+//! their neighbours (`THIN_BUDGET` rectangles at most, whatever the course), and last the band's
+//! rightmost stretches are cut.
 //!
 //! The bar is drawn again whenever a car's way along the course changes, so a call must stay well
 //! within a HUD call's instructions on the longest course (the test `connected_route_bar` holds it
@@ -102,8 +106,15 @@ const THIN_TOP: f32 = 2.0;
 const THIN_HEIGHT: f32 = 4.0;
 /// The most rectangles a call draws (4 vertices each, 512 a view).
 const MAX_RECTS: usize = 124;
-/// The rectangles of the thin bar's marks: the window's two ends and the car's mark of two.
-const THIN_MARK_RECTS: usize = 4;
+/// The rectangles of the thin bar's marks: the window's two ends and the car's mark of two. They
+/// are drawn last and the rest of the drawing keeps clear of them.
+const MARK_RECTS: usize = 4;
+/// The most rectangles the rest of the drawing (frame, band and thin bar) has.
+const BODY_RECTS: usize = MAX_RECTS - MARK_RECTS;
+/// The most rectangles the thin bar (its tab and parts) is made of, however many parts the course
+/// has: what is beyond is shown by merging parts. The longest rally (71 places, 95 km) has the
+/// band 70 rectangles at most beside the frame's 5, so that the thin bar and the stripes fit.
+const THIN_BUDGET: usize = 40;
 /// The stripes' spacing on a road, in places.
 const STRIPE_EVERY: f32 = 14.0;
 
@@ -131,11 +142,16 @@ struct Part {
 struct Route {
     /// The places as the call was told them.
     places: Vec<CoursePlace>,
-    /// The thin bar's parts, in order.
+    /// The course's parts, in order.
     parts: Vec<Part>,
     /// The width of the bar the parts' ends were placed across.
     fitted: f32,
-    /// The thin bar's rectangles across that bar: its tab, the parts' fills (of the parts that
+    /// The parts the thin bar shows across that bar: `parts`, or those merged when the bar would
+    /// have more rectangles than its budget.
+    drawn: Vec<Part>,
+    /// Whether the thin bar has an edge after each part (only when every part fits with one).
+    edges: bool,
+    /// The thin bar's rectangles across that bar: its tab and `drawn`'s fills (of the parts that
     /// have a width) and edges.
     thin_rects: usize,
 }
@@ -215,7 +231,7 @@ impl ThinBar {
             bar: (bar.left, bar.width),
             reached: 0,
             piece: Piece::of(|c| thin_tab(c, bar)),
-            fills: Vec::with_capacity(route.parts.len()),
+            fills: Vec::with_capacity(route.drawn.len()),
         }
     }
 
@@ -225,7 +241,7 @@ impl ThinBar {
         if reached != self.reached {
             let (from, to) = (reached.min(self.reached), reached.max(self.reached));
             for i in from..to.min(self.fills.len()) {
-                if let (Some(record), Some(part)) = (self.fills[i], route.parts.get(i)) {
+                if let (Some(record), Some(part)) = (self.fills[i], route.drawn.get(i)) {
                     let mut fill = BlockWriter::new();
                     thin_fill(&mut Canvas::new(0, Some(&mut fill)), bar, part, i < reached);
                     let fill = fill.finish();
@@ -236,18 +252,18 @@ impl ThinBar {
             self.reached = reached;
         }
         let first = self.fills.len();
-        if self.piece.rects >= rects || first == route.parts.len() {
+        if self.piece.rects >= rects || first == route.drawn.len() {
             return;
         }
         let mut more = BlockWriter::new();
         more.reserve(MAX_RECTS * RECT_RECORD_BYTES);
         let mut c = Canvas::new(self.piece.rects, Some(&mut more));
-        for (i, part) in route.parts.iter().enumerate().skip(first) {
+        for (i, part) in route.drawn.iter().enumerate().skip(first) {
             if c.rects >= rects || c.full() {
                 break;
             }
             let record = c.rects;
-            let filled = thin_part(&mut c, bar, part, i < reached);
+            let filled = thin_part(&mut c, bar, part, i < reached, route.edges);
             self.fills.push(filled.then_some(record));
         }
         self.piece.rects = c.rects;
@@ -279,6 +295,8 @@ impl Route {
             places: places.clone(),
             parts: parts(places),
             fitted: f32::NAN,
+            drawn: Vec::new(),
+            edges: true,
             thin_rects: 0,
         })
     }
@@ -289,7 +307,6 @@ impl Route {
             return;
         }
         let span = self.length();
-        self.thin_rects = TAB_RECTS;
         // A part starts where the one before it ends.
         let mut left = self
             .parts
@@ -299,9 +316,25 @@ impl Route {
             part.left = left;
             part.right = bar.pixel(part.to, span);
             left = part.right;
-            self.thin_rects += if part.right > part.left { 2 } else { 1 };
         }
         self.fitted = bar.width;
+        self.shape_thin(bar.width);
+    }
+
+    /// Chooses what the thin bar draws across a bar of `width`: every part with its edge when that
+    /// is within the budget, else every part without edges, else the parts merged in runs of at
+    /// least a share of the bar's width, so that no more than the budget's rectangles are made.
+    fn shape_thin(&mut self, width: f32) {
+        let room = THIN_BUDGET - TAB_RECTS;
+        self.edges = thin_part_rects(&self.parts, true) <= room;
+        if self.edges || thin_part_rects(&self.parts, false) <= room {
+            self.drawn.clone_from(&self.parts);
+        } else {
+            // Every run but the last is at least `least` across, so a bar of `width` has at most
+            // `room - 1` of them and the last: within the room, whatever the course.
+            self.drawn = merged(&self.parts, width / (room - 2) as f32);
+        }
+        self.thin_rects = TAB_RECTS + thin_part_rects(&self.drawn, self.edges);
     }
 
     /// Whether the route is the one of `places`.
@@ -355,6 +388,48 @@ fn parts(places: &[CoursePlace]) -> Vec<Part> {
     parts
 }
 
+/// The rectangles the thin bar has for `parts`: a fill for each that has a width, and an edge for
+/// each when it has edges.
+fn thin_part_rects(parts: &[Part], edges: bool) -> usize {
+    parts
+        .iter()
+        .map(|part| usize::from(part.right > part.left) + usize::from(edges))
+        .sum()
+}
+
+/// `parts` with each run of them narrower than `least` places across merged into one part (the
+/// last run may stay narrower). A merged part is a road when its widest part is one, so that
+/// the biggest part gives the colour. With a `least` of 0 nothing is merged.
+fn merged(parts: &[Part], least: f32) -> Vec<Part> {
+    if least <= 0.0 {
+        return parts.to_vec();
+    }
+    let mut out = Vec::new();
+    // The run being made, and the width of the widest part in it.
+    let mut run: Option<(Part, f32)> = None;
+    for part in parts {
+        let width = part.right - part.left;
+        let (whole, widest) = match run.take() {
+            None => (*part, width),
+            Some((mut whole, widest)) => {
+                whole.to = part.to;
+                whole.right = part.right;
+                if width > widest {
+                    whole.road = part.road;
+                }
+                (whole, widest.max(width))
+            }
+        };
+        if whole.right - whole.left >= least {
+            out.push(whole);
+        } else {
+            run = Some((whole, widest));
+        }
+    }
+    out.extend(run.map(|(whole, _)| whole));
+    out
+}
+
 /// Adds a part. Not inlined: the loop over the places runs its whole body for each place, and
 /// most add none.
 #[inline(never)]
@@ -373,19 +448,25 @@ fn add_part(parts: &mut Vec<Part>, from: f64, to: f64, road: bool) {
 struct Canvas<'a> {
     block: Option<&'a mut BlockWriter>,
     rects: usize,
+    /// How many rectangles it may have: more are left out.
+    limit: usize,
 }
 
 impl<'a> Canvas<'a> {
     /// A canvas writing into `block` that has cost `rects` rectangles already.
     fn new(rects: usize, block: Option<&'a mut BlockWriter>) -> Canvas<'a> {
-        Canvas { block, rects }
+        Canvas {
+            block,
+            rects,
+            limit: MAX_RECTS,
+        }
     }
 
     /// Adds a rectangle, unless it has no size or the canvas is full; whether it did. Not
     /// inlined: the drawing's loops run their whole bodies each time round.
     #[inline(never)]
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Rgba) -> bool {
-        if w <= 0.0 || h <= 0.0 || self.rects >= MAX_RECTS {
+        if w <= 0.0 || h <= 0.0 || self.rects >= self.limit {
             return false;
         }
         self.rects += 1;
@@ -398,18 +479,18 @@ impl<'a> Canvas<'a> {
     /// Puts `piece`'s rectangles in, as many as there is room for.
     fn put(&mut self, piece: &Piece) -> Result<(), Failure> {
         if let Some(block) = self.block.as_deref_mut() {
-            self.rects += piece.put(MAX_RECTS.saturating_sub(self.rects), block)?;
+            self.rects += piece.put(self.limit.saturating_sub(self.rects), block)?;
         }
         Ok(())
     }
 
     fn room(&self, rects: usize) -> bool {
-        self.rects + rects <= MAX_RECTS
+        self.rects + rects <= self.limit
     }
 
     /// Whether no more rectangles are drawn: what is left would be left out anyway.
     fn full(&self) -> bool {
-        self.rects >= MAX_RECTS
+        self.rects >= self.limit
     }
 }
 
@@ -611,18 +692,20 @@ fn thin_tab(c: &mut Canvas, bar: Span) {
 }
 
 /// A part of the thin bar, a stage or a road, coloured as driven when the car has passed its end
-/// (`passed`): its fill, and its edge so that neighbours of one colour are told apart. Whether the
-/// fill was drawn (a part of no width has none).
-fn thin_part(c: &mut Canvas, bar: Span, part: &Part, passed: bool) -> bool {
+/// (`passed`): its fill, and (`edge`) its edge so that neighbours of one colour are told apart.
+/// Whether the fill was drawn (a part of no width has none).
+fn thin_part(c: &mut Canvas, bar: Span, part: &Part, passed: bool, edge: bool) -> bool {
     let filled = thin_fill(c, bar, part, passed);
-    let bar_top = STRIP_BOTTOM + THIN_TOP;
-    c.rect(
-        bar.left + part.right,
-        bar_top,
-        1.0,
-        THIN_HEIGHT + 1.0,
-        BLACK,
-    );
+    if edge {
+        let bar_top = STRIP_BOTTOM + THIN_TOP;
+        c.rect(
+            bar.left + part.right,
+            bar_top,
+            1.0,
+            THIN_HEIGHT + 1.0,
+            BLACK,
+        );
+    }
     filled
 }
 
@@ -732,7 +815,7 @@ fn draw(
     let route = &*route;
     let window = route.window(metres);
     // The parts whose end the car has passed (they are in order).
-    let reached = route.parts.partition_point(|part| metres >= part.to);
+    let reached = route.drawn.partition_point(|part| metres >= part.to);
     let frame_key = [bar.left, bar.width, edges.0, edges.1];
     if kept_frame.as_ref().is_none_or(|(key, _)| *key != frame_key) {
         *kept_frame = Some((frame_key, Piece::of(|c| frame(c, bar, edges))));
@@ -746,12 +829,14 @@ fn draw(
     let (Some((_, frame_piece)), Some(thin)) = (&*kept_frame, kept_thin) else {
         return Ok(());
     };
-    // Whether every detail fits: the strip with the road stripes counted, its frame, band, thin
-    // bar and the thin bar's marks. Past the limit, rectangles are left out, and the thin bar
-    // and its marks, which nothing leaves out of their own, would fill what the band left.
+    // The frame and the band have what the thin bar (within its budget) and the marks leave. Whether
+    // every detail fits: the strip with the road stripes counted; past the limit the band is what
+    // is left out, from its right end.
+    let band_limit = BODY_RECTS - route.thin_rects;
     let mut count = Canvas::new(frame_piece.rects, None);
+    count.limit = band_limit;
     main_band(&mut count, bar, route, window, metres, &car.figures, true);
-    let stripes = count.rects + route.thin_rects + THIN_MARK_RECTS < MAX_RECTS;
+    let stripes = count.rects < band_limit;
     // The meta and anchor, the rectangles and the marker.
     block.reserve(3 * RECT_RECORD_BYTES + MAX_RECTS * RECT_RECORD_BYTES);
     write(
@@ -765,10 +850,14 @@ fn draw(
         block,
     )?;
     let mut c = Canvas::new(0, Some(&mut *block));
+    c.limit = band_limit;
     c.put(frame_piece)?;
     let at = main_band(&mut c, bar, route, window, metres, &car.figures, stripes);
-    thin.write(MAX_RECTS.saturating_sub(c.rects), bar, route, reached);
+    c.limit = BODY_RECTS;
+    thin.write(route.thin_rects, bar, route, reached);
     c.put(&thin.piece)?;
+    // The marks have the rectangles kept for them.
+    c.limit = MAX_RECTS;
     thin_marks(&mut c, bar, route, window, metres);
     // The car's marker: a triangle over the band.
     let x = bar.left + at;
@@ -819,4 +908,146 @@ pub fn debug_section(course: CourseIn) -> Result<DebugSection, Failure> {
         }
     }
     Ok(section)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rc2k_program::course::ROLE_SPLIT;
+
+    /// The bar the game's own strip has at 4:3.
+    const BAR: Span = Span {
+        left: -263.0,
+        width: 550.0,
+    };
+
+    /// A course of `stages` stages of five places, a road between each finish and the next start,
+    /// every stage `stage_metres` long and every road a tenth of that.
+    fn course(stages: u32, stage_metres: f32) -> Vec<CoursePlace> {
+        let mut places = Vec::new();
+        for stage in 0..stages {
+            let from = stage as f32 * stage_metres * 1.1;
+            for k in 0..5u32 {
+                places.push(CoursePlace {
+                    stage,
+                    role: match k {
+                        0 => ROLE_START,
+                        4 => ROLE_FINISH,
+                        _ => ROLE_SPLIT,
+                    },
+                    checkpoint: places.len() as u32,
+                    metres: from + stage_metres * k as f32 / 4.0,
+                });
+            }
+        }
+        places
+    }
+
+    fn route(stages: u32, stage_metres: f32) -> Route {
+        let course = CourseIn {
+            places: course(stages, stage_metres),
+            cars: Vec::new(),
+        };
+        let mut route = Route::of(&course).expect("a course with places");
+        route.fit(BAR);
+        route
+    }
+
+    #[test]
+    fn a_course_of_a_few_stages_keeps_every_part_and_its_edge() {
+        // 8 stages and the 7 roads between them.
+        let route = route(8, 6_000.0);
+        assert_eq!(route.parts.len(), 15);
+        assert!(route.edges);
+        assert_eq!(route.drawn.len(), route.parts.len());
+        assert_eq!(route.thin_rects, TAB_RECTS + 2 * 15);
+    }
+
+    #[test]
+    fn a_course_of_many_parts_loses_its_edges_and_then_merges_parts_to_the_budget() {
+        // 14 stages (the longest rally's): 27 parts, which fit with a fill each but not with edges.
+        let long = route(14, 6_000.0);
+        assert_eq!(long.parts.len(), 27);
+        assert!(!long.edges);
+        assert_eq!(long.drawn.len(), 27);
+        assert_eq!(long.thin_rects, TAB_RECTS + 27);
+        // 51 stages: 101 parts, over the budget even without edges.
+        let many = route(51, 2_000.0);
+        assert_eq!(many.parts.len(), 101);
+        assert!(!many.edges);
+        assert!(many.drawn.len() < many.parts.len());
+        assert!(many.thin_rects <= THIN_BUDGET, "{}", many.thin_rects);
+        // The merged parts still cover the bar from end to end, one after the other.
+        let (first, last) = (many.drawn.first().unwrap(), many.drawn.last().unwrap());
+        assert_eq!((first.left, last.right), (0.0, BAR.width));
+        assert!(many.drawn.windows(2).all(|w| w[0].right == w[1].left));
+        assert!(many.drawn.windows(2).all(|w| w[0].to == w[1].from));
+    }
+
+    #[test]
+    fn the_band_with_its_stripes_fits_beside_the_frame_the_thin_bar_and_the_marks() {
+        // The longest rally: every place of the window in the band, at every car place.
+        let route = route(14, 6_000.0);
+        let frame = Piece::of(|c| frame(c, BAR, (-400.0, 400.0))).rects;
+        let length = route.length();
+        let mut most = 0;
+        for step in 0..=240 {
+            let car = length * f64::from(step) / 240.0;
+            let mut band = Canvas::new(frame, None);
+            main_band(&mut band, BAR, &route, route.window(car), car, &[], true);
+            most = most.max(band.rects);
+        }
+        assert!(most + route.thin_rects + MARK_RECTS <= MAX_RECTS, "{most}");
+    }
+
+    #[test]
+    fn a_bar_as_wide_as_the_game_allows_stays_within_the_budget() {
+        // The widest screen's bar: the stretch of a place is a few places across at most.
+        for width in [300.0, 550.0, 1_500.0, 4_000.0] {
+            let bar = Span {
+                left: -width / 2.0,
+                width,
+            };
+            let course = CourseIn {
+                places: course(51, 2_000.0),
+                cars: Vec::new(),
+            };
+            let mut route = Route::of(&course).unwrap();
+            route.fit(bar);
+            assert!(
+                route.thin_rects <= THIN_BUDGET,
+                "{width}: {}",
+                route.thin_rects
+            );
+        }
+    }
+
+    #[test]
+    fn merged_parts_are_a_road_when_the_widest_of_them_is() {
+        let part = |from: f64, to: f64, road: bool, left: f32, right: f32| Part {
+            from,
+            to,
+            road,
+            left,
+            right,
+        };
+        let parts = [
+            part(0.0, 10.0, false, 0.0, 1.0),
+            part(10.0, 20.0, true, 1.0, 2.0),
+            part(20.0, 40.0, true, 2.0, 4.0),
+            part(40.0, 400.0, false, 4.0, 40.0),
+        ];
+        assert_eq!(merged(&parts, 0.0).len(), 4);
+        let two = merged(&parts, 3.0);
+        assert_eq!(two.len(), 2);
+        assert_eq!(
+            (two[0].from, two[0].to, two[0].left, two[0].right),
+            (0.0, 40.0, 0.0, 4.0)
+        );
+        assert!(two[0].road);
+        assert!(!two[1].road);
+        // Everything in one part at a width of the whole bar.
+        let one = merged(&parts, 40.0);
+        assert_eq!((one.len(), one[0].to, one[0].right), (1, 400.0, 40.0));
+    }
 }

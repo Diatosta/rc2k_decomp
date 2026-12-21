@@ -206,6 +206,12 @@ pub enum HostEditIn {
         /// The faces, by number.
         faces: Vec<u32>,
     },
+    /// [`LOOKS`](super::mode::HostEdits::LOOKS): faces each given a whole look, as one step (the
+    /// Face tool's Light shaft).
+    Looks {
+        /// The faces and their looks, at most [`MOST_LOOKED`].
+        faces: Vec<LookedFace>,
+    },
     /// [`LIGHT`](super::mode::HostEdits::LIGHT): the light of the picked corners set, 0 (dark) to
     /// 255 (full).
     LightTo(u8),
@@ -376,6 +382,34 @@ pub struct PlaceMove {
 
 /// The corner order of [`PlacedFace`] that leaves a face's order as it is.
 pub const NO_ORDER: u8 = 255;
+
+/// The most faces one [`HostEditIn::Looks`] edit gives looks to.
+pub const MOST_LOOKED: usize = 4096;
+
+/// A face a [`HostEditIn::Looks`] edit gives a whole look, and the look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "host"), non_exhaustive)]
+pub struct LookedFace {
+    /// The face, by number.
+    pub face: u32,
+    /// The type byte of the face's own picture: its corner order in the low three bits, how it is
+    /// drawn in the others.
+    pub type_byte: u8,
+    /// The kind of the texture of the face's own picture (its number in the game's table of
+    /// textures, which a build does not change), 0 for none.
+    pub texture: u32,
+    /// The type byte of the picture over the face's own.
+    pub over_type_byte: u8,
+    /// The kind of the texture of the picture over the face's own, 0 for none.
+    pub over_texture: u32,
+    /// The face's switches.
+    pub switches: u16,
+    /// The opacity of the picture over at the face's four corners, 0 (clear) to 255 (full).
+    pub opacity: [u8; 4],
+}
+
+/// The bytes of a [`LookedFace`] as a call carries it.
+const LOOKED_BYTES: usize = 4 + 1 + 4 + 1 + 4 + 2 + 4;
 
 /// A face a [`HostEditIn::Placed`] edit lays a picture on, and the corner orders it is laid with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -557,6 +591,16 @@ impl TranslateIn {
                 }
                 write_ids(out, faces);
             }
+            HostEditIn::Looks { faces } => {
+                out.u8(29).count(faces.len());
+                for l in faces {
+                    out.u32(l.face).u8(l.type_byte).u32(l.texture);
+                    out.u8(l.over_type_byte).u32(l.over_texture).u16(l.switches);
+                    for &o in &l.opacity {
+                        out.u8(o);
+                    }
+                }
+            }
             HostEditIn::LightTo(value) => {
                 out.u8(2).u8(*value);
             }
@@ -724,6 +768,26 @@ impl TranslateIn {
                 opacity: [f.u8()?, f.u8()?, f.u8()?, f.u8()?],
                 faces: read_ids(f)?,
             },
+            29 => {
+                let n = usize::from(f.u16()?);
+                if n > MOST_LOOKED || n * LOOKED_BYTES > f.left() {
+                    return None;
+                }
+                let faces = (0..n)
+                    .map(|_| {
+                        Some(LookedFace {
+                            face: f.u32()?,
+                            type_byte: f.u8()?,
+                            texture: f.u32()?,
+                            over_type_byte: f.u8()?,
+                            over_texture: f.u32()?,
+                            switches: f.u16()?,
+                            opacity: [f.u8()?, f.u8()?, f.u8()?, f.u8()?],
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                HostEditIn::Looks { faces }
+            }
             2 => HostEditIn::LightTo(f.u8()?),
             3 => HostEditIn::LightStep(i16::try_from(f.i32()?).ok()?),
             26 => HostEditIn::LampTo(f.u8()?),
@@ -1275,6 +1339,19 @@ mod tests {
                 edit: HostEditIn::OverCorners {
                     opacity: [120, 255, 255, 120],
                     faces: vec![5, 8],
+                },
+            }),
+            EditorCallIn::Translate(TranslateIn {
+                edit: HostEditIn::Looks {
+                    faces: vec![LookedFace {
+                        face: 9,
+                        type_byte: 0x0B,
+                        texture: 0,
+                        over_type_byte: 3,
+                        over_texture: 0x2E00,
+                        switches: 0xC2,
+                        opacity: [0, 0, 153, 153],
+                    }],
                 },
             }),
             EditorCallIn::Translate(TranslateIn {

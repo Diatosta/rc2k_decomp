@@ -453,8 +453,7 @@ pub(super) fn tie_buttons(ui: &Ui, editor: &mut Editor, line: &Line) {
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "Keep the line beside this road: its points are worked out from the road, and it is \
-                 made again along the road when the road is applied again.",
+                "Keeps the line beside this road: it is made again along the road whenever the road is applied again. Its points are then worked out, not yours.",
             );
         }
     }
@@ -574,9 +573,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
         super::hint::note(
             ui,
             "Tie the line to a road line to keep it beside the road.",
-            "Tie the line to a road line and it stays beside the road: when the road is applied again the \
-             line is made again along the new road. Its points are then worked out, not yours; the line \
-             is cut where a road meets the road and at a ford.",
+            "A tied line stays beside its road: it is made again along the road whenever the road is applied again. Its points are worked out, not yours; the line is cut where another road meets it and at a ford.",
         );
         drop(_wrap);
         ui.text_disabled("The \"Tie along the road\" button at the top of the panel ties it.");

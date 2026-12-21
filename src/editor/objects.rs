@@ -9,7 +9,8 @@ use rc2k_core::programs::limits::MAX_FILE_BYTES;
 use rc2k_core::race::stage_files::StagePrefsFile;
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::object_pose::{
-    LEAST_SIZE, LevelAxis, MOST_SIZE, Pose, byte_of_degrees, degrees_of_byte, size_of_times, tipped,
+    LEAST_SIZE, LevelAxis, MOST_SIZE, Pose, byte_of_degrees, degrees_of_byte, size_of_times,
+    tipped, tipped_to,
 };
 use rc2k_core::stage_edit::objects::{
     Model, NATURAL_SIZE, ObjectChoice, StageObjects, Stance, by_picture, catalogue, model_file,
@@ -395,6 +396,17 @@ impl PosePart {
             PosePart::Size => ("Size (sixteenths)", "sized"),
         }
     }
+
+    /// What the slider is for, for its tooltip.
+    pub fn tip(self) -> &'static str {
+        match self {
+            PosePart::Lean => "How far the object leans over, in degrees (180 is upside down).",
+            PosePart::Heading => "Which way the object leans, in degrees round it.",
+            PosePart::Size => {
+                "How big the object is; the x beside it is how many times the model's own size."
+            }
+        }
+    }
 }
 
 /// The most lean a slider sets, in degrees: upside down (a lean the other way is the opposite
@@ -419,6 +431,9 @@ pub struct Turning {
     pub before: ToolPose,
     pub axis: Axis,
     pub amount: f32,
+    /// Whether `amount` of a tip is the tip itself (a number typed: the tip about the axis is set
+    /// to it) and not the degrees added to the pose before R (the mouse and the wheel).
+    pub absolute: bool,
     /// The amount when the axis was chosen (what Backspace with nothing typed goes back to).
     pub from: f32,
     pub typed: String,
@@ -427,6 +442,18 @@ pub struct Turning {
     /// The tool's own pose while the selected objects' is shown in its place: it comes back when
     /// the change is kept or given up.
     pub tool_pose: Option<ToolPose>,
+}
+
+impl Turning {
+    /// `own` tipped about `axis` as the change stands: the tip about the axis set to the typed
+    /// number, or the degrees of the mouse and the wheel added to it.
+    pub fn tip(&self, own: Pose, axis: LevelAxis) -> Pose {
+        if self.absolute {
+            tipped_to(own, axis, f64::from(self.amount))
+        } else {
+            tipped(own, axis, f64::from(self.amount))
+        }
+    }
 }
 
 /// What the New object tool holds.
@@ -507,7 +534,7 @@ impl ObjectTool {
                 yaw: self.yaw(),
                 ..own
             },
-            Axis::Level(axis) => tipped(own, axis, f64::from(turning.amount)),
+            Axis::Level(axis) => turning.tip(own, axis),
             Axis::Size => Pose {
                 size: self.size.unwrap_or(own.size),
                 ..own
@@ -527,6 +554,7 @@ impl ObjectTool {
             before: self.pose(),
             axis: Axis::Upright,
             amount: 0.0,
+            absolute: false,
             from: 0.0,
             typed: String::new(),
             of_selection: tool_pose.is_some(),
@@ -543,6 +571,7 @@ impl ObjectTool {
         let before = turning.before;
         turning.axis = axis;
         turning.typed.clear();
+        turning.absolute = false;
         turning.amount = match axis {
             Axis::Size => f32::from(before.size.unwrap_or(usual)),
             _ => 0.0,
@@ -605,7 +634,7 @@ impl ObjectTool {
         }
     }
 
-    /// The tool's turn, lean and heading: the pose before R tipped by the amount.
+    /// The tool's turn, lean and heading: the pose before R tipped as the change stands.
     fn tip(&mut self) {
         let Some(turning) = &self.turning else {
             return;
@@ -620,7 +649,7 @@ impl ObjectTool {
             lean_heading: before.lean_heading,
             size: NATURAL_SIZE,
         };
-        let tipped = tipped(start, axis, f64::from(turning.amount));
+        let tipped = turning.tip(start, axis);
         self.degrees = degrees_of(tipped.yaw);
         self.lean = tipped.lean;
         self.lean_heading = tipped.lean_heading;
@@ -655,6 +684,7 @@ impl ObjectTool {
         }
         // Nothing typed: as when the axis was chosen.
         turning.amount = turning.from;
+        turning.absolute = false;
         let before = turning.before;
         self.set_pose(before);
     }
@@ -671,6 +701,7 @@ impl ObjectTool {
             Axis::Upright => self.degrees = value.rem_euclid(FULL),
             Axis::Level(_) => {
                 turning.amount = value;
+                turning.absolute = true;
                 self.tip();
             }
             Axis::Size => {
@@ -794,6 +825,45 @@ mod tests {
         tool.type_char('0');
         tool.keep_turning();
         assert!((tool.degrees - 270.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_typed_tip_sets_the_tip_and_the_mouse_adds_to_it() {
+        // An object that leans 45 degrees about x already (a lean of 32 bytes, heading 0).
+        let own = Pose {
+            yaw: 40,
+            lean: 32,
+            lean_heading: 0,
+            size: 16,
+        };
+        let mut tool = ObjectTool::default();
+        tool.begin_turning(Some(ToolPose::default()));
+        tool.switch_axis(Axis::Level(LevelAxis::X), 16);
+        // The wheel: 15 degrees more than it has.
+        tool.wheel(1);
+        assert_eq!(tool.preview(own).lean, 43);
+        // A number typed: the tip itself, whatever it had.
+        for c in "30".chars() {
+            tool.type_char(c);
+        }
+        let set = tool.preview(own);
+        assert_eq!((set.lean, set.lean_heading, set.yaw), (21, 0, 40));
+        // Typing 45 again changes nothing; the same for the selected objects when kept.
+        tool.backspace();
+        tool.backspace();
+        for c in "45".chars() {
+            tool.type_char(c);
+        }
+        assert_eq!(tool.preview(own), own);
+        // Backspace with nothing typed goes back to the mouse's way (nothing added).
+        tool.backspace();
+        tool.backspace();
+        assert!(!tool.turning.as_ref().is_some_and(|t| t.absolute));
+        assert_eq!(tool.preview(own), own);
+        // An axis key starts again: the typed way is off until a number is typed.
+        tool.type_char('9');
+        tool.switch_axis(Axis::Level(LevelAxis::Z), 16);
+        assert!(!tool.turning.as_ref().is_some_and(|t| t.absolute));
     }
 
     #[test]

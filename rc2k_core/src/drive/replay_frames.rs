@@ -192,7 +192,7 @@ pub fn start_layout() -> impl Iterator<Item = (StartPiece, usize, usize)> {
 /// The dwords of the loose parts (the race slots) in the starting state.
 pub const SLOT_DWORDS: usize = 0xF0;
 /// The dwords of the computer driver's state in the starting state.
-pub(crate) const EXTRA_DWORDS: usize = 0x100;
+pub const EXTRA_DWORDS: usize = 0x100;
 /// The dwords of the tape: a hundred tenths of 16 bytes.
 pub const TAPE_DWORDS: usize = 400;
 /// A replay frame as the file holds it (0x2810 bytes): the starting state, then the tape.
