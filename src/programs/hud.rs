@@ -647,8 +647,10 @@ pub(crate) fn draw(
                     },
                 );
                 // A call that ran on the program's reserve is a larger job done once in a while:
-                // the reserve bounds it, and the average of the mod's HUD time does not count it.
-                if !super::session::hud_call_was_long(&piece.mod_id) {
+                // the reserve bounds it, and the average of the mod's HUD time does not count it;
+                // nor an abandoned call, which has had its own consequence (the program made
+                // again) and whose time may be a stall of the whole game.
+                if !super::session::hud_call_uncounted(&piece.mod_id) {
                     *spent.entry(piece.mod_id.clone()).or_default() +=
                         started.elapsed().as_micros() as u64;
                 }
