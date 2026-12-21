@@ -1284,8 +1284,10 @@ pub(super) mod tests {
         // (`rc2k_roadkit::camera::place`): the faces and points before the cameras are as they were.
         // Both were taken again when the junctions came to be laid as middles the roads end at:
         // the faces of every junction are others.
+        // The 19 December track was taken again when a corner of the land a hair off a road's
+        // edge came to take the edge's height (a few corners within a centimetre of an edge moved by at most 11 mm; no face changed).
         let golden = [
-            ("1219", 0xef64_603d_7e12_a1d1_u64),
+            ("1219", 0xe517_c5e4_ff9e_bdac_u64),
             ("1214", 0x5c5d_c6c7_237b_3653),
         ];
         let mut changed = Vec::new();

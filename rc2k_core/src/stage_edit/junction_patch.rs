@@ -5513,71 +5513,62 @@ mod tests {
     /// The owner's track of 19 December, laid with patch junctions: a fan's tile of the ground (its
     /// corners 0 and 1 at one place) cut by a junction has a piece with a corner at that place,
     /// whose place along the picture was no number (the build was refused).
-    /// The owner's track of 19 December with its land laid in faces of 8, 4 and 2 m: at every
-    /// grain no corner within 40 m of a junction lies on another face's edge off its height (a
-    /// corner of the land or of the roads' ground on the rim of a junction's middle has the rim's
-    /// height there), and no junction has a gap within 40 m.
+    /// The owner's tracks of 19 and 18 December with their land laid in faces of 8, 4 and 2 m: at
+    /// every grain no corner anywhere lies on another face's edge off its height (a corner of the
+    /// land or of the roads' ground on the rim of a junction's middle has the rim's height there; a
+    /// corner of a square of land a hair off a road's edge takes the edge's height), and the 19
+    /// December track's junctions have no gap within 40 m (the 18 December track keeps one 0.5 m
+    /// sliver of ground at a junction, allowed).
     #[test]
-    fn the_owners_track_has_no_crack_and_no_gap_at_any_finer_land_face_size() {
-        let list = crate::stage_edit::edits::EditList::parse(include_str!(
-            "testdata/owner_track_1219_lines.toml"
-        ))
-        .unwrap();
-        for land_step in [8_000, 4_000, 2_000] {
-            let roads: Vec<(Line, Road)> = list
-                .lines
-                .iter()
-                .filter_map(|l| match &l.spec {
-                    Spec::Road(r) => {
-                        let road = Road { land_step, ..*r };
-                        let line = Line {
-                            spec: Spec::Road(road),
-                            ..l.clone()
-                        };
-                        Some((line, road))
-                    }
-                    _ => None,
-                })
-                .collect();
-            let b = build_all(&roads);
-            let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
-            let net = super::super::road_network::of_lines(&refs, &[]).unwrap();
-            // (Away from the junctions a corner of a square of land that falls within a
-            // millimetre of a road's edge without lying on it keeps the land's height: the
-            // land's own matter, not looked at here.)
-            let cracks: Vec<String> = t_cracks(&b)
-                .into_iter()
-                .filter(|c| {
-                    let tail = c.split("corner at x ").nth(1).unwrap_or("");
-                    let mut n = tail.split([',', ' ']).filter_map(|t| t.parse::<f64>().ok());
-                    let (Some(x), Some(z)) = (n.next(), n.next()) else {
-                        return true;
-                    };
-                    net.places
-                        .iter()
-                        .filter(|p| p.is_meeting())
-                        .any(|p| (x - p.at[0]).abs() <= 40.0 && (z - p.at[1]).abs() <= 40.0)
-                })
-                .collect();
-            assert!(
-                cracks.is_empty(),
-                "{land_step}: {} cracks: {:?}",
-                cracks.len(),
-                cracks[0]
-            );
-            let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
-                .filter(|&n| is_drawn(&b.image.faces[n as usize]))
-                .collect();
-            for place in net.places.iter().filter(|p| p.is_meeting()) {
-                let at = (place.at[0], place.at[1]);
-                let gaps = crate::stage_edit::gaps::gaps(&b.image, at, 40.0, &drawn);
+    fn the_owners_tracks_have_no_crack_at_any_finer_land_face_size() {
+        for (file, gaps_checked) in [
+            (include_str!("testdata/owner_track_1219_lines.toml"), true),
+            (include_str!("testdata/owner_track_1218_lines.toml"), false),
+        ] {
+            let list = crate::stage_edit::edits::EditList::parse(file).unwrap();
+            for land_step in [8_000, 4_000, 2_000] {
+                let roads: Vec<(Line, Road)> = list
+                    .lines
+                    .iter()
+                    .filter_map(|l| match &l.spec {
+                        Spec::Road(r) => {
+                            let road = Road { land_step, ..*r };
+                            let line = Line {
+                                spec: Spec::Road(road),
+                                ..l.clone()
+                            };
+                            Some((line, road))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                let b = build_all(&roads);
+                let cracks = t_cracks(&b);
                 assert!(
-                    gaps.is_empty(),
-                    "{land_step}: {} gaps at {:?}: {:?}",
-                    gaps.len(),
-                    place.at,
-                    gaps[0]
+                    cracks.is_empty(),
+                    "{land_step}: {} cracks: {:?}",
+                    cracks.len(),
+                    cracks[0]
                 );
+                if !gaps_checked {
+                    continue;
+                }
+                let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+                let net = super::super::road_network::of_lines(&refs, &[]).unwrap();
+                let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
+                    .filter(|&n| is_drawn(&b.image.faces[n as usize]))
+                    .collect();
+                for place in net.places.iter().filter(|p| p.is_meeting()) {
+                    let at = (place.at[0], place.at[1]);
+                    let gaps = crate::stage_edit::gaps::gaps(&b.image, at, 40.0, &drawn);
+                    assert!(
+                        gaps.is_empty(),
+                        "{land_step}: {} gaps at {:?}: {:?}",
+                        gaps.len(),
+                        place.at,
+                        gaps[0]
+                    );
+                }
             }
         }
     }
