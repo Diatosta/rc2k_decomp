@@ -157,7 +157,11 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
 /// The picked faces (all the selected, or the one picked) taken away, or put back when they all are
 /// away already, as one step.
 pub(super) fn toggle_removed(editor: &mut Editor) {
-    let faces = faces_to_act_on(editor);
+    let faces = faces_to_take_away(editor);
+    if faces.is_empty() && corners_decide(editor) {
+        editor.message = "no face has all its corners picked".to_owned();
+        return;
+    }
     if editor.mode_takes(HostEdits::HIDE) && !faces.is_empty() {
         // The mode deletes the faces from the built course (an entry; deleting the entry puts them
         // back); the objects among them go the way of objects.
@@ -173,6 +177,11 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         if !drawn.is_empty() {
             editor.ask_mode(HostEditIn::Hide { faces: drawn });
         }
+        // The program's own reply replaces this when it comes.
+        editor.message = format!(
+            "{} taken away, told to the mode",
+            super::words::count(faces.len(), "face")
+        );
         return;
     }
     if faces.is_empty() {
@@ -219,6 +228,42 @@ pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
             },
         );
     }
+}
+
+/// Whether Delete goes by the corners picked: in Corner mode with corners picked, a face is taken
+/// away when all of its corners are picked, whatever faces were clicked on.
+pub(super) fn corners_decide(editor: &Editor) -> bool {
+    editor.mode == Mode::Corner && !editor.merge_picks.is_empty()
+}
+
+/// The faces Delete (Take away, Put back) acts on: those with every corner picked in Corner mode
+/// (a ground face with only some corners picked stays, a marker goes with its point), else the
+/// faces picked.
+pub(super) fn faces_to_take_away(editor: &Editor) -> Vec<u32> {
+    if !corners_decide(editor) {
+        return faces_to_act_on(editor);
+    }
+    selection::faces_with_all_corners(
+        &editor.corners,
+        |point| {
+            editor
+                .users
+                .of(point)
+                .iter()
+                .copied()
+                .filter(|&f| !editor.view_hidden.contains(&f) && !editor.session.is_removed(f))
+                .collect()
+        },
+        |face| {
+            editor
+                .image
+                .faces
+                .get(face as usize)
+                .map_or_else(Vec::new, |bytes| editor.image.face_points(bytes))
+        },
+    )
+    .into_iter()
+    .collect()
 }
 
 /// The faces an edit of the picked faces acts on: the selection, or the face picked when the
