@@ -11,7 +11,7 @@ use crate::race::stage_files::{PREFS_SIZE, StagePrefsFile};
 
 /// How far along a stretch of the course (of its checkpoints) a look holds before it changes into
 /// the next one's, which it reaches at the next stretch's first checkpoint.
-const LOOK_HOLDS: f64 = 0.75;
+const LOOK_HOLDS: f64 = 0.5;
 
 /// The kinds the pictures a course loads beyond the stage's lists are loaded as (the engine's
 /// texture kinds 0x140 .. 0x200 are the game's own for nothing else): the first, and how many.
@@ -56,7 +56,7 @@ impl Prepared {
     }
 
     /// The course's sections for the race (`race::sections::offer`): each stretch of the result
-    /// with its bank's look, changing into the next stretch's look over the last quarter of the
+    /// with its bank's look, changing into the next stretch's look over the second half of the
     /// stretch. The first section starts at checkpoint 0.
     pub fn sections(&self) -> Vec<Section> {
         let result = &self.result;
@@ -258,13 +258,13 @@ mod tests {
     }
 
     #[test]
-    fn the_sections_change_look_over_the_last_quarter_of_each_stretch() {
+    fn the_sections_change_look_over_the_second_half_of_each_stretch() {
         let prepared = Prepared::new(result(None, None)).unwrap();
         let sections = prepared.sections();
         assert_eq!(sections.len(), 2);
         assert_eq!((sections[0].start, sections[0].blend), (0, None));
         assert_eq!(sections[1].start, 120);
-        assert_eq!(sections[1].blend, Some(Blend { from: 75, to: 120 }));
+        assert_eq!(sections[1].blend, Some(Blend { from: 50, to: 120 }));
         assert_eq!(sections[1].look.sky_slot, 1);
         assert!(
             crate::race::sections::Sections::new(sections, 200).is_ok(),
