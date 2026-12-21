@@ -14,7 +14,8 @@ use rc2k_core::stage_edit::document::view::{
 };
 use rc2k_program::editor::entry::{FieldType, Value};
 use rc2k_program::editor::ops::Op;
-use rc2k_program::page::{PageValue, Widget};
+use rc2k_program::page::{Page, PageValue, Widget};
+use std::collections::HashMap;
 
 /// The colour of a line about what the mod could not do.
 const WARNING: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
@@ -51,9 +52,10 @@ pub(super) fn sections(ui: &Ui, editor: &mut Editor) {
             ui.text_colored(WARNING, format!("not shown: {why}"));
         }
         if let Some(page) = &section.page {
+            let tips = tips_of(page);
             for (w, widget) in page.widgets.iter().enumerate() {
                 let _id = ui.push_id(w as i32);
-                if let Some((token, value)) = widget_ui(ui, widget) {
+                if let Some((token, value)) = widget_ui(ui, widget, &tips) {
                     asks.push(Request::Panel {
                         section: n,
                         token,
@@ -67,8 +69,32 @@ pub(super) fn sections(ui: &Ui, editor: &mut Editor) {
     entries_section(ui, editor);
 }
 
+/// The tooltips of a page's rows by their tokens: what its `State` widgets give (an empty tip is
+/// none).
+type Tips<'a> = HashMap<u32, &'a str>;
+
+/// The page's tooltips by the token of the row they belong to.
+fn tips_of(page: &Page) -> Tips<'_> {
+    page.widgets
+        .iter()
+        .filter_map(|widget| match widget {
+            Widget::State { token, tip, .. } if !tip.is_empty() => Some((*token, tip.as_str())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The tooltip of the row with `token`, while the last item drawn is hovered.
+fn show_tip(ui: &Ui, tips: &Tips<'_>, token: u32) {
+    if let Some(tip) = tips.get(&token)
+        && ui.is_item_hovered()
+    {
+        super::hint::tip(ui, tip);
+    }
+}
+
 /// A widget of a program's page drawn; the change the player made, if one: the token and value.
-fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
+fn widget_ui(ui: &Ui, widget: &Widget, tips: &Tips<'_>) -> Option<(u32, PageValue)> {
     let wide = ui.content_region_avail()[0];
     match widget {
         Widget::Text(text) => {
@@ -90,6 +116,7 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
                 if ui.selectable(&item.label) {
                     change = Some((item.token, PageValue::Index(n as u32)));
                 }
+                show_tip(ui, tips, item.token);
                 if !item.value.is_empty() {
                     ui.same_line_with_pos(wide * LABEL_SHARE + 24.0);
                     ui.text_disabled(&item.value);
@@ -105,14 +132,16 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
         } => {
             let mut at = *selected as usize;
             ui.set_next_item_width(wide * 0.6);
-            (ui.combo_simple_string(format!("{label}##choice"), &mut at, options)
-                && at != *selected as usize)
-                .then_some((*token, PageValue::Index(at as u32)))
+            let changed = ui.combo_simple_string(format!("{label}##choice"), &mut at, options)
+                && at != *selected as usize;
+            show_tip(ui, tips, *token);
+            changed.then_some((*token, PageValue::Index(at as u32)))
         }
         Widget::Toggle { token, label, on } => {
             let mut now = *on;
-            ui.checkbox(label, &mut now)
-                .then_some((*token, PageValue::Bool(now)))
+            let changed = ui.checkbox(label, &mut now);
+            show_tip(ui, tips, *token);
+            changed.then_some((*token, PageValue::Bool(now)))
         }
         Widget::Number {
             token,
@@ -133,6 +162,7 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
             {
                 field.build(&mut typed);
             }
+            show_tip(ui, tips, *token);
             if ui.is_item_deactivated_after_edit() {
                 let v = (typed * scale)
                     .round()
@@ -153,8 +183,10 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
         } => {
             let mut now = *value;
             ui.set_next_item_width(wide * 0.5);
-            (ui.slider(format!("{label}##slider"), *min, *max, &mut now) && now != *value)
-                .then_some((*token, PageValue::Int(now)))
+            let changed =
+                ui.slider(format!("{label}##slider"), *min, *max, &mut now) && now != *value;
+            show_tip(ui, tips, *token);
+            changed.then_some((*token, PageValue::Int(now)))
         }
         Widget::Divider => None,
         Widget::Carousel {
@@ -201,6 +233,7 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
             // The field keeps what is typed while it is active; what it holds when it is left is the text.
             let mut typed = text.clone();
             ui.input_text(label, &mut typed).build();
+            show_tip(ui, tips, *token);
             if ui.is_item_deactivated_after_edit() {
                 let kept: String = typed.chars().take(usize::from(*max)).collect();
                 return (kept != *text).then_some((*token, PageValue::Text(kept)));
@@ -216,6 +249,7 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
             if ui.button(label) {
                 ui.open_popup(question);
             }
+            show_tip(ui, tips, *token);
             let mut answer = None;
             ui.popup(question, || {
                 ui.text(question);
@@ -231,7 +265,11 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
             });
             answer
         }
-        Widget::Button { token, label } => ui.button(label).then_some((*token, PageValue::None)),
+        Widget::Button { token, label } => {
+            let pressed = ui.button(label);
+            show_tip(ui, tips, *token);
+            pressed.then_some((*token, PageValue::None))
+        }
         Widget::State { .. } => None,
         Widget::Heading(text) => {
             ui.separator();
@@ -270,6 +308,7 @@ fn widget_ui(ui: &Ui, widget: &Widget) -> Option<(u32, PageValue)> {
                     if ui.selectable(first) {
                         change = Some((row.token, PageValue::Index(n as u32)));
                     }
+                    show_tip(ui, tips, row.token);
                 } else {
                     ui.text(first);
                 }

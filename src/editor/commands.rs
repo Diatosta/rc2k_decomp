@@ -452,7 +452,11 @@ fn mode_entries(editor: &Editor) -> Vec<Entry> {
             label: tool.label.clone(),
             group: group.clone(),
             key: tool.key.map_or_else(String::new, |k| k.name()),
-            help: tool.hint.clone(),
+            help: if tool.tip.is_empty() {
+                tool.hint.clone()
+            } else {
+                tool.tip.clone()
+            },
             why: None,
             favourite: None,
         });
@@ -464,7 +468,7 @@ fn mode_entries(editor: &Editor) -> Vec<Entry> {
             label: command.label.clone(),
             group: group.clone(),
             key: command.key.map_or_else(String::new, |k| k.name()),
-            help: String::new(),
+            help: command.tip.clone(),
             why: (!enabled).then(|| disabled_reason(command.enabled_when)),
             favourite: Some(Favourite::Mode {
                 mode: open.spec.id.clone(),

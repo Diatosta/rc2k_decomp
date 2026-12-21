@@ -269,17 +269,20 @@ fn check_tools_and_commands(mode: &ModeSpec, id: &str) -> Result<(), Refusal> {
         label,
         key,
         hint,
+        tip,
         ..
     } in &mode.tools
     {
         check_name("a tool's id", tool)?;
         check_text("tool label", label, MAX_LABEL_CHARS, false, false)?;
         check_text("tool hint", hint, MAX_EDITOR_HINT_CHARS, false, true)?;
+        check_text("tool tooltip", tip, MAX_TIP_CHARS, false, true)?;
         claim(key, format!("tool {tool}"))?;
     }
     for c in &mode.commands {
         check_name("a command's id", &c.id)?;
         check_text("command label", &c.label, MAX_LABEL_CHARS, false, false)?;
+        check_text("command tooltip", &c.tip, MAX_TIP_CHARS, false, true)?;
         claim(&c.key, format!("command {}", c.id))?;
     }
     unique(id, "tools", mode.tools.iter().map(|t| t.id.as_str()))?;
@@ -296,6 +299,7 @@ fn check_panels_and_overlays(mode: &ModeSpec, id: &str) -> Result<(), Refusal> {
     for o in &mode.overlays {
         check_name("an overlay's id", &o.id)?;
         check_text("overlay label", &o.label, MAX_LABEL_CHARS, false, false)?;
+        check_text("overlay tooltip", &o.tip, MAX_TIP_CHARS, false, true)?;
         if let OverlayValidity::UntilChange(mask) = o.valid_for
             && mask & !CHANGE_ALL != 0
         {
@@ -400,12 +404,14 @@ mod tests {
                 key: Some(Key::plain(b'J')),
                 pick: PickMode::Face,
                 hint: "Click".into(),
+                tip: "Picks a face.".into(),
             }],
             commands: vec![CommandSpec {
                 id: "merge".into(),
                 label: "Merge".into(),
                 key: Some(Key::with(KeyCode::Char(b'J'), CTRL)),
                 enabled_when: SelectionRule::Faces(2),
+                tip: String::new(),
             }],
             panels: vec![],
             overlays: vec![],
@@ -436,6 +442,23 @@ mod tests {
         );
         assert!(decode_modes(&bytes(&[]), "joins").unwrap().is_empty());
         assert!(decode_modes(&[1, 2, 3], "joins").is_err());
+    }
+
+    #[test]
+    fn a_tooltip_over_the_limit_or_on_two_lines_is_refused() {
+        let long = "x".repeat(MAX_TIP_CHARS + 1);
+        let why = refused(mode(), |m| m.tools[0].tip = long.clone());
+        assert!(why.contains("tool tooltip"), "{why}");
+        let why = refused(mode(), |m| m.commands[0].tip = long.clone());
+        assert!(why.contains("command tooltip"), "{why}");
+        let why = refused(mode(), |m| m.commands[0].tip = "a\nb".into());
+        assert!(why.contains("command tooltip"), "{why}");
+        let why = refused(mode(), |m| {
+            m.overlays
+                .push(OverlaySpec::new("o", "O", OverlayValidity::Static));
+            m.overlays[0].tip = long.clone();
+        });
+        assert!(why.contains("overlay tooltip"), "{why}");
     }
 
     #[test]
@@ -614,7 +637,8 @@ mod tests {
                         id: "a".into(),
                         label: "A".into(),
                         default_on: false,
-                        valid_for: OverlayValidity::Static
+                        valid_for: OverlayValidity::Static,
+                        tip: String::new(),
                     };
                     2
                 ];

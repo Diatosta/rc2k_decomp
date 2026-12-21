@@ -1123,6 +1123,9 @@ pub(super) fn shelf(ui: &Ui, editor: &mut Editor, wide: f32) {
                 {
                     asks.push(Request::Tool(n));
                 }
+                if !tool.tip.is_empty() && ui.is_item_hovered() {
+                    super::hint::tip(ui, &tool.tip);
+                }
             }
         }
         if !open.spec.commands.is_empty() {
@@ -1141,6 +1144,9 @@ pub(super) fn shelf(ui: &Ui, editor: &mut Editor, wide: f32) {
                     });
                 }
                 drop(_off);
+                if enabled && !command.tip.is_empty() && ui.is_item_hovered() {
+                    super::hint::tip(ui, &command.tip);
+                }
                 if !enabled {
                     ui.text_disabled(format!("  {}", disabled_reason(command.enabled_when)));
                 }
@@ -1294,6 +1300,7 @@ mod tests {
                 key: Some(Key::plain(b'J')),
                 pick: PickMode::Face,
                 hint: String::new(),
+                tip: String::new(),
             }],
             commands: vec![
                 CommandSpec {
@@ -1301,18 +1308,21 @@ mod tests {
                     label: "Plain".into(),
                     key: Some(Key::plain(b'P')),
                     enabled_when: SelectionRule::Anything,
+                    tip: String::new(),
                 },
                 CommandSpec {
                     id: "ctrl".into(),
                     label: "Control".into(),
                     key: Some(Key::with(KeyCode::Char(b'K'), CTRL)),
                     enabled_when: SelectionRule::Anything,
+                    tip: String::new(),
                 },
                 CommandSpec {
                     id: "f".into(),
                     label: "F".into(),
                     key: Some(Key::with(KeyCode::Function(4), SHIFT)),
                     enabled_when: SelectionRule::Anything,
+                    tip: String::new(),
                 },
             ],
             panels: vec![],

@@ -7,7 +7,7 @@ use crate::content::registry::MOD_STAGE_FIRST;
 use crate::programs::Refusal;
 use rc2k_program::limits::{
     MAX_CHOICE_OPTIONS, MAX_INTERFACE_OUTPUT_BYTES, MAX_LABEL_CHARS, MAX_LIST_ITEMS,
-    MAX_PAGE_TEXT_BYTES, MAX_PAGE_WIDGETS,
+    MAX_PAGE_TEXT_BYTES, MAX_PAGE_WIDGETS, MAX_TIP_CHARS,
 };
 use rc2k_program::page::{
     Column, ColumnKind, FIGURE_CHARS, MAX_CAR_NUMBER, MAX_CAROUSEL_ITEMS, MAX_COLUMN_WEIGHT,
@@ -345,7 +345,11 @@ fn check_widget(
             }
         }
         Widget::Table { columns, rows } => check_table(columns, rows, budget, items)?,
-        Widget::State { help, .. } => budget.label("help", help, true)?,
+        Widget::State { help, tip, .. } => {
+            budget.label("help", help, true)?;
+            // A tooltip is not page text: it shows only while the pointer rests on a control.
+            check_text("tooltip", tip, MAX_TIP_CHARS, false, true)?;
+        }
     }
     Ok(())
 }
@@ -958,6 +962,7 @@ mod tests {
             highlight: true,
             tick: false,
             help: "h".into(),
+            tip: "t".into(),
         };
         let button = Widget::Button {
             token: 4,
@@ -969,5 +974,29 @@ mod tests {
         assert!(!ok(vec![button.clone(), state(5)]));
         assert!(!ok(vec![button.clone(), state(4), state(4)]));
         assert!(!ok(vec![table(vec![row(0)]), state(0)]));
+    }
+
+    #[test]
+    fn a_tooltip_is_one_paragraph_of_at_most_the_limit() {
+        let button = Widget::Button {
+            token: 4,
+            label: "b".into(),
+        };
+        let with = |tip: String| {
+            let state = Widget::State {
+                token: 4,
+                enabled: true,
+                highlight: false,
+                tick: false,
+                help: String::new(),
+                tip,
+            };
+            decode_page(&bytes(&page(vec![button.clone(), state])))
+        };
+        assert!(with(String::new()).is_ok());
+        assert!(with("x".repeat(MAX_TIP_CHARS)).is_ok());
+        assert!(with("x".repeat(MAX_TIP_CHARS + 1)).is_err());
+        assert!(with("two\nlines".into()).is_err());
+        assert!(with("a\u{202E}b".into()).is_err());
     }
 }

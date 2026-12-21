@@ -199,7 +199,10 @@ pub fn resolve_texts(
                     }
                     Widget::Heading(text) => each(text)?,
                     Widget::Gauge { label, .. } => each(label)?,
-                    Widget::State { help, .. } => each(help)?,
+                    Widget::State { help, tip, .. } => {
+                        each(help)?;
+                        each(tip)?;
+                    }
                     Widget::Table { columns, rows } => {
                         for column in columns {
                             each(&mut column.head)?;

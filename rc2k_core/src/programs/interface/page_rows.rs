@@ -695,6 +695,7 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
             highlight,
             tick,
             help,
+            tip: _,
         } = widget
         else {
             continue;
@@ -1509,6 +1510,7 @@ mod tests {
                     highlight: true,
                     tick: true,
                     help: "why".into(),
+                    tip: String::new(),
                 },
             ],
         };

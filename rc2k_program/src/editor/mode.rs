@@ -131,6 +131,9 @@ pub struct ToolSpec {
     /// The status bar's line when the tool is taken in hand, at most [`MAX_EDITOR_HINT_CHARS`]
     /// characters; may be empty.
     pub hint: String,
+    /// The tooltip shown while the pointer rests on the tool's button, at most [`MAX_TIP_CHARS`] characters,
+    /// one paragraph; may be empty (none).
+    pub tip: String,
 }
 
 impl ToolSpec {
@@ -143,6 +146,7 @@ impl ToolSpec {
             key: None,
             pick,
             hint: String::new(),
+            tip: String::new(),
         }
     }
 }
@@ -202,6 +206,9 @@ pub struct CommandSpec {
     pub key: Option<Key>,
     /// What must be selected for the command to run.
     pub enabled_when: SelectionRule,
+    /// The tooltip shown while the pointer rests on the command's menu entry and button, at most [`MAX_TIP_CHARS`] characters,
+    /// one paragraph; may be empty (none).
+    pub tip: String,
 }
 
 impl CommandSpec {
@@ -213,6 +220,7 @@ impl CommandSpec {
             label: label.into(),
             key: None,
             enabled_when: SelectionRule::Anything,
+            tip: String::new(),
         }
     }
 }
@@ -332,6 +340,9 @@ pub struct OverlaySpec {
     pub default_on: bool,
     /// How long a drawing stays good.
     pub valid_for: OverlayValidity,
+    /// The tooltip shown while the pointer rests on the overlay's switch, at most [`MAX_TIP_CHARS`] characters,
+    /// one paragraph; may be empty (none).
+    pub tip: String,
 }
 
 impl OverlaySpec {
@@ -347,6 +358,7 @@ impl OverlaySpec {
             label: label.into(),
             default_on: false,
             valid_for,
+            tip: String::new(),
         }
     }
 }
@@ -568,13 +580,14 @@ impl ModeSpec {
         for t in &self.tools {
             out.text(&t.id).text(&t.label);
             write_key(out, &t.key);
-            out.u8(t.pick.code()).text(&t.hint);
+            out.u8(t.pick.code()).text(&t.hint).text(&t.tip);
         }
         out.count(self.commands.len());
         for c in &self.commands {
             out.text(&c.id).text(&c.label);
             write_key(out, &c.key);
             c.enabled_when.write(out);
+            out.text(&c.tip);
         }
         out.count(self.panels.len());
         for p in &self.panels {
@@ -582,7 +595,10 @@ impl ModeSpec {
         }
         out.count(self.overlays.len());
         for o in &self.overlays {
-            out.text(&o.id).text(&o.label).bool(o.default_on);
+            out.text(&o.id)
+                .text(&o.label)
+                .text(&o.tip)
+                .bool(o.default_on);
             match o.valid_for {
                 OverlayValidity::Static => out.u8(0).u16(0),
                 OverlayValidity::UntilChange(mask) => out.u8(1).u16(u16::from(mask)),
@@ -620,6 +636,7 @@ impl ModeSpec {
                 key: read_key(f)?,
                 pick: PickMode::from_code(f.u8()?)?,
                 hint: String::from(f.text()?),
+                tip: String::from(f.text()?),
             });
         }
         let mut commands = Vec::new();
@@ -629,6 +646,7 @@ impl ModeSpec {
                 label: String::from(f.text()?),
                 key: read_key(f)?,
                 enabled_when: SelectionRule::read(f)?,
+                tip: String::from(f.text()?),
             });
         }
         let mut panels = Vec::new();
@@ -644,6 +662,7 @@ impl ModeSpec {
         for _ in 0..count(f, 8)? {
             let id = String::from(f.text()?);
             let label = String::from(f.text()?);
+            let tip = String::from(f.text()?);
             let default_on = f.bool()?;
             let code = f.u8()?;
             let n = f.u16()?;
@@ -659,6 +678,7 @@ impl ModeSpec {
                 label,
                 default_on,
                 valid_for,
+                tip,
             });
         }
         Some(ModeSpec {
@@ -704,12 +724,14 @@ pub(crate) mod tests {
                 key: Some(Key::plain(b'J')),
                 pick: PickMode::Face,
                 hint: "Click a face".into(),
+                tip: "Picks the face you click.".into(),
             }],
             commands: vec![CommandSpec {
                 id: "merge".into(),
                 label: "Merge".into(),
                 key: Some(Key::with(KeyCode::Char(b'J'), CTRL)),
                 enabled_when: SelectionRule::Faces(2),
+                tip: "Merges the picked faces into one entry.".into(),
             }],
             panels: vec![PanelSpec {
                 id: "info".into(),
@@ -723,12 +745,14 @@ pub(crate) mod tests {
                     label: "Entries".into(),
                     default_on: true,
                     valid_for: OverlayValidity::UntilChange(CHANGE_DOCUMENT | CHANGE_COURSE),
+                    tip: "Marks the faces the entries name.".into(),
                 },
                 OverlaySpec {
                     id: "near".into(),
                     label: "Near".into(),
                     default_on: false,
                     valid_for: OverlayValidity::Camera(50),
+                    tip: String::new(),
                 },
             ],
             host_edits: HostEdits(HostEdits::MOVE_CORNERS | HostEdits::HIDE),
