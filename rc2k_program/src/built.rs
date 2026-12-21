@@ -388,6 +388,9 @@ impl Origins {
     }
 }
 
+/// The most bytes of the reason a course has no map of its own ([`Parts::no_map`]).
+pub const MOST_NO_MAP_REASON_BYTES: usize = 240;
+
 /// The most entries a build lists as left out ([`Parts::skipped`]).
 pub const MOST_SKIPPED: usize = 64;
 /// The most bytes of the reason an entry was left out.
@@ -444,6 +447,12 @@ pub struct Parts {
     pub face_pictures: Vec<FacePicture>,
     /// The route's map. `None`: the first stage's.
     pub map: Option<Map>,
+    /// Why the course has no map of its own when it should have one (its stages' maps could not be
+    /// joined, say): one line of plain text of at most [`MOST_NO_MAP_REASON_BYTES`] bytes, only
+    /// when `map` is `None`. The game tells the player, naming the mod and the course, and the
+    /// race goes on with the first stage's map. `None` with no map: the first stage's map is the
+    /// course's (a course on that stage's ground).
+    pub no_map: Option<String>,
     /// The course's timed places with their stages, at most [`MOST_TIMED`]: when given, one for
     /// each place of the course's lines, at the same checkpoints and in the same order.
     pub timed: Vec<TimedPlace>,
@@ -586,6 +595,12 @@ impl Parts {
             }
             put(block, tag::OUT_MAP, &bytes)?;
         }
+        if let Some(reason) = &self.no_map {
+            if self.map.is_some() || !is_no_map_reason(reason) {
+                return Err(BlockError::BadRecord(tag::OUT_NO_MAP));
+            }
+            put(block, tag::OUT_NO_MAP, reason.as_bytes())?;
+        }
         if !self.timed.is_empty() {
             let mut bytes = Vec::new();
             count(&mut bytes, self.timed.len())?;
@@ -665,6 +680,13 @@ impl Parts {
         if let Some(data) = block.optional(tag::OUT_MAP)? {
             parts.map = Some(read_map(data).ok_or(BlockError::BadRecord(tag::OUT_MAP))?);
         }
+        if let Some(data) = block.optional(tag::OUT_NO_MAP)? {
+            let reason = core::str::from_utf8(data)
+                .ok()
+                .filter(|r| parts.map.is_none() && is_no_map_reason(r))
+                .ok_or(BlockError::BadRecord(tag::OUT_NO_MAP))?;
+            parts.no_map = Some(String::from(reason));
+        }
         if let Some(data) = block.optional(tag::OUT_TIMED)? {
             parts.timed = read_timed(data).ok_or(BlockError::BadRecord(tag::OUT_TIMED))?;
         }
@@ -677,6 +699,14 @@ impl Parts {
         }
         Ok(parts)
     }
+}
+
+/// Whether `reason` is a reason a course has no map: one line, not empty, at most
+/// [`MOST_NO_MAP_REASON_BYTES`] bytes.
+fn is_no_map_reason(reason: &str) -> bool {
+    !reason.is_empty()
+        && reason.len() <= MOST_NO_MAP_REASON_BYTES
+        && !reason.chars().any(char::is_control)
 }
 
 fn read_skipped(data: &[u8]) -> Option<Vec<Skipped>> {
@@ -991,6 +1021,7 @@ mod tests {
                     reason: String::from("face has no corner 5"),
                 },
             ],
+            no_map: None,
             timed: alloc::vec![
                 TimedPlace {
                     stage: 41,
@@ -1120,6 +1151,40 @@ mod tests {
         }
         let good = written(&origins(&["a"], &[(0, 1), (0, 2)]));
         assert!(Parts::read(&Block::parse(&good).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn a_reason_for_no_map_is_one_line_and_never_with_a_map() {
+        let without = |reason: &str| Parts {
+            no_map: Some(String::from(reason)),
+            ..Parts::default()
+        };
+        let good = written(&without("the stages' maps cannot be joined"));
+        assert_eq!(
+            Parts::read(&Block::parse(&good).unwrap()),
+            Ok(without("the stages' maps cannot be joined"))
+        );
+        // The writer refuses what the reader would.
+        let long = "x".repeat(MOST_NO_MAP_REASON_BYTES + 1);
+        let with_map = Parts {
+            no_map: Some(String::from("a")),
+            map: sample().map,
+            ..Parts::default()
+        };
+        for parts in [without(""), without("a\nb"), without(&long), with_map] {
+            assert_eq!(
+                parts.write(&mut BlockWriter::new()),
+                Err(BlockError::BadRecord(tag::OUT_NO_MAP))
+            );
+        }
+        // A block another writer made with both is refused as well.
+        let mut both = BlockWriter::new();
+        sample().write(&mut both).unwrap();
+        both.record(tag::OUT_NO_MAP, b"a").unwrap();
+        assert_eq!(
+            Parts::read(&Block::parse(&both.finish()).unwrap()),
+            Err(BlockError::BadRecord(tag::OUT_NO_MAP))
+        );
     }
 
     #[test]

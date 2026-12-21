@@ -274,7 +274,9 @@ fn load_objects_and_map(
     // loadgamemap.
     s.log(Word::LoadGameMap);
     s.indent(3);
-    // A course a program built has the map of its own, for the whole course.
+    // A course a program built has the map of its own, for the whole course; one that should have
+    // one and has none is told, and raced with the first stage's.
+    crate::race::program_course::tell_race_map();
     let built_map = crate::race::program_course::built().and_then(|b| b.result.parts.map.clone());
     let game_map = if let Some(map) = built_map {
         crate::race::game_map::loaded_from_built(&map, gfx)?

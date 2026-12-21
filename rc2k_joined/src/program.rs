@@ -563,8 +563,27 @@ fn parts_of(built: &Built) -> Result<built::Parts, String> {
         .map(|&(face, corners)| built::FacePicture::new(face, corners))
         .collect();
     parts.map = map;
+    parts.no_map = built.report.map_refused.as_deref().map(no_map_reason);
     parts.timed = timed;
     Ok(parts)
+}
+
+/// Why the rally has no map, as the game takes it: one line, cut to the most it takes.
+fn no_map_reason(why: &str) -> String {
+    let line: String = why
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let mut end = line.len().min(built::MOST_NO_MAP_REASON_BYTES);
+    while !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    let reason = line[..end].trim();
+    if reason.is_empty() {
+        "the stages' maps cannot be joined".to_owned()
+    } else {
+        reason.to_owned()
+    }
 }
 
 /// The report as text the game takes: its lines, only printable characters, no more than the

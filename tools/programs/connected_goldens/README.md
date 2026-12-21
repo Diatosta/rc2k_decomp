@@ -14,6 +14,9 @@ One file for each check:
 - `connected_joins_golden.rs`: a document of entries of every kind gives, through the builder, the bytes the
   joins file gives for the same entries; a saved document's two phases run in the program give the native bytes
   and are timed (`RC2K_DOCS`, `RC2K_TARGET`; `RC2K_PROGRAM_ENGINE` chooses the engine).
+- `connected_maps.rs`: every drive of the connected rally, each way, built as the game builds it (the mod's joins file and the
+  document's hand work before the build), has a map of its own placed from its first checkpoint to its last, and the
+  stage page's picture of it is made with both markers.
 - `connected_overlay.rs`: no call of the join editor's overlay runs more instructions than a fraction of the
   allowance while a face is grabbed.
 - `connected_twins.rs`: twin faces (two drawn faces with the same corner points) in the connected courses.
