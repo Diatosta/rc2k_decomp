@@ -11,7 +11,8 @@
 //! frames.
 
 use crate::drive::replay_state::{
-    FRAME_HEAD_AT, GEAR_CHANGE_PENDING_AT, LAST_PACE_CALL_AT, OPTION_BITS_AT,
+    FRAME_HEAD_AT, GEAR_CHANGE_PENDING_AT, LAST_PACE_CALL_AT, OFF_LINE_CUE_TIME_AT, OPTION_BITS_AT,
+    TURNED_CUE_TIME_AT,
 };
 use crate::errors::BadInput;
 use crate::memory::plain_floats::FloatRow;
@@ -38,6 +39,18 @@ const VIEWERS: [usize; 5] = [
     OPTION_BITS_AT,
     GEAR_CHANGE_PENDING_AT,
 ];
+
+/// Further car fields the frame comparison leaves out: +0x278 and +0x27C, the times of the next
+/// off-the-line and wrong-way sound cues, which the held revs keep `physics::off_line_warnings`
+/// from moving on while a replay plays (seen: a rival turned round at the end of a race, recorded
+/// 0xCE4, played 0x12C). The hash keeps them: its lines are compared between runs that both
+/// record or both play, where they agree.
+const HELD_CUES: [usize; 2] = [OFF_LINE_CUE_TIME_AT, TURNED_CUE_TIME_AT];
+
+/// Whether a car's field at file offset `at` is left out of the frame comparison.
+fn not_compared(at: usize) -> bool {
+    VIEWERS.contains(&at) || HELD_CUES.contains(&at)
+}
 
 static COMPARED: AtomicU32 = AtomicU32::new(0);
 static EQUAL: AtomicU32 = AtomicU32::new(0);
@@ -132,7 +145,7 @@ pub(super) fn compare_frame(race: &Race) -> Result<(), BadInput> {
         };
         for (k, &now) in ours.iter().enumerate().take(n) {
             let kept = staging.start_word(offset + k)?;
-            if now == kept || matches!(piece, StartPiece::Car(_)) && VIEWERS.contains(&(4 * k)) {
+            if now == kept || matches!(piece, StartPiece::Car(_)) && not_compared(4 * k) {
                 continue;
             }
             differing += 1;
@@ -167,6 +180,16 @@ mod tests {
     fn hash_is_fnv1a() {
         // FNV-1a of the four bytes 00 00 00 00.
         assert_eq!(super::hash([0u32].into_iter()), 0x4B95_F515);
+    }
+
+    #[test]
+    fn the_held_cue_times_are_not_compared_but_hashed() {
+        for at in super::HELD_CUES {
+            assert!(super::not_compared(at));
+            assert!(!super::VIEWERS.contains(&at));
+        }
+        assert!(super::VIEWERS.iter().all(|&at| super::not_compared(at)));
+        assert!(!super::not_compared(super::OFF_LINE_CUE_TIME_AT - 4));
     }
 
     #[test]
