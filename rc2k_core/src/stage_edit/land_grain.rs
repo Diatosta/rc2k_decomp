@@ -1285,8 +1285,8 @@ pub(super) mod tests {
         // Both were taken again when the junctions came to be laid as middles the roads end at:
         // the faces of every junction are others.
         let golden = [
-            ("1219", 0x39b5_52e9_8e57_3499_u64),
-            ("1214", 0xcc38_0183_6c5b_8d2b),
+            ("1219", 0xef64_603d_7e12_a1d1_u64),
+            ("1214", 0x5c5d_c6c7_237b_3653),
         ];
         let mut changed = Vec::new();
         for (name, hash) in golden {

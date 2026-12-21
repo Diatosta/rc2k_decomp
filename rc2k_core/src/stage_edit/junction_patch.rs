@@ -4757,12 +4757,11 @@ mod tests {
         assert!(cracks.is_empty(), "{} cracks: {cracks:?}", cracks.len());
     }
 
-    /// The verges inside a sharp corner between two roads far apart in height on the owner's track
-    /// of 19 December, each with the steepest its faces may be: the verge's outer line is much
-    /// shorter than the roads' edges it lies beside, so it is as much steeper than they are. At
-    /// the first one arm climbs a quarter; at the second a road with sidewalks climbs 2.4 m above
-    /// the road it leaves within 8 m, and the sidewalk goes round the corner.
-    const INSIDE_STEEP: [([f64; 2], f64); 2] = [([-98.0, -333.0], 0.7), ([60.5, 524.5], 1.0)];
+    /// The steepest a verge's face inside the corner at (-98, -333) of the owner's track of 19
+    /// December may be: one arm climbs a quarter there, and the verge's outer line is shorter
+    /// than the road's edge it lies beside, so it is as much steeper than the road. It is the
+    /// road's own grade drawn tighter, not a fault of the corner.
+    const INSIDE_STEEP: ([f64; 2], f64) = ([-98.0, -333.0], 0.7);
 
     /// The owner's track of 19 December (roads raised up to 40 m over the flat ground, junctions of
     /// every kind) with its land following the roads, laid with patches: it is built
@@ -4836,9 +4835,8 @@ mod tests {
                     })
                     .filter(|s| {
                         !(s.1 == Band::Verge
-                            && INSIDE_STEEP
-                                .iter()
-                                .any(|&(at, most)| s.2 < most && dist([s.3[0], s.3[2]], at) < 4.0))
+                            && s.2 < INSIDE_STEEP.1
+                            && dist([s.3[0], s.3[2]], INSIDE_STEEP.0) < 4.0)
                     })
                     .collect();
                 assert!(
@@ -5087,7 +5085,9 @@ mod tests {
             let gaps = crate::stage_edit::gaps::gaps(&b.image, (at[0], at[1]), 40.0, &drawn);
             // (One steep wedge of ground is left, and taken for a gap: by the junction at
             // (-542, -590) one road climbs a quarter out of the middle, and the 16 m face of the
-            // other road's ground beside its verge is straight where the verge's line is not.)
+            // other road's ground beside its verge is straight where the verge's line is not,
+            // so the half-metre of ground between them stands a metre high. It is the ground's
+            // own steepness between two roads at different grades: the surface is whole.)
             let wedge = dist(*at, [-541.6, -589.7]) < 1.0 && gaps.len() == 1;
             if !gaps.is_empty() && !wedge {
                 bad.push(format!("{} gaps at {at:?}: {:?}", gaps.len(), gaps[0]));

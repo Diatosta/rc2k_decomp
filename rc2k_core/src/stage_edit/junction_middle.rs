@@ -909,6 +909,10 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
 /// nearest the wanted end lines is tried with the cuts beyond them; when it still cannot, the
 /// junction has no middle and says why (a road too short for its end line to be clear of the
 /// others, say): its roads are then cut to one another as the patch cuts all that lies on
+/// The grade between two arms' edges at their end lines, as the height between them over their
+/// distance, past which a band only one of them has ends before their corner.
+const STEEP_CORNER: f64 = 0.1;
+
 /// another.
 pub(super) fn middles(input: &Input) -> Result<Vec<Middle>, EditError> {
     let wanted = end_ways(input.preps, input.feet, input.meetings, input.mitres);
@@ -936,7 +940,20 @@ pub(super) fn middles(input: &Input) -> Result<Vec<Middle>, EditError> {
                     .collect();
                 // (No row longer than the shortest of the roads' tiles: a face shows one picture.)
                 let row = ends.iter().map(|e| e.nominal).fold(f64::INFINITY, f64::min);
-                junction_piece::build(&arms, &radii, row).map(|mut piece| {
+                // A corner between two arms far apart in height for their distance: a band
+                // only one of them has would be squeezed steep round it, and ends before it.
+                let short: Vec<bool> = (0..n)
+                    .map(|k| {
+                        let (a, b) = (
+                            ends[k].sides[1].points[0],
+                            ends[(k + 1) % n].sides[0].points[0],
+                        );
+                        let level = |p: V2| input.surface.level_height(p);
+                        let apart = ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+                        (level(a) - level(b)).abs() > STEEP_CORNER * apart
+                    })
+                    .collect();
+                junction_piece::build(&arms, &radii, &short, row).map(|mut piece| {
                     follow_roads(&ends, &mut piece);
                     (ends, piece)
                 })

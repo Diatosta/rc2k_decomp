@@ -43,7 +43,7 @@ pub(super) const ROW: f64 = 8.0;
 pub(super) const END_MARGIN: f64 = 0.5;
 /// The length a sidewalk narrows to nothing over once it is round a corner whose other road has
 /// none, in metres.
-pub(super) const TAPER: f64 = 3.0;
+pub(super) const TAPER: f64 = 1.5;
 /// The least and the most an arm's end line lies from the place the roads meet, in metres.
 pub(super) const LEAST_REACH: f64 = 1.0;
 pub(super) const MOST_REACH: f64 = 200.0;
@@ -261,8 +261,8 @@ struct Sector {
 /// the arms' edges and bands to be clear of one another there: by the half width of each arm's
 /// road (`half`: clockwise side, then the other), how far out its bands reach (`outer`, from the
 /// road's middle), the direction it leaves in (`angles`, radians, x towards z, ascending) and the
-/// radius of the corner after each arm (`radii`). A side without a sidewalk (`walks`) beside an arm
-/// with one has `TAPER` more, for that sidewalk to narrow over once it is round the corner.
+/// radius of the corner after each arm (`radii`). Where only one of two sides next to each other
+/// has a sidewalk (`walks`) both have `TAPER` more, for the sidewalk to narrow over on either.
 pub(super) fn reaches(
     half: &[[f64; 2]],
     outer: &[[f64; 2]],
@@ -304,7 +304,7 @@ pub(super) fn reaches(
             };
             edge.max(bands) + END_MARGIN
         };
-        let taper = |own: bool, other: bool| if other && !own { TAPER } else { 0.0 };
+        let taper = |own: bool, other: bool| if other != own { TAPER } else { 0.0 };
         let (walk_a, walk_b) = (walks[k][1], walks[next][0]);
         out[k] = out[k].max(need(ha, hb, wa, wb) + taper(walk_a, walk_b));
         out[next] = out[next].max(need(hb, ha, wb, wa) + taper(walk_b, walk_a));
@@ -505,13 +505,19 @@ fn road_at(point: usize, fade: f64) -> At {
 
 /// The central piece of the junction of `arms` (in order round the junction, x towards z), the
 /// corner after each rounded by `radii` (the corner between arm `k` and the next; none where the
-/// arms run on from one another), in rows no longer than `row` metres. Refused, with the reason,
+/// arms run on from one another; `short`: a band only one of the corner's two arms has ends on
+/// its own arm before the corner, not round it), in rows no longer than `row` metres. Refused, with the reason,
 /// where the arms' end lines lie too near the junction for it, or their edges do not meet.
 #[allow(
     clippy::needless_range_loop,
     reason = "a sector's number names its two arms, its radius and its strips together"
 )]
-pub(super) fn build(arms: &[Arm], radii: &[f64], row: f64) -> Result<Piece, String> {
+pub(super) fn build(
+    arms: &[Arm],
+    radii: &[f64],
+    short: &[bool],
+    row: f64,
+) -> Result<Piece, String> {
     let row = row.clamp(LEAST_ROW, ROW);
     let n = arms.len();
     if n < 2 {
@@ -671,13 +677,43 @@ pub(super) fn build(arms: &[Arm], radii: &[f64], row: f64) -> Result<Piece, Stri
             (shared / row).ceil().max(1.0) as usize
         };
         let line = corner_line(k);
+        // Where a band only this arm or the arm beside it has ends on this arm's edge (`TAPER`
+        // out from the tangent point) there is a place too, so the band's end is no longer than
+        // that.
+        let ends: [Option<f64>; 2] = [0, 1].map(|side| {
+            let beside = if side == 1 {
+                &arms[(k + 1) % n].sides[0]
+            } else {
+                &arms[(k + n - 1) % n].sides[1]
+            };
+            let own = &arms[k].sides[side];
+            let more = beside.bands.iter().any(|band| !own.bands.contains(band))
+                || own.bands.iter().any(|band| !beside.bands.contains(band));
+            Some(tangents[side] - TAPER).filter(|&d| more && d > LEAST_ROW)
+        });
+        let mut stops: Vec<f64> = ends
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|&d| d < shared - LEAST_ROW)
+            .collect();
+        stops.push(shared);
+        stops.sort_by(f64::total_cmp);
+        let mut across: Vec<f64> = vec![0.0];
+        if rows > 0 {
+            let mut last = 0.0;
+            for stop in stops {
+                if stop - last < LEAST_ROW && stop < shared {
+                    continue;
+                }
+                let parts = ((stop - last) / row).ceil().max(1.0) as usize;
+                across.extend((1..=parts).map(|i| last + (stop - last) * i as f64 / parts as f64));
+                last = stop;
+            }
+        }
+        let rows = across.len() - 1;
         let sides = [0, 1].map(|side| {
-            let mut depths: Vec<f64> = (0..=rows)
-                .map(|i| match rows {
-                    0 => 0.0,
-                    rows => shared * i as f64 / rows as f64,
-                })
-                .collect();
+            let mut depths: Vec<f64> = across.clone();
             let deepest = tangents[side];
             if deepest > shared + HAIR && deepest - shared < LEAST_ROW && rows > 0 {
                 // (A tangent point a little deeper than the other side's ends the last row.)
@@ -689,6 +725,7 @@ pub(super) fn build(arms: &[Arm], radii: &[f64], row: f64) -> Result<Piece, Stri
                     .map(|&p| depth(k, 1 - side, p))
                     .filter(|&d| d > shared + LEAST_ROW && d < deepest - LEAST_ROW)
                     .collect();
+                wanted.extend(ends[side].filter(|&d| d > shared + LEAST_ROW));
                 wanted.push(deepest);
                 wanted.sort_by(f64::total_cmp);
                 let mut last = shared;
@@ -1021,8 +1058,8 @@ pub(super) fn build(arms: &[Arm], radii: &[f64], row: f64) -> Result<Piece, Stri
         // narrows to nothing over the last `TAPER` metres of the arc (the whole arc when it is
         // shorter); where the bands have no arcs of their own (a sharp corner, or one too tight
         // for them) it turns the corner and narrows along the other arm's edge. Where there is no
-        // room for that (the other arm's end line at the corner) it narrows along its own arm's
-        // edge.
+        // room for that (the other arm's end line at the corner), or the corner is `short`, it
+        // narrows along its own arm's edge before the corner.
         // How wide each band is on each arm.
         let widths = |line: &[V2], out: V2| -> Vec<f64> {
             (0..bands.len())
@@ -1038,34 +1075,47 @@ pub(super) fn build(arms: &[Arm], radii: &[f64], row: f64) -> Result<Piece, Stri
             } if radius - widest >= LEAST_BAND_RADIUS => run[second_starts] - run[first_ends],
             _ => 0.0,
         };
+        // How far a band has changed along the first arm's edge, from its end line to the corner,
+        // and along the second arm's, from the corner to its end line: all the edge's length, so
+        // that the band beyond it moves over as gently as the arm allows.
+        let before_corner = |i: usize| -> f64 {
+            if i >= first_ends || run[first_ends] <= HAIR {
+                1.0
+            } else {
+                run[i] / run[first_ends]
+            }
+        };
+        let after_corner = |i: usize| -> f64 {
+            if i <= second_starts || whole - run[second_starts] <= HAIR {
+                0.0
+            } else {
+                (run[i] - run[second_starts]) / (whole - run[second_starts])
+            }
+        };
         let gone = |band: usize, i: usize| -> f64 {
             let has = |side: &ArmSide| side.bands.contains(&bands[band]);
             // How far the band of the arm before the corner has narrowed.
             let ends = |i: usize| -> f64 {
                 let beyond = (whole - run[second_starts]).min(TAPER);
-                if round > HAIR {
+                if short[k] || (round <= HAIR && beyond <= HAIR) {
+                    before_corner(i)
+                } else if round > HAIR {
                     let over = round.min(TAPER);
                     ((run[i] - (run[second_starts] - over)) / over).clamp(0.0, 1.0)
-                } else if beyond > HAIR {
-                    ((run[i] - run[second_starts]) / beyond).clamp(0.0, 1.0)
-                } else if i >= first_ends || run[first_ends] <= HAIR {
-                    1.0
                 } else {
-                    run[i] / run[first_ends]
+                    ((run[i] - run[second_starts]) / beyond).clamp(0.0, 1.0)
                 }
             };
             // How far the band of the arm after the corner has widened to its own.
             let begins = |i: usize| -> f64 {
                 let before = run[first_ends].min(TAPER);
-                if round > HAIR {
+                if short[k] || (round <= HAIR && before <= HAIR) {
+                    after_corner(i)
+                } else if round > HAIR {
                     let over = round.min(TAPER);
                     ((run[i] - run[first_ends]) / over).clamp(0.0, 1.0)
-                } else if before > HAIR {
-                    (1.0 - (run[first_ends] - run[i]) / before).clamp(0.0, 1.0)
-                } else if i <= second_starts || whole - run[second_starts] <= HAIR {
-                    0.0
                 } else {
-                    (run[i] - run[second_starts]) / (whole - run[second_starts])
+                    (1.0 - (run[first_ends] - run[i]) / before).clamp(0.0, 1.0)
                 }
             };
             match (has(first), has(second)) {
@@ -1425,7 +1475,7 @@ mod tests {
             &[(0.0, 4.0, &WALK), (90.0, 3.0, &WALK), (180.0, 4.0, &WALK)],
             5.0,
         );
-        let piece = build(&arms, &radii, ROW).unwrap();
+        let piece = build(&arms, &radii, &vec![false; arms.len()], ROW).unwrap();
         check(&piece);
         // The core is the through road's face between the side road's corners.
         assert_eq!(count(&piece, |w| *w == What::Core), 1);
@@ -1503,9 +1553,49 @@ mod tests {
         ];
         for (spec, radius) in cases {
             let (arms, radii) = arms_of(&spec, radius);
-            let piece = build(&arms, &radii, ROW).unwrap_or_else(|e| panic!("{spec:?}: {e}"));
+            let piece = build(&arms, &radii, &vec![false; arms.len()], ROW)
+                .unwrap_or_else(|e| panic!("{spec:?}: {e}"));
             check(&piece);
         }
+    }
+
+    /// A sidewalk only the through road has goes round the corner into the side road and ends
+    /// there; at a corner told to be short it ends on its own road, before the corner.
+    #[test]
+    fn a_band_one_road_has_ends_past_the_corner_or_before_a_short_one() {
+        let (arms, radii) = arms_of(
+            &[(0.0, 4.0, &WALK), (90.0, 3.0, &VERGE), (180.0, 4.0, &WALK)],
+            5.0,
+        );
+        // How far along the side road (which runs up z) the first corner's sidewalk reaches.
+        let walk_reach = |piece: &Piece| {
+            piece
+                .faces
+                .iter()
+                .filter(|f| {
+                    matches!(
+                        f.what,
+                        What::Strip {
+                            sector: 0,
+                            band: Band::Sidewalk,
+                            ..
+                        }
+                    )
+                })
+                .flat_map(|f| f.at.iter().map(|at| piece.points[at.point][1]))
+                .fold(f64::MIN, f64::max)
+        };
+        // The through road's sidewalk ends this far up z where it runs straight.
+        let own = 4.0 + 0.02 + 2.0;
+        let round = build(&arms, &radii, &[false; 3], ROW).unwrap();
+        check(&round);
+        assert!(walk_reach(&round) > own + 1.0, "{}", walk_reach(&round));
+        let short = build(&arms, &radii, &[true, false, false], ROW).unwrap();
+        check(&short);
+        assert!(walk_reach(&short) < own + 1.0e-6, "{}", walk_reach(&short));
+        // The other corner is as it was: only the corner told to be short is.
+        let other = |piece: &Piece| count(piece, |w| matches!(w, What::Strip { sector: 1, .. }));
+        assert_eq!(other(&round), other(&short));
     }
 
     #[test]
@@ -1516,6 +1606,6 @@ mod tests {
             arm(90.0, 4.0, 2.0, walk),
             arm(180.0, 4.0, 2.0, walk),
         ];
-        assert!(build(&arms, &[5.0; 3], ROW).is_err());
+        assert!(build(&arms, &[5.0; 3], &[false; 3], ROW).is_err());
     }
 }

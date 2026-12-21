@@ -560,7 +560,7 @@ smooth = true
 
     /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines build
     /// (their junction as a middle the roads end at).
-    const OLD_COURSE: (u64, usize) = (0x58e8_443d_31f4_0217, 76704);
+    const OLD_COURSE: (u64, usize) = (0x6f00_74ca_6592_5dab, 77948);
 
     fn look(kind: u8, texture: u16) -> Look {
         Look {
