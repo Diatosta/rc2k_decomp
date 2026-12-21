@@ -1136,17 +1136,48 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: the refusals are the middle's"]
-    fn a_junction_that_cannot_be_made_is_refused_with_the_reason() {
-        // Too shallow an angle (under a fork's).
-        let shallow = [main_road(), line(2, &[(380, 3), (300, 0)], false)];
-        let why = stage(&shallow).unwrap_err().0;
-        assert!(why.contains("degrees"), "{why}");
-        // Two main roads, none.
+    fn a_stage_with_two_main_roads_or_with_none_is_refused() {
         let two = [main_road(), line(2, &[(300, 150), (300, 2)], true)];
         assert!(stage(&two).unwrap_err().0.contains("more than one main"));
         let none = [line(1, &[(0, 0), (300, 0), (600, 0)], false)];
         assert!(stage(&none).unwrap_err().0.contains("no main road"));
+    }
+
+    /// The warnings of a build that tell a junction has no middle piece.
+    fn without_middle(built: &Built) -> Vec<&Warning> {
+        warned_of(built, "has no middle piece")
+    }
+
+    /// What is wrong with a build that has the one junction without a middle piece: it must be sound,
+    /// tell nothing of sky showing, and tell of the missing middle exactly once, on a road.
+    fn flaws_of_a_junction_without_middle(roads: &[(Line, Road)], what: &str) -> Vec<String> {
+        let built = stage(roads);
+        let mut trouble: Vec<String> = unsound(&built, what).into_iter().collect();
+        if let Ok(built) = &built {
+            let told = without_middle(built);
+            if told.len() != 1 || told[0].place.line.is_none() {
+                trouble.push(format!("{what}: warnings {:?}", built.warnings));
+            }
+            if !warned_of(built, "where the sky may show").is_empty() {
+                trouble.push(format!("{what}: sky may show: {:?}", built.warnings));
+            }
+        }
+        trouble
+    }
+
+    #[test]
+    fn a_side_road_under_the_fork_angle_is_built_without_a_middle_and_told_of() {
+        let mut trouble = Vec::new();
+        for degrees in [4.0, 2.0] {
+            trouble.extend(flaws_of_a_junction_without_middle(
+                &fork_roads(degrees, 3000),
+                &format!("fork at {degrees}"),
+            ));
+        }
+        // A side road ending on the main road at a shallow angle.
+        let shallow = [main_road(), line(2, &[(380, 3), (300, 0)], false)];
+        trouble.extend(flaws_of_a_junction_without_middle(&shallow, "shallow end"));
+        assert!(trouble.is_empty(), "{}", trouble.join("\n"));
     }
 
     #[test]
@@ -1209,16 +1240,6 @@ pub(super) mod tests {
     }
 
     /// What the build was warned of whose words hold `with`.
-    /// A built stage's notes but the one about the land's pictures (a test's stage has no pictures
-    /// at hand, so its land shows each whole).
-    fn notes_of(built: &Built) -> Vec<&String> {
-        built
-            .notes
-            .iter()
-            .filter(|n| !n.contains("show the whole of their picture"))
-            .collect()
-    }
-
     fn warned_of<'a>(built: &'a Built, with: &str) -> Vec<&'a Warning> {
         built
             .warnings
@@ -1227,9 +1248,16 @@ pub(super) mod tests {
             .collect()
     }
 
+    /// The gaps in the faces near `at` (metres, x and z), within `radius` metres.
+    fn gaps_round(built: &Built, at: (f64, f64), radius: f64) -> usize {
+        let faces: Vec<u32> = (0..built.image.faces.len() as u32)
+            .filter(|&n| is_drawn(&built.image.faces[n as usize]))
+            .collect();
+        crate::stage_edit::gaps::gaps(&built.image, at, radius, &faces).len()
+    }
+
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: open: the build tells of 7 gaps beside the junction"]
-    fn a_junction_taking_over_45_m_of_road_is_built_and_warned_of_at_the_side_road() {
+    fn a_junction_taking_over_45_m_of_road_is_laid_sound_with_no_warning() {
         // Wide roads (8 m of road, 8 m of verge) meeting at 40 degrees on a bend: the junction
         // takes more than 45 m of each road.
         let a = 40.0f64.to_radians();
@@ -1247,12 +1275,10 @@ pub(super) mod tests {
             with_widths(side, 8000, 8000),
         ];
         let built = stage(&roads).unwrap_or_else(|e| panic!("{}", e.0));
-        assert_eq!(course_problem(&built.image.pack()), None);
-        let long = warned_of(&built, "slantwise");
-        assert_eq!(long.len(), 1, "{:?}", built.warnings);
-        // The place is the side road's start, where it meets the main road's middle.
-        assert_eq!(long[0].place.line, Some(2));
-        assert_eq!(long[0].place.at, [300_000, 0]);
+        let trouble = flaws_anywhere(&built, "40 degrees");
+        assert!(trouble.is_empty(), "{}", trouble.join("\n"));
+        assert_eq!(gaps_round(&built, (300.0, 0.0), 40.0), 0);
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
         // The same roads meeting squarely have no warning at all.
         let mut square = line(2, &[(300, 100), (300, 2)], false);
         square.0.points[1] = LinePoint::new(300_000, 2_000);
@@ -1265,43 +1291,33 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: open: the build tells of 7 gaps beside the junctions"]
-    fn two_junctions_too_close_for_their_faces_are_built_and_warned_of_where_they_overlap() {
-        // Two roads crossing the main road 10, 12 and 14 m apart: each crossing is a hub, and the
-        // hubs' ground cannot be squeezed to fit between them.
-        for gap in [10, 12, 14] {
+    fn two_junctions_close_along_the_main_road_are_laid_sound() {
+        // Two roads crossing the main road 10, 12 and 14 m apart, and one 40 m apart.
+        for gap in [10, 12, 14, 40] {
             let main = line(1, &[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)], true);
             let first = line(2, &[(290, 100), (290, -100)], false);
             let second = line(3, &[(290 + gap, 100), (290 + gap, -100)], false);
             let built = stage(&[plain(main), plain(first), plain(second)])
                 .unwrap_or_else(|e| panic!("gap {gap}: {}", e.0));
-            assert_eq!(course_problem(&built.image.pack()), None, "gap {gap}");
-            let close = warned_of(&built, "are too close");
-            assert_eq!(close.len(), 1, "gap {gap}: {:?}", built.warnings);
-            assert_eq!(close[0].place.line, Some(1), "gap {gap}");
-            let at = close[0].place.at[0];
+            let trouble = flaws_anywhere(&built, &format!("gap {gap}"));
+            assert!(trouble.is_empty(), "{}", trouble.join("\n"));
+            assert_eq!(gaps_round(&built, (300.0, 0.0), 30.0), 0, "gap {gap}");
+            let told = without_middle(&built);
+            assert!(told.len() <= 2, "gap {gap}: {:?}", built.warnings);
             assert!(
-                (289_000..=(291_000 + gap * 1000)).contains(&at),
-                "gap {gap}: {at}"
+                told.iter().all(|w| w.place.line.is_some()),
+                "gap {gap}: {told:?}"
             );
+            if gap == 40 {
+                assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+            }
         }
-        // Far enough apart, there is none.
-        let main = line(1, &[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)], true);
-        let first = line(2, &[(290, 100), (290, -100)], false);
-        let second = line(3, &[(330, 100), (330, -100)], false);
-        let built = stage(&[plain(main), plain(first), plain(second)]).unwrap();
-        assert!(
-            warned_of(&built, "too close").is_empty(),
-            "{:?}",
-            built.warnings
-        );
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: open: the build tells of 8 gaps beside the junction"]
-    fn a_road_crossing_two_roads_closer_than_their_junctions_need_is_built_and_warned_of() {
+    fn a_road_crossing_two_roads_30_m_apart_is_laid_sound() {
         // A road crossing the main road and a parallel road 30 m off: its two junctions' stretches
-        // of it overlap.
+        // of it meet.
         let main = line(1, &[(0, 0), (150, 0), (300, 0), (450, 0), (600, 0)], true);
         let parallel = line(
             2,
@@ -1311,18 +1327,15 @@ pub(super) mod tests {
         let cross = line(3, &[(300, -100), (300, -20), (300, 100)], false);
         let built = stage(&[plain(main), plain(parallel), plain(cross)])
             .unwrap_or_else(|e| panic!("{}", e.0));
-        assert_eq!(course_problem(&built.image.pack()), None);
-        let apart = warned_of(&built, "two junctions are 30 m apart");
-        assert_eq!(apart.len(), 1, "{:?}", built.warnings);
-        assert_eq!(apart[0].place.line, Some(3));
-        assert_eq!(apart[0].place.at, [300_000, 30_000]);
+        let trouble = flaws_anywhere(&built, "30 m apart");
+        assert!(trouble.is_empty(), "{}", trouble.join("\n"));
+        assert_eq!(gaps_round(&built, (300.0, 15.0), 40.0), 0);
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: open: the build tells of 7 gaps beside the junction"]
-    fn a_host_bending_in_height_faster_than_a_junction_can_follow_is_built_and_warned_of() {
-        // A bump 1 m long on the main road where a side road leaves slantwise: the side road's
-        // faces take the main road's heights along the slant and cannot follow the bump.
+    fn a_host_bending_in_height_fast_is_laid_sound() {
+        // A bump 1 m long on the main road where a side road leaves slantwise.
         let mut main = main_road();
         let p = &mut main.0.points[1];
         p.height = Some(((f64::from(HEIGHT) + 5.0) * 1000.0) as i32);
@@ -1331,15 +1344,10 @@ pub(super) mod tests {
         p.reach_after = Some(1000);
         let side = line(2, &[(300, 0), (400, 100)], false);
         let built = stage(&[plain(main), plain(side)]).unwrap_or_else(|e| panic!("{}", e.0));
-        assert_eq!(course_problem(&built.image.pack()), None);
-        let sag = warned_of(&built, "bends in its height too sharply");
-        assert_eq!(sag.len(), 1, "{:?}", built.warnings);
-        assert_eq!(sag[0].place.line, Some(1));
-        assert!(
-            (290_000..=310_000).contains(&sag[0].place.at[0]),
-            "{:?}",
-            sag[0].place
-        );
+        let trouble = flaws_anywhere(&built, "bump");
+        assert!(trouble.is_empty(), "{}", trouble.join("\n"));
+        assert_eq!(gaps_round(&built, (300.0, 0.0), 30.0), 0);
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     }
 
     /// The main road held `lift` metres above the flat ground along its length.
@@ -1426,7 +1434,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "open: a fork of 5 degrees far from the flat ground is built with a warning"]
     fn a_fork_off_a_road_far_from_the_flat_ground_has_no_step_and_nothing_to_tell() {
         let mut trouble = Vec::new();
         for degrees in [5.0, 10.0, 20.0, 29.0] {
@@ -1434,18 +1441,10 @@ pub(super) mod tests {
                 let mut fork = fork_roads(degrees, 0);
                 fork[0] = plain(lifted_main(lift));
                 let built = stage(&fork);
-                // The cells still open: at 5 and at 29 degrees, 8 m below the flat ground, the
-                // claim cuts leave a sliver a few centimetres wide at the gore's nose (two short
-                // gaps in the Gaps view, beside the nose, not a step in the ground): it is built
-                // and told.
-                let open = (degrees == 5.0 || degrees == 29.0) && lift == -8.0;
-                if !open {
-                    trouble.extend(unsound(&built, &format!("fork {degrees} {lift}")));
-                }
+                trouble.extend(unsound(&built, &format!("fork {degrees} {lift}")));
                 if let Ok(built) = built {
-                    let told = warned_of(&built, "where the sky may show").len();
-                    if told != usize::from(open) {
-                        trouble.push(format!("fork {degrees} {lift}: told {told} times"));
+                    if !built.warnings.is_empty() {
+                        trouble.push(format!("fork {degrees} {lift}: told {:?}", built.warnings));
                     }
                 }
             }
@@ -2059,24 +2058,16 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: no note is told"]
-    fn a_junction_of_a_road_with_sidewalks_and_one_without_is_noted() {
+    fn a_junction_of_a_road_with_sidewalks_and_one_without_is_laid_sound() {
         let built = stage(&[
             with_sidewalks(main_road()),
             line(2, &[(300, 150), (300, 2)], false),
         ])
         .unwrap();
-        assert!(
-            built.notes.iter().any(|n| n.contains("has sidewalks")),
-            "{:?}",
-            built.notes
-        );
-        let both = stage(&[
-            with_sidewalks(main_road()),
-            with_sidewalks(line(2, &[(300, 150), (300, 2)], false)),
-        ])
-        .unwrap();
-        assert!(notes_of(&both).is_empty(), "{:?}", both.notes);
+        let trouble = flaws_anywhere(&built, "sidewalks on the main road only");
+        assert!(trouble.is_empty(), "{}", trouble.join("\n"));
+        assert_eq!(gaps_round(&built, (300.0, 0.0), 30.0), 0);
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     }
 
     /// The centre line of a host `(0,0) .. corner .. corner + 150 m at `turn` degrees`, with a bend of
@@ -2254,26 +2245,14 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: a radius with no room is made smaller"]
-    fn a_kerb_too_big_for_the_bend_is_refused_with_the_largest_that_fits() {
+    fn a_kerb_too_big_for_the_bend_is_laid_without_overlaps_gaps_or_cracks() {
         // A 20 m bend of 60 degrees with the side road leaving on its inside: the host's edge turns
-        // toward the side road, so a 3 m arc does not fit; the reason gives the radius that does.
-        let reason = bent_junction_flaws(20.0, 60.0, 60.0, 3000)
-            .map(|_| ())
-            .expect_err("the kerb is too big")
-            .0;
-        let at = reason.find("the largest that fits is ").expect(&reason)
-            + "the largest that fits is ".len();
-        let largest: f64 = reason[at..]
-            .split(' ')
-            .next()
-            .unwrap()
-            .trim_end_matches(" m,")
-            .parse()
-            .unwrap();
-        assert!(largest > 0.0 && largest < 3.0, "{reason}");
-        let fits = bent_junction_flaws(20.0, 60.0, 60.0, (largest * 1000.0) as i32);
-        assert!(fits.is_ok(), "{largest}: {:?}", fits.err().map(|e| e.0));
+        // toward the side road, so a 3 m arc does not fit the bend.
+        let (overlaps, gaps, cracked, _) =
+            bent_junction_flaws(20.0, 60.0, 60.0, 3000).unwrap_or_else(|e| panic!("{}", e.0));
+        assert_eq!(overlaps, 0, "overlapping places");
+        assert_eq!(gaps, 0, "gaps");
+        assert_eq!(cracked, 0, "cracks");
     }
 
     /// A road with a plain section: 4 m half width, 3 m verge, no sidewalks.
@@ -2310,16 +2289,6 @@ pub(super) mod tests {
         }
         side.0.points[0].corner = Some(kerb);
         vec![plain(main_road()), plain(side)]
-    }
-
-    #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: the refusal is the middle's"]
-    fn a_side_road_under_the_fork_angle_is_refused_with_the_angle() {
-        let why = stage(&fork_roads(4.0, 3000)).expect_err("4 degrees").0;
-        assert!(
-            why.contains("at 4 degrees") && why.contains("at least 5"),
-            "{why}"
-        );
     }
 
     #[test]
@@ -2496,14 +2465,15 @@ pub(super) mod tests {
     }
 
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: the build's notes tell of pictures not at hand"]
     fn a_fork_on_the_proof_stages_bent_road_with_sidewalks_is_laid_without_overlaps_or_cracks() {
         let b = stage(&proof_roads()).unwrap();
         assert_eq!(course_problem(&b.image.pack()), None);
-        // (The fork leaves at 16 degrees: by claims, and told so.)
-        let notes = notes_of(&b);
-        assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].contains("forks off") && notes[0].contains("16 degrees"));
+        // (The build has no pictures at hand: its notes tell of that and of nothing else.)
+        assert!(
+            b.notes.iter().all(|n| n.contains("were not at hand")),
+            "{:?}",
+            b.notes
+        );
         let found = all_overlaps(&b);
         assert!(found.is_empty(), "overlaps: {found:?}");
         assert_eq!(cracks_above_ground(&b), 0);
@@ -2814,22 +2784,46 @@ pub(super) mod tests {
         roads
     }
 
+    /// What is wrong with a built stage anywhere: a course the game would refuse, a face on another,
+    /// a crack above the ground, a warning that sky may show.
+    fn flaws_anywhere(built: &Built, what: &str) -> Vec<String> {
+        let mut trouble = Vec::new();
+        if let Some(p) = course_problem(&built.image.pack()) {
+            trouble.push(format!("{what}: {p}"));
+        }
+        let found = all_overlaps(built);
+        if !found.is_empty() {
+            trouble.push(format!(
+                "{what}: {} overlaps, the first {:?}",
+                found.len(),
+                found[0]
+            ));
+        }
+        let cracks = cracks_above_ground(built);
+        if cracks > 0 {
+            trouble.push(format!("{what}: {cracks} cracks"));
+        }
+        if !warned_of(built, "where the sky may show").is_empty() {
+            trouble.push(format!("{what}: sky may show: {:?}", built.warnings));
+        }
+        trouble
+    }
+
     #[test]
-    #[ignore = "written for the hubs builder, not yet for the junctions' middles: the side road is laid"]
-    fn the_owners_side_road_with_sidewalks_is_refused_with_the_distance_that_lets_it_be_laid() {
-        // The junction at the bend needs the road straight for 13 m (the sidewalks widen what it
-        // needs) and a blend into the drawn curve: point 3 is 14.8 m on.
-        let why = stage(&owner_1213_roads()).unwrap_err().0;
-        assert!(
-            why.contains("Secondary road line 5: the junction 50 m along it needs the road straight for 13 m")
-                && why.contains("point 3 is 14.8 m from it, so move it at least 15.8 m from the junction (1.0 m further away)"),
-            "{why}"
-        );
-        // That much further it is laid (and not a little less far).
-        assert!(stage(&owner_1213_with(2000, 1.0)).is_ok());
-        assert!(stage(&owner_1213_with(2000, 0.5)).is_err());
-        // Or with narrower sidewalks, as drawn.
-        assert!(stage(&owner_1213_with(1000, 0.0)).is_ok());
+    fn the_owners_side_road_with_sidewalks_is_laid_at_any_distance_of_its_next_point() {
+        let mut trouble = Vec::new();
+        for (what, roads) in [
+            ("as drawn, wide sidewalks", owner_1213_roads()),
+            ("1 m further", owner_1213_with(2000, 1.0)),
+            ("half a metre further", owner_1213_with(2000, 0.5)),
+            ("narrower sidewalks", owner_1213_with(1000, 0.0)),
+        ] {
+            match stage(&roads) {
+                Ok(built) => trouble.extend(flaws_anywhere(&built, what)),
+                Err(e) => trouble.push(format!("{what}: refused: {}", e.0)),
+            }
+        }
+        assert!(trouble.is_empty(), "{}", trouble.join("\n"));
     }
 
     /// The least corner of a triangle (x, z, up), in degrees, and its width across its longest
