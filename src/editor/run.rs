@@ -1350,8 +1350,8 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
     let class = classify(&editor.image, face, surface_kinds.first().copied());
     let mut details = Vec::new();
     let mut lines = vec![format!(
-        "Stage {}, face {face_number}: {}{}",
-        super::words::stage(editor.stage),
+        "{}, face {face_number}: {}{}",
+        editor.course_title(),
         class.word(),
         if editor.session.is_removed(face_number) {
             " (taken away)"

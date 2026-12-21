@@ -132,7 +132,7 @@ fn open_name(editor: &Editor) -> String {
             editor.mod_id,
             super::words::stage(editor.stage)
         ),
-        Target::Edits | Target::Program => format!("Stage {}", super::words::stage(editor.stage)),
+        Target::Edits | Target::Program => editor.course_title(),
     }
 }
 

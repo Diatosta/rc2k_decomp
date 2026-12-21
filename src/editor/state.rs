@@ -920,6 +920,17 @@ impl Editor {
         self.rebase.is_some() || self.rebase_kept.is_some() || !self.reapply_lines.is_empty()
     }
 
+    /// What the course open is called in the panels' lines: its stage ("Stage 41 Clocaenog Mid"),
+    /// or a course a mod's program built, by its target and mod ("Course manx_back of connected"):
+    /// the stage the editor keeps then is only where the built course is loaded, not where its
+    /// faces come from.
+    pub fn course_title(&self) -> String {
+        match &self.program {
+            Some(program) => format!("Course {} of {}", program.target, program.mod_id),
+            None => format!("Stage {}", super::words::stage(self.stage)),
+        }
+    }
+
     /// Whether the editor's own edits (moving, taking away, new faces, looks) are refused: a course a
     /// mod's program built is changed by the mod's document alone, since another build would number
     /// its faces otherwise. The reason is told.
