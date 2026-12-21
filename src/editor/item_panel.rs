@@ -264,19 +264,13 @@ fn turn_section(ui: &Ui, editor: &mut Editor) {
         "{} selected",
         super::words::count(objects.len(), "object")
     ));
-    if let Some(turning) = editor.objects.turning.as_ref().filter(|t| t.of_selection) {
-        ui.text_colored(
-            NOTICE,
-            format!(
-                "Turning: {:.0} degrees{} (Enter or a click keeps it, Esc gives it back)",
-                editor.objects.degrees,
-                if turning.typed.is_empty() {
-                    String::new()
-                } else {
-                    format!(", typed \"{}\"", turning.typed)
-                }
-            ),
-        );
+    if editor
+        .objects
+        .turning
+        .as_ref()
+        .is_some_and(|t| t.of_selection)
+    {
+        ui.text_colored(NOTICE, super::objects_ui::turning_note(editor));
         return;
     }
     let now = super::objects::degrees_of(rc2k_core::stage_edit::look::object_yaw(
@@ -303,6 +297,42 @@ fn turn_section(ui: &Ui, editor: &mut Editor) {
     if ui.button("Turn with the mouse (R)##selected") {
         begin_turn(editor);
     }
+    pose_sliders(ui, editor, first);
+}
+
+/// The lean, its heading and the size of the selected objects: sliders that start from the first
+/// one's and give all of them the value when let go (one step), as the turn's does.
+fn pose_sliders(ui: &Ui, editor: &mut Editor, first: u32) {
+    use super::objects::PosePart;
+    use rc2k_core::stage_edit::object_pose::{Pose, times_of_size};
+    let own = Pose::of(&editor.image.faces[first as usize]);
+    for part in [PosePart::Lean, PosePart::Heading, PosePart::Size] {
+        let mut value = match editor.objects.slide_pose {
+            Some((slid, v)) if slid == part => v,
+            _ => part.of(own),
+        };
+        let ((least, most), (label, done)) = (part.range(), part.label());
+        ui.set_next_item_width(ui.current_font_size() * 8.0);
+        if ui.slider(format!("{label}##selected"), least, most, &mut value) {
+            editor.objects.slide_pose = Some((part, value));
+        }
+        if ui.is_item_deactivated_after_edit() {
+            editor.objects.slide_pose = None;
+            super::panel::pose_selected(editor, done, |pose| part.set(pose, value));
+        }
+        if part == PosePart::Size {
+            ui.same_line();
+            ui.text_disabled(format!("x{:.2}", times_of_size(part.set(own, value).size)));
+        }
+    }
+    super::hint::note(
+        ui,
+        "R then X or Z tips them, R then S sizes them.",
+        "The lean is how far the object tips from upright, about a level line of the heading given (0: \
+         about the course's x axis). R, then X or Z, tips the selected objects about that axis of the \
+         course with the mouse or typed degrees (Y turns them again); R, then S, sizes them (type how \
+         many times the model). The race draws and hits them as they stand.",
+    );
 }
 
 /// The selection's coordinates, each typed in place: a corner's own, or the centre of several

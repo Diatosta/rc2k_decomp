@@ -13,7 +13,7 @@ use rc2k_joined::join_edit::{
     ANY_KIND, CornerLightText, CornerRefText, CornerText, CutText, FaceRef, FacesOverText,
     FacesSwitchesText, FacesTextureText, HideFacesText, LayText, LightBy,
     MOST_FACES as MOST_ENTRY_FACES, MergeAt, MergeText, MoveCornersText, OBJECT_KIND, SculptText,
-    SplitText,
+    SplitText, StanceText,
 };
 use rc2k_joined::join_frame::{RouteFrame, spans_of_checkpoints};
 use rc2k_joined::joins::{
@@ -24,7 +24,7 @@ use rc2k_joined::stage_names::StageNames;
 use rc2k_program::action::Action;
 use rc2k_program::block::BlockWriter;
 use rc2k_program::editor::calls::{
-    CUT_ACROSS, EditorCallIn, HostEditIn, OpenIn, SculptedPlace, TranslateIn,
+    CUT_ACROSS, EditorCallIn, HostEditIn, OpenIn, PosedObject, SculptedPlace, TranslateIn,
 };
 use rc2k_program::editor::fade;
 use rc2k_program::editor::ops::{Op, ops_reply};
@@ -746,6 +746,7 @@ fn translate(call: &TranslateIn) -> Vec<Op> {
         HostEditIn::PutObject(object) => put_object(object),
         HostEditIn::ObjectsAway { at } => objects_away(at),
         HostEditIn::ObjectsMoved { at, by, turn } => objects_moved(at, *by, *turn),
+        HostEditIn::ObjectsPosed { objects } => objects_posed(objects),
         HostEditIn::Sculpted { moves } => sculpted(moves),
         HostEditIn::LightTo(value) => light_places(LightBy::To(*value), Lit::Light),
         HostEditIn::LightStep(by) => light_places(LightBy::Step(*by), Lit::Light),
@@ -922,6 +923,32 @@ fn objects_moved(at: &[[i32; 3]], by: [i32; 3], turn: Option<i32>) -> Result<Vec
             ops,
         },
         status(format!("{n} object(s) moved"), false),
+    ])
+}
+
+/// The objects given stances (the editor's lean and size): an entry of each one's stance, by
+/// where it stands, told as one step.
+fn objects_posed(objects: &[PosedObject]) -> Result<Vec<Op>, String> {
+    let mut ops = Vec::new();
+    for o in objects {
+        ops.push(entry_op(
+            Entry::Stance(StanceText {
+                face: object_name(o.at),
+                turn: f64::from(o.turn),
+                lean: f64::from(o.lean),
+                heading: f64::from(o.lean_heading),
+                size: o.size,
+            }),
+            &[],
+        )?);
+    }
+    let n = ops.len();
+    Ok(vec![
+        Op::Group {
+            label: "object stances".into(),
+            ops,
+        },
+        status(format!("{n} object(s) leant or sized"), false),
     ])
 }
 

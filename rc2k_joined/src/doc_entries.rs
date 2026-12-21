@@ -14,8 +14,8 @@ use crate::join_doc::{Entry, JoinEntries};
 use crate::join_edit::{
     ANY_KIND, AnchorText, CornerLightText, CornerRefText, CornerText, CutText, FaceRef,
     FacesOverText, FacesSwitchesText, FacesTextureText, HideFacesText, LayText, MOST_FACES,
-    MOST_RUNS, MergeAt, MergeText, MoveCornersText, QuadText, SculptText, Side, SplitText,
-    TextureAddText, TextureText,
+    MOST_LEAN, MOST_RUNS, MergeAt, MergeText, MoveCornersText, QuadText, SIZES, SculptText, Side,
+    SplitText, StanceText, TextureAddText, TextureText,
 };
 use crate::joins::{
     GroundText, LightText, ObjectText, PictureText, RunText, SideText, TreeWallText,
@@ -55,6 +55,7 @@ pub const KIND_MOVE_CORNERS: u16 = 20;
 pub const KIND_CUT: u16 = 21;
 pub const KIND_SPLIT: u16 = 22;
 pub const KIND_CORNER_LAMP: u16 = 23;
+pub const KIND_STANCE: u16 = 24;
 
 /// The fields' record tags (a kind uses the ones it needs).
 pub const F_JOIN: u16 = 1;
@@ -131,6 +132,11 @@ pub const F_ACROSS_Y: u16 = 60;
 pub const F_ACROSS_Z: u16 = 61;
 /// A cut that keeps the exact look of the faces it cuts (each cut as its two triangles).
 pub const F_EXACT_LOOK: u16 = 62;
+/// An object's stance: how far it leans and the heading of the line it leans about (degrees), and
+/// its size (sixteenths of its model).
+pub const F_LEAN: u16 = 63;
+pub const F_LEAN_HEADING: u16 = 64;
+pub const F_SIZE: u16 = 65;
 /// What a cut's direction is told in: millionths.
 const ACROSS_UNIT: f64 = 1_000_000.0;
 /// The highest stage number a document names a stage of the game by (a stage of a mod is named by
@@ -640,6 +646,54 @@ fn build_kinds() -> Vec<EntryKind> {
         kind(KIND_LIGHT, "Light of the land", before, light),
         kind(KIND_OBJECT, "Object put on the course", after, object),
         kind(
+            KIND_STANCE,
+            "An object's stance (turn, lean, size)",
+            after,
+            vec![
+                field(F_FACE, "face", "Object", text(FACE_CHARS), true),
+                field(
+                    F_TURN,
+                    "turn",
+                    "Turn (degrees)",
+                    FieldType::Int {
+                        min: -360,
+                        max: 360,
+                    },
+                    true,
+                ),
+                field(
+                    F_LEAN,
+                    "lean",
+                    "Lean (degrees)",
+                    FieldType::Int {
+                        min: 0,
+                        max: MOST_LEAN as i32,
+                    },
+                    true,
+                ),
+                field(
+                    F_LEAN_HEADING,
+                    "heading",
+                    "Heading of the lean (degrees, 0 the x axis)",
+                    FieldType::Int {
+                        min: -360,
+                        max: 360,
+                    },
+                    true,
+                ),
+                field(
+                    F_SIZE,
+                    "size",
+                    "Size (sixteenths of the model)",
+                    FieldType::Int {
+                        min: i32::from(*SIZES.start()),
+                        max: i32::from(*SIZES.end()),
+                    },
+                    true,
+                ),
+            ],
+        ),
+        kind(
             KIND_TEXTURE_ADD,
             "Texture added to the course's table",
             after,
@@ -1006,6 +1060,7 @@ pub fn kind_id(entry: &Entry) -> u16 {
         Entry::MoveCorners(_) => KIND_MOVE_CORNERS,
         Entry::Cut(_) => KIND_CUT,
         Entry::Split(_) => KIND_SPLIT,
+        Entry::Stance(_) => KIND_STANCE,
     }
 }
 
@@ -1032,6 +1087,7 @@ pub fn is_after_build(kind: u16) -> bool {
             | KIND_MOVE_CORNERS
             | KIND_CUT
             | KIND_SPLIT
+            | KIND_STANCE
     )
 }
 
@@ -1476,6 +1532,14 @@ pub fn values_of(doc: &DocEntry) -> Result<Values, String> {
                 v.push((F_TURN, Value::Int(turn.round() as i32)));
             }
         }
+        Entry::Stance(t) => {
+            t.edit()?;
+            v.push((F_FACE, Value::Text(face_text(&t.face)?)));
+            v.push((F_TURN, Value::Int(t.turn.round() as i32)));
+            v.push((F_LEAN, Value::Int(t.lean.round() as i32)));
+            v.push((F_LEAN_HEADING, Value::Int(t.heading.round() as i32)));
+            v.push((F_SIZE, Value::Int(i32::from(t.size))));
+        }
         Entry::Quad(q) => {
             v.push((F_LIKE, Value::Text(face_text(&q.like)?)));
             if q.flip {
@@ -1827,6 +1891,17 @@ pub fn from_values(id: u16, v: &[(u16, Value)]) -> Result<DocEntry, String> {
                 _ => None,
             },
         }),
+        KIND_STANCE => {
+            let entry = StanceText {
+                face: parse_face(text_of(v, F_FACE, "the object")?)?,
+                turn: f64::from(int_of(v, F_TURN, "the turn")?),
+                lean: f64::from(int_of(v, F_LEAN, "the lean")?),
+                heading: f64::from(int_of(v, F_LEAN_HEADING, "the lean's heading")?),
+                size: u8::try_from(int_of(v, F_SIZE, "the size")?).map_err(|_| "the size")?,
+            };
+            entry.edit()?;
+            Entry::Stance(entry)
+        }
         KIND_QUAD => {
             let corner = corner_texts(v, MOST_QUAD_CORNERS)
                 .into_iter()
@@ -2548,6 +2623,17 @@ mod tests {
                 by: [1.0, 0.0, -2.5],
                 turn: Some(90.0),
             })),
+            e(Entry::Stance(StanceText {
+                face: FaceRef {
+                    centre: Some([100.5, 3.0, -20.25]),
+                    kind: OBJECT_KIND,
+                    ..FaceRef::default()
+                },
+                turn: 45.0,
+                lean: 30.0,
+                heading: 90.0,
+                size: 24,
+            })),
             e(Entry::Hide(FaceRef {
                 centre: Some([100.5, 3.0, -20.25]),
                 kind: OBJECT_KIND,
@@ -2858,9 +2944,9 @@ mod tests {
     }
 
     #[test]
-    fn the_kinds_are_twenty_three_with_unique_numbers_and_tags() {
+    fn the_kinds_are_twenty_four_with_unique_numbers_and_tags() {
         let kinds = kinds();
-        assert_eq!(kinds.len(), 23);
+        assert_eq!(kinds.len(), 24);
         for k in &kinds {
             let mut tags: Vec<u16> = k.fields.iter().map(|f| f.tag).collect();
             tags.sort_unstable();
@@ -2871,7 +2957,7 @@ mod tests {
         let mut ids: Vec<u16> = kinds.iter().map(|k| k.id).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), 23);
+        assert_eq!(ids.len(), 24);
     }
 
     #[test]

@@ -10,7 +10,8 @@ use super::edits::{
 };
 use super::image::{CourseImage, FaceBytes, Point, dword, is_drawn};
 use super::lines::{Line, Made, Owned, face_hash};
-use super::look::{AddedFace, Look, is_object, lights_of, object_yaw, put_lights, turned_object};
+use super::look::{AddedFace, Look, is_object, lights_of, put_lights};
+use super::object_pose::Pose;
 use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
 use super::road_network::PlaceOverride;
 use crate::race::extended_course::{
@@ -886,28 +887,53 @@ impl Session {
         Ok(Changed::Structure)
     }
 
-    /// Turns objects, each to the yaw given (a turn is 256), together, as one step: a stage's own
-    /// object is taken away and an object of the same record turned put in its place at the end
-    /// of the course (the list has no turn of its own: it holds the usual entries), an added one
-    /// is replaced the same way. What is not an object, is taken away or stands so already is
-    /// left out. The turned objects are the last faces of the image after it. Refused, with
-    /// nothing changed, where none turns.
+    /// Turns objects, each to the yaw given (a turn is 256), together, as one step: as
+    /// `stand_objects` with the rest of each one's pose as it is.
     pub fn turn_objects(
         &mut self,
         image: &mut CourseImage,
         turns: &[(u32, u8)],
     ) -> Result<Changed, EditError> {
+        let poses: Vec<(u32, Pose)> = turns
+            .iter()
+            .filter_map(|&(face, yaw)| {
+                let bytes = image.faces.get(face as usize)?;
+                Some((
+                    face,
+                    Pose {
+                        yaw,
+                        ..Pose::of(bytes)
+                    },
+                ))
+            })
+            .collect();
+        self.stand_objects(image, &poses)
+            .map_err(|_| EditError::new("no object to turn (or they face that way)"))
+    }
+
+    /// Stands objects in the poses given (turn, lean, size), together, as one step: a stage's own
+    /// object is taken away and an object of the same record so posed put in its place at the end
+    /// of the course (the list has no pose of its own: it holds the usual entries), an added one
+    /// is replaced the same way. What is not an object, is taken away or stands so already is
+    /// left out. The objects are the last faces of the image after it. Refused, with nothing
+    /// changed, where none changes.
+    pub fn stand_objects(
+        &mut self,
+        image: &mut CourseImage,
+        poses: &[(u32, Pose)],
+    ) -> Result<Changed, EditError> {
         // Highest first: deleting an added face renumbers the faces after it only.
-        let mut wanted: Vec<(u32, u8)> = turns.to_vec();
-        wanted.sort_unstable_by_key(|t| std::cmp::Reverse(t.0));
+        let mut wanted: Vec<(u32, Pose)> = poses.to_vec();
+        wanted.sort_by_key(|t| std::cmp::Reverse(t.0));
         wanted.dedup_by_key(|t| t.0);
         let mut steps = Vec::new();
-        let mut turned = Vec::new();
-        for (face, yaw) in wanted {
+        let mut posed = Vec::new();
+        for (face, pose) in wanted {
             let Some(&bytes) = image.faces.get(face as usize) else {
                 continue;
             };
-            if !is_object(&bytes) || self.is_removed(face) || object_yaw(&bytes) == yaw {
+            let after = pose.put(&bytes);
+            if !is_object(&bytes) || self.is_removed(face) || after == bytes {
                 continue;
             }
             steps.push(if self.is_added_face(face) {
@@ -915,15 +941,15 @@ impl Session {
             } else {
                 Step::Remove(face)
             });
-            turned.push(turned_object(&bytes, yaw));
+            posed.push(after);
         }
-        if turned.is_empty() {
-            return Err(EditError::new("no object to turn (or they face that way)"));
+        if posed.is_empty() {
+            return Err(EditError::new("no object to change (or they stand so)"));
         }
-        turned.reverse();
+        posed.reverse();
         steps.push(Step::Append {
             points: Vec::new(),
-            faces: turned,
+            faces: posed,
         });
         Ok(self.push(image, Step::Group(steps)))
     }
@@ -1901,6 +1927,7 @@ impl Session {
 mod tests {
     use super::super::image::UNIT;
     use super::super::image::tests::straight;
+    use super::super::look::object_yaw;
     use super::*;
 
     fn session() -> (CourseImage, Session) {
@@ -2229,7 +2256,14 @@ mod tests {
         // The copy is the last face: the same record, turned.
         let copy = image.faces[faces];
         assert_eq!(object_yaw(&copy), turn);
-        assert_eq!(turned_object(&copy, yaw), image.faces[tree as usize]);
+        assert_eq!(
+            Pose {
+                yaw,
+                ..Pose::of(&copy)
+            }
+            .put(&copy),
+            image.faces[tree as usize]
+        );
         assert_eq!(s.list().added_faces.len(), 1);
         // The copy turns again: the added face is replaced, the stage's own stays taken away.
         let again = turn.wrapping_add(64);
@@ -2252,6 +2286,36 @@ mod tests {
         assert!(s.list().is_empty());
         s.redo(&mut image).unwrap();
         assert_eq!(object_yaw(&image.faces[faces]), turn);
+    }
+
+    #[test]
+    fn objects_lean_and_size_as_one_step_kept_in_the_edit_list() {
+        let (mut image, mut s) = session();
+        let tree = image
+            .faces
+            .iter()
+            .position(|f| f[0] == 0xFF && f[1] == 5)
+            .unwrap() as u32;
+        let faces = image.faces.len();
+        let before = Pose::of(&image.faces[tree as usize]);
+        assert!(s.stand_objects(&mut image, &[(tree, before)]).is_err());
+        let after = Pose {
+            lean: 20,
+            lean_heading: 64,
+            size: 40,
+            ..before
+        };
+        s.stand_objects(&mut image, &[(tree, after)]).unwrap();
+        assert_eq!(s.steps(), 1);
+        assert!(s.is_removed(tree));
+        assert_eq!(Pose::of(&image.faces[faces]), after);
+        // The rest of the record is the object's own.
+        assert_eq!(after.put(&image.faces[tree as usize]), image.faces[faces]);
+        let back = EditList::parse(&s.list().to_text()).unwrap();
+        assert_eq!(&back, s.list());
+        s.undo(&mut image).unwrap();
+        assert_eq!(image.faces.len(), faces);
+        assert!(!s.is_removed(tree));
     }
 
     #[test]

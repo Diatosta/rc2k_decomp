@@ -13,7 +13,7 @@ use super::course_joins::{Ends, ends_word};
 use super::join_edit::{
     AnchorText, CornerLightText, CornerRefText, CornerText, CutText, FaceKey, FaceRef,
     FacesOverText, FacesSwitchesText, FacesTextureText, HideFacesText, LayText, MergeAt, MergeText,
-    MoveCornersText, QuadText, SculptText, SplitText, TextureAddText, TextureText,
+    MoveCornersText, QuadText, SculptText, SplitText, StanceText, TextureAddText, TextureText,
 };
 use super::joins::{GroundText, LightText, ObjectText, RunText, TreeWallText};
 
@@ -52,6 +52,7 @@ pub enum Entry {
     MoveCorners(MoveCornersText),
     Cut(CutText),
     Split(SplitText),
+    Stance(StanceText),
 }
 
 impl Entry {
@@ -129,6 +130,14 @@ impl Entry {
                 c.by[0],
                 c.by[1],
                 c.by[2]
+            ),
+            Entry::Stance(t) => format!(
+                "object {} turned {:.0} degrees, leant {:.0} about {:.0}, size {:.2}",
+                name(&t.face),
+                t.turn,
+                t.lean,
+                t.heading,
+                f64::from(t.size) / 16.0
             ),
             Entry::Quad(q) => format!(
                 "{} laid like {}",
@@ -340,6 +349,14 @@ impl Entry {
                 array(c.by),
                 c.turn
                     .map_or_else(String::new, |t| format!("turn = {t:?}\n"))
+            ),
+            Entry::Stance(t) => format!(
+                "[[join.stance]]\n{}turn = {:?}\nlean = {:?}\nheading = {:?}\nsize = {}\n",
+                body(&t.face),
+                t.turn,
+                t.lean,
+                t.heading,
+                t.size
             ),
             Entry::Quad(q) => {
                 let mut out = String::from("[[join.quad]]\n");

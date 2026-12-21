@@ -115,8 +115,9 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
             ui,
             "Choose an object, turn it, click the ground.",
             "1. Choose an object in the Objects window (any stage's). 2. Turn it: the slider, R and the mouse (Enter or a click keeps \
-             it, Esc gives it back, type degrees), or Shift and the wheel. 3. Click the ground: the object stands \
-             on the face under the click. Ctrl+Z takes it back.",
+             it, Esc gives it back, type degrees), or Shift and the wheel; R then X or Z tips it about that axis, R then S sizes \
+             it (type how many times the model), or the Lean and Size sliders (a new object starts at its kind's usual size). \
+             3. Click the ground: the object stands on the face under the click. Ctrl+Z takes it back.",
         );
     }
     editor.objects.catalogue.step();
@@ -160,21 +161,23 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
     if ui.small_button("+15") {
         editor.objects.turn_by(DEGREES_PER_NOTCH);
     }
-    if let Some(turning) = &editor.objects.turning {
+    if editor.objects.turning.is_some() {
         ui.text_colored(
             [1.0, 0.8, 0.2, 1.0],
-            format!(
-                "Turning: {:.0} degrees{} (Enter or a click keeps it, Esc gives it back)",
-                editor.objects.degrees,
-                if turning.typed.is_empty() {
-                    String::new()
-                } else {
-                    format!(", typed \"{}\"", turning.typed)
-                }
-            ),
+            super::objects_ui::turning_note(editor),
         );
-    } else if ui.button("Turn with the mouse (R)") {
-        super::panel::begin_turn(editor);
+    } else {
+        if ui.button("Turn with the mouse (R)") {
+            super::panel::begin_turn(editor);
+        }
+        let usual = editor
+            .objects
+            .kind
+            .and_then(|k| editor.objects.catalogue.entry(k))
+            .map_or(rc2k_core::stage_edit::objects::NATURAL_SIZE, |e| {
+                rc2k_core::stage_edit::object_pose::Pose::of(&e.choice.record).size
+            });
+        super::objects_ui::tool_pose_sliders(ui, editor, usual);
     }
     super::objects_ui::item_part(ui, editor);
 }

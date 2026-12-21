@@ -214,8 +214,10 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
   widgets of [Program interface](Program-interface#pages), under the same limits.
 - `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
   `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `OverCorners`, `LightTo`, `LightStep`, `LightCorners`, `LampTo`, `Hide`, `Merge`, `MergePairs`,
-  `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `Placed`, `TextureAdd`, `Sculpted`).
-  An `ObjectsAway` or `ObjectsMoved` edit names up to 1024 objects (`MOST_OBJECTS`: an entry for each object fits half
+  `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `ObjectsPosed`, `Placed`, `TextureAdd`,
+  `Sculpted`). `ObjectsPosed` gives each object (by its place) its whole stance after the editor's lean or size: `turn`,
+  `lean` (0 to 180) and `lean_heading` in degrees, `size` in sixteenths of its model (`PosedObject`).
+  An `ObjectsAway`, `ObjectsMoved` or `ObjectsPosed` edit names up to 1024 objects (`MOST_OBJECTS`: an entry for each object fits half
   a call's 2048 ops), and the editor refuses a step of more; a `Laid` edit holds 64 faces of each of its lists, and a
   plan of more comes in several edits, one after the other.
 - A handler that fails 3 of its last 20 calls is switched off until the mods are read again, with a notice that names
