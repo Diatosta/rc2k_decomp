@@ -153,6 +153,12 @@ fn object_tool(ui: &Ui, editor: &mut Editor) {
     if ui.slider("Turn (degrees)", 0, 359, &mut degrees) {
         editor.objects.degrees = degrees.clamp(0, 359) as f32;
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Turns the new object about its upright axis. R turns it with the mouse.",
+        );
+    }
     ui.same_line();
     if ui.small_button("-15") {
         editor.objects.turn_by(-DEGREES_PER_NOTCH);
@@ -235,7 +241,13 @@ fn move_tool(ui: &Ui, editor: &mut Editor) {
     if ui.input_float("Step (units)", &mut editor.step) {
         editor.step = editor.step.max(SMALLEST_STEP);
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "The distance a drag moves in one notch when it snaps.");
+    }
     ui.checkbox("Snap drags to the step", &mut editor.snap);
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "Drags move in whole steps instead of freely.");
+    }
     super::hint::note(
         ui,
         "Tab: faces / corners; G grabs.",
