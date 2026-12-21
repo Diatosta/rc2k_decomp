@@ -4415,6 +4415,57 @@ mod tests {
         assert!(why.contains("no object standing"), "{why}");
     }
 
+    /// The places the objects of `image` stand at.
+    fn standing(image: &CourseImage) -> Vec<[i32; 3]> {
+        image
+            .faces
+            .iter()
+            .filter(|f| is_object(f))
+            .map(|f| image.points[dword(f, 4) as usize])
+            .collect()
+    }
+
+    #[test]
+    fn many_objects_are_taken_away_by_one_entry_each_and_all_of_them_go() {
+        let frame = frame(8);
+        let places = [
+            [3.0, 50.0, 1.0],
+            [9.0, 50.0, 1.0],
+            [9.004, 50.0, 1.0],
+            [20.0, 50.0, 7.0],
+            [20.0, 50.0, 7.0],
+            [1400.5, 52.0, 900.25],
+        ];
+        let keep = [4.0, 50.0, 1.0];
+        let hides: Vec<PlanEdit> = places
+            .iter()
+            .map(|&at| edit(Edit::Hide(object_at(at))))
+            .collect();
+        for hiding in [Hiding::Remove, Hiding::Mark(0x80)] {
+            let mut image = tagged(8);
+            let before = standing(&image);
+            let objects = places.map(|at| stand(&mut image, at));
+            let kept = stand(&mut image, keep);
+            let done = apply_hiding(&mut image, &hides, &frame, &TABLE, hiding);
+            assert_eq!(done.skipped, []);
+            assert_eq!(done.applied, places.len());
+            match hiding {
+                Hiding::Remove => {
+                    // Only the object nobody named is left standing, with the ones the course had.
+                    let mut want = before.clone();
+                    want.push(keep.map(units));
+                    assert_eq!(standing(&image), want);
+                }
+                Hiding::Mark(kind) => {
+                    for n in objects {
+                        assert_eq!(image.faces[n][0], kind, "object {n} left standing");
+                    }
+                    assert!(is_object(&image.faces[kept]));
+                }
+            }
+        }
+    }
+
     #[test]
     fn an_object_is_moved_and_turned_in_place_and_found_again_where_it_stands_now() {
         let mut image = tagged(8);

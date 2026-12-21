@@ -92,8 +92,9 @@ const TOPICS: [Topic; 28] = [
             "Shift+click adds to the selection.",
             "Ctrl+click picks a row: with a face (or, picking corners, a corner) picked, it picks every face (corner) on the shortest way to the one clicked over shared edges; Shift+Ctrl+click adds the row to the picks.",
             "A drag draws a box that chooses every face (or corner) inside it that is not hidden behind others (Shift+drag adds, Ctrl+drag takes away).",
-            "Alt+click again at the same place picks the next face under the cursor.",
-            "Tab switches between picking faces and corners.",
+            "Alt+click again at the same place picks the next face under the cursor (with Shift, it swaps only the face it leaves).",
+            "Tab switches between picking faces and corners; picking corners, Shift+click keeps the face of every corner clicked picked, so Delete acts on all of them.",
+            "In the outliner, Ctrl+click adds a face or an object to the picks (or lets it go).",
         ])],
     },
     Topic {
@@ -481,7 +482,7 @@ const TOPICS: [Topic; 28] = [
                 ),
                 (
                     "Alt+click",
-                    "again at the same place picks the next face under the cursor",
+                    "again at the same place picks the next face under the cursor (Shift: swaps only the face it leaves)",
                 ),
                 (
                     "Tab",

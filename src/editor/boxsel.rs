@@ -146,6 +146,11 @@ pub(super) fn finish(
                 combine,
             );
             editor.sync_corners();
+            // A box that starts the picks again leaves no face from an earlier click chosen: a
+            // Delete would take away what the box did not pick.
+            if combine == Combine::Replace {
+                editor.selected.clear();
+            }
             editor.message = format!(
                 "box: {changed} place(s) {}, {} picked",
                 if combine == Combine::Subtract {

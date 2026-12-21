@@ -511,7 +511,7 @@ fn face(ui: &Ui, editor: &mut Editor) {
     {
         let _off = ui.begin_disabled_with_cond(super::panel::faces_to_act_on(editor).is_empty());
         if ui.button("Next face under cursor") {
-            next_hit(editor);
+            next_hit(editor, false);
         }
     }
     // The switches of the selected faces.
