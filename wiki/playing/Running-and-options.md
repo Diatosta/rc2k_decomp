@@ -229,7 +229,7 @@ rc2k --render-replay savedata/replay/replay00 --out run.mp4 --size 1920x1080 --f
 | `--quality` | `low`, `medium`, `high` (the default) or `best`: how well the encoder keeps the picture (software encoder: constant rate factor 28, 23, 18, 16, with the presets `veryfast`, `veryfast`, `faster`, `fast`; a graphics card's encoder: quantiser 32, 27, 22, 20). |
 | `--encoder` | `automatic` (the default) or `software`: see below. |
 | `--no-sound` | The video has no sound. |
-| `--from`, `--to` | The part of the replay to render, in seconds from its start (`12.5`; two decimals). `--from` is exact to a hundredth of a second; the part ends at the whole second after `--to`. Without them, the whole replay. |
+| `--from`, `--to` | The part of the replay to render, in seconds from its start (`12.5`, `1706`; two decimals), anywhere in a replay however long (a joined course's runs past half an hour). `--from` is exact to a hundredth of a second; the part ends at the whole second after `--to`. Without them, the whole replay. When a render that **Make video** started fails, its notice gives the render's own reason (a replay these mods cannot play, a refused switch). |
 | `--hud` | `FIRST,SECOND`: the HUD pieces of the first two cars, as bits (the replay viewer passes the ones it shows). Without it, as in the viewer: the pieces the last race took in, else players 1 and 2's own HUD settings (the visual preferences page's). A car's HUD shows only where the replay has it switched on (the viewer's HUD buttons). |
 | `--fps` | The frames a second, 1 .. 480 (60 if not given). The simulation ticks a hundred times a second; a frame between two ticks shows the blend of them (the options' "smooth frames", forced on here), so 60, 120 or 144 are all smooth. |
 

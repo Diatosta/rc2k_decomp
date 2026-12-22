@@ -3,6 +3,7 @@
 
 use crate::Invalid;
 use crate::math::random::Random;
+use crate::physics::notices::{GET_READY_NOTICE, GET_READY_TIME};
 
 /// Who drives a car's block (the block's "grades' mode"): nobody, a player, or the computer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -316,9 +317,9 @@ pub enum BlockWord {
 /// The car block's race-state reset: (field, value) pairs, in order.
 pub const RACE_STATE: [(BlockWord, u32); 11] = [
     (BlockWord::NoticeTimeB, 0),
-    (BlockWord::NoticeTime, 0x12C),
+    (BlockWord::NoticeTime, GET_READY_TIME),
     (BlockWord::NoticeLast, 0),
-    (BlockWord::NoticeId, 0xCA),
+    (BlockWord::NoticeId, GET_READY_NOTICE),
     (BlockWord::NoticeCounter, 0),
     (BlockWord::NoticeShown, 0),
     (BlockWord::SplitGap(0), u32::MAX),

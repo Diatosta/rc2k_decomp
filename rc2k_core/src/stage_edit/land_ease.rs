@@ -83,9 +83,12 @@ const LEAST_FIRST_ROW: f64 = 1.0;
 const LEVEL: f64 = 1.0e-3;
 /// How near, in metres, two parts of one road beside a place are to being as far from it as each
 /// other for them to count as one stretch of the road (`Land::sample`): the parts either side of a
-/// cut inside a bend are, at the place where one of them stops being seen; the legs of a hairpin
-/// are two, but where the place is as far from both.
+/// cut inside a bend are, at the place where one of them stops being seen.
 const ONE_STRETCH: f64 = 2.0;
+/// How near, in metres, the feet of two parts of one road are along it, at the least, for them to
+/// count as one stretch (farther from the place, its own distance from the road): the legs of a
+/// hairpin are two, even where the place is as far from both.
+const ONE_STRETCH_ALONG: f64 = 4.0;
 /// The side of a square of the index of the roads' parts, in metres.
 const SQUARE: f64 = 64.0;
 /// Millimetres in a metre.
@@ -141,6 +144,29 @@ impl EaseShape {
     }
 }
 
+/// A point's land settings as a lines file has them: with the retired `ease` (the distance a
+/// following side eased to the flat ground over), read and passed over (the editor tells of it:
+/// `road_file::Upgrade::PointEase`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PointLandFile {
+    #[serde(default)]
+    shape: EaseShape,
+    #[serde(default)]
+    offset: i32,
+    #[serde(default, rename = "ease")]
+    _ease: Option<i64>,
+}
+
+impl From<PointLandFile> for PointLand {
+    fn from(file: PointLandFile) -> Self {
+        PointLand {
+            shape: file.shape,
+            offset: file.offset,
+        }
+    }
+}
+
 fn is_zero(mm: &i32) -> bool {
     *mm == 0
 }
@@ -148,7 +174,7 @@ fn is_zero(mm: &i32) -> bool {
 /// How the land beside the road looks from a point of a road line on, until the next point that
 /// sets it (the settings ease straight between the two).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "PointLandFile")]
 pub struct PointLand {
     /// The curve of the slope of a side set to a height.
     #[serde(default, skip_serializing_if = "EaseShape::is_default")]
@@ -815,12 +841,16 @@ struct Held {
     on: f64,
     /// How far the place is from the nearest of their verges' edges.
     beyond: f64,
+    /// The way of the place's foot along the road, in metres.
+    way: f64,
 }
 
 /// The land of a stage's roads, as one surface.
 #[derive(Clone, Debug)]
 pub struct Land {
     roads: Vec<Vec<LandCut>>,
+    /// The way along each road of each of its cuts, in metres.
+    ways: Vec<Vec<f64>>,
     /// The squares of the index: for each, the parts (road, first cut) whose land may reach it.
     squares: std::collections::HashMap<(i64, i64), Vec<(u32, u32)>>,
 }
@@ -850,7 +880,25 @@ impl Land {
                 }
             }
         }
-        Self { roads, squares }
+        let ways = roads
+            .iter()
+            .map(|cuts| {
+                let mut way = 0.0;
+                let mut out = Vec::with_capacity(cuts.len());
+                for (k, c) in cuts.iter().enumerate() {
+                    if k > 0 {
+                        way += dist(cuts[k - 1].place, c.place);
+                    }
+                    out.push(way);
+                }
+                out
+            })
+            .collect();
+        Self {
+            roads,
+            ways,
+            squares,
+        }
     }
 
     /// The corners (least x and z, most x and z) of a rectangle of the plan outside which the land
@@ -935,6 +983,7 @@ impl Land {
                 stand: held.2 / held.0,
                 on: held.3,
                 beyond: held.4,
+                way: lerp(self.ways[r][k], self.ways[r][k + 1]),
             }),
             over,
             under,
@@ -1093,12 +1142,15 @@ impl Land {
             let road = &held[from..to];
             let (mut most, mut weight, mut height, mut on) = (0.0, 0.0, 0.0, 0.0);
             for ((_, h), &w) in road.iter().zip(&weights[from..to]) {
-                // The parts of the road as far from their edges as this one are its stretch (the
-                // parts either side of a cut inside a bend): they count once between them.
+                // The parts of the road near this one along it and as far from their edges are
+                // its stretch (the parts either side of a cut inside a bend): they count once
+                // between them.
                 let alike: f64 = road
                     .iter()
                     .map(|(_, o)| {
-                        let x = (h.beyond - o.beyond).abs() / ONE_STRETCH;
+                        let along = ONE_STRETCH_ALONG.max(0.5 * (h.beyond + o.beyond));
+                        let x = ((h.beyond - o.beyond).abs() / ONE_STRETCH)
+                            .max((h.way - o.way).abs() / along);
                         if x >= 1.0 { 0.0 } else { (1.0 - x).powi(3) }
                     })
                     .sum();

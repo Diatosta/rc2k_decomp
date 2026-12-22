@@ -606,8 +606,9 @@ pub fn answer_command_line(args: &[String]) -> Option<i32> {
             Icon::Information,
         )
     } else {
-        let refusal = rc2k_core::cli::unknown(args).or_else(|| program_switches_refused(args));
-        (refusal? + "\n", 2, Icon::Warning)
+        let refusal = rc2k_core::cli::unknown(args).or_else(|| program_switches_refused(args))?;
+        crate::video::note_refusal(&refusal);
+        (refusal + "\n", 2, Icon::Warning)
     };
     tell_at_start(icon, &text);
     Some(code)
@@ -661,6 +662,7 @@ fn program_switches_refused(args: &[String]) -> Option<String> {
 /// reads it (the terminal, else a message box; no box in the test builds, which run without a
 /// screen to answer it).
 fn refuse_second_copy(why: &str) -> ! {
+    crate::video::note_refusal(why);
     let text = format!("{why}\n");
     if !crate::platform::os::print_to_terminal(&text) && !crate::remote::BUILT {
         crate::platform::os::message_box(

@@ -47,6 +47,9 @@ impl ConnectionState {
 
 /// `EResult::k_EResultOK`.
 pub const RESULT_OK: i32 = 1;
+/// `EResult::k_EResultLimitExceeded`: a message does not fit in what the connection may hold
+/// unsent.
+pub const RESULT_LIMIT_EXCEEDED: i32 = 25;
 /// `EChatRoomEnterResponse::k_EChatRoomEnterResponseSuccess`.
 const ENTER_SUCCESS: u32 = 1;
 
@@ -54,6 +57,9 @@ const ENTER_SUCCESS: u32 = 1;
 /// offsets and size.
 const INFO_LISTEN_SOCKET: usize = 144;
 const INFO_STATE: usize = 176;
+const INFO_END_REASON: usize = 180;
+const INFO_END_DEBUG: usize = 184;
+const END_DEBUG_LEN: usize = 128;
 pub const INFO_SIZE: usize = 696;
 
 fn u32_at(b: &[u8], at: usize) -> Option<u32> {
@@ -118,6 +124,49 @@ pub fn connection_status_changed(b: &[u8], large: bool) -> Option<StatusChange> 
 /// The state in a `SteamNetConnectionInfo_t`.
 pub fn info_state(info: &[u8]) -> Option<ConnectionState> {
     Some(ConnectionState::of(u32_at(info, INFO_STATE)? as i32))
+}
+
+/// Why a connection ended, from a `SteamNetConnectionInfo_t`: Steam's end reason
+/// (`ESteamNetConnectionEnd`) and its text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub reason: i32,
+    pub text: String,
+}
+
+impl Ended {
+    /// Who or what ended it, by the reason's range.
+    fn by_whom(&self) -> &'static str {
+        match self.reason {
+            1000..=1999 => "closed by the game",
+            2000..=2999 => "closed by the game on a fault",
+            3000..=3999 => "a problem on this machine",
+            4000..=4999 => "a problem at the other machine",
+            5000..=5999 => "a problem on the way",
+            _ => "no reason given",
+        }
+    }
+}
+
+impl std::fmt::Display for Ended {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Steam end reason {} ({})", self.reason, self.by_whom())?;
+        if !self.text.is_empty() {
+            write!(f, ": {}", self.text)?;
+        }
+        Ok(())
+    }
+}
+
+/// The end reason and its text in a `SteamNetConnectionInfo_t`.
+pub fn info_ended(info: &[u8]) -> Option<Ended> {
+    let reason = u32_at(info, INFO_END_REASON)? as i32;
+    let text = info.get(INFO_END_DEBUG..INFO_END_DEBUG + END_DEBUG_LEN)?;
+    let text = text.split(|&b| b == 0).next().unwrap_or_default();
+    Some(Ended {
+        reason,
+        text: String::from_utf8_lossy(text).into_owned(),
+    })
 }
 
 #[cfg(test)]
@@ -195,5 +244,27 @@ mod tests {
         let mut info = vec![0u8; INFO_SIZE];
         info[INFO_STATE] = 3;
         assert_eq!(info_state(&info), Some(ConnectionState::Connected));
+    }
+
+    #[test]
+    fn the_end_reason_and_its_text_are_read() {
+        let mut info = vec![0u8; INFO_SIZE];
+        info[INFO_END_REASON..INFO_END_REASON + 4].copy_from_slice(&4001i32.to_le_bytes());
+        info[INFO_END_DEBUG..INFO_END_DEBUG + 7].copy_from_slice(b"timeout");
+        let ended = info_ended(&info).unwrap();
+        assert_eq!(
+            ended,
+            Ended {
+                reason: 4001,
+                text: "timeout".into()
+            }
+        );
+        assert_eq!(
+            ended.to_string(),
+            "Steam end reason 4001 (a problem at the other machine): timeout"
+        );
+        // A text that fills its field has no end of its own.
+        info[INFO_END_DEBUG..INFO_END_DEBUG + END_DEBUG_LEN].fill(b'x');
+        assert_eq!(info_ended(&info).unwrap().text.len(), END_DEBUG_LEN);
     }
 }

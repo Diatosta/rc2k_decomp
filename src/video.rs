@@ -87,7 +87,10 @@ pub fn begin(switches: &Switches) -> Result<(), String> {
         sound: !switches.no_sound,
         encoder: switches.encoder.unwrap_or_default(),
     }));
-    RANGE.store(pack_range(switches.from_cs, switches.to_cs), Relaxed);
+    *RANGE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        part_asked(switches.from_cs, switches.to_cs);
     if let Some([first, second]) = switches.hud_bits {
         HUD_BITS[0].store(first, Relaxed);
         HUD_BITS[1].store(second, Relaxed);
@@ -198,20 +201,21 @@ pub(super) fn frame_wanted() -> bool {
 
 // ---- the part rendered, and how far it has come ----
 
-/// The part of the replay to render, in hundredths of a second from its start, packed:
-/// `from` in the high half and `to` (0: to the end) in the low half, each capped at 65535.
-static RANGE: AtomicU32 = AtomicU32::new(0);
+/// The part of the replay `--from` and `--to` asked for: (from, to) in hundredths of a second from
+/// its start, `to` none for the replay's end; none when the whole replay is to be rendered.
+static RANGE: Mutex<Option<(u32, Option<u32>)>> = Mutex::new(None);
 
-fn pack_range(from: Option<u32>, to: Option<u32>) -> u32 {
-    (from.unwrap_or(0).min(0xFFFF) << 16) | to.unwrap_or(0).min(0xFFFF)
+/// The part the switches ask for, as `range` gives it.
+fn part_asked(from: Option<u32>, to: Option<u32>) -> Option<(u32, Option<u32>)> {
+    (from.is_some() || to.is_some()).then(|| (from.unwrap_or(0), to))
 }
 
 /// The part `--from` and `--to` asked for: (from, to) in hundredths of a second, `to` none for
 /// the replay's end; none when the whole replay is to be rendered.
 pub fn range() -> Option<(u32, Option<u32>)> {
-    let packed = RANGE.load(Relaxed);
-    let (from, to) = (packed >> 16, packed & 0xFFFF);
-    (packed != 0).then_some((from, (to != 0).then_some(to)))
+    *RANGE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// When the progress was last written.
@@ -426,7 +430,8 @@ pub(super) fn frame_taken(width: u32, height: u32) {
 /// A thing that went wrong that the player should be told when the render is over: a line of
 /// `kind`, a tab and `detail` appended to the file beside the progress file, which the program
 /// that started this one reads (`menu::replay_viewer::render_progress`). Kinds: `no_ffmpeg` (detail: the
-/// folder the numbered pictures go to), `encoder` (its first error line), `sound`.
+/// folder the numbered pictures go to), `encoder` (its first error line), `sound`, `REFUSED`,
+/// `NOTICE`.
 fn note_problem(kind: &str, detail: &str) {
     log(&format!("problem for the player: {kind}: {detail}"));
     let Some(path) = std::env::var_os("RC2K_RENDER_PROGRESS") else {
@@ -441,6 +446,30 @@ fn note_problem(kind: &str, detail: &str) {
         let _ = file.write_all(line.as_bytes());
     }
 }
+
+/// A render started by another program (`RC2K_RENDER_PROGRESS`) ends without its video: why, in
+/// the words the program ends with (a refused switch, a fatal error), for that program to tell.
+pub fn note_refusal(why: &str) {
+    let why = why.trim();
+    if !why.is_empty() {
+        note_problem(REFUSED, why);
+    }
+}
+
+/// The kind of problem `note_refusal` writes.
+pub(super) const REFUSED: &str = "refused";
+
+/// A render started by another program: a notice it posted (shown by no dialog here), which says
+/// why when the render then fails (a replay these mods cannot play).
+pub fn note_notice(text: &str) {
+    let text = text.trim();
+    if !text.is_empty() {
+        note_problem(NOTICE, text);
+    }
+}
+
+/// The kind of problem `note_notice` writes.
+pub(super) const NOTICE: &str = "notice";
 
 /// The ending of the file the problems go in, in place of the progress file's.
 pub(super) const PROBLEMS_EXTENSION: &str = "problems";
@@ -1146,11 +1175,15 @@ mod tests {
     }
 
     #[test]
-    fn the_part_is_packed_and_read_back() {
-        assert_eq!(pack_range(None, None), 0);
-        let packed = pack_range(Some(1250), Some(3000));
-        assert_eq!((packed >> 16, packed & 0xFFFF), (1250, 3000));
-        assert_eq!(pack_range(Some(70_000), None) >> 16, 0xFFFF);
+    fn the_part_is_taken_as_asked() {
+        assert_eq!(part_asked(None, None), None);
+        assert_eq!(part_asked(Some(1250), Some(3000)), Some((1250, Some(3000))));
+        assert_eq!(part_asked(None, Some(3000)), Some((0, Some(3000))));
+        // Past ten minutes (the times of a long course's replay) nothing is cut short.
+        assert_eq!(
+            part_asked(Some(170_600), Some(171_200)),
+            Some((170_600, Some(171_200)))
+        );
     }
 
     #[test]

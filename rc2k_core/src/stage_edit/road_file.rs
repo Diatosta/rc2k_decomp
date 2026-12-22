@@ -291,6 +291,9 @@ pub enum Upgrade {
     /// The line had a retired key of the junctions' builders (`junctions`, `corner_fill`): it is
     /// passed over, and not written again.
     JunctionKeys,
+    /// A point of the line had the retired key `ease` in its land settings: it is passed over, and
+    /// not written again.
+    PointEase,
     /// The line had the picture blend, the kerb radius or the junction blend on the line itself:
     /// they are the sections' and the ends' now, read as the same on each, and the next save
     /// writes them so.
@@ -319,7 +322,7 @@ impl ReadNote {
     pub fn older_shape(&self) -> bool {
         !matches!(
             self.upgrade,
-            Upgrade::LandKey | Upgrade::JunctionKeys | Upgrade::SettingsMoved
+            Upgrade::LandKey | Upgrade::JunctionKeys | Upgrade::PointEase | Upgrade::SettingsMoved
         )
     }
 
@@ -338,6 +341,9 @@ impl Upgrade {
             ),
             Upgrade::JunctionKeys => format!(
                 "{label} has a retired key of the junctions' builders (`junctions` or `corner_fill`): it is passed over (every junction is laid as a middle the roads end at) and the next save writes the line without it; Apply builds the stage's junctions so"
+            ),
+            Upgrade::PointEase => format!(
+                "{label} has the retired key `ease` in a point's land settings: it is passed over (land that follows the road keeps the road's height out to its Land width, with no ease to the flat ground) and the next save writes the point without it"
             ),
             Upgrade::SettingsMoved => format!(
                 "{label} has the picture blend, the kerb radius or the junction blend on the line itself: they are each section's and each end's now (read as the same on every one, so the road is built the same) and the next save writes the line so"
@@ -608,9 +614,10 @@ smooth = true
 "#;
 
     /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines build
-    /// (their junction as a middle the roads end at; taken again when the land that follows a road
-    /// came to hold the road's height out to its width, laid there).
-    const OLD_COURSE: (u64, usize) = (0x49ef_3c31_1e5d_0977, 86252);
+    /// (their junction as a middle the roads end at; taken again when the junctions' arms came to
+    /// follow their roads, and when the land that follows a road came to hold the road's height out
+    /// to its width, laid there).
+    const OLD_COURSE: (u64, usize) = (0x9e44_3e65_9df2_0e11, 86048);
 
     fn look(kind: u8, texture: u16) -> Look {
         Look {
@@ -854,6 +861,50 @@ smooth = true
             .unwrap_err()
             .to_string();
         assert!(why.contains("unknown field `lanes`"), "{why}");
+    }
+
+    #[test]
+    fn a_points_retired_ease_is_passed_over_told_once_and_not_written() {
+        // A file saved when a point's land had an ease distance still reads: the key is passed
+        // over, told once for its line, and the next save writes the point without it.
+        let plain = include_str!("testdata/owner_track_1214_lines.toml");
+        let second = plain.match_indices("[[line.points]]").nth(1).unwrap().0;
+        let old = format!(
+            "{}[line.points.land]\nease = 30000\noffset = -500\n\n{}",
+            &plain[..second],
+            &plain[second..]
+        );
+        let list = crate::stage_edit::edits::EditList::parse(&old).unwrap();
+        let told: Vec<&ReadNote> = list
+            .read_notes
+            .iter()
+            .filter(|n| n.upgrade == Upgrade::PointEase)
+            .collect();
+        assert_eq!(told.len(), 1, "{:?}", list.read_notes);
+        assert!(told[0].text().contains("retired key `ease`"));
+        let land = list.lines[0].points[0].land.unwrap();
+        assert_eq!(land.offset, -500);
+        let written = toml::to_string(&LineText::of(&list.lines[0])).unwrap();
+        assert!(written.contains("offset = -500"), "{written}");
+        assert!(!written.contains("[line.points.land]\nease"), "{written}");
+        assert!(
+            !written
+                .lines()
+                .skip_while(|l| !l.contains("points.land"))
+                .take(3)
+                .any(|l| l.starts_with("ease")),
+            "{written}"
+        );
+        let plain_list = crate::stage_edit::edits::EditList::parse(plain).unwrap();
+        assert!(
+            !plain_list
+                .read_notes
+                .iter()
+                .any(|n| n.upgrade == Upgrade::PointEase)
+        );
+        // Any other key in a point's land is refused.
+        let other = old.replace("ease = 30000", "lean = 3");
+        assert!(crate::stage_edit::edits::EditList::parse(&other).is_err());
     }
 
     #[test]

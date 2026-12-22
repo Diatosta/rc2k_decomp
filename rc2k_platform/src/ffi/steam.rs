@@ -17,11 +17,11 @@
 
 use rc2k_core::net::steam_callbacks::{self as callbacks, id};
 use sdl3_sys::everything::{
-    SDL_FunctionPointer, SDL_LoadFunction, SDL_LoadObject, SDL_SharedObject,
+    SDL_FunctionPointer, SDL_LoadFunction, SDL_LoadObject, SDL_SharedObject, SDL_UnloadObject,
 };
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
-use std::sync::Mutex;
+use std::sync::{Mutex, Once, OnceLock};
 
 type SteamId = u64;
 type Call = u64;
@@ -39,6 +39,8 @@ const ERR_MSG_SIZE: usize = 1024;
 const SEND_RELIABLE_NO_NAGLE: c_int = 9;
 /// `k_ESteamNetConnectionEnd_App_Generic`: a normal close by the application.
 const END_APP_GENERIC: c_int = 1000;
+/// `k_ESteamNetConnectionEnd_AppException_Min`: a close by the application on a fault.
+const END_APP_EXCEPTION: c_int = 2000;
 /// `k_EFriendFlagImmediate`.
 const FRIEND_FLAG_IMMEDIATE: c_int = 0x04;
 /// `k_ELobbyTypePublic`.
@@ -188,7 +190,7 @@ fn candidates() -> Vec<String> {
 }
 
 /// Loads the library from the first place that has it.
-fn open_library() -> Result<*mut SDL_SharedObject, String> {
+fn open_library() -> Result<*mut SDL_SharedObject, StartError> {
     for path in candidates() {
         let Ok(c) = CString::new(path.as_str()) else {
             continue;
@@ -199,13 +201,60 @@ fn open_library() -> Result<*mut SDL_SharedObject, String> {
             return Ok(lib);
         }
     }
-    Err(format!("{LIBRARY} was not found"))
+    Err(StartError::NoLibrary)
+}
+
+/// The library's functions, once a library that has them all has been loaded: a later start
+/// (Steam looked for again) uses them.
+static SYMBOLS: OnceLock<Symbols> = OnceLock::new();
+
+/// The library's functions: the ones already loaded, or those of the library loaded now.
+fn symbols() -> Result<&'static Symbols, StartError> {
+    if let Some(f) = SYMBOLS.get() {
+        return Ok(f);
+    }
+    let lib = open_library()?;
+    match Symbols::load(lib) {
+        Ok(f) => Ok(SYMBOLS.get_or_init(|| f)),
+        Err(e) => {
+            // SAFETY: a library SDL loaded, of which nothing is kept.
+            unsafe { SDL_UnloadObject(lib) };
+            Err(StartError::WrongLibrary(e))
+        }
+    }
+}
+
+/// `ESteamAPIInitResult::k_ESteamAPIInitResult_NoSteamClient`: no Steam client runs to talk to.
+const INIT_NO_STEAM_CLIENT: c_int = 2;
+
+/// Why Steam did not start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StartError {
+    /// The library is not beside the program nor on the system's search path.
+    NoLibrary,
+    /// The library lacks a function this program calls (another SDK's).
+    WrongLibrary(String),
+    /// The library found no Steam client running (its own words).
+    NotRunning(String),
+    /// The client did not start for another reason (the library's words).
+    Failed(String),
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StartError::NoLibrary => write!(f, "{LIBRARY} was not found"),
+            StartError::WrongLibrary(why) => write!(f, "{why}"),
+            StartError::NotRunning(why) => write!(f, "the Steam client is not running: {why}"),
+            StartError::Failed(why) => write!(f, "{why}"),
+        }
+    }
 }
 
 /// A started Steam client, shared by every thread: the functions and the interfaces they are
 /// called on, plus the handlers waiting for answers.
 pub struct Flat {
-    f: Symbols,
+    f: &'static Symbols,
     pipe: c_int,
     matchmaking: *mut c_void,
     friends: *mut c_void,
@@ -224,27 +273,31 @@ fn c(text: &str) -> CString {
 }
 
 impl Flat {
-    /// Loads the library and starts the client as application `app_id`.
-    pub fn start(app_id: u32) -> Result<Flat, String> {
-        let lib = open_library()?;
-        let f = Symbols::load(lib)?;
-        // The library reads the application number from the environment; set before it is
-        // asked, while nothing else is changing the environment.
-        // SAFETY: called once, from the first use of Steam, before any other thread reads
-        // these two variables.
-        unsafe {
+    /// Loads the library (once) and starts the client as application `app_id`. May be called
+    /// again after it failed (Steam started since).
+    pub fn start(app_id: u32) -> Result<Flat, StartError> {
+        let f = symbols()?;
+        // The library reads the application number from the environment; set once, before it
+        // is first asked, while nothing else is changing the environment.
+        static ENVIRONMENT: Once = Once::new();
+        // SAFETY: called once in the run, before the library reads these two variables, and
+        // nothing else in the program reads or writes them.
+        ENVIRONMENT.call_once(|| unsafe {
             std::env::set_var("SteamAppId", app_id.to_string());
             std::env::set_var("SteamGameId", app_id.to_string());
-        }
+        });
         let mut message = [0 as c_char; ERR_MSG_SIZE];
         // SAFETY: a buffer of the size `SteamErrMsg` has.
         let result = unsafe { (f.init)(message.as_mut_ptr()) };
         if result != 0 {
             // SAFETY: the library wrote a NUL-ended text, or left the zeroed buffer.
             let text = unsafe { CStr::from_ptr(message.as_ptr()) }.to_string_lossy();
-            return Err(format!(
-                "the client did not start (result {result}): {text}"
-            ));
+            let why = format!("the client did not start (result {result}): {text}");
+            return Err(if result == INIT_NO_STEAM_CLIENT {
+                StartError::NotRunning(why)
+            } else {
+                StartError::Failed(why)
+            });
         }
         // SAFETY: after a successful init, as the SDK requires.
         let (pipe, matchmaking, friends, sockets, utils) = unsafe {
@@ -258,7 +311,7 @@ impl Flat {
             )
         };
         if matchmaking.is_null() || friends.is_null() || sockets.is_null() || utils.is_null() {
-            return Err("the library gave no interfaces".into());
+            return Err(StartError::Failed("the library gave no interfaces".into()));
         }
         // SAFETY: the networking utilities interface the library just gave.
         unsafe { (f.relay_access)(utils) };
@@ -504,15 +557,26 @@ impl Flat {
 
     /// Closes a connection, letting what was sent first arrive.
     pub fn close(&self, conn: Conn) {
-        let reason = c("closed");
-        // SAFETY: as `listen_p2p`; a NUL-ended text.
-        unsafe { (self.f.close_conn)(self.sockets, conn, END_APP_GENERIC, reason.as_ptr(), true) };
+        self.close_with(conn, END_APP_GENERIC, "closed");
     }
 
-    /// Sends `data` as one reliable message.
-    pub fn send(&self, conn: Conn, data: &[u8]) -> Result<(), i32> {
+    /// Closes a connection on a fault, with `why` for the other machine (Steam keeps the first
+    /// 127 bytes), letting what was sent first arrive.
+    pub fn close_on_fault(&self, conn: Conn, why: &str) {
+        self.close_with(conn, END_APP_EXCEPTION, why);
+    }
+
+    fn close_with(&self, conn: Conn, reason: c_int, why: &str) {
+        let why = c(why);
+        // SAFETY: as `listen_p2p`; a NUL-ended text.
+        unsafe { (self.f.close_conn)(self.sockets, conn, reason, why.as_ptr(), true) };
+    }
+
+    /// Sends `data` as one reliable message: Steam's result (`RESULT_OK`, or
+    /// `RESULT_LIMIT_EXCEEDED` while the connection holds as much unsent as it may).
+    pub fn send(&self, conn: Conn, data: &[u8]) -> i32 {
         // SAFETY: as `listen_p2p`; the bytes are copied by the call.
-        let result = unsafe {
+        unsafe {
             (self.f.send)(
                 self.sockets,
                 conn,
@@ -521,11 +585,6 @@ impl Flat {
                 SEND_RELIABLE_NO_NAGLE,
                 std::ptr::null_mut(),
             )
-        };
-        if result == callbacks::RESULT_OK {
-            Ok(())
-        } else {
-            Err(result)
         }
     }
 
@@ -552,8 +611,8 @@ impl Flat {
         }
     }
 
-    /// A connection's state (`ESteamNetworkingConnectionState`); `None` when it is unknown.
-    pub fn state(&self, conn: Conn) -> Option<callbacks::ConnectionState> {
+    /// A connection's `SteamNetConnectionInfo_t`; `None` when the connection is unknown.
+    fn info(&self, conn: Conn) -> Option<[u8; callbacks::INFO_SIZE]> {
         let mut info = [0u64; callbacks::INFO_SIZE / 8];
         // SAFETY: a zeroed, 8-aligned buffer of the size `SteamNetConnectionInfo_t` has.
         let got = unsafe { (self.f.conn_info)(self.sockets, conn, info.as_mut_ptr().cast()) };
@@ -564,7 +623,18 @@ impl Flat {
         for (chunk, word) in bytes.chunks_mut(8).zip(info) {
             chunk.copy_from_slice(&word.to_le_bytes());
         }
-        callbacks::info_state(&bytes)
+        Some(bytes)
+    }
+
+    /// A connection's state (`ESteamNetworkingConnectionState`); `None` when it is unknown.
+    pub fn state(&self, conn: Conn) -> Option<callbacks::ConnectionState> {
+        callbacks::info_state(&self.info(conn)?)
+    }
+
+    /// Why a connection ended (its state and Steam's end reason); `None` when it is unknown.
+    pub fn ended(&self, conn: Conn) -> Option<(callbacks::ConnectionState, callbacks::Ended)> {
+        let info = self.info(conn)?;
+        Some((callbacks::info_state(&info)?, callbacks::info_ended(&info)?))
     }
 }
 

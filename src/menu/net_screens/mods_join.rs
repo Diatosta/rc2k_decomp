@@ -187,7 +187,10 @@ fn take(
     }
     Ok(match waited {
         Waited::Done if pending.is_empty() => Ok(()),
-        Waited::Done => Err("the connection to the host was lost".to_owned()),
+        Waited::Done => Err(match session.lost_why() {
+            Some(why) => format!("the connection to the host was lost ({why})"),
+            None => "the connection to the host was lost".to_owned(),
+        }),
         Waited::TimedOut => Err("the host's mods did not come in time".to_owned()),
         Waited::Cancelled => Err("the mods were not taken".to_owned()),
     })

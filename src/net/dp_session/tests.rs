@@ -990,3 +990,188 @@ fn the_stage_frame_is_frozen() {
     );
     host.close();
 }
+
+// ---- a transport that holds a bounded amount unsent (as Steam's relay connections do) ----
+
+/// What `Buffered` may hold unsent (Steam's default send buffer).
+const BUFFER_ROOM: usize = 512 << 10;
+/// What a `Buffered` connection passes on each millisecond: far slower than the host writes.
+const DRAIN_PER_MS: usize = 48 << 10;
+
+/// The messages a `Buffered` connection holds and has not passed on yet.
+#[derive(Default)]
+struct Unsent {
+    messages: VecDeque<Vec<u8>>,
+    bytes: usize,
+    /// How many times a message did not fit.
+    refused: usize,
+}
+
+/// One end of an in-memory connection whose writes go into a buffer of `BUFFER_ROOM` bytes,
+/// passed on slowly by a thread of its own; a message that does not fit is refused with Steam's
+/// "limit exceeded", and the write waits and tries again as the Steam transport's does.
+#[derive(Clone)]
+struct Buffered {
+    pipe: Pipe,
+    unsent: Arc<Mutex<Unsent>>,
+    over: Arc<AtomicBool>,
+}
+
+impl Buffered {
+    fn new(pipe: Pipe) -> Buffered {
+        let wire = Buffered {
+            pipe,
+            unsent: Arc::default(),
+            over: Arc::default(),
+        };
+        let (mut out, unsent, over) = (wire.pipe.clone(), wire.unsent.clone(), wire.over.clone());
+        std::thread::spawn(move || {
+            while !over.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+                let mut passed = 0;
+                let mut u = unsent.lock().unwrap();
+                while passed < DRAIN_PER_MS
+                    && let Some(message) = u.messages.pop_front()
+                {
+                    u.bytes -= message.len();
+                    passed += message.len();
+                    let _ = out.write(&message);
+                }
+            }
+        });
+        wire
+    }
+}
+
+impl Read for Buffered {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        self.pipe.read(out)
+    }
+}
+
+impl Write for Buffered {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        use rc2k_core::net::steam_callbacks::{RESULT_LIMIT_EXCEEDED, RESULT_OK};
+        rc2k_core::net::steam_send::send_waiting(
+            || {
+                let mut u = self.unsent.lock().unwrap();
+                if u.bytes + data.len() > BUFFER_ROOM {
+                    u.refused += 1;
+                    return RESULT_LIMIT_EXCEEDED;
+                }
+                u.bytes += data.len();
+                u.messages.push_back(data.to_vec());
+                RESULT_OK
+            },
+            || self.over.load(Ordering::SeqCst),
+            Some(Duration::from_secs(5)),
+            Instant::now,
+            std::thread::sleep,
+        )
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Wire for Buffered {
+    fn try_clone(&self) -> std::io::Result<Box<dyn Wire>> {
+        Ok(Box::new(self.clone()))
+    }
+
+    fn shutdown(&self) -> std::io::Result<()> {
+        self.over.store(true, Ordering::SeqCst);
+        self.pipe.shutdown()
+    }
+
+    fn set_read_timeout(&self, limit: Option<Duration>) -> std::io::Result<()> {
+        self.pipe.set_read_timeout(limit)
+    }
+
+    fn set_write_timeout(&self, _: Option<Duration>) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The size of `LargeMod`'s one mod.
+const LARGE_MOD_BYTES: usize = 12 << 20;
+
+/// A host with one mod of 12 MB.
+struct LargeMod;
+
+impl LargeMod {
+    fn bundle_bytes() -> Vec<u8> {
+        (0..LARGE_MOD_BYTES as u32)
+            .map(|n| (n % 253) as u8)
+            .collect()
+    }
+}
+
+impl ModsHost for LargeMod {
+    fn offer(&self) -> Vec<u8> {
+        use rc2k_core::mods::fingerprint::Fingerprint;
+        use rc2k_core::mods::id::ModId;
+        use rc2k_core::mods::manifest::Version;
+        use rc2k_core::mods::record::ModRecord;
+        use rc2k_core::net::mod_sync::{Offer, Offered};
+        Offer {
+            mods: vec![Offered {
+                record: ModRecord {
+                    id: ModId::new("large").unwrap(),
+                    version: Version {
+                        major: 1,
+                        minor: 0,
+                        patch: 0,
+                    },
+                    fingerprint: Fingerprint(9),
+                    areas: 0,
+                    settings: Vec::new(),
+                },
+                bytes: LARGE_MOD_BYTES as u32,
+                files: 1,
+            }],
+        }
+        .encode()
+    }
+
+    fn bundle(&self, id: &str) -> Option<Vec<u8>> {
+        (id == "large").then(Self::bundle_bytes)
+    }
+}
+
+/// A 12 MB mod over a connection that holds 512 KB unsent and passes it on slowly arrives
+/// whole: a full buffer is waited for, never taken for a lost machine.
+#[test]
+fn a_large_mod_arrives_whole_over_a_connection_with_a_small_send_buffer() {
+    let host = Session::host_over(wire_desc(), 0, b"");
+    host.set_mods_host(Arc::new(LargeMod));
+    let (host_end, guest_end) = Pipe::pair();
+    let host_end = Buffered::new(host_end);
+    let unsent = host_end.unsent.clone();
+    host.serve_wire(Box::new(host_end));
+    let guest = Session::join_over(Box::new(guest_end), 0, b"").expect("joined");
+    wait_until(|| guest.host_offer().is_some());
+    guest.want_mods(&["large".into()]);
+    let until = Instant::now() + Duration::from_secs(60);
+    let arrived = loop {
+        match guest.mod_arrival("large") {
+            ModArrival::Arrived(bytes) => break bytes,
+            ModArrival::Unavailable => panic!("the host does not send it"),
+            ModArrival::Waiting => {}
+        }
+        assert!(!guest.is_lost(), "the host was lost");
+        assert_eq!(guest.mods_failure(), None);
+        assert!(Instant::now() < until, "not within a minute");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(arrived == LargeMod::bundle_bytes(), "the bytes as sent");
+    assert!(
+        unsent.lock().unwrap().refused > 0,
+        "the buffer was full at times"
+    );
+    guest.close();
+    host.close();
+}
