@@ -15,6 +15,10 @@ This page is the player's side: the mods page of the options, switching, order, 
 
 The **mods** page is the last item of the options menu, before "back".
 
+![The mods page: a numbered list of ten mods, each with its version and whether it is on, and a line of help under the list](images/mods-page.png)
+
+*Each row ends in the mod's version and "sim" (yes: on) or "não" (no: off). The picture is of the game in Portuguese; the pages look the same in every language.*
+
 - Its button goes through the parts of the list, ten mods to a part, then to a last part with the actions
   (add, look again, remove), then back to the first part.
 - There is no "apply" button: a change counts at once.
@@ -159,7 +163,7 @@ var/mods/
 | `<id>/settings.toml` | A value for each setting the player changed. | [Settings and variants](Mod-settings) |
 | `<id>/hud.toml` | A table for each HUD piece the player changed. | [Interface programs](Program-interface) |
 | `<id>/store.rc2m` | The keys and values of the mod's program. | [Interface programs](Program-interface) |
-| `<id>/best_scores.toml` | The best scores tables of the mod's series (`Series::best_scores`): ten rows a group, for each class and the overall. | [Interface programs](Program-interface#series-best-scores) |
+| `<id>/best_scores.toml` | The best scores tables of the mod's series (`Series::best_scores`): ten rows a group, for each class and the overall. | [Interface programs](Program-races#series-best-scores) |
 | `<id>/documents/` | An editor mode's documents, under the names the mod gives them. | [Editor modes](Program-editor-modes) |
 
 - Each file says its `format` (the records file its `version`), which is 1. A file of another format is

@@ -1191,10 +1191,12 @@ pub fn built_message(label: &str, applied: &Applied, notes: &[String]) -> String
 mod tests {
     use super::super::edits::{Base, EditList};
     use super::super::line_sidecar::check_number;
+    use super::super::lines::LineText;
     use super::super::lines_follow::MOST_REACH;
     use super::super::new_stage::FlatSpec;
     use super::super::wall_preset::{Slot, built_in};
     use super::*;
+    use crate::race::extended_course::Extras;
 
     fn look(texture: u16) -> Look {
         Look {
@@ -1273,9 +1275,13 @@ mod tests {
             made.notes.len(),
             // (The warnings are told beside what the line makes, not part of it.)
             // (Nor the picture corners of their own, nor a rest of their records, which these
-            // faces do not have.)
+            // faces do not have; nor which faces are pieces of the ground cut, the last field.)
             check_number(
                 format!("{made:?}")
+                    .split(", cut_from: ")
+                    .next()
+                    .map(|text| format!("{text} }}"))
+                    .unwrap_or_default()
                     .replace(", warnings: []", "")
                     .replace(", rest: None, picture: None, over_picture: None", "")
                     .as_bytes(),
@@ -2013,6 +2019,202 @@ mod tests {
         let made = wall_made(&image, &session, &line, &snapped).unwrap();
         // A snapped wall follows the ground's edges (nothing cut; the faces beside them are laid again).
         assert_eq!(pin(&made), (8, 8, 5, 0, 13_581_527));
+    }
+
+    /// What taking lines away must give back: the course's own faces, pictures and points as
+    /// they were, and nothing taken away.
+    fn same_ground(image: &CourseImage, session: &Session, original: &CourseImage) {
+        let removed: Vec<u32> = (0..image.faces.len() as u32)
+            .filter(|&f| session.is_removed(f))
+            .collect();
+        assert_eq!(removed, Vec::<u32>::new(), "faces still taken away");
+        assert_eq!(image.faces, original.faces);
+        assert_eq!(image.pictures, original.pictures);
+        assert_eq!(image.points[..original.points.len()], original.points[..]);
+    }
+
+    /// Three solid walls on a flat stage, applied: the first two cross, the third is beside them.
+    fn three_walls() -> (CourseImage, Session, CourseImage) {
+        let (mut image, mut session) = stage();
+        let original = image.clone();
+        let (x, z) = beside();
+        let block = Wall {
+            thickness: 400,
+            ..plain()
+        };
+        let lines = [
+            [(x, z), (x + 9000, z + 500)],
+            [(x + 4000, z - 3000), (x + 5000, z + 4000)],
+            [(x + 1000, z + 6000), (x + 9000, z + 6500)],
+        ];
+        let lines: Vec<Line> = lines
+            .iter()
+            .zip(1..)
+            .map(|(points, id)| {
+                let mut l = wall_line(block, points);
+                l.id = id;
+                l
+            })
+            .collect();
+        session.set_lines(&mut image, lines).unwrap();
+        for id in 1..=3 {
+            let line = session.line(id).unwrap().clone();
+            let made = wall_made(&image, &session, &line, &block).unwrap();
+            session
+                .apply_line(&mut image, id, &made, &Extras::default())
+                .unwrap();
+        }
+        (image, session, original)
+    }
+
+    #[test]
+    fn walls_taken_away_in_any_order_give_the_ground_back() {
+        let orders = [
+            [1, 2, 3],
+            [1, 3, 2],
+            [2, 1, 3],
+            [2, 3, 1],
+            [3, 1, 2],
+            [3, 2, 1],
+        ];
+        for order in orders {
+            let (mut image, mut session, original) = three_walls();
+            assert!(
+                session
+                    .lines()
+                    .iter()
+                    .filter(|l| !l.replaced.is_empty())
+                    .count()
+                    >= 2,
+                "the walls cut ground"
+            );
+            for id in order {
+                session.remove_line(&mut image, id).unwrap();
+            }
+            same_ground(&image, &session, &original);
+        }
+    }
+
+    #[test]
+    fn taking_a_wall_away_is_undone_and_done_again() {
+        let (mut image, mut session, original) = three_walls();
+        let cut = session.line(1).unwrap().replaced.clone();
+        assert!(!cut.is_empty());
+        let built = image.clone();
+        session.remove_line(&mut image, 1).unwrap();
+        assert!(cut.iter().all(|&f| !session.is_removed(f)));
+        session.undo(&mut image).unwrap();
+        assert_eq!(image.faces, built.faces);
+        assert!(cut.iter().all(|&f| session.is_removed(f)));
+        assert_eq!(session.line(1).unwrap().replaced, cut);
+        session.redo(&mut image).unwrap();
+        assert!(cut.iter().all(|&f| !session.is_removed(f)));
+        for id in [2, 3] {
+            session.remove_line(&mut image, id).unwrap();
+        }
+        same_ground(&image, &session, &original);
+    }
+
+    #[test]
+    fn a_wall_taken_away_after_its_ground_was_edited_keeps_the_hand_work_and_leaves_no_hole() {
+        let (mut image, mut session, _) = three_walls();
+        let line = session.line(1).unwrap().clone();
+        let piece = line.owned.iter().find(|o| o.of.is_some()).unwrap();
+        let (face, of) = (piece.face, piece.of.unwrap());
+        let siblings: Vec<u32> = line
+            .owned
+            .iter()
+            .filter(|o| o.of == Some(of))
+            .map(|o| o.face)
+            .collect();
+        // A picture put on one piece by hand.
+        session
+            .change_looks(&mut image, &[face], |look| Look {
+                texture: look.texture ^ 1,
+                ..look
+            })
+            .unwrap();
+        let record = image.faces[face as usize];
+        let other = line.replaced.iter().copied().find(|&f| f != of).unwrap();
+        let gone = session.remove_line(&mut image, 1).unwrap();
+        assert_eq!(gone.kept.len(), 1, "the piece edited by hand is named");
+        // The face the edited piece came from stays away, all its pieces stay (the edited one as
+        // edited); the other faces it cut come back.
+        assert!(session.is_removed(of));
+        assert!(!session.is_removed(other));
+        let left: Vec<FaceBytes> = image.faces[session.base().faces as usize..].to_vec();
+        assert!(left.contains(&record));
+        assert!(left.len() >= siblings.len());
+        assert!(session.lines().iter().all(|l| l.id != 1));
+    }
+
+    #[test]
+    fn a_wall_moved_off_ground_edited_by_hand_leaves_that_ground_as_it_was() {
+        let (mut image, mut session, _) = three_walls();
+        let line = session.line(3).unwrap().clone();
+        let piece = line.owned.iter().find(|o| o.of.is_some()).unwrap();
+        let (face, of) = (piece.face, piece.of.unwrap());
+        session
+            .change_looks(&mut image, &[face], |look| Look {
+                texture: look.texture ^ 1,
+                ..look
+            })
+            .unwrap();
+        let mut moved = line.clone();
+        for p in &mut moved.points {
+            p.z += 30_000;
+        }
+        session
+            .set_lines(
+                &mut image,
+                vec![
+                    session.line(1).unwrap().clone(),
+                    session.line(2).unwrap().clone(),
+                    moved.clone(),
+                ],
+            )
+            .unwrap();
+        let block = Wall {
+            thickness: 400,
+            ..plain()
+        };
+        let made = wall_made(&image, &session, &moved, &block).unwrap();
+        assert!(!made.replaces.contains(&of));
+        session
+            .apply_line(&mut image, 3, &made, &Extras::default())
+            .unwrap();
+        // The face stays away under its pieces, which stay (plain faces of the line now).
+        assert!(session.is_removed(of));
+        let now = session.line(3).unwrap();
+        assert!(now.owned.iter().all(|o| o.of != Some(of)));
+        assert!(now.owned.iter().any(|o| o.kept));
+        let added = session.base().faces..u32::MAX;
+        assert_eq!(&LineText::of(now).into_line(added).unwrap(), now);
+    }
+
+    #[test]
+    fn pieces_are_named_in_the_lines_file() {
+        let (_, session, _) = three_walls();
+        let line = session.line(1).unwrap();
+        assert!(line.owned.iter().any(|o| o.of.is_some()));
+        let added = session.base().faces..u32::MAX;
+        let back = LineText::of(line).into_line(added.clone()).unwrap();
+        assert_eq!(&back, line);
+        let mut text = LineText::of(line);
+        text.pieces[0].1 = u32::MAX - 1;
+        assert!(
+            text.into_line(added.clone()).is_err(),
+            "a piece of a face not cut"
+        );
+        let mut text = LineText::of(line);
+        text.pieces.push(text.pieces[0]);
+        assert!(
+            text.into_line(added.clone()).is_err(),
+            "a piece named twice"
+        );
+        let mut text = LineText::of(line);
+        text.pieces.push((5, line.replaced[0]));
+        assert!(text.into_line(added).is_err(), "a piece not owned");
     }
 
     #[test]

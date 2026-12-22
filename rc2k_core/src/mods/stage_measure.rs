@@ -20,9 +20,6 @@
 //! the same cars every time, so the same stage always gives the same result); a class none of
 //! whose cars drives the whole stage is refused with the stretch, and nothing is filled.
 //!
-//! An older editor's measure (one run, `forward`, in one car) is read and kept, and fills nothing:
-//! the window asks for the stage to be timed again.
-//!
 //! What a timing fills (`fill`):
 //!
 //! - **The class times**: each class's driver time over the stage scaled so that the driver in
@@ -385,9 +382,6 @@ pub struct Raw {
     #[serde(default)]
     cars: Vec<u32>,
     arcade: Vec<u32>,
-    /// An older editor's one run, in one car: read, and nothing filled from it.
-    #[serde(default)]
-    forward: Option<Vec<u32>>,
 }
 
 /// A row of times that is not one the driver's run makes: it rises, from a hundredth of a second to
@@ -423,16 +417,6 @@ fn run_problem(what: &str, row: &[u32]) -> Option<String> {
 impl Measured {
     /// The timing a manifest's `[measured]` table holds, checked; the reason when it is not one.
     pub fn of(raw: Raw) -> Result<Measured, String> {
-        if let Some(forward) = &raw.forward {
-            if !raw.class.is_empty() {
-                return Err(
-                    "`forward` is an older editor's measure and goes with no `class`".into(),
-                );
-            }
-            if let Some(why) = run_problem("`forward`", forward) {
-                return Err(why);
-            }
-        }
         Measured {
             class: raw.class,
             cars: raw.cars,
@@ -446,7 +430,7 @@ impl Measured {
         if let Some(why) = run_problem("`arcade`", &self.arcade) {
             return Err(why);
         }
-        if !self.class.is_empty() && self.class.len() != CLASSES {
+        if self.class.len() != CLASSES {
             return Err(format!(
                 "`class` has {} runs: one for each of the {CLASSES} classes",
                 self.class.len()
@@ -486,11 +470,6 @@ impl Measured {
         Ok(self)
     }
 
-    /// Whether the timing has a run in each class's car (an older editor's measure has none).
-    pub fn by_class(&self) -> bool {
-        self.class.len() == CLASSES
-    }
-
     /// The `[measured]` table as text, for a manifest.
     pub fn manifest_text(&self) -> String {
         let list = |v: &[u32]| v.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
@@ -501,10 +480,8 @@ impl Measured {
                 .join(", ")
         };
         let mut text = String::from("\n[measured]\n");
-        if self.by_class() {
-            text.push_str(&format!("class = [{}]\n", rows(&self.class)));
-            text.push_str(&format!("cars = [{}]\n", list(&self.cars)));
-        }
+        text.push_str(&format!("class = [{}]\n", rows(&self.class)));
+        text.push_str(&format!("cars = [{}]\n", list(&self.cars)));
         text.push_str(&format!("arcade = [{}]\n", list(&self.arcade)));
         text
     }
@@ -514,7 +491,7 @@ impl Measured {
         self.arcade.len()
     }
 
-    /// The driver's finish time in the A8 car, in hundredths of a second (0 for an older measure).
+    /// The driver's finish time in the A8 car, in hundredths of a second.
     pub fn finish(&self) -> u32 {
         self.class
             .first()
@@ -610,16 +587,12 @@ pub fn arcade_numbers(run: &[u32]) -> Vec<u32> {
 }
 
 /// Every time a timing fills, for a stage whose base stage has the class times `base_class` and
-/// the driver's times `base_drivers` (in each car of each class). Refused: a timing with no run in
-/// each class's car.
+/// the driver's times `base_drivers` (in each car of each class).
 pub fn fill(
     measured: &Measured,
     base_class: [u32; 4],
     base_drivers: [[u32; MOST_CARS]; CLASSES],
 ) -> Result<Filled, String> {
-    if !measured.by_class() {
-        return Err("the stage was measured by an older editor, in one car: time it again".into());
-    }
     let finishes: [u32; CLASSES] =
         std::array::from_fn(|k| measured.class[k].last().copied().unwrap_or(0));
     let base_driver: [u32; CLASSES] =
@@ -683,13 +656,9 @@ mod tests {
         let other =
             "class = [[500], [500], [500], [500]]\ncars = [0, 0, 0, 0]\narcade = [500, 600]";
         assert!(bad(other).contains("same splits"));
-        // An older editor's measure is read and fills nothing.
-        let old =
-            Measured::of(toml::from_str("forward = [1500, 3100]\narcade = [1480, 3050]").unwrap())
-                .unwrap();
-        assert!(!old.by_class());
-        assert_eq!(old.finish(), 0);
-        assert!(fill(&old, [5000, 5200, 5400, 5600], [[6000; MOST_CARS]; CLASSES]).is_err());
+        // A timing has a run in each class's car, and no other key.
+        assert!(bad("arcade = [1480, 3050]").contains("0 runs"));
+        assert!(toml::from_str::<Raw>("forward = [1500, 3100]\narcade = [1480, 3050]").is_err());
         assert!(
             bad("class = [[500], [500], [500], [500]]\ncars = [0, 0, 0]\narcade = [500]")
                 .contains("`cars` has 3")
@@ -698,7 +667,6 @@ mod tests {
             bad("class = [[500], [500], [500], [500]]\ncars = [0, 0, 0, 2]\narcade = [500]")
                 .contains("the A5 class's car 2")
         );
-        assert!(bad("forward = [1500]\nclass = [[1]]\narcade = [1500]").contains("older"));
     }
 
     #[test]

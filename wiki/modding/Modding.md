@@ -36,7 +36,7 @@ as it did.
   no files of the system, no network, no clock ([Mod programs](Mod-programs#the-sandbox)).
 - Change the game's own championships' lists of rallies. A mod's rallies are in the single rally, the time trial
   and the arcade; a championship of a mod's rallies is run by a program
-  ([Interface programs](Program-interface#a-series-of-rallies)).
+  ([Interface programs](Program-races#a-series-of-rallies)).
 - Hold a file the game does not know without a cost: a file that is not known to be a look counts as one
   that changes play ([What goes in a mod folder](Mod-folder#looks-and-behaviour)).
 
@@ -78,6 +78,7 @@ The basics:
 - [Packaging and sharing](Packaging-a-mod): the zip, versions, sizes.
 - [Testing a mod](Testing-a-mod) and [Why a mod is refused](Mod-refusals).
 - [Mods in play](Mods-in-play): records, replays, saved games and network games with mods.
+- [Changes for mod makers](Mod-changes): what each version added for mods, the newest first.
 
 The files, each with a whole example:
 
@@ -99,13 +100,13 @@ The programs:
 - [Mod programs](Mod-programs): what a program is, the sandbox, a first program made with `--new-mod`.
 - [The API](Program-API): the fifteen functions, the exports, the blocks, every limit.
 - [Course builders](Program-course-builders): a rally whose course a program builds from stages' files.
-- [Interface programs](Program-interface): HUD pieces, menu entries, the debug window's section.
+- [Interface programs](Program-interface): events, menu entries, the store, two whole examples; then [starting races](Program-races), [pages and the game's screens](Program-pages), [drawing and HUD pieces](Program-hud), [limits](Program-limits).
 - [Editor modes](Program-editor-modes): a mode of the stage editor with its own document.
-- [The connected rally, internals](Connected-rally-internals): how the largest program is made.
+- [The connected rally, internals](Connected-rally-internals): how the largest program's road builder is made; [its join editor](Connected-join-editor): the editor mode it brings.
 
 The tools:
 
-- [Stage editor](Stage-editor): the manual of the editor, with [windows and keys](Stage-editor-windows), [lines, roads and streams](Stage-editor-lines) and [saving, maps, new stages, sections and pace notes](Stage-editor-stages); [Line files](Line-files) has every key of a `[[line]]`.
+- [Stage editor](Stage-editor): the manual of the editor, with [windows and keys](Stage-editor-windows), [lines, walls and streams](Stage-editor-lines), [roads](Stage-editor-roads), [junctions](Stage-editor-junctions) and [saving, maps, new stages, sections and pace notes](Stage-editor-stages); [Line files](Line-files) has every key of a `[[line]]`.
 - [The debug window](The-debug-window): its Console tab lists the mods and the log.
 
 ## Promises a mod can rely on

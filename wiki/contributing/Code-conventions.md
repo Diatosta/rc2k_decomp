@@ -124,3 +124,12 @@ link names a page without its folder (`[Car files](Car-files)`), a page's name i
 only, and a page moves between folders with no change to its links. Two tests read the wiki
 (`cargo test -p rc2k_core --test wiki_examples --test wiki_links`): its example files with the game's
 readers, and its links, sidebar and switches ([Testing](Testing#the-tests-of-mods)).
+
+Where a change is written up:
+
+| The change | Goes to |
+| --- | --- |
+| Something a player meets | the topic's section of [Differences from the original](Differences-from-the-original); its Highlights hold at most fifteen entries, so one enters only in the place of another |
+| A bug of the original put right | a full entry at the top of [Fixed bugs in detail](Fixed-bugs-in-detail), and one row under the same name in its group on [Fixed bugs](Fixed-bugs) |
+| Something for people who make mods (a format, a key, the programs' API) | the page of the feature, and a line on [Changes for mod makers](Mod-changes) |
+| Something in the stage editor | the manual's page, and a line on [Editor changes](Editor-changes) |

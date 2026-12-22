@@ -342,7 +342,8 @@ are under "Make your own" there.
 
 ## Wiki
 
-- [Connected rally, internals](../../../wiki/contributing/Connected-rally-internals.md): the builder, the join editor, the documents
+- [Connected rally, internals](../../../wiki/contributing/Connected-rally-internals.md): the builder
+- [The join editor](../../../wiki/modding/Connected-join-editor.md): the editor mode and its documents
 - [Editor modes](../../../wiki/modding/Program-editor-modes.md)
 - [Interface programs](../../../wiki/modding/Program-interface.md): pages, HUD pieces and the draw commands
 - [Mod programs](../../../wiki/modding/Mod-programs.md), [The API](../../../wiki/modding/Program-API.md)

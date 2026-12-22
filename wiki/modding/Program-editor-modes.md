@@ -151,7 +151,7 @@ characters (no new line) the editor shows when the pointer rests on the tool's, 
 lists and the overlays' switches; the command palette shows it as the line under the entry), wrapped, in the style and
 after the delay of the editor's own tooltips. Empty (the default) is none; a longer one refuses the mode. Say what the
 control is for in the first sentence; a command whose label says it all needs none. A mode's panel section gives its
-controls' tooltips with a `State` widget ([Pages](Program-interface#pages)).
+controls' tooltips with a `State` widget ([Pages](Program-pages#pages)).
 Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
 
 - `PickMode` of a tool: `None` (the click's screen place only), `Face` (the face under the cursor and the point of it
@@ -264,7 +264,7 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
   face the click met, the ground point, or the corner place, by the tool's `PickMode`), the screen place in pixels and
   the modifier bits (`SHIFT`, `CTRL`, `ALT`).
 - Only `open`, `tool`, `command`, `menu_pick`, `translate` and `panel_event` may return ops (`Vec<Op>`). Panel pages are the
-  widgets of [Program interface](Program-interface#pages), under the same limits.
+  widgets of [Program interface](Program-pages#pages), under the same limits.
 - `editor.translate` is called only for the bits of `host_edits` the mode takes (the edits: `Texture`, `Switches`,
   `OverTexture`, `OverRemove`, `OverOpacity`, `OverFade`, `OverCorners`, `LightTo`, `LightStep`, `LightCorners`, `LampTo`, `Looks`, `Hide`, `Merge`, `MergePairs`,
   `Collapse`, `Move`, `Laid`, `PutObject`, `ObjectsAway`, `ObjectsMoved`, `ObjectsPosed`, `Placed`, `TextureAdd`,
@@ -281,7 +281,7 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
   ends with an error (`Err(Failure)`): the call is refused and the program stays on. A trap, memory that runs out or a
   host fault switches the handler off at once and the program is made again for its next call (it loses what it held
   in memory); its other handlers, its HUD pieces and its pages go on. The same holds for a HUD piece ([HUD pieces at
-  the limit](Program-interface#hud-pieces-at-the-limit)).
+  the limit](Program-limits#hud-pieces-at-the-limit)).
 
 ### Ops
 
@@ -444,7 +444,7 @@ a list of `Overlay3Cmd`:
 | `editor.translate` (an edit of the whole selection is translated at once) | 2 000 000 000 | 5000 ms |
 
 The time is the processor time of the game's thread for the call, as for every program call ([Interface
-programs](Program-interface#calls-allowances-and-what-stops-a-program)): a machine busy with other programs does not
+programs](Program-limits#calls-allowances-and-what-stops-a-program)): a machine busy with other programs does not
 make a call run out of it. A call that runs out of time (the game says so in milliseconds) is a failure. An overlay
 that runs out of *time* (a slow machine) is not held against its handler: that frame's drawing is skipped (the one before stays) and the next frame asks again.
 Running out of instructions or any other failure counts toward the switch-off of 3 in 20. The output of a call is at
@@ -621,7 +621,7 @@ What the game does with the second phase's result:
 | Failures that switch a handler off | 3 of the last 20 calls |
 
 The sandbox's limits are on [Program API](Program-API); the interface program's on
-[Program interface](Program-interface#limits).
+[Program interface](Program-limits#limits).
 
 ## A walk through the smallest example
 

@@ -360,10 +360,13 @@ fn an_example_the_reader_refuses_is_reported_with_its_reason() {
 #[test]
 fn every_command_of_the_editors_table_is_in_the_wiki_with_its_key() {
     use rc2k_core::stage_edit::commands::Cmd;
-    let text = fs::read_to_string(wiki_page("Stage-editor.md")).expect("the page");
+    let text = fs::read_to_string(wiki_page("Stage-editor-windows.md")).expect("the page");
     for cmd in Cmd::all() {
         let row = format!("| {} | {} |", cmd.label(), cmd.key_name());
-        assert!(text.contains(&row), "Stage-editor.md lacks the row {row:?}");
+        assert!(
+            text.contains(&row),
+            "Stage-editor-windows.md lacks the row {row:?}"
+        );
     }
 }
 
