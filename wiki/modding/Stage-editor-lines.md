@@ -456,7 +456,21 @@ A stream line is saved and kept like the other lines (the edit list's `[[line]]`
 
 ### Presets a mod ships
 
-A mod may hold a file `presets.toml` at its top, with wall looks, road looks and stream looks for the editor: they are listed in the Wall looks, Road looks and Stream looks sections under the mod's name ("From the mod ..."), beside *Ready-made* and *Yours*, while the mod is in force, and are laid like any other (a picture the mod adds goes by its id, `added:<mod>/<picture>`, so a mod's looks can use its own pictures; the stage a look is laid in gets a copy of each picture, and a game stage is refused, naming the mod). The file is written as the players' preset files are (a `[[wall]]` is a wall look's `[[preset]]`, a `[[road]]` a road look's, a `[[stream]]` a stream look as in `var/rc2k_stream_presets.toml`: its `[[look]]`), with `format = 1`; it changes nothing in play (it is left out of the mod's fingerprint). A mod is not trusted: the file is read within limits, at most 256 KB and 64 looks of each kind, and a file that is damaged, too large, has a look that cannot be laid or names a stage's own picture is left out whole and said under the mod's name with the reason.
+A mod may hold a file `presets.toml` at its top, with wall looks, road looks and stream looks for the editor.
+
+- While the mod is in force, they are listed in the Wall looks, Road looks and Stream looks sections under the mod's name ("From the mod ..."), beside *Ready-made* and *Yours*, and are laid like any other.
+- A picture the mod adds goes by its id, `added:<mod>/<picture>`, so a mod's looks can use its own pictures. The stage a look is laid in gets a copy of each picture; a stage of the game is refused, naming the mod.
+- The file changes nothing in play: it is left out of the mod's fingerprint.
+
+The file has `format = 1` and is written as the players' own files are:
+
+| In `presets.toml` | Is written as |
+| --- | --- |
+| `[[wall]]` | A wall look's `[[preset]]` (see [The file of your looks](#the-file-of-your-looks)). |
+| `[[road]]` | A road look's `[[preset]]` (see [Road presets](Stage-editor-roads#road-presets)). |
+| `[[stream]]` | A stream look's `[[look]]` (see [Stream looks](#stream-looks)). |
+
+A mod is not trusted, so the file is read within limits: 256 KB at most, and 64 looks of each kind. A file that is damaged, too large, has a look that cannot be laid, or names a stage's own picture is left out whole, and named under the mod's name with the reason.
 
 <!-- example: mod_presets -->
 ```toml
