@@ -615,9 +615,10 @@ smooth = true
 
     /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines build
     /// (their junction as a middle the roads end at; taken again when the junctions' arms came to
-    /// follow their roads, and when the land that follows a road came to hold the road's height out
-    /// to its width, laid there).
-    const OLD_COURSE: (u64, usize) = (0x9e44_3e65_9df2_0e11, 86048);
+    /// follow their roads, when the land that follows a road came to hold the road's height out to
+    /// its width, laid there, and when a junction's middle came to take the picture most of its arms
+    /// have: the three pictures there tie, and the main road's wider arm, its town section, gives it).
+    const OLD_COURSE: (u64, usize) = (0x556e_5855_3bc2_f6f7, 86048);
 
     fn look(kind: u8, texture: u16) -> Look {
         Look {

@@ -13,7 +13,7 @@ const NAMED: usize = 0x3C;
 /// Where a route marker keeps its place's point number.
 const PLACE: usize = 4;
 /// Where a texture record keeps its four cells' surfaces.
-const CELLS: std::ops::Range<usize> = 0x20..0x24;
+pub(super) const CELLS: std::ops::Range<usize> = 0x20..0x24;
 
 /// Which of the page's four surfaces (0 tarmac, 1 gravel, 2 mud, 3 snow) a surface kind (the
 /// texture record's) counts as: the loose surfaces (dust, rough, a cattle grid) are gravel, every
@@ -26,6 +26,21 @@ pub fn page_surface(kind: u8) -> Option<usize> {
         4 | 9 | 11 | 12 => Some(3),
         _ => None,
     }
+}
+
+/// The surface (as `page_surface` counts it) most of a texture's four quarters `cells` are of,
+/// the quarters on no road surface left out; of surfaces as many quarters are of, the one the
+/// earliest such quarter is of. None when no quarter is on a road surface.
+pub(super) fn main_surface(cells: &[u8]) -> Option<usize> {
+    let surfaces: Vec<usize> = cells.iter().filter_map(|&c| page_surface(c)).collect();
+    let count = |s: usize| surfaces.iter().filter(|&&t| t == s).count();
+    let mut best: Option<usize> = None;
+    for &s in &surfaces {
+        if best.is_none_or(|b| count(s) > count(b)) {
+            best = Some(s);
+        }
+    }
+    best
 }
 
 /// Per cents (adding up to 100) from lengths of road on each surface: the largest remainders take
@@ -171,6 +186,18 @@ mod tests {
             },
             span: 40,
         }
+    }
+
+    #[test]
+    fn a_texture_is_of_the_surface_most_of_its_quarters_are() {
+        // Tarmac, gravel, dust (gravel), grass: gravel.
+        assert_eq!(main_surface(&[1, 2, 6, 5]), Some(1));
+        // Two of each: the first quarter's.
+        assert_eq!(main_surface(&[3, 1, 1, 3]), Some(2));
+        // Grass and water only: no road surface.
+        assert_eq!(main_surface(&[5, 5, 7, 0]), None);
+        // A grass quarter does not count: the tarmac quarter decides.
+        assert_eq!(main_surface(&[5, 5, 5, 1]), Some(0));
     }
 
     #[test]

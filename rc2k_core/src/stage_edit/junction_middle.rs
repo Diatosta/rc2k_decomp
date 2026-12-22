@@ -13,9 +13,14 @@
 //!
 //! Pictures: each arm's part of the road surface carries on the arm's own picture, as large as
 //! the arm has it and turned over the road's edge where it lies beside the road; the middle shows
-//! the strongest road's. The parts of the other roads show the strongest road's picture over their
-//! own, none of it at their end line and all of it where they reach the middle, so the pictures
-//! turn into one another. A strip beside the road shows its arm's band's picture run along it.
+//! the surface most of the arms have at their end lines (tarmac, gravel, mud or snow, as a car
+//! feels it) and, of that surface, the picture most of those arms have (`middle_arm`). The parts of the arms of
+//! another picture show the middle's over their own, none of it at their end line and all of it
+//! where they reach the middle, so the pictures turn into one another. A strip beside the road
+//! shows its arm's band's picture run along it; where the two arms of a corner have the band in
+//! two pictures, the one more of the junction's arms have it in (`band_picture`) is laid over the
+//! other's half of the strip in the same way, none at that arm's end line and all of it where
+//! the halves meet.
 
 use super::EditError;
 use super::image::{Point, UNIT};
@@ -26,6 +31,7 @@ use super::look::Look;
 use super::new_stage::HEIGHT;
 use super::road_line::{Band, DEFAULT_KERB_RADIUS, Laid, Mitre, Prep, V2, dist, side_of, sub};
 use super::road_rivals::Footprint;
+use std::cmp::Reverse;
 
 /// How near its wanted place a cut of a road must be to be the arm's end line, in metres (a cut
 /// is laid at the wanted place, or one this near is moved there or left where it must be).
@@ -46,6 +52,8 @@ const PRIORITY: i8 = 2;
 const ASLANT: f64 = 0.05;
 /// How far past a picture's edge a face may reach, as a share of the picture, and still lie in it.
 const FIT: f64 = 1.0e-6;
+/// A share of the way round a corner under this is none (where a strip's half has no length).
+const HAIR_SHARE: f64 = 1.0e-6;
 
 /// The faces of a road the middle of a junction is laid in place of: those of every band but the
 /// ground whose cut is one of `cuts`.
@@ -310,10 +318,88 @@ impl Model {
     }
 }
 
+/// How an arm's road stands when arms tie for the picture of their junction's middle, the
+/// strongest the greatest: the road the place is told runs through (the maker's choice there),
+/// then the main road, then the wider road, then the road that goes on through the junction (the
+/// first in the claim order there), then the lower line number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Precedence {
+    /// Whether the place is told the arm's road runs through it.
+    pub told: bool,
+    pub main: bool,
+    /// The road's width at the arm's end line, in millimetres.
+    pub width: i64,
+    /// Whether the arm is of the road that goes on through the junction.
+    pub through: bool,
+    pub line: Reverse<u32>,
+}
+
+/// An arm's road picture, for the choice of the picture its junction's middle shows.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ArmPicture {
+    /// The texture of the arm's road surface at its end line.
+    pub entry: u16,
+    /// The textures of the road's look there: the section's picture and those its run takes in
+    /// turn (`entry` among them). Two arms show the same picture when one's look has the other's
+    /// texture: the pieces of one run are one picture, however the run falls at each end line.
+    pub look: Vec<u16>,
+    /// The surface a car feels on `entry` (0 tarmac, 1 gravel, 2 mud, 3 snow: of a texture with
+    /// quarters of several, the one most are of); none where the texture's record is not known
+    /// or is on no road surface, and the arms with none count as one surface.
+    pub surface: Option<usize>,
+    pub precedence: Precedence,
+}
+
+impl ArmPicture {
+    /// Whether the arm's road shows the picture `texture`.
+    pub fn shows(&self, texture: u16) -> bool {
+        self.look.contains(&texture)
+    }
+}
+
+/// The arm whose picture the middle of a junction shows. First the surface: the one most of its
+/// arms have at their end lines, of surfaces as many arms have the one a stronger road has
+/// (`Precedence`). Then, among the arms of that surface, the picture most of them show; of
+/// pictures as many show, the one a stronger road shows; of arms with such a picture, the
+/// stronger road's, else the first round the junction (one road's two arms; the pieces of one
+/// run). `None` for no arms.
+pub(super) fn middle_arm(arms: &[ArmPicture]) -> Option<usize> {
+    (0..arms.len()).max_by_key(|&a| {
+        let alike = arms.iter().filter(|b| b.surface == arms[a].surface);
+        let surface_votes = alike.clone().count();
+        let surface_strongest = alike.clone().map(|b| b.precedence).max();
+        let showing = alike.filter(|b| b.shows(arms[a].entry));
+        let votes = showing.clone().count();
+        let strongest = showing.map(|b| b.precedence).max();
+        (
+            surface_votes,
+            surface_strongest,
+            votes,
+            strongest,
+            arms[a].precedence,
+            Reverse(a),
+        )
+    })
+}
+
+/// Of two pictures `a` and `b` of one band beside the road at the two arms of a corner, the one
+/// the band turns into round the corner: the one more of the junction's arms have in that band
+/// (`held`: each arm's textures of the band, on either side, with its road's precedence), else
+/// the one a stronger road has, else `a`.
+pub(super) fn band_picture(held: &[(Vec<u16>, Precedence)], a: u16, b: u16) -> u16 {
+    let weight = |t: u16| {
+        let holders = held.iter().filter(|(textures, _)| textures.contains(&t));
+        (holders.clone().count(), holders.map(|h| h.1).max())
+    };
+    if weight(b) > weight(a) { b } else { a }
+}
+
 /// An arm at its end line.
 struct End {
     road: usize,
     way: V2,
+    /// The arm's road picture and standing, for the middle's picture.
+    picture: ArmPicture,
     zone: Zone,
     sides: [ArmSide; 2],
     /// The heights above the flat ground of the corners of `sides`, as laid.
@@ -621,9 +707,29 @@ fn end_of(
         .find(|&t| dist([0.0, 0.0], t) > SAME_CUT)
         .unwrap_or(inward);
     let spine = Spine::new(run, inward, tail).ok_or_else(missing)?;
+    let prep = &input.preps[leg.road];
+    let cross = prep.sections.at(
+        (along[row] + along[row + 1]) / 2.0,
+        (along[row] + along[row + 1]) / 2.0,
+    );
+    let mut look = vec![surface.look.texture, cross.road.texture];
+    look.extend_from_slice(cross.run.more());
+    let picture = ArmPicture {
+        entry: surface.look.texture,
+        look,
+        surface: input.pictures.surface(surface.look.texture),
+        precedence: Precedence {
+            told: leg.told,
+            main: prep.road.main,
+            width: (dist(sides[0].points[0], sides[1].points[0]) * 1000.0).round() as i64,
+            through: leg.goes_on,
+            line: Reverse(prep.id),
+        },
+    };
     Ok(End {
         road: leg.road,
         way,
+        picture,
         spine,
         meets,
         zone,
@@ -725,17 +831,10 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
             (p[1] * f64::from(UNIT)).round() as i32,
         ]
     };
-    // The strongest road's arm: the middle shows its picture, and the other roads' turn into it.
-    let strong = (0..n)
-        .min_by_key(|&k| (input.rank[ends[k].road], k))
-        .unwrap_or(0);
-    // An arm of the strongest road that runs on from its strongest arm is laid as that arm is.
-    let runs_on = |k: usize| {
-        ends[k].road == ends[strong].road && {
-            let (a, b) = (ends[k].way, ends[strong].way);
-            (a[0] * b[1] - a[1] * b[0]).abs() < 0.2
-        }
-    };
+    // The arm whose picture the middle shows; the parts of the arms whose roads show another
+    // turn into it.
+    let pictures: Vec<ArmPicture> = ends.iter().map(|e| e.picture.clone()).collect();
+    let strong = middle_arm(&pictures).unwrap_or(0);
     // Where a place is in an arm's road's picture. On the arm's own part of the piece the arm's
     // road is unrolled straight on from its end line, so the picture runs along the road as it
     // bends; the middle, and a picture laid over another arm's part, run straight on from the end
@@ -792,6 +891,79 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
             None => faces.push(*face),
         }
     }
+    // The arm and its side each half of a corner's strips is of: the corner's first arm's side
+    // after it, or its second arm's side before it.
+    let strip_arm = |sector: usize, second: bool| {
+        if second {
+            ((sector + 1) % n, 0)
+        } else {
+            (sector, 1)
+        }
+    };
+    let band_model = |arm: usize, side: usize, band: Band| -> Option<&Model> {
+        let i = ends[arm].sides[side]
+            .bands
+            .iter()
+            .position(|&b| b == band)?;
+        Some(&ends[arm].models[side][i])
+    };
+    // Where a place of a strip is in an arm's picture of its band: along it from the arm's end
+    // line (`from_end` metres) into the junction, across it from the band's line nearer the road.
+    let strip_place = |arm: usize, model: &Model, from_end: f64, c: junction_piece::At| {
+        let end = &ends[arm];
+        let start = if model.far { 1.0 } else { 0.0 };
+        let t = sub(model.at[1], model.at[0]);
+        let inward = if t[0] * end.way[0] + t[1] * end.way[1] < 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let near = if model.inner_first { 0.0 } else { 1.0 };
+        (
+            start + inward * from_end / end.nominal,
+            near + c.across * (1.0 - 2.0 * near),
+        )
+    };
+    // Each arm's textures of a band, on either side, with its road's precedence.
+    let held = |band: Band| -> Vec<(Vec<u16>, Precedence)> {
+        ends.iter()
+            .map(|e| {
+                let textures = (0..2)
+                    .filter_map(|side| {
+                        let i = e.sides[side].bands.iter().position(|&b| b == band)?;
+                        Some(e.models[side][i].look.texture)
+                    })
+                    .collect();
+                (textures, e.picture.precedence)
+            })
+            .collect()
+    };
+    // Where the halves of a corner's strip of a band meet, as shares of the way from the corner's
+    // first arm to its second: the furthest corner of the first half's faces, the nearest of the
+    // second's.
+    let halves_meet = |sector: usize, band: Band| -> (f64, f64) {
+        let mut meet = (0.0_f64, 1.0_f64);
+        for face in &faces {
+            if let What::Strip {
+                sector: k,
+                band: b,
+                second,
+                ..
+            } = face.what
+                && k == sector
+                && b == band
+            {
+                for c in &face.at {
+                    if second {
+                        meet.1 = meet.1.min(c.fade);
+                    } else {
+                        meet.0 = meet.0.max(c.fade);
+                    }
+                }
+            }
+        }
+        meet
+    };
     let mut tiles = Vec::with_capacity(faces.len());
     for face in &faces {
         let Face { at, what } = face;
@@ -806,11 +978,10 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
                 let mine = !matches!(what, What::Core);
                 let own = fitted(places.map(|p| in_picture(arm, p, mine)));
                 let strong_look = ends[strong].surface.look;
-                // The strongest road's picture over a weaker road's part, where it has another.
+                // The middle's picture over the part of an arm whose road shows another.
                 let turns = !matches!(what, What::Core)
-                    && !runs_on(arm)
                     && model.look.second_texture == 0
-                    && strong_look.texture != model.look.texture;
+                    && !ends[arm].picture.shows(strong_look.texture);
                 if turns {
                     (
                         ends[arm].road,
@@ -839,37 +1010,56 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
                 second,
                 length,
             } => {
-                let (arm, side) = if second {
-                    ((sector + 1) % n, 0)
-                } else {
-                    (sector, 1)
-                };
-                let end = &ends[arm];
-                let Some(i) = end.sides[side].bands.iter().position(|&b| b == band) else {
+                // The arm whose half of the strip the face is in, and the other arm of the corner.
+                let (arm, side) = strip_arm(sector, second);
+                let (other, other_side) = strip_arm(sector, !second);
+                let Some(model) = band_model(arm, side, band) else {
                     continue;
                 };
-                let model = &end.models[side][i];
-                // Along the picture from the arm's end line into the junction.
-                let start = if model.far { 1.0 } else { 0.0 };
-                let t = sub(model.at[1], model.at[0]);
-                let inward = if t[0] * end.way[0] + t[1] * end.way[1] < 0.0 {
-                    1.0
-                } else {
-                    -1.0
+                let end = &ends[arm];
+                let from_end = |c: junction_piece::At, first: bool| {
+                    if first { c.along } else { length - c.along }
                 };
-                let near = if model.inner_first { 0.0 } else { 1.0 };
-                let own = fitted(at.map(|c| {
-                    let from_end = if second { length - c.along } else { c.along };
-                    (
-                        start + inward * from_end / end.nominal,
-                        near + c.across * (1.0 - 2.0 * near),
-                    )
-                }));
-                let opacity = at.map(|c| {
-                    let (a, b) = (f64::from(model.opacity[0]), f64::from(model.opacity[1]));
-                    (a + (b - a) * c.across).round() as u8
+                let own = fitted(at.map(|c| strip_place(arm, model, from_end(c, !second), c)));
+                // The other arm's picture of the band over this half, where the band turns into
+                // it round the corner.
+                let turns_into = band_model(other, other_side, band).filter(|o| {
+                    model.look.second_texture == 0
+                        && o.look.texture != model.look.texture
+                        && band_picture(&held(band), o.look.texture, model.look.texture)
+                            == o.look.texture
                 });
-                (end.road, model, band, model.look, opacity, own, None)
+                match turns_into {
+                    Some(o) => {
+                        let (first_meets, second_meets) = halves_meet(sector, band);
+                        let opacity = at.map(|c| {
+                            let gone = if second {
+                                (1.0 - c.fade) / (1.0 - second_meets).max(HAIR_SHARE)
+                            } else {
+                                c.fade / first_meets.max(HAIR_SHARE)
+                            };
+                            (gone.clamp(0.0, 1.0) * 255.0).round() as u8
+                        });
+                        let over =
+                            fitted(at.map(|c| strip_place(other, o, from_end(c, second), c)));
+                        (
+                            end.road,
+                            model,
+                            band,
+                            model.look.with_second(o.look.texture),
+                            opacity,
+                            own,
+                            Some(over),
+                        )
+                    }
+                    None => {
+                        let opacity = at.map(|c| {
+                            let (a, b) = (f64::from(model.opacity[0]), f64::from(model.opacity[1]));
+                            (a + (b - a) * c.across).round() as u8
+                        });
+                        (end.road, model, band, model.look, opacity, own, None)
+                    }
+                }
             }
         };
         let pts = at.map(|c| point(c.point));
@@ -977,4 +1167,231 @@ pub(super) fn middles(input: &Input) -> Result<Vec<Middle>, EditError> {
         });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An arm of the line `line` showing `entry` at its end line, of a look of `look`.
+    fn arm(line: u32, entry: u16, look: &[u16]) -> ArmPicture {
+        ArmPicture {
+            entry,
+            look: look.to_vec(),
+            surface: None,
+            precedence: Precedence {
+                told: false,
+                main: false,
+                width: 8000,
+                through: false,
+                line: Reverse(line),
+            },
+        }
+    }
+
+    fn main_road(mut a: ArmPicture) -> ArmPicture {
+        a.precedence.main = true;
+        a.precedence.through = true;
+        a
+    }
+
+    const GRAVEL: u16 = 256;
+    const TARMAC: u16 = 161;
+    const OTHER_TARMAC: u16 = 263;
+
+    #[test]
+    fn the_middle_shows_the_picture_most_arms_have() {
+        // Three tarmac arms and a gravel one: the middle is tarmac, whichever road is the main.
+        let arms = [
+            main_road(arm(1, GRAVEL, &[GRAVEL])),
+            arm(9, TARMAC, &[TARMAC]),
+            arm(10, TARMAC, &[TARMAC]),
+            main_road(arm(1, TARMAC, &[TARMAC])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(3));
+        // Two gravel arms of a road going on through and one tarmac side road: gravel.
+        let arms = [
+            main_road(arm(1, GRAVEL, &[GRAVEL])),
+            main_road(arm(1, GRAVEL, &[GRAVEL])),
+            arm(15, TARMAC, &[TARMAC]),
+        ];
+        assert_eq!(middle_arm(&arms).map(|k| arms[k].entry), Some(GRAVEL));
+        assert_eq!(middle_arm(&[]), None);
+    }
+
+    #[test]
+    fn the_pieces_of_one_run_are_one_picture() {
+        // The owner's crossing of 22 December: a gravel main road that goes on as another tarmac,
+        // a side road of grey tarmac and one of the grey tarmac's two pieces in turn (its other
+        // piece at its end line): the grey tarmac two arms show wins.
+        let arms = [
+            main_road(arm(1, GRAVEL, &[GRAVEL, GRAVEL, 257])),
+            arm(9, TARMAC, &[TARMAC, TARMAC]),
+            arm(10, 129, &[129, 129, TARMAC]),
+            main_road(arm(1, OTHER_TARMAC, &[OTHER_TARMAC, OTHER_TARMAC])),
+        ];
+        let k = middle_arm(&arms).unwrap();
+        assert_eq!(k, 1, "the arm whose end line has the picture itself");
+        assert!(
+            arms[2].shows(arms[k].entry),
+            "the run's other piece fades not"
+        );
+        assert!(!arms[0].shows(arms[k].entry) && !arms[3].shows(arms[k].entry));
+        // All of one run's pieces: the stronger road's arm, then the first.
+        let mut through = arm(26, 264, &[263, 264]);
+        through.precedence.through = true;
+        let arms = [arm(27, 263, &[263, 264]), through.clone(), through];
+        assert_eq!(middle_arm(&arms), Some(1));
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_main_road_then_the_wider_then_the_road_through_then_the_lower_line() {
+        // Main road.
+        let arms = [
+            arm(3, TARMAC, &[TARMAC]),
+            main_road(arm(5, GRAVEL, &[GRAVEL])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(1));
+        let arms = [
+            arm(3, TARMAC, &[TARMAC]),
+            arm(4, TARMAC, &[TARMAC]),
+            main_road(arm(5, GRAVEL, &[GRAVEL])),
+            main_road(arm(5, GRAVEL, &[GRAVEL])),
+        ];
+        assert_eq!(middle_arm(&arms).map(|k| arms[k].entry), Some(GRAVEL));
+        // Wider.
+        let mut wide = arm(7, GRAVEL, &[GRAVEL]);
+        wide.precedence.width = 10_000;
+        let arms = [arm(3, TARMAC, &[TARMAC]), wide];
+        assert_eq!(middle_arm(&arms), Some(1));
+        // Going on through.
+        let mut through = arm(7, GRAVEL, &[GRAVEL]);
+        through.precedence.through = true;
+        let arms = [arm(3, TARMAC, &[TARMAC]), through];
+        assert_eq!(middle_arm(&arms), Some(1));
+        // The lower line number.
+        let arms = [arm(7, GRAVEL, &[GRAVEL]), arm(3, TARMAC, &[TARMAC])];
+        assert_eq!(middle_arm(&arms), Some(1));
+        // One road's section changing at the junction, its two arms alike: the first arm.
+        let arms = [
+            main_road(arm(1, GRAVEL, &[GRAVEL])),
+            main_road(arm(1, TARMAC, &[TARMAC])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(0));
+    }
+
+    /// `a` on the surface `surface` (0 tarmac, 1 gravel).
+    fn on(surface: usize, mut a: ArmPicture) -> ArmPicture {
+        a.surface = Some(surface);
+        a
+    }
+
+    const GREY_TARMAC: u16 = 129;
+    const OTHER_GRAVEL: u16 = 257;
+
+    #[test]
+    fn the_surface_most_arms_have_comes_before_the_picture() {
+        // Three tarmac arms of three different pictures and a gravel main road: tarmac, never
+        // the gravel by a tie of pictures; of the tarmacs (one arm each) the lower line's.
+        let arms = [
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(0, arm(9, TARMAC, &[TARMAC])),
+            on(0, arm(4, OTHER_TARMAC, &[OTHER_TARMAC])),
+            on(0, arm(10, GREY_TARMAC, &[GREY_TARMAC])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(2));
+        // Three tarmacs of different pictures against two gravel arms of one: still tarmac.
+        let arms = [
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(0, arm(9, TARMAC, &[TARMAC])),
+            on(0, arm(4, OTHER_TARMAC, &[OTHER_TARMAC])),
+            on(0, arm(10, GREY_TARMAC, &[GREY_TARMAC])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(3));
+        // Among the tarmac arms the picture most of them show.
+        let arms = [
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(0, arm(4, OTHER_TARMAC, &[OTHER_TARMAC])),
+            on(0, arm(9, TARMAC, &[TARMAC])),
+            on(0, arm(10, TARMAC, &[TARMAC])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(2));
+    }
+
+    #[test]
+    fn two_surfaces_two_arms_each_go_to_the_stronger_road() {
+        // Two tarmac arms (two pictures) and two gravel arms (two pictures): the main road's
+        // surface, then the main road's picture.
+        let arms = [
+            on(0, arm(3, TARMAC, &[TARMAC])),
+            on(0, arm(4, GREY_TARMAC, &[GREY_TARMAC])),
+            on(1, main_road(arm(5, GRAVEL, &[GRAVEL]))),
+            on(1, arm(6, OTHER_GRAVEL, &[OTHER_GRAVEL])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(2));
+        // The same with the main road on tarmac.
+        let arms = [
+            on(0, arm(3, TARMAC, &[TARMAC])),
+            on(0, main_road(arm(4, GREY_TARMAC, &[GREY_TARMAC]))),
+            on(1, arm(5, GRAVEL, &[GRAVEL])),
+            on(1, arm(6, GRAVEL, &[GRAVEL])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(1));
+        // No main road, roads alike: the lower line's surface and picture.
+        let arms = [
+            on(1, arm(5, GRAVEL, &[GRAVEL])),
+            on(1, arm(6, GRAVEL, &[GRAVEL])),
+            on(0, arm(3, TARMAC, &[TARMAC])),
+            on(0, arm(4, TARMAC, &[TARMAC])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(2));
+    }
+
+    #[test]
+    fn in_a_tie_the_road_the_place_is_told_runs_through_comes_first() {
+        let mut told = arm(9, TARMAC, &[TARMAC]);
+        told.precedence.told = true;
+        // Surfaces two and two: the told road's before the main road's.
+        let arms = [
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(0, told.clone()),
+            on(0, told.clone()),
+        ];
+        assert_eq!(middle_arm(&arms), Some(2));
+        // Pictures one and one on one surface: the told road's before the wider.
+        let mut wide = arm(2, OTHER_TARMAC, &[OTHER_TARMAC]);
+        wide.precedence.width = 12_000;
+        let arms = [on(0, wide), on(0, told.clone())];
+        assert_eq!(middle_arm(&arms), Some(1));
+        // A count is no tie: three gravel arms against the told tarmac road's two.
+        let arms = [
+            on(1, arm(5, GRAVEL, &[GRAVEL])),
+            on(1, arm(6, GRAVEL, &[GRAVEL])),
+            on(1, arm(7, GRAVEL, &[GRAVEL])),
+            on(0, told.clone()),
+            on(0, told),
+        ];
+        assert_eq!(middle_arm(&arms).map(|k| arms[k].entry), Some(GRAVEL));
+    }
+
+    #[test]
+    fn a_band_turns_into_the_picture_more_arms_have_it_in() {
+        let p = |line: u32| arm(line, 0, &[]).precedence;
+        let mut main = p(1);
+        main.main = true;
+        const GRASS: u16 = 39;
+        const MOSS: u16 = 40;
+        // Two arms of grass, one of moss: a corner between grass and moss turns into grass.
+        let held = [(vec![GRASS], p(2)), (vec![GRASS], p(3)), (vec![MOSS], p(4))];
+        assert_eq!(band_picture(&held, MOSS, GRASS), GRASS);
+        assert_eq!(band_picture(&held, GRASS, MOSS), GRASS);
+        // A tie: the main road's picture.
+        let held = [(vec![GRASS], p(2)), (vec![MOSS, MOSS], main)];
+        assert_eq!(band_picture(&held, GRASS, MOSS), MOSS);
+        // A tie of roads that stand alike: the corner's first arm's.
+        let held = [(vec![GRASS], p(2)), (vec![MOSS], p(2))];
+        assert_eq!(band_picture(&held, GRASS, MOSS), GRASS);
+    }
 }

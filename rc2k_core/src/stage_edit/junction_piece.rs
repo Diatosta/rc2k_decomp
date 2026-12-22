@@ -168,6 +168,8 @@ pub(super) struct At {
     pub point: usize,
     /// Road: how far into the junction the corner is from its arm's end line, as a share of the
     /// way to the arm's nearer corner point (0 on the end line, 1 from the corner point on).
+    /// Strip: how far round the corner its place is, as a share of the way from the sector's
+    /// first arm to its second (its faces are in the second arm's half past a half).
     pub fade: f64,
     /// Strip: 0 on the band's line nearer the road, 1 on the other.
     pub across: f64,
@@ -1451,7 +1453,7 @@ pub(super) fn build(
                     };
                     mesh.point(on_line(line, i), Some(lift))
                 },
-                fade: 0.0,
+                fade: share_of(i),
                 across: (line - j) as f64,
                 along: run[i],
             };
