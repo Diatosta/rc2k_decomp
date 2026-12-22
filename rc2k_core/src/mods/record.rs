@@ -220,6 +220,28 @@ pub struct Line {
     pub standing: Standing,
 }
 
+/// A mod a replay's race had that is not here as it was, which the player is asked about: its
+/// id, the version the replay names and the version installed with other files (none: not here).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+    pub id: ModId,
+    pub version: String,
+    pub here: Option<String>,
+}
+
+impl Question {
+    /// What is not known of the mod, in the log's words.
+    pub fn log_text(&self) -> String {
+        match &self.here {
+            Some(here) => format!(
+                "`{}` {} (version {here} here, with other files)",
+                self.id, self.version
+            ),
+            None => format!("`{}` {} (not here)", self.id, self.version),
+        }
+    }
+}
+
 /// What the check of a replay (or a saved game) against the mods installed here found.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
@@ -412,16 +434,17 @@ impl Report {
     }
 
     /// The mods `unchecked` names, each with what is not known of it, for the question.
-    pub fn questions(&self) -> Vec<String> {
+    pub fn questions(&self) -> Vec<Question> {
         self.lines
             .iter()
             .filter(|line| !line.standing.plays_the_same(&line.record) && self.asked(line))
-            .map(|line| match &line.standing {
-                Standing::Changed { here, .. } => format!(
-                    "`{}` {} (version {here} here, with other files)",
-                    line.record.id, line.record.version
-                ),
-                _ => format!("`{}` {} (not here)", line.record.id, line.record.version),
+            .map(|line| Question {
+                id: line.record.id.clone(),
+                version: line.record.version.to_string(),
+                here: match &line.standing {
+                    Standing::Changed { here, .. } => Some(here.to_string()),
+                    _ => None,
+                },
             })
             .collect()
     }
@@ -531,7 +554,12 @@ pub fn describe(report: &Report, rally: Option<(&ContentId, bool)>) -> Vec<Strin
         Some(why) => out.push(format!("It cannot be played here: {why}.")),
         None if !unchecked.is_empty() => out.push(format!(
             "Not here as the race had them: {}. It can be watched anyway, and may then play differently.",
-            report.questions().join(", ")
+            report
+                .questions()
+                .iter()
+                .map(Question::log_text)
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
         None => out.push(
             "It is played with exactly the mods it needs, whatever is switched on.".into(),
@@ -852,7 +880,9 @@ mod tests {
         assert_eq!(report.refusal(), None);
         let asked: Vec<&str> = report.unchecked().iter().map(|r| r.id.as_str()).collect();
         assert_eq!(asked, ["connected"]);
-        assert!(report.questions()[0].contains("with other files"));
+        let question = &report.questions()[0];
+        assert!(question.here.is_some());
+        assert!(question.log_text().contains("with other files"));
         let ids: Vec<String> = report.switch_in().iter().map(ToString::to_string).collect();
         assert_eq!(ids, ["connected", "pack"]);
         let kept = Weigh::Race {

@@ -523,6 +523,7 @@ mod tests {
         body.extend(inputs().0.0);
         body.extend([0; 64]);
         body.extend(0u16.to_le_bytes());
+        body.extend(COURSE.0);
         body.extend(u32::MAX.to_le_bytes());
         assert!(
             decode_deps(&sealed(body), &inputs())

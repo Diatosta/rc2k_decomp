@@ -183,8 +183,14 @@ pub fn open_viewed_replay(
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         return Ok(Opened::Refused(why));
     }
-    let mut unchecked = crate::mods::unchecked(made_with, weigh);
-    if let Some(why) = race
+    let questions = crate::mods::unchecked(made_with, weigh);
+    // What is not here as the race had it: in the log's words, and in the player's language.
+    let mut unchecked: Vec<String> = questions
+        .iter()
+        .map(rc2k_core::mods::record::Question::log_text)
+        .collect();
+    let mut asked: Vec<String> = questions.iter().map(crate::mods::question_text).collect();
+    if let Some((mod_id, why)) = race
         .replay
         .v2()
         .lock()
@@ -192,12 +198,16 @@ pub fn open_viewed_replay(
         .as_ref()
         .and_then(|e| e.program.as_ref())
         .filter(|_| !weighing.course_kept)
-        .and_then(|p| p.check_host().err())
+        .and_then(|p| Some((p.mod_id.clone(), p.check_host().err()?)))
     {
         unchecked.push(format!("its course {why}"));
+        asked.push(crate::notices::text_with(
+            rc2k_core::strings::own::id::REPLAY_COURSE_DIFFERS,
+            &crate::mods::shown_name(&mod_id),
+        ));
     }
     if !unchecked.is_empty() {
-        if !watch_unchecked(&unchecked) {
+        if !watch_unchecked(&asked) {
             crate::program_log::log(&format!(
                 "replay not watched: not here as its race had them: {}",
                 unchecked.join(", ")

@@ -439,12 +439,16 @@ fn wait_out(
 type Waiter<'a> =
     &'a mut dyn FnMut(course_build::Building) -> Result<course_build::Building, Refused>;
 
-/// Whether the player watches a replay whose course is not the recorded one (`why`): asked, No
-/// to begin with.
-fn ask_watch_anyway(why: &str) -> bool {
+/// Whether the player watches a replay whose course, built by the program of the mod `mod_id`, is
+/// not the recorded one: asked in the player's language (the reason is the log's), No to begin
+/// with.
+fn ask_watch_anyway(mod_id: &str) -> bool {
+    use rc2k_core::strings::own::id;
+    let differs =
+        crate::notices::text_with(id::REPLAY_COURSE_DIFFERS, &crate::mods::shown_name(mod_id));
     crate::error_dialog::ask_yes_text(
-        rc2k_core::strings::own::id::DIALOG_NOTICE,
-        &crate::notices::text_with(rc2k_core::strings::own::id::REPLAY_MODS_UNCHECKED, why),
+        id::DIALOG_NOTICE,
+        &crate::notices::text_with(id::REPLAY_MODS_UNCHECKED, &differs),
         0,
     )
 }
@@ -476,7 +480,7 @@ pub fn build(
     let watch_anyway = std::cell::Cell::new(chosen.may_differ);
     let differs = |why: String| -> Result<(), Refused> {
         let why = format!("the race {why}");
-        if !watch_anyway.get() && chosen.expect.is_some() && ask_watch_anyway(&why) {
+        if !watch_anyway.get() && chosen.expect.is_some() && ask_watch_anyway(&chosen.mod_id) {
             watch_anyway.set(true);
         }
         if watch_anyway.get() {

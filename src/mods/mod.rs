@@ -1667,8 +1667,32 @@ pub fn report(
 pub fn unchecked(
     made_with: &[ModRecord],
     weigh: rc2k_core::mods::record::Weigh<'_>,
-) -> Vec<String> {
+) -> Vec<rc2k_core::mods::record::Question> {
     report(made_with, weigh).questions()
+}
+
+/// The name the mods page shows for the mod `id`; its id when it is not installed.
+pub fn shown_name(id: &str) -> String {
+    rows()
+        .into_iter()
+        .find(|row| row.id == id)
+        .map_or_else(|| id.to_owned(), |row| row.name)
+}
+
+/// What the question before a replay is watched says of the mod `question` names, in the
+/// player's language.
+pub fn question_text(question: &rc2k_core::mods::record::Question) -> String {
+    use rc2k_core::strings::own::id;
+    let name = shown_name(question.id.as_str());
+    match &question.here {
+        Some(here) => crate::notices::text_with(id::REPLAY_MOD_CHANGED, "{}")
+            .replacen("{}", &name, 1)
+            .replacen("{}", &question.version, 1)
+            .replacen("{}", here, 1),
+        None => crate::notices::text_with(id::REPLAY_MOD_NOT_HERE, "{}")
+            .replacen("{}", &name, 1)
+            .replacen("{}", &question.version, 1),
+    }
 }
 
 /// What the mods installed say about a replay or a saved game made with `made_with`, weighed as
