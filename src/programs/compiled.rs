@@ -16,6 +16,8 @@
 //!   another count than the interpreter's (its own internal instructions); allowances and costs are
 //!   the interpreter's units, turned into the engine's and back at a measured rate
 //!   ([`GAME_UNITS_PER_OPERATORS`]);
+//! - a float result that is not a number is the canonical one, whatever the processor makes of it,
+//!   so that a program's output is the same bytes on every machine and on both engines;
 //! - the call's time and the player's cancel are looked at whenever the engine's epoch has moved
 //!   on, at the start of each function and the head of each loop: a thread moves it on every
 //!   [`TICK`] of the clock while a call runs, and sleeps while none does. The tick only wakes the
@@ -148,6 +150,9 @@ fn engine_config(metering: Metering) -> Config {
             true,
         )
         .consume_fuel(metering == Metering::Engine)
+        // A float result that is not a number is the one canonical value, as the interpreter
+        // gives it: processors differ in its sign and payload, which a program can read.
+        .cranelift_nan_canonicalization(true)
         // The module's data is copied into its memory by the engine's start-up code, which counts
         // as the module's own code does, on every system: a copy-on-write image of the data,
         // which Linux alone has, would leave the start-up code out there and make a module's

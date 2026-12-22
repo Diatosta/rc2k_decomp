@@ -1,0 +1,11 @@
+# The connected rally's own words, in English (the mod's default language).
+name = "Connected rally"
+description = "The road builder of the connected rally as a course builder program (the stages of a rally joined by generated road), and its join editor, a mode of the stage editor."
+route_bar = "Route bar"
+
+[damage]
+label = "Damage"
+stage = "As a stage (a sixth)"
+third = "A third"
+half = "A half"
+full = "Full"

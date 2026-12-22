@@ -222,6 +222,7 @@ pub(crate) mod tests {
             commands: vec![],
             panels: vec![],
             overlays: vec![],
+            places: None,
             host_edits: HostEdits(0),
         }
     }

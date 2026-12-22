@@ -25,6 +25,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **A history of what the editor said**; a refusal shows beside the mouse: [The shelf, the status bar and the rest](Stage-editor-windows#the-shelf-the-status-bar-and-the-rest).
 - **One undo timeline** for every tool: [Blender-style keys](Stage-editor-windows#blender-style-keys).
 - **A gamepad** flies the camera and picks with a cursor at the screen's centre: [Gamepad](Stage-editor#gamepad).
+- **The undo history survives a test drive**, with the picks, the tool and the view: [Test drive](Stage-editor-windows#test-drive).
 
 ## Picking and changing faces
 
@@ -65,6 +66,8 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Streams**: a bed, banks and water with pictures of their own, passing under a road as a small bridge: [The stream line](Stage-editor-lines#the-stream-line).
 - **Presets a mod ships** for walls, roads and streams: [Presets a mod ships](Stage-editor-lines#presets-a-mod-ships).
 - **Lines are grabbed (G), joined and reversed**, and a right-click menu is the line's own: [Lines](Stage-editor-lines#lines).
+- **New line buttons** (Road, Wall, Poles, Stream) start a line at the next click, wherever it lands: [Laying and editing a line](Stage-editor-lines#laying-and-editing-a-line).
+- **A new wall snaps on new land**: its reach is the size of the land's faces, and a point with no corner in reach is laid where it is: [Solid walls and the ground under them](Stage-editor-lines#solid-walls-and-the-ground-under-them).
 
 ## Roads
 
@@ -90,6 +93,8 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Kerbs and sidewalks turn the corner** by a kerb radius each end sets: [Kerb radius and junction blend](Stage-editor-junctions#kerb-radius-and-junction-blend-per-end).
 - **Two lines are joined**, and a road's end is attached to another road and follows it: [Joining two lines](Stage-editor-junctions#joining-two-lines), [Attaching a road's end to another road](Stage-editor-junctions#attaching-a-roads-end-to-another-road).
 - **Which road runs through a junction** can be chosen: [Which road runs through a junction](Stage-editor-junctions#which-road-runs-through-a-junction).
+- **A new road started beside another** is offered that road's junction (T, Fork, Crossroads): [A new road started beside another](Stage-editor-junctions#a-new-road-started-beside-another).
+- **Evenly shaped faces** round a junction, and no picture drawn out over a sliver: [How a junction is laid](Junction-laying).
 
 ## Saving, new stages, maps, sections, pace notes
 
@@ -116,6 +121,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **The editor's own tools work in a mode**: picking, moving, the knife, paint, the Lines tool, new objects, light shafts: [The connected rally's join editor](Connected-join-editor#the-connected-rallys-join-editor).
 - **Changes the course is not built with yet are counted** over the view, and the course is built again on request: [Editor modes](Program-editor-modes).
 - **A race on a mod's built course drives the edits** of its editor mode: [Editor modes](Program-editor-modes).
+- **A mode's places**: a mode lists places to go to (the join editor its joins) in the Item panel and on the map, and PageDown and PageUp go through them: [A mode's places](Stage-editor#a-modes-places).
 
 ## The connected rally's road builder
 

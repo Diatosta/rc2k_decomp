@@ -54,6 +54,13 @@ The new line is a secondary road. Its first point is **attached** to the point y
 - The side road meets the road at the angle between its direction and the road's direction at the arc's middle. Going straight on, that is half the bend's turn, so a bend of less than 80 degrees is refused with the angle.
 - A corner with a sidewalk needs room for the sidewalk inside the arc.
 
+### A new road started beside another
+
+**New line: Road** starts a new road at the next click wherever it lands, on another road's curve too. When that first point is within 30 m of a point of another road line, the top of the Item panel offers that point's junction: **T**, **Fork** and **Crossroads** (greyed, with the reason, where the junction palette would refuse it).
+
+- Press one: the junction is placed on that point as the Point tab's Junctions row does, its side road leaving on the side you clicked, and the one-point road is taken away in the same undo step.
+- Ignore it: the next clicks lay the new road as drawn.
+
 ## Secondary roads and junctions
 
 The first road line of a stage is its **main road**: the route, the timed places, the replay cameras, the map and the computer drivers' line are its. Every later road line is a **secondary road**: the same road, verges and ground, with its own sections and sidewalks, and **no route**.

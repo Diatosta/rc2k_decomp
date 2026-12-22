@@ -225,6 +225,23 @@ orange), and the outline of the top reference picture while it is shown.
 The window is moved by its title bar and resized by its corner like the others, and stays inside the display. Whether it
 is open is kept between runs in `var/rc2k_editor_map.toml`, its place and size in the debug UI's own settings.
 
+### A mode's places
+
+A mod's mode may list **places** to go to: the connected rally's join editor lists the course's joins ("Join 41-42",
+in the order driven, each with how many hand-made entries the document has for it), the markers sample its markers. They
+are in a list at the top of the Item panel's sections (under the mode's title for them, "Go to a join"), with
+**Previous** and **Next** above it, and marked on the map window with their names (a dot, a tick the way the place
+looks, and the name; the place gone to last in green).
+
+| Input | Does |
+| --- | --- |
+| **go**, or a click on a place's name | Puts the camera behind the place and above it (24 m back, 10 m up), looking at it along its way: at a join, behind the first stage's finish looking along the road to the next stage |
+| A click on a mark of the map | The same, for that place |
+| PageDown, PageUp (Next place, Previous place) | The next and the previous place of the list, round from the last to the first |
+
+The place gone to last is kept for each course in `var/rc2k_editor_places.toml`: when the mode opens on that course
+again, the camera goes back there. How a mode lists its places: [Program editor modes](Program-editor-modes#places).
+
 ### Gamepad
 
 With a gamepad connected a cross is drawn at the middle of the screen: it is the cursor.

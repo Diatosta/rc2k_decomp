@@ -66,7 +66,7 @@ pub fn begin(switches: &Switches) -> Result<(), String> {
             ("--encoder", switches.encoder.is_some()),
             ("--from", switches.from_cs.is_some()),
             ("--to", switches.to_cs.is_some()),
-            ("--mod-hud", switches.mod_hud),
+            ("--no-mod-hud", switches.no_mod_hud),
             ("--hud", switches.hud_bits.is_some()),
         ] {
             if given {

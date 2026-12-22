@@ -232,7 +232,7 @@ impl ListItem {
 /// | [`Widget::Ask`] | Enter, then the answer | [`PageValue::Bool`] |
 ///
 /// A page has at most [`MAX_PAGE_WIDGETS`](crate::limits::MAX_PAGE_WIDGETS) widgets. All its
-/// texts together are at most [`MAX_PAGE_TEXT_BYTES`](crate::limits::MAX_PAGE_TEXT_BYTES) bytes.
+/// texts together are at most [`MAX_PAGE_TEXT_CHARS`](crate::limits::MAX_PAGE_TEXT_CHARS) characters.
 /// The rows of all its lists and tables together are at most
 /// [`MAX_LIST_ITEMS`](crate::limits::MAX_LIST_ITEMS). A page over any of these is refused
 /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
@@ -245,7 +245,7 @@ impl ListItem {
 pub enum Widget {
     /// A paragraph of plain text, not worked by the player.
     ///
-    /// 1 to [`MAX_PAGE_TEXT_BYTES`](crate::limits::MAX_PAGE_TEXT_BYTES) characters. A new line
+    /// 1 to [`MAX_PAGE_TEXT_CHARS`](crate::limits::MAX_PAGE_TEXT_CHARS) characters. A new line
     /// (`\n`) is allowed. The game breaks the text into lines to fit the screen, one row each.
     Text(String),
     /// Rows of a list: each row has a label, a value and a token, and the player picks one.

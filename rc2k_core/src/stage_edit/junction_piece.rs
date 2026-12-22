@@ -83,6 +83,9 @@ const LEVEL: f64 = 0.25;
 const THIN: f64 = 0.005;
 /// Two corners of the piece no further apart than this, in metres, are one.
 const WELD: f64 = 0.01;
+/// A band's line beside an arm's edge that comes nearer than this to the place where it turns the
+/// corner in one place ends there, in metres (two corners nearer would lay a sliver between them).
+const TURN_SNAP: f64 = 0.05;
 /// Lengths and areas under these are nothing, in metres and square metres.
 const HAIR: f64 = 1.0e-4;
 const NO_AREA: f64 = 1.0e-5;
@@ -1365,6 +1368,19 @@ pub(super) fn build(
                         1.0 / (1.0 - lean * lean).max(1.0e-9),
                     ),
                 )
+            })
+            .collect();
+        // (A line that turns a hair from where it ends on an arm's end line, a sharp corner at the
+        // end line found along the chords of the roads, turns there: the corner is one for both
+        // arms, not two a centimetre apart with a sliver between.)
+        let turned: Vec<V2> = turned
+            .into_iter()
+            .enumerate()
+            .map(|(j, t)| {
+                [from[j], to[j]]
+                    .into_iter()
+                    .find(|&e| length(sub(t, e)) <= TURN_SNAP)
+                    .unwrap_or(t)
             })
             .collect();
         // Where line `j` of the strip is at place `i`.

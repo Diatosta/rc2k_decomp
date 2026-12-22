@@ -76,7 +76,7 @@ Each HUD piece has its own reserve of instructions, and its own count of failure
 | The reserve, full when the program starts | 8 000 000 | `HUD_FUEL_RESERVE` |
 | The reserve after the program is made again, at least | 2 000 000 | `HUD_FUEL_RESERVE_AFTER_RESTART` |
 | Times the reserve may run dry before it has filled again | under 2 | `HUD_RESERVE_RUNS_DRY_TO_STOP` |
-| Failed calls that switch the piece off | 3 of its last 120 | `HUD_FAILURES_TO_STOP`, `HUD_FAILURE_WINDOW` |
+| Failed calls that switch the piece off | 3 of its last 120 | `HUD_FAILURES_TO_STOP`, `HUD_FAILURE_WINDOW_CALLS` |
 
 - **The reserve fills again.** A call that runs under the allowance puts back what it left, up to the full reserve. So
   a piece whose calls average under the allowance never runs out, whatever its larger jobs once in a while.
@@ -157,7 +157,7 @@ cap of 1.5 ms.
 | Cars a HUD call is told of | 8 |
 | Timed places told, damage gauges, splits | 256, 51, 64 |
 | Debug buttons, marks | 128, 128 |
-| Debug title, label | 32 bytes, 40 bytes |
+| Debug title, label | 32 characters, 40 characters |
 | Race players, opponents, stages in a list | 4, 7, 32 |
 | Records key | 64 bytes |
 | Game screen title, question | 32 characters, 64 characters |

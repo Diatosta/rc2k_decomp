@@ -328,9 +328,9 @@ pub const SWITCHES: &[Switch] = &[
         Group::Machine,
     ),
     switch(
-        "--mod-hud",
+        "--no-mod-hud",
         None,
-        "draw the mods' HUD in the video of --render-replay (without it the video has none, as it always had)",
+        "leave the mods' HUD out of the video of --render-replay (without it the video shows the mods' HUD pieces that are on, as the viewer does)",
         Group::Machine,
     ),
     switch(

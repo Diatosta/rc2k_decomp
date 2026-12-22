@@ -436,8 +436,8 @@ once for each race and when the mods change, for every mod in force whose progra
 course, or the course of a mod that depends on it), telling it the timed places (`CourseIn`, without cars). The answer
 (a `DebugSection`) is:
 
-- a title of at most 32 bytes;
-- at most 128 buttons, each a label (at most 40 bytes of plain text) and a checkpoint: the button puts the first
+- a title of at most 32 characters;
+- at most 128 buttons, each a label (at most 40 characters of plain text) and a checkpoint: the button puts the first
   player's car on that checkpoint, as the tab's own do;
 - at most 128 marks, each a label, a checkpoint and a colour: a dot on the tab's plan, listed under the section.
 

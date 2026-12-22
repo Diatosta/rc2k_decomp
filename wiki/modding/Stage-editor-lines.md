@@ -19,7 +19,7 @@ The tool works in any stage. While a mod's mode is open (a course a mod's progra
 
 | To | Do this |
 | --- | --- |
-| Start a line | Click the ground. It starts a wall; for a row of objects or a stream choose "poles" or "streams" under "The next click starts:" first. |
+| Start a line | Press a button of the Item panel's **New line** row (Road, Wall, Poles, Stream) and click the ground: the line starts there, on another line's curve too. The button stays pressed until that click (the status line says so; Escape lets go of it). It lets go of the line that was chosen, so a click beside a road starts a new road and does not choose or lengthen that one. With no line chosen and no button pressed, a click starts a wall (the road, on a new stage that has none). |
 | Add a point at the end | Click the ground again. |
 | Put a point into the line | Click the line's curve. |
 | Move a point | Drag it; the other chosen points move with it. |
@@ -282,11 +282,12 @@ How the ground gets its bits depends on **Snap to the ground's corners**, a togg
 
 **With Snap on, the wall runs along the ground's edges and cuts nothing.**
 
-- Each point you click or drag goes to the nearest corner of a ground face within the **reach** (5 m to start with). A corner on the ground's boundary counts, such as the foot of an existing wall, so the new wall meets it exactly.
+- Each point you click or drag goes to the nearest corner of a ground face within the **reach**. A new wall's reach is 16 m on a stage made with New stage (the size of its land's largest faces, so a point laid anywhere finds a corner) and 5 m on a game's stage; a wall already made keeps its own. A corner on the ground's boundary counts, such as the foot of an existing wall, so the new wall meets it exactly.
 - Between two points the fence follows the ground's edges from corner to corner, keeping as near as it can to the line you drew. The preview shows the way before you Apply, in blue.
 - The two faces beside each edge are made again just as they were, with the wall bits, so the road and the verge show exactly their pictures. A stretch over the ground's boundary has one face beside it and is not solid.
 - The wall's posts are the ground's corners it runs over, not a post every spacing.
-- Where no way over edges joins two points' corners (or a point has no corner in reach), that stretch is ringed in red and Apply is refused: "no way over the ground's edges joins points N and M: add a point between them or turn Snap off".
+- A point with no corner of the ground within the reach is laid on the ground where it is, as a point not snapped is: the stretches to and from it run straight and cut the ground they cross. The first such point of a line is told in the status line.
+- Where no way over edges joins two points' corners, that stretch is ringed in red and Apply is refused: "no way over the ground's edges joins points N and M: add a point between them or turn Snap off".
 - The bits are not used where they would make a wall somewhere else (a face on both sides of the line, or one that meets a face with the other bit across an edge the line is not on). The wall is then not solid there.
 
 So a fence along the side of a road needs two rough clicks near its corners.
@@ -348,7 +349,7 @@ A stream has three parts:
 
 To make one:
 
-1. Choose "streams" under *The next click starts* (or "Next line is a stream" in the command palette).
+1. Press **New line: Stream** (or "Next line is a stream" in the command palette).
 2. Click the ground for each point.
 3. Press Apply (Enter).
 

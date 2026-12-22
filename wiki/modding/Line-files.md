@@ -134,6 +134,8 @@ stage; the editor says so and writes the new keys at its next save, and `made_fo
 
 A **section** (`[line.points.section]`) starts at a point (the first point's is the road's first section) and sets, from there on:
 
+The driver's right and left are as one drives along the line from its first point towards its last.
+
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
 | `road`, `verge` | a look | needed | The pictures from here on. |

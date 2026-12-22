@@ -226,6 +226,20 @@ impl RouteFrame {
     }
 }
 
+/// How far along the road from a join's first end (the first stage's finish) its view looks, in
+/// metres.
+pub const JOIN_LOOK_AHEAD: f64 = 30.0;
+
+impl RouteFrame {
+    /// A view of the join `join`: the first stage's finish (its last checkpoint, with its height)
+    /// and the place [`JOIN_LOOK_AHEAD`] metres on along the route that the view looks toward.
+    pub fn join_view(&self, join: usize) -> Option<([f64; 3], [f64; 3])> {
+        let (at, _) = self.place_at(join, 0.0)?;
+        let (toward, _) = self.place_at(join, JOIN_LOOK_AHEAD)?;
+        Some((at, toward))
+    }
+}
+
 /// Half the length of the stretch an entry made at a place is about, in metres.
 pub const STRETCH_HALF: f64 = 10.0;
 
@@ -361,6 +375,22 @@ mod tests {
             ],
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_join_is_seen_from_its_first_stages_finish_along_the_road() {
+        let f = frame()
+            .with_heights((0..10).map(f64::from).collect())
+            .unwrap();
+        // Join 0 starts at checkpoint 2 (20 m, height 2) and looks 30 m on, to 50 m (height 5).
+        let (at, toward) = f.join_view(0).unwrap();
+        assert_eq!(at, [20.0, 2.0, 0.0]);
+        assert_eq!(toward, [50.0, 5.0, 0.0]);
+        // The last join looks past the route's end: the route's end.
+        let (at, toward) = f.join_view(1).unwrap();
+        assert_eq!(at[0], 60.0);
+        assert_eq!(toward[0], 90.0);
+        assert!(f.join_view(2).is_none());
     }
 
     #[test]

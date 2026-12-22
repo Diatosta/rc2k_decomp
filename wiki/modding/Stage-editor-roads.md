@@ -6,7 +6,7 @@ The road line of the Lines tool: the stage's road, its heights, the land beside 
 
 ## The road line
 
-In a stage made with **New stage** (flat ground, a straight road), choose "the road" under *The next click starts* and lay a line of points. The line is the middle of the stage's road. It lies on the stage's plane and may go beyond the ground the new stage has, which is only a strip. The tool draws the road's edge and its verge's along the line.
+In a stage made with **New stage** (flat ground, a straight road), press **New line: Road** and lay a line of points. The line is the middle of the stage's road. It lies on the stage's plane and may go beyond the ground the new stage has, which is only a strip. The tool draws the road's edge and its verge's along the line.
 
 **Apply makes the whole stage again around the line**: the road and its ground, the route, the gates, the replay cameras and the route map.
 
@@ -344,6 +344,8 @@ The pictures and fades are saved in the line's document: the strip's look has `s
 ## Sections: the road changing along the line
 
 Every look of a road line belongs to a **section**: a stretch of the road from one point to the next point that starts a section. Every road line has a first section at its point 1, made with the line; it cannot be taken away.
+
+**Right and left** in a section (the ground, the land, the sidewalks and their own sides when they differ) are the sides of a driver going along the line **from point 1 towards its last point**: the side the orange **Right** arrow of the Point box's junction row points to. Lines tied to a road (walls along roads) and the Sculpt tool's road bumps count their sides the same way.
 
 **The Section tab** of the Item panel is the one place for the looks, and for the ready-made road looks. What it shows depends on what is chosen:
 

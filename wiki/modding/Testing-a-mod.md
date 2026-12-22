@@ -173,7 +173,7 @@ file, `cbf29ce484222325` (pictures are looks and are not hashed).
 | Switch or variable | What it does |
 | --- | --- |
 | `--mod-dev` | Watches the `.wasm` file of the **interface programs** of the mods in **folders**: the file's size and time are looked at about once a second, and a changed file is read, its instance dropped (its memory is lost; the mod's store is kept) and made again from the new file at the next call, in a menu or in a race. A mod in a zip is not watched, nor is a course builder, nor any other file. A file that is gone, does not load or does not start stops the mod's programs with a notice, until the file changes again. |
-| `--mod-hud` | With `--render-replay`: the video shows the HUD pieces of the mods the player has on. Without it a rendered video has no mod HUD. |
+| `--no-mod-hud` | With `--render-replay`: the video leaves out the HUD pieces of the mods the player has on. Without it a rendered video shows them, as the viewer does. |
 | `--mode arcade --level 7` to `12` | Starts the arcade at a level of the mods' rallies (the first six levels the mods in force make). |
 | `RC2K_SNAPSHOT_CHECK` | Any value, in any build: each frame, the figures a HUD program is given about a view (speed, gear, place, stage time) are compared with what the game's own panel shows, and a difference is logged as `snapshot: view <n> <what>: snapshot <a>, panel <b>`. Silent when they agree. |
 

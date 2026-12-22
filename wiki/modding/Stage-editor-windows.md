@@ -254,8 +254,9 @@ drive is never ticked: it is done each time. **Fold** shortens the strip to a li
 ### Test drive
 
 **Test drive** (F9, the "6 Test drive" button of the strip, or the command palette) saves the stage, closes the editor, races the stage as a time trial and opens the editor
-again on it, at the camera and with the tool it had, when Escape leaves the race (Escape leaves at once, without the quit question; the undo history starts again from the
-saved stage). The car starts from the checkpoint nearest where the camera looks when that is within 60 m of the road, else from the start line. The race is the
+again on it as it was when Escape leaves the race (Escape leaves at once, without the quit question): every undo and redo step, the road lines' Apply history, the
+unsaved marks, the picks, the tool, the windows and the view. The save before the race marks the steps saved, so undoing past it marks the stage unsaved again; a race
+left any other way (finished, retired, or ended by a refusal of the game's) comes back the same way. The car starts from the checkpoint nearest where the camera looks when that is within 60 m of the road, else from the start line. The race is the
 game's own on the saved files (a mod the editor made is switched on for it); it makes no record. It is refused with the reason for a stage not made yet, a mod that is
 switched off (the message names the way on: the strip's "5 Mod on" button for a stage of a mod, the options menu's mods page for a game stage's edits; the key 5 is the Sculpt tool's, not this step) and a course a mod's program builds.
 
@@ -332,10 +333,10 @@ whole-stage view.
 | New object tool | 3 | puts objects on the ground |
 | Lines tool | 4 | walls, fences, poles and roads drawn as lines |
 | Apply the line |  | builds the line being edited (the Lines tool; Enter does it in the view) |
-| Next line is the road |  | the Lines tool is up and the next click starts the road line |
-| Next line is a wall |  | the Lines tool is up and the next click starts a wall line |
-| Next line is poles |  | the Lines tool is up and the next click starts a row of poles |
-| Next line is a stream |  | the Lines tool is up and the next click starts a stream line (a channel cut into the ground and laid with water) |
+| Next line is the road |  | the Lines tool is up and the next click starts a new road, wherever it lands |
+| Next line is a wall |  | the Lines tool is up and the next click starts a new wall line, wherever it lands |
+| Next line is poles |  | the Lines tool is up and the next click starts a new row of poles, wherever it lands |
+| Next line is a stream |  | the Lines tool is up and the next click starts a new stream line (a channel cut into the ground and laid with water), wherever it lands |
 | Sculpt tool | 5 | raises and lowers the ground |
 
 **Edit**
@@ -429,6 +430,8 @@ whole-stage view.
 | --- | --- | --- |
 | Frame the picked face | F | the camera in front of the picked face |
 | Show the problem | Shift+P | the camera at the place a refused road line is at fault |
+| Next place | PageDown | the camera at the next place the open mod mode lists (the next join of a connected course) |
+| Previous place | PageUp | the camera at the place before in the open mod mode's list |
 | Camera behind the car | C | puts the camera behind the car |
 | Place the car | P | click the ground or the road to put the car there; P or Escape leaves |
 | Fly faster | Keypad + | the next flying speed |

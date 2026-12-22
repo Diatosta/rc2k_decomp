@@ -947,6 +947,7 @@ pub enum EditorCallIn {
     PanelEvent(PanelEventIn),
     Overlay(OverlayIn),
     Translate(TranslateIn),
+    Places(super::places::PlacesIn),
 }
 
 fn write_object(out: &mut Out, o: &PutObject) {
@@ -1119,6 +1120,7 @@ impl EditorCallIn {
             EditorCallIn::PanelEvent(_) => tag::IN_EDITOR_PANEL_EVENT,
             EditorCallIn::Overlay(_) => tag::IN_EDITOR_OVERLAY,
             EditorCallIn::Translate(_) => tag::IN_EDITOR_TRANSLATE,
+            EditorCallIn::Places(_) => tag::IN_EDITOR_PLACES,
         }
     }
 
@@ -1149,6 +1151,9 @@ impl EditorCallIn {
             }
             EditorCallIn::Overlay(o) => o.write(out),
             EditorCallIn::Translate(t) => t.write(out),
+            EditorCallIn::Places(p) => {
+                out.u32(p.document_revision).u32(p.course_revision);
+            }
         }
     }
 
@@ -1206,6 +1211,10 @@ impl EditorCallIn {
                 }),
                 tag::IN_EDITOR_OVERLAY => EditorCallIn::Overlay(OverlayIn::read(f)?),
                 tag::IN_EDITOR_TRANSLATE => EditorCallIn::Translate(TranslateIn::read(f)?),
+                tag::IN_EDITOR_PLACES => EditorCallIn::Places(super::places::PlacesIn {
+                    document_revision: f.u32()?,
+                    course_revision: f.u32()?,
+                }),
                 _ => continue,
             };
             return rec.ends(1).then_some(call);
@@ -1280,6 +1289,10 @@ mod tests {
                 section: "list".into(),
                 token: 2,
                 value: PageValue::Int(-5),
+            }),
+            EditorCallIn::Places(super::super::places::PlacesIn {
+                document_revision: 4,
+                course_revision: 11,
             }),
             EditorCallIn::Translate(TranslateIn {
                 edit: HostEditIn::Texture {

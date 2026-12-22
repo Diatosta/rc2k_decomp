@@ -62,15 +62,9 @@ pub fn check_mode(mode: &ModeSpec, mod_id: &str) -> Result<(), Refusal> {
         "label",
         check_text("label", &mode.label, MAX_LABEL_CHARS, false, false),
     )?;
-    if mode.help.len() > MAX_EDITOR_HELP_BYTES {
-        return Err(Refusal::new(format!(
-            "has an editor mode {id} with a help text of {} bytes, more than the {MAX_EDITOR_HELP_BYTES} allowed",
-            mode.help.len()
-        )));
-    }
     within(
         "help",
-        check_text("help text", &mode.help, MAX_EDITOR_HELP_BYTES, true, true),
+        check_text("help text", &mode.help, MAX_EDITOR_HELP_CHARS, true, true),
     )?;
     // On a stage of the mod's own the editor's tools change the stage itself: nothing is taken
     // over there.
@@ -314,7 +308,11 @@ fn check_panels_and_overlays(mode: &ModeSpec, id: &str) -> Result<(), Refusal> {
         "panel sections",
         mode.panels.iter().map(|p| p.id.as_str()),
     )?;
-    unique(id, "overlays", mode.overlays.iter().map(|o| o.id.as_str()))
+    unique(id, "overlays", mode.overlays.iter().map(|o| o.id.as_str()))?;
+    if let Some(places) = &mode.places {
+        check_text("places title", &places.title, MAX_LABEL_CHARS, false, false)?;
+    }
+    Ok(())
 }
 
 /// Checks a document's file name template: a relative path in the mod's data area, lower case,
@@ -370,6 +368,7 @@ mod tests {
     use rc2k_program::editor::entry::{Field, Phase};
     use rc2k_program::editor::keys::{CTRL, KeyCode};
     use rc2k_program::editor::mode::*;
+    use rc2k_program::editor::places::PlacesSpec;
     use rc2k_program::wire::Out;
 
     fn mode() -> ModeSpec {
@@ -415,6 +414,7 @@ mod tests {
             }],
             panels: vec![],
             overlays: vec![],
+            places: Some(PlacesSpec::new("Go to a join")),
             host_edits: HostEdits(0),
         }
     }
@@ -459,6 +459,18 @@ mod tests {
             m.overlays[0].tip = long.clone();
         });
         assert!(why.contains("overlay tooltip"), "{why}");
+    }
+
+    #[test]
+    fn an_empty_or_two_line_places_title_is_refused() {
+        let why = refused(mode(), |m| m.places = Some(PlacesSpec::new("")));
+        assert!(why.contains("places title"), "{why}");
+        let why = refused(mode(), |m| m.places = Some(PlacesSpec::new("a\nb")));
+        assert!(why.contains("places title"), "{why}");
+        let why = refused(mode(), |m| {
+            m.places = Some(PlacesSpec::new("x".repeat(MAX_LABEL_CHARS + 1)));
+        });
+        assert!(why.contains("places title"), "{why}");
     }
 
     #[test]
@@ -567,7 +579,7 @@ mod tests {
         for change in [
             (|m: &mut ModeSpec| m.label = String::new()) as fn(&mut ModeSpec),
             |m| m.label = "a\u{202E}b".into(),
-            |m| m.help = "x".repeat(MAX_EDITOR_HELP_BYTES + 1),
+            |m| m.help = "x".repeat(MAX_EDITOR_HELP_CHARS + 1),
             |m| {
                 let d = m.documents[0].clone();
                 m.documents.push(d);

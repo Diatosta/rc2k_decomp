@@ -251,6 +251,20 @@ fn default_reach() -> i32 {
     super::lines_follow::DEFAULT_REACH
 }
 
+/// The reach a new wall's points are taken to a ground corner within, in millimetres: on land the
+/// editor's road lines lay (`new_land`) the size of its largest faces, so a point anywhere on it
+/// finds a corner; on a stage of the game `NEW_WALL_REACH`.
+pub fn new_wall_reach(new_land: bool) -> i32 {
+    if new_land {
+        super::land_grain::DEFAULT_LAND_STEP.clamp(
+            super::lines_follow::LEAST_REACH,
+            super::lines_follow::MOST_REACH,
+        )
+    } else {
+        NEW_WALL_REACH
+    }
+}
+
 impl Default for Wall {
     fn default() -> Self {
         Self {
@@ -2399,6 +2413,20 @@ mod tests {
     }
 
     #[test]
+    fn a_new_wall_reaches_as_far_as_new_land_faces_are_wide() {
+        // On new land a point anywhere on a face finds one of its corners.
+        let new_land = new_wall_reach(true);
+        assert_eq!(new_land, super::super::land_grain::DEFAULT_LAND_STEP);
+        assert!(
+            (super::super::lines_follow::LEAST_REACH..=super::super::lines_follow::MOST_REACH)
+                .contains(&new_land)
+        );
+        assert_eq!(new_wall_reach(false), NEW_WALL_REACH);
+        // A wall read from a file keeps its own reach; Wall::default is the game stage's.
+        assert_eq!(Wall::default().reach, NEW_WALL_REACH);
+    }
+
+    #[test]
     fn a_far_point_is_refused_and_a_long_segment_samples_coarsely() {
         let far = line(&[(0, 0), (i32::MAX, i32::MAX)]);
         assert!(far.problem().unwrap().contains("world box"));
@@ -3013,13 +3041,11 @@ mod tests {
         // share, and along it.
         let mut l = line(&[(3000, 0), (10_000, 5000), (10_000, -5000)]);
         l.spec = Spec::Wall(wall);
-        let refused = build_wall(&l, &wall, &ground, &image, &all, &none).unwrap_err();
-        assert!(
-            refused.0.contains("no corner of the ground near point 1"),
-            "{refused:?}"
-        );
+        // No corner within reach: the point is laid where it is, as a free one is.
+        let laid = build_wall(&l, &wall, &ground, &image, &all, &none).unwrap();
         l.points[0].free = true;
         let made = build_wall(&l, &wall, &ground, &image, &all, &none).unwrap();
+        assert_eq!(laid, made);
         // The free stretch (8.6 m) has posts at most 4 m apart (two pieces of 4.3 m); the edge's
         // stretch is one piece.
         let pieces = made.faces.iter().filter(|f| f.look.kind & 8 != 0).count();

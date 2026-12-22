@@ -23,6 +23,21 @@ use serde::{Deserialize, Serialize};
 
 /// Millimetres in a metre.
 const MM: f64 = 1000.0;
+
+/// The side of a section on the right of a driver going along the road from its first point
+/// towards its last (the section's own numbering: `walk`, `land`, `Sides::has`).
+pub const RIGHT: usize = 0;
+/// The side of a section on that driver's left.
+pub const LEFT: usize = 1;
+
+/// The cross-section's side (`Cross`, numbered by its offsets) of the section's side `side`, and
+/// the other way round. The course has x to the right and z ahead, and the positive offsets lie a
+/// quarter turn anticlockwise from the way on the plan (`road_line::side_of`): on the driver's
+/// left. So the cross-section's side 0 is the section's `LEFT` and its side 1 the `RIGHT`.
+pub const fn by_offsets(side: usize) -> usize {
+    1 - side
+}
+
 /// The metres over which a section's measures ease in from the section before it, at the most.
 pub const EASE: f64 = 12.0;
 /// How near a way is to a section's start to be the same place, in metres.
@@ -163,7 +178,7 @@ impl Sides {
         }
     }
 
-    /// Whether the side (0 the positive offsets, the driver's right; 1 the left) has a sidewalk.
+    /// Whether the side (`RIGHT` or `LEFT`, as the driver has them) has a sidewalk.
     pub fn has(self, side: usize) -> bool {
         matches!(
             (self, side),
@@ -538,8 +553,9 @@ pub struct SideCross {
     pub kerb_turn: PictureTurn,
 }
 
-/// The road's cross-section at a place: the looks and the measures in metres. The sides are the
-/// positive offsets (0, the driver's right) and the negative ones (1, the left).
+/// The road's cross-section at a place: the looks and the measures in metres. Its sides are
+/// numbered by the offsets: 0 the positive ones, on the driver's left, 1 the negative ones, on the
+/// right (`by_offsets` gives the section's side of each).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cross {
     pub road: Look,
@@ -734,7 +750,7 @@ impl Along {
             amount: 0,
             road: road_blend::changed(was.road.texture, now.road.texture),
             verge: road_blend::changed(was.verge.texture, now.verge.texture),
-            sidewalk: [sidewalk(0), sidewalk(1)],
+            sidewalk: [0, 1].map(|n| sidewalk(by_offsets(n))),
         };
         if ahead.road.is_none() && ahead.verge.is_none() && ahead.sidewalk == [None, None] {
             return None;
@@ -827,24 +843,22 @@ impl Along {
                 f64::from(now.verge_width) / MM,
                 t,
             ),
-            ground: [
-                mix(
-                    f64::from(before.ground_right) / MM,
-                    f64::from(now.ground_right) / MM,
-                    t,
-                ),
-                mix(
-                    f64::from(before.ground_left) / MM,
-                    f64::from(now.ground_left) / MM,
-                    t,
-                ),
-            ],
+            ground: [0, 1].map(|n| {
+                let ground = |s: &RoadSection| {
+                    f64::from(if by_offsets(n) == RIGHT {
+                        s.ground_right
+                    } else {
+                        s.ground_left
+                    }) / MM
+                };
+                mix(ground(&before), ground(&now), t)
+            }),
             land: [0, 1].map(|n| SideLandAt {
-                before: before.land(n),
-                now: now.land(n),
+                before: before.land(by_offsets(n)),
+                now: now.land(by_offsets(n)),
                 t,
             }),
-            sides: [side(0), side(1)],
+            sides: [0, 1].map(|n| side(by_offsets(n))),
             turns: now.turns,
             fades: now.fades,
             ahead,
@@ -956,7 +970,7 @@ mod tests {
         section.set_walk(1, left);
         assert_eq!(section.walk(0).look, look(12), "the right keeps its own");
         let at = Along::new(&road(), &[(0.0, section)]).at(50.0, 50.0);
-        let (right, left_side) = (at.sides[0], at.sides[1]);
+        let (right, left_side) = (at.sides[by_offsets(RIGHT)], at.sides[by_offsets(LEFT)]);
         assert_eq!((right.look, right.kerb_look), (look(12), look(12)));
         assert_eq!((left_side.look, left_side.kerb_look), (look(21), look(22)));
         assert_eq!((right.width, left_side.width), (2.0, 3.0));
@@ -1107,10 +1121,13 @@ mod tests {
             },
             ..town()
         };
+        // The cross-section counts its sides by the offsets: the positive ones (0) are the
+        // driver's left.
+        assert_eq!((by_offsets(LEFT), by_offsets(RIGHT)), (0, 1));
         let right = Along::new(&road(), &[(0.0, one(Sides::Right))]).at(50.0, 50.0);
-        assert!(right.sides[0].present && !right.sides[1].present);
+        assert!(!right.sides[0].present && right.sides[1].present);
         let left = Along::new(&road(), &[(0.0, one(Sides::Left))]).at(50.0, 50.0);
-        assert!(!left.sides[0].present && left.sides[1].present);
+        assert!(left.sides[0].present && !left.sides[1].present);
     }
 
     #[test]
@@ -1171,9 +1188,11 @@ mod tests {
         let before = along.at(50.0, 50.0);
         assert_eq!(before.ground, [32.0, 32.0]);
         let half = along.at(100.0 + EASE / 2.0, 101.0);
-        assert!(half.ground[0] < 32.0 && half.ground[0] > 0.0);
+        let right = half.ground[by_offsets(RIGHT)];
+        assert!(right < 32.0 && right > 0.0);
         let after = along.at(100.0 + EASE, 100.0 + EASE + 1.0);
-        assert_eq!(after.ground, [0.0, 10.0]);
+        // (The cross-section's sides: the driver's left first.)
+        assert_eq!(after.ground, [10.0, 0.0]);
         section.ground_left = 49_000;
         assert!(section.problem("s").unwrap().contains("ground"));
     }
