@@ -42,6 +42,9 @@ use crate::math::portable;
 pub(super) const ROW: f64 = 8.0;
 /// How far beyond the place it needs an arm's end line is asked for, in metres.
 pub(super) const END_MARGIN: f64 = 0.5;
+/// The furthest from an aslant end line, in metres, that an arm's bands turn from lying along it
+/// to lying square to the road.
+const SLANT_RUN: f64 = 2.0 * ROW;
 /// The length a sidewalk narrows to nothing over once it is round a corner whose other road has
 /// none, in metres.
 pub(super) const TAPER: f64 = 1.5;
@@ -1214,21 +1217,25 @@ pub(super) fn build(
             } if radius - widest >= LEAST_BAND_RADIUS => run[second_starts] - run[first_ends],
             _ => 0.0,
         };
-        // How far a band has changed along the first arm's edge, from its end line to the corner,
-        // and along the second arm's, from the corner to its end line: all the edge's length, so
-        // that the band beyond it moves over as gently as the arm allows.
+        // Where a band only one arm has cannot go round the corner it keeps its width along that
+        // arm's edge and ends over the last `TAPER` metres before the corner (the band of the arm
+        // after the corner begins over its first `TAPER` metres after it), as a band that ends
+        // round a corner does: not narrowed along the whole edge, which on a long arm would leave
+        // a kerb as steep as a wall.
         let before_corner = |i: usize| -> f64 {
-            if i >= first_ends || run[first_ends] <= HAIR {
+            let over = run[first_ends].min(TAPER);
+            if i >= first_ends || over <= HAIR {
                 1.0
             } else {
-                run[i] / run[first_ends]
+                ((run[i] - (run[first_ends] - over)) / over).clamp(0.0, 1.0)
             }
         };
         let after_corner = |i: usize| -> f64 {
-            if i <= second_starts || whole - run[second_starts] <= HAIR {
+            let over = (whole - run[second_starts]).min(TAPER);
+            if i <= second_starts || over <= HAIR {
                 0.0
             } else {
-                (run[i] - run[second_starts]) / (whole - run[second_starts])
+                ((run[i] - run[second_starts]) / over).clamp(0.0, 1.0)
             }
         };
         let gone = |band: usize, i: usize| -> f64 {
@@ -1306,10 +1313,14 @@ pub(super) fn build(
                     whole - run[second_starts],
                 )
             };
-            if all <= HAIR {
+            // (The way along an aslant end line turns to the square over the edge, but no further
+            // than `SLANT_RUN` from the end line: along a longer edge the road turns under the
+            // two ways, and a mix of two ways far apart is short, which narrows the bands.)
+            let over = all.min(SLANT_RUN);
+            if over <= HAIR {
                 out
             } else {
-                mix(out, slant, (left / all).clamp(0.0, 1.0))
+                mix(out, slant, (1.0 - (all - left) / over).clamp(0.0, 1.0))
             }
         };
         // Where each line turns the corner in one place: as far from each arm's edge as the line
