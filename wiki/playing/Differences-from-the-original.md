@@ -367,12 +367,12 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
 ## Replays
 
 - **The replay viewer greys its "another replay" button while it shows the last race's replay.** Opening another replay copies it over the last race's (`var/tmprpl`), so while the replay just driven is shown (the viewer opened after a race) the button cannot be chosen, as in the original: the arrow keys and the pad pass over it. The original left it out of the panel then; the button is now drawn in grey, as the other buttons that cannot be used are, so the gap in the row is explained. Save the replay first, then open another from the replays menu.
-- **A replay plays its stage the way it was driven.** The original's viewer loaded a stage the way the last race of the session had run, and the course's own way after a start of the game (its replays kept the way only in their enciphered part), so an arcade replay without the reverse cheat, or a championship replay with it, was played on the other way's checkpoints after a restart (the car drove right, being put back where the race had it every second, but its progress, the replay cameras along the racing line and the one-way scenery were the other direction's). A replay now records the way and the viewer loads the stage that way. Older replays are read from their enciphered part; an old network replay whose player had chosen another stage is refused with the reason. [Replay files](Replay-files#the-sealed-part), [Fixed bugs](Fixed-bugs#a-replay-of-a-reversed-stage-played-the-stage-forwards).
+- **A replay plays its stage the way it was driven.** The original's viewer loaded a stage the way the last race of the session had run, and the course's own way after a start of the game (its replays kept the way only in their enciphered part), so an arcade replay without the reverse cheat, or a championship replay with it, was played on the other way's checkpoints after a restart (the car drove right, being put back where the race had it every second, but its progress, the replay cameras along the racing line and the one-way scenery were the other direction's). A replay now records the way and the viewer loads the stage that way. Older replays are read from their enciphered part; an old network replay whose player had chosen another stage is refused with the reason. [Replay files](Replay-files#the-sealed-part), [Fixed bugs](Fixed-bugs-in-detail#a-replay-of-a-reversed-stage-played-the-stage-forwards).
 - **The car's messages are shown in a replay.** The original drew none while a replay played. The replay's physics runs as the race's did, so the damage and wear warnings (and the other notices a car raises) come at the same moments, and the banner shows them when the viewer's HUD pieces include the message bar (the player's own settings, or those the last race took in). Damage a car already carried into the stage raises its warnings at the stage's start, in the replay as in the race. Replays are unchanged and still compatible both ways.
 - **A replay has no length limit.** The own format held 90 minutes (5400 blocks); the index of a longer
   replay is made as long as the race, with a trailer that says so (a replay of 90 minutes or less is
   written as it always was). The tables the viewer edits with (places, cameras, undo, clipboard) grow
-  with it; a 3 hour replay takes about half a megabyte of them. The viewer's panel shows a time of an hour or more as H:MM:SS (the hundredths left out; the original's replays never reached an hour). [Replay files](Replay-files#the-file), [Fixed bugs](Fixed-bugs#the-replay-viewer-hid-the-hours-of-a-long-replays-times).
+  with it; a 3 hour replay takes about half a megabyte of them. The viewer's panel shows a time of an hour or more as H:MM:SS (the hundredths left out; the original's replays never reached an hour). [Replay files](Replay-files#the-file), [Fixed bugs](Fixed-bugs-in-detail#the-replay-viewer-hid-the-hours-of-a-long-replays-times).
 - **Auto-saving replays.** The advanced page's "auto-saving replays" switch (off at first; `auto_save_replays`
   in `rc2k.toml`) saves the replay of each stage the player's car finished, in any mode that records one, as the
   replay menu's save would (the same files and formats: the own format, and the 1999 one beside it where it can hold
@@ -387,12 +387,12 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   checkpoint times against whatever rivals the game held when the replay was watched, so a replay opened
   later showed other places than the race (46th for a 1st, or none in a time trial). A replay of the own
   format keeps the race's rivals and league table and shows the race's places; see
-  [Fixed bugs](Fixed-bugs#a-saved-replay-showed-other-places-at-the-checkpoints-than-the-race).
+  [Fixed bugs](Fixed-bugs-in-detail#a-saved-replay-showed-other-places-at-the-checkpoints-than-the-race).
 - **A replay just opened shows its layout before it is played.** In the original a replay opened from the
   menus (or after a race) was drawn, until it was first played, as the race the game held last: one view of
   the first car, whatever car or layout the car item chose. Here the still frame shows the chosen car, pair
   or group (in its arrangement) at once; see
-  [Fixed bugs](Fixed-bugs#a-replay-viewers-still-frame-ignored-the-layout-until-first-played).
+  [Fixed bugs](Fixed-bugs-in-detail#a-replay-viewers-still-frame-ignored-the-layout-until-first-played).
 - **The viewer names the highlighted button.** The original's viewer has only pictures on its buttons. Here,
   when the highlight moves to another button (the arrows, the pad, and when the viewer opens on its play
   button), the button's name shows centred just under the render button, so it hides nothing of the panel, in the

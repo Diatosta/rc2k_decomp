@@ -269,6 +269,40 @@ fn the_highlights_of_the_differences_are_a_short_list() {
     );
 }
 
+/// The players' list of fixed bugs and the page of their full entries.
+const BUGS_PAGE: &str = "Fixed-bugs";
+const BUGS_DETAIL_PAGE: &str = "Fixed-bugs-in-detail";
+
+#[test]
+fn every_fixed_bug_has_one_row_for_players_and_one_full_entry() {
+    let pages = pages();
+    let link_start = format!("]({BUGS_DETAIL_PAGE}#");
+    // The anchors of the rows: a row is `| [name](detail#anchor) | what was seen |`.
+    let rows: Vec<&str> = pages[BUGS_PAGE]
+        .lines()
+        .filter(|line| line.starts_with("| ["))
+        .filter_map(|line| line.split_once(link_start.as_str()))
+        .filter_map(|(_, rest)| rest.split_once(')'))
+        .map(|(anchor, _)| anchor)
+        .collect();
+    let entries: Vec<String> = pages[BUGS_DETAIL_PAGE]
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .map(anchor_of)
+        .collect();
+    let listed: BTreeSet<&str> = rows.iter().copied().collect();
+    assert_eq!(listed.len(), rows.len(), "a bug has two rows");
+    let without_row: Vec<&String> = entries
+        .iter()
+        .filter(|entry| !listed.contains(entry.as_str()))
+        .collect();
+    assert!(
+        without_row.is_empty(),
+        "full entries with no row on the players' page: {without_row:?}"
+    );
+    assert_eq!(rows.len(), entries.len(), "a row names no full entry");
+}
+
 #[test]
 fn every_switch_the_program_reads_is_on_the_switches_page() {
     let pages = pages();

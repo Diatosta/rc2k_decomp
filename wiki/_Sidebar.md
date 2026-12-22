@@ -47,7 +47,7 @@
 **Contributing**
 - [Building and running](Building-and-running): [Building from source](Building-from-source),
   [Testing](Testing), [Porting to a new platform](Porting-to-a-new-platform),
-  [Code conventions](Code-conventions)
+  [Code conventions](Code-conventions), [Fixed bugs in detail](Fixed-bugs-in-detail)
 - [Game flow](Game-flow): [How the game runs](How-the-game-runs), [The front end](The-front-end),
   [A race, step by step](A-race-step-by-step), [Car physics](Car-physics),
   [Drawing a frame](Drawing-a-frame), [Sound and music](Sound-and-music), [Input](Input),
