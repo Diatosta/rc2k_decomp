@@ -117,7 +117,7 @@ const MOVES_B: [Move; 9] = [
 
 /// The block's eight slot figures: the seven parts' damage figures and the first of the saved
 /// point figures after them.
-fn slot_cells(car: &mut Car) -> impl Iterator<Item = &mut u32> {
+pub(crate) fn slot_cells(car: &mut Car) -> impl Iterator<Item = &mut u32> {
     car.part_damage_limits
         .iter_mut()
         .chain(&mut car.saved_point_figures[..1])

@@ -148,6 +148,7 @@ mod make_gear_ratios;
 mod manual_gearbox;
 mod mark_car_started;
 mod matrix_angles;
+mod measure_dents;
 mod move_car;
 mod move_slot;
 pub(crate) mod move_slots;

@@ -40,6 +40,14 @@ pub(super) const LIGHTS_ON_AT: usize = 0x84;
 /// The car's light from the ground under it: the entry of the look's light table, which only the
 /// drawing and the particles' tint read (`drive::replay_check` counts it apart).
 pub(super) const LIGHT_COLOUR_AT: usize = 0x240;
+/// Which set of the car's parts is short (`PartsLeft`).
+pub(super) const PARTS_STATE_AT: usize = 0x284;
+/// The bits of the parts still on the car.
+pub(super) const PARTS_PRESENT_AT: usize = 0x298;
+/// The count of the car's queued messages; their ids, values and ranks follow, up to the top speed.
+pub(super) const NOTICE_COUNT_AT: usize = 0x478;
+/// The car's top speed, the field after the message queue.
+pub(super) const TOP_SPEED_AT: usize = 0x5fc;
 
 /// The bytes of a car the file carries that no code reads (file offset, length). The 1999
 /// game wrote zeros there; so does every frame saved from here.
@@ -268,12 +276,12 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(OFF_LINE_CUE_TIME_AT, &mut car.off_line_cue_time);
     m.plain(TURNED_CUE_TIME_AT, &mut car.turned_cue_time);
     m.plain(0x280, &mut car.surface_blend);
-    m.plain(0x284, &mut car.parts_state);
+    m.plain(PARTS_STATE_AT, &mut car.parts_state);
     m.plain(0x288, &mut car.slip_speed);
     m.plain(0x28c, &mut car.sound_slip_share);
     m.plain(0x290, &mut car.sound_level);
     m.plain(0x294, &mut car.sound_speed);
-    m.plain(0x298, &mut car.parts_present);
+    m.plain(PARTS_PRESENT_AT, &mut car.parts_present);
     m.plain(0x29c, &mut car.damage_failed);
     m.plain(0x2a0, &mut car.brake_fade);
     m.plain(0x2a4, &mut car.damper_wear);
@@ -321,11 +329,11 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x46c, &mut car.input_steering);
     m.plain(0x470, &mut car.input_brake);
     m.plain(0x474, &mut car.keys_pressed);
-    m.plain(0x478, &mut car.notice_count);
+    m.plain(NOTICE_COUNT_AT, &mut car.notice_count);
     m.plain(0x47c, &mut car.notice_ids);
     m.plain(0x4fc, &mut car.notice_values);
     m.plain(0x57c, &mut car.notice_ranks);
-    m.plain(0x5fc, &mut car.top_speed);
+    m.plain(TOP_SPEED_AT, &mut car.top_speed);
     m.plain(0x600, &mut car.wheel_squeeze);
     m.plain(0x610, &mut car.wheel_squeeze_last);
     m.plain(0x620, &mut car.checkpoint_offset);

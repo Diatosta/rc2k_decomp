@@ -103,6 +103,15 @@ that changes the look at a place
 plays a replay made before it the same, and the summary line says how many of the frames the
 same as recorded had the cars lit otherwise.
 
+Each differing value falls in a group, and the log names the groups of every frame that differs
+(`apart (dwords): ...`); the summary line counts the frames each group differed in: the players'
+cars (place, speeds, wheels, damage, wear, gearbox, inputs), the computers' cars, the computer
+driver's state, the parts still on the cars, the cars' messages (the queue of damage warnings
+waiting for the banner, which the drawing empties, so it goes by the frames drawn), the loose
+parts (those that came off) and the look. The first four are the race itself; a replay made before parts broke off by the steps alone
+(see [Fixed bugs](Fixed-bugs#a-damaged-part-broke-off-when-a-frame-was-drawn-not-by-the-steps))
+may differ in the loose parts' places only.
+
 ## Driving the game from a script: `tools/remote.py`
 
 A build made with the cargo feature `remote` can be driven from outside: key presses, gamepad
