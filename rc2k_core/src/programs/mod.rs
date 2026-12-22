@@ -8,6 +8,7 @@ pub mod answers;
 pub mod cache;
 pub mod control;
 pub mod course;
+pub mod course_map;
 pub mod editor;
 pub mod edits;
 pub mod game_options;

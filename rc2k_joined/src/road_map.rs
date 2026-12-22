@@ -221,8 +221,10 @@ fn median_colour(pixels: &[Rgb]) -> Option<[f32; 3]> {
 /// The ground of a pair of map pieces told into open land and woodland.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Land {
-    /// The usual look: open land cream-white, woodland green.
-    Standard,
+    /// The usual look: open land cream-white, woodland green, told by fixed tests; the two
+    /// colours (the median of each kind's pixels in the pieces) are what a road's land of a kind
+    /// its picture holds too little of is painted.
+    Standard { open: [f32; 3], wood: [f32; 3] },
     /// A map whose land is not those colours (a green country with darker woods, say): the two
     /// colours measured from the pieces.
     Measured { open: [f32; 3], wood: [f32; 3] },
@@ -255,7 +257,24 @@ impl Land {
                 .unwrap_or(0)
         };
         if standard(is_open) >= LAND_LEAST && standard(is_wood) >= LAND_LEAST {
-            return Ok(Self::Standard);
+            let colour = |test: fn(Rgb) -> bool| {
+                let pixels: Vec<Rgb> = pieces
+                    .iter()
+                    .flat_map(|p| {
+                        (0..p.w * p.h)
+                            .filter(|&i| p.have[i] && test(p.rgb[i]))
+                            .map(|i| p.rgb[i])
+                    })
+                    .collect();
+                median_colour(&pixels)
+            };
+            // Each kind has at least `LAND_LEAST` pixels in one piece, so neither median is none.
+            return match (colour(is_open), colour(is_wood)) {
+                (Some(open), Some(wood)) => Ok(Self::Standard { open, wood }),
+                _ => Err(BuildError::new(
+                    "a usual map whose land's colours cannot be measured",
+                )),
+            };
         }
         let all: Vec<&Piece> = if sample.is_empty() {
             pieces.to_vec()
@@ -318,18 +337,16 @@ impl Land {
         Ok(Self::Measured { open, wood })
     }
 
-    /// The colour of a kind of land (1 open, 2 wood) that a piece has none of.
-    fn colour_of(&self, class: usize) -> Option<[f32; 3]> {
-        match self {
-            Self::Standard => None,
-            Self::Measured { open, wood } => Some(if class == 0 { *open } else { *wood }),
-        }
+    /// The colour of a kind of land (0 open, 1 wood) that a picture has too little of.
+    fn colour_of(&self, class: usize) -> [f32; 3] {
+        let (Self::Standard { open, wood } | Self::Measured { open, wood }) = self;
+        if class == 0 { *open } else { *wood }
     }
 
     /// 1 for plainly open land, 2 for plainly woodland, none for anything else.
     fn class(&self, p: Rgb) -> Option<u8> {
         match self {
-            Self::Standard => {
+            Self::Standard { .. } => {
                 if is_open(p) {
                     Some(1)
                 } else if is_wood(p) {
@@ -354,7 +371,7 @@ impl Land {
     /// The colour of the open land in a piece, none where the piece has none.
     fn open_colour(&self, piece: &Piece) -> Option<[f32; 3]> {
         match self {
-            Self::Standard => median_colour(
+            Self::Standard { .. } => median_colour(
                 &piece
                     .find(is_open, f64::MAX)
                     .iter()
@@ -1026,11 +1043,7 @@ impl Canvas {
         let mut pal = [[[0.0f32; 3]; 2]; 2];
         for (piece, row) in pal.iter_mut().enumerate() {
             for (class, slot) in row.iter_mut().enumerate() {
-                *slot = palette(piece, class)
-                    .or_else(|| land.colour_of(class))
-                    .ok_or_else(|| {
-                        BuildError::new("a map piece with no open land or no woodland")
-                    })?;
+                *slot = palette(piece, class).unwrap_or_else(|| land.colour_of(class));
             }
         }
         let (known_dist, known_class) = nearest(w, h, &known);
@@ -1584,7 +1597,11 @@ pub(crate) mod tests {
     #[test]
     fn the_routes_look_is_measured_from_a_piece() {
         let from = piece((260.0 - 40.0, 179.0 - 60.0));
-        let open = Land::Standard.open_colour(&from).unwrap();
+        let usual = Land::Standard {
+            open: [0.0; 3],
+            wood: [0.0; 3],
+        };
+        let open = usual.open_colour(&from).unwrap();
         let marks = from.measure_marks().unwrap();
         let style = from.measure_route(open, marks).unwrap();
         assert!((style.red_width - 2.0).abs() < 0.3, "{}", style.red_width);
@@ -1681,6 +1698,58 @@ pub(crate) mod tests {
         );
     }
 
+    /// The usual land is told from the two pieces, but a road's picture is painted from the
+    /// stages' maps round it, which may hold too little of a kind: that kind takes the pieces'
+    /// colour, and the road still has its picture.
+    #[test]
+    fn a_road_whose_maps_hold_no_wood_takes_the_pieces_wood() {
+        let from = piece((220.0, 119.0));
+        let to = piece((20.0, 119.0));
+        let wood = from.rgb[10 * from.w + 40];
+        assert!(is_wood(wood));
+        let without_wood = |p: &Piece| {
+            let mut bare = p.clone();
+            for c in &mut bare.rgb {
+                if is_wood(*c) {
+                    *c = [250, 245, 225];
+                }
+            }
+            region_of(&bare)
+        };
+        let (region_from, region_to) = (without_wood(&from), without_wood(&to));
+        let path: Vec<(f64, f64)> = (0..=100)
+            .map(|k| {
+                (
+                    f64::from(k) * 20.0,
+                    crate::portable::sin(f64::from(k) * 0.1) * 100.0,
+                )
+            })
+            .collect();
+        let land = Land::of([&from, &to], &[]).unwrap();
+        assert_eq!(land.colour_of(1), wood.map(f32::from));
+        let picture = draw(&RoadSpec {
+            path: &path,
+            from: &from,
+            to: &to,
+            backdrops: [
+                Backdrop {
+                    region: &region_from,
+                    shift: (-220, -119),
+                },
+                Backdrop {
+                    region: &region_to,
+                    shift: (169, -114),
+                },
+            ],
+            treed: (0.9, 0.9),
+            scale: 0.0945,
+            seed: 1,
+            marks: None,
+            sample: &[],
+        });
+        assert!(picture.is_ok(), "{:?}", picture.err());
+    }
+
     #[test]
     fn a_piece_with_no_route_is_refused() {
         let mut bare = piece((220.0, 119.0));
@@ -1740,7 +1809,10 @@ pub(crate) mod tests {
                 .collect(),
             ..green_piece()
         };
-        assert_eq!(Land::of([&usual, &usual], &[]).unwrap(), Land::Standard);
+        let Land::Standard { open, wood } = Land::of([&usual, &usual], &[]).unwrap() else {
+            panic!("a measured land for the usual map");
+        };
+        assert_eq!((open, wood), ([250.0, 245.0, 225.0], [150.0, 200.0, 90.0]));
     }
 
     #[test]

@@ -107,6 +107,11 @@ pub struct LinePoint {
     /// its mouth. Not with `radius`, not on a line's ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corner: Option<i32>,
+    /// For the first or last point of a road line: the metres, in millimetres, over which the road
+    /// eases between a junction's straight run and its drawn curve at that end
+    /// (`road_line::BLEND_LENGTHS`); none is `road_line::DEFAULT_BLEND_LENGTH`. Each end has its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub junction_blend: Option<i32>,
     /// Whether the line is cut before this point: it does not run from the point before it to this
     /// one (a line tied to a road is cut at the road's junctions and fords; `lines_tie`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -149,6 +154,7 @@ impl LinePoint {
             ford: None,
             radius: None,
             corner: None,
+            junction_blend: None,
             gap: false,
             split: false,
             route_end: None,
@@ -788,6 +794,17 @@ impl Line {
                                 f64::from(*road_height::REACHES.end()) / MM
                             ));
                         }
+                    }
+                    if let Some(mm) = p.junction_blend
+                        && !road_line::BLEND_LENGTHS.contains(&mm)
+                    {
+                        return Some(format!(
+                            "{}, point {}: the junction blend is {mm} mm, it must be {} to {}",
+                            self.label(),
+                            n + 1,
+                            road_line::BLEND_LENGTHS.start(),
+                            road_line::BLEND_LENGTHS.end()
+                        ));
                     }
                     let Some(mm) = p.corner else { continue };
                     let metres = f64::from(mm) / MM;
@@ -2301,6 +2318,12 @@ impl LineText {
                 upgrade: super::road_file::Upgrade::JunctionKeys,
             });
         }
+        if read.moved_settings {
+            notes.push(super::road_file::ReadNote {
+                line: line.label(),
+                upgrade: super::road_file::Upgrade::SettingsMoved,
+            });
+        }
         match line.beyond_limits() {
             Some(why) => Err(EditError::new(format!("the edit list's line: {why}"))),
             None => Ok(line),
@@ -3153,7 +3176,7 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_blend_round_trips_through_the_text_at_any_setting() {
+    fn a_sections_picture_blend_round_trips_through_the_text_at_any_setting() {
         use super::super::road_blend::{DEFAULT_BLEND_LENGTH, PictureBlend};
         for blend in [
             PictureBlend {
@@ -3173,18 +3196,20 @@ mod tests {
                 length: DEFAULT_BLEND_LENGTH,
             },
         ] {
-            let mut l = line(&[(0, 0), (1000, 0)]);
-            l.spec = Spec::Road(Road {
+            let mut l = line(&[(0, 0), (1000, 0), (2000, 0)]);
+            l.spec = Spec::Road(Road::default());
+            l.points[1].section = Some(RoadSection {
                 blend,
-                ..Road::default()
+                ..RoadSection::default()
             });
             let text = toml::to_string(&LineText::of(&l)).unwrap();
             let back: LineText = toml::from_str(&text).unwrap();
             let back = back.into_line(0..20).unwrap();
-            match back.spec {
-                Spec::Road(r) => assert_eq!(r.blend, blend, "{text}"),
-                _ => panic!("not a road"),
-            }
+            assert_eq!(
+                back.points[1].section.map(|s| s.blend),
+                Some(blend),
+                "{text}"
+            );
         }
     }
 

@@ -15,6 +15,7 @@ use super::lines::{
 use super::lines_follow::CornerGraph;
 use super::look::Look;
 use super::new_stage;
+use super::road_blend::PictureBlend;
 use super::road_height;
 use super::road_line::{self, Road};
 use super::road_looks::{PictureTurn, Strip};
@@ -527,6 +528,19 @@ pub fn set_corner(line: &mut Line, selected: &BTreeSet<usize>, on: bool, mm: i32
     });
 }
 
+/// The chosen points of a road line (its ends) ease into a junction over `mm` millimetres.
+pub fn set_junction_blend(line: &mut Line, selected: &BTreeSet<usize>, mm: i32) {
+    each_chosen(line, selected, |p| p.junction_blend = Some(mm));
+}
+
+/// The blend length, in millimetres, point `k` of road line `line` shows in its field if it is an
+/// end of the line (its own, else the default every end has).
+pub fn junction_blend_field(line: &Line, k: usize) -> Option<i32> {
+    let ends = k == 0 || k + 1 == line.points.len();
+    let p = line.points.get(k).filter(|_| ends)?;
+    Some(p.junction_blend.unwrap_or(road_line::DEFAULT_BLEND_LENGTH))
+}
+
 /// Why a line that is not a road is not turned round.
 const NOT_A_ROAD: &str = "only a road line has a direction to turn round";
 
@@ -611,16 +625,33 @@ pub(super) fn turn_round(line: &mut Line) -> Result<(), String> {
     for k in 1..n {
         line.points[n - k].gap = gaps[k];
     }
-    for (first, last, section) in spans {
+    // A section's picture blend is the one into it from the section before: turned round, the
+    // blend at a change of sections is the one that was into the section after it.
+    let blends: Vec<PictureBlend> = spans.iter().map(|s| s.2.blend).collect();
+    let last_span = spans.len() - 1;
+    for (k, (first, last, section)) in spans.into_iter().enumerate() {
         // A stretch with no length has no section to start (a section at the last point).
         if first != last {
-            line.points[n - 1 - last].section = Some(mirrored_section(section));
+            let blend = if k == last_span {
+                PictureBlend::default()
+            } else {
+                blends[k + 1]
+            };
+            line.points[n - 1 - last].section = Some(RoadSection {
+                blend,
+                ..mirrored_section(section)
+            });
         }
     }
     // The stretch that ended at the last point begins the line now: its section is the first.
     match line.points.first_mut().and_then(|p| p.section.take()) {
         Some(first) => road.first = first,
-        None => road.first = mirrored_section(road.first),
+        None => {
+            road.first = RoadSection {
+                blend: PictureBlend::default(),
+                ..mirrored_section(road.first)
+            }
+        }
     }
     line.spec = Spec::Road(road);
     Ok(())
@@ -633,7 +664,7 @@ pub fn kerb_field(line: &Line, road: &Road, k: usize) -> Option<i32> {
     let p = line.points.get(k)?;
     let ends = k == 0 || k + 1 == line.points.len();
     if ends && !road.main {
-        Some(p.corner.unwrap_or(road.kerb_radius))
+        Some(p.corner.unwrap_or(road_line::DEFAULT_KERB_RADIUS))
     } else {
         p.corner
     }
@@ -2190,6 +2221,30 @@ mod tests {
                 .enumerate()
                 .all(|(k, p)| k == 2 || p.section.is_none())
         );
+    }
+
+    #[test]
+    fn reversing_keeps_a_picture_blend_at_its_change_of_sections() {
+        let mut line = sectioned_main();
+        let blend = PictureBlend {
+            on: true,
+            length: 2500,
+        };
+        let mut section = line.points[1].section.unwrap();
+        section.blend = blend;
+        line.points[1].section = Some(section);
+        let mut r = line.clone();
+        reverse(&mut r).unwrap();
+        // The change was into the section that started at the second point; turned round it is the
+        // change into the road's own stretch, which now starts at the third point.
+        let Spec::Road(turned) = r.spec else {
+            unreachable!()
+        };
+        assert_eq!(turned.first.blend, PictureBlend::default());
+        assert_eq!(r.points[2].section.unwrap().blend, blend);
+        reverse(&mut r).unwrap();
+        assert_eq!(r.points, line.points);
+        assert_eq!(r.spec, line.spec);
     }
 
     #[test]

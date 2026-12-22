@@ -242,10 +242,10 @@ pub(super) fn bend_radius_options(
 /// mouth.
 pub(super) fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line, chosen: &[usize]) {
     if let ([k], Spec::Road(road)) = (chosen, line.spec)
-        && !road.main
         && (*k == 0 || *k + 1 == line.points.len())
     {
-        end_kerb_option(ui, editor, line, road, *k);
+        // (A road's end is not a square corner: it just ends, on another road or on none.)
+        end_junction_options(ui, editor, line, road, *k);
         return;
     }
     let first = chosen.first().and_then(|&k| line.points.get(k)).copied();
@@ -291,28 +291,67 @@ pub(super) fn junction_corner_options(ui: &Ui, editor: &mut Editor, line: &Line,
     );
 }
 
-/// The kerb radius of an end of a secondary road: where the road starts or ends on another road its
-/// corners are rounded with kerbs of this radius (the junction palette's 3 m until it is set).
-pub(super) fn end_kerb_option(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usize) {
-    let mm = line_tool::kerb_field(line, &road, k).unwrap_or_default();
-    let mut kerb = f64::from(mm) / 1000.0;
+/// What an end of a road line sets for the junction it makes: the kerb radius of a secondary road's
+/// end, and the blend length of any end.
+pub(super) fn end_junction_options(
+    ui: &Ui,
+    editor: &mut Editor,
+    line: &Line,
+    road: Road,
+    k: usize,
+) {
     ui.new_line();
-    ui.set_next_item_width(ui.current_font_size() * 7.0);
-    if let Ok(field) = ui
-        .input_double_config("Kerb radius (m, 0 none)##endkerb")
-        .try_display_format("%.1f")
+    if let Some(mm) = line_tool::kerb_field(line, &road, k)
+        && !road.main
     {
-        field.build(&mut kerb);
+        let mut kerb = f64::from(mm) / 1000.0;
+        ui.set_next_item_width(ui.current_font_size() * 7.0);
+        if let Ok(field) = ui
+            .input_double_config("Kerb radius (m, 0 none)##endkerb")
+            .try_display_format("%.1f")
+        {
+            field.build(&mut kerb);
+        }
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "How round the kerbs are where this end meets another road: 0 is a sharp corner. A corner too short for the radius is refused, with the largest that fits.",
+            );
+        }
+        if ui.is_item_deactivated_after_edit() {
+            let mm = line_tool::typed_kerb(kerb);
+            edit(editor, |l, s| line_tool::set_corner(l, s, true, mm));
+        }
     }
-    if ui.is_item_deactivated_after_edit() {
-        let mm = line_tool::typed_kerb(kerb);
-        edit(editor, |l, s| line_tool::set_corner(l, s, true, mm));
+    if let Some(mm) = line_tool::junction_blend_field(line, k) {
+        let mut blend = f64::from(mm) / 1000.0;
+        ui.set_next_item_width(ui.current_font_size() * 7.0);
+        if let Ok(field) = ui
+            .input_double_config("Junction blend (m)##endblend")
+            .try_display_format("%.1f")
+        {
+            field.build(&mut blend);
+        }
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "How many metres this end of the road takes to ease into a junction from its curve. The longer of a road's two ends is also the room kept between two close junctions on a bent road.",
+            );
+        }
+        if ui.is_item_deactivated_after_edit() {
+            let mm = line_tool::typed_blend(blend);
+            edit(editor, |l, s| line_tool::set_junction_blend(l, s, mm));
+        }
     }
     let _wrap = ui.push_text_wrap_pos(0.0);
     crate::editor::hint::note(
         ui,
-        "Where this end meets another road its kerbs have this radius.",
-        "How round the kerbs are where this road starts or ends on another road (3 m until set; 0 is sharp). Does nothing at an end that is on no road.",
+        "Where this end meets another road the kerbs and the blend are these.",
+        format!(
+            "Kerb radius (a secondary road's ends): how round the kerbs are where this road starts or ends on another road ({} m until set; 0 is sharp). Junction blend: how many metres the road takes to ease into a junction from its curve ({} m until set). The kerb radius does nothing at an end that is on no road; each end has its own values, and a road's other uses of the blend (the room between two close junctions) take the longer of its two.",
+            f64::from(road_line::DEFAULT_KERB_RADIUS) / 1000.0,
+            f64::from(road_line::DEFAULT_BLEND_LENGTH) / 1000.0
+        ),
     );
 }
 
@@ -824,6 +863,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
         );
     }
     section_bands(ui, editor, &section, road.ground, k, &set);
+    picture_blend_options(ui, editor, &section, k, &set);
     if let Some(mm) = metres_field(ui, "Road half width (m)##secroadh", section.half_width) {
         set(editor, &|s| s.half_width = mm);
     }
@@ -924,6 +964,46 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
                 p.section = None;
             }
         });
+    }
+}
+
+/// "Blend into this section": where this section changes the road's, verge's or sidewalk's picture
+/// from the section before's, whether the new one fades in over the faces before the section starts
+/// (and over how far) instead of cutting. Section 1 has no section before it: greyed, with why.
+fn picture_blend_options(
+    ui: &Ui,
+    editor: &mut Editor,
+    section: &RoadSection,
+    k: usize,
+    set: SetSection,
+) {
+    let no_blend = (k == 0)
+        .then_some("Section 1 starts the road: there is no section before it to blend from.");
+    let mut on = section.blend.on;
+    let toggled = crate::editor::greyed::unless(ui, no_blend, || {
+        ui.checkbox("Blend into this section##secblend", &mut on)
+    });
+    if no_blend.is_none() && ui.is_item_hovered() {
+        crate::editor::hint::tip(
+            ui,
+            "Fades this section's pictures in where they differ from the section before's, instead of cutting. A face that already has a picture over its own keeps it.",
+        );
+    }
+    if toggled {
+        set(editor, &|s| s.blend.on = on);
+    }
+    if section.blend.on && k > 0 {
+        let typed = metres_field(ui, "Blend length (m)##secblendlen", section.blend.length);
+        if ui.is_item_hovered() {
+            crate::editor::hint::tip(
+                ui,
+                "How many metres before this section starts the new picture fades in (no further back than the section before starts).",
+            );
+        }
+        if let Some(mm) = typed {
+            let (least, most) = road_blend::BLEND_LENGTHS.into_inner();
+            set(editor, &|s| s.blend.length = mm.clamp(least, most));
+        }
     }
 }
 

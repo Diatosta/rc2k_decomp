@@ -1,8 +1,11 @@
 //! Paint mode's rules: which faces a brush covers and what a stroke of the brush collects. The
 //! brush is a sphere about the place of the course the mouse points at; a face is covered when
-//! some part of it lies within the sphere. A stroke covers faces of one kind only, that of the
-//! first face it touched (a sweep along the ground does not paint the wall it passes), each face
-//! once however often the brush passes over it.
+//! some part of it lies within the sphere. The brush of radius 0 is not a sphere: it covers the
+//! face under the mouse alone, whatever its size (a kerb strip of a few centimetres, a sliver),
+//! where a sphere would always take the faces that lie within its radius of the same place too.
+//! A stroke covers faces of one kind only, that of the first face it touched (a sweep along the
+//! ground does not paint the wall it passes), each face once however often the brush passes over
+//! it.
 
 use super::describe::flatness;
 use super::image::{CourseImage, FaceBytes, is_drawn};
@@ -14,8 +17,59 @@ use std::collections::HashSet;
 pub const GROUND_SHARE: f64 = 0.5;
 
 /// The brush's least and greatest radius, in metres, and the radius it starts with.
-pub const RADIUS: std::ops::RangeInclusive<f32> = 0.5..=100.0;
+pub const RADIUS: std::ops::RangeInclusive<f32> = 0.0..=100.0;
 pub const FIRST_RADIUS: f32 = 6.0;
+/// The radius of the brush that covers the face under it alone.
+pub const FACE_ONLY: f32 = 0.0;
+/// The least radius of a sphere (1 cm): the wheel goes from it to the face-only brush and back.
+pub const LEAST_SPHERE: f32 = 0.01;
+/// How far from a place of a sweep a face still counts as under the face-only brush there, in
+/// metres (a place between two the mouse was seen at is on the face it lies on, to the
+/// millimetre or so).
+pub const POINT_REACH: f64 = 0.002;
+/// The gap between the places the face-only brush is put down at along a sweep, in metres, and
+/// the most places it is put down at between two the mouse was seen at.
+pub const POINT_STEP: f64 = 0.25;
+pub const MOST_POINTS: usize = 400;
+
+/// Whether `radius` is the brush that covers the face under it alone.
+pub fn is_face_only(radius: f32) -> bool {
+    radius <= FACE_ONLY
+}
+
+/// The brush's radius after `notches` of the wheel (up when positive), each a share `step` of it
+/// (a number over one). A sphere does not shrink below `LEAST_SPHERE`: the notch after it is the
+/// face-only brush, and the notch up from that is the least sphere again.
+pub fn wheel_radius(radius: f32, notches: i32, step: f32) -> f32 {
+    let mut radius = radius.clamp(*RADIUS.start(), *RADIUS.end());
+    for _ in 0..notches.unsigned_abs() {
+        radius = if notches > 0 {
+            if is_face_only(radius) {
+                LEAST_SPHERE
+            } else {
+                radius * step
+            }
+        } else if radius <= LEAST_SPHERE {
+            FACE_ONLY
+        } else {
+            (radius / step).max(LEAST_SPHERE)
+        };
+    }
+    radius.clamp(*RADIUS.start(), *RADIUS.end())
+}
+
+/// The radius as the window and the messages say it: in millimetres under 10 cm, then in metres.
+pub fn radius_text(radius: f32) -> String {
+    if is_face_only(radius) {
+        "face under the brush only".to_owned()
+    } else if radius < 0.1 {
+        format!("{:.0} mm", radius * 1000.0)
+    } else if radius < 1.0 {
+        format!("{radius:.2} m")
+    } else {
+        format!("{radius:.1} m")
+    }
+}
 
 /// The kind of a face a stroke keeps to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +210,33 @@ pub fn covered(
         .collect()
 }
 
+/// The drawn faces `wanted` accepts that a brush of `radius` metres put down at `centre`, where
+/// the mouse's line of sight met face `under`, covers: the face-only brush (radius 0) covers
+/// `under` alone (when it is of the `surface` kind given), a sphere the faces within its radius
+/// (`covered`).
+pub fn brush_faces(
+    image: &CourseImage,
+    under: u32,
+    centre: [f64; 3],
+    radius: f64,
+    surface: Option<Surface>,
+    wanted: impl Fn(u32) -> bool,
+) -> Vec<u32> {
+    if radius > f64::from(FACE_ONLY) {
+        return covered(image, centre, radius, surface, wanted);
+    }
+    match image.faces.get(under as usize) {
+        Some(face)
+            if is_drawn(face)
+                && wanted(under)
+                && surface.is_none_or(|s| Surface::of(image, face) == Some(s)) =>
+        {
+            vec![under]
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// The faces a stroke has collected, in the order the brush reached them.
 #[derive(Clone, Debug, Default)]
 pub struct Stroke {
@@ -185,7 +266,28 @@ impl Stroke {
             return 0;
         };
         let before = self.faces.len();
-        for face in covered(image, centre, radius, Some(surface), wanted) {
+        for face in brush_faces(image, under, centre, radius, Some(surface), wanted) {
+            if self.seen.insert(face) {
+                self.faces.push(face);
+            }
+        }
+        self.faces.len() - before
+    }
+
+    /// The face-only brush passed over `centre`, a place between two the mouse was seen at: the
+    /// faces of the stroke's kind that lie on it (within `POINT_REACH`) are collected, so a quick
+    /// sweep leaves no face out that it crossed. Returns how many faces it added.
+    pub fn pass(
+        &mut self,
+        image: &CourseImage,
+        centre: [f64; 3],
+        wanted: impl Fn(u32) -> bool,
+    ) -> usize {
+        let Some(surface) = self.surface else {
+            return 0;
+        };
+        let before = self.faces.len();
+        for face in covered(image, centre, POINT_REACH, Some(surface), wanted) {
             if self.seen.insert(face) {
                 self.faces.push(face);
             }
@@ -233,6 +335,68 @@ mod tests {
         let image = straight(6, 0, 0);
         let got = covered(&image, [24.0, 50.0, 0.0], 1.0, None, |f| f != 3);
         assert_eq!(got, [2]);
+    }
+
+    #[test]
+    fn the_face_only_brush_covers_the_face_under_it_and_no_other() {
+        let image = straight(6, 0, 0);
+        let seam = [24.0, 50.0, 0.0];
+        // A sphere on the seam between faces 2 and 3 takes both; face-only takes the one under it.
+        assert_eq!(covered(&image, seam, 0.01, None, |_| true), [2, 3]);
+        assert_eq!(brush_faces(&image, 2, seam, 0.0, None, |_| true), [2]);
+        assert_eq!(brush_faces(&image, 3, seam, 0.0, None, |_| true), [3]);
+        // A sphere is as before.
+        assert_eq!(brush_faces(&image, 2, seam, 1.0, None, |_| true), [2, 3]);
+        // A face not wanted, or not of the kind asked for, is not covered.
+        assert!(brush_faces(&image, 2, seam, 0.0, None, |f| f != 2).is_empty());
+        assert!(brush_faces(&image, 2, seam, 0.0, Some(Surface::Wall), |_| true).is_empty());
+        assert!(brush_faces(&image, 99, seam, 0.0, None, |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_face_only_stroke_collects_the_faces_under_the_mouse_and_those_it_crossed() {
+        let image = straight(6, 0, 0);
+        let mut stroke = Stroke::default();
+        assert_eq!(stroke.touch(&image, 0, [8.0, 50.0, 0.0], 0.0, |_| true), 1);
+        // The mouse jumped from face 0 to face 4: the places between lie on faces 1 to 3.
+        assert_eq!(stroke.pass(&image, [12.0, 50.0, 0.0], |_| true), 1);
+        assert_eq!(stroke.pass(&image, [20.0, 50.0, 0.0], |_| true), 1);
+        assert_eq!(stroke.pass(&image, [28.0, 50.0, 0.0], |_| true), 1);
+        assert_eq!(stroke.touch(&image, 4, [36.0, 50.0, 0.0], 0.0, |_| true), 1);
+        assert_eq!(stroke.faces(), [0, 1, 2, 3, 4]);
+        // A place above the ground lies on no face; a place passed before a face was touched is
+        // of no stroke yet.
+        assert_eq!(stroke.pass(&image, [44.0, 60.0, 0.0], |_| true), 0);
+        assert_eq!(
+            Stroke::default().pass(&image, [4.0, 50.0, 0.0], |_| true),
+            0
+        );
+    }
+
+    #[test]
+    fn the_wheel_shrinks_the_brush_to_a_centimetre_then_to_the_face_alone_and_back() {
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+        assert!(near(wheel_radius(6.0, 1, 1.15), 6.9));
+        assert!(near(wheel_radius(6.0, -2, 2.0), 1.5));
+        // Never below the least sphere on the way down, then the face alone, then it stays.
+        assert!(near(wheel_radius(0.015, -1, 2.0), LEAST_SPHERE));
+        assert_eq!(wheel_radius(LEAST_SPHERE, -1, 2.0), FACE_ONLY);
+        assert_eq!(wheel_radius(FACE_ONLY, -3, 2.0), FACE_ONLY);
+        assert_eq!(wheel_radius(0.04, -5, 2.0), FACE_ONLY);
+        // Up from the face alone: the least sphere, then on by the share.
+        assert!(near(wheel_radius(FACE_ONLY, 1, 2.0), LEAST_SPHERE));
+        assert!(near(wheel_radius(FACE_ONLY, 3, 2.0), 0.04));
+        // Never past the greatest radius.
+        assert_eq!(wheel_radius(90.0, 5, 1.5), *RADIUS.end());
+        assert!(is_face_only(FACE_ONLY) && !is_face_only(LEAST_SPHERE));
+    }
+
+    #[test]
+    fn the_radius_is_said_in_the_unit_that_fits_it() {
+        assert_eq!(radius_text(0.0), "face under the brush only");
+        assert_eq!(radius_text(0.012), "12 mm");
+        assert_eq!(radius_text(0.5), "0.50 m");
+        assert_eq!(radius_text(6.0), "6.0 m");
     }
 
     #[test]

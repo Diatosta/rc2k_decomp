@@ -691,11 +691,45 @@ pub fn kept_map(chosen: &Chosen) -> Option<rc2k_program::built::Map> {
             cache::lookup(&split.first_key, &mut BuilderFiles { own: program.own })?
         }
     };
-    course_build::from_output(&chosen.mod_id, kept)
+    let parts = course_build::from_output(&chosen.mod_id, kept)
         .ok()?
         .result
-        .parts
-        .map
+        .parts;
+    tell_map(chosen, &parts);
+    parts.map
+}
+
+/// The map of the course chosen for the race, told as `tell_map` tells it (the race goes on with
+/// the first stage's map when the course has none).
+pub fn tell_race_map() {
+    let chosen = state().chosen.clone();
+    if let (Some(chosen), Some(built)) = (chosen, built()) {
+        tell_map(&chosen, &built.result.parts);
+    }
+}
+
+/// Tells of the map of the course `chosen` that a build gave `parts` for: a course whose program
+/// says why it has no map of its own is a mod's notice (once for the course and reason in a run),
+/// and a course with none and no reason is a line of the log (it lies on its first stage's ground).
+fn tell_map(chosen: &Chosen, parts: &rc2k_program::built::Parts) {
+    let course = format!("{} stage {}", chosen.rally, chosen.drive + 1);
+    tell_map_of(&chosen.mod_id, &course, &chosen.course_key(), parts);
+}
+
+/// `tell_map` of the course named `course`, of the mod `mod_id`, told once for each `key` and reason.
+fn tell_map_of(mod_id: &str, course: &str, key: &str, parts: &rc2k_program::built::Parts) {
+    use rc2k_core::programs::course_map::{self, CourseMap};
+    match course_map::of(parts) {
+        CourseMap::Own => {}
+        CourseMap::FirstStage => crate::program_log::log(&format!(
+            "race::program_course: {course} has no map of its own: its first stage's is used"
+        )),
+        CourseMap::Missing { reason } => crate::notices::notice_with_once(
+            &format!("course with no map {key} {reason}"),
+            rc2k_core::strings::own::id::COURSE_NO_MAP,
+            &course_map::missing_detail(mod_id, course, reason),
+        ),
+    }
 }
 
 /// Builds the course `chosen` asks for when no build of it is kept, for the stage page's map: the
@@ -1346,5 +1380,37 @@ mod plan_tests {
     fn an_answer_that_is_no_plan_is_refused_with_its_reason() {
         let why = read_plan(&[1, 2, 3]).unwrap_err();
         assert!(why.starts_with("the program's plan is refused: "), "{why}");
+    }
+}
+
+#[cfg(test)]
+mod map_tests {
+    use super::tell_map_of;
+    use rc2k_program::built::{Map, Parts};
+
+    #[test]
+    fn a_course_whose_program_says_why_it_has_no_map_raises_a_notice_once() {
+        let reason = "map test: the stages' maps cannot be joined";
+        let parts = Parts {
+            no_map: Some(reason.to_owned()),
+            ..Parts::default()
+        };
+        tell_map_of("connected", "connected:connected stage 2", "key", &parts);
+        tell_map_of("connected", "connected:connected stage 2", "key", &parts);
+        let raised = crate::notices::raised_with(reason);
+        assert_eq!(raised.len(), 1, "{raised:?}");
+        assert!(raised[0].contains("mod connected, connected:connected stage 2"));
+        // A course with its map, or on its first stage's ground, raises none.
+        let quiet = "map test: quiet";
+        for parts in [
+            Parts::default(),
+            Parts {
+                map: Some(Map::default()),
+                ..Parts::default()
+            },
+        ] {
+            tell_map_of("connected", quiet, "other key", &parts);
+        }
+        assert!(crate::notices::raised_with(quiet).is_empty());
     }
 }

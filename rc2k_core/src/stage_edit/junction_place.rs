@@ -129,7 +129,7 @@ fn turn_between(back: V2, at: V2, ahead: V2) -> Option<(f64, V2, V2)> {
 /// points do not hide a turn the road makes over the junction and far ones do not count a turn
 /// beyond it.
 fn reach_of(road: &Road) -> f64 {
-    f64::from(road.first.half_width + road.first.verge_width + road.kerb_radius) / 1000.0
+    f64::from(road.first.half_width + road.first.verge_width + KERB_RADIUS) / 1000.0
 }
 
 /// The place `reach` metres from vertex `k` along the polyline `points`, ahead or back (its end

@@ -187,6 +187,7 @@ bank a section names; the rest are for a course that goes beyond one stage's tab
 | `OUT_SHEET` | `0x018A` | A fade sheet, once for each: up to 48, one for each picture 2000 to 2047 (`built::SHEET_PICTURES`). |
 | `OUT_INFO`, `OUT_TEXTURE_RECORDS` | `0x018B`, `0x0192` | Texture info records the game's own info has none of. |
 | `OUT_MAP` | `0x018C` | The route's map, as tiles. |
+| `OUT_NO_MAP` | `0x0195` | Never with `OUT_MAP`: why the course has no map of its own though it should have one (`built::Parts::no_map`; one line of plain text, 1 to 240 bytes). The game shows a notice naming the mod, the course and this reason, and races the course with its first stage's map. A course with neither record lies on its first stage's ground and takes that stage's map, told only in the log. |
 | `OUT_TIMED` | `0x018D` | The timed places with the stage each belongs to. |
 | `OUT_ORIGINS`, `OUT_SKIPPED`, `OUT_PLAN_TARGET`, `OUT_PLAN_ENTRY` | `0x018E` .. `0x0191` | For an editor mode: [Editor modes](Program-editor-modes). |
 | `OUT_FACE_PICTURES` | `0x0194` | Faces that carry picture corners of their own (`built::FacePicture`: a `u32` count, then for each the face's number and its four corners' u, v as `u32` in 2^-24 of a page; rising, each face once): a face cut out of a tile shows its part of the picture. The game puts them in the course's `FPIC` section ([Course files](Course-files#the-extended-course-format)); with a course that is a container already they are refused. |
@@ -226,7 +227,8 @@ is not exactly what the format says is refused, and the message says what was wr
   three quarters of the stretch and changes into the next one's over the rest.
 - The timed places are the stage's start, splits and finish, up to 256. The progress bar has a part
   between every two (its sections do not cut it), as far as its 64 parts reach: [Mods in play](Mods-in-play).
-- The stage page shows the route's map when the result has one.
+- The stage page shows the route's map when the result has one; when it has none, the first stage's picture, with a
+  notice when the result says why (`OUT_NO_MAP`).
 - The course may be longer than a course file's room: it is held in memory, up to 64 MB.
 
 ## Rules of the race
