@@ -1,11 +1,13 @@
 //! The Steam side, over Valve's library loaded at run time (`platform::ffi::steam`). One Steam client for the
-//! program, started the first time something asks for it; a thread of its own runs Steam's
+//! program, started when the network pages look for it (each time they open, until it has
+//! started: a client started after the game is found); a thread of its own runs Steam's
 //! callbacks and moves the relay connections' messages into their readers' buffers.
 
+use super::Missing;
 use super::{PROVIDER, desc_from_data, desc_to_data, instance_lobby, keys, lobby_instance};
 use crate::net::dp_session::wire::Inbox;
 use crate::net::dp_session::{Desc, Session, Wire, protocol_tag};
-use crate::platform::ffi::steam::Flat;
+use crate::platform::ffi::steam::{Flat, LIBRARY, StartError};
 use rc2k_core::net::error::NetError;
 use rc2k_core::net::steam_callbacks::{self as callbacks, id};
 use rc2k_core::net::steam_send;
@@ -13,7 +15,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 /// The application number the game runs under (Valve's Spacewar test application).
@@ -58,25 +60,85 @@ fn log(text: &str) {
     crate::program_log::log(&format!("net: steam: {text}"));
 }
 
+/// The Steam client, once a look for it has started it.
+static STEAM: OnceLock<Steam> = OnceLock::new();
+
 fn state() -> Option<&'static Steam> {
-    static STEAM: OnceLock<Option<Steam>> = OnceLock::new();
-    STEAM.get_or_init(Steam::start).as_ref()
+    STEAM.get()
+}
+
+/// The looks for Steam: whether one is under way, and why the last one found no Steam.
+struct Looks {
+    running: bool,
+    missing: Option<Missing>,
+}
+
+static LOOKS: Mutex<Looks> = Mutex::new(Looks {
+    running: false,
+    missing: None,
+});
+/// Told when a look ends.
+static LOOKED: Condvar = Condvar::new();
+/// How long the network pages wait for a look for Steam before they go on: enough for a
+/// client that runs to start (a look that takes longer counts at the next page).
+const LOOK_WAIT: Duration = Duration::from_secs(2);
+
+/// Looks for Steam when it has not started yet: each time the network pages open, so a client
+/// started after the game is found. The look runs on a thread of its own, waited for at most
+/// `LOOK_WAIT`.
+pub fn look() {
+    if state().is_some() {
+        return;
+    }
+    // Test runs of the remote driver keep Steam's library out entirely.
+    if crate::remote::steam_off() {
+        static TOLD: std::sync::Once = std::sync::Once::new();
+        TOLD.call_once(|| log("not available: RC2K_STEAM_OFF is set"));
+        return;
+    }
+    let mut looks = LOOKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !looks.running {
+        looks.running = true;
+        std::thread::spawn(|| {
+            let missing = Steam::start().err();
+            let mut looks = LOOKS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            looks.running = false;
+            looks.missing = missing;
+            LOOKED.notify_all();
+        });
+    }
+    let _ = LOOKED
+        .wait_timeout_while(looks, LOOK_WAIT, |looks| looks.running)
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+}
+
+/// Why the last look found no Steam; `None` once it has started, or before any look ended.
+pub fn missing() -> Option<Missing> {
+    if state().is_some() {
+        return None;
+    }
+    LOOKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .missing
+        .clone()
 }
 
 impl Steam {
-    fn start() -> Option<Steam> {
-        // Test runs of the remote driver keep Steam's library out entirely.
-        if crate::remote::steam_off() {
-            log("not available: RC2K_STEAM_OFF is set");
-            return None;
-        }
-        let flat = match Flat::start(APP_ID) {
-            Ok(flat) => flat,
-            Err(e) => {
-                log(&format!("not available: {e}"));
-                return None;
+    /// Starts the client and keeps it for the run; why not when it does not start.
+    fn start() -> Result<(), Missing> {
+        let flat = Flat::start(APP_ID).map_err(|e| {
+            log(&format!("not available: {e}"));
+            match e {
+                StartError::NoLibrary => Missing::NoLibrary(LIBRARY.to_owned()),
+                StartError::NotRunning(_) => Missing::NotRunning,
+                StartError::WrongLibrary(why) | StartError::Failed(why) => Missing::Failed(why),
             }
-        };
+        })?;
         let steam = Steam {
             flat,
             wires: Mutex::new(Vec::new()),
@@ -86,13 +148,17 @@ impl Steam {
             )),
             listeners: Mutex::new(HashMap::new()),
         };
+        if STEAM.set(steam).is_err() {
+            // Only one look runs at a time, and none after Steam has started.
+            return Ok(());
+        }
         std::thread::spawn(pump);
         log("started");
         crate::platform::input::note_steam_started();
         // Steam's client may take the controllers over for the application (Steam Input): the
         // list says which are left.
         crate::shell::events::log_pads("after Steam started");
-        Some(steam)
+        Ok(())
     }
 
     /// Waits for what a Steam call reports through its answer.

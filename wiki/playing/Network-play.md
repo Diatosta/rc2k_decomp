@@ -42,9 +42,12 @@ Every desktop build (Windows, Linux, macOS) can use Steam, loading Valve's libra
 the system's library path (a release made with `RC2K_STEAM=1 ./build.sh <target>` carries it). With the library
 there, the program lists **Steam** as a second connection, after TCP/IP, when the Steam client is running and
 you are signed in. It is not there on the handheld, and without the library or without Steam running
-nothing changes: only TCP/IP is listed, and the program's log says why Steam was left out
-(`net: steam: not available: ...`). No port needs opening: Steam's relay carries the
-connection, between Steam accounts.
+only TCP/IP is listed: a line under the list of connections says why ("Steam is not running", the
+library's file missing beside the game, or the library's own reason), and the program's log says
+it too (`net: steam: not available: ...`). The game looks for Steam each time the network pages
+open, until it has started: Steam started after the game is listed the next time you choose host,
+join or the connection. No port needs opening: Steam's relay carries the connection, between
+Steam accounts.
 
 What a player needs:
 1. The Steam client installed, running and signed in (any account: no purchase is needed).
@@ -65,7 +68,8 @@ What a player needs:
    Steamworks SDK's `redistributable_bin`, release 0.13.0 ([the folder](https://github.com/Noxime/steamworks-rs/tree/v0.13.0/steamworks-sys/lib/steam/redistributable_bin)); the same files are
    in Valve's [Steamworks SDK](https://partner.steamgames.com/downloads/list) (free, with a Steam account).
 3. Start the game, open the network page and choose **Steam** as the connection. If it is not listed, the
-   game's log (`rc2k.log`) says why (`net: steam: not available: ...`).
+   line under the list of connections says why, as does the game's log (`rc2k.log`,
+   `net: steam: not available: ...`); start Steam and open the list again.
 
 - Until the game has an application number of its own it runs as Valve's test application,
   **Spacewar** (480), which every Steam account has: friends see you playing "Spacewar".
