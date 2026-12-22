@@ -276,6 +276,8 @@ At the join, host and client compare:
   set.
 - When the host chooses a stage of a mod, it tells the stage's content id. Each machine puts the mod's
   course, edit lists and sections in force for the race and takes them away after it.
+- A rally whose course a mod's program builds (a [course builder](Program-course-builders)) is not raced
+  over the network yet: when the host chooses one, the lobby says so and keeps the stage it had.
 - A machine with an older game is refused at the join, with the reason.
 
 Limits, which hold whatever a host says:

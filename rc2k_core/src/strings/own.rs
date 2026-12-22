@@ -426,6 +426,7 @@ pub mod id {
     pub const NET_MODS_TAKING: u32 = FIRST + 0x1CC;
     pub const NET_MODS_LOBBY: u32 = FIRST + 0x1CD;
     pub const NET_MODS_NONE: u32 = FIRST + 0x1CE;
+    pub const NET_PROGRAM_COURSE: u32 = FIRST + 0x183;
     /// The mods' page's rows that add a mod from a zip or a folder and remove one (the next mod chosen), the row's name
     /// while removing, and the line that says what Enter does then; the notices and questions of adding and removing ("{}" is
     /// the reason, the folder, the versions, the mod or the mods).
@@ -782,6 +783,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.mods_taking", id::NET_MODS_TAKING),
     ("network.mods_lobby", id::NET_MODS_LOBBY),
     ("network.mods_none", id::NET_MODS_NONE),
+    ("network.program_course", id::NET_PROGRAM_COURSE),
     ("viewer.mods", id::VIEWER_MODS),
     ("viewer.tip_mods", id::VIEWER_TIP_MODS),
     ("advanced.share_log", id::SHARE_LOG),

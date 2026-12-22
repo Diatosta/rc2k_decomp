@@ -620,6 +620,7 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
 - The lobby has a "settings" button and, after a race, "save replay".
 - **The lobby names the session's mods** above the players' table ("mods: a, b"), and says "no mods"
   when the session has none, also when no mod is installed: [Mods in play](Mods-in-play).
+- **A rally whose course a mod's program builds** cannot be chosen for a network race yet: the lobby says so and keeps the stage it had, rather than racing every machine on another stage ([Mods in play](Mods-in-play#network-games)).
 - **The lobby's stage name** is on the line of the table's headings, in their font, not over the picture at the top left.
 - **Computer drivers in network races**: the host's "bots" button in the lobby adds up to seven computer-driven cars to the race, as the arcade has them, from the grid or, with the "start" button, spread on the course like the arcade's opponents, half a sector apart; they are not on the map disc, the stage bar or the players' table (a label in the lobby tells every player how many there are); they keep driving while a machine is paused ([Network play](Network-play)).
 - A port in use is said so; the failure of any start is written to the log.
