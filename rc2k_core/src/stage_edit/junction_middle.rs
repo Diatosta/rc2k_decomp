@@ -618,7 +618,7 @@ fn end_of(
         .windows(2)
         .rev()
         .map(|w| sub(w[1].1, w[0].1))
-        .find(|t| t[0].hypot(t[1]) > SAME_CUT)
+        .find(|&t| dist([0.0, 0.0], t) > SAME_CUT)
         .unwrap_or(inward);
     let spine = Spine::new(run, inward, tail).ok_or_else(missing)?;
     Ok(End {

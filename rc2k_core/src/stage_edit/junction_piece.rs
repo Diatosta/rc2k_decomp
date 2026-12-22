@@ -630,7 +630,7 @@ pub(super) fn build(
                 return Err(
                     match found
                         .iter()
-                        .map(|c| inside(c))
+                        .map(inside)
                         .map(|(sa, sb)| -(sa.min(sb)))
                         .min_by(f64::total_cmp)
                     {
