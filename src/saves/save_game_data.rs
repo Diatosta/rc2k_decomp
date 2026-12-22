@@ -18,16 +18,30 @@ pub fn save_game_data(
     save_best_times()
 }
 
-/// The two parts on the game's files: whether the best times were written (neither caller,
-/// `system::main_loop` and `menu::arcade_level_end`, reads it).
+/// The two parts on the game's files, then the mods' records: whether the best times were written
+/// (no caller reads it). A file that cannot be written (a full disk, a folder that is read only)
+/// is told to the player and does not keep the files after it from being saved; what is refused
+/// is a state that cannot be gathered.
 pub fn save_game_data_to_files(o: Owners<'static>) -> Result<BestTimesSave, Refused> {
     let written = save_game_data(
         &o.data.cars,
         &mut || crate::saves::options_files::save(o),
         &mut || crate::saves::save_best_times::in_game(o),
     )?;
-    crate::saves::mod_records::save(o)?;
+    crate::saves::mod_records::save_going_on(o)?;
     Ok(written)
+}
+
+/// The records alone, once a page of best times or scores was shown: a time or a score just
+/// entered is in its file from then on, not only when the game is left, so a crash or a power
+/// cut later does not cost it. Nothing after "delete all saved data" or before the tables are
+/// taken and filled; a file that cannot be written is told and the game goes on.
+pub fn save_records_now(o: Owners<'static>) -> Result<(), Refused> {
+    if crate::saves::delete_all::deleted() {
+        return Ok(());
+    }
+    crate::saves::save_best_times::in_game(o)?;
+    crate::saves::mod_records::save_going_on(o)
 }
 
 /// The options alone (the options files), written when a page that changes them is left. Not

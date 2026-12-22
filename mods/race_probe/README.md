@@ -1,6 +1,6 @@
 # race_probe
 
-**The sample of a program that starts races.** Five entries of the mod each start a race of the game's own stages,
+**The sample of a program that starts races.** Six entries of the mod each start a race of the game's own stages,
 set up by the program (the car, its tyres, its set-up, rivals, the look and the rain, a course another mod's program
 builds), and when the race ends the program shows what the game told it. To see it: options, mods, switch "Race
 probe" on, Enter on "Race probe", "menu entries", then "Probe race", "Probe stage", "Probe fragile car", "Probe

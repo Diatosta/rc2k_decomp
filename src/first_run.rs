@@ -196,6 +196,13 @@ fn unpack(path: &Path, into: &Path, report: Report) -> Result<(), String> {
         file.read_exact(&mut local).map_err(|e| name(&e))?;
         let start = game_data::data_start(&entry, &local).map_err(|e| name(&e))?;
         file.seek(SeekFrom::Start(start)).map_err(|e| name(&e))?;
+        // A damaged directory can name more bytes than the zip holds: said, not asked of memory.
+        if entry.packed > length.saturating_sub(start) {
+            return Err(name(&format!(
+                "{}: the zip ends before the file does",
+                entry.name
+            )));
+        }
         let mut packed = vec![0u8; entry.packed as usize];
         file.read_exact(&mut packed).map_err(|e| name(&e))?;
         let data = match entry.method {

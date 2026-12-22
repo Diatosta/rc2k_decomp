@@ -347,8 +347,9 @@ pub struct Session {
     base: Base,
     undo: Vec<Step>,
     redo: Vec<Step>,
-    /// How many steps were done when the edits were last saved (or the session began).
-    saved_at: usize,
+    /// How many steps were done when the edits were last saved (or the session began); `None`
+    /// once those steps cannot be come back to (some were undone and a new step made instead).
+    saved_at: Option<usize>,
     /// How the last step done, undone or done again numbered the faces anew, in order.
     renumbered: Vec<Renumber>,
 }
@@ -405,7 +406,7 @@ impl Session {
             base,
             undo: Vec::new(),
             redo: Vec::new(),
-            saved_at: 0,
+            saved_at: Some(0),
             renumbered: Vec::new(),
         }
     }
@@ -460,7 +461,7 @@ impl Session {
     pub fn begin_here(&mut self) {
         self.undo.clear();
         self.redo.clear();
-        self.saved_at = 0;
+        self.saved_at = Some(0);
         self.renumbered.clear();
     }
 
@@ -477,12 +478,17 @@ impl Session {
         !self.redo.is_empty()
     }
 
-    /// Whether the edits differ from the last save (or the start): undoing back to it is not a change.
+    /// Whether the edits differ from the last save (or the start): undoing back to it is not a
+    /// change, and a new step made after undoing past it is one however many steps there are.
     pub fn changed(&self) -> bool {
-        self.undo.len() != self.saved_at
+        self.saved_at != Some(self.undo.len())
     }
 
     fn push(&mut self, image: &mut CourseImage, step: Step) -> Changed {
+        // The saved steps undone are forgotten with what could be redone: the save is out of reach.
+        if self.saved_at.is_some_and(|saved| saved > self.undo.len()) {
+            self.saved_at = None;
+        }
         self.redo.clear();
         self.undo.push(step.clone());
         self.renumbered.clear();
@@ -1912,14 +1918,14 @@ impl Session {
         }
     }
 
-    /// The edits are saved: nothing is unsaved now (the steps stay for undo).
     /// What reading the edit list found to tell (`EditList::read_notes`), taken: it is said once.
     pub fn take_read_notes(&mut self) -> Vec<super::road_file::ReadNote> {
         std::mem::take(&mut self.list.read_notes)
     }
 
+    /// The edits are saved: nothing is unsaved now (the steps stay for undo).
     pub fn saved(&mut self) {
-        self.saved_at = self.undo.len();
+        self.saved_at = Some(self.undo.len());
     }
 }
 
@@ -2187,6 +2193,29 @@ mod tests {
         assert!(s.can_redo());
         s.remove(&mut image, 3).unwrap();
         assert!(!s.can_redo());
+    }
+
+    #[test]
+    fn a_step_made_after_undoing_past_the_save_is_unsaved_whatever_the_count() {
+        let (mut image, mut s) = session();
+        s.remove(&mut image, 1).unwrap();
+        s.saved();
+        assert!(!s.changed());
+        // Undone and done again: the saved edits are back.
+        s.undo(&mut image).unwrap();
+        assert!(s.changed());
+        s.redo(&mut image).unwrap();
+        assert!(!s.changed());
+        // Undone and another step made in its place: as many steps as were saved, other edits.
+        s.undo(&mut image).unwrap();
+        s.remove(&mut image, 2).unwrap();
+        assert_eq!(s.steps(), 1);
+        assert!(s.changed());
+        // No undo or step brings the saved edits back; saving again does.
+        s.undo(&mut image).unwrap();
+        assert!(s.changed());
+        s.saved();
+        assert!(!s.changed());
     }
 
     #[test]

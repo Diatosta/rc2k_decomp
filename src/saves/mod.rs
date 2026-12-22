@@ -26,6 +26,7 @@ pub(crate) mod load_best_times;
 mod load_options;
 pub(crate) mod make_up_records;
 pub(crate) mod mod_records;
+pub(crate) mod not_saved;
 pub(crate) mod options_files;
 pub(crate) mod options_state;
 pub(crate) mod owner;

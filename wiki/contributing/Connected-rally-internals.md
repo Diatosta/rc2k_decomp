@@ -10,7 +10,7 @@ the interfaces this one uses are on [Course builders](Program-course-builders) a
 
 ## Player-facing features
 
-- **The connected mod has a "Damage" setting** (mod settings: as a stage, a sixth of a stage's wear at each step, which is the default; a third; a half; or full): the car lasts the six stages as it lasts one, or wears faster. The records, replays and saved games of each value are kept apart: [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
+- **The connected mod has a "Damage" setting** (mod settings: as a stage, a sixth of a stage's wear at each step; a third, which is the default; a half; or full): the car lasts the six stages as it lasts one, or wears faster. The records, replays and saved games of each value are kept apart: [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
 - **A rally may have six stages that are each a course a mod's program builds** (the connected mod's "Connected" rally: six countries, each joined whole, forwards in the simulation and backwards in the arcade, the arcade giving each drive a level of its own, "Connected 1" to "Connected 6", in the reverse order as the game's own rallies are; each stage with its own records and a map of its whole route, built when the stage is chosen if no build is kept): [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
 
 ## The connected rally's builder
@@ -774,7 +774,7 @@ editor knows the order. With no document of hand work yet the builder lays its a
 on that course and saves the document when the player does.
 
 **The documents.** A document belongs to a drive and a way, not to its stages: `programs/joins/<name>.toml` in the
-mod's files, and the player's own under `var/mods/connected/documents/`. The name is `document` of the drive's `[course]` in the
+mod's files, which is where the editor saves it for a mod in a folder; for a zipped mod the player's own is kept under `var/mods/connected/documents/`. The name is `document` of the drive's `[course]` in the
 rally file with `_fwd` or `_back` added; the six drives of the connected rally name `manx`, `scotland`, `wales`,
 `ireland`, `kielder` and `jimclark`, so a document saved as `wales_fwd` is still Wales forwards. A drive with no
 `document` gets a name made of its mod, rally and place (`my_tour__three_lands_fwd`). The game gives the list of
