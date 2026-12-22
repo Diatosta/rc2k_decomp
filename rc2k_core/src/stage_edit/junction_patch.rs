@@ -2636,7 +2636,8 @@ fn lay_patch(
             .map(|(r, _)| match tiles[*r as usize].band {
                 Band::Kerb | Band::Sidewalk | Band::Water => ZoneKind::Kept,
                 Band::Ground => ZoneKind::Ground,
-                Band::Road | Band::Verge => ZoneKind::Inner,
+                Band::Road => ZoneKind::Inner,
+                Band::Verge => ZoneKind::Verge,
             })
             .collect();
         let mut at = vertices;
@@ -2717,11 +2718,12 @@ fn lay_patch(
         };
         // (A tile of ground on the inside of a road's corner is a slice of a fan, one of its ends
         // along the road a point beside the other: the whole picture on it is drawn out along
-        // the slice.)
+        // the slice. So is a tile of ground that narrows to a point across, where the ground
+        // ends against another road's: the picture is squeezed across at that end.)
         let fanned = tile.band == Band::Ground && tile.fill.is_empty() && tile.proto.is_none() && {
             let p = tile.pts.map(metres);
-            let (near, far) = (dist(p[0], p[1]), dist(p[2], p[3]));
-            near.min(far) < FAN_ENDS * near.max(far)
+            let tapers = |a: f64, b: f64| a.min(b) < FAN_ENDS * a.max(b);
+            tapers(dist(p[0], p[1]), dist(p[2], p[3])) || tapers(dist(p[0], p[2]), dist(p[1], p[3]))
         };
         let framed = tile.fill.is_empty()
             && !(tile.band == Band::Ground && tile.proto.is_some())
@@ -2930,7 +2932,13 @@ fn lay_patch(
                 if fades {
                     fade_into(&mut face, &surfaces, input.rank[tile.road], &at4);
                 }
-                if framed {
+                if framed && tile.band == Band::Ground && reaches_off(tile, &at4) {
+                    // (Its picture by the tile would be drawn out over the part off it.)
+                    picture = input
+                        .pictures
+                        .corners(&tile.look)
+                        .and_then(|whole| even_window(whole, &tile.pts, &at4).ok());
+                } else if framed {
                     (picture, picture_over) = windows(tile, &face.look, &at4, report)?;
                 } else {
                     picture = evenly(&at4);
@@ -3052,8 +3060,38 @@ fn picture_of(
     window(whole, like.is_triangle(), places)
 }
 
-/// A tile of ground one of whose ends along the road is shorter than this share of the other is a
-/// slice of a fan: it shows its picture evenly.
+/// How far a corner of a face may lie off the tile whose picture it shows, in metres, before the
+/// face shows the picture evenly in its place: a corner off the tile shows the picture at the
+/// tile's edge nearest it, and the picture is drawn out over the way between.
+const OFF_TILE: f64 = 0.2;
+
+/// Whether a face of `tile` with its corners at `at` reaches farther than `OFF_TILE` off the tile
+/// its picture is laid by (a sliver of a neighbour given to the tile's cell, or a corner of the
+/// cell that is no corner of the tile's).
+fn reaches_off(tile: &Tile, at: &[V2; 4]) -> bool {
+    let (like, _) = picture_tile(tile);
+    let corner = |k: usize| metres(like.pts[k]);
+    at.iter().any(|&p| {
+        let (s, t) = parameters(&like, p);
+        let (s, t) = (s.clamp(0.0, 1.0), t.clamp(0.0, 1.0));
+        let on = |axis: usize| {
+            if like.is_triangle() {
+                corner(0)[axis]
+                    + (corner(1)[axis] - corner(0)[axis]) * s
+                    + (corner(2)[axis] - corner(0)[axis]) * t
+            } else {
+                (1.0 - s) * (1.0 - t) * corner(0)[axis]
+                    + s * (1.0 - t) * corner(1)[axis]
+                    + (1.0 - s) * t * corner(2)[axis]
+                    + s * t * corner(3)[axis]
+            }
+        };
+        dist(p, [on(0), on(1)]) > OFF_TILE
+    })
+}
+
+/// A tile of ground one of whose ends (along the road, or across it) is shorter than this share of
+/// the other is a slice of a fan: it shows its picture evenly.
 const FAN_ENDS: f64 = 0.5;
 
 /// The side of the square one picture of the ground is laid over on a piece that is no part of
@@ -5069,12 +5107,11 @@ mod tests {
     /// is the road's own grade drawn tighter, not a fault of the junction.
     const INSIDE_STEEP: ([[f64; 2]; 3], f64) =
         ([[-98.0, -333.0], [59.3, 528.1], [-462.1, -167.4]], 0.7);
-    /// The two verge faces of the fork on the bend at (31, 548) that fan round the middle's corner
-    /// where the sidewalk ends, from the road's edge down to the verge's outer line, each with its
-    /// steepness as measured (an open item: since the kerb radius and the junction blend are each
-    /// end's, the fan falls 0.9 m over a metre there). None may be steeper, and no other face.
-    const FORK_CORNER_STEEP: [([f64; 2], f64); 2] =
-        [([51.53, 530.24], 1.063), ([53.50, 525.77], 0.540)];
+    /// The verge face of the fork on the bend at (31, 548) between the sidewalk's end and the
+    /// middle's rounded corner, with its steepness as measured: the sidewalk's outer corner stands
+    /// 35 cm above the corner's verge edge 34 cm away (the edge between the two verges' tiles, so no
+    /// diagonal of either lies across it). None may be steeper, and no other face.
+    const FORK_CORNER_STEEP: [([f64; 2], f64); 1] = [([51.53, 530.24], 1.063)];
 
     /// The owner's track of 19 December (roads raised up to 40 m over the flat ground, junctions of
     /// every kind) with its land following the roads, laid with patches: it is built
@@ -5213,7 +5250,9 @@ mod tests {
     /// to hold the road's height out to its width, laid there; and when a junction's middle came to
     /// take the picture most of its arms have: the pieces of a road run no longer fade into one
     /// another, at a square corner and at a T; and when the junctions' badly shaped faces came to
-    /// be laid again evenly shaped, and a fork's sharp corner to be one corner for both arms.)
+    /// be laid again evenly shaped, and a fork's sharp corner to be one corner for both arms; the
+    /// 19 December one again when a verge came to be laid across its other diagonals where less
+    /// steep.)
     #[test]
     fn the_owners_tracks_with_line_wide_settings_build_the_same_stage() {
         // (The lines of each that were built, as the file had them, stay built when read.)
@@ -5221,7 +5260,7 @@ mod tests {
             (
                 "1219",
                 include_str!("testdata/owner_track_1219_lines.toml"),
-                0x6e8d_6ed4,
+                0x96a8_47d0,
                 16,
             ),
             (
@@ -5277,8 +5316,9 @@ mod tests {
         // (The check is of the stage as the builder laid it with the two settings on the line,
         // taken again when the land that follows a road came to hold the road's height out to its
         // width, when a junction's middle came to take the picture most of its arms have, and when
-        // the junctions' badly shaped faces came to be laid again evenly shaped.)
-        assert_eq!(pack_check(&build_all(&roads)), 0x0b5e_13af);
+        // the junctions' badly shaped faces came to be laid again evenly shaped, and a verge
+        // across its other diagonals where less steep.)
+        assert_eq!(pack_check(&build_all(&roads)), 0x8e3e_b902);
     }
 
     /// How far the picture of a band (the ground, a verge) is drawn out of shape on each face of it
@@ -5561,10 +5601,10 @@ mod tests {
             turned.len(),
             found.iter().map(|o| o.area).collect::<Vec<_>>()
         );
-        // (Known: in the gore between two roads in cuttings at [-646.8, -210.6] the edges of the
-        // two roads' ground do not meet on one line, and their faces lap over each other by
-        // 0.738 m2; with the land following the roads both lie at the cuttings' height, one
-        // plane, so the overlap finder sees them. The junction's gore is to be mended.)
+        // (Known: on the inside of a hairpin at [-646.8, -210.6] one road's own ground laps over
+        // itself, the faces of two of its cuts (no junction's) by 0.738 m2: their sides from the
+        // corner they share part by 24 cm. With the land following the road both lie at the
+        // cutting's height, one plane, so the overlap finder sees them.)
         let gore = |o: &&crate::stage_edit::overlaps::Overlap| {
             dist([o.at[0], o.at[2]], [-646.788, -210.595]) < 0.01 && (o.area - 0.738).abs() < 0.001
         };
@@ -6210,6 +6250,40 @@ mod tests {
             .collect();
         let b = build_all(&roads);
         assert_eq!(course_problem(&b.image.pack()), None);
+    }
+
+    #[test]
+    fn a_face_reaching_off_its_tile_is_told() {
+        let p = |x: i32, z: i32| [x * UNIT, 0, z * UNIT];
+        let tile = Tile {
+            road: 0,
+            face: 0,
+            corners: None,
+            pts: [p(0, 0), p(8, 0), p(0, 8), p(8, 8)],
+            proto: None,
+            rows: None,
+            fill: Vec::new(),
+            cuts: Vec::new(),
+            band: Band::Ground,
+            look: Look::default(),
+            opacity: [0; 4],
+            priority: 0,
+            piece: None,
+        };
+        // (Inside, on its edge and a hair off it: the picture is laid by the tile.)
+        assert!(!reaches_off(
+            &tile,
+            &[[0.0, 0.0], [8.0, 0.0], [4.0, 4.0], [4.0, 4.0]]
+        ));
+        assert!(!reaches_off(
+            &tile,
+            &[[-0.1, 0.0], [8.0, 0.0], [8.0, 8.0], [8.0, 8.0]]
+        ));
+        // (A sliver of a neighbour given to it a metre wide: the picture would be drawn out.)
+        assert!(reaches_off(
+            &tile,
+            &[[-1.0, 0.5], [0.0, 0.0], [0.0, 8.0], [0.0, 8.0]]
+        ));
     }
 
     #[test]

@@ -23,6 +23,9 @@
 //!   height (as every corner of the ground alone does once the junctions are laid), one elsewhere
 //!   the height of the surface as laid at its place; and every flip, merge, point and pair is
 //!   refused where the surface it lays would stand off the surface as it was first laid.
+//! - But a verge (no part of the road driven on) whose triangle stands up, a corner far above or
+//!   below the edge across from it, is laid across the other diagonal of a pair where that pair
+//!   stands up less; the surface so laid is the verge's from then on. Its outline keeps.
 
 use super::junction_patch::{clockwise_from, inner_diagonal};
 use super::plan_map::{self, Cell, Pt};
@@ -36,6 +39,9 @@ pub(super) enum ZoneKind {
     Kept,
     /// Points may be added inside it.
     Inner,
+    /// A verge's: as `Inner`, and its triangles may be laid across their other diagonal where that
+    /// makes them stand up less (a verge is no part of the road driven on, and its outline keeps).
+    Verge,
     /// Ground: points may be added inside it and on its edges with other ground, and its corners
     /// inside the ground may be taken away.
     Ground,
@@ -72,6 +78,10 @@ const EDGE_CLEARANCE: f64 = 0.25;
 const FLAT: f64 = 0.005;
 /// The passes of moving the added points to the middle of their neighbours.
 const SMOOTHING_PASSES: usize = 3;
+/// A triangle stands up where a corner of it is more than `MOST_RISE` (in metres) above or below
+/// its edge across from it and its rise over the way to that edge is more than `MOST_STEEP`.
+const MOST_RISE: f64 = 0.3;
+const MOST_STEEP: f64 = 0.5;
 
 /// The measures of a cell's outline (in order round it, in the plan's units): its least and widest
 /// corner in degrees and its aspect.
@@ -147,6 +157,8 @@ struct Work<'a> {
     first_corner: &'a [Pt],
     /// The most the surface may move up or down, in the units of the heights.
     flat: f64,
+    /// `MOST_RISE` in the units of the heights.
+    rise: f64,
     /// The height a corner inside the ground has at a place: the land's (none where the land
     /// leaves the corner its own).
     ground_up: &'a dyn Fn(Pt) -> Option<f64>,
@@ -377,6 +389,36 @@ impl Work<'_> {
         })
     }
 
+    /// How steeply a triangle stands up: the most rise over run of a corner above or below its
+    /// edge across, of those rising more than `MOST_RISE` (0 for none).
+    fn standing(&self, t: [u32; 3]) -> f64 {
+        let mut steepest = 0.0f64;
+        for k in 0..3 {
+            let (a, o, top) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            let (pa, po, pt) = (
+                self.at[a as usize],
+                self.at[o as usize],
+                self.at[top as usize],
+            );
+            let d = [(po.x - pa.x) as f64, (po.y - pa.y) as f64];
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let share = if l2 == 0.0 {
+                0.0
+            } else {
+                ((((pt.x - pa.x) as f64) * d[0] + ((pt.y - pa.y) as f64) * d[1]) / l2)
+                    .clamp(0.0, 1.0)
+            };
+            let foot = [pa.x as f64 + d[0] * share, pa.y as f64 + d[1] * share];
+            let edge = self.up[a as usize] + (self.up[o as usize] - self.up[a as usize]) * share;
+            let rise = (self.up[top as usize] - edge).abs();
+            let run = ((pt.x as f64 - foot[0]).powi(2) + (pt.y as f64 - foot[1]).powi(2)).sqrt();
+            if rise > self.rise {
+                steepest = steepest.max(rise / run.max(f64::MIN_POSITIVE));
+            }
+        }
+        steepest
+    }
+
     fn add_point(&mut self, p: Pt, up: f64, inner: bool) -> u32 {
         self.at.push(p);
         self.up.push(up);
@@ -491,7 +533,7 @@ pub(super) fn even_out(
             }
         }
     }
-    let bad: Vec<usize> = (0..cells.len())
+    let mut bad: Vec<usize> = (0..cells.len())
         .filter(|&z| kinds[z] != ZoneKind::Kept)
         .filter(|&z| {
             cells[z].1.iter().any(|c| {
@@ -500,14 +542,43 @@ pub(super) fn even_out(
             })
         })
         .collect();
-    if bad.is_empty() {
-        return 0;
-    }
     let triangles: usize = cells
         .iter()
         .map(|(_, l)| l.iter().map(|c| ids(c).len() - 2).sum::<usize>())
         .sum();
     let budget = ((triangles as f64 * BUDGET_SHARE).ceil() as usize).max(LEAST_BUDGET);
+    let n = at.len();
+    let mut work = Work {
+        at,
+        up,
+        inner: vec![false; n],
+        kinds,
+        tris: vec![None; cells.len()],
+        first: vec![Vec::new(); cells.len()],
+        touched: vec![false; cells.len()],
+        first_corner,
+        flat: FLAT * unit,
+        rise: MOST_RISE * unit,
+        ground_up: ground.height,
+        outside: ground.outside,
+    };
+    // A verge with a triangle standing up is laid again too.
+    for z in 0..cells.len() {
+        if kinds[z] == ZoneKind::Verge && !bad.contains(&z) {
+            work.open(z, cells);
+            let tris = work.tris[z].take().unwrap_or_default();
+            if tris.iter().any(|&t| work.standing(t) > MOST_STEEP) {
+                work.tris[z] = Some(tris);
+                bad.push(z);
+            } else {
+                work.first[z].clear();
+            }
+        }
+    }
+    if bad.is_empty() {
+        return 0;
+    }
+    bad.sort_unstable();
     // A corner inside the ground (every cell round it of ground, every edge from it between two
     // cells) is laid at the land's height after the junctions: the surface is that from here on.
     {
@@ -534,27 +605,13 @@ pub(super) fn even_out(
         for &(a, _) in &edges {
             if !open.contains(&a)
                 && !not_ground.contains(&a)
-                && !(ground.outside)(at[a as usize])
-                && let Some(h) = (ground.height)(at[a as usize])
+                && !(ground.outside)(work.at[a as usize])
+                && let Some(h) = (ground.height)(work.at[a as usize])
             {
-                up[a as usize] = h;
+                work.up[a as usize] = h;
             }
         }
     }
-    let n = at.len();
-    let mut work = Work {
-        at,
-        up,
-        inner: vec![false; n],
-        kinds,
-        tris: vec![None; cells.len()],
-        first: vec![Vec::new(); cells.len()],
-        touched: vec![false; cells.len()],
-        first_corner,
-        flat: FLAT * unit,
-        ground_up: ground.height,
-        outside: ground.outside,
-    };
     for &z in &bad {
         work.open(z, cells);
         work.settle(z);
@@ -619,6 +676,13 @@ pub(super) fn even_out(
         }
     }
     smooth(&mut work);
+    for (z, _) in kinds
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| **k == ZoneKind::Verge)
+    {
+        lay_less_steep(&mut work, z);
+    }
     // The zones at work paired into cells again.
     for z in 0..cells.len() {
         if let Some(tris) = &work.tris[z] {
@@ -976,6 +1040,68 @@ fn smooth(work: &mut Work) {
     }
 }
 
+/// Flips the diagonals of a verge's triangles where the pair stands up less across the other one
+/// (and is no worse shaped), the most gain first; the surface so laid is the verge's from then on.
+fn lay_less_steep(work: &mut Work, zone: usize) {
+    let mut flipped = false;
+    for _ in 0..MOST_FLIP_PASSES {
+        let Some(tris) = work.tris[zone].clone() else {
+            return;
+        };
+        let mut edges: BTreeMap<(u32, u32), (usize, u32)> = BTreeMap::new();
+        for (i, t) in tris.iter().enumerate() {
+            for k in 0..3 {
+                edges.insert((t[k], t[(k + 1) % 3]), (i, t[(k + 2) % 3]));
+            }
+        }
+        let mut best: Option<(f64, usize, usize, [[u32; 3]; 2])> = None;
+        for (&(u, v), &(i, p)) in &edges {
+            let Some(&(j, q)) = edges.get(&(v, u)) else {
+                continue;
+            };
+            if j <= i || p == q {
+                continue;
+            }
+            let quad = [u, q, v, p];
+            if !(0..4).all(|k| work.turn(quad[k], quad[(k + 1) % 4], quad[(k + 2) % 4]) > 0) {
+                continue;
+            }
+            let old = [tris[i], tris[j]];
+            let new = [[q, v, p], [p, u, q]];
+            let steepest = |pair: &[[u32; 3]; 2]| {
+                pair.iter()
+                    .map(|&t| work.standing(t))
+                    .fold(0.0f64, f64::max)
+            };
+            let least = |pair: &[[u32; 3]; 2]| {
+                pair.iter()
+                    .map(|t| shape(&work.ring(t)).0)
+                    .fold(180.0f64, f64::min)
+            };
+            let gain = steepest(&old) - steepest(&new);
+            if steepest(&old) > MOST_STEEP
+                && gain > 0.0
+                && least(&new) >= least(&old).min(LEAST_ANGLE)
+                && best.is_none_or(|b| gain > b.0)
+            {
+                best = Some((gain, i, j, new));
+            }
+        }
+        let Some((_, i, j, new)) = best else {
+            break;
+        };
+        if let Some(tris) = work.tris[zone].as_mut() {
+            tris[i] = new[0];
+            tris[j] = new[1];
+        }
+        flipped = true;
+    }
+    if flipped {
+        work.touched[zone] = true;
+        work.first[zone] = work.tris[zone].clone().unwrap_or_default();
+    }
+}
+
 /// Pairs triangles across their shared edges into four-cornered cells: a pair only where the four
 /// corners make a convex cell with no corner wider than `MOST_QUAD_ANGLE` and no worse a shape than
 /// a well-shaped face may be, the pair with the best least corner first.
@@ -1167,6 +1293,40 @@ mod tests {
             0
         );
         assert_eq!(square, was);
+    }
+
+    #[test]
+    fn a_verge_standing_up_is_laid_across_its_other_diagonal() {
+        // (A corner 40 cm above the edge 30 cm from it, beside a flat triangle: the pair is a
+        // convex four-cornered place, flat but for that corner.)
+        let mut at = vec![pt(0.0, 0.0), pt(4.0, 0.0), pt(2.0, 0.3), pt(2.0, -2.0)];
+        let mut up = vec![0.0, 0.0, 0.4 * M as f64, 0.0];
+        let kinds = [ZoneKind::Verge];
+        let mut work = Work {
+            at: &mut at,
+            up: &mut up,
+            inner: vec![false; 4],
+            kinds: &kinds,
+            tris: vec![Some(vec![[0, 1, 2], [1, 0, 3]])],
+            first: vec![vec![[0, 1, 2], [1, 0, 3]]],
+            touched: vec![false],
+            first_corner: &[Pt::new(0, 0)],
+            flat: FLAT * M as f64,
+            rise: MOST_RISE * M as f64,
+            ground_up: &|_| None,
+            outside: &|_| false,
+        };
+        assert!(work.standing([0, 1, 2]) > MOST_STEEP);
+        lay_less_steep(&mut work, 0);
+        let tris = work.tris[0].clone().unwrap();
+        assert!(
+            tris.iter().all(|t| !(t.contains(&0) && t.contains(&1))),
+            "{tris:?}"
+        );
+        assert!(tris.iter().all(|&t| work.standing(t) <= MOST_STEEP));
+        assert!(work.touched[0]);
+        // (The surface so laid is the verge's from then on.)
+        assert_eq!(work.first[0], tris);
     }
 
     #[test]
