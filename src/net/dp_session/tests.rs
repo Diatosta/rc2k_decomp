@@ -841,6 +841,53 @@ fn the_host_sends_the_mods_asked_for_in_pieces() {
     host.close();
 }
 
+/// A host whose bundle of "empty" cannot be made (a panic), with the mods of `TestMods`.
+struct FailingMods {
+    /// How many times the bundle was asked for and failed.
+    failed: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl ModsHost for FailingMods {
+    fn offer(&self) -> Vec<u8> {
+        TestMods.offer()
+    }
+
+    fn bundle(&self, id: &str) -> Option<Vec<u8>> {
+        if id == "empty" {
+            self.failed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            panic!("the bundle of this mod fails");
+        }
+        TestMods.bundle(id)
+    }
+}
+
+/// A bundle that panics gives its turn back: after more such panics than the host makes
+/// transfers at once, a machine is still sent what it asks for.
+#[test]
+fn a_bundle_that_panics_leaves_the_hosts_turns_free() {
+    let (host, port) = wire_host();
+    let failed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    host.set_mods_host(Arc::new(FailingMods {
+        failed: failed.clone(),
+    }));
+    for n in 0..=TRANSFERS_MOST {
+        let guest = joined_guest(port);
+        guest.want_mods(&["empty".into()]);
+        wait_until(|| {
+            failed.load(std::sync::atomic::Ordering::SeqCst) == n + 1
+                && host.lock().transferring.is_empty()
+        });
+        guest.close();
+    }
+    assert_eq!(*host.transfers.lock().unwrap(), 0);
+    let guest = joined_guest(port);
+    guest.want_mods(&["big".into()]);
+    wait_until(|| guest.mods_progress().0 == 100_000);
+    guest.close();
+    host.close();
+}
+
 /// A list of mods longer than one may be is not kept, and the player is told so: it is never as
 /// if the host had offered nothing.
 #[test]

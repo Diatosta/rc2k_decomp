@@ -206,12 +206,22 @@ impl Session {
             if !self.wait_turn(machine) {
                 return;
             }
+            /// Gives the turn back when the mod is sent or given up, a panic in the host's
+            /// bundle included (else two such panics would leave no turn for any machine).
+            struct Turn<'a>(&'a Session);
+            impl Drop for Turn<'_> {
+                fn drop(&mut self) {
+                    *self
+                        .0
+                        .transfers
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) -= 1;
+                    self.0.transfer_turn.notify_one();
+                }
+            }
+            let turn = Turn(self);
             let sent = self.send_one_mod(machine, id, host);
-            *self
-                .transfers
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) -= 1;
-            self.transfer_turn.notify_one();
+            drop(turn);
             if !sent {
                 return;
             }
