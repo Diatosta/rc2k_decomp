@@ -23,6 +23,7 @@ use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::item_tabs::{self, Chosen as TabChosen, Kind as TabKind, Tab, Tabs};
+use rc2k_core::stage_edit::junction_place;
 use rc2k_core::stage_edit::land_ease::{self, EaseShape, LandFrom, SetLand, SideLand};
 use rc2k_core::stage_edit::land_grain::{
     DEFAULT_LAND_STEP, LAND_REACHES, LAND_STEPS, default_land_reach, land_reach_in_force,
@@ -181,6 +182,10 @@ pub struct LineTool {
     pub grab: Option<super::line_grab::LineGrab>,
     /// What the next click that starts a line starts.
     pub next: NewLine,
+    /// A New line button is held: the next click on the view starts a line of kind `next` where it
+    /// lands (it chooses no line or point there), until the line's first point is placed or
+    /// Escape lets go.
+    pub starting: bool,
     /// Where on the ground the right click that opened the menu was (a line started from the
     /// menu starts there), in whole millimetres.
     pub menu_place: Option<[i32; 2]>,
@@ -390,6 +395,7 @@ fn level_of(editor: &Editor) -> f64 {
 
 /// Makes line `id` the line being edited, no points chosen.
 pub(super) fn choose_line(editor: &mut Editor, id: u32) {
+    editor.lines.starting = false;
     if editor.lines.current != Some(id) {
         editor.lines.current = Some(id);
         editor.lines.selected.clear();
@@ -829,6 +835,7 @@ pub(super) fn shown_points(editor: &Editor, line: &Line) -> Vec<LinePoint> {
 /// The ground and the drawing, once a frame while the tool is up.
 pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     if editor.tool != Tool::Line {
+        editor.lines.starting = false;
         return;
     }
     // A stage with no road yet starts with the road: it is what has to be drawn first.
@@ -1176,6 +1183,10 @@ pub(super) fn press(
     shift: bool,
     up: bool,
 ) -> bool {
+    // A held New line button: the click starts the line there, whatever it lands on.
+    if editor.lines.starting {
+        return false;
+    }
     if super::lines_tie_ui::press(editor, screen, at, font) {
         return true;
     }
@@ -1359,7 +1370,8 @@ pub(super) fn cancel(editor: &mut Editor) {
 }
 
 /// A click on the ground with the tool up: a point is put into the line's curve where it was
-/// clicked on it, or added at the line's end; with no line being edited it starts one.
+/// clicked on it, or added at the line's end; with no line being edited it starts one (a held New
+/// line button starts one wherever the click lands, on another line's curve too).
 ///
 /// With `free` (Alt held) a point of a wall that snaps to the ground's corners is left where it is
 /// put (`LinePoint::free`): the stretches to and from it are laid as a wall that does not snap.
@@ -1368,6 +1380,11 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
         editor.refuse("not put: no face there, click the ground");
         return;
     };
+    if editor.lines.starting {
+        editor.lines.current = None;
+        start_line_at(editor, place, free);
+        return;
+    }
     if choose_line_by_curve(editor, screen, place, font) {
         return;
     }
@@ -1452,11 +1469,68 @@ fn start_line_at(editor: &mut Editor, place: [i32; 2], free: bool) {
     lines.push(line);
     editor.lines.current = Some(id);
     editor.lines.selected = BTreeSet::from([0]);
+    editor.lines.starting = false;
     set_lines(editor, lines);
-    editor.message = match took_wall {
-        Some(took) => format!("a new line started, {took}: click the ground for its next points"),
-        None => "a new line started: click the ground for its next points".to_owned(),
+    let offer = junction_place::offer_for_start(editor.session.lines(), id);
+    editor.message = match (took_wall, offer) {
+        (Some(took), _) => {
+            format!("a new line started, {took}: click the ground for its next points")
+        }
+        (None, Some(offer)) => format!(
+            "a new road started {:.0} m from point {} of {}: click the ground for its next points, or make it a junction there (Item panel)",
+            offer.away,
+            offer.point + 1,
+            editor
+                .session
+                .line(offer.road)
+                .map_or_else(|| format!("road line {}", offer.road), Line::label)
+        ),
+        (None, None) => "a new line started: click the ground for its next points".to_owned(),
     };
+}
+
+/// What a New line button is called and says it is for.
+fn new_line_button(kind: NewLine) -> (&'static str, &'static str) {
+    match kind {
+        NewLine::Road => (
+            "Road",
+            "Starts a new road at the next click, beside another road too (the first road is the stage's main road).",
+        ),
+        NewLine::Walls => (
+            "Wall",
+            "Starts a new wall, fence or tree wall at the next click; choose its look below first.",
+        ),
+        NewLine::Poles => (
+            "Poles",
+            "Starts a new line of poles (objects along it) at the next click.",
+        ),
+        NewLine::Stream => (
+            "Stream",
+            "Starts a new stream at the next click: a channel cut into the ground and filled with water. Where it meets a road, the road needs a ford.",
+        ),
+    }
+}
+
+/// A New line button pressed: the line being edited is let go and the next click on the view starts
+/// a line of `kind` where it lands, until its first point is placed or Escape lets go.
+pub(super) fn hold_new(editor: &mut Editor, kind: NewLine) {
+    if kind == NewLine::Road
+        && let Some(why) = road_unavailable(editor)
+    {
+        editor.refuse(format!("no new road: {why}"));
+        return;
+    }
+    editor.tool = Tool::Line;
+    editor.lines.drag = None;
+    editor.lines.current = None;
+    editor.lines.selected.clear();
+    editor.lines.kind_chosen = true;
+    editor.lines.next = kind;
+    editor.lines.starting = true;
+    editor.message = format!(
+        "new {}: click where it starts (Escape lets go)",
+        new_line_button(kind).0.to_lowercase()
+    );
 }
 
 /// A click on the curve of a line other than the one being edited (and not on the edited line's
@@ -1716,6 +1790,9 @@ pub(super) fn escape(editor: &mut Editor) {
         // The grab is given back.
     } else if editor.lines.drag.is_some() {
         cancel(editor);
+    } else if editor.lines.starting {
+        editor.lines.starting = false;
+        editor.message = "the new line is let go (Escape again leaves the tool)".to_owned();
     } else if !editor.lines.selected.is_empty() {
         editor.lines.selected.clear();
         editor.message = "points let go (Escape again leaves the tool)".to_owned();
@@ -1745,34 +1822,37 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
     }
     // The kinds a click can start break onto lines where the panel is narrow.
     let mut flow = super::flow::Flow::of_window(ui);
-    flow.next_label(ui, "The next click starts:");
-    ui.text("The next click starts:");
-    for (kind, name) in [(NewLine::Walls, "walls"), (NewLine::Poles, "poles")] {
+    flow.next_label(ui, "New line:");
+    ui.text("New line:");
+    for kind in [
+        NewLine::Road,
+        NewLine::Walls,
+        NewLine::Poles,
+        NewLine::Stream,
+    ] {
+        let (name, purpose) = new_line_button(kind);
+        let held = editor.lines.starting && editor.lines.next == kind;
+        let off = if kind == NewLine::Road {
+            road_off
+        } else {
+            None
+        };
         flow.next_label(ui, name);
-        if ui.radio_button_bool(name, editor.lines.next == kind) {
-            editor.lines.kind_chosen = true;
-            editor.lines.next = kind;
+        let pressed = super::greyed::unless(ui, off, || {
+            let _lit = held.then(|| ui.push_style_color(StyleColor::Button, super::layout::LIT));
+            ui.button(format!("{name}##new_line"))
+        });
+        if off.is_none() && ui.is_item_hovered() {
+            super::hint::tip(ui, purpose);
+        }
+        if pressed && held {
+            editor.lines.starting = false;
+            editor.message = "the new line is let go".to_owned();
+        } else if pressed {
+            hold_new(editor, kind);
         }
     }
-    flow.next_label(ui, "streams");
-    if ui.radio_button_bool("streams", editor.lines.next == NewLine::Stream) {
-        editor.lines.kind_chosen = true;
-        editor.lines.next = NewLine::Stream;
-    }
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "A channel cut into the ground along the line and filled with water. Where it meets a road, the road needs a ford.",
-        );
-    }
-    flow.next_label(ui, "the road");
-    let chose = super::greyed::unless(ui, road_off, || {
-        ui.radio_button_bool("the road", editor.lines.next == NewLine::Road)
-    });
-    if chose {
-        editor.lines.kind_chosen = true;
-        editor.lines.next = NewLine::Road;
-    }
+    junction_offer(ui, editor);
     if ui.button("Wall line from the picked faces' corners") {
         wall_from_faces(editor);
     }
@@ -2539,5 +2619,72 @@ fn land_grain_option(ui: &Ui, editor: &mut Editor, road: Road) {
                 shown / 1000
             ));
         }
+    }
+}
+
+/// The junctions offered to a road just started near a point of another road: the junction
+/// palette's buttons for that point, the started road given up for the side roads the junction
+/// makes (one step).
+fn junction_offer(ui: &Ui, editor: &mut Editor) {
+    let Some(new) = editor.lines.current else {
+        return;
+    };
+    let Some(offer) = junction_place::offer_for_start(editor.session.lines(), new) else {
+        return;
+    };
+    let host = editor
+        .session
+        .line(offer.road)
+        .map_or_else(|| format!("road line {}", offer.road), Line::label);
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text(format!(
+            "Started {:.0} m from point {} of {host}: make it a junction there?",
+            offer.away,
+            offer.point + 1
+        ));
+    }
+    let mut flow = super::flow::Flow::of_window(ui);
+    let mut chosen = None;
+    for junction in [
+        junction_place::Junction::T,
+        junction_place::Junction::Fork,
+        junction_place::Junction::Crossroads,
+    ] {
+        let reason = junction_place::refusal(
+            editor.session.lines(),
+            offer.road,
+            offer.point,
+            junction,
+            offer.side,
+        );
+        flow.next_label(ui, junction.name());
+        let pressed = super::greyed::unless(ui, reason.as_deref(), || {
+            ui.button(format!("{}##offer_junction", junction.name()))
+        });
+        if reason.is_none() && ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                format!(
+                    "Places a {} on point {} of {host}, its side road on the side you clicked, instead of this road (the Point tab's junction palette).",
+                    junction.name(),
+                    offer.point + 1
+                ),
+            );
+        }
+        if pressed {
+            chosen = Some(junction);
+        }
+    }
+    if let Some(junction) = chosen {
+        // The started road is taken away in the same step the junction is placed in.
+        let lines: Vec<Line> = editor
+            .session
+            .lines()
+            .iter()
+            .filter(|l| l.id != new)
+            .cloned()
+            .collect();
+        super::point_box::place_among(editor, lines, offer.road, offer.point, junction, offer.side);
     }
 }

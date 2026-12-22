@@ -466,10 +466,10 @@ whole-stage view.
 | New object tool | 3 | puts objects on the ground |
 | Lines tool | 4 | walls, fences, poles and roads drawn as lines |
 | Apply the line |  | builds the line being edited (the Lines tool; Enter does it in the view) |
-| Next line is the road |  | the Lines tool is up and the next click starts the road line |
-| Next line is a wall |  | the Lines tool is up and the next click starts a wall line |
-| Next line is poles |  | the Lines tool is up and the next click starts a row of poles |
-| Next line is a stream |  | the Lines tool is up and the next click starts a stream line (a channel cut into the ground and laid with water) |
+| Next line is the road |  | the Lines tool is up and the next click starts a new road, wherever it lands |
+| Next line is a wall |  | the Lines tool is up and the next click starts a new wall line, wherever it lands |
+| Next line is poles |  | the Lines tool is up and the next click starts a new row of poles, wherever it lands |
+| Next line is a stream |  | the Lines tool is up and the next click starts a new stream line (a channel cut into the ground and laid with water), wherever it lands |
 | Sculpt tool | 5 | raises and lowers the ground |
 
 **Edit**
