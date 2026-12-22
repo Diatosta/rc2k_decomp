@@ -14,7 +14,7 @@
 //! The look is a pure function of the car's checkpoint, set before each tick of the race (so the
 //! tick and the drawing after it read the same), in a replay as in a race.
 
-use crate::errors::{Recover, Refused};
+use crate::errors::{BadInput, Recover, Refused};
 use crate::race::owner::Race;
 use rc2k_core::mods::sections::SectionsDef;
 use rc2k_core::race::look::Skies;
@@ -239,28 +239,74 @@ fn from_files(
 /// The fog drawn for a view whose car is at `checkpoint`, by the noise at the car and the view's
 /// fog `settings` from the preferences in force (`level` the draw distance's): between two
 /// sections' looks, each look's own fog mixed (`look::fog_between`), so that it goes one way from
-/// the one to the other, with each look's own sky level (the old look's first); elsewhere, and on
-/// a course with no sections, the fog of `settings` and no levels of the skies' own.
+/// the one to the other, with each look's own sky level and fog colour (the old look's first);
+/// elsewhere, and on a course with no sections, the fog of `settings` and no skies' own.
+/// `follows_reach`: the view's table is as long as the grid's reach in force makes it (a car's
+/// view; a mirror's is not), so each look's own sky level is taken over its own reach's length.
+/// Refused: a look's own reach makes a table past its room.
 pub fn fog_for(
     checkpoint: u32,
     noise: u32,
     settings: &rc2k_core::race::view::FogSettings,
     level: u32,
-) -> (rc2k_core::race::view::Fog, Option<[u32; 2]>) {
-    use rc2k_core::race::look::{fog_between, fog_settings};
+    follows_reach: bool,
+) -> Result<
+    (
+        rc2k_core::race::view::Fog,
+        Option<[rc2k_core::race::look::OwnSky; 2]>,
+    ),
+    BadInput,
+> {
+    use rc2k_core::race::look::{OwnSky, fog_between, fog_colour_of};
     if is_active()
         && let Some(table) = table()
         && let Some((from, to, t)) = table.looks_between(checkpoint)
     {
         let between = fog_between(
             noise,
-            &fog_settings(&from.prefs, level, settings),
-            &fog_settings(&to.prefs, level, settings),
+            &look_fog(&from.prefs, level, settings, follows_reach)?,
+            &look_fog(&to.prefs, level, settings, follows_reach)?,
             t,
+            settings.length,
         );
-        return (between.fog, Some(between.skies));
+        let [old, new] = between.skies;
+        let skies = [
+            OwnSky {
+                level: old,
+                colour: fog_colour_of(&from.prefs),
+            },
+            OwnSky {
+                level: new,
+                colour: fog_colour_of(&to.prefs),
+            },
+        ];
+        return Ok((between.fog, Some(skies)));
     }
-    (rc2k_core::race::view::fog_table(noise, settings), None)
+    Ok((rc2k_core::race::view::fog_table(noise, settings), None))
+}
+
+/// A look's own fog settings in a view whose fog `settings` are the ones in force: its figures at
+/// the draw distance's `level`, and (`follows_reach`) the length its own grid reach gives the
+/// table, as `frame_draw::view_reach` sets the reach in force. Refused: a length past the table's
+/// room.
+fn look_fog(
+    prefs: &[u8],
+    level: u32,
+    settings: &rc2k_core::race::view::FogSettings,
+    follows_reach: bool,
+) -> Result<rc2k_core::race::view::FogSettings, BadInput> {
+    use rc2k_core::race::look::{fog_settings, reach_of};
+    let mut own = fog_settings(prefs, level, settings);
+    if follows_reach {
+        let reach = crate::race::frame_draw::view_reach(reach_of(prefs, level));
+        own.length = rc2k_core::race::view::fog_length_of_reach(reach);
+        if own.length == 0 || own.length as usize > crate::scene::fog::TABLE_LEN {
+            return Err(BadInput(
+                "a look's grid reach makes a fog table past its room",
+            ));
+        }
+    }
+    Ok(own)
 }
 
 /// The look for the place of the first player's car, written into the race's preferences when it
@@ -380,17 +426,13 @@ fn set_lights(race: &Race, scene: &crate::scene::owner::Scene) {
 /// Where each checkpoint is on the course (the first point of its face, in the course file's
 /// numbers), up to `most` of them: for the stage editor's drawing of the route. Refused: the course
 /// is not held, or a checkpoint's face or point is outside it.
-pub fn checkpoint_places(
-    race: &Race,
-    most: usize,
-) -> Result<Vec<[i32; 3]>, crate::errors::BadInput> {
+pub fn checkpoint_places(race: &Race, most: usize) -> Result<Vec<[i32; 3]>, BadInput> {
     let count = (race.shared.vars().checkpoint_count as usize).min(most);
     let checkpoints = race.shared.checkpoints();
     crate::race::course_places::with_faces_and_points(
         &race.course.stage.course,
         |faces, points| {
-            let outside =
-                crate::errors::BadInput("a checkpoint's face or point is outside the course");
+            let outside = BadInput("a checkpoint's face or point is outside the course");
             let mut places = Vec::with_capacity(count);
             for c in 0..count {
                 let face = crate::race::checkpoints_store::face(checkpoints, c);
@@ -455,8 +497,8 @@ pub fn after_tick(race: &Race) -> Result<(), Refused> {
 
 #[cfg(test)]
 mod tests {
-    use rc2k_core::race::look::{fog_between, fog_settings, overlay};
-    use rc2k_core::race::view::{Fog, FogSettings, fog_table};
+    use rc2k_core::race::look::{fog_between, fog_settings, overlay, reach_of};
+    use rc2k_core::race::view::{Fog, FogSettings, fog_length_of_reach, fog_table, sky_level};
 
     /// The places of a change of look looked at: 0 to 1 in 512 steps.
     fn ts() -> impl Iterator<Item = f64> {
@@ -464,22 +506,52 @@ mod tests {
     }
 
     /// Whether a run of values never turns back (it may stand still).
-    fn one_way(values: impl Iterator<Item = u32> + Clone) -> bool {
-        let pairs = || values.clone().zip(values.clone().skip(1));
-        !(pairs().any(|(a, b)| b > a) && pairs().any(|(a, b)| b < a))
+    fn one_way<T: PartialOrd>(values: &[T]) -> bool {
+        !(values.windows(2).any(|w| w[1] > w[0]) && values.windows(2).any(|w| w[1] < w[0]))
     }
 
-    /// Whether the fogs along a change of look go one way: the sky's, and each level of the table.
+    /// Whether the fogs along a change of look go one way: the sky's, and each level of the table
+    /// (as far as the shortest table drawn).
     fn goes_one_way(fogs: &[Fog]) -> bool {
-        one_way(fogs.iter().map(|f| f.next))
-            && (0..fogs[0].table.len()).all(|n| one_way(fogs.iter().map(|f| u32::from(f.table[n]))))
+        let shortest = fogs.iter().map(|f| f.table.len()).min().unwrap_or(0);
+        let sky: Vec<u32> = fogs.iter().map(|f| f.next).collect();
+        one_way(&sky)
+            && (0..shortest).all(|n| {
+                let level: Vec<u8> = fogs.iter().map(|f| f.table[n]).collect();
+                one_way(&level)
+            })
+    }
+
+    /// The sky seen `t` of the way through a change of look: the old look's sky under its level,
+    /// the new one's over it as see-through as the change has still to go (a level of 0 the sky
+    /// clear, 0xFF all fog), in thousandths.
+    fn sky_seen(levels: [u32; 2], t: f64) -> i64 {
+        let clear = |level: u32| f64::from(0xFF - level);
+        ((clear(levels[0]) * (1.0 - t) + clear(levels[1]) * t) * 1000.0).round() as i64
+    }
+
+    /// A car's view's own parts of the fog (a sun; the table `length` long).
+    fn view(length: u32) -> FogSettings {
+        FogSettings {
+            low: 0,
+            high: 0,
+            scale: [0x40, 0x100],
+            near: 0,
+            far: 0,
+            start: 0,
+            end: 0,
+            length,
+        }
     }
 
     /// Every kept build of a course program in a folder of the programs' cache (`RC2K_KEPT_BUILDS`,
     /// e.g. a copy of `var/cache/programs` after the connected rallies were driven): at every change
-    /// of look of its sections, at every draw distance level, for views of several depths and noises,
-    /// the fog the race draws goes one way from the one look to the other, the sky's with it. The
-    /// count of changes the fog made from the mixed figures turned back at is printed.
+    /// of look of its sections, at every draw distance level and for several noises, as a car's
+    /// view draws it (the reach in force mixed as the rest of the look, so the table drawn changes
+    /// its length in steps), the fog goes one way from the one look to the other, each sky keeps
+    /// its own look's level and the sky seen goes one way. Printed: the changes whose sky seen
+    /// turned back with the fog made from the mixed figures, and with each sky's level taken over
+    /// the length drawn.
     #[test]
     #[ignore = "needs a folder of kept course builds (RC2K_KEPT_BUILDS)"]
     fn every_kept_courses_changes_of_look_fog_one_way() {
@@ -491,7 +563,7 @@ mod tests {
             .filter(|n| n.ends_with(".bin"))
             .collect();
         names.sort();
-        let (mut changes, mut turned_before) = (0, 0);
+        let (mut changes, mut turned_mixed, mut turned_drawn) = (0, 0, 0);
         for name in &names {
             let key = CacheKey(Digest::from_hex(name.trim_end_matches(".bin")).unwrap());
             let bytes = std::fs::read(std::path::Path::new(&dir).join(name)).unwrap();
@@ -508,44 +580,51 @@ mod tests {
                 }
                 let (a, b) = (&pair[0].look.prefs, &pair[1].look.prefs);
                 changes += 1;
-                let mut turned = false;
+                let (mut mixed, mut drawn_level) = (false, false);
                 for level in 0..5 {
-                    for length in [0x100, 0x400, 0x800, 0x1000] {
-                        let view = FogSettings {
-                            low: 0,
-                            high: 0,
-                            scale: [0x40, 0x100],
-                            near: 0,
-                            far: 0,
-                            start: 0,
-                            end: 0,
-                            length,
-                        };
-                        let (sa, sb) =
-                            (fog_settings(a, level, &view), fog_settings(b, level, &view));
-                        for noise in [0, 0x8000, 0xFF00] {
-                            let fogs: Vec<Fog> =
-                                ts().map(|t| fog_between(noise, &sa, &sb, t).fog).collect();
-                            assert!(
-                                goes_one_way(&fogs),
-                                "{name}: the change into section {}, level {level}, length {length}, noise {noise}",
+                    let own = |p: &[u8]| {
+                        let length = fog_length_of_reach(reach_of(p, level));
+                        fog_settings(p, level, &view(length))
+                    };
+                    let (sa, sb) = (own(a), own(b));
+                    for noise in [0, 0x8000, 0xFF00] {
+                        let mut live = a.clone();
+                        let (mut fogs, mut seen, mut seen_mixed, mut seen_drawn) =
+                            (vec![], vec![], vec![], vec![]);
+                        for t in ts() {
+                            overlay(&mut live, a, b, t);
+                            let length = fog_length_of_reach(reach_of(&live, level));
+                            let between = fog_between(noise, &sa, &sb, t, length);
+                            assert_eq!(
+                                between.skies,
+                                [sa, sb].map(|s| sky_level(noise, &s)),
+                                "{name}: section {}",
                                 n + 2
                             );
-                            let mut live = a.clone();
-                            let before: Vec<Fog> = ts()
-                                .map(|t| {
-                                    overlay(&mut live, a, b, t);
-                                    fog_table(noise, &fog_settings(&live, level, &view))
-                                })
-                                .collect();
-                            turned |= !goes_one_way(&before);
+                            seen.push(sky_seen(between.skies, t));
+                            fogs.push(between.fog);
+                            let mixed =
+                                fog_table(noise, &fog_settings(&live, level, &view(length)));
+                            seen_mixed.push(sky_seen([mixed.next; 2], t));
+                            let at_drawn = [a, b]
+                                .map(|p| sky_level(noise, &fog_settings(p, level, &view(length))));
+                            seen_drawn.push(sky_seen(at_drawn, t));
                         }
+                        let what = format!(
+                            "{name}: the change into section {}, level {level}, noise {noise}",
+                            n + 2
+                        );
+                        assert!(goes_one_way(&fogs), "{what}: the fog");
+                        assert!(one_way(&seen), "{what}: the sky seen");
+                        mixed |= !one_way(&seen_mixed);
+                        drawn_level |= !one_way(&seen_drawn);
                     }
                 }
-                if turned {
-                    turned_before += 1;
+                turned_mixed += usize::from(mixed);
+                turned_drawn += usize::from(drawn_level);
+                if mixed || drawn_level {
                     eprintln!(
-                        "{name}: the change into section {} turned back before",
+                        "{name}: the change into section {} turned back with the mixed figures: {mixed}, with the skies' levels over the length drawn: {drawn_level}",
                         n + 2
                     );
                 }
@@ -557,7 +636,7 @@ mod tests {
             names.len()
         );
         eprintln!(
-            "{} kept builds, {changes} changes of look fog one way; {turned_before} turned back with the mixed figures",
+            "{} kept builds, {changes} changes of look one way; the sky seen turned back at {turned_mixed} with the mixed figures, at {turned_drawn} with the skies' levels over the length drawn",
             names.len()
         );
     }

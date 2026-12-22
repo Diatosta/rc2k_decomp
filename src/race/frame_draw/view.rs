@@ -23,16 +23,22 @@ pub fn draw_distance_settings(course: &Course) {
     let level = draw_distance_level(course.stage_prefs.borrow().draw_distance_level);
     let level = level as usize;
     let mut prefs = course.stage_prefs.borrow_mut();
-    prefs.grid_reach = grid_reach(prefs.reach_by_level[level]);
+    prefs.grid_reach = view_reach(grid_reach(prefs.reach_by_level[level]));
     prefs.fog_end = prefs.fog_end_by_level[level];
     prefs.fog_start = prefs.fog_start_by_level[level];
     prefs.fog_low = prefs.fog_low_by_level[level];
     prefs.fog_high = prefs.fog_high_by_level[level];
     prefs.nearer = prefs.nearer_by_level[level];
-    // A free camera (the editors') looks at the stage from any height, and the stage seen from above
-    // is cut off where a car's view ends: it sees as far as the grid and the fog table allow.
+}
+
+/// The grid's reach in force for a look's `reach`. A free camera (the editors') looks at the stage
+/// from any height, and the stage seen from above is cut off where a car's view ends: it sees as
+/// far as the grid and the fog table allow.
+pub fn view_reach(reach: u32) -> u32 {
     if super::course_view::FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
-        prefs.grid_reach = prefs.grid_reach.max(FREE_VIEW_REACH);
+        reach.max(FREE_VIEW_REACH)
+    } else {
+        reach
     }
 }
 
@@ -99,7 +105,7 @@ pub fn fog_table(
         let sun = sun.borrow();
         (sun.size, sun.view_out)
     };
-    let (settings, level) = prefs.read(|p| {
+    let (settings, level, reach) = prefs.read(|p| {
         let settings = rc2k_core::race::view::FogSettings {
             low: p.fog_low,
             high: p.fog_high,
@@ -110,12 +116,13 @@ pub fn fog_table(
             end: p.fog_end,
             length,
         };
-        (settings, p.draw_distance_level)
+        (settings, p.draw_distance_level, p.grid_reach)
     });
     // Between two looks of a course made of sections, the fog of the place of the car this view
     // shows (as its sky is).
+    let follows_reach = length == rc2k_core::race::view::fog_length_of_reach(reach);
     let (mut set, mut own_skies) =
-        crate::race::sections::fog_for(car.checkpoint, noise, &settings, level);
+        crate::race::sections::fog_for(car.checkpoint, noise, &settings, level, follows_reach)?;
     // An editor's work light thins the fog of what is drawn.
     if let Some(work) = crate::scene::work_light::shown() {
         for level in &mut set.table {
@@ -123,7 +130,7 @@ pub fn fog_table(
         }
         set.next = u32::from(work.fog_level(set.next as u8));
         for sky in own_skies.iter_mut().flatten() {
-            *sky = u32::from(work.fog_level(*sky as u8));
+            sky.level = u32::from(work.fog_level(sky.level as u8));
         }
     }
     let mut fog = fog.borrow_mut();
@@ -590,8 +597,9 @@ pub fn draw_sky(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refu
         },
         over: None,
     });
-    // Two skies drawn over one another are each drawn under their own look's sky level, the
-    // fog's own for the rest of the view kept.
+    // Two skies drawn over one another are each drawn under their own look's sky level and fog
+    // colour (each as in its own look; the change is their cross-fade alone), the view's own fog
+    // for the rest of the view kept.
     let own = skies
         .over
         .and(ctx.view.fog.borrow().own_skies)
@@ -625,21 +633,39 @@ fn sky_of_view(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<Option<Sk
 }
 
 /// Draws one sky: its matrix, its object, full light, `view_kind` 4 and `no_far_clip` 1; with
-/// `amount`, every face of it see-through by that much (a byte); with `level`, under that sky
-/// level of the fog (`Fog::next`) in place of the view's.
+/// `amount`, every face of it see-through by that much (a byte); with `own`, under that sky level
+/// of the fog (`Fog::next`) and that fog colour in place of the view's.
 fn draw_one_sky(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     sky: Sky,
     amount: Option<u32>,
-    level: Option<u32>,
+    own: Option<rc2k_core::race::look::OwnSky>,
 ) -> Result<(), Refused> {
-    let view_level = ctx.view.fog.borrow().next;
-    if let Some(level) = level {
-        ctx.view.fog.borrow_mut().next = level;
-    }
+    let Some(own) = own else {
+        return draw_one_sky_under(ctx, sky, amount);
+    };
+    let (view_level, view_colour) = {
+        let fog = ctx.view.fog.borrow();
+        (fog.next, fog.colour)
+    };
+    set_sky_fog(ctx, own.level, own.colour);
     let drawn = draw_one_sky_under(ctx, sky, amount);
-    ctx.view.fog.borrow_mut().next = view_level;
+    set_sky_fog(ctx, view_level, view_colour);
     drawn
+}
+
+/// The view's sky level of the fog and its fog colour (kept and given to the device).
+fn set_sky_fog(ctx: &crate::race::view_scratch::DrawCtx<'_>, level: u32, colour: u32) {
+    {
+        let mut fog = ctx.view.fog.borrow_mut();
+        fog.next = level;
+        fog.colour = colour;
+    }
+    crate::scene::set_fog_colour::set_fog_colour(
+        rc2k_core::race::view::device_fog_colour(colour),
+        &ctx.view.polygon,
+        ctx.part,
+    );
 }
 
 /// `draw_one_sky` under the fog as it is.

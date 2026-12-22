@@ -18,9 +18,9 @@ pub struct FogValues {
     pub far: u32,
     /// The fog's next step, what every point gets with the view kind 4.
     pub next: u32,
-    /// Between two looks of a course made of sections, each look's own `next`, the old look's
-    /// first: each of the two skies drawn over one another is drawn under its own.
-    pub own_skies: Option<[u32; 2]>,
+    /// Between two looks of a course made of sections, each look's own `next` and fog colour,
+    /// the old look's first: each of the two skies drawn over one another is drawn under its own.
+    pub own_skies: Option<[rc2k_core::race::look::OwnSky; 2]>,
     /// The table's length in bytes.
     pub length: u32,
     /// The fog levels by depth.

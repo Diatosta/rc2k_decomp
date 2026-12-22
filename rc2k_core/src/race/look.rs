@@ -9,7 +9,9 @@
 //! own fogs mixed (`fog_between`), not from the mixed figures.
 
 use crate::race::stage_files::PREFS_SIZE;
-use crate::race::view::{Fog, FogSettings, draw_distance_level, fog_table};
+use crate::race::view::{
+    Fog, FogSettings, draw_distance_level, fog_colour, fog_table, grid_reach, sky_level,
+};
 
 /// The dword at `at` of a preferences file.
 pub fn dword(bytes: &[u8], at: usize) -> u32 {
@@ -310,6 +312,32 @@ const FOG_END_BY_LEVEL_AT: usize = 0x1FE8;
 const FOG_START_BY_LEVEL_AT: usize = 0x1FFC;
 const FOG_LOW_BY_LEVEL_AT: usize = 0x2010;
 const FOG_HIGH_BY_LEVEL_AT: usize = 0x2024;
+const REACH_BY_LEVEL_AT: usize = 0x1FD4;
+// The fog's colour: red, green and blue, a dword each.
+const FOG_COLOUR_AT: usize = 0x618;
+
+/// A look's grid reach at the draw distance's `level` (the in-force reach it gives).
+pub fn reach_of(prefs: &[u8], level: u32) -> u32 {
+    grid_reach(dword(
+        prefs,
+        REACH_BY_LEVEL_AT + 4 * draw_distance_level(level) as usize,
+    ))
+}
+
+/// A look's fog colour, as the view's fog takes it.
+pub fn fog_colour_of(prefs: &[u8]) -> u32 {
+    let channel = |n: usize| dword(prefs, FOG_COLOUR_AT + 4 * n);
+    fog_colour(channel(0), channel(1), channel(2))
+}
+
+/// What one of two skies drawn over one another between two looks is drawn under: its own look's
+/// sky level of the fog (`Fog::next`) and its own look's fog colour, so that each sky is seen as
+/// in its own look and the change between them is the skies' cross-fade alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnSky {
+    pub level: u32,
+    pub colour: u32,
+}
 
 /// The fog settings of a look's preferences `prefs` at the draw distance `level` (held to the
 /// levels there are), with the view's own parts (the scale and the table's length) of `view`.
@@ -334,25 +362,41 @@ pub struct FogBetween {
     pub skies: [u32; 2],
 }
 
-/// The fog `t` of the way from one look's fog to the next's (`from` and `to` their settings,
-/// `noise` the noise at the view's car): each look's own fog (`view::fog_table`), the two mixed
-/// level by level, the sky's level and the far level too; and each look's own sky level, under
-/// which each of the two skies drawn over one another is drawn (a sky is as dark as its own
-/// look's fog makes it: a night stage's sky seen through a lighter look's fog shows bright). At
-/// `t` 0 and 1 the fog is the look's own.
+/// The fog `t` of the way from one look's fog to the next's (`from` and `to` their settings, each
+/// with the length of its own look's fog table; `noise` the noise at the view's car; `length` the
+/// length of the table drawn): each look's own fog (`view::fog_table`) over `length`, the two mixed
+/// level by level, the far level too; and each look's own sky level (`view::sky_level`, over its
+/// own length), under which each of the two skies drawn over one another is drawn (a sky is as
+/// dark as its own look's fog makes it: a night stage's sky seen through a lighter look's fog shows
+/// bright), the sky level of the fog drawn their mix. At `t` 0 and 1 the fog is the look's own.
 ///
 /// The fog is not made from the mixed figures, as the rest of the look is: its levels are the low
 /// figure times the table's length plus the end figure, so a mixed low figure, a whole number,
 /// moves them a long way at each of its few steps while the end figure moves a little at a time,
-/// and the fog (the sky's above all) went from light to dark and back over a change of look.
-pub fn fog_between(noise: u32, from: &FogSettings, to: &FogSettings, t: f64) -> FogBetween {
-    let (a, b) = (fog_table(noise, from), fog_table(noise, to));
-    let skies = [a.next, b.next];
+/// and the fog (the sky's above all) went from light to dark and back over a change of look. The
+/// table's length is the grid's reach in force, a mixed whole number too: so each look's sky
+/// level is taken over its own look's length, not the length drawn.
+pub fn fog_between(
+    noise: u32,
+    from: &FogSettings,
+    to: &FogSettings,
+    t: f64,
+    length: u32,
+) -> FogBetween {
+    let drawn = |s: &FogSettings| fog_table(noise, &FogSettings { length, ..*s });
+    let skies = [sky_level(noise, from), sky_level(noise, to)];
     let fog = if t <= 0.0 {
-        a
+        Fog {
+            next: skies[0],
+            ..drawn(from)
+        }
     } else if t >= 1.0 {
-        b
+        Fog {
+            next: skies[1],
+            ..drawn(to)
+        }
     } else {
+        let (a, b) = (drawn(from), drawn(to));
         let mix = |x: u32, y: u32| {
             let (x, y) = (f64::from(x as i32), f64::from(y as i32));
             (x + (y - x) * t).round() as i32 as u32
@@ -369,7 +413,7 @@ pub fn fog_between(noise: u32, from: &FogSettings, to: &FogSettings, t: f64) -> 
                 .map(|(&x, &y)| mix(u32::from(x), u32::from(y)) as u8)
                 .collect(),
             sum: mix(a.sum, b.sum),
-            next: mix(a.next, b.next),
+            next: mix(skies[0], skies[1]),
         }
     };
     FogBetween { fog, skies }
@@ -378,6 +422,7 @@ pub fn fog_between(noise: u32, from: &FogSettings, to: &FogSettings, t: f64) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::race::view::fog_length_of_reach;
 
     fn prefs(level: u32) -> Vec<u8> {
         let mut p = vec![0u8; PREFS_SIZE];
@@ -387,6 +432,15 @@ mod tests {
 
     fn at(p: &[u8], at: usize) -> u32 {
         dword(p, at)
+    }
+
+    #[test]
+    fn a_looks_fog_colour_is_its_three_channels() {
+        let mut p = prefs(0);
+        set_dword(&mut p, FOG_COLOUR_AT, 0x12);
+        set_dword(&mut p, FOG_COLOUR_AT + 4, 0x34);
+        set_dword(&mut p, FOG_COLOUR_AT + 8, 0x56);
+        assert_eq!(fog_colour_of(&p), 0x12_3456);
     }
 
     #[test]
@@ -573,8 +627,36 @@ mod tests {
             set_dword(&mut p, FOG_HIGH_BY_LEVEL_AT + 4 * level, low as u32);
             set_dword(&mut p, FOG_START_BY_LEVEL_AT + 4 * level, start as u32);
             set_dword(&mut p, FOG_END_BY_LEVEL_AT + 4 * level, end as u32);
+            set_dword(&mut p, REACH_BY_LEVEL_AT + 4 * level, 8);
         }
         p
+    }
+
+    /// `prefs` with the grid's reach `reach` at every draw distance level.
+    fn reaching(mut prefs: Vec<u8>, reach: u32) -> Vec<u8> {
+        for level in 0..5 {
+            set_dword(&mut prefs, REACH_BY_LEVEL_AT + 4 * level, reach);
+        }
+        prefs
+    }
+
+    /// A look's fog settings with its own table's length (its own reach's).
+    fn own(prefs: &[u8], level: u32) -> FogSettings {
+        let length = fog_length_of_reach(reach_of(prefs, level));
+        fog_settings(prefs, level, &view(length))
+    }
+
+    /// The fogs over a change of look from `a` into `b` as a view draws them: the reach in force
+    /// mixed as the rest of the look is (a whole number, so the table drawn changes its length in
+    /// steps), and each look's own fog.
+    fn fogs_drawn(a: &[u8], b: &[u8], level: u32, noise: u32) -> Vec<FogBetween> {
+        let mut live = vec![0u8; PREFS_SIZE];
+        ts().map(|t| {
+            overlay(&mut live, a, b, t);
+            let drawn = fog_length_of_reach(reach_of(&live, level));
+            fog_between(noise, &own(a, level), &own(b, level), t, drawn)
+        })
+        .collect()
     }
 
     /// The view's own parts of the fog: a sun and a table of `length` levels.
@@ -603,11 +685,13 @@ mod tests {
         (0..=512).map(|n| f64::from(n) / 512.0)
     }
 
-    /// Whether the fog between two looks goes one way at the sky and at every level of its table.
+    /// Whether the fog between two looks goes one way at the sky and at every level of its table
+    /// (as far as the shortest table drawn).
     fn goes_one_way(fogs: &[Fog]) -> bool {
         let sky: Vec<i64> = fogs.iter().map(|f| i64::from(f.next)).collect();
+        let shortest = fogs.iter().map(|f| f.table.len()).min().unwrap_or(0);
         one_way(&sky)
-            && (0..fogs[0].table.len()).all(|n| {
+            && (0..shortest).all(|n| {
                 let level: Vec<i64> = fogs.iter().map(|f| i64::from(f.table[n])).collect();
                 one_way(&level)
             })
@@ -634,12 +718,18 @@ mod tests {
         let (a, b) = (fogged(10, 21, -169), fogged(6, 0, 9));
         let v = view(0x800);
         let (sa, sb) = (fog_settings(&a, 0, &v), fog_settings(&b, 0, &v));
-        assert_eq!(fog_between(77, &sa, &sb, 0.0).fog, fog_table(77, &sa));
-        assert_eq!(fog_between(77, &sa, &sb, 1.0).fog, fog_table(77, &sb));
+        assert_eq!(
+            fog_between(77, &sa, &sb, 0.0, 0x800).fog,
+            fog_table(77, &sa)
+        );
+        assert_eq!(
+            fog_between(77, &sa, &sb, 1.0, 0x800).fog,
+            fog_table(77, &sb)
+        );
         // Each sky's own level, all along.
         let own = [fog_table(77, &sa).next, fog_table(77, &sb).next];
         assert_ne!(own[0], own[1]);
-        assert!(ts().all(|t| fog_between(77, &sa, &sb, t).skies == own));
+        assert!(ts().all(|t| fog_between(77, &sa, &sb, t, 0x800).skies == own));
     }
 
     #[test]
@@ -650,9 +740,60 @@ mod tests {
         for length in [0x100, 0x800, 0x1000] {
             let v = view(length);
             let (sa, sb) = (fog_settings(&a, 0, &v), fog_settings(&b, 0, &v));
-            let fogs: Vec<Fog> = ts().map(|t| fog_between(0, &sa, &sb, t).fog).collect();
+            let fogs: Vec<Fog> = ts()
+                .map(|t| fog_between(0, &sa, &sb, t, length).fog)
+                .collect();
             assert!(goes_one_way(&fogs), "length {length}");
         }
+    }
+
+    #[test]
+    fn each_sky_keeps_its_own_level_while_the_reach_in_force_steps() {
+        // The night look sees 8 cells, the dusk one 12: the table drawn grows in four steps.
+        let a = reaching(fogged(10, 21, -169), 8);
+        let b = reaching(fogged(6, 0, 9), 12);
+        let between = fogs_drawn(&a, &b, 0, 0);
+        let lengths: std::collections::BTreeSet<usize> =
+            between.iter().map(|f| f.fog.table.len()).collect();
+        assert_eq!(lengths.len(), 5);
+        let own = [own(&a, 0), own(&b, 0)].map(|s| fog_table(0, &s).next);
+        assert!(between.iter().all(|f| f.skies == own));
+        let fogs: Vec<Fog> = between.into_iter().map(|f| f.fog).collect();
+        assert!(goes_one_way(&fogs));
+        assert_eq!((fogs[0].next, fogs[fogs.len() - 1].next), (own[0], own[1]));
+    }
+
+    /// The sky seen `t` of the way through a change of look: the old look's sky under its level,
+    /// the new one's over it as see-through as the change has still to go (a level of 0 the sky
+    /// clear, 0xFF all fog), in thousandths.
+    fn sky_seen(levels: [u32; 2], t: f64) -> i64 {
+        let clear = |level: u32| f64::from(0xFF - level);
+        ((clear(levels[0]) * (1.0 - t) + clear(levels[1]) * t) * 1000.0).round() as i64
+    }
+
+    #[test]
+    fn a_skys_level_over_the_length_drawn_would_turn_back() {
+        // Each look's sky level taken over the table drawn (the reach in force, which steps), not
+        // over its own look's. As in the connected Jim Clark rally: the new look sees less far and
+        // is foggier, so its sky darkens the view while each step of the shrinking reach clears
+        // the old sky's fog by a jump; the sky seen goes darker, lighter by a jump, darker again.
+        let a = reaching(fogged(10, 21, -100), 12);
+        let b = reaching(fogged(6, 0, 60), 8);
+        let mut live = vec![0u8; PREFS_SIZE];
+        let old: Vec<i64> = ts()
+            .map(|t| {
+                overlay(&mut live, &a, &b, t);
+                let drawn = view(fog_length_of_reach(reach_of(&live, 0)));
+                let levels = [&a, &b].map(|p| sky_level(0, &fog_settings(p, 0, &drawn)));
+                sky_seen(levels, t)
+            })
+            .collect();
+        assert!(!one_way(&old));
+        let new: Vec<i64> = ts()
+            .zip(fogs_drawn(&a, &b, 0, 0))
+            .map(|(t, f)| sky_seen(f.skies, t))
+            .collect();
+        assert!(one_way(&new));
     }
 
     #[test]
@@ -699,9 +840,10 @@ mod tests {
                     continue;
                 }
                 for level in 0..5 {
-                    let v = view(0x1000);
-                    let (sa, sb) = (fog_settings(a, level, &v), fog_settings(b, level, &v));
-                    let fogs: Vec<Fog> = ts().map(|t| fog_between(0, &sa, &sb, t).fog).collect();
+                    let between = fogs_drawn(a, b, level, 0);
+                    let own = [own(a, level), own(b, level)].map(|s| sky_level(0, &s));
+                    assert!(between.iter().all(|f| f.skies == own));
+                    let fogs: Vec<Fog> = between.into_iter().map(|f| f.fog).collect();
                     assert!(
                         goes_one_way(&fogs),
                         "stage {n} into stage {m}, level {level}"
