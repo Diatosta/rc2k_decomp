@@ -8231,70 +8231,88 @@ pub(super) mod tests {
         problems: Vec<String>,
     }
 
+    /// A face's outline in the plan (in order round it), in metres.
+    fn face_ring(made: &Built, k: usize) -> Vec<[f64; 2]> {
+        let unit = f64::from(UNIT);
+        let corners = made.image.corners(&made.image.faces[k]);
+        let v: Vec<[f64; 2]> = corners
+            .iter()
+            .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+            .collect();
+        if v.len() == 4 {
+            vec![v[0], v[1], v[3], v[2]]
+        } else {
+            v
+        }
+    }
+
+    /// The measures of one face: (area, aspect, least corner, widest corner) and what of them
+    /// breaks a limit.
+    fn face_shape(ring: &[[f64; 2]]) -> ((f64, f64, f64, f64), Vec<String>) {
+        let n = ring.len();
+        let area = (0..n)
+            .map(|i| ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1])
+            .sum::<f64>()
+            .abs()
+            / 2.0;
+        let longest = (0..n)
+            .map(|i| dist(ring[i], ring[(i + 1) % n]))
+            .fold(0.0, f64::max);
+        let aspect = longest * longest / if n == 3 { 2.0 * area } else { area };
+        let (mut least, mut most) = (180.0f64, 0.0f64);
+        for i in 0..n {
+            let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+            let (u, w) = ([a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]]);
+            let angle =
+                portable::atan2((u[0] * w[1] - u[1] * w[0]).abs(), u[0] * w[0] + u[1] * w[1])
+                    .to_degrees();
+            least = least.min(angle);
+            most = most.max(angle);
+        }
+        let mut why: Vec<String> = Vec::new();
+        if least < LEAST_FACE_ANGLE {
+            why.push(format!("angle {least:.1}"));
+        }
+        if n == 4 && most > MOST_QUAD_ANGLE {
+            why.push(format!("quad corner {most:.1}"));
+        }
+        if aspect > MOST_FACE_ASPECT {
+            why.push(format!("aspect {aspect:.1}"));
+        }
+        if area < LEAST_FACE_AREA {
+            why.push(format!("area {area:.3}"));
+        }
+        ((area, aspect, least, most), why)
+    }
+
+    /// The middle of a face's outline.
+    fn ring_middle(ring: &[[f64; 2]]) -> [f64; 2] {
+        let n = ring.len() as f64;
+        [
+            ring.iter().map(|p| p[0]).sum::<f64>() / n,
+            ring.iter().map(|p| p[1]).sum::<f64>() / n,
+        ]
+    }
+
     /// The measures of the faces whose middle is within `QUALITY_REACH` of `centre`.
     fn mesh_quality(made: &Built, centre: [f64; 2]) -> MeshQuality {
-        let unit = f64::from(UNIT);
         let mut q = MeshQuality {
             least_angle: 180.0,
             least_area: f64::MAX,
             ..MeshQuality::default()
         };
         for (k, band) in made.bands.iter().enumerate() {
-            let corners = made.image.corners(&made.image.faces[k]);
-            let v: Vec<[f64; 2]> = corners
-                .iter()
-                .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
-                .collect();
-            let ring: Vec<[f64; 2]> = if v.len() == 4 {
-                vec![v[0], v[1], v[3], v[2]]
-            } else {
-                v
-            };
-            let n = ring.len();
-            let middle = [
-                ring.iter().map(|p| p[0]).sum::<f64>() / n as f64,
-                ring.iter().map(|p| p[1]).sum::<f64>() / n as f64,
-            ];
+            let ring = face_ring(made, k);
+            let middle = ring_middle(&ring);
             if dist(middle, centre) > QUALITY_REACH {
                 continue;
             }
-            let area = (0..n)
-                .map(|i| ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1])
-                .sum::<f64>()
-                .abs()
-                / 2.0;
-            let longest = (0..n)
-                .map(|i| dist(ring[i], ring[(i + 1) % n]))
-                .fold(0.0, f64::max);
-            let aspect = longest * longest / if n == 3 { 2.0 * area } else { area };
-            let (mut least, mut most) = (180.0f64, 0.0f64);
-            for i in 0..n {
-                let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
-                let (u, w) = ([a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]]);
-                let angle =
-                    portable::atan2((u[0] * w[1] - u[1] * w[0]).abs(), u[0] * w[0] + u[1] * w[1])
-                        .to_degrees();
-                least = least.min(angle);
-                most = most.max(angle);
-            }
+            let ((area, aspect, least, _), why) = face_shape(&ring);
             q.faces += 1;
-            q.quads += usize::from(n == 4);
+            q.quads += usize::from(ring.len() == 4);
             q.least_angle = q.least_angle.min(least);
             q.most_aspect = q.most_aspect.max(aspect);
             q.least_area = q.least_area.min(area);
-            let mut why: Vec<String> = Vec::new();
-            if least < LEAST_FACE_ANGLE {
-                why.push(format!("angle {least:.1}"));
-            }
-            if n == 4 && most > MOST_QUAD_ANGLE {
-                why.push(format!("quad corner {most:.1}"));
-            }
-            if aspect > MOST_FACE_ASPECT {
-                why.push(format!("aspect {aspect:.1}"));
-            }
-            if area < LEAST_FACE_AREA {
-                why.push(format!("area {area:.3}"));
-            }
             if !why.is_empty() {
                 q.problems.push(format!(
                     "{band:?} face at {:.1}, {:.1}: {}",
@@ -8305,6 +8323,23 @@ pub(super) mod tests {
             }
         }
         q
+    }
+
+    /// The badly shaped faces the kinds of junction still have, all kinds together (the open item
+    /// of the test below: road faces where a kerb's arc meets a straight edge, thin faces of a
+    /// curved corner, faces of a kerb or a sidewalk, which are laid as they are cut).
+    const BAD_FACES_LEFT: usize = 83;
+
+    #[test]
+    fn the_kinds_of_junction_have_no_more_badly_shaped_faces_than_known() {
+        let bad: usize = junction_kinds()
+            .into_iter()
+            .map(|(name, roads)| {
+                let made = stage_of(&roads).unwrap_or_else(|e| panic!("{name}: {e}"));
+                mesh_quality(&made, [160.0, 0.0]).problems.len()
+            })
+            .sum();
+        assert!(bad <= BAD_FACES_LEFT, "{bad} badly shaped faces");
     }
 
     #[test]
@@ -8330,10 +8365,7 @@ pub(super) mod tests {
                     share * 100.0
                 ));
             }
-            problems.extend(q.problems.iter().take(6).map(|p| format!("{name}: {p}")));
-            if q.problems.len() > 6 {
-                problems.push(format!("{name}: ... {} in all", q.problems.len()));
-            }
+            problems.extend(q.problems.iter().map(|p| format!("{name}: {p}")));
         }
         assert!(problems.is_empty(), "{problems:#?}");
     }
@@ -8366,6 +8398,7 @@ pub(super) mod tests {
             );
             for (k, band) in made.bands.iter().enumerate() {
                 let colour = match band {
+                    _ if !face_shape(&face_ring(&made, k)).1.is_empty() => "#d33",
                     Band::Road => "#888",
                     Band::Verge => "#a96",
                     _ => "#4a5",
