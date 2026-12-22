@@ -8307,6 +8307,23 @@ pub(super) mod tests {
         q
     }
 
+    /// The badly shaped faces the kinds of junction still have, all kinds together (the open item
+    /// of the test below: road faces where a kerb's arc meets a straight edge, thin faces of a
+    /// curved corner, faces of a kerb or a sidewalk, which are laid as they are cut).
+    const BAD_FACES_LEFT: usize = 83;
+
+    #[test]
+    fn the_kinds_of_junction_have_no_more_badly_shaped_faces_than_known() {
+        let bad: usize = junction_kinds()
+            .into_iter()
+            .map(|(name, roads)| {
+                let made = stage_of(&roads).unwrap_or_else(|e| panic!("{name}: {e}"));
+                mesh_quality(&made, [160.0, 0.0]).problems.len()
+            })
+            .sum();
+        assert!(bad <= BAD_FACES_LEFT, "{bad} badly shaped faces");
+    }
+
     #[test]
     #[ignore = "open: some thin faces of ground beside a curved corner and others"]
     fn every_kind_of_junction_is_made_of_well_shaped_faces() {
