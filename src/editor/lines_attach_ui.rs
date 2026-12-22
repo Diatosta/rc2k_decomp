@@ -8,6 +8,37 @@ use crate::platform::ffi::imgui::ui::Ui;
 use rc2k_core::stage_edit::lines::{Line, Spec};
 use rc2k_core::stage_edit::road_attach::{self, Attach};
 
+/// The roads offered to the ends of the line being edited, kept while no line changes: finding
+/// them works out every road's middle, far too much for every frame of a stage with many lines.
+#[derive(Default)]
+pub struct OfferedRoads {
+    /// The lines the offers were found among, and the line they are for.
+    lines: Vec<Line>,
+    line: Option<Line>,
+    /// The offers found so far, by the end's place in the line.
+    ends: Vec<(usize, Vec<(Attach, f64)>)>,
+}
+
+impl OfferedRoads {
+    /// The roads end `end` of `line` can be attached to among `lines` (`road_attach::offers`),
+    /// found anew only when a line is not as it was.
+    fn of(&mut self, lines: &[Line], line: &Line, end: usize) -> &[(Attach, f64)] {
+        if self.line.as_ref() != Some(line) || self.lines != lines {
+            self.lines = lines.to_vec();
+            self.line = Some(line.clone());
+            self.ends.clear();
+        }
+        let at = match self.ends.iter().position(|(e, _)| *e == end) {
+            Some(at) => at,
+            None => {
+                self.ends.push((end, road_attach::offers(lines, line, end)));
+                self.ends.len() - 1
+            }
+        };
+        &self.ends[at].1
+    }
+}
+
 /// The name of the end of `line` that point `end` is.
 fn end_name(line: &Line, end: usize) -> &'static str {
     if end == 0 && line.points.len() > 1 {
@@ -100,7 +131,11 @@ pub(super) fn buttons(ui: &Ui, editor: &mut Editor, line: &Line) {
             }
             continue;
         }
-        let near = road_attach::offers(editor.session.lines(), line, end);
+        let near = editor
+            .lines
+            .attach_offers
+            .of(editor.session.lines(), line, end)
+            .to_vec();
         for (attach, away) in near {
             let road = attach.road;
             let host = editor
