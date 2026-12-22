@@ -304,6 +304,7 @@ The way between two points is searched in a corridor as wide as the reach on eac
 
 - Each face crossed is taken apart into its two triangles, and those are cut into pieces along the line. The pieces on one side carry one wall bit, those on the other side the other. A straight stretch is one cut; a curve is followed to within 3 cm.
 - The faces cut are taken away and the pieces are the line's.
+- **Taking the line away** (or Apply again, or joining it to another line) puts the faces it cut back as they were, in whatever order lines are taken away, and Ctrl+Z takes that back too. Where you edited a piece of a cut face by hand (its picture, its corners), that face stays away and all its pieces stay as plain faces, so your work stays and the ground has no hole.
 - Only faces of the stage's own file are cut, not faces that other lines or hand edits added. A line that crosses no face it may cut is not solid, and the message says so.
 - Where the line runs along an edge the ground already has (a corner within 0.3 m of the line is taken as a place of the line), nothing is cut: the two faces beside the edge are made again with the bits, as with Snap on.
 - A face that a route marker names as its ground is named as face 0 afterwards, as for any face taken away (only the computer driver's choice of surface reads it). The message says how many.
