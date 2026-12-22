@@ -106,50 +106,6 @@ pub fn found_in(listed: &str) -> u16 {
         .fold(0, |bits, (i, _)| bits | 1 << i)
 }
 
-/// The software encoder's preset at a quality. The constant rate factor (`Quality::crf`) keeps
-/// the picture's quality; the preset trades the file's size for the time: the faster presets
-/// make a somewhat larger file of the same quality.
-fn preset(quality: Quality) -> &'static str {
-    match quality {
-        Quality::Low | Quality::Medium => "veryfast",
-        Quality::High => "faster",
-        Quality::Best => "fast",
-    }
-}
-
-/// The hardware encoders' quantiser at a quality (lower keeps more of the picture); chosen to
-/// make files near the software encoder's for the same quality word.
-fn quantiser(quality: Quality) -> u32 {
-    match quality {
-        Quality::Low => 32,
-        Quality::Medium => 27,
-        Quality::High => 22,
-        Quality::Best => 20,
-    }
-}
-
-/// VideoToolbox's quality number at a quality (1 to 100; higher keeps more of the picture).
-fn quality_videotoolbox(quality: Quality) -> u32 {
-    match quality {
-        Quality::Low => 40,
-        Quality::Medium => 55,
-        Quality::High => 70,
-        Quality::Best => 85,
-    }
-}
-
-/// The AV1 encoders' quantiser at a quality: AV1's scale runs to 255 where H.264's runs to 51, and
-/// the numbers make files smaller than the H.264 ones at about the same PSNR (measured on a
-/// replay's frames with the card's encoders).
-fn quantiser_av1(quality: Quality) -> u32 {
-    match quality {
-        Quality::Low => 165,
-        Quality::Medium => 120,
-        Quality::High => 65,
-        Quality::Best => 30,
-    }
-}
-
 /// The picture cut to an even size on both sides, as 4:2:0 wants.
 const EVEN: &str = "crop=trunc(iw/2)*2:trunc(ih/2)*2";
 
@@ -201,17 +157,18 @@ pub fn encode_args(encoder: Encoder, quality: Quality) -> Vec<String> {
         Encoder::Default => {}
         Encoder::Software => {
             args.extend(strings(&["-vf", EVEN, "-c:v", "libx264", "-preset"]));
-            args.push(preset(quality).into());
+            args.push(quality.numbers().preset.into());
             args.extend(strings(&["-crf"]));
-            args.push(quality.crf().to_string());
+            args.push(quality.numbers().crf.to_string());
             args.extend(strings(&["-pix_fmt", "yuv420p"]));
         }
         Encoder::Hardware(h) => {
             let vaapi = h.kind == Kind::Vaapi;
+            let numbers = quality.numbers();
             let q = if h.av1 {
-                quantiser_av1(quality)
+                numbers.card_av1
             } else {
-                quantiser(quality)
+                numbers.card_h264
             }
             .to_string();
             let filters = if vaapi {
@@ -249,7 +206,7 @@ pub fn encode_args(encoder: Encoder, quality: Quality) -> Vec<String> {
                     // The card's chips only: a constant quality (1 to 100, higher keeps more), no
                     // software fallback inside it, and no real-time shortcuts.
                     args.extend(strings(&["-allow_sw", "0", "-realtime", "0", "-q:v"]));
-                    args.push(quality_videotoolbox(quality).to_string());
+                    args.push(quality.numbers().videotoolbox.to_string());
                     args.extend(strings(&["-pix_fmt", "nv12"]));
                 }
                 Kind::Qsv => {
@@ -370,7 +327,7 @@ mod tests {
         assert_eq!(preset_of(Quality::Best).as_deref(), Some("fast"));
         assert_eq!(preset_of(Quality::Low).as_deref(), Some("veryfast"));
         let args = encode_args(Encoder::Software, Quality::High);
-        assert_eq!(flag(&args, "-crf"), Some("18"));
+        assert_eq!(flag(&args, "-crf"), Some("20"));
         assert_eq!(flag(&args, "-c:v"), Some("libx264"));
     }
 
@@ -401,7 +358,7 @@ mod tests {
         let vaapi = Encoder::Hardware(CANDIDATES[2]);
         let args = encode_args(vaapi, Quality::Best);
         assert_eq!(flag(&args, "-c:v"), Some("h264_vaapi"));
-        assert_eq!(flag(&args, "-qp"), Some("20"));
+        assert_eq!(flag(&args, "-qp"), Some("24"));
         assert!(
             flag(&args, "-vf")
                 .unwrap()
@@ -419,7 +376,7 @@ mod tests {
         let vaapi = encode_args(Encoder::Hardware(CANDIDATES[6]), Quality::Best);
         assert_eq!(flag(&vaapi, "-c:v"), Some("av1_vaapi"));
         assert_eq!(flag(&vaapi, "-rc_mode"), Some("CQP"));
-        assert_eq!(flag(&vaapi, "-global_quality"), Some("30"));
+        assert_eq!(flag(&vaapi, "-global_quality"), Some("80"));
         let amf = encode_args(Encoder::Hardware(CANDIDATES[5]), Quality::Low);
         assert_eq!(flag(&amf, "-qp_i"), Some("165"));
         assert_eq!(flag(&amf, "-qp_b"), None);

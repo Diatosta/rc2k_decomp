@@ -520,7 +520,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   fit the desktop and a size set by hand), the **frames a second** (the rates of the graphics
   page's frame limit, and 30 and 60 whatever it lists), the **part** (the whole replay, from the
   place shown to the end, or between the viewer's marks when they are set), the **quality** (low,
-  medium, high, best: the encoder's constant rate factor 28, 23, 18, 12), the **encoder** (automatic:
+  medium, high, best: on a graphics card's H.264 encoder about 9, 13, 19 and 24 Mbit/s at 1920 x 1080 and 60 frames a second, "best" the same to the eye as the frames themselves; the numbers each encoder is given are on [Running and options](Running-and-options)), the **encoder** (automatic:
   a graphics card's H.264 encoder when one works (up to 4096 pixels wide), else its AV1 encoder,
   which makes a render about three times faster; or the software one only) and the **sound**. The
   folder and the file's name (`savedata/videos/replay_<date>_<time>.mp4`) are shown; they cannot
@@ -531,7 +531,7 @@ Everything is on [Controllers](Controllers) and [Input](Input); in short:
   of itself, with no window and no sound device, on a copy of the replay as it is viewed (edits
   included) in `savedata/videos/`, and the viewer waits behind a panel with a bar, the frames written, the speed, the time left
   and a cancel button. Cancelling (button, Escape or a click) ends the copy and removes everything it
-  wrote; when it ends well a notice says the video is ready, and the viewer is where it was. The
+  wrote; when it ends well a notice says the video is ready, and the viewer is where it was, the "render to video" button still chosen (the viewer's shortcut keys work on that row too). The
   copy does not save the options or the best times. Without an `ffmpeg` on the path the frames are
   numbered pictures: pressing "render" first opens a question that says no video can be made, that the
   pictures are much slower and large (about so many MB for each second of the replay at the chosen size), how

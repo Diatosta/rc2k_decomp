@@ -226,7 +226,7 @@ rc2k --render-replay savedata/replay/replay00 --out run.mp4 --size 1920x1080 --f
 | `--render-replay` | A replay's slot or file, as `--replay` takes it. The program ends when the replay has played. No race switch and no `--replay` goes with it. |
 | `--out` | The video file. Needed. |
 | `--size` | The size of the video's frames, `WIDTHxHEIGHT` (each side 160 .. 16384): the race screen is made this size for the render, whatever the options hold. Without it, the race size of the options. |
-| `--quality` | `low`, `medium`, `high` (the default) or `best`: how well the encoder keeps the picture (software encoder: constant rate factor 28, 23, 18, 16, with the presets `veryfast`, `veryfast`, `faster`, `fast`; a graphics card's encoder: quantiser 32, 27, 22, 20). |
+| `--quality` | `low`, `medium`, `high` (the default) or `best`: how well the encoder keeps the picture (software encoder: constant rate factor 28, 23, 20, 18, with the presets `veryfast`, `veryfast`, `faster`, `fast`; a graphics card's H.264 encoder: quantiser 32, 29, 26, 24; its AV1 encoder: 165, 140, 110, 80; VideoToolbox: quality 40, 55, 70, 85). At 1920 x 1080 and 60 frames a second, "best" makes about 24 Mbit/s (11 GB an hour) on a graphics card's H.264 encoder (high about 19, medium 13, low 9), the software encoder about 30 and the AV1 encoder about 21: the picture is the same to the eye as the lossless frames. |
 | `--encoder` | `automatic` (the default) or `software`: see below. |
 | `--no-sound` | The video has no sound. |
 | `--from`, `--to` | The part of the replay to render, in seconds from its start (`12.5`, `1706`; two decimals), anywhere in a replay however long (a joined course's runs past half an hour). `--from` is exact to a hundredth of a second; the part ends at the whole second after `--to`. Without them, the whole replay. When a render that **Make video** started fails, its notice gives the render's own reason (a replay these mods cannot play, a refused switch). |
@@ -284,7 +284,7 @@ button's name for a second under the render button (and the render button's, whe
 
 **From the replay viewer.** Under the two rows of buttons the stopped viewer has a third row with
 one button, the snapshot button's camera picture. The down arrow from any lower-row button, and from an upper-row button whose way down is greyed (the play button too), reaches it
-(up or left goes back to the button it came from) and
+(up or left goes back to the button it came from; the viewer's shortcut keys, such as S to save, work there as anywhere, and the button is still chosen when a render ends) and
 Enter opens a dialog first (the error dialog's style): the size, the frames a second, the part of
 the replay (all of it, from the place shown to the end, or between the marks), the quality, the
 encoder (automatic, or software only) and the sound, each changed with Left and Right, then "render" or "cancel" (Escape). The sizes are those of the graphics page's list; the rates go up to the display's refresh (a 240 Hz display offers 240, 120, 80, 60 and 30) whatever the page's smooth frames setting, since a video always blends the frames between ticks; the video's file is `savedata/videos/replay_YYYY-MM-DD_HH-MM-SS.mp4`.
