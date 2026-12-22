@@ -274,7 +274,9 @@ At the join, host and client compare:
   own mod saved: it runs on an empty store of its own, gone with the session
   ([The program's own store](Program-interface#the-programs-own-store)).
 - A mod received once is not sent again while the host's files are the same. The folders of the eight
-  hosts used last are kept.
+  hosts used last (joined with their mods, or sent a mod) are kept.
+- The host sends a mod once to a connection. A machine that asks for it again is told the host does not send it; a
+  machine that joins again may ask again.
 - The player's own set (list, order and values) comes back when the session ends, however it ends.
 - The lobby shows the session's mods ("mods: a, b", or "no mods") above the players' table.
 - The cars the session's mods add are in the network car choice, and the rallies come from the session's
