@@ -42,8 +42,14 @@ pub struct ProgramRecord {
     pub rules: ResolvedRules,
 }
 
+/// A text as the record holds it: its length in one byte, then its bytes. A text longer than
+/// `MAX_TEXT` bytes is cut at a character's start, so what is written always reads back.
 fn put_text(out: &mut Vec<u8>, text: &str) {
-    let bytes = &text.as_bytes()[..text.len().min(MAX_TEXT)];
+    let mut cut = text.len().min(MAX_TEXT);
+    while !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let bytes = &text.as_bytes()[..cut];
     out.push(bytes.len() as u8);
     out.extend(bytes);
 }
@@ -257,6 +263,16 @@ mod tests {
             ProgramRecord::from_bytes(&record().to_bytes()),
             Some(record())
         );
+    }
+
+    /// A text past the record's room is cut where a character starts: the record still reads.
+    #[test]
+    fn a_text_too_long_is_cut_at_a_character_and_reads_back() {
+        let mut long = record();
+        // 254 bytes, then a two-byte character across the limit.
+        long.document = Some(format!("{}\u{e9}tail", "d".repeat(MAX_TEXT - 1)));
+        let back = ProgramRecord::from_bytes(&long.to_bytes()).expect("read back");
+        assert_eq!(back.document, Some("d".repeat(MAX_TEXT - 1)));
     }
 
     /// Stages of mods and the document are kept.

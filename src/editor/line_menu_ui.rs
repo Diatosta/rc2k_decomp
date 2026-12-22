@@ -124,7 +124,6 @@ pub(super) fn start(editor: &mut Editor, kind: NewLine) {
     if editor.lines.menu_place.is_some() {
         super::lines::start_from_menu(editor, kind);
     } else {
-        editor.lines.kind_chosen = true;
-        editor.lines.next = kind;
+        super::lines::hold_new(editor, kind);
     }
 }

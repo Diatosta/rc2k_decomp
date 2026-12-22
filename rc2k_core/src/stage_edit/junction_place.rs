@@ -450,6 +450,64 @@ pub fn refusal(
     plan(lines, id, k, junction, side).err()
 }
 
+/// How far from a point of another road line, in millimetres, a road just started (one point) may
+/// begin for that point's junctions to be offered to it.
+pub const OFFER_REACH: i32 = 30_000;
+
+/// The junction offered to a road just started: the point of another road line it began near.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Offer {
+    /// The road line and its point the junction would be placed on.
+    pub road: u32,
+    pub point: usize,
+    /// The side of that road the new road began on (a T's or a fork's side road leaves there).
+    pub side: Side,
+    /// How far the new road's point is from it, in metres.
+    pub away: f64,
+}
+
+/// The junction offered to road line `new`, started with its one point at `at` (millimetres): the
+/// nearest point of another road line within `OFFER_REACH`, with the side of that road it lies
+/// on. None for a line that is not a road of one point, or with no road point near.
+pub fn offer_for_start(lines: &[Line], new: u32) -> Option<Offer> {
+    let started = lines.iter().find(|l| l.id == new)?;
+    if !matches!(started.spec, Spec::Road(_)) || started.points.len() != 1 {
+        return None;
+    }
+    let at = started.points[0].metres();
+    let reach = f64::from(OFFER_REACH) / 1000.0;
+    let (line, road, k, away) = lines
+        .iter()
+        .filter(|l| l.id != new)
+        .filter_map(|l| match l.spec {
+            Spec::Road(road) => Some((l, road)),
+            _ => None,
+        })
+        .flat_map(|(l, road)| {
+            l.points.iter().enumerate().map(move |(k, p)| {
+                let m = p.metres();
+                (
+                    l,
+                    road,
+                    k,
+                    ((m[0] - at[0]).powi(2) + (m[1] - at[1]).powi(2)).sqrt(),
+                )
+            })
+        })
+        .filter(|&(.., away)| away <= reach)
+        .min_by(|a, b| a.3.total_cmp(&b.3))?;
+    let ahead = direction_at(line, &road, k)?;
+    let from = line.points[k].metres();
+    let right = side_direction(ahead, Side::Right);
+    let lean = (at[0] - from[0]) * right[0] + (at[1] - from[1]) * right[1];
+    Some(Offer {
+        road: line.id,
+        point: k,
+        side: if lean >= 0.0 { Side::Right } else { Side::Left },
+        away,
+    })
+}
+
 /// Places `junction` on point `k` of the road line numbered `id` among `lines`, with the kerb radius
 /// `kerb` (millimetres), and the side road of a T on `side` of a road that goes through; the new
 /// side roads are numbered from `first_new`. Refused as `refusal` says.
@@ -543,6 +601,33 @@ mod tests {
             .map(|&(x, z)| LinePoint::new(x * 1000, z * 1000))
             .collect();
         line
+    }
+
+    #[test]
+    fn a_road_started_near_a_road_point_is_offered_its_junction_on_its_side() {
+        let main = straight();
+        let mut new = Line::new(7, Spec::Road(settings()));
+        new.points = vec![LinePoint::new(165_000, -12_000)];
+        let lines = vec![main.clone(), new.clone()];
+        let offer = offer_for_start(&lines, 7).expect("offered");
+        assert_eq!((offer.road, offer.point), (1, 4));
+        assert!((offer.away - 13.0).abs() < 0.01);
+        // East along z = 0, the right is towards -z.
+        assert_eq!(offer.side, Side::Right);
+        new.points = vec![LinePoint::new(158_000, 9_000)];
+        let offer = offer_for_start(&[main.clone(), new.clone()], 7).expect("offered");
+        assert_eq!((offer.point, offer.side), (4, Side::Left));
+        // Too far from any point, a second point, or not a road: nothing is offered.
+        new.points = vec![LinePoint::new(160_000, -31_000)];
+        assert_eq!(offer_for_start(&[main.clone(), new.clone()], 7), None);
+        new.points = vec![
+            LinePoint::new(165_000, -12_000),
+            LinePoint::new(165_000, -60_000),
+        ];
+        assert_eq!(offer_for_start(&[main.clone(), new.clone()], 7), None);
+        let mut wall = Line::new(8, Spec::Wall(Default::default()));
+        wall.points = vec![LinePoint::new(165_000, -12_000)];
+        assert_eq!(offer_for_start(&[main, wall], 8), None);
     }
 
     /// A straight road east along z = 0, points every 40 m, the middle one at (160, 0).

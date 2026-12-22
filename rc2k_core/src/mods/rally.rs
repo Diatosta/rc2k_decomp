@@ -1361,9 +1361,10 @@ mod arcade_tests {
         let text = include_str!("../../../mods/connected/rallies/connected.toml");
         let rally = Rally::parse(&ModId::new("connected").unwrap(), "connected", text).unwrap();
         assert_eq!(rally.drives.len(), STAGES);
-        // Each drive has the rivals of the game's level its country is in; the pace is the rally's.
+        // Each drive has a number of rivals of its own (what a level may have is checked as the file
+        // is read); the pace is the rally's.
         assert_eq!(rally.arcade.rivals, None);
-        assert!(rally.drives.iter().all(|d| d.arcade.rivals.is_none()));
+        assert!(rally.drives.iter().all(|d| d.arcade.rivals.is_some()));
         assert_eq!(rally.arcade.pace, Some((1000, 800)));
         // Each drive's clock takes away its stages' difficulty time (the file's order: Wales to
         // the Isle of Man).

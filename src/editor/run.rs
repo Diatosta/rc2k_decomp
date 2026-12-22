@@ -602,8 +602,10 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
     crate::mods::stage_redirect::clear();
     crate::race::program_course::finish();
     super::sections_ui::finish();
-    let quit_after = state::lock().as_ref().is_some_and(|e| e.quit_after);
-    state::close();
+    let closed = state::take();
+    let quit_after = closed.as_ref().is_some_and(|e| e.quit_after);
+    // An editor closed for a test drive is kept to open again as it was (not after a refusal).
+    super::test_drive::keep(closed.filter(|_| result.is_ok()));
     if OPENED_UI.swap(false, Ordering::Relaxed) && crate::debug::imgui_sdl::is_open() {
         crate::debug::overlay::toggle_ui();
     }
@@ -1185,26 +1187,71 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
             }
         }
     } else {
+        let kept =
+            super::test_drive::take_kept(&opening.target, opening.stage, opening.mod_id.as_deref())
+                .filter(|_| !opening.new_stage);
         let mut editor = begin(race, opening)?;
         if opening.new_stage {
             start_blank(&mut editor, opening);
         }
-        if let Some(back) = super::test_drive::take_returned() {
-            // Back from a test drive: the camera, the tool and the work light are as they were.
-            editor.camera = back.camera;
-            editor.tool = back.tool;
-            editor.work_light = back.work_light;
-            editor.behind_car = false;
+        match kept.map(back_from_test_drive) {
+            Some(Ok(kept)) => {
+                // The scene is made again from the kept editor's course before anything is drawn.
+                state::open(*kept);
+                show_ui();
+                return Ok(());
+            }
+            Some(Err(kept)) => {
+                // Its scene could not be made: the editor opens on the saved stage, at the same
+                // camera and tool, and says why the history did not come back.
+                editor.camera = kept.camera;
+                editor.tool = kept.tool;
+                editor.work_light = kept.work_light;
+                editor.behind_car = false;
+                editor.message = format!(
+                    "the undo history did not come back from the test drive: {}",
+                    kept.message
+                );
+            }
+            None => {}
         }
         state::open(editor);
     }
-    // The panel is drawn by the debug UI's window: opened for the editor, and closed again with it
-    // unless it was open before (the debug window keeps its own state).
+    show_ui();
+    editor_loop(race, o)
+}
+
+/// The panel is drawn by the debug UI's window: opened for the editor, and closed again with it
+/// unless it was open before (the debug window keeps its own state).
+fn show_ui() {
     if !crate::debug::imgui_sdl::is_open() {
         crate::debug::overlay::toggle_ui();
         OPENED_UI.store(true, Ordering::Relaxed);
     }
-    editor_loop(race, o)
+}
+
+/// The editor kept through a test drive, with its scene asked to be made again from the course it
+/// holds (the stage the race left loaded is the saved one, which its steps may not number as the
+/// editor does). `Err`: the scene cannot be made of it (its message says why).
+fn back_from_test_drive(mut editor: Box<Editor>) -> Result<Box<Editor>, Box<Editor>> {
+    editor.behind_car = false;
+    editor.close = false;
+    editor.confirm_close = false;
+    editor.drag = None;
+    editor.boxing = None;
+    editor.keep_message = true;
+    editor.message = "back from the test drive: the undo history is as it was".to_owned();
+    prepare_reload(&mut editor);
+    if RELOAD.load(Ordering::Relaxed) {
+        crate::program_log::log("editor: back from the test drive with the session kept");
+        Ok(editor)
+    } else {
+        crate::program_log::log(&format!(
+            "editor: the session kept through the test drive is let go: {}",
+            editor.message
+        ));
+        Err(editor)
+    }
 }
 
 /// The editor of a new stage: a blank flat stage in the look of the stage the scene is of, the form

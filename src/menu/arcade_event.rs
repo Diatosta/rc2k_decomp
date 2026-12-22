@@ -224,7 +224,10 @@ impl arcade::Arcade for Game<'_> {
                     self.owners.data,
                 )?;
             }
-            Step::BestTimesLoop => self.screen(ScreenId::ArcadeBestTimes)?,
+            Step::BestTimesLoop => {
+                self.screen(ScreenId::ArcadeBestTimes)?;
+                crate::saves::save_game_data::save_records_now(self.owners)?;
+            }
             Step::CheckLevelScore => a::check_arcade_level_score(menus, tables)?,
             Step::ClearScoreMarks => a::clear_arcade_score_marks(play, tables)?,
             Step::EnterLevelScore => a::enter_arcade_level_score(menus, tables, self.owners.data)?,

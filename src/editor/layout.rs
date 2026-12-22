@@ -39,7 +39,7 @@ const BACKGROUND: f32 = 1.0;
 pub(super) const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
 /// The colour of a lit button (the tool that is up, a window that is open).
-const LIT: [f32; 4] = [0.25, 0.45, 0.75, 1.0];
+pub(super) const LIT: [f32; 4] = [0.25, 0.45, 0.75, 1.0];
 /// The colour of a mark that edits are unsaved.
 const UNSAVED: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 
@@ -332,10 +332,13 @@ fn windows(ui: &Ui, editor: &mut Editor) {
     super::network_overlay::window(ui, editor);
     status_bar(ui, editor, &frame);
     waiting_banner(ui, editor, &frame);
-    if editor.sections.open {
+    // A course a mod's program builds has no sections or page of its own: the windows left open
+    // from a stage are not shown over it (their buttons are greyed with the reason).
+    let own_stage = !matches!(editor.target, Target::Program);
+    if editor.sections.open && own_stage {
         sections(ui, editor, &frame, refit);
     }
-    if editor.details.open {
+    if editor.details.open && own_stage {
         details(ui, editor, &frame, refit);
     }
     if editor.outliner.open {

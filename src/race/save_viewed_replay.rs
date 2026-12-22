@@ -1,7 +1,8 @@
 //! `race::save_viewed_replay`: the viewed (and edited) replay saved as a replay slot: with blocks
 //! to save, the header made ("REPL", 0, version 0x50400 (0x50401 for a replay with the extra tape), the date `clock::packed_local_time`, the
 //! slot's name: 32 bytes of the slot-name table); the last race's file (`var\tmprpl`) opened to
-//! read (mode 0) and the slot's (`race::replay_path`) made (mode 1); the
+//! read (mode 0) and a file beside the slot's (`race::replay_path`) made (mode 1), which takes
+//! the slot's place once it is whole; the
 //! undo emptied (`undo_blocks` 0, its places zeroed: they become the new index); the header
 //! written, then each block in the viewer's order: read from its place (`files::seek`,
 //! `drive::read_packed` into `block`, neither checked), its first 8 bytes the block's cameras,
@@ -10,8 +11,6 @@
 //! the undo emptied again.
 //!
 //! Takes the slot (`race::replay_path`'s number) and the name the file carries.
-//!
-//! Saving into slot 222 would make the file it reads from anew.
 
 use crate::errors::Refused;
 use crate::files::handle;
@@ -131,8 +130,41 @@ fn save(race: &Race, system: &System, slot: u32, name: &[u8]) -> Result<bool, Re
     Ok(true)
 }
 
+/// What the name of the file a replay is written to has after its place's name, until it is
+/// whole and takes the place.
+const UNFINISHED_SUFFIX: &[u8] = b".new";
+
 /// Whether it was saved, to the file at `path` in `format`, carrying `name` (the slot's name).
+/// The file is written beside its place and takes it only when it is whole, so a save that
+/// fails (a block that cannot be read, a full disk) leaves the replay the place held.
 fn save_file(
+    race: &Race,
+    system: &System,
+    name: &[u8],
+    path: &[u8],
+    format: Format,
+) -> Result<bool, Refused> {
+    let mut unfinished = path.to_vec();
+    unfinished.extend_from_slice(UNFINISHED_SUFFIX);
+    let written = write_file(race, system, name, &unfinished, format);
+    if matches!(written, Ok(true)) {
+        match std::fs::rename(
+            crate::files::host_path(&unfinished),
+            crate::files::host_path(path),
+        ) {
+            Ok(()) => return Ok(true),
+            Err(why) => crate::program_log::log(&format!(
+                "replay: the saved file did not take its place {}: {why}",
+                crate::files::ansi_text(path)
+            )),
+        }
+    }
+    crate::race::replay_path::remove(&unfinished);
+    written.map(|_| false)
+}
+
+/// `save_file`'s writing: whether the file at `path` was written whole.
+fn write_file(
     race: &Race,
     system: &System,
     name: &[u8],
