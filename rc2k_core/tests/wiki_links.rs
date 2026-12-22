@@ -269,6 +269,74 @@ fn the_highlights_of_the_differences_are_a_short_list() {
     );
 }
 
+/// The folder of the wiki's pictures, and how a page names one of them.
+const PICTURES: &str = "images";
+
+/// The pictures a line shows: the words for those who cannot see it and the file, of each
+/// `![words](images/file)`.
+fn pictures_of(line: &str) -> Vec<(String, String)> {
+    let line = without_code_spans(line);
+    let mut pictures = Vec::new();
+    let mut rest = line.as_str();
+    while let Some(open) = rest.find("![") {
+        rest = &rest[open + 2..];
+        let Some((words, after)) = rest.split_once("](") else {
+            break;
+        };
+        let Some((target, after)) = after.split_once(')') else {
+            break;
+        };
+        pictures.push((words.to_owned(), target.to_owned()));
+        rest = after;
+    }
+    pictures
+}
+
+#[test]
+fn every_picture_of_the_wiki_is_a_file_with_words_and_every_file_is_shown() {
+    let folder = repository().join("wiki").join(PICTURES);
+    let mut files: BTreeSet<String> = fs::read_dir(&folder)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut wrong = Vec::new();
+    for (name, text) in &pages() {
+        for (number, line) in prose_lines(text) {
+            for (words, target) in pictures_of(line) {
+                let file = target.strip_prefix(&format!("{PICTURES}/"));
+                match file {
+                    Some(file) if folder.join(file).is_file() => {
+                        files.remove(file);
+                    }
+                    _ => wrong.push(format!(
+                        "{name}:{number}: no picture `{target}` in wiki/{PICTURES}"
+                    )),
+                }
+                if words.trim().is_empty() {
+                    wrong.push(format!("{name}:{number}: `{target}` has no words"));
+                }
+            }
+        }
+    }
+    wrong.extend(
+        files
+            .iter()
+            .map(|file| format!("wiki/{PICTURES}/{file} is shown by no page")),
+    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_lines_pictures_are_read_with_their_words() {
+    assert_eq!(
+        pictures_of("See ![A T junction](images/t.png) and `![not](this)`, [a link](Page)."),
+        [("A T junction".to_owned(), "images/t.png".to_owned())]
+    );
+}
+
 /// The players' list of fixed bugs and the page of their full entries.
 const BUGS_PAGE: &str = "Fixed-bugs";
 const BUGS_DETAIL_PAGE: &str = "Fixed-bugs-in-detail";
