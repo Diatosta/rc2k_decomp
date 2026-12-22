@@ -19,15 +19,35 @@ CARGO_TARGET_DIR=target/linux cargo test --target x86_64-unknown-linux-gnu -p rc
   cargo xwin test -p rc2k_core --xwin-arch x86 --target i686-pc-windows-msvc    # run under Wine
   ```
 
+  The tests of the stage editor build whole stages and are slow without optimisation. To run the
+  core's tests on optimised code, use the `release-tests` profile: the release's code without its
+  whole-program link, so it builds on every core (about two minutes from nothing on eight, where
+  `--release` links on one):
+
+  ```sh
+  cargo test --profile release-tests -p rc2k_core
+  ```
+
 - **`rc2k_base`** (errors, maths, memory, strings, the program's log) and **`rc2k_platform`** (the
   platform layer) have their own tests, and the shared test parts (the lock for tests that write
   process-wide state, the frozen results, the recorded vectors) live in `rc2k_base`'s
   `test_support`.
 - **`rc2k_decomp`** (the game crate) has tests for the code that holds state.
 
-One test of `rc2k_core` reads a game file when told where it is: the Indeo 4 decoder's
-comparison with FFmpeg over the whole of `ALLOGO.AVI`. It is skipped unless both folders are
-named:
+A few tests of `rc2k_core` read the game's own files when a variable says where they are. Without
+the variable each is skipped, or is marked ignored and run with `-- --ignored`:
+
+| Variable | Names | The test |
+| --- | --- | --- |
+| `RC2K_GAME_FILES` | the installed game's `files` folder (the one that holds `levels`) | every stage's course passes the checks a program's built course must pass (`programs::course`, ignored) |
+| `RC2K_LEVELS` | `files/levels` | counts the faces lying on each other in every stage, a measuring run (`stage_edit::overlaps`, ignored; add `--nocapture`) |
+| `RC2K_PCX_FILES` | the game's `files` folder | every 24-bit PCX decodes the same as a texture, as a screen and into a buffer of its own rows (`gfx::pcx`) |
+| `RC2K_GAME_DIR` | the game's folder | the characters the fonts do not draw are the listed ones (`strings::font_coverage`) |
+| `RC2K_SAVEDATA` | the `savedata` folder | every saved game goes through the save code's QR pictures and back (`saves::code`) |
+| `RC2K_OLD_OPTIONS` | a `ral.dat` of the original | the old options file is read and written back unchanged (`options::old_file`) |
+| `RC2K_FILM_FILES`, `RC2K_FILM_DUMPS` | `files/fmv`, a folder of FFmpeg's frames | the Indeo 4 decoder against FFmpeg over the whole of `ALLOGO.AVI` (below) |
+
+The film test needs FFmpeg's frames made first:
 
 ```sh
 ffmpeg -i files/fmv/ALLOGO.AVI -fps_mode passthrough -f rawvideo dumps/allogo_frames.yuv
@@ -181,6 +201,11 @@ repeatable, so two runs with a mod on and off can be compared.
 - `cargo test -p rc2k_core --test wiki_examples` reads every example file of the wiki with the game's own readers. An
   example marked on the line before its fence (`<!-- example: manifest -->`, `rally`, `stage`, `sections`, `edits`,
   `assets`, `car`, `values`, `records`, `toml`, `part`) must be accepted. Run it after changing a page with a file in it.
+- `cargo test -p rc2k_core --test wiki_links` checks the wiki against itself and the code: every link names a page
+  and a heading that are there, every page is in the sidebar, every command-line switch the program reads is on
+  [Running and options](Running-and-options), and an example whose first line names a file of the sample mods
+  (`# mods/sample_car/cars/07.toml`) is that file, comments apart. Run it after changing a heading, a page's name, a
+  switch or a sample mod.
 - `src/mods/` has tests of the folder scan, zip reading, installing and the set of mods in force; `src/programs/` of
   the programs' hosts.
 

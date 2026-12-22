@@ -127,6 +127,19 @@ the game; both are listed.
 | editor mode | A mode of the stage editor that a program brings, with a document of its own. |
 | document | The entries an editor mode keeps for one target, saved as a file. |
 
+## The stage editor
+
+| Word | Meaning |
+| --- | --- |
+| tool shelf | The bar at the editor's left: the tools, Save, Undo, Redo, Help and Close, and groups that fold ([windows](Stage-editor-windows#the-shelf-the-status-bar-and-the-rest)). |
+| Item panel | The window at the editor's right: what is picked, or the line being edited, with its settings ([windows](Stage-editor-windows#the-item-panel)). |
+| line | Points laid on the ground that a wall, a row of poles, a stream or a road is built along ([lines](Stage-editor-lines#lines)). |
+| Apply | The button that builds what a line describes; it replaces what the line made before, as one step of undo. |
+| road line | A line that is the middle of a road. A stage's first road line is its main road: the route, the cameras and the map are its ([the road line](Stage-editor-lines#the-road-line)). |
+| verge | The strip of ground along each side of a road, between the road's edge and the land beyond. |
+| hand work | Faces changed by hand after a line made them; Apply keeps them ([hand work](Stage-editor-lines#hand-work-kept-by-apply)). |
+| base stage | The game's stage that a mod's stage is driven as: its texts, map, weather and class times ([Stages of a mod](Mod-stages)). |
+
 ## Sound
 
 | Word | Meaning |

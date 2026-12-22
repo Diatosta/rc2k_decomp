@@ -12,15 +12,18 @@ change both together.
 
 | Crate | Holds | May use |
 | --- | --- | --- |
-| `rc2k_core` | The game's logic as pure functions over values and slices: formats, rules, arithmetic, film decoding. No unsafe (forbidden), no files, clock, threads, sockets, environment, process. | std's pure parts only: no crate of ours |
+| `rc2k_core` | The game's logic as pure functions over values and slices: formats, rules, arithmetic, film decoding. No unsafe (forbidden), no files, clock, threads, sockets, environment, process. | std's pure parts; of our crates only `rc2k_program` (the blocks a program and the game exchange) and `rc2k_roadkit` (course reading, the replay cameras' rule, pace notes) |
 | `rc2k_program` | What a mod's program and the game say to each other (block format, kinds, API codes). No std beyond alloc, no dependencies, no unsafe. | alloc only |
+| `rc2k_roadkit` | What reads a stage's course and the look of its road and lays road, walls and land over a course; the stage's map picture; a mod stage's pace notes. No files, nothing of the game. | `libm`, `serde`, `toml`: no crate of ours |
+| `rc2k_joined` | The connected rally's builder: a rally's stages built into one course, joined by generated road. No files, nothing of the game: the mod's programs in `tools/programs/connected_builder` and `connected_editor` wrap it. | `rc2k_roadkit`, `rc2k_program` |
 | `rc2k_derive` | Derive macros for typed cells and byte views. | proc-macro crates |
 | `rc2k_base` | The foundation of `src/`'s layers (layer 0 below), standing on `rc2k_core`: the typed cells and stores (`memory`), the x87-exact arithmetic and the random streams (`math`), text building and lookup (`strings`), the refusal types (`errors`) and the program's log (`program_log`). The tests' shared parts (the lock of the process-wide statics, the frozen results, the recorded vectors) are its `test-support` feature. | `rc2k_core`, `rc2k_derive` |
 | `rc2k_platform` | The platform (layer 1 below): SDL3 and the system's services with no game type in them: sound output, joysticks and wheels, events, frame pacing, timing, threads and events, system facts, the C libraries' wrappers (`ffi`), the handheld's framebuffer. All the program's `unsafe` for the system lives here and in `rc2k_base`. What it asks of the program (ending on a refusal, the test driver's stand-in clock, display and sound) it asks through `ffi::process::Handlers`, which the program registers as it starts. | `rc2k_base`, `rc2k_core`, the system crates |
 | `rc2k_decomp` (`src/`) | The program: state (the owners), drawing, the flow. | `rc2k_platform`, `rc2k_base`, `rc2k_core`, `rc2k_derive`; the system crates not at all |
 
-The crates in order, each using only those before it: `rc2k_derive` and `rc2k_core` (neither uses
-the other), then `rc2k_base`, `rc2k_platform`, and the program. So a helper both `rc2k_core` and
+The crates in order, each using only those before it: `rc2k_program`, `rc2k_roadkit` and `rc2k_derive`
+(none uses another), `rc2k_core`, then `rc2k_base`, `rc2k_platform`, and the program. `rc2k_joined` stands
+beside them: the game's tests and the connected rally's programs use it, the game itself does not. So a helper both `rc2k_core` and
 `rc2k_base` need goes in `rc2k_core` (as `math::round_even` does), never in `rc2k_base`.
 
 `rc2k_base` is its own crate so that the compiler, not the script, keeps the foundation from looking

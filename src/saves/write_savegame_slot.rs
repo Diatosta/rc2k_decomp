@@ -108,11 +108,11 @@ pub fn write_built(saves: &Saves, path: &[u8]) -> Result<Written, Refused> {
         .ok_or(BadInput("a saved game without its head"))?;
     own.mods = crate::mods::records();
     let own_path = crate::saves::read_savegame_slot::own_path(path);
-    if !write_file_from(&own_path[..], &own.to_bytes())?.ok {
+    if write_file_from(&own_path[..], &own.to_bytes())? == Written::Failed {
         return Ok(Written::Failed);
     }
     if own.fits_original() {
-        Ok(write_file_from(path, &bytes[..FILE_LEN])?.into())
+        Ok(write_file_from(path, &bytes[..FILE_LEN])?)
     } else {
         crate::files::directories::delete_file(&crate::files::host_path(path));
         Ok(Written::Whole)
