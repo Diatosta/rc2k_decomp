@@ -49,14 +49,14 @@ Keys are lower-case letters, digits, `_`, `-` and `.`, at most 64 characters. An
 - `name` and `description` of a rally and of its `[[drive]]`s ([Rallies and cars](Mod-rallies-and-cars)), and `car.name` and
   `car.description` of a new car ([Car files](Car-files)); what comes out must still follow those files' rules (a rally's or
   a car's name is plain ASCII, so a key's text for them must be too);
-- from an interface program ([Interface programs](Program-interface#texts-of-a-program)): a page's title and the labels,
+- from an interface program ([Interface programs](Program-pages#texts-of-a-program)): a page's title and the labels,
   values and paragraphs of its widgets, a menu entry's label and the reason of a locked entry, the text of a message.
 - from an interface program's HUD piece: the text of a draw list, and the texts it asks the width of (`TextWidth`), so a
   plate behind a label follows the words of the player's language. The words must be ones the game's fonts have (ASCII and
   Latin-1); the sample `damage_hud` has its labels in `lang/` for English, Portuguese, French, German, Italian and Spanish.
 
 A text with figures in it names its key followed by them after `|`s (`text:over|30|0:20`): the text's `{0}`, `{1}`
-... are replaced by them in order ([Program interface](Program-interface#texts-of-a-program)).
+... are replaced by them in order ([Program interface](Program-pages#texts-of-a-program)).
 
 A text that does not begin with `text:` is shown as it is, so a mod written for one language needs nothing. A text is whole
 or a key: words cannot be joined (`text:` in the middle of a sentence is not a key).
@@ -74,7 +74,7 @@ in the mod's texts after the mods are read again.
 ## Speeches in several languages
 
 A program's speech (a series' welcome and its rallies' welcomes, a picture screen: see
-[Interface programs](Program-interface#a-series-of-rallies)) is named by one path, `programs/forest_speech.wav`. Its
+[Interface programs](Program-races#a-series-of-rallies)) is named by one path, `programs/forest_speech.wav`. Its
 version in a language is the same path under that language's folder, `lang/<code>/`, the codes being those of the language
 files:
 

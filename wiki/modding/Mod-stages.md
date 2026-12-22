@@ -321,7 +321,7 @@ in the name. While the stage is selected the game reads `files/a/tx0902.pcx` and
 game's own files have no picture with these numbers), so the stage's course can name one of them in a texture's kind
 and list it in `PICS` ([Course files](Course-files#the-extended-course-format)). They are PCX files, checked like any
 other picture of a mod ([Replacement textures](Replacement-textures)). The stage editor makes them from a PCX or PNG
-file ([More than 256 textures](Stage-editor#more-than-256-textures)). A picture the course names and the folder lacks
+file ([More than 256 textures](Stage-editor-objects-and-pictures#more-than-256-textures)). A picture the course names and the folder lacks
 refuses the mod (see the table above).
 
 ## Sections

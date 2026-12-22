@@ -27,13 +27,16 @@
   [Rallies and cars](Mod-rallies-and-cars), [Car files](Car-files), [Making a car](Making-a-car),
   [Asset packs](Adding-models-and-pictures)
 - [Stage editor](Stage-editor): [windows and keys](Stage-editor-windows),
+  [objects, painting and textures](Stage-editor-objects-and-pictures),
   [lines, walls and streams](Stage-editor-lines), [roads](Stage-editor-roads),
   [junctions](Stage-editor-junctions), [saving, maps, new stages](Stage-editor-stages),
   [lines in edit lists](Line-files), [editor changes](Editor-changes)
-- Programs: [Mod programs](Mod-programs), [Interface programs](Program-interface),
+- Programs: [Mod programs](Mod-programs), [Interface programs](Program-interface): [races](Program-races), [pages](Program-pages),
+  [HUD](Program-hud), [limits](Program-limits);
   [Starting races, pages after them](Program-race-examples),
   [Course builders](Program-course-builders), [Editor modes](Program-editor-modes),
-  [The API](Program-API), [Sample: career test](Sample-career-test)
+  [The API](Program-API), [Sample: career test](Sample-career-test),
+  [the connected rally's join editor](Connected-join-editor)
 - [Mod texts in several languages](Mod-texts)
 - [Testing a mod](Testing-a-mod)
 - [Why a mod is refused](Mod-refusals)

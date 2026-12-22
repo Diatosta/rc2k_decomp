@@ -6,7 +6,7 @@ to try it; this one walks through the program.
 
 Words used below. A **handler** is a function of the program that the game calls when something happens. A
 **series** is what the program asks the game to run: rallies one after another, scored by points, as the game
-runs its championship ([`CourseRef::Series`](../../../wiki/modding/Program-interface.md#a-series-of-rallies)).
+runs its championship ([`CourseRef::Series`](../../../wiki/modding/Program-races.md#a-series-of-rallies)).
 The **store** is a set of values kept under text keys, which belong to the program and which the game saves
 with the player's data. A **token** is a number the program gives to a race or a car choice; the game gives it
 back in the events of that race or choice.

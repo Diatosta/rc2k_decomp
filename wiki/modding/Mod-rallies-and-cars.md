@@ -212,7 +212,7 @@ join joins two different stages):
 
 A stage that comes again is another copy of the stage, laid at a place of its own in the course, so a course of 64 stages
 may have only a few of the game's. The builder joins them by generated road; how the joins are named (by stage and end,
-so that a join that comes again is one join) is on [The connected rally, internals](Connected-rally-internals#how-a-join-is-named).
+so that a join that comes again is one join) is on [The connected rally, internals](Connected-join-editor#how-a-join-is-named).
 
 A stage of a mod is built as its own files (`stages/<name>/cdat00c`, its `localdat` over the base stage's, its `map.sq`)
 and is driven as its base stage (its times, rally and difficulty are the base stage's, so a course should not also hold
@@ -221,7 +221,7 @@ courses in the game's own format only: a stage whose `cdat00c` is in the extende
 ``the stage `flat` is a course in the extended format, which this builder does not join``.
 
 **The drive's document.** A course builder that lets the player shape a drive by hand (the connected rally's join
-editor, [The connected rally, internals](Connected-rally-internals#the-connected-rallys-join-editor)) keeps one
+editor, [The connected rally, internals](Connected-join-editor#the-connected-rallys-join-editor)) keeps one
 document for each drive and way. The game names it from the drive: `document` when the file gives one, else
 `<mod>__<rally>` (a rally with a `[course]`) or `<mod>__<rally>__<n>` (the `n`th `[[drive]]`, from 1), cut to fit with
 eight hexadecimal digits of a hash when it is longer than 43 bytes; then `_fwd` (the simulation's way, and a

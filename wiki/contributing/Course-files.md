@@ -228,7 +228,7 @@ tool that reads `LOCALDAT` sees the values before that change.
 
 A face names its texture with a byte, so a stage's table holds 256 textures. A stage of a [mod](Mods) that needs more
 (up to 1024) is kept in an **extended course file** instead, under the same name (`stages/<name>/cdat00c`); a stage whose
-textures fit a byte stays in the plain format above (the [stage editor](Stage-editor#more-than-256-textures) writes the
+textures fit a byte stays in the plain format above (the [stage editor](Stage-editor-objects-and-pictures#more-than-256-textures) writes the
 plain format whenever it can). The two are told apart by the file's first four bytes.
 
 | Part | Meaning |

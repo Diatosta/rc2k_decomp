@@ -106,7 +106,7 @@ A test build gives it a made-up damage: `tools/programs/build_mods.sh -p damage_
 colour, `--features demo_zero` no damage and `--features demo_full` all of it. `--features over_allowance` draws the
 piece every frame and makes each call run about a tenth over a HUD call's allowance of instructions: the game's log
 warns that the piece is steadily over, and a few seconds later the piece is switched off and the rest goes on
-([HUD pieces at the limit](../../../wiki/modding/Program-interface.md#hud-pieces-at-the-limit)).
+([HUD pieces at the limit](../../../wiki/modding/Program-limits.md#hud-pieces-at-the-limit)).
 
 ### `layout.rs`
 
