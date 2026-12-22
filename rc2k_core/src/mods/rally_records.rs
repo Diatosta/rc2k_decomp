@@ -656,7 +656,7 @@ mod tests {
     }
 
     /// A stage's holders in the rally run whole are kept apart from its own, for a route too; a
-    /// file written before they were kept reads with none, and the run then shows the stage's own.
+    /// stage whose rally was never run whole has none, and the run then shows the stage's own.
     #[test]
     fn a_stages_rally_holders_are_kept_apart_and_absent_ones_follow_its_own() {
         let mut route = route("a:joined", 2, 2);
@@ -674,7 +674,7 @@ mod tests {
         assert_ne!(six[1].run_holders(), six[1].holders);
         let joined = &back.of("a:joined", Fingerprint(2)).unwrap().stages[0];
         assert_eq!(joined.run_holders(), [9; HOLDER_WORDS.len()]);
-        // An older file has no `rally_holders`: every stage reads with none.
+        // A file with no `rally_holders` at all: every stage reads with none.
         let older: String = text
             .lines()
             .filter(|l| !l.starts_with("rally_holders"))
