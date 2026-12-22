@@ -63,6 +63,43 @@ The game's own posts stand each side of the road at the start line, at every spl
 
 - **Replay cameras** are laid by the rule measured on the game's own stages: a first set every 78 m or so, 2 to 8 m to either side of the route and 1 to 3 m over the land, and a second set every 118 m or so on the route, just over the land. Every camera stands on the stage's ground, off every wall, and sees the checkpoints the replay gives it. A replay camera you placed by hand is kept by Apply as an object is; the road line's own are laid again.
 - The **route map** is made in the game's map format at its scale: the route in orange with the start, splits and finish marked. It is saved with the stage as `map.sq` and read in place of the base stage's map while the stage is selected.
+## Settings and limits of a road line
+
+Road lines are only for stages made with New stage. On a stage of the game, or a copy of one, a road line is refused with the reason; fences and poles are used there. In a course a mod's program builds, a road line is not applied either.
+
+| Setting | Range |
+| --- | --- |
+| The road's half width | 2 to 10 m |
+| The verge | 0.5 to 10 m |
+| The spacing of the splits | at least 100 m |
+| The main road between its first and last points | 64 m to 32 km (the checkpoints a stage holds) |
+| Every point | Inside the stage's world box, 32 km from the origin on either axis. A click or a drag is held inside it; a file with a point outside is refused. |
+
+A secondary road has no length of its own to keep, only what the course can hold: about 40,000 cuts across one road (a cut every 8 m at the most, so about 320 km) and 524,287 faces in all. A road that would need more is refused at once, before it is worked out, naming the road and what it needs.
+
+**A split of its own.** A point of the main road, other than its two ends, may be a split: the **Split here** checkbox in the Item panel and in the point's box makes it a timed place, kept besides the spaced ones.
+
+- The spacing fills the road around the placed splits: a spaced split nearer than 100 m to a placed one is left out.
+- A placed split nearer than 100 m to the start, the finish or another placed split is refused, saying how many metres to move it.
+- A stage has at most 16 timed places (the start, the splits and the finish).
+- The mark is saved with the point (`split = true` in `lines.toml`).
+
+**Refused by Apply**, naming the line and the place: more splits than the game's timed places allow; a route wider than the map's 19 km; a course with more faces than the game holds.
+
+**Built, with a warning** at the place: a line that bends with a radius smaller than the road's half width plus its verge (about 10 m for the defaults), or that comes within about twice that of another part of itself (a hairpin's two arms need about 20 m between them). The verge is narrowed there and the ground is none; a road that crosses itself has faces on faces.
+
+## What Apply does, and undo
+
+- **Building.** The roads are built on a thread of their own. Apply shows a window "Building the road" with how far it has come and a Cancel button (Escape cancels too; nothing is applied then). The preview is built in the background, the panel showing the percentage while the last picture stays.
+- **The same everywhere.** The maths is the same on every machine, so a line makes the same stage everywhere, and replays and network races agree.
+- **Hand work** is kept (see [Hand work kept by Apply](#hand-work-kept-by-apply)).
+- **The other lines are built again** on the new ground by the same Apply (walls, fences, poles, streams), in the order they were last built, then those never built. A line built after another can so stand on what it made (a fence on a stream's banks). A line that no longer builds (its ground is gone, say) is not lost: it stays a line, unbuilt, and the message names it in red with the reason ("NOT BUILT AGAIN, kept as lines: ..."), in the Messages window too.
+- **Save** keeps the lines with the stage (`stage_lines`) and writes `map.sq` beside the course.
+
+**Apply is one undo step.** Ctrl+Z gives back the stage as it was before the Apply, with all its edits and the lines as they were. Further Ctrl+Z undo the edits made before the Apply one by one; Ctrl+Y does them again and then the Apply.
+
+The stages kept for this take memory, since each is a whole stage with its history of edits. The editor keeps up to 256 MB of them and then lets the oldest go, saying in the message line and in the road line's panel how many Applies can no longer be taken back. The Apply just made can always be taken back.
+
 ## How the pictures lie against the road: Picture turn
 
 The verge, the sidewalk and the ground beside a road lie as the game's own stages lay their verge: each face's picture has its right along the road and its edge on the road's side, on both sides of the road and round every bend.
@@ -399,7 +436,7 @@ A section's road may lay **several pictures one after another** along it. The **
 - A run has **1 to 8 pictures** (the game's own dirt roads repeat patterns of up to eight faces).
 - The road's faces are counted from the section's start: the first has the first picture, the second the second, and so on, round again after the last. Only the road's faces count, not the verge's or the sidewalk's. A later section starts its own run from its first picture.
 - Every picture is laid with the road's picture turn, so the pieces of one picture meet end to end.
-- A junction's middle takes the road's first picture.
+- A junction's middle that shows this road's picture takes the first picture of the run.
 
 **From faces** reads a row of road faces picked one after another along one road: one round of the pattern, eight at most. They are read in order along the road (the way the stage's route goes, else from the end with the smaller x), with the turn that lays their pictures along the road. Faces that are not one row, or whose pictures lie in different turns, are refused with the reason.
 
