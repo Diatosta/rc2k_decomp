@@ -1868,8 +1868,8 @@ file.
 ### Replays
 
 The HUD is presentation only: it is not in a replay. A replay is watched with the HUD of the mods the list has on,
-whether or not it was made with them. `--render-replay` leaves the mods' HUD out unless `--mod-hud` is given, so a
-render is what it was.
+whether or not it was made with them. A video made of a replay (`--render-replay`, the viewer's "render to video")
+shows the same pieces as the viewer; `--no-mod-hud` leaves them out.
 
 ### Replacing a piece of the game's HUD
 

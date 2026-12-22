@@ -33,7 +33,7 @@ pub const PLAIN: [&str; 6] = [
     "--allow-another",
     "--no-sound",
     "--mod-dev",
-    "--mod-hud",
+    "--no-mod-hud",
     "--no-mods",
 ];
 
@@ -79,9 +79,9 @@ pub struct Switches {
     /// `--no-mods` (safe mode): no mod is read or put in force for this run; the player's list is
     /// kept as it is.
     pub no_mods: bool,
-    /// `--mod-hud`: a render of a replay (`--render-replay`) draws the mods' HUD; without it the
-    /// render is as it was without any mod's HUD.
-    pub mod_hud: bool,
+    /// `--no-mod-hud`: a render of a replay (`--render-replay`) leaves the mods' HUD out; without
+    /// it the render draws the mods' HUD pieces that are on, as the viewer does.
+    pub no_mod_hud: bool,
     /// `--no-sound`: the video has no sound.
     pub no_sound: bool,
     /// `--from` and `--to`: the part of the replay to render, in hundredths of a second from its
@@ -150,7 +150,7 @@ impl Switches {
                 match word {
                     "--no-sound" => found.no_sound = true,
                     "--mod-dev" => found.mod_dev = true,
-                    "--mod-hud" => found.mod_hud = true,
+                    "--no-mod-hud" => found.no_mod_hud = true,
                     "--no-mods" => found.no_mods = true,
                     "--program" => found.program = true,
                     _ => found.allow_another = true,
@@ -435,8 +435,8 @@ mod tests {
         assert_eq!(s.quality, Some(crate::race::render_dialog::Quality::Best));
         assert!(s.no_sound && !s.allow_another && !s.mod_dev);
         assert!(Switches::from_args(&["--mod-dev"]).unwrap().mod_dev);
-        assert!(Switches::from_args(&["--mod-hud"]).unwrap().mod_hud);
-        assert!(!s.mod_hud);
+        assert!(Switches::from_args(&["--no-mod-hud"]).unwrap().no_mod_hud);
+        assert!(!s.no_mod_hud);
         assert!(Switches::from_args(&["--quality", "loud"]).is_err());
         let s = Switches::from_args(&["--encoder=Software"]).unwrap();
         assert_eq!(

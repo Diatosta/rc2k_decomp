@@ -57,6 +57,7 @@ pub fn viewer_action(
                 Var::MarkIn => race.viewer_buffers().mark_in,
                 Var::MarkOut => race.viewer_buffers().mark_out,
             });
+            crate::race::play_marked::forget_pace_arrows(race);
             // Whether the frame could be read is not looked at.
             crate::drive::read_replay_frame_0::read_replay_frame_0(race, o.system, block)?;
         }
@@ -156,12 +157,13 @@ pub fn viewer_action(
     Ok(())
 }
 
-/// Stores the block and frame, then reads that frame (`drive::read_replay_frame`); whether it
-/// could be read is not looked at.
+/// Stores the block and frame, forgets the pace notes' symbols shown, then reads that frame
+/// (`drive::read_replay_frame`); whether it could be read is not looked at.
 fn read_at(race: &Race, system: &System, block: u32, frame: u32) -> Result<(), Refused> {
     let replay = &race.replay;
     replay.replay_view().replay_block.set(block);
     replay.replay_view().replay_frame.set(frame);
+    crate::race::play_marked::forget_pace_arrows(race);
     { crate::drive::read_replay_frame::read_replay_frame(race, system, block, frame) }?;
     Ok(())
 }

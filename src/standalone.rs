@@ -726,7 +726,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
         refuse_second_copy(&why);
     }
     crate::programs::session::set_watching(switches.mod_dev);
-    crate::programs::hud::set_in_renders(switches.mod_hud);
+    crate::programs::hud::set_in_renders(!switches.no_mod_hud);
     // Before the folder's lock and log: a folder with no game data is replaced by the one the
     // player picks.
     crate::first_run::find_game_data(switches.game_data.as_deref());
