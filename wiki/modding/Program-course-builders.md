@@ -227,7 +227,7 @@ is not exactly what the format says is refused, and the message says what was wr
 
 - The race is a **single stage** on the built course. Its best times are the rally's own.
 - The sections go to [Course sections](Course-sections): each stretch has its bank's look, which holds for
-  three quarters of the stretch and changes into the next one's over the rest.
+  the first half of the stretch and changes into the next one's over the second half.
 - The timed places are the stage's start, splits and finish, up to 256. The progress bar has a part
   between every two (its sections do not cut it), as far as its 64 parts reach: [Mods in play](Mods-in-play).
 - The stage page shows the route's map when the result has one; when it has none, the first stage's picture, with a

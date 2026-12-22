@@ -131,6 +131,36 @@ pub struct Fog {
     pub next: u32,
 }
 
+/// The view's depth for each cell of the grid's reach.
+pub const DEPTH_PER_REACH: u32 = 0x20;
+
+/// The fog table's steps for each of the view's depth (the length is the depth times 8).
+const FOG_STEPS_SHIFT: u32 = 3;
+
+/// The length of the fog table of a view whose window is made with the grid's reach `reach`.
+pub fn fog_length_of_reach(reach: u32) -> u32 {
+    reach
+        .wrapping_mul(DEPTH_PER_REACH)
+        .wrapping_shl(FOG_STEPS_SHIFT)
+}
+
+/// The sky's level of the fog `fog_table` makes (its `next`), without the table: the steps of
+/// the whole length summed at once (the same sum, wrapping as the table's does).
+pub fn sky_level(noise: u32, s: &FogSettings) -> u32 {
+    let span = s.high.wrapping_sub(s.low);
+    let share = ((noise as i32 as i64 * span as i32 as i64) >> 8) as u32;
+    let step = (s.low << 8).wrapping_add(share);
+    let base = s.scale[0].wrapping_mul(s.scale[1]) >> 4;
+    let near = base.wrapping_mul(s.near) >> 8;
+    let sum = step.wrapping_mul(s.length);
+    let end = clamp_byte(
+        ((sum as i32 >> 16) as u32)
+            .wrapping_add(s.start)
+            .wrapping_add(s.end),
+    );
+    clamp_byte(end.wrapping_add(near))
+}
+
 /// A value held to 0 ..= 0xFF by sign.
 fn clamp_byte(v: u32) -> u32 {
     (v as i32).clamp(0, 0xFF) as u32
@@ -472,6 +502,40 @@ pub fn shared_spot_bytes(count: u32) -> Result<u32, crate::Invalid> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sky_level_is_the_fog_tables_next() {
+        let mut checked = 0;
+        for low in [0u32, 3, 10, 0xFFFF_FFF0] {
+            for high in [0u32, 6, 21, 0x7FFF_FFFF] {
+                for (start, end) in [(0u32, 0u32), (10, 0xFFFF_FF57), (200, 90)] {
+                    for length in [0x100u32, 0x500, 0x1000] {
+                        for noise in [0u32, 0x4100, 0xFF00] {
+                            let s = FogSettings {
+                                low,
+                                high,
+                                scale: [0x40, 0x30],
+                                near: 7,
+                                far: 9,
+                                start,
+                                end,
+                                length,
+                            };
+                            assert_eq!(sky_level(noise, &s), fog_table(noise, &s).next);
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(checked, 4 * 4 * 3 * 3 * 3);
+    }
+
+    #[test]
+    fn a_reachs_fog_table_is_its_depth_times_eight() {
+        assert_eq!(fog_length_of_reach(2), 0x200);
+        assert_eq!(fog_length_of_reach(16), 0x1000);
+    }
 
     #[test]
     fn each_part_follows_a_hud_switch() {
