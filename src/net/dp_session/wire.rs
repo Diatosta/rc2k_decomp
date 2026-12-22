@@ -25,6 +25,10 @@ pub trait Wire: Read + Write + Send {
     fn set_read_timeout(&self, limit: Option<Duration>) -> std::io::Result<()>;
     /// How long a write may take (`None`: for ever).
     fn set_write_timeout(&self, limit: Option<Duration>) -> std::io::Result<()>;
+    /// Why the connection ended, when the transport tells more than that it did.
+    fn end_reason(&self) -> Option<String> {
+        None
+    }
 }
 
 impl Wire for TcpStream {

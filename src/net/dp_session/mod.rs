@@ -73,10 +73,10 @@ pub trait ModsHost: Send + Sync {
     fn bundle(&self, id: &str) -> Option<Vec<u8>>;
 }
 
-/// Mods' transfers the host makes at once: the others wait for their turn.
+/// Mods' transfers the host makes at once: the others wait for their turn (for as long as their
+/// machine stays: a transfer over a slow line can take many minutes, and a machine that takes
+/// nothing more is cut by its writer, which frees its place).
 const TRANSFERS_MOST: usize = 2;
-/// How long a transfer waits for its turn.
-const TRANSFER_WAIT: Duration = Duration::from_secs(120);
 
 /// A mod this machine asked the host for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -130,6 +130,8 @@ struct Shared {
     next_id: Id,
     next_machine: u32,
     lost: bool,
+    /// Why the host's connection ended, when its transport tells.
+    lost_why: Option<String>,
     /// A message has been dropped (told once in the log).
     dropped: bool,
     /// Each machine's round trip to the host in ms, a moving average: measured by the host,
@@ -295,6 +297,7 @@ impl Session {
                 next_id: 0x0010_0001,
                 next_machine: 2,
                 lost: false,
+                lost_why: None,
                 dropped: false,
                 pings: HashMap::new(),
                 trips: HashMap::new(),

@@ -27,4 +27,5 @@ pub mod screens;
 pub mod shares;
 pub mod smooth;
 pub mod steam_callbacks;
+pub mod steam_send;
 pub mod tailscale;

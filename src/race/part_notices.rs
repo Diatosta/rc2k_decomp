@@ -52,6 +52,8 @@ pub fn draw(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     let Some(split) = crate::race::split_layout::shown_split(race, views) else {
         return Ok(());
     };
+    let replayed = rc2k_core::drive::replay_frames::draws_replay(race.course.replay_mode());
+    let flags = race.frame.panel.borrow().hud_flags;
     let screen = o.system.session.screen.copied();
     let size = (screen.width, screen.height);
     for view in 0..views.min(4) {
@@ -61,6 +63,10 @@ pub fn draw(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
         let Some(car) = car_of(race, view as usize) else {
             continue;
         };
+        // A replay's part shows its notices only with the message display of its HUD on.
+        if !rc2k_core::hud::strips::notice_allowed(replayed, flags[view as usize]) {
+            continue;
+        }
         let blocks = race.car_blocks();
         let car = &blocks.cars[car];
         // A mod's piece may stand in for a view's notice.

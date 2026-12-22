@@ -159,6 +159,11 @@ pub mod id {
     /// The notice that Steam has taken the controller (Steam Input is on for the application
     /// network play runs as).
     pub const STEAM_INPUT: u32 = FIRST + 0xD6;
+    /// The connection list's line on why Steam is not listed: no Steam client runs; Valve's
+    /// library is missing ("{}" is its file); it did not start ("{}" is the library's reason).
+    pub const STEAM_NOT_RUNNING: u32 = FIRST + 0x80;
+    pub const STEAM_NO_LIBRARY: u32 = FIRST + 0x81;
+    pub const STEAM_FAILED: u32 = FIRST + 0x82;
     /// The lobby's answers to the host's kick command: not the host, no such player, put out,
     /// could not be put out (4 ids).
     pub const KICK_ANSWERS: u32 = FIRST + 0xA0;
@@ -570,6 +575,9 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.password_wrong", id::PASSWORD_WRONG),
     ("network.port_in_use", id::PORT_IN_USE),
     ("network.steam_input", id::STEAM_INPUT),
+    ("network.steam_not_running", id::STEAM_NOT_RUNNING),
+    ("network.steam_no_library", id::STEAM_NO_LIBRARY),
+    ("network.steam_failed", id::STEAM_FAILED),
     ("network.left_race", id::LEFT_RACE),
     ("network.host_left", id::HOST_LEFT),
     ("button_icons", id::BUTTON_ICONS),

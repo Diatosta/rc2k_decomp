@@ -229,6 +229,15 @@ pub(crate) fn take(
     input: &Input,
 ) -> Result<RaceSnapshot, BadInput> {
     let viewed = race.shared.view().view_number(player)?;
+    // The words of the cars' messages, where the view's HUD shows messages (always in a race; a
+    // replay's view shows them only with its message display on).
+    let flags = race.frame.panel.borrow().hud_flags.get(player).copied();
+    let strings = strings.filter(|_| {
+        rc2k_core::hud::strips::notice_allowed(
+            rc2k_core::drive::replay_frames::draws_replay(race.course.replay_mode()),
+            flags.unwrap_or(0),
+        )
+    });
     let cars = blocks_in_race(race)?
         .into_iter()
         .map(|(block, seat)| {

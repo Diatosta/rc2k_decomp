@@ -65,6 +65,9 @@ pub struct ProgramCourse {
     /// The player asked for the first phase to be built again.
     first_wanted: bool,
     first_running: Option<FirstRunning>,
+    /// Why the last build of the first phase was refused: told until the entries change or another
+    /// build starts.
+    first_refused: Option<String>,
     /// The first phase was built again since the scene was made: the next second phase's course
     /// is shown by a new scene whatever it did.
     new_base: bool,
@@ -140,6 +143,11 @@ pub(super) fn first_phase(editor: &Editor) -> Option<FirstPhase> {
         }
         None => FirstPhase::Current,
     })
+}
+
+/// Why the last build of the first phase was refused, while that stands.
+pub(super) fn first_refusal(editor: &Editor) -> Option<&str> {
+    editor.program.as_ref()?.first_refused.as_deref()
 }
 
 /// The notice of the changes the course shown is not built with: "3 changes are not built yet: the
@@ -247,6 +255,7 @@ impl ProgramCourse {
             first_seen: None,
             first_wanted: false,
             first_running: None,
+            first_refused: None,
             new_base: false,
             applied_at_opening: None,
             tables: Tables::default(),
@@ -276,6 +285,7 @@ impl ProgramCourse {
     /// The first phase was built for these before-build entries.
     fn first_built_for(&mut self, entries: Vec<EntryInput>) {
         self.first_entries = entries;
+        self.first_refused = None;
         self.first_waiting = Waiting::default();
         self.first_seen = None;
     }
@@ -383,6 +393,7 @@ pub(super) fn poll(editor: &mut Editor) {
             let news = !waiting.is_empty() && program.first_waiting.is_empty();
             program.first_waiting = waiting;
             program.first_seen = Some(before);
+            program.first_refused = None;
             // What the mode's program said of the change it made stays on the status line (the
             // Entries section says the course is to be built again).
             let said = editor
@@ -487,6 +498,7 @@ fn first_phase_step(editor: &mut Editor) -> bool {
     if !std::mem::take(&mut program.first_wanted) {
         return false;
     }
+    program.first_refused = None;
     // The second phase that runs is of the course being replaced.
     if let Some(run) = program.running.take() {
         run.building.cancel();
@@ -509,6 +521,9 @@ fn first_phase_step(editor: &mut Editor) -> bool {
             crate::program_log::log(&format!(
                 "editor: the first phase is not built again: {why}"
             ));
+            if let Some(program) = editor.program.as_mut() {
+                program.first_refused = Some(why.to_string());
+            }
             editor.refuse(format!("the course is not built again: {why}"));
             false
         }
@@ -534,6 +549,9 @@ fn first_finished(editor: &mut Editor, run: FirstRunning) {
             crate::program_log::log(&format!(
                 "editor: the first phase is not built again: {why}"
             ));
+            if let Some(program) = editor.program.as_mut() {
+                program.first_refused = Some(why.to_string());
+            }
             editor.refuse(format!(
                 "the course is not built again, and is as it was: {why}"
             ));

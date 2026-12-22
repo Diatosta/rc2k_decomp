@@ -42,9 +42,12 @@ Every desktop build (Windows, Linux, macOS) can use Steam, loading Valve's libra
 the system's library path (a release made with `RC2K_STEAM=1 ./build.sh <target>` carries it). With the library
 there, the program lists **Steam** as a second connection, after TCP/IP, when the Steam client is running and
 you are signed in. It is not there on the handheld, and without the library or without Steam running
-nothing changes: only TCP/IP is listed, and the program's log says why Steam was left out
-(`net: steam: not available: ...`). No port needs opening: Steam's relay carries the
-connection, between Steam accounts.
+only TCP/IP is listed: a line under the list of connections says why ("Steam is not running", the
+library's file missing beside the game, or the library's own reason), and the program's log says
+it too (`net: steam: not available: ...`). The game looks for Steam each time the network pages
+open, until it has started: Steam started after the game is listed the next time you choose host,
+join or the connection. No port needs opening: Steam's relay carries the connection, between
+Steam accounts.
 
 What a player needs:
 1. The Steam client installed, running and signed in (any account: no purchase is needed).
@@ -65,7 +68,8 @@ What a player needs:
    Steamworks SDK's `redistributable_bin`, release 0.13.0 ([the folder](https://github.com/Noxime/steamworks-rs/tree/v0.13.0/steamworks-sys/lib/steam/redistributable_bin)); the same files are
    in Valve's [Steamworks SDK](https://partner.steamgames.com/downloads/list) (free, with a Steam account).
 3. Start the game, open the network page and choose **Steam** as the connection. If it is not listed, the
-   game's log (`rc2k.log`) says why (`net: steam: not available: ...`).
+   line under the list of connections says why, as does the game's log (`rc2k.log`,
+   `net: steam: not available: ...`); start Steam and open the list again.
 
 - Until the game has an application number of its own it runs as Valve's test application,
   **Spacewar** (480), which every Steam account has: friends see you playing "Spacewar".
@@ -84,6 +88,14 @@ What a player needs:
   lobby others are in is not something to do on a click in another window. A game started by the
   invitation takes the lobby from the launch argument `+connect_lobby <id>`, followed once the
   menus are reached. While in a lobby the status line shown to friends says you are in a network race.
+- **Large transfers** (the host's mods a joiner takes) go over Steam as over TCP/IP: Steam holds at
+  most half a megabyte not yet sent on a connection, and the sender waits for room as the line
+  carries it, so a slow line takes longer but is not cut. A connection that takes nothing for
+  15 seconds is ended. While a machine takes the mods, the host keeps it in the session whatever
+  the time (the joiner gives up after 20 minutes).
+- **Why a Steam connection ended** is in both machines' logs (`net: steam: connection N ended:
+  Steam end reason R (...): text`, or `closed here: ...` on the machine that ended it), and a
+  joiner that loses the host while it takes the mods is told Steam's reason in the notice.
 - The Steam list and the TCP/IP list are separate: a Steam host is not found by a TCP/IP join.
 - Two Steam accounts are needed to try a game: one machine cannot join its own lobby.
 
