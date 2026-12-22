@@ -15,6 +15,15 @@ Each entry says:
 
 ---
 
+## "Get ready" showed in a replay wherever it was played from, and with the HUD off
+
+*Fixed*: 2026-12-22.
+
+- **What**: the notice "get ready" is set when a race is set up (`0x444C1D`, called by the race's set-up alone) and stands for the first three seconds of the race. A replay file does not hold the notices, and the replay viewer's play starts from any place without setting them up again, so a play carried on with whatever notice the place looked at before had left standing: the one from the race's set-up, at any place of the replay, or a split time's or a warning's. The banner strip is drawn whatever the HUD options say (`0x45B7B1`), so the message also showed with the viewer's HUD switched off, or its message display.
+- **In game**: playing a replay from the middle (play from here, a slider or button jump, the marks) showed "get ready" for about three seconds at the first frame, over the start of a stage already well under way; a replay with its HUD off still showed it at its start.
+- **Seen or read**: seen in a video rendered from the middle of a stage; the cause read in the original (the play does nothing to the notices, the strip has no switch).
+- **Fix**: a play sets the cars' messages as the race had them where it starts (`race::set_replay_play_messages`): at the replay's start "get ready" with its three seconds, three seconds' worth fewer the further in it begins and none after them; the split gaps and time labels are those of a race's start. A replay's view draws its notice strip only while its HUD has the message display on (`rc2k_core::hud::strips::notice_allowed`; a view whose HUD is switched off has no pieces at all); the same for a split screen of three or four players and for the words a mod's program is given as the car's message. A race is as it was.
+
 ## The back of a two-sided triangle seen from behind drew a needle to the car
 
 *Fixed*: 2026-12-20.

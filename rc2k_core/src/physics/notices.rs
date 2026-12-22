@@ -20,11 +20,30 @@ pub struct Notice {
     pub second_time: u32,
 }
 
+/// The notice a race begins with ("get ready"; the one a car put back at its start gets too), and
+/// how many steps it stands.
+pub const GET_READY_NOTICE: u32 = 0xCA;
+pub const GET_READY_TIME: u32 = 0x12C;
+
 /// The notice raised by `value_notice`.
 pub(crate) const VALUE_NOTICE: u32 = 0xCE;
 const VALUE_THRESHOLD: u32 = 300;
 
 impl Notice {
+    /// The notice a race has `steps` steps after its start: "get ready", asked for and standing for
+    /// what is left of its time, or none once that is over. A replay played from some place begins
+    /// with it, as the race had it there (the notices are not part of what a replay records).
+    pub fn at_race_step(steps: u32) -> Notice {
+        match GET_READY_TIME.checked_sub(steps).filter(|&left| left > 0) {
+            Some(time) => Notice {
+                id: GET_READY_NOTICE,
+                time,
+                ..Notice::default()
+            },
+            None => Notice::default(),
+        }
+    }
+
     /// Notice 0xCE by a figure (signed) against 300: at or past it, with none shown
     /// and 0xCE not the last, it is set with time 0; below it with 0xCE the last, cleared.
     pub fn value_notice(&mut self, figure: u32) {
