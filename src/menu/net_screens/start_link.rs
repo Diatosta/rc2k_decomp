@@ -45,6 +45,8 @@ fn link(o: Owners<'static>, how: How) -> Result<Way, Refused> {
     let net = o.net;
     let lines = &crate::race::viewer_screen_store::NET_TEXTS;
     let vars = &net.vars;
+    // No course of an earlier session is ordered, built or awaited in this one.
+    crate::net::course::forget();
     use crate::menu::net_screens::*;
     use crate::net::*;
     if !find_connections::find_connections(net, o.strings, lines)? {
@@ -261,5 +263,6 @@ fn run(o: crate::owners::Owners<'static>, mode: LinkMode, how: How) -> Result<()
     // An invitation accepted during the game is not followed after it.
     crate::net::invite::forget();
     crate::net::mods_online::forget_session_mods();
+    crate::net::course::forget();
     Ok(())
 }

@@ -99,6 +99,16 @@ Each entry says:
 
 **Fix:** the bots have one authority until every human has finished or left: the host's machine while its car races, then the machine of the lowest-numbered player not yet done. Every machine works out who that is from the same facts (cars out of the race, players who left, records that say "raced"), the new authority sends the bots' messages from its own copies (already corrected by the host's), and the others take them from it only if their own machine agrees it is the authority (a message from anyone else is dropped, the first with a line in the log; the previous authority is still heard for a second after a handover). The host goes on to its results and the lobby as before. Races without bots, single-player and arcade races and replays are unchanged. Code: `src/net/bot_authority.rs`, `rc2k_core/src/net/bots.rs` (`authority`).
 
+## Network race: a player who left while the race loaded kept everyone waiting
+
+**What it is:** the waits for every player (the race's start, the host's call that starts it, the wait for every result) skip a player whose record is marked as left out, but in this version nothing marked one: a player who left after the race was set going and before it started (Escape while the stage loaded or while a mod's program built its course, or a lost connection) kept a row that never became "waiting".
+
+**In game:** the host, and every other player with it, stayed on the loading screen for good, with no way on but to quit; the race never started.
+
+**Seen:** in play, with a joiner pressing Escape while its machine built a mod's course.
+
+**Fix:** a player the session drops during a network race is marked left out at once: no wait waits for it, the host does not call it, and if it left before the start its car is taken out when the race begins ("<NAME> LEFT THE RACE"), as for a player who leaves during the race. Code: `src/net/left.rs` (`player_destroyed`, `begin_race`), `src/net/player_sync.rs`.
+
 ## Network race messages with a car's place below zero were refused
 
 **What it is:** a car's place goes over the network as whole numbers (1/65536 of a metre), and the check added to refuse values no car could hold read them as decimal numbers. A negative place, which is a place west or south of the stage's origin, then looked like an enormous or not-a-number decimal and the whole message was ignored. This is a bug of the Rust version's own check, not of the original.

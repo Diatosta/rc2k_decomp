@@ -13,7 +13,8 @@
 //!
 //! Pictures: each arm's part of the road surface carries on the arm's own picture, as large as
 //! the arm has it and turned over the road's edge where it lies beside the road; the middle shows
-//! the picture most of the arms have at their end lines (`middle_arm`). The parts of the arms of
+//! the surface most of the arms have at their end lines (tarmac, gravel, mud or snow, as a car
+//! feels it) and, of that surface, the picture most of those arms have (`middle_arm`). The parts of the arms of
 //! another picture show the middle's over their own, none of it at their end line and all of it
 //! where they reach the middle, so the pictures turn into one another. A strip beside the road
 //! shows its arm's band's picture run along it; where the two arms of a corner have the band in
@@ -318,11 +319,13 @@ impl Model {
 }
 
 /// How an arm's road stands when arms tie for the picture of their junction's middle, the
-/// strongest the greatest: the main road, then the wider road, then the road that goes on through
-/// the junction (the first in the claim order there, or the one the place is told runs through),
-/// then the lower line number.
+/// strongest the greatest: the road the place is told runs through (the maker's choice there),
+/// then the main road, then the wider road, then the road that goes on through the junction (the
+/// first in the claim order there), then the lower line number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Precedence {
+    /// Whether the place is told the arm's road runs through it.
+    pub told: bool,
     pub main: bool,
     /// The road's width at the arm's end line, in millimetres.
     pub width: i64,
@@ -340,6 +343,10 @@ pub(super) struct ArmPicture {
     /// turn (`entry` among them). Two arms show the same picture when one's look has the other's
     /// texture: the pieces of one run are one picture, however the run falls at each end line.
     pub look: Vec<u16>,
+    /// The surface a car feels on `entry` (0 tarmac, 1 gravel, 2 mud, 3 snow: of a texture with
+    /// quarters of several, the one most are of); none where the texture's record is not known
+    /// or is on no road surface, and the arms with none count as one surface.
+    pub surface: Option<usize>,
     pub precedence: Precedence,
 }
 
@@ -350,16 +357,28 @@ impl ArmPicture {
     }
 }
 
-/// The arm whose picture the middle of a junction shows: the picture most of its arms show at
-/// their end lines; of pictures as many arms show, the one a stronger road shows (`Precedence`);
-/// of arms with such a picture, the stronger road's, else the first round the junction (one
-/// road's two arms; the pieces of one run). `None` for no arms.
+/// The arm whose picture the middle of a junction shows. First the surface: the one most of its
+/// arms have at their end lines, of surfaces as many arms have the one a stronger road has
+/// (`Precedence`). Then, among the arms of that surface, the picture most of them show; of
+/// pictures as many show, the one a stronger road shows; of arms with such a picture, the
+/// stronger road's, else the first round the junction (one road's two arms; the pieces of one
+/// run). `None` for no arms.
 pub(super) fn middle_arm(arms: &[ArmPicture]) -> Option<usize> {
     (0..arms.len()).max_by_key(|&a| {
-        let showing = arms.iter().filter(|b| b.shows(arms[a].entry));
+        let alike = arms.iter().filter(|b| b.surface == arms[a].surface);
+        let surface_votes = alike.clone().count();
+        let surface_strongest = alike.clone().map(|b| b.precedence).max();
+        let showing = alike.filter(|b| b.shows(arms[a].entry));
         let votes = showing.clone().count();
         let strongest = showing.map(|b| b.precedence).max();
-        (votes, strongest, arms[a].precedence, Reverse(a))
+        (
+            surface_votes,
+            surface_strongest,
+            votes,
+            strongest,
+            arms[a].precedence,
+            Reverse(a),
+        )
     })
 }
 
@@ -698,7 +717,9 @@ fn end_of(
     let picture = ArmPicture {
         entry: surface.look.texture,
         look,
+        surface: input.pictures.surface(surface.look.texture),
         precedence: Precedence {
+            told: leg.told,
             main: prep.road.main,
             width: (dist(sides[0].points[0], sides[1].points[0]) * 1000.0).round() as i64,
             through: leg.goes_on,
@@ -1157,7 +1178,9 @@ mod tests {
         ArmPicture {
             entry,
             look: look.to_vec(),
+            surface: None,
             precedence: Precedence {
+                told: false,
                 main: false,
                 width: 8000,
                 through: false,
@@ -1255,6 +1278,102 @@ mod tests {
             main_road(arm(1, TARMAC, &[TARMAC])),
         ];
         assert_eq!(middle_arm(&arms), Some(0));
+    }
+
+    /// `a` on the surface `surface` (0 tarmac, 1 gravel).
+    fn on(surface: usize, mut a: ArmPicture) -> ArmPicture {
+        a.surface = Some(surface);
+        a
+    }
+
+    const GREY_TARMAC: u16 = 129;
+    const OTHER_GRAVEL: u16 = 257;
+
+    #[test]
+    fn the_surface_most_arms_have_comes_before_the_picture() {
+        // Three tarmac arms of three different pictures and a gravel main road: tarmac, never
+        // the gravel by a tie of pictures; of the tarmacs (one arm each) the lower line's.
+        let arms = [
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(0, arm(9, TARMAC, &[TARMAC])),
+            on(0, arm(4, OTHER_TARMAC, &[OTHER_TARMAC])),
+            on(0, arm(10, GREY_TARMAC, &[GREY_TARMAC])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(2));
+        // Three tarmacs of different pictures against two gravel arms of one: still tarmac.
+        let arms = [
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(0, arm(9, TARMAC, &[TARMAC])),
+            on(0, arm(4, OTHER_TARMAC, &[OTHER_TARMAC])),
+            on(0, arm(10, GREY_TARMAC, &[GREY_TARMAC])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(3));
+        // Among the tarmac arms the picture most of them show.
+        let arms = [
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(0, arm(4, OTHER_TARMAC, &[OTHER_TARMAC])),
+            on(0, arm(9, TARMAC, &[TARMAC])),
+            on(0, arm(10, TARMAC, &[TARMAC])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(2));
+    }
+
+    #[test]
+    fn two_surfaces_two_arms_each_go_to_the_stronger_road() {
+        // Two tarmac arms (two pictures) and two gravel arms (two pictures): the main road's
+        // surface, then the main road's picture.
+        let arms = [
+            on(0, arm(3, TARMAC, &[TARMAC])),
+            on(0, arm(4, GREY_TARMAC, &[GREY_TARMAC])),
+            on(1, main_road(arm(5, GRAVEL, &[GRAVEL]))),
+            on(1, arm(6, OTHER_GRAVEL, &[OTHER_GRAVEL])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(2));
+        // The same with the main road on tarmac.
+        let arms = [
+            on(0, arm(3, TARMAC, &[TARMAC])),
+            on(0, main_road(arm(4, GREY_TARMAC, &[GREY_TARMAC]))),
+            on(1, arm(5, GRAVEL, &[GRAVEL])),
+            on(1, arm(6, GRAVEL, &[GRAVEL])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(1));
+        // No main road, roads alike: the lower line's surface and picture.
+        let arms = [
+            on(1, arm(5, GRAVEL, &[GRAVEL])),
+            on(1, arm(6, GRAVEL, &[GRAVEL])),
+            on(0, arm(3, TARMAC, &[TARMAC])),
+            on(0, arm(4, TARMAC, &[TARMAC])),
+        ];
+        assert_eq!(middle_arm(&arms), Some(2));
+    }
+
+    #[test]
+    fn in_a_tie_the_road_the_place_is_told_runs_through_comes_first() {
+        let mut told = arm(9, TARMAC, &[TARMAC]);
+        told.precedence.told = true;
+        // Surfaces two and two: the told road's before the main road's.
+        let arms = [
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(1, main_road(arm(1, GRAVEL, &[GRAVEL]))),
+            on(0, told.clone()),
+            on(0, told.clone()),
+        ];
+        assert_eq!(middle_arm(&arms), Some(2));
+        // Pictures one and one on one surface: the told road's before the wider.
+        let mut wide = arm(2, OTHER_TARMAC, &[OTHER_TARMAC]);
+        wide.precedence.width = 12_000;
+        let arms = [on(0, wide), on(0, told.clone())];
+        assert_eq!(middle_arm(&arms), Some(1));
+        // A count is no tie: three gravel arms against the told tarmac road's two.
+        let arms = [
+            on(1, arm(5, GRAVEL, &[GRAVEL])),
+            on(1, arm(6, GRAVEL, &[GRAVEL])),
+            on(1, arm(7, GRAVEL, &[GRAVEL])),
+            on(0, told.clone()),
+            on(0, told),
+        ];
+        assert_eq!(middle_arm(&arms).map(|k| arms[k].entry), Some(GRAVEL));
     }
 
     #[test]

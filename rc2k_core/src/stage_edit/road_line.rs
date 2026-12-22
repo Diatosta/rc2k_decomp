@@ -4068,7 +4068,7 @@ pub fn build_stage_pictured(
 pub(super) mod tests {
     use super::super::check::{course_problem, route};
     use super::super::image::{FaceBytes, MARKER, dword, is_drawn};
-    use super::super::land_ease::{LandFrom, SetLand};
+    use super::super::land_ease::{LandFrom, SetLand, SideLand};
     use super::super::line_tool;
     use super::super::lines::Spec;
     use super::super::new_stage::{LEAST_SPAN, RUN_OUT};
@@ -5222,29 +5222,32 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_verge_keeps_the_roads_height_and_the_ground_eases_to_the_flat_skirt() {
+    fn the_verge_and_the_ground_keep_the_roads_height() {
         let made = built(&hills());
         let base = f64::from(HEIGHT);
-        let mut eased = 0;
+        let mut raised = 0;
         for cut in 0..cut_count(&made) {
             let at = |k: usize| metres(&made.image, (cut * POINTS + k) as u32);
             // The verge's two edges are the road's height.
             for k in [2, 5] {
                 assert!((at(k)[1] - at(3)[1]).abs() < 1e-3);
             }
-            // Each ground point is between the road's height and the flat height, going out.
+            // So is every ground point: the land follows the road, straight out from its edge
+            // (within 5 cm: inside a bend the land of the road farther along, as it climbs,
+            // still has a little say there).
             let road = at(3)[1];
-            for (middle, outer) in [(1, 0), (6, 7)] {
-                let (m, o) = (at(middle)[1], at(outer)[1]);
-                let (low, high) = (road.min(base) - 1e-3, road.max(base) + 1e-3);
-                assert!((low..=high).contains(&m) && (low..=high).contains(&o));
-                assert!((o - base).abs() <= (m - base).abs() + 1e-3 || (road - base).abs() < 1e-3);
-                if (o - road).abs() > 1.0 {
-                    eased += 1;
-                }
+            for k in [0, 1, 6, 7] {
+                assert!(
+                    (at(k)[1] - road).abs() < 0.05,
+                    "cut {cut}, point {k}: {:?} against {road}",
+                    at(k)
+                );
+            }
+            if road - base > 1.0 {
+                raised += 1;
             }
         }
-        assert!(eased > 100);
+        assert!(raised > 50, "{raised} of {} cuts raised", cut_count(&made));
     }
 
     /// Each ground point of a built stage (one only ground faces use), in metres.
@@ -5290,21 +5293,31 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_raised_road_stands_on_slopes_not_a_wall() {
+    fn a_raised_road_s_land_keeps_its_height_out_to_the_land_width() {
         let mut high = line(&[(0, 0), (150, 0), (300, 0), (450, 0)]);
         for n in [1, 2] {
             high.points[n].height = Some(35_000);
         }
         let made = build(&high, &settings()).unwrap();
-        // The land is a broad hill (a bank over the ground's 32 m would fall 25 m in them).
+        // The land is a shelf at the road's height, climbing with it (no steeper than the road).
         let steep = steepest_ground(&made);
         assert!(steep < 0.75, "{steep}");
-        // It reaches the flat ground: the far ground is at the flat height.
+        // Beside the top it is the road's height out past the road's own ground (to the default
+        // land width, 48 m from the verge's edge at 8 m), and nothing is laid far past that: the
+        // land ends in the air, with no slope down to the flat ground.
         let flat = f64::from(HEIGHT);
+        let points = ground_points(&made);
+        assert!(points.iter().any(|p| (p[1] - 35.0).abs() < 1e-3
+            && p[2].abs() > 50.0
+            && (p[0] - 225.0).abs() < 50.0));
+        for p in points.iter().filter(|p| (p[0] - 225.0).abs() < 50.0) {
+            assert!((p[1] - 35.0).abs() < 1e-3, "{p:?}");
+            assert!(p[2].abs() < 8.0 + 48.0 + 23.0, "{p:?}");
+        }
         assert!(
-            ground_points(&made)
+            !points
                 .iter()
-                .any(|p| (p[1] - flat).abs() < 1e-3 && p[2].abs() > 70.0)
+                .any(|p| (p[1] - flat).abs() < 1e-3 && (p[0] - 225.0).abs() < 50.0)
         );
         assert_eq!(course_problem(&made.image.pack()), None);
     }
@@ -5364,18 +5377,38 @@ pub(super) mod tests {
     }
 
     /// The open edges of a built stage's ground (edges no other face goes on from, `gaps`) that
-    /// end above the flat ground, by more than `LEVEL_BY`, in metres: those standing in the air.
+    /// end above the flat ground, by more than `LEVEL_BY`, with ground just beyond them (`BEYOND`
+    /// out from the edge's middle, away from its face): a crack, or a face so steep the gap finder
+    /// takes it for a wall. The land's own open rim, where it ends at its width or past a road's
+    /// end with nothing beyond, is not one.
     pub(in crate::stage_edit) fn ground_in_the_air(made: &Built) -> Vec<super::super::gaps::Gap> {
         const LEVEL_BY: f64 = 0.05;
-        let faces: Vec<u32> = (0..made.bands.len() as u32)
-            .filter(|&n| made.bands[n as usize] != Band::Water)
-            .collect();
+        const BEYOND: f64 = 0.5;
         let flat = f64::from(HEIGHT);
-        super::super::gaps::gaps(&made.image, (0.0, 0.0), 1.0e6, &faces)
+        ground_off_the_flat(made)
             .into_iter()
+            .filter(|g| (g.from[1] - flat).max(g.to[1] - flat) > LEVEL_BY)
             .filter(|g| {
-                made.bands[g.face as usize] == Band::Ground
-                    && (g.from[1] - flat).max(g.to[1] - flat) > LEVEL_BY
+                let corners = super::super::gaps::face_metres(&made.image, g.face);
+                let n = corners.len().max(1) as f64;
+                let centre = [
+                    corners.iter().map(|c| c[0]).sum::<f64>() / n,
+                    corners.iter().map(|c| c[2]).sum::<f64>() / n,
+                ];
+                let middle = [(g.from[0] + g.to[0]) / 2.0, (g.from[2] + g.to[2]) / 2.0];
+                let along = [g.to[0] - g.from[0], g.to[2] - g.from[2]];
+                let length = (along[0] * along[0] + along[1] * along[1]).sqrt();
+                if length == 0.0 {
+                    return false;
+                }
+                let mut out = [-along[1] / length, along[0] / length];
+                if (centre[0] - middle[0]) * out[0] + (centre[1] - middle[1]) * out[1] > 0.0 {
+                    out = [-out[0], -out[1]];
+                }
+                covered(
+                    made,
+                    [middle[0] + out[0] * BEYOND, middle[1] + out[1] * BEYOND],
+                )
             })
             .collect()
     }
@@ -5460,10 +5493,10 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn eased_land_leaves_no_edge_of_ground_in_the_air() {
-        // A road raised 35 m: its land eases down to the flat ground far past the ground its
-        // section lays; the land past that ground is laid with it, and every edge of ground left
-        // open is at the flat height.
+    fn a_raised_road_s_land_is_laid_whole_to_its_width_and_ends_there_open() {
+        // A road raised 35 m whose land follows it: the land past the ground its section lays is
+        // laid with it, with no crack, out to the land's width, and ends there in the air (its open
+        // rim at the road's height), never coming down to the flat ground.
         let mut high = line(&[(0, 0), (150, 0), (300, 0), (450, 0)]);
         high.spec = Spec::Road(settings());
         for n in [1, 2] {
@@ -5477,9 +5510,32 @@ pub(super) mod tests {
             air.len(),
             &air[..air.len().min(4)]
         );
-        // Beside the middle of the road the land is laid out to where it reaches the flat ground.
-        for z in [20.0, 40.0, 60.0, 80.0, -20.0, -40.0, -60.0, -80.0] {
-            assert!(covered(&made, [225.0, z]), "no land at z {z}");
+        let width = f64::from(land_ease::DEFAULT_LAND_WIDTH) / 1000.0;
+        for z in [20.0, 40.0, width] {
+            for side in [1.0, -1.0] {
+                assert!(
+                    covered(&made, [225.0, side * z]),
+                    "no land at z {}",
+                    side * z
+                );
+            }
+        }
+        // Past the width and a square of land (the land is laid square by square), nothing.
+        for side in [1.0, -1.0] {
+            assert!(!covered(&made, [225.0, side * (width + 32.0)]));
+        }
+        let flat = f64::from(HEIGHT);
+        let rim: Vec<_> = ground_off_the_flat(&made)
+            .into_iter()
+            .filter(|g| g.from[0] > 160.0 && g.from[0] < 290.0)
+            .collect();
+        assert!(!rim.is_empty());
+        // The rim is at the road's height there, the road level between its raised points.
+        let held = rim[0].from[1];
+        assert!(held > flat + 20.0, "{held}");
+        for g in rim {
+            assert!(g.from[2].abs() > width, "{g:?}");
+            assert!((g.from[1] - held).abs() < 0.01, "{g:?}");
         }
         assert_eq!(course_problem(&made.image.pack()), None);
     }
@@ -5526,22 +5582,25 @@ pub(super) mod tests {
 
     #[test]
     fn a_point_s_land_settings_shape_the_land_from_it_on() {
+        // Both sides set 6 m over the road within 30 m: the points' curve (steep by the road) and
+        // offset (the land at the edge a metre under the road) make the slope steeper than the
+        // smooth curve from the road's height.
         let mut l = line(&[(0, 0), (150, 0), (300, 0), (450, 0)]);
         l.spec = Spec::Road(settings());
         for n in [1, 2] {
             l.points[n].height = Some(20_000);
         }
+        let l = with_land(l, 0, over_road(6, 30), over_road(6, 30));
         let plain = build(&l, &settings()).unwrap();
-        for p in &mut l.points {
+        let mut steep = l.clone();
+        for p in &mut steep.points {
             p.land = Some(land_ease::PointLand {
-                ease: Some(10_000),
-                shape: land_ease::EaseShape::Linear,
+                shape: land_ease::EaseShape::SteepFirst,
                 offset: -1000,
             });
         }
-        let short = build(&l, &settings()).unwrap();
-        // Ten metres up eased over 10 m is a steeper land than the default's 32 m.
-        assert!(steepest_ground(&short) > steepest_ground(&plain) + 0.1);
+        let steep = build(&steep, &settings()).unwrap();
+        assert!(steepest_ground(&steep) > steepest_ground(&plain) + 0.1);
     }
 
     #[test]
@@ -5733,12 +5792,14 @@ pub(super) mod tests {
         let made = built(&gravel_town_gravel());
         let image = &made.image;
         assert_eq!(course_problem(&image.pack()), None);
-        // A cut in the middle of the town: 12 points; the road's edges at +-5 m with the kerb's top
-        // above each, the sidewalks to +-7 m at the kerb's height, the verge to +-8 m.
+        // A cut in the middle of the town: 14 points; the road's edges at +-5 m with the kerb's top
+        // above each, the sidewalks to +-7 m at the kerb's height, the verge to +-8 m, and the
+        // ground out to +-40 m held at the kerb's height (the land follows the road), the land laid
+        // past it meeting it there.
         let cut = cut_at(image, 300.0, 0);
         let mut z: Vec<(f64, f64)> = cut.clone();
         z.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        assert_eq!(z.len(), 12, "{z:?}");
+        assert_eq!(z.len(), 14, "{z:?}");
         let near = |a: f64, b: f64| (a - b).abs() < 1.0e-3;
         let expected = [
             (-8.0, 0.15),
@@ -5749,6 +5810,9 @@ pub(super) mod tests {
             (5.0, 0.15),
             (7.0, 0.15),
             (8.0, 0.15),
+            (24.0, 0.15),
+            (40.0, 0.15),
+            (-40.0, 0.15),
         ];
         for (zz, up) in expected {
             assert!(
@@ -6250,8 +6314,11 @@ pub(super) mod tests {
             l.points[1].section = Some(section);
             let made = built(&l);
             let cut = cut_at(&made.image, 300.0, 0);
-            assert_eq!(cut.len(), 10, "{cut:?}");
-            // The sidewalk's outer edge at the kerb's height is on the chosen side of the road.
+            // (The ground's edge on the sidewalk's side is met by the land laid past it, held at
+            // the kerb's height.)
+            assert_eq!(cut.len(), 11, "{cut:?}");
+            // The sidewalk and the land beyond it at the kerb's height are on the chosen side of the
+            // road.
             let raised = cut
                 .iter()
                 .filter(|p| p.1 > 0.1)
@@ -6564,7 +6631,7 @@ pub(super) mod tests {
 
     /// The length and the check number of the hills' packed course (taken again when a corner of the
     /// land a hair off a road's edge came to take the edge's height).
-    const GOLDEN_HILLS: (usize, u64) = (108724, 13_628_348_334_285_888_476);
+    const GOLDEN_HILLS: (usize, u64) = (120016, 0x7539_4b1d_eb03_a508);
 
     #[test]
     fn what_a_road_was_made_from_is_kept_in_the_edit_lists_text() {
@@ -6603,7 +6670,9 @@ pub(super) mod tests {
     fn main_roads_are_made_the_same_bytes() {
         // (course, map, faces, banded faces) of the main roads laid alone. (All were taken again
         // when the replay cameras came to be laid by the road kit's rule: the courses and their
-        // face counts hold the cameras.)
+        // face counts hold the cameras. The hills and the town were taken again when the land that
+        // follows a road came to hold the road's height out to its width, laid there, in place of
+        // coming down to the flat ground: the town's land holds its sidewalks' top.)
         type Made = (u64, u64, usize, usize);
         let golden: [(&str, Line, Made); 4] = [
             (
@@ -6622,12 +6691,12 @@ pub(super) mod tests {
             (
                 "hills",
                 hills(),
-                (0xbd21_9e9a_9c65_9bdc, 0x17ab_d5c6_fd2f_c7ec, 1342, 1115),
+                (0x7539_4b1d_eb03_a508, 0x17ab_d5c6_fd2f_c7ec, 1486, 1259),
             ),
             (
                 "town",
                 gravel_town_gravel(),
-                (0x79b4_2e8a_325a_484e, 0x1d14_de3a_24ac_4108, 988, 793),
+                (0xe2ee_5952_f06c_028f, 0x1d14_de3a_24ac_4108, 1188, 993),
             ),
         ];
         for (name, l, want) in golden {
@@ -9443,15 +9512,19 @@ pub(super) mod tests {
     }
 
     /// `l` with the section that starts at its point `k` having the land `right` and `left`.
-    fn with_land(mut l: Line, k: usize, right: Option<SetLand>, left: Option<SetLand>) -> Line {
+    fn with_land(mut l: Line, k: usize, right: Option<SideLand>, left: Option<SideLand>) -> Line {
         let mut section = l.points[k].section.unwrap_or(settings().first);
         (section.land_right, section.land_left) = (right, left);
         l.points[k].section = Some(section);
         l
     }
 
-    fn over_road(metres: i32, ease: i32) -> Option<SetLand> {
-        Some(SetLand::new(metres * 1000, LandFrom::Road, ease * 1000))
+    fn over_road(metres: i32, ease: i32) -> Option<SideLand> {
+        Some(SideLand::Set(SetLand::new(
+            metres * 1000,
+            LandFrom::Road,
+            ease * 1000,
+        )))
     }
 
     /// The heights over the flat ground of the ground's points of a built stage within `x` along
@@ -9540,7 +9613,7 @@ pub(super) mod tests {
             road,
             0,
             over_road(3, 10),
-            Some(SetLand::new(20_000, LandFrom::Stage, 10_000)),
+            Some(SideLand::Set(SetLand::new(20_000, LandFrom::Stage, 10_000))),
         );
         let made = build(&road, &settings()).unwrap();
         assert_eq!(course_problem(&made.image.pack()), None);
@@ -9823,8 +9896,10 @@ pub(super) mod tests {
                             problems
                                 .push(format!("{case}: {} overlaps of {area:.1} m2", laps.len()));
                         }
+                        // Raised 6 m, the land ends in the air at its width (its open rim at
+                        // the road's height); it has no crack short of it.
                         let raised = grained(&roads, 6_000, step, 50_000);
-                        let air = ground_off_the_flat(&raised);
+                        let air = ground_in_the_air(&raised);
                         let holes = holes_beside_the_roads(
                             &raised,
                             &roads,

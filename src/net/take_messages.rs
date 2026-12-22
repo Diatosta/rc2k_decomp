@@ -132,6 +132,8 @@ pub(super) fn take_messages(
             }
             Message::Loading { share } => crate::net::loading::note(sender, share),
             Message::Progress { share } => crate::net::progress::note(sender, share),
+            Message::CourseBuilt { course } => crate::net::course::note_built(sender, course),
+            Message::CourseRefused(refusal) => crate::net::course::note_refused(refusal),
             Message::Call { ready, round } => {
                 if !own_state.is_host() && take_flag(&net.vars.receiver.round_unknown) {
                     net.vars.receiver.round.set(round);

@@ -138,6 +138,16 @@ fn loading_bar_frame(o: crate::owners::Owners<'static>, share: u32) -> Result<()
 }
 
 fn frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
+    let shared = &o.race.shared;
+    if shared.work().in_credits == 0 && !STAGE_LOADING.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(());
+    }
+    draw(o, share)
+}
+
+/// The bar showing `share` percent and the other players' loads drawn and presented, unless the
+/// game is quitting.
+fn draw(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
     let (race, system, scene, gfx, draw_calls) =
         (o.race, o.system, o.scene, o.gfx, &o.gfx.draw_calls);
     let session = &system.session;
@@ -145,9 +155,6 @@ fn frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
     // Logic in `rc2k_core::race::loading::{frame_tried}`.
     use crate::scene::*;
     use rc2k_core::race::loading::frame_tried;
-    if shared.work().in_credits == 0 && !STAGE_LOADING.load(std::sync::atomic::Ordering::Relaxed) {
-        return Ok(());
-    }
     if session.flags.quitting.is_set() {
         return Ok(());
     }
@@ -176,6 +183,31 @@ fn frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
         present_frame::present_frame(o);
     }
     Ok(())
+}
+
+/// The bar when this machine's load is done.
+const LOADED: u32 = 100;
+
+/// This machine's stage is loaded and it waits for the other players' (`net::lets_rally`): the
+/// loading screen stays, drawn again with the bar full whenever another player's share has moved
+/// (at most a frame every 33 ms), so a machine that takes longer, building its course, is seen
+/// going on.
+pub fn waiting_frame(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    use std::sync::atomic::Ordering::Relaxed;
+    if QUIET.load(Relaxed) {
+        return Ok(());
+    }
+    let now = std::time::Instant::now();
+    {
+        let mut last = LAST_FRAME
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !frame_due(*last, now) || !crate::net::loading::take_moved() {
+            return Ok(());
+        }
+        *last = Some(now);
+    }
+    draw(o, LOADED)
 }
 
 #[cfg(test)]

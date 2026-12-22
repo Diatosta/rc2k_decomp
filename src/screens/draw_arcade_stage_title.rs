@@ -1,5 +1,7 @@
-//! The title of the arcade's after-stage screen; a program's banner (`menu::program_screen`) has
-//! its own words in the title's place, one line or two, each cut to the screen's width.
+//! The words of the arcade level end's page: the game's "level over" for a lost level, its "level
+//! complete" for a won one (only a mod's level, which has no finale, ends on the page won); a
+//! program's banner (`menu::program_screen`) has its own words in their place, one line or two,
+//! each cut to the screen's width.
 
 use crate::errors::Refused;
 use crate::text::draw_text::Canvas;
@@ -25,11 +27,12 @@ pub fn draw_arcade_stage_title(
         let second = (!second.is_empty()).then(|| fit(&second));
         rc2k_core::screens::notes::banner_lines(&first, second.as_deref())
     });
-    // The logic is in `rc2k_core::screens::notes::ARCADE_STAGE_TITLE`.
+    let won = rc2k_core::menu::arcade::won(o.menus.play.results.read().players[0].position);
+    // The logic is in `rc2k_core::screens::notes::arcade_level_end_words`.
     crate::screens::game_screen::draw_note_with(
         o,
         canvas,
-        &rc2k_core::screens::notes::ARCADE_STAGE_TITLE,
+        rc2k_core::screens::notes::arcade_level_end_words(won),
         own.as_deref(),
     )?;
     Ok(())

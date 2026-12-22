@@ -3,6 +3,7 @@ pub mod address;
 pub mod bots;
 pub mod cars;
 pub mod chat;
+pub mod course;
 pub mod editing;
 pub mod error;
 #[cfg(test)]

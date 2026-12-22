@@ -13,11 +13,18 @@ What the game does with a sectioned course:
 - **The look follows the car.** The light, fog, sun, lamps, rain or snow are the section's own. Where a section
   names a **blend**, the look changes from the section before's to its own between two checkpoints, little by
   little: the colours and figures move in proportion, the sun's and sky's turn go the short way round, and a switch
-  (cars' lights default, flat depth) changes half way. At either end of the blend the look is the section's own,
+  (cars' lights default, flat depth) changes half way. The fog is each look's own fog (its levels with distance,
+  and the sky's) mixed in proportion, not a fog made from the mixed figures: its levels are the low figure times the
+  view's depth plus the end figure, and a low figure moving a whole step at a time made the fog, the sky above all,
+  go from light to dark and back over the blend. The view's depth (the grid's reach) is a whole number too and
+  moves in steps over a blend, so each sky's own fog is taken over its own look's depth. At either end of the blend the look is the section's own,
   byte for byte. The look is a pure function of the car's checkpoint, so a replay, a split screen and another
   machine read the same numbers.
 - **The sky follows each view.** In a split screen each player's view draws the sky of its own car's place; inside
-  a blend the old sky is drawn whole and the new one over it, more and more solid. (The rest of the look, the
+  a blend the old sky is drawn whole and the new one over it, more and more solid, each under its own look's fog
+  and fog colour, so each is seen as in its own look and the change is their cross-fade alone (a night sky is as
+  dark as its own fog makes it). The cars' lights switch on half way, and the scene they light (trees, a snow
+  bank) brightens at that moment. (The rest of the look, the
   light, fog and weather, follows the first player: the scene's light tables are made once for the screen.)
 - **The progress bar is not cut at the sections.** Its parts are divided at the timed gates, as on every course: the
   start, the splits and the finish, one part between each two, coloured as the game's own stages' bars are when the

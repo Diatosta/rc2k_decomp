@@ -449,7 +449,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         )
     });
     format!(
-        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={} wear={:.8},{:.8},{} pos={:.2},{:.2},{:.2} camera={:.2},{:.2},{:.2},{:.2},{:.2} velocity={:.2},{:.2},{:.2} off={},{},{},{} surface={},{},{},{},{}",
+        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={} wear={:.8},{:.8},{} pos={:.2},{:.2},{:.2} camera={:.2},{:.2},{:.2},{:.2},{:.2} velocity={:.2},{:.2},{:.2} off={},{},{},{} surface={},{},{},{},{} arcade={},{},{},{},{},{}",
         crate::render::running_wish(),
         o.gfx.drawing.draw_surface.frames.get(),
         screen_frames(o.gfx),
@@ -529,7 +529,16 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         CAR.wheel_surface_a[1],
         CAR.wheel_surface_a[2],
         CAR.wheel_surface_a[3],
-        CAR.wheel_surface_a[4]
+        CAR.wheel_surface_a[4],
+        // The arcade's figures (for the checks of a level's end): the countdown, the place, the
+        // counters of a car that stands with a failed drive train or out of time, the drive train
+        // failed, and the car's outcome word.
+        CAR.time_left,
+        CAR.mode2_place,
+        CAR.started_stand_timer,
+        CAR.go_stand_timer,
+        u32::from(CAR.damage_failed),
+        CAR.stop_state.word() as i32
     )
 }
 

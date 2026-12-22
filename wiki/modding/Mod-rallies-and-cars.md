@@ -54,13 +54,13 @@ first stage is in and the game's clock unless its file sets them:
 
 | Key | Rule |
 | --- | --- |
-| `rivals` | 1 to 89 computer drivers (the game's levels have 30 to 85) |
+| `rivals` | 3 to 89 computer drivers (the game's levels have 30 to 85; the arcade keeps two rivals on the road near the player and moves a third up, so a level needs three) |
 | `pace_first`, `pace_last` | together, each 0.6 to 1.0, `pace_last` not above `pace_first`: the share of its pace the computer driver on the first and on the last place of the grid drives with (the drivers between follow in steps); the game's levels run from 0.6 to 1.0 too, a higher share is a stronger driver |
 | `clock` | 0.25 to 2.0: the share of the game's clock the level gives. The start time (with the difficulty's extra time) and every split's seconds are scaled by it, each rounded to a whole second and never below one; 1.0 is the game's clock, 0.5 half of it. For a course of several stages (a `[course]` or a drive), the course's one clock is scaled ([Mods in play](Mods-in-play#a-rally-whose-course-a-program-builds)). The race's log (`rc2k.log`) says the seconds before and after. |
 
 Any key may be left out (the pace's two together): what is left out is the game's level's, or the game's clock.
 Refusals, quoted:
-`` `arcade.rivals` is 0: a level has 1 to 89 rivals ``, `` `arcade.pace_first` and `arcade.pace_last` come together (the drivers between them follow) ``,
+`` `arcade.rivals` is 2: a level has 3 to 89 rivals ``, `` `arcade.pace_first` and `arcade.pace_last` come together (the drivers between them follow) ``,
 `` `arcade.pace_first` is 1.2: a pace share is 0.6 to 1 ``,
 `` `arcade.pace_last` (0.8) is above `arcade.pace_first` (0.6): the first on the grid is the strongest ``,
 `` `arcade.clock` is 3: a share of the clock is 0.25 to 2 ``.

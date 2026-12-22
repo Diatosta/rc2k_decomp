@@ -1154,7 +1154,8 @@ impl OwnPlace {
     /// too large, before it is read. Only a file that is in neither place is "not there".
     fn read(&self, key: &str) -> Result<Vec<u8>, OwnError> {
         if let Some(archive) = &self.archive {
-            return match store::read(&self.id, key).map_err(OwnError::Failed)? {
+            let saved = store::read(&self.id, key).map_err(OwnError::Failed)?;
+            return match saved {
                 Some(saved) => Ok(saved),
                 None if archive.holds(key.as_bytes()) => {
                     archive.read(key.as_bytes()).map_err(OwnError::Failed)
@@ -1496,6 +1497,18 @@ pub fn records() -> Vec<ModRecord> {
         .filter_map(|id| accepted_of(&s.folders, id))
         .map(|m| record_of(m, &s.values))
         .collect()
+}
+
+/// The fingerprint of the mod `id` as it is in force now: its files that change play and the
+/// values of its settings that do (what a network game's course order names); none when the mod is
+/// not in force.
+pub fn play_fingerprint(id: &str) -> Option<rc2k_core::mods::fingerprint::Fingerprint> {
+    let guard = state();
+    let s = guard.as_ref()?;
+    if !s.in_force.iter().any(|m| m == id) {
+        return None;
+    }
+    accepted_of(&s.folders, id).map(|m| fingerprint_in(m, &s.values))
 }
 
 /// Every mod that passed its checks, switched on or off, as a replay or a saved game keeps a mod:

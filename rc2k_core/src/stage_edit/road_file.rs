@@ -291,6 +291,9 @@ pub enum Upgrade {
     /// The line had a retired key of the junctions' builders (`junctions`, `corner_fill`): it is
     /// passed over, and not written again.
     JunctionKeys,
+    /// A point of the line had the retired key `ease` in its land settings: it is passed over, and
+    /// not written again.
+    PointEase,
     /// The line had the picture blend, the kerb radius or the junction blend on the line itself:
     /// they are the sections' and the ends' now, read as the same on each, and the next save
     /// writes them so.
@@ -319,7 +322,7 @@ impl ReadNote {
     pub fn older_shape(&self) -> bool {
         !matches!(
             self.upgrade,
-            Upgrade::LandKey | Upgrade::JunctionKeys | Upgrade::SettingsMoved
+            Upgrade::LandKey | Upgrade::JunctionKeys | Upgrade::PointEase | Upgrade::SettingsMoved
         )
     }
 
@@ -338,6 +341,9 @@ impl Upgrade {
             ),
             Upgrade::JunctionKeys => format!(
                 "{label} has a retired key of the junctions' builders (`junctions` or `corner_fill`): it is passed over (every junction is laid as a middle the roads end at) and the next save writes the line without it; Apply builds the stage's junctions so"
+            ),
+            Upgrade::PointEase => format!(
+                "{label} has the retired key `ease` in a point's land settings: it is passed over (land that follows the road keeps the road's height out to its Land width, with no ease to the flat ground) and the next save writes the point without it"
             ),
             Upgrade::SettingsMoved => format!(
                 "{label} has the picture blend, the kerb radius or the junction blend on the line itself: they are each section's and each end's now (read as the same on every one, so the road is built the same) and the next save writes the line so"
@@ -517,7 +523,7 @@ impl RoadMadeText {
 }
 #[cfg(test)]
 mod tests {
-    use super::super::land_ease::{LandFrom, SetLand};
+    use super::super::land_ease::{LandFrom, SetLand, SideLand};
     use super::super::lines::{Line, LinePoint, LineText, Spec};
     use super::super::look::Look;
     use super::super::road_line::{self, Road};
@@ -609,9 +615,10 @@ smooth = true
 
     /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines build
     /// (their junction as a middle the roads end at; taken again when the junctions' arms came to
-    /// follow their roads, and when a junction's middle came to take the picture most of its arms
+    /// follow their roads, when the land that follows a road came to hold the road's height out to
+    /// its width, laid there, and when a junction's middle came to take the picture most of its arms
     /// have: the three pictures there tie, and the main road's wider arm, its town section, gives it).
-    const OLD_COURSE: (u64, usize) = (0x4e7f_155f_11eb_3f5d, 77744);
+    const OLD_COURSE: (u64, usize) = (0x556e_5855_3bc2_f6f7, 86048);
 
     fn look(kind: u8, texture: u16) -> Look {
         Look {
@@ -858,6 +865,50 @@ smooth = true
     }
 
     #[test]
+    fn a_points_retired_ease_is_passed_over_told_once_and_not_written() {
+        // A file saved when a point's land had an ease distance still reads: the key is passed
+        // over, told once for its line, and the next save writes the point without it.
+        let plain = include_str!("testdata/owner_track_1214_lines.toml");
+        let second = plain.match_indices("[[line.points]]").nth(1).unwrap().0;
+        let old = format!(
+            "{}[line.points.land]\nease = 30000\noffset = -500\n\n{}",
+            &plain[..second],
+            &plain[second..]
+        );
+        let list = crate::stage_edit::edits::EditList::parse(&old).unwrap();
+        let told: Vec<&ReadNote> = list
+            .read_notes
+            .iter()
+            .filter(|n| n.upgrade == Upgrade::PointEase)
+            .collect();
+        assert_eq!(told.len(), 1, "{:?}", list.read_notes);
+        assert!(told[0].text().contains("retired key `ease`"));
+        let land = list.lines[0].points[0].land.unwrap();
+        assert_eq!(land.offset, -500);
+        let written = toml::to_string(&LineText::of(&list.lines[0])).unwrap();
+        assert!(written.contains("offset = -500"), "{written}");
+        assert!(!written.contains("[line.points.land]\nease"), "{written}");
+        assert!(
+            !written
+                .lines()
+                .skip_while(|l| !l.contains("points.land"))
+                .take(3)
+                .any(|l| l.starts_with("ease")),
+            "{written}"
+        );
+        let plain_list = crate::stage_edit::edits::EditList::parse(plain).unwrap();
+        assert!(
+            !plain_list
+                .read_notes
+                .iter()
+                .any(|n| n.upgrade == Upgrade::PointEase)
+        );
+        // Any other key in a point's land is refused.
+        let other = old.replace("ease = 30000", "lean = 3");
+        assert!(crate::stage_edit::edits::EditList::parse(&other).is_err());
+    }
+
+    #[test]
     fn the_retired_keys_of_the_junctions_builders_are_passed_over_told_and_not_written() {
         let with_key =
             |text: &str, key: &str| text.replace("main = false", &format!("main = false\n{key}"));
@@ -922,10 +973,14 @@ smooth = true
     fn a_sections_land_is_written_and_read_back() {
         let mut notes = Vec::new();
         // A section's land, each side its own, is written with the section and read back; a side
-        // that follows the road has no key.
+        // that follows the road with the default land width has no key.
         let mut line = read(OLD_MAIN, &mut notes);
         let mut section = line.points[2].section.unwrap();
-        section.land_left = Some(SetLand::new(-6000, LandFrom::Stage, 20_000));
+        section.set_land(
+            1,
+            SideLand::Set(SetLand::new(-6000, LandFrom::Stage, 20_000)),
+        );
+        section.set_land(0, SideLand::default());
         line.points[2].section = Some(section);
         let text = toml::to_string(&LineText::of(&line)).unwrap();
         assert!(
@@ -948,7 +1003,7 @@ smooth = true
         };
         assert_eq!(read(&with_land(20_000), &mut notes), line);
         let read_steep = read(&with_land(60_000), &mut notes);
-        let land = read_steep.points[2].section.unwrap().land_left.unwrap();
+        let land = read_steep.points[2].section.unwrap().land(1).set().unwrap();
         assert_eq!((land.ease, land.width), (60_000, 60_000));
         // A land width short of the slope width is refused.
         assert!(
@@ -959,6 +1014,30 @@ smooth = true
             .problem()
             .is_some()
         );
+        // A side that follows the road with a land width of its own has the width alone.
+        section.set_land(0, SideLand::Follows { width: 30_000 });
+        line.points[2].section = Some(section);
+        let text = toml::to_string(&LineText::of(&line)).unwrap();
+        assert!(
+            text.contains("land_right = { width = 30000 }")
+                || text.contains("[points.section.land_right]"),
+            "{text}"
+        );
+        assert_eq!(read(&text, &mut notes), line);
+        // A side with half of a set height's keys, or a follower's with a `from`, is refused.
+        for (key, value) in [("height", 6000), ("ease", 12_000)] {
+            let mut table: toml::Table = text.parse().unwrap();
+            let point = &mut table["points"].as_array_mut().unwrap()[2];
+            let land = point["section"]["land_right"].as_table_mut().unwrap();
+            land.insert(key.into(), toml::Value::Integer(value));
+            let bad = toml::to_string(&table).unwrap();
+            assert!(toml::from_str::<LineText>(&bad).is_err(), "{key}");
+        }
+        let mut table: toml::Table = text.parse().unwrap();
+        let point = &mut table["points"].as_array_mut().unwrap()[2];
+        let land = point["section"]["land_right"].as_table_mut().unwrap();
+        land.insert("from".into(), toml::Value::String("stage".into()));
+        assert!(toml::from_str::<LineText>(&toml::to_string(&table).unwrap()).is_err());
     }
 
     #[test]

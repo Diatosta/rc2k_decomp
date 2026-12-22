@@ -56,7 +56,10 @@ description, length, surfaces, temperature and start time too unless its `stage.
   (a forward stage backwards, a reverse one forwards), as the game's arcade drives its own stages the other way
   round. The cheat that turns the arcade's stages round turns them back.
 - Winning or losing it ends the event, as the game's last level does. A lost one can be retried first.
-- Its rivals and start shares are those of the game's arcade level of the rally its first stage is in, and its clock the game's, unless the rally's file sets the number of rivals, their pace or a share of the clock (`[arcade]`, see [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)).
+- It is won in first place at the end of its last stage, as the game's levels are. A won level plays the winning
+  tune and ends on the game's words for a completed level (it has no ending scene); a lost one plays the losing
+  tune and ends on the words for a lost level.
+- Its rivals and start shares are those of the game's arcade level of the rally its first stage is in, and its clock the game's, unless the rally's file sets the number of rivals (3 to 89), their pace or a share of the clock (`[arcade]`, see [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)).
 
 ### A rally of one to six stages
 
@@ -276,6 +279,18 @@ At the join, host and client compare:
   set.
 - When the host chooses a stage of a mod, it tells the stage's content id. Each machine puts the mod's
   course, edit lists and sections in force for the race and takes them away after it.
+- When the host chooses a rally whose course a mod's program builds (a [course builder](Program-course-builders)),
+  it tells the course's order: the rally, which of its stages, the stages with their ways, the builder's arguments,
+  the rules of play as the host's settings make them, the program's hash and the building mod's fingerprint. Every
+  machine builds the course itself at the race's load (the kept build when it is the same) and tells the others the
+  hash of what it built; the race starts only when every machine built the host's course, and is called off
+  otherwise, everyone back in the lobby with the reason ([Network play](Network-play#a-course-a-mods-program-builds)).
+- The files a builder reads of its mod (its `programs/` files, such as a road builder's join corrections) are files
+  that change play: they are in the mod's fingerprint and are sent with it, so a player whose copy differs takes the
+  host's for the session and keeps their own. What the editor saved over a mod that is an archive
+  (`var/mods/<id>/documents/`) counts as that mod's file in its place, as the game reads it: it is in the mod's
+  fingerprint and sent with it. So the host races what it sees offline, and a joiner whose saved copy (or none)
+  differs takes the host's mod for the session; the joiner's own saved files are left as they are.
 - A machine with an older game is refused at the join, with the reason.
 
 Limits, which hold whatever a host says:

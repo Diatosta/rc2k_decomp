@@ -621,7 +621,7 @@ const ARCADE_WORDS: [&std::ffi::CStr; 8] = [
 /// type 1 .. 3 (never twice running) and a number (skipping the players' `start_slot_value`), then
 /// shuffles the numbers; runs `clear_race_tables` and four `auto_set_up_car`s; sets the player's
 /// `steering_sensitivity` (`brake_value`), `pace_placed`, `pace_cars` and the next dword 0 and
-/// `mode2_behind` the cars behind; logs the types. Refuses a count of 0 or more than 89 (the
+/// `mode2_behind` the cars behind; logs the types. Refuses a count below 3 or above 89 (the
 /// tables would be read past), before anything.
 pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
     let w = |n: usize| ARCADE_WORDS[n];
@@ -636,8 +636,8 @@ pub(super) fn set_up_mode_2_cars(race: &Race) -> Result<(), Refused> {
         Some(n) => n,
         None => by_rally(Listed::ArcadeCarsByRally)?,
     };
-    if cars == 0 || cars > MOST_ARCADE_CARS {
-        return Err(BadInput("an arcade car count of 0 or past the tables").into());
+    if !(rc2k_core::mods::rally::LEAST_ARCADE_RIVALS..=MOST_ARCADE_CARS).contains(&cars) {
+        return Err(BadInput("an arcade car count below 3 or past the tables").into());
     }
     text(w(0), false);
     text(w(1), false);

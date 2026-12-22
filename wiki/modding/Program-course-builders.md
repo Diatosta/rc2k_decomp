@@ -84,6 +84,7 @@ kind = "course_builder"
 | A program starts a race on the builder's course (`CourseRef::Source`) | The same, when the game takes the program's answer, before the race starts. A build that fails or is stopped refuses the race: the program is told the reason in `race.refused` ([A course a program builds](Program-interface#a-course-a-program-builds)). |
 | The race starts | The kept build is read, or the course is built while the loading bar shows the program's `progress`. |
 | A replay of such a race is played | The same: the course is built again or read, and compared with the replay's. |
+| A network race on the builder's course starts | Every machine builds it (or reads its kept build) from the host's order, the loading screen showing each player's share; the race starts once every machine's course has the host's hash ([Network play](Network-play#a-course-a-mods-program-builds)). |
 | An editor mode opens on the builder's course | The same, with the editor's records in the input ([Editor modes](Program-editor-modes)). |
 
 A build runs on a worker thread, on a fresh instance of the module. A build that fails, runs out of its
@@ -137,7 +138,9 @@ file as read (edits in), so the key changes ([The kept build](#the-kept-build)),
 again. The records of a mod's rally follow as well: an edit list is a file that decides play, so it is in the
 race fingerprint the rally's records are kept under ([Mods in play](Mods-in-play#a-mods-rallies)). In a network game
 the host's mods that change play are the players' set, edit lists included, so everyone builds the same course
-([Mods in play](Mods-in-play#network-games)). A program of the interface kind (HUD pieces, menus) reads the stages
+([Mods in play](Mods-in-play#network-games)); the arguments and rules are the host's, and the hashes of the courses
+built are compared before the race starts. A builder that reads anything else (the time, a random seed it was not
+given) builds a different course on each machine, and no network race on it ever starts. A program of the interface kind (HUD pieces, menus) reads the stages
 as they are.
 
 ### What the crate reads and writes for you
@@ -224,7 +227,7 @@ is not exactly what the format says is refused, and the message says what was wr
 
 - The race is a **single stage** on the built course. Its best times are the rally's own.
 - The sections go to [Course sections](Course-sections): each stretch has its bank's look, which holds for
-  three quarters of the stretch and changes into the next one's over the rest.
+  the first half of the stretch and changes into the next one's over the second half.
 - The timed places are the stage's start, splits and finish, up to 256. The progress bar has a part
   between every two (its sections do not cut it), as far as its 64 parts reach: [Mods in play](Mods-in-play).
 - The stage page shows the route's map when the result has one; when it has none, the first stage's picture, with a
@@ -308,7 +311,9 @@ program in the raw form may answer the entries itself (`OUT_PLAN_ENTRY`, a docum
 no target, or an empty one, to be built in one call. A program that fails while giving its plan, or answers with
 something that is not a plan, is **refused**: the race does not start, and the player is told "The course of <rally>
 could not be built" with the reason (the reason is in the program log too). The game does not fall back to building
-the course in one call.
+the course in one call. While the plan is asked for (the first call also makes the program ready to run, which takes a
+while on a slow computer), the loading screen stays up as during the build: Escape stops it, and in a network race
+the others see this machine's progress.
 
 ## A whole course builder, from start to finish
 
