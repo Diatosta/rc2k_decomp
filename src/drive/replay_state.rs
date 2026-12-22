@@ -34,6 +34,12 @@ pub(super) const OPTION_BITS_AT: usize = 0x220;
 pub(super) const GEAR_CHANGE_PENDING_AT: usize = 0x23c;
 pub(super) const OFF_LINE_CUE_TIME_AT: usize = 0x278;
 pub(super) const TURNED_CUE_TIME_AT: usize = 0x27c;
+/// The car's lights switched on: the look's default (dusk falls) or the player's switch, which
+/// only the drawing reads (`drive::replay_check` counts it apart).
+pub(super) const LIGHTS_ON_AT: usize = 0x84;
+/// The car's light from the ground under it: the entry of the look's light table, which only the
+/// drawing and the particles' tint read (`drive::replay_check` counts it apart).
+pub(super) const LIGHT_COLOUR_AT: usize = 0x240;
 
 /// The bytes of a car the file carries that no code reads (file offset, length). The 1999
 /// game wrote zeros there; so does every frame saved from here.
@@ -197,7 +203,7 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x48, &mut car.part_woken);
     m.plain(0x60, &mut car.ground_bump_scale);
     m.plain(0x64, &mut car.impact_octant_marks);
-    m.plain(0x84, &mut car.lights_on);
+    m.plain(LIGHTS_ON_AT, &mut car.lights_on);
     m.plain(0x88, &mut car.stage_time);
     m.plain(0x8c, &mut car.time_left);
     m.plain(0x90, &mut car.splits_passed);
@@ -245,7 +251,7 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x234, &mut car.contact_flag);
     m.plain(0x238, &mut car.gear_changed);
     m.plain(GEAR_CHANGE_PENDING_AT, &mut car.gear_change_pending);
-    m.plain(0x240, &mut car.light_colour);
+    m.plain(LIGHT_COLOUR_AT, &mut car.light_colour);
     m.plain(0x244, &mut car.light_level);
     m.plain(0x248, &mut car.front_wheels_off);
     m.plain(0x24c, &mut car.rear_wheels_off);

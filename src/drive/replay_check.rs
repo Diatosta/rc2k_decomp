@@ -6,13 +6,14 @@
 //! that differs between two runs is where the physics went apart. A replay also keeps the cars'
 //! whole state at each frame (100 steps): `compare_frame`, just before it is loaded over the
 //! cars, compares it with the state our physics reached, so any replay, one recorded by RAL.EXE
-//! too, checks the physics. The car fields the viewer sets itself (`VIEWERS`) are left out. Logged:
+//! too, checks the physics. The car fields the viewer sets itself (`VIEWERS`) are left out, and the
+//! car's lights, a look (`LOOKS`), are counted apart. Logged:
 //! the first differing dwords (at most `DETAILS` lines a run) and a count every `SUMMARY_EVERY`
 //! frames.
 
 use crate::drive::replay_state::{
-    FRAME_HEAD_AT, GEAR_CHANGE_PENDING_AT, LAST_PACE_CALL_AT, OFF_LINE_CUE_TIME_AT, OPTION_BITS_AT,
-    TURNED_CUE_TIME_AT,
+    FRAME_HEAD_AT, GEAR_CHANGE_PENDING_AT, LAST_PACE_CALL_AT, LIGHT_COLOUR_AT, LIGHTS_ON_AT,
+    OFF_LINE_CUE_TIME_AT, OPTION_BITS_AT, TURNED_CUE_TIME_AT,
 };
 use crate::errors::BadInput;
 use crate::memory::plain_floats::FloatRow;
@@ -47,6 +48,13 @@ const VIEWERS: [usize; 5] = [
 /// record or both play, where they agree.
 const HELD_CUES: [usize; 2] = [OFF_LINE_CUE_TIME_AT, TURNED_CUE_TIME_AT];
 
+/// Car fields of the look, not of play, counted apart (file offsets): +0x84 the lights switched on
+/// (a look's default switches them for every car) and +0x240 the car's light, the entry of the
+/// look's light table under it. A build that changes the look at a place (as when the look
+/// between a course's stages changed) gives a replay made before it other values there while the
+/// race plays the same; only the drawing and the particles' tint read them.
+const LOOKS: [usize; 2] = [LIGHTS_ON_AT, LIGHT_COLOUR_AT];
+
 /// Whether a car's field at file offset `at` is left out of the frame comparison.
 fn not_compared(at: usize) -> bool {
     VIEWERS.contains(&at) || HELD_CUES.contains(&at)
@@ -56,6 +64,7 @@ static COMPARED: AtomicU32 = AtomicU32::new(0);
 static EQUAL: AtomicU32 = AtomicU32::new(0);
 static SKIPPED: AtomicU32 = AtomicU32::new(0);
 static DETAILED: AtomicU32 = AtomicU32::new(0);
+static LOOKS_ONLY: AtomicU32 = AtomicU32::new(0);
 
 /// FNV-1a over the dwords' bytes.
 fn hash(words: impl Iterator<Item = u32>) -> u32 {
@@ -134,6 +143,7 @@ pub(super) fn compare_frame(race: &Race) -> Result<(), BadInput> {
     }
     let live = crate::drive::replay_state::gather(&race.car_blocks().cars, &race.shared.work());
     let mut differing = 0;
+    let mut looks = 0;
     // The frame at clock 0 is the start state before any step of ours: it is counted but not
     // detailed, so the budget is for frames that went through our physics.
     let detailed = clock > 0;
@@ -146,6 +156,10 @@ pub(super) fn compare_frame(race: &Race) -> Result<(), BadInput> {
         for (k, &now) in ours.iter().enumerate().take(n) {
             let kept = staging.start_word(offset + k)?;
             if now == kept || matches!(piece, StartPiece::Car(_)) && not_compared(4 * k) {
+                continue;
+            }
+            if matches!(piece, StartPiece::Car(_)) && LOOKS.contains(&(4 * k)) {
+                looks += 1;
                 continue;
             }
             differing += 1;
@@ -163,11 +177,15 @@ pub(super) fn compare_frame(race: &Race) -> Result<(), BadInput> {
     let compared = COMPARED.fetch_add(1, Relaxed) + 1;
     if differing == 0 {
         EQUAL.fetch_add(1, Relaxed);
+        if looks != 0 {
+            LOOKS_ONLY.fetch_add(1, Relaxed);
+        }
     }
     if compared.is_multiple_of(SUMMARY_EVERY) || (differing != 0 && compared < SUMMARY_EVERY) {
         crate::program_log::log(&format!(
-            "replay check: clock {clock}: {compared} frames compared, {} the same as recorded, {} skipped (not reached by our steps); this one {differing} dwords apart",
+            "replay check: clock {clock}: {compared} frames compared, {} the same as recorded ({} of them with the cars lit otherwise, a look), {} skipped (not reached by our steps); this one {differing} dwords apart",
             EQUAL.load(Relaxed),
+            LOOKS_ONLY.load(Relaxed),
             SKIPPED.load(Relaxed),
         ));
     }

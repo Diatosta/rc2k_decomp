@@ -76,7 +76,12 @@ recorded one.
 The program checks this itself while a replay plays. Before each second's stored state is
 loaded, it is compared with the state the physics reached, and differences are written to
 `rc2k.log` (lines beginning `replay check`). A replay recorded by the original 1999 program
-checks the physics against the original.
+checks the physics against the original. The fields the viewer or the sound set themselves are
+left out, and the car's lights (whether they are switched on, and the entry of the look's light
+table under it, which only the drawing and the particles' tint read) are counted apart: a build
+that changes the look at a place
+plays a replay made before it the same, and the summary line says how many of the frames the
+same as recorded had the cars lit otherwise.
 
 ## Driving the game from a script: `tools/remote.py`
 
