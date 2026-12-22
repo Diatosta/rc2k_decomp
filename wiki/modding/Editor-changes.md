@@ -60,7 +60,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Walls, fences, stands and tree walls**, thin or thick, with separate side and top pictures; a thick wall stops the car at its faces: [Lines](Stage-editor-lines#lines).
 - **Wall looks chosen by picture**: presets, the walls of every stage of the game read from your install, columns of pictures along a wall: [Lines](Stage-editor-lines#lines).
 - **A wall snaps to the ground's corners**, for the whole line or point by point, and follows the ground's edges without cutting the ground: [Lines](Stage-editor-lines#lines).
-- **A wall or a row of poles tied to a road**, on one side or both, for a stretch or the whole road: [Lines](Stage-editor-lines#lines).
+- **A wall or a row of poles tied to a road**, on one side or both, for a stretch or the whole road; its start, end and distance are dragged by the green circles: [Lines](Stage-editor-lines#lines).
 - **A wall line made from picked faces**, and a wall copied: [Lines](Stage-editor-lines#lines).
 - **Rows of objects** (poles) along a line: [Lines](Stage-editor-lines#lines).
 - **Streams**: a bed, banks and water with pictures of their own, passing under a road as a small bridge: [The stream line](Stage-editor-lines#the-stream-line).
