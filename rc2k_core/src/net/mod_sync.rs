@@ -188,27 +188,48 @@ pub fn plan(offer: &Offer, installed: &[ModRecord]) -> Plan {
     plan
 }
 
-/// Why the mods of `send` cannot be taken whatever the player says: one is too big to send, or
-/// they are more than a machine takes in all.
-pub fn too_much(send: &[Offered]) -> Option<String> {
-    let mut total: u64 = 0;
+/// Why the mods of `send` cannot be taken whatever the player says. The program words it in the
+/// player's language; `Display` is the log's English.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TooMuch {
+    /// The named mod is too big to send (more than `BUNDLE_BYTES_MOST` or `FILES_MOST`).
+    Mod(ModId),
+    /// The mods are more in all than `RECEIVED_BYTES_MOST`: their size, as `size_text` says it.
+    Total(String),
+}
+
+impl std::fmt::Display for TooMuch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TooMuch::Mod(id) => write!(
+                f,
+                "the mod `{id}` is bigger than the host can send (at most {} MB and {FILES_MOST} files a mod)",
+                BUNDLE_BYTES_MOST >> 20
+            ),
+            TooMuch::Total(size) => write!(
+                f,
+                "the mods are {size} in all, more than the {} MB taken from one host",
+                RECEIVED_BYTES_MOST >> 20
+            ),
+        }
+    }
+}
+
+/// Why the mods of `send` cannot be taken: one is too big to send, or they are more than a
+/// machine takes in all.
+pub fn too_much(send: &[Offered]) -> Option<TooMuch> {
     for m in send {
         if m.bytes == TOO_BIG || m.bytes > BUNDLE_BYTES_MOST || m.files as usize > FILES_MOST {
-            return Some(format!(
-                "the mod `{}` is bigger than the host can send (at most {} MB and {FILES_MOST} files a mod)",
-                m.record.id,
-                BUNDLE_BYTES_MOST >> 20
-            ));
+            return Some(TooMuch::Mod(m.record.id.clone()));
         }
-        total += u64::from(m.bytes);
     }
-    (total > RECEIVED_BYTES_MOST).then(|| {
-        format!(
-            "the mods are {} MB in all, more than the {} MB taken from one host",
-            total.div_ceil(1 << 20),
-            RECEIVED_BYTES_MOST >> 20
-        )
-    })
+    let total = total_bytes(send);
+    (total > RECEIVED_BYTES_MOST).then(|| TooMuch::Total(total_size_text(send)))
+}
+
+/// The bytes of the mods of `send` in all.
+fn total_bytes(send: &[Offered]) -> u64 {
+    send.iter().map(|m| u64::from(m.bytes)).sum()
 }
 
 /// A size as the notice says it.
@@ -221,10 +242,9 @@ pub fn size_text(bytes: u32) -> String {
 }
 
 /// The lines of the notice that asks for the player's consent: each mod to be sent with its
-/// version and size, and the total.
+/// version and size.
 pub fn consent_lines(send: &[Offered]) -> Vec<String> {
-    let mut lines: Vec<String> = send
-        .iter()
+    send.iter()
         .map(|m| {
             format!(
                 "{} {} ({})",
@@ -233,13 +253,12 @@ pub fn consent_lines(send: &[Offered]) -> Vec<String> {
                 size_text(m.bytes)
             )
         })
-        .collect();
-    let total: u64 = send.iter().map(|m| u64::from(m.bytes)).sum();
-    lines.push(format!(
-        "{} in all",
-        size_text(total.min(u64::from(u32::MAX)) as u32)
-    ));
-    lines
+        .collect()
+}
+
+/// The size of the mods of `send` in all, as the notice says it under their lines.
+pub fn total_size_text(send: &[Offered]) -> String {
+    size_text(total_bytes(send).min(u64::from(u32::MAX)) as u32)
 }
 
 /// The mods in force for the session on a machine that joined: the host's play mods (switched
@@ -607,12 +626,19 @@ mod tests {
         assert_eq!(too_much(&ok.mods), None);
         let mut big = ok.mods.clone();
         big[0].bytes = TOO_BIG;
-        assert!(too_much(&big).unwrap().contains("`cars` is bigger"));
+        let cars = Some(TooMuch::Mod(id("cars")));
+        assert_eq!(too_much(&big), cars);
+        assert!(
+            cars.as_ref()
+                .unwrap()
+                .to_string()
+                .contains("`cars` is bigger")
+        );
         big[0].bytes = BUNDLE_BYTES_MOST + 1;
-        assert!(too_much(&big).is_some());
+        assert_eq!(too_much(&big), cars);
         big[0].bytes = 1;
         big[0].files = FILES_MOST as u32 + 1;
-        assert!(too_much(&big).is_some());
+        assert_eq!(too_much(&big), cars);
         // Each fits, together they do not.
         let many: Vec<Offered> = (0..4)
             .map(|n| {
@@ -622,7 +648,12 @@ mod tests {
                 )
             })
             .collect();
-        assert!(too_much(&many).unwrap().contains("in all"));
+        let all = too_much(&many).unwrap();
+        assert_eq!(all, TooMuch::Total("128.0 MB".into()));
+        assert!(
+            all.to_string()
+                .contains("128.0 MB in all, more than the 96 MB")
+        );
     }
 
     #[test]
@@ -630,7 +661,8 @@ mod tests {
         let lines = consent_lines(&offer().mods);
         assert_eq!(lines[0], "cars 1.2.3 (4 KB)");
         assert_eq!(lines[1], "grip 1.2.3 (293 KB)");
-        assert_eq!(lines[2], "297 KB in all");
+        assert_eq!(lines.len(), 2);
+        assert_eq!(total_size_text(&offer().mods), "297 KB");
         assert_eq!(size_text(5 << 20), "5.0 MB");
         assert_eq!(size_text(0), "1 KB");
     }
