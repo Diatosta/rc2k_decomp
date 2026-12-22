@@ -951,13 +951,6 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             f64::from(*SIDEWALKS.end()) / 1000.0
         ));
     }
-    if editor.lines.preview.on
-        && let Some(why) = editor.lines.preview.problem()
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(WARNING, format!("The road cannot be made as it is: {why}"));
-        crate::editor::problem_spot::button(ui, editor, "problem_section");
-    }
     if k > 0 && ui.button("Remove the section") {
         edit(editor, |l, _| {
             if let Some(p) = l.points.get_mut(k) {

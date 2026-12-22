@@ -16,6 +16,7 @@ use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TabItemFlags, Tre
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::EditError;
 use rc2k_core::stage_edit::build::TWO_SIDED;
+use rc2k_core::stage_edit::build_status::{self, LineFacts, PreviewFacts, Status as BuildStatus};
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::favourites::Clicked;
 use rc2k_core::stage_edit::handle::{self, Axis};
@@ -1936,16 +1937,31 @@ pub(super) fn header_text(editor: &Editor) -> Option<String> {
         [only] => format!("point {} of {points}", only + 1),
         many => format!("{} of {points} points chosen", many.len()),
     };
-    let built = if line.is_built() {
-        ""
-    } else {
-        " (not applied)"
-    };
-    Some(format!("{}{built}: {chosen}", line.label()))
+    Some(format!("{}: {chosen}", line.label()))
+}
+
+/// The build status of the line being edited, for the bar at the top of the Item panel.
+pub(super) fn build_status(editor: &Editor) -> Option<BuildStatus> {
+    let line = current(editor)?;
+    let jobs = &editor.lines.jobs;
+    let preview = &editor.lines.preview;
+    let problem = line.problem();
+    // Only a road line has a preview.
+    let preview_facts = (preview.on && matches!(line.spec, Spec::Road(_))).then(|| PreviewFacts {
+        building: jobs.preview_progress(),
+        problem: preview.problem(),
+        current: preview.is_current(),
+    });
+    Some(build_status::line_status(LineFacts {
+        problem: problem.as_deref(),
+        built: line.is_built(),
+        applying: jobs.apply_progress(),
+        preview: preview_facts,
+    }))
 }
 
 /// The Lines tool's action row, pinned at the top of the Item panel: Apply and taking the line away,
-/// with what is wrong with the line (or that it is not applied) under them.
+/// with the build warnings under them.
 pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
     let Some(line) = current(editor).cloned() else {
         return;
@@ -1960,29 +1976,6 @@ pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
     }
     super::lines_attach_ui::buttons(ui, editor, &line);
     super::lines_join_ui::buttons(ui, editor, &line);
-    // The status keeps a place of two lines, so that nothing below it moves when it changes; the
-    // whole of a longer text is in its hover.
-    let (colour, text) = match line.problem() {
-        Some(why) => (Some(WARNING), why),
-        None if !line.is_built() => (
-            Some(WARNING),
-            "Not applied: the faces are of older points or settings.".to_owned(),
-        ),
-        None => (None, "Applied.".to_owned()),
-    };
-    let height = ui.text_line_height_with_spacing() * STATUS_LINES;
-    ui.child_window("##line_status")
-        .size([0.0, height])
-        .build(ui, || {
-            let _wrap = ui.push_text_wrap_pos(0.0);
-            match colour {
-                Some(colour) => ui.text_colored(colour, &text),
-                None => ui.text_disabled(&text),
-            }
-            if ui.is_window_hovered() {
-                super::hint::tip(ui, &text);
-            }
-        });
     warnings_list(ui, editor);
 }
 
@@ -2041,9 +2034,6 @@ fn warnings_list(ui: &Ui, editor: &mut Editor) {
         super::problem_spot::show_again(editor, place);
     }
 }
-
-/// The lines the Item panel's status under Apply has room for.
-const STATUS_LINES: f32 = 2.0;
 
 /// Makes road line `id` the stage's main road and every other road line a secondary road (one step).
 fn set_main(editor: &mut Editor, id: u32) {
@@ -2324,25 +2314,6 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
             ui,
             "Shows a see-through picture of what Apply would make, and follows the line when you let a point go.",
         );
-    }
-    if editor.lines.preview.on
-        && !line.is_built()
-        && let Some(why) = editor.lines.preview.problem()
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        ui.text_colored(
-            WARNING,
-            format!("The preview shows the last road that could be made; the road as it is now cannot: {why}"),
-        );
-        super::problem_spot::button(ui, editor, "problem_road");
-    }
-    if editor.lines.preview.on
-        && let Some(progress) = editor.lines.jobs.preview_progress()
-    {
-        ui.text(format!(
-            "The preview is being built: {:.0}% (it goes on while you work)",
-            progress * 100.0
-        ));
     }
     if editor.apply_history.dropped() > 0 {
         let _wrap = ui.push_text_wrap_pos(0.0);

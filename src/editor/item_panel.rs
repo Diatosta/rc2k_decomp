@@ -6,9 +6,11 @@ use super::panel::{
     Turn, begin_turn, light_corners, move_by, next_hit, selected_objects, switch_selected,
     turn_selected, units_text,
 };
+use super::program::FirstPhase;
 use super::state::{Editor, Mode, Target, Tool};
 use super::{browser, stage_ui, tool_ui};
 use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, TreeNodeFlags, Ui};
+use rc2k_core::stage_edit::build_status::{self, CourseFacts, Status, Tone};
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::Point;
@@ -21,6 +23,10 @@ use rc2k_program::editor::mode::HostEdits;
 const NOTICE: [f32; 4] = [0.4, 1.0, 0.5, 0.9];
 /// The colour of the mark that edits are unsaved.
 const UNSAVED: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
+/// The colour of a build that is running.
+const WORKING: [f32; 4] = [0.55, 0.85, 1.0, 1.0];
+/// The colour of what cannot be built.
+const FAILED: [f32; 4] = [1.0, 0.3, 0.3, 1.0];
 /// The colour of the faces that move with the selection (as drawn in the scene).
 const FOLLOWS: [f32; 4] = [1.0, 0.55, 0.1, 0.9];
 /// The most faces named in the line about the faces that follow.
@@ -30,6 +36,7 @@ const MOST_LISTED: usize = 12;
 /// pinned at the top, and under them the sections in one scrolling body in a fixed order: the tool's
 /// options, the selection, the face's switches, picture and light, a mod's sections, the textures.
 pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
+    build_bar(ui, editor);
     header(ui, editor);
     actions(ui, editor);
     ui.separator();
@@ -40,6 +47,75 @@ pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     ui.child_window("item body")
         .size([0.0, 0.0])
         .build(ui, || body(ui, editor));
+}
+
+/// The build status of what is being worked on, if there is one: a line of the Lines tool, or the
+/// course a mode's program builds (whatever tool is up).
+fn build_status(editor: &Editor) -> Option<Status> {
+    if editor.tool == Tool::Line {
+        return super::lines::build_status(editor);
+    }
+    super::program::first_phase(editor).map(|phase| {
+        build_status::course_status(match phase {
+            FirstPhase::Current => CourseFacts::Current,
+            FirstPhase::Changed(n) => CourseFacts::Changed(n),
+            FirstPhase::Building(percent) => CourseFacts::Building(percent),
+        })
+    })
+}
+
+/// The build status as the panel's first line, above everything and outside what scrolls: always
+/// one line high while the tool has a status (nothing under it moves as it changes), its text cut
+/// with dots to the width beside the "Show the problem" button, and the whole of a cut text in its
+/// hover.
+fn build_bar(ui: &Ui, editor: &mut Editor) {
+    let line_tool = editor.tool == Tool::Line;
+    let status = build_status(editor);
+    if status.is_none() && !(line_tool && super::lines::current(editor).is_none()) {
+        return;
+    }
+    let _id = ui.push_id("build bar");
+    let spot = status.as_ref().is_some_and(|s| s.tone == Tone::Failed)
+        && super::problem_spot::has_place(editor);
+    let button = format!(
+        "Show the problem ({})##build_bar_spot",
+        Cmd::ShowProblem.key_name()
+    );
+    let spacing = ui.clone_style().item_spacing()[0];
+    let reserved = if spot {
+        ui.calc_text_size(&button)[0] + ui.clone_style().frame_padding()[0] * 2.0 + spacing
+    } else {
+        0.0
+    };
+    match &status {
+        Some(status) => {
+            let room = ui.content_region_avail()[0] - reserved;
+            let shown = build_status::fit(&status.text, room, |t| ui.calc_text_size(t)[0]);
+            ui.text_colored(tone_colour(status.tone), &shown);
+            if shown != status.text && ui.is_item_hovered() {
+                super::hint::tip(ui, &status.text);
+            }
+        }
+        // No line is chosen: the line stays, empty.
+        None => ui.dummy([0.0, ui.text_line_height()]),
+    }
+    if spot {
+        ui.same_line();
+        if ui.small_button(&button) {
+            super::problem_spot::show(editor);
+        }
+    }
+    ui.separator();
+}
+
+/// The colour of a build status.
+fn tone_colour(tone: Tone) -> [f32; 4] {
+    match tone {
+        Tone::Done => NOTICE,
+        Tone::Pending => UNSAVED,
+        Tone::Working => WORKING,
+        Tone::Failed => FAILED,
+    }
 }
 
 /// What follows a line's own settings: the properties of the kind in hand, a mod's sections and the

@@ -171,16 +171,3 @@ pub(super) fn show_again(editor: &mut Editor, place: Where) {
     editor.lines.preview.set_place(Some(place));
     show(editor);
 }
-
-/// The "Show the problem" button, when the refusal has a place. `id` tells it from the other such
-/// buttons a panel shows at once (they carry the same words, and a widget's identity is its label).
-pub(super) fn button(ui: &Ui, editor: &mut Editor, id: &str) {
-    if has_place(editor)
-        && ui.button(format!(
-            "Show the problem ({})##{id}",
-            rc2k_core::stage_edit::commands::Cmd::ShowProblem.key_name()
-        ))
-    {
-        show(editor);
-    }
-}
