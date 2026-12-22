@@ -9,8 +9,10 @@
 use crate::api::HostError;
 use core::fmt;
 
-/// Why a call to the game failed. Its text (by `Display`) is a short phrase in plain words,
-/// `no such game file` for [`Error::NotFound`].
+/// Why a call to the game failed. Its text (by `Display`) is a short phrase in plain words that
+/// is true of every function that gives the error (`nothing of that name` for
+/// [`Error::NotFound`], whether a file or a query's item was asked for): a handler that passes
+/// the error on says what it was asking for (`map_err`), or the player reads the phrase alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub enum Error {
@@ -101,11 +103,11 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Error::BadPath => "not a game path",
-            Error::NotFound => "no such game file",
-            Error::NotAllowed => "a file this kind of program may not read",
-            Error::TooBig => "more than one call or the run may take",
-            Error::QuotaUsed => "more calls than the run may make",
+            Error::BadPath => "not a path the game takes",
+            Error::NotFound => "nothing of that name",
+            Error::NotAllowed => "not allowed to this program now",
+            Error::TooBig => "more than the game takes or gives at once",
+            Error::QuotaUsed => "more of these than a program may make or hold",
             Error::Cancelled => "the player cancelled",
             Error::BadArgument => "an argument the function does not take",
             Error::BadRange => "a range outside the program's memory",
