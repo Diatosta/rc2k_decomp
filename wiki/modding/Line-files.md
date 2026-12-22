@@ -141,7 +141,7 @@ A **section** (`[line.points.section]`) starts at a point (the first point's is 
 | `half_width`, `verge_width` | 2000 to 10 000, 500 to 10 000 | needed | Half the road's width and the verge's width from here on (the first section's are checked when the file is read). |
 | `sidewalks` | a table | needed | The sidewalks, below. |
 | `ground_right`, `ground_left` | 0 to 48 000 | needed | The ground beyond the verge on the driver's right and left (0: none; 32 000 is the usual). |
-| `land_right`, `land_left` | `{ height, from, ease }`, below | none: the land follows the road | The land beyond the verge on the driver's right and left, set to a height from here on. Not written for a side that follows the road. |
+| `land_right`, `land_left` | `{ width }` or `{ height, from, ease, width }`, below | none: the land follows the road, 48 000 wide | The land beyond the verge on the driver's right and left from here on: following the road, or set to a height. Not written for a side that follows the road with the default width. |
 | `turns` | `{ verge, sidewalk, ground, kerb }` | `along` each | How each strip's picture is turned against the road from here on: `along`, `across`, `along_mirrored`, `across_mirrored`. |
 | `fades` | `{ road, verge, sidewalk, ground }` | none | How the picture over a strip fades from here on: each is `{ inner, outer }`, 0 (clear) to 255 (whole), 255 each. |
 | `blend` | `{ on, length }` | off, 6000 | Where this section gives the road, the verge or a sidewalk a different picture from the section before's, the new picture fades in over `length` mm (500 to 40 000) before this section's start (no further back than the section before starts): it is laid over the faces' own with more of it at each cut across the road. A face with a picture over its own keeps it. Not used by the first section, which has nothing before it. Not written when it is off at 6000. |
@@ -158,22 +158,24 @@ A **section** (`[line.points.section]`) starts at a point (the first point's is 
 | `kerb_look` | a look | the top's | The kerb's face. |
 | `left` | `{ kerb, kerb_angle, width, look, kerb_look, fade, turn, kerb_turn }` | none | The left side's own sidewalk when the sides differ (then the keys above, with the section's fade and turn, are the right side's). |
 
-`land_right`, `land_left` (a side **set to a height**: the land goes from the road's height at the verge's edge
-to the height over `ease`, and holds the height from there out to `width`, where the land ends: an open
-edge, with no slope back to the flat height and nothing laid beyond it. Where the next section has other
-values the height, the slope width and the land width ease into them over the run the widths ease over; see [Stage editor lines](Stage-editor-lines), "The land
-beside the roads"):
+`land_right`, `land_left`: a side that **follows the road** (`width` alone) holds the height of the road's
+edge straight out to `width`; a side **set to a height** (`height` and `ease`) goes from the road's height at
+the verge's edge to the height over `ease`, and holds the height from there out to `width`. Either way the
+land ends there: an open edge, with no slope back to the flat height and nothing laid beyond it. Where the
+next section has other values the heights, the slope widths and the land widths ease into them over the run
+the widths ease over; see [Stage editor lines](Stage-editor-lines), "The land beside the roads". A table with
+`height` but no `ease`, `ease` but no `height`, or `from` but neither is refused:
 
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
-| `height` | -100 000 to 100 000 from `"road"`; any height a point may have from `"stage"` | needed | The height the land goes to: over the road where the land is (under it when negative), or the level itself. |
-| `from` | `"road"` or `"stage"` | `"road"` | What `height` is measured from: the road's own height at the place (the land follows the road up and down), or the stage (a fixed level on the scale of the points' `height`: the flat ground is 10 000). Not written when it is `"road"`. |
-| `ease` | 1000 to 200 000 | needed | How far from the verge's edge the land reaches the height (the editor's **Slope width**); past it the height holds. |
+| `height` | -100 000 to 100 000 from `"road"`; any height a point may have from `"stage"` | none: the land follows the road | The height the land goes to: over the road where the land is (under it when negative), or the level itself. |
+| `from` | `"road"` or `"stage"` | `"road"` | What `height` is measured from: the road's own height at the place (the land follows the road up and down), or the stage (a fixed level on the scale of the points' `height`: the flat ground is 10 000). Not written when it is `"road"`; only with `height`. |
+| `ease` | 1000 to 200 000 | needed with `height` | How far from the verge's edge the land reaches the height (the editor's **Slope width**); past it the height holds. Only with `height`. |
 | `width` | 1000 to 200 000, not less than `ease` | 48 000, or `ease` where that is more | How far from the verge's edge the land ends (the editor's **Land width**). The section's own ground (`ground`) is laid whole however short this is. Always written. |
 
 A road cut into a hillside (the land 6 m over the road on the left within 12 m, ending 40 m from the
-verge, and 6 m under it on the right within 20 m, ending at the default 48 m), and a side kept at the
-level 18 m:
+verge, and 6 m under it on the right within 20 m, ending at the default 48 m), a side kept at the
+level 18 m, and a side that follows the road ending 20 m from the verge:
 
 <!-- example: toml -->
 ```toml
@@ -195,25 +197,29 @@ from = "stage"
 ease = 30000
 ```
 
-A section without them has land that follows the road on both sides. The road's own `land` key of earlier files
+<!-- example: toml -->
+```toml
+[line.points.section.land_right]
+width = 20000
+```
+
+A section without them has land that follows the road on both sides, 48 m wide. The road's own `land` key of earlier files
 (`"banked"` or `"eased"`: every stage's land is one surface with its roads now) is retired: on a road line this
 retired key is ignored when the file is read (a line of `rc2k.log` names the file, the line and the key) and
 is not written when the file is saved, and every other key that is not listed is refused. A line that was built
 with `land = "eased"` stays built; one with `"banked"` is to be applied again. The retired keys `junctions` and
 `corner_fill` (in the table above) are passed over the same way.
 
-The **land** (`[line.points.land]`) from a point on (the settings ease straight to the next point that has them):
+The **land** (`[line.points.land]`) from a point on (the settings ease straight to the next point that has them; the `ease` key of earlier files, the distance to the flat ground, is refused: the land no longer goes down to the flat ground):
 
 | Key | Range | Default | Meaning |
 | --- | --- | --- | --- |
-| `ease` | 1000 to 200 000 | none: 3 times the land's height over the flat ground at the edge, at least the section's ground, at most 200 000 | How far from the verge's edge the land reaches the flat ground, on a side that follows the road (a side set to a height has its own `ease`). |
-| `shape` | `"smooth"`, `"linear"`, `"steep_first"`, `"gentle_first"` | `"smooth"` | The curve: level at both ends; an even slope; steep by the road, then flat; flat by the road, then steep. Not written when it is `"smooth"`. |
+| `shape` | `"smooth"`, `"linear"`, `"steep_first"`, `"gentle_first"` | `"smooth"` | The curve of the slope of a side set to a height: level at both ends; an even slope; steep by the road, then flat; flat by the road, then steep. Not written when it is `"smooth"`. |
 | `offset` | -20 000 to 20 000 | 0 | The land's height at the verge's edge over the road's (negative: a ditch). Not written when it is 0. |
 
 <!-- example: toml -->
 ```toml
 [line.points.land]
-ease = 60000
 shape = "steep_first"
 offset = -500
 ```

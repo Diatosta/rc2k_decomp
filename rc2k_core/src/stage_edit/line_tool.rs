@@ -892,14 +892,6 @@ pub fn clear_land(line: &mut Line, selected: &BTreeSet<usize>) {
     each_chosen(line, selected, |p| p.land = None);
 }
 
-/// A land ease distance typed in metres, in millimetres.
-pub fn typed_ease(metres: f64) -> i32 {
-    let (least, most) = land_ease::EASES.into_inner();
-    (metres * 1000.0)
-        .round()
-        .clamp(f64::from(least), f64::from(most)) as i32
-}
-
 /// A land offset typed in metres, in millimetres.
 pub fn typed_land_offset(metres: f64) -> i32 {
     let (least, most) = land_ease::OFFSETS.into_inner();

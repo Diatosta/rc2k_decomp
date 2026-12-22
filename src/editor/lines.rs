@@ -22,7 +22,7 @@ use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::item_tabs::{self, Chosen as TabChosen, Kind as TabKind, Tab, Tabs};
-use rc2k_core::stage_edit::land_ease::{self, EaseShape, LandFrom, SetLand};
+use rc2k_core::stage_edit::land_ease::{self, EaseShape, LandFrom, SetLand, SideLand};
 use rc2k_core::stage_edit::land_grain::{
     DEFAULT_LAND_STEP, LAND_REACHES, LAND_STEPS, default_land_reach, land_reach_in_force,
 };

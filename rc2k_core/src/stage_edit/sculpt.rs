@@ -22,6 +22,10 @@ pub const FULL: u32 = 1 << 16;
 /// The side of a cell of the index, in 16.16 units (8 m).
 const CELL_SHIFT: u32 = 16 + 3;
 
+/// The most times carried ground's seams are joined over: each pass settles one more link of a
+/// chain of points lying on edges whose own ends lie on edges.
+const SEAM_PASSES: usize = 8;
+
 /// The falloff curves: how much of a stroke a point takes by how near the centre it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Falloff {
@@ -321,10 +325,18 @@ pub fn carry_heights(
         }
     }
     // Where two pieces of the new ground meet without sharing their points, a point lying on the
-    // other's edge takes the edge's height, so the ground carried over has no crack there.
+    // other's edge takes the edge's height, so the ground carried over has no crack there. An
+    // edge's own end may lie on a third piece's edge and move in its turn, so the joining is done
+    // again until nothing moves (or `SEAM_PASSES` times).
     let seams = Seams::new(new, |f| is_ground(new, f, ground));
-    for (point, to) in join_seams(&new.points, &seams, &moved) {
-        new.points[point as usize] = to;
+    for _ in 0..SEAM_PASSES {
+        let joined = join_seams(&new.points, &seams, &moved);
+        if joined.is_empty() {
+            break;
+        }
+        for (point, to) in joined {
+            new.points[point as usize] = to;
+        }
     }
     moved.len()
 }

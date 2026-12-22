@@ -38,7 +38,7 @@ pub const LAND_STEPS: [i32; 5] = [16_000, 8_000, 4_000, 2_000, 1_000];
 /// The land's face size unless a road line sets another.
 pub const DEFAULT_LAND_STEP: i32 = LAND_STEPS[0];
 /// How far past the roads' edges the land is laid at a finer face size, in millimetres: from none
-/// (only the ground the roads lay) to as far as any land reaches (`land_ease::MOST_EASE`).
+/// (only the ground the roads lay) to as far as any land reaches (`land_ease::LAND_WIDTHS`).
 pub const LAND_REACHES: std::ops::RangeInclusive<i32> = 0..=200_000;
 /// The reach of the finer face sizes down to 4 m unless a road line sets another, in millimetres.
 const WIDE_LAND_REACH: i32 = 50_000;
@@ -1306,9 +1306,11 @@ pub(super) mod tests {
         // edge came to take the edge's height (a few corners within a centimetre of an edge moved by at most 11 mm; no face changed).
         // With the bends and square corners above, the faces stay 21569 and 5059: the 14 December
         // hash is as before, the 19 December one taken again (heights only).
+        // Both were taken again when the land that follows a road came to hold the road's height
+        // out to its width, laid there, in place of coming down to the flat ground.
         let golden = [
-            ("1219", 0x0d8e_d887_7b9c_05e7_u64),
-            ("1214", 0xcc9b_b6cc_1bfe_0a02),
+            ("1219", 0x2b56_9d68_fc4f_0ad6_u64),
+            ("1214", 0x9a6e_386b_af1f_abb5),
         ];
         let mut changed = Vec::new();
         for (name, hash) in golden {

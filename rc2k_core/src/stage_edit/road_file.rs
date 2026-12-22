@@ -517,7 +517,7 @@ impl RoadMadeText {
 }
 #[cfg(test)]
 mod tests {
-    use super::super::land_ease::{LandFrom, SetLand};
+    use super::super::land_ease::{LandFrom, SetLand, SideLand};
     use super::super::lines::{Line, LinePoint, LineText, Spec};
     use super::super::look::Look;
     use super::super::road_line::{self, Road};
@@ -608,8 +608,9 @@ smooth = true
 "#;
 
     /// The check number (FNV-1a, 64 bits) and size of the course and map those two lines build
-    /// (their junction as a middle the roads end at).
-    const OLD_COURSE: (u64, usize) = (0x6f00_74ca_6592_5dab, 77948);
+    /// (their junction as a middle the roads end at; taken again when the land that follows a road
+    /// came to hold the road's height out to its width, laid there).
+    const OLD_COURSE: (u64, usize) = (0x49ef_3c31_1e5d_0977, 86252);
 
     fn look(kind: u8, texture: u16) -> Look {
         Look {
@@ -920,10 +921,14 @@ smooth = true
     fn a_sections_land_is_written_and_read_back() {
         let mut notes = Vec::new();
         // A section's land, each side its own, is written with the section and read back; a side
-        // that follows the road has no key.
+        // that follows the road with the default land width has no key.
         let mut line = read(OLD_MAIN, &mut notes);
         let mut section = line.points[2].section.unwrap();
-        section.land_left = Some(SetLand::new(-6000, LandFrom::Stage, 20_000));
+        section.set_land(
+            1,
+            SideLand::Set(SetLand::new(-6000, LandFrom::Stage, 20_000)),
+        );
+        section.set_land(0, SideLand::default());
         line.points[2].section = Some(section);
         let text = toml::to_string(&LineText::of(&line)).unwrap();
         assert!(
@@ -946,7 +951,7 @@ smooth = true
         };
         assert_eq!(read(&with_land(20_000), &mut notes), line);
         let read_steep = read(&with_land(60_000), &mut notes);
-        let land = read_steep.points[2].section.unwrap().land_left.unwrap();
+        let land = read_steep.points[2].section.unwrap().land(1).set().unwrap();
         assert_eq!((land.ease, land.width), (60_000, 60_000));
         // A land width short of the slope width is refused.
         assert!(
@@ -957,6 +962,30 @@ smooth = true
             .problem()
             .is_some()
         );
+        // A side that follows the road with a land width of its own has the width alone.
+        section.set_land(0, SideLand::Follows { width: 30_000 });
+        line.points[2].section = Some(section);
+        let text = toml::to_string(&LineText::of(&line)).unwrap();
+        assert!(
+            text.contains("land_right = { width = 30000 }")
+                || text.contains("[points.section.land_right]"),
+            "{text}"
+        );
+        assert_eq!(read(&text, &mut notes), line);
+        // A side with half of a set height's keys, or a follower's with a `from`, is refused.
+        for (key, value) in [("height", 6000), ("ease", 12_000)] {
+            let mut table: toml::Table = text.parse().unwrap();
+            let point = &mut table["points"].as_array_mut().unwrap()[2];
+            let land = point["section"]["land_right"].as_table_mut().unwrap();
+            land.insert(key.into(), toml::Value::Integer(value));
+            let bad = toml::to_string(&table).unwrap();
+            assert!(toml::from_str::<LineText>(&bad).is_err(), "{key}");
+        }
+        let mut table: toml::Table = text.parse().unwrap();
+        let point = &mut table["points"].as_array_mut().unwrap()[2];
+        let land = point["section"]["land_right"].as_table_mut().unwrap();
+        land.insert("from".into(), toml::Value::String("stage".into()));
+        assert!(toml::from_str::<LineText>(&toml::to_string(&table).unwrap()).is_err());
     }
 
     #[test]
