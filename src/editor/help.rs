@@ -521,6 +521,7 @@ const TOPICS: [Topic; 28] = [
             Block::Text(
                 "Right and left in a section (the ground, the land, the sidewalks) are the sides of a driver going along the line from point 1 towards its last point: the side the orange Right arrow of the Point box's junction row points to. Walls tied to a road and the road bumps of the Sculpt tool count their sides the same way.",
             ),
+            Block::Text(
                 "Each side of a section (Section tab, Land on the right / left) either follows the road or is set to a height.",
             ),
             Block::Bullets(&[
