@@ -4,12 +4,13 @@
 use crate::Invalid;
 use crate::net::inbox::{LONGEST, SEND_ROOM};
 use crate::net::messages::{
-    ALL_DONE, ALL_READY, BOT_RACE, CHAT, CHAT_RELAYED, DONE_ANSWER, LOADING, PROGRESS, RACE_BIT,
-    READY_ANSWER,
+    ALL_DONE, ALL_READY, BOT_RACE, CHAT, CHAT_RELAYED, COURSE_BUILT, COURSE_REFUSED, DONE_ANSWER,
+    LOADING, PROGRESS, RACE_BIT, READY_ANSWER,
 };
 use crate::net::players::{Subject, System};
 use crate::net::protocol::MESSAGE_MOST;
 use crate::net::race::Kind;
+use crate::programs::key::Digest;
 
 /// A race message's bytes after its sequence byte.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,6 +84,9 @@ impl Payload {
 /// it to this.
 pub const CHAT_TEXT_MOST: usize = MESSAGE_MOST - 1 - 4 - 4;
 
+/// The longest reason a `CourseRefused` carries: the message is its kind byte and the text.
+pub const COURSE_REASON_MOST: usize = MESSAGE_MOST - 1;
+
 /// A message as it goes between machines.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
@@ -115,6 +119,11 @@ pub enum Message {
         sequence: u8,
         payload: Payload,
     },
+    /// The hash of the course the sender built for the race (`net::course`).
+    CourseBuilt { course: Digest },
+    /// The host's word that the race will not start, with the reason (`net::course`): the text,
+    /// cut to `COURSE_REASON_MOST` bytes by whoever sends it.
+    CourseRefused(Vec<u8>),
     /// A call, an answer or a race message of the wrong length.
     Malformed(Vec<u8>),
     /// A first byte of none of the kinds, or no bytes at all.
@@ -125,7 +134,10 @@ impl Message {
     /// Whether only the session's host sends this kind (the calls to wait, the host's order
     /// for a chat line): taken from any other machine it is dropped.
     pub fn host_only(&self) -> bool {
-        matches!(self, Message::Call { .. } | Message::ChatRelayed { .. })
+        matches!(
+            self,
+            Message::Call { .. } | Message::ChatRelayed { .. } | Message::CourseRefused(_)
+        )
     }
 
     pub fn parse(bytes: &[u8]) -> Message {
@@ -147,6 +159,13 @@ impl Message {
                 [share] => Message::Progress { share },
                 _ => Message::Malformed(bytes.to_vec()),
             },
+            COURSE_BUILT => match rest.try_into() {
+                Ok(course) => Message::CourseBuilt {
+                    course: Digest(course),
+                },
+                Err(_) => Message::Malformed(bytes.to_vec()),
+            },
+            COURSE_REFUSED => Message::CourseRefused(rest.to_vec()),
             CHAT_RELAYED => match rest.split_first_chunk::<4>() {
                 Some((sequence, rest)) => match rest.split_first_chunk::<4>() {
                     Some((author, text)) => Message::ChatRelayed {
@@ -210,6 +229,8 @@ impl Message {
             }
             Message::Loading { share } => vec![LOADING, *share],
             Message::Progress { share } => vec![PROGRESS, *share],
+            Message::CourseBuilt { course } => [&[COURSE_BUILT][..], &course.0].concat(),
+            Message::CourseRefused(reason) => [&[COURSE_REFUSED][..], reason].concat(),
             Message::Race { sequence, payload } => [&[*sequence][..], &payload.encode()].concat(),
             Message::BotRace {
                 car,
@@ -506,5 +527,23 @@ mod tests {
         };
         assert_eq!(race(0xFF).encode_for_send().unwrap().len(), 0x100);
         assert!(race(0x100).encode_for_send().is_err());
+    }
+
+    #[test]
+    fn the_course_messages_round_trip() {
+        let built = Message::CourseBuilt {
+            course: Digest::of(b"course"),
+        };
+        assert_eq!(built.encode().len(), 33);
+        assert_eq!(Message::parse(&built.encode()), built);
+        assert!(!built.host_only());
+        // A hash cut short is not a hash.
+        let cut = &built.encode()[..20];
+        assert_eq!(Message::parse(cut), Message::Malformed(cut.to_vec()));
+        let refused = Message::CourseRefused(b"Sam built another course".to_vec());
+        assert_eq!(Message::parse(&refused.encode()), refused);
+        assert!(refused.host_only());
+        let longest = Message::CourseRefused(vec![b'x'; COURSE_REASON_MOST]);
+        assert!(longest.encode_for_send().is_ok());
     }
 }

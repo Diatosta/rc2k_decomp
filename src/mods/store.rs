@@ -92,6 +92,31 @@ pub fn write(mod_id: &str, relative: &str, bytes: &[u8]) -> Result<(), String> {
     crate::files::write_file::write_whole_atomic(&path, bytes).map_err(fail)
 }
 
+/// Whether the store is passed over: while a network game's course is built, every machine reads
+/// the mod's own files only, which the session's fingerprints cover and the host sends; what the
+/// player saved over an archive is neither, so it would make each machine's course its own.
+static SESSION_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The store is passed over (`true`) or read again (`false`).
+pub fn set_session_only(on: bool) {
+    SESSION_ONLY.store(on, std::sync::atomic::Ordering::Release);
+}
+
+/// Whether the store is passed over now.
+pub fn session_only() -> bool {
+    SESSION_ONLY.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// A read of the mod's file `relative` while the store is passed over: written to the log when
+/// the player has a saved file of that name, which the build leaves out.
+pub fn note_passed_over(mod_id: &str, relative: &str) {
+    if path(mod_id, relative).is_ok_and(|p| p.is_file()) {
+        crate::program_log::log(&format!(
+            "mods: {mod_id}: the saved {relative} is not read in a network game (the mod's own is)"
+        ));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

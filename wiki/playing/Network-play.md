@@ -157,6 +157,28 @@ replay that cannot be saved (its recording cannot be read, or the slot's file ca
 gives a message and the lobby stays; it never ends the program.
 A network replay is saved only in the own format (`replayNN.rc2r`): the original's format cannot hold it.
 
+### A course a mod's program builds
+
+A rally whose course a mod's program builds (the connected rally, for one) can be raced over the network:
+
+- The host chooses it as any stage. The lobby shows the rally's name (its stage's, for a rally of several).
+  Every machine has the host's mods for the session, so every machine has the program.
+- When the race loads, **every machine builds the course itself** (a kept build of the same course is read at
+  once). Building can take from a few seconds to a minute on a slower computer; the loading screen shows each
+  player's progress meanwhile, and nobody is dropped for being slow. Escape while building leaves the session,
+  as during any load; the others go on without that player.
+- Each machine then tells the others the hash of the course it built. The race starts only when every player's
+  course is the host's. If one differs (or a machine could not build it), the race is **called off** on every
+  machine: everyone is back in the lobby, not ready, with the reason on the screen ("The race was called off:
+  Sam built another course than the host's ...") and in `rc2k.log`.
+- The rules of play on the course (how the car wears over the stages, the tyres changing with each stage) are
+  the host's, from its mod settings, so every car runs under the same ones.
+- The network replay records the course as a single race's does: watching it builds the course again (or reads
+  the kept build) and checks it is the same.
+
+If the host's choice cannot be raced (its mod's program cannot be read), the lobby says why and keeps the
+stage it had.
+
 ## From the command line
 
 `rc2k --host` and `rc2k --join <address>` go straight to the lobby, with `--name` and `--port`

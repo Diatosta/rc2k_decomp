@@ -938,18 +938,21 @@ fn a_mod_that_is_not_offered_is_not_sent() {
 #[test]
 fn the_hosts_stage_is_told_when_a_machine_joins_and_when_it_changes() {
     let (host, port) = wire_host();
-    host.set_stage("mine:ridge");
+    host.set_stage("mine:ridge", &[]);
     let early = joined_guest(port);
     wait_until(|| early.stage() == "mine:ridge");
     // A change reaches the machines that are there, and a machine that joins after is told it.
-    host.set_stage("");
-    wait_until(|| early.stage().is_empty());
-    host.set_stage("mine:flat");
+    host.set_stage("", b"order");
+    wait_until(|| early.stage().is_empty() && early.course() == b"order");
+    host.set_stage("mine:flat", &[]);
     let late = joined_guest(port);
-    wait_until(|| late.stage() == "mine:flat" && early.stage() == "mine:flat");
+    wait_until(|| {
+        late.stage() == "mine:flat" && early.stage() == "mine:flat" && early.course().is_empty()
+    });
     // Only the host chooses, and too long a text is not taken.
-    late.set_stage("other:thing");
-    host.set_stage(&"x".repeat(STAGE_TEXT_MOST + 1));
+    late.set_stage("other:thing", &[]);
+    host.set_stage(&"x".repeat(STAGE_TEXT_MOST + 1), &[]);
+    host.set_stage("mine:long", &vec![0; COURSE_ORDER_MOST + 1]);
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(
         (host.stage().as_str(), late.stage().as_str()),
@@ -970,11 +973,11 @@ fn a_machine_of_the_old_protocol_is_refused_with_its_reason() {
     host.close();
 }
 
-/// Guards the frame that tells a machine the stage: the kind and the text.
+/// Guards the frame that tells a machine the stage: the kind, the text and the course order.
 #[test]
 fn the_stage_frame_is_frozen() {
     let (host, port) = wire_host();
-    host.set_stage("mine:ridge");
+    host.set_stage("mine:ridge", b"ab");
     let mut peer = connect(port);
     write_frame(&mut peer, &[vec![JOIN], MAGIC.to_vec()].concat()).unwrap();
     assert_eq!(host_frame(&mut peer).unwrap().first(), Some(&WELCOME));
@@ -986,7 +989,14 @@ fn the_stage_frame_is_frozen() {
     };
     assert_eq!(
         frame,
-        [vec![STAGE], le(&[10]), b"mine:ridge".to_vec()].concat()
+        [
+            vec![STAGE],
+            le(&[10]),
+            b"mine:ridge".to_vec(),
+            le(&[2]),
+            b"ab".to_vec()
+        ]
+        .concat()
     );
     host.close();
 }

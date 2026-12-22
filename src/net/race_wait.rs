@@ -5,6 +5,7 @@
 use crate::errors::Refused;
 use crate::net::owner::Net;
 use crate::net::player_sync::{all_states, sync};
+use rc2k_core::net::course::Verdict;
 use rc2k_core::net::players::State;
 use rc2k_core::net::screens::LIST_REFRESH_MS;
 use rc2k_core::system::time::Millis;
@@ -24,10 +25,17 @@ pub(super) fn race_wait(
         if net.race_slot.players() == 0 {
             return Ok(vars.race_over.is_set());
         }
-        if all_states(&net.vars, State::WAITING, net.race_slot.players()) == State::WAITING
-            && sync(net, clock, false)?
-        {
-            vars.race_over.set(true);
+        if all_states(&net.vars, State::WAITING, net.race_slot.players()) == State::WAITING {
+            // On a course a program builds, only once every player built the host's.
+            match crate::net::course::host_verdict(net)? {
+                Verdict::Go => {
+                    if sync(net, clock, false)? {
+                        vars.race_over.set(true);
+                    }
+                }
+                Verdict::Wait => {}
+                Verdict::Refuse(why) => crate::net::course::call_off(net, &why),
+            }
         }
     }
     Ok(vars.race_over.is_set())

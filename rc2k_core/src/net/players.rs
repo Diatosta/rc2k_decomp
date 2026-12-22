@@ -90,6 +90,12 @@ impl State {
         self.without(State::READY).with(State::WAITING)
     }
 
+    /// The state when a race is called off before it starts: back in the lobby, neither ready nor
+    /// waiting, and not raced.
+    pub fn called_off(self) -> State {
+        self.without(State::READY.with(State::WAITING))
+    }
+
     /// The state when this machine is made the host: the host, not ready.
     pub fn made_host(self) -> State {
         self.with(State::HOST).without(State::READY)

@@ -84,6 +84,7 @@ kind = "course_builder"
 | A program starts a race on the builder's course (`CourseRef::Source`) | The same, when the game takes the program's answer, before the race starts. A build that fails or is stopped refuses the race: the program is told the reason in `race.refused` ([A course a program builds](Program-interface#a-course-a-program-builds)). |
 | The race starts | The kept build is read, or the course is built while the loading bar shows the program's `progress`. |
 | A replay of such a race is played | The same: the course is built again or read, and compared with the replay's. |
+| A network race on the builder's course starts | Every machine builds it (or reads its kept build) from the host's order, the loading screen showing each player's share; the race starts once every machine's course has the host's hash ([Network play](Network-play#a-course-a-mods-program-builds)). |
 | An editor mode opens on the builder's course | The same, with the editor's records in the input ([Editor modes](Program-editor-modes)). |
 
 A build runs on a worker thread, on a fresh instance of the module. A build that fails, runs out of its
@@ -137,7 +138,9 @@ file as read (edits in), so the key changes ([The kept build](#the-kept-build)),
 again. The records of a mod's rally follow as well: an edit list is a file that decides play, so it is in the
 race fingerprint the rally's records are kept under ([Mods in play](Mods-in-play#a-mods-rallies)). In a network game
 the host's mods that change play are the players' set, edit lists included, so everyone builds the same course
-([Mods in play](Mods-in-play#network-games)). A program of the interface kind (HUD pieces, menus) reads the stages
+([Mods in play](Mods-in-play#network-games)); the arguments and rules are the host's, and the hashes of the courses
+built are compared before the race starts. A builder that reads anything else (the time, a random seed it was not
+given) builds a different course on each machine, and no network race on it ever starts. A program of the interface kind (HUD pieces, menus) reads the stages
 as they are.
 
 ### What the crate reads and writes for you

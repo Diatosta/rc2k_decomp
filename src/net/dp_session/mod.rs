@@ -197,9 +197,9 @@ pub struct Session {
     /// A joined machine: a text that names the host (its address), which the mods it sent are
     /// kept under.
     host_key: Mutex<String>,
-    /// The content id of the stage of a mod the session races on (empty: a stage of the game's):
-    /// the host's choice, or what the host last told a joined machine.
-    stage: Mutex<String>,
+    /// What the session races on (a stage of a mod, a course a program builds): the host's choice,
+    /// or what the host last told a joined machine.
+    stage: Mutex<stage::Told>,
     /// The host: the mods being sent now.
     transfers: Mutex<usize>,
     transfer_turn: Condvar,
@@ -315,7 +315,7 @@ impl Session {
             held: Mutex::new(None),
             mods_host: Mutex::new(None),
             host_key: Mutex::new(String::new()),
-            stage: Mutex::new(String::new()),
+            stage: Mutex::new(stage::Told::default()),
             transfers: Mutex::new(0),
             transfer_turn: Condvar::new(),
             started: Instant::now(),

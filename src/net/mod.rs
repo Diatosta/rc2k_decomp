@@ -31,6 +31,7 @@ pub(crate) mod close_if_host;
 pub(crate) mod close_session;
 pub(crate) mod connection_found;
 pub(crate) mod copy_received;
+pub(crate) mod course;
 pub(crate) mod create_group;
 pub(crate) mod create_player;
 pub(crate) mod destroy_connection;

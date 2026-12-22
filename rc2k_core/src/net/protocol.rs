@@ -297,19 +297,23 @@ pub const MOD_DATA: u8 = 18;
 /// Host to a machine: a mod it asked for that the host does not send (the id).
 pub const MOD_UNAVAILABLE: u8 = 19;
 /// Host to a machine: the content id (`modid:name`) of the stage of a mod the session races on,
-/// empty when the stage is one of the game's own (told by its number in the host's record). Sent
-/// after the welcome and again whenever the host's choice changes.
+/// empty when the stage is one of the game's own (told by its number in the host's record), then
+/// the order of a course a mod's program builds (`net::course::Order`'s bytes), empty for none.
+/// Sent after the welcome and again whenever the host's choice changes.
 pub const STAGE: u8 = 20;
 /// The longest text of a `STAGE` a machine takes.
 pub const STAGE_TEXT_MOST: usize = 128;
+/// The longest course order of a `STAGE` a machine takes.
+pub const COURSE_ORDER_MOST: usize = crate::net::course::ORDER_MOST;
 
 /// The protocol's mark at the start of a JOIN and of the discovery's packets. The last
 /// character is the protocol's version: 2 added the host putting a player out (`KICKED`), 3 the sessions locked by a
 /// password (`CHALLENGE`, `PROOF`), 4 the host ordering the lobby chat (`messages::CHAT_RELAYED`),
 /// 5 the round trips measured (`PING`, `PONG`, `PINGS`), 6 the host's messages for the bots'
 /// cars (`messages::BOT_RACE`), 7 the host's mods and their sending (`MODS`, `MOD_WANT`,
-/// `MOD_DATA`, `MOD_UNAVAILABLE`), 8 the stage of a mod the host races on (`STAGE`). A frame of a kind a machine does not know is passed over.
-pub const MAGIC: &[u8; 8] = b"RC2KNET8";
+/// `MOD_DATA`, `MOD_UNAVAILABLE`), 8 the stage of a mod the host races on (`STAGE`), 9 the course a mod's program builds (in `STAGE`; its hash in
+/// `messages::COURSE_BUILT`, the race called off by `messages::COURSE_REFUSED`). A frame of a kind a machine does not know is passed over.
+pub const MAGIC: &[u8; 8] = b"RC2KNET9";
 /// The first seven characters of every version's mark: a JOIN that starts so but is not this
 /// version's is answered with a refusal for its version, not dropped.
 pub const MAGIC_FAMILY: &[u8; 7] = b"RC2KNET";

@@ -38,6 +38,8 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     sound_tables::set_up_race_sound_objects(o, &sound_tables::ObjectVars::of(sound))?;
     crate::sound::set_up_race_sounds::set_up_race_sounds(o)?;
     crate::net::set_up_race::set_up_race(race, &net.vars, o)?;
+    // On a course a program builds, the others hear what this machine built.
+    crate::net::course::tell_built(net);
     let tick = crate::clock::tick_count::tick_count(&o.system.session.picture_clock).get();
     net.lobby().vals_mut().listed_at = tick;
     net.lobby().vals_mut().sync_clock = tick;
@@ -46,20 +48,26 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     // The race's time and whether the car did not finish; Escape leaves the second 1.
     // The pad's Back sends Escape; Start (the race's pause button) leaves too.
     let pad_at_start = o.input.pad_marker();
-    let (time, not_finished) = loop {
+    let waited = loop {
         run_frame(o, || Ok::<(), Refused>(()))?;
         if crate::input::take_key::take_key(o.input) == 1 || o.input.pad_start_since(pad_at_start) {
-            break (1, true);
+            break Waited::Raced(1, true);
+        }
+        // The host found a machine that built another course: no race, back to the lobby.
+        if let Some(why) = crate::net::course::called_off() {
+            break Waited::CalledOff(why);
         }
         if crate::net::race_wait::race_wait(net, &o.system.session.picture_clock)? {
             crate::gfx::clear_front_surface::clear_front_surface(o.gfx, o.system)?;
             crate::net::copy_received::copy_received(net, &mut net.lock_received())?;
-            break crate::net::lets_race::lets_race(o)?;
+            let (time, not_finished) = crate::net::lets_race::lets_race(o)?;
+            break Waited::Raced(time, not_finished);
         }
     };
     crate::race::race_end::tidy_everything(race, o)?;
     // The race's course is not the next one's: the menus choose their own.
     crate::mods::stage_redirect::clear();
+    crate::net::course::finish();
     crate::sound::stop_music::stop_music(o);
     crate::shell::screen::set_menu_mode_now(o.gfx, o.system);
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
@@ -68,6 +76,21 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     crate::scene::set_up_engine::set_up_engine_in(race, o.scene)?;
     crate::scene::set_up_front_end_scene::set_up_front_end_scene_in(o)?;
     crate::scene::set_up_engine::set_up_engine_in(race, o.scene)?;
+    let (time, not_finished) = match waited {
+        Waited::Raced(time, not_finished) => (time, not_finished),
+        Waited::CalledOff(why) => {
+            // Back in the lobby as before the race: not ready, not waiting, no time.
+            net.vars.all_raced.set(false);
+            net.vars.race_over.set(false);
+            net.vars.own.set_state(net.vars.own.state().called_off());
+            crate::net::list_players::refresh_players(net)?;
+            crate::menu::net_screens::show_message::show_text(
+                o,
+                &crate::notices::text_with(rc2k_core::strings::own::id::NET_RACE_CALLED_OFF, &why),
+            )?;
+            return Ok(false);
+        }
+    };
     if not_finished {
         return Ok(true);
     }
@@ -75,4 +98,13 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
     crate::saves::auto_save::save_network_replay(o)?;
     crate::net::race_over::race_over(net, time)?;
     Ok(false)
+}
+
+/// How the wait for the race's start ended.
+enum Waited {
+    /// The race was driven (or left with Escape): this machine's time and whether its car did not
+    /// finish.
+    Raced(u32, bool),
+    /// The host called the race off, for the reason given: a machine built another course.
+    CalledOff(String),
 }
