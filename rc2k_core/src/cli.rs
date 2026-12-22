@@ -336,7 +336,7 @@ pub const SWITCHES: &[Switch] = &[
     switch(
         "--measure-stage",
         Some("<file>"),
-        "with --stage and --mode single: drive the stage with the computer driver, with no window or sound and on a clock of its own, write its times at the splits and the finish into the file, and end (what the stage editor's \"Measure with the game's driver\" starts)",
+        "with --stage and --mode single: drive the stage with the computer driver, with no window or sound and on a clock of its own, write its times at the splits and the finish into the file, and end (what the stage editor's \"Time the stage\" starts)",
         Group::Machine,
     ),
     switch(
