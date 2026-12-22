@@ -56,11 +56,14 @@ fn build_status(editor: &Editor) -> Option<Status> {
         return super::lines::build_status(editor);
     }
     super::program::first_phase(editor).map(|phase| {
-        build_status::course_status(match phase {
-            FirstPhase::Current => CourseFacts::Current,
-            FirstPhase::Changed(n) => CourseFacts::Changed(n),
-            FirstPhase::Building(percent) => CourseFacts::Building(percent),
-        })
+        build_status::course_status(
+            match phase {
+                FirstPhase::Current => CourseFacts::Current,
+                FirstPhase::Changed(n) => CourseFacts::Changed(n),
+                FirstPhase::Building(percent) => CourseFacts::Building(percent),
+            },
+            super::program::first_refusal(editor),
+        )
     })
 }
 

@@ -100,7 +100,19 @@ pub(in crate::editor) fn build_made(
 /// line's points in the view.
 pub(in crate::editor) fn apply(editor: &mut Editor, id: u32) {
     let refusals = editor.status.refusals;
+    editor.lines.refused = None;
     apply_built(editor, id);
+    // The bar at the top of the Item panel tells it until the line changes or an Apply starts.
+    if editor.status.refusals != refusals
+        && let Some(line) = editor.session.line(id)
+    {
+        let why = editor.refusal.clone().unwrap_or_default();
+        editor.lines.refused = Some(super::ApplyRefusal {
+            line: id,
+            fingerprint: line.fingerprint(),
+            why: why.strip_prefix("not applied: ").unwrap_or(&why).to_owned(),
+        });
+    }
     // A refusal that names its place is marked there; one that does not rings the line's points.
     if editor.status.refusals != refusals
         && editor.status.place.is_none()

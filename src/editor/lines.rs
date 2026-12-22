@@ -161,6 +161,14 @@ pub enum Bare {
     Laying(u32),
 }
 
+/// An Apply of a line that the builder refused: the line's check number when it was (the refusal
+/// stands until the line changes) and why.
+pub struct ApplyRefusal {
+    line: u32,
+    fingerprint: u32,
+    why: String,
+}
+
 /// The tool's state.
 #[derive(Default)]
 pub struct LineTool {
@@ -196,6 +204,8 @@ pub struct LineTool {
     pub height: f64,
     /// The road line's preview (before Apply): switch and what was built.
     pub preview: super::road_preview::Preview,
+    /// The last Apply that was refused after it was asked.
+    pub refused: Option<ApplyRefusal>,
     /// The road builds that run on a thread of their own.
     pub jobs: super::road_job::RoadJobs,
     /// Laying the stage again from its lines alone: asked (the question shows what it leaves out),
@@ -1946,6 +1956,12 @@ pub(super) fn build_status(editor: &Editor) -> Option<BuildStatus> {
     let jobs = &editor.lines.jobs;
     let preview = &editor.lines.preview;
     let problem = line.problem();
+    let refused = editor
+        .lines
+        .refused
+        .as_ref()
+        .filter(|r| r.line == line.id && r.fingerprint == line.fingerprint())
+        .map(|r| r.why.as_str());
     // Only a road line has a preview.
     let preview_facts = (preview.on && matches!(line.spec, Spec::Road(_))).then(|| PreviewFacts {
         building: jobs.preview_progress(),
@@ -1956,6 +1972,7 @@ pub(super) fn build_status(editor: &Editor) -> Option<BuildStatus> {
         problem: problem.as_deref(),
         built: line.is_built(),
         applying: jobs.apply_progress(),
+        refused,
         preview: preview_facts,
     }))
 }

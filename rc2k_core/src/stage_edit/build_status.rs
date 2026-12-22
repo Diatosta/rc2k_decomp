@@ -53,6 +53,9 @@ pub struct LineFacts<'a> {
     pub built: bool,
     /// How far an Apply's build is (0 to 1), when one is running.
     pub applying: Option<f32>,
+    /// Why the last Apply was refused after it was asked (until the line changes or another Apply
+    /// starts).
+    pub refused: Option<&'a str>,
     pub preview: Option<PreviewFacts<'a>>,
 }
 
@@ -61,11 +64,14 @@ fn percent(fraction: f32) -> String {
     format!("{:.0}%", fraction.clamp(0.0, 1.0) * 100.0)
 }
 
-/// The status of a line: a build that is running comes first, then what cannot be built, then
-/// whether what is shown is of the line as it is.
+/// The status of a line: a build that is running comes first, then an Apply that was refused, then
+/// what cannot be built, then whether what is shown is of the line as it is.
 pub fn line_status(facts: LineFacts) -> Status {
     if let Some(done) = facts.applying {
         return Status::new(Tone::Working, format!("Applying: {}", percent(done)));
+    }
+    if let Some(why) = facts.refused {
+        return Status::new(Tone::Failed, format!("Not applied: {why}"));
     }
     if let Some(why) = facts.problem {
         return Status::new(Tone::Failed, format!("Cannot be built: {why}"));
@@ -108,8 +114,12 @@ pub enum CourseFacts {
 /// What a course that waits for its build shows.
 const SHOWN_IS_OLD: &str = "the course shown is the one built before";
 
-/// The status of a program-built course.
-pub fn course_status(facts: CourseFacts) -> Status {
+/// The status of a program-built course; `refused` is why the last build was refused (until the
+/// entries change or another build starts).
+pub fn course_status(facts: CourseFacts, refused: Option<&str>) -> Status {
+    if let (Some(why), false) = (refused, matches!(facts, CourseFacts::Building(_))) {
+        return Status::new(Tone::Failed, format!("Not built: {why}"));
+    }
     match facts {
         CourseFacts::Building(done) => Status::new(
             Tone::Working,
@@ -172,6 +182,7 @@ mod tests {
             problem,
             built,
             applying: None,
+            refused: None,
             preview: None,
         }
     }
@@ -287,22 +298,48 @@ mod tests {
 
     #[test]
     fn a_course_says_what_it_stands_at() {
-        assert_eq!(course_status(CourseFacts::Current).tone, Tone::Done);
+        assert_eq!(course_status(CourseFacts::Current, None).tone, Tone::Done);
         assert_eq!(
-            course_status(CourseFacts::Changed(1)).text,
+            course_status(CourseFacts::Changed(1), None).text,
             "1 change is not built yet: the course shown is the one built before"
         );
         assert_eq!(
-            course_status(CourseFacts::Changed(3)).text,
+            course_status(CourseFacts::Changed(3), None).text,
             "3 changes are not built yet: the course shown is the one built before"
         );
         assert_eq!(
-            course_status(CourseFacts::Changed(0)).text,
+            course_status(CourseFacts::Changed(0), None).text,
             "To be built again: the course shown is the one built before"
         );
-        let building = course_status(CourseFacts::Building(250));
+        let building = course_status(CourseFacts::Building(250), None);
         assert_eq!(building.tone, Tone::Working);
         assert_eq!(building.text, "Building the course again: 100%");
+    }
+
+    #[test]
+    fn a_refused_apply_fails_with_its_reason_until_the_line_changes() {
+        let facts = LineFacts {
+            refused: Some("the gates' posts: none"),
+            ..line(None, false)
+        };
+        let status = line_status(facts);
+        assert_eq!(status.tone, Tone::Failed);
+        assert_eq!(status.text, "Not applied: the gates' posts: none");
+        // An Apply that runs again comes first.
+        let again = LineFacts {
+            applying: Some(0.0),
+            ..facts
+        };
+        assert_eq!(line_status(again).tone, Tone::Working);
+    }
+
+    #[test]
+    fn a_refused_course_build_fails_unless_one_runs() {
+        let refused = course_status(CourseFacts::Changed(2), Some("the program failed"));
+        assert_eq!(refused.tone, Tone::Failed);
+        assert_eq!(refused.text, "Not built: the program failed");
+        let running = course_status(CourseFacts::Building(10), Some("old"));
+        assert_eq!(running.tone, Tone::Working);
     }
 
     /// One unit a character, as a test font.
