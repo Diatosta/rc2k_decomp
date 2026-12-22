@@ -186,8 +186,6 @@ The stage editor's "Time the stage" (Stage details) drives the stage with the ga
 | `cars` | four numbers, one for each `class` row | The car each class's run was made in: its place in the class's list above, from 0. |
 | `arcade` | as many times as a `class` row | The same as the arcade drives the stage (in an A8 car). |
 
-A `[measured]` an older editor wrote (`forward` and `arcade`: one run, in one car) is still read; it fills nothing, and the Stage details window asks for the stage to be timed again.
-
 <!-- example: stage mod=my_stages id=measured -->
 
 ```toml
