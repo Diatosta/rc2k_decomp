@@ -84,6 +84,14 @@ What a player needs:
   lobby others are in is not something to do on a click in another window. A game started by the
   invitation takes the lobby from the launch argument `+connect_lobby <id>`, followed once the
   menus are reached. While in a lobby the status line shown to friends says you are in a network race.
+- **Large transfers** (the host's mods a joiner takes) go over Steam as over TCP/IP: Steam holds at
+  most half a megabyte not yet sent on a connection, and the sender waits for room as the line
+  carries it, so a slow line takes longer but is not cut. A connection that takes nothing for
+  15 seconds is ended. While a machine takes the mods, the host keeps it in the session whatever
+  the time (the joiner gives up after 20 minutes).
+- **Why a Steam connection ended** is in both machines' logs (`net: steam: connection N ended:
+  Steam end reason R (...): text`, or `closed here: ...` on the machine that ended it), and a
+  joiner that loses the host while it takes the mods is told Steam's reason in the notice.
 - The Steam list and the TCP/IP list are separate: a Steam host is not found by a TCP/IP join.
 - Two Steam accounts are needed to try a game: one machine cannot join its own lobby.
 

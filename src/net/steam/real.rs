@@ -8,6 +8,7 @@ use crate::net::dp_session::{Desc, Session, Wire, protocol_tag};
 use crate::platform::ffi::steam::Flat;
 use rc2k_core::net::error::NetError;
 use rc2k_core::net::steam_callbacks::{self as callbacks, id};
+use rc2k_core::net::steam_send;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +24,8 @@ const STEP_WAIT: Duration = Duration::from_secs(15);
 const LOBBY_MOST: u32 = 16;
 /// The most lobbies one search asks for.
 const SEARCH_MOST: u32 = 50;
+/// `EResult::k_EResultNoConnection`: what a send on a connection already taken away gives.
+const RESULT_NO_CONNECTION: i32 = 3;
 
 /// What a listen socket tells the host's thread.
 enum ListenEvent {
@@ -182,6 +185,17 @@ pub fn available() -> bool {
 /// A relay connection, closed when dropped.
 struct Connection(u32);
 
+impl Connection {
+    /// Closes the connection with `why` for the other machine.
+    fn close_on_fault(self, why: &str) {
+        if let Some(steam) = state() {
+            steam.flat.close_on_fault(self.0, why);
+        }
+        // closed: the drop has nothing more to close
+        std::mem::forget(self);
+    }
+}
+
 impl Drop for Connection {
     fn drop(&mut self) {
         if let Some(steam) = state() {
@@ -233,6 +247,8 @@ struct Link {
     conn: Mutex<Option<Connection>>,
     inbox: Inbox,
     ended: AtomicBool,
+    /// Why the connection ended, once it has (for the log and the player).
+    why: Mutex<Option<String>>,
     /// Leaves the lobby when the connection goes (a joined machine's).
     _lobby: Option<LobbyGuard>,
 }
@@ -248,36 +264,63 @@ impl Link {
             return false;
         };
         steam.flat.receive(c.0, &mut |m| self.inbox.put(m));
-        let over = !steam
-            .flat
-            .state(c.0)
-            .is_some_and(callbacks::ConnectionState::is_live);
+        let ended = steam.flat.ended(c.0);
+        let over = !ended.as_ref().is_some_and(|(state, _)| state.is_live());
         if over {
             // what arrived with the end is taken first
             steam.flat.receive(c.0, &mut |m| self.inbox.put(m));
+            let why = match ended {
+                Some((state, end)) => format!("{end} (state {state:?})"),
+                None => "Steam no longer knows the connection".to_owned(),
+            };
+            log(&format!("connection {} ended: {why}", c.0));
+            self.note_why(why);
             self.ended.store(true, Ordering::SeqCst);
             self.inbox.end();
         }
         !over
     }
 
-    fn close(&self) {
+    /// Keeps the first reason the connection ended for.
+    fn note_why(&self, why: String) {
+        self.why
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_or_insert(why);
+    }
+
+    /// Closes the connection; `fault` tells the other machine (and this one's log) why, when it
+    /// is closed for a fault and not as the session ends.
+    fn close(&self, fault: Option<String>) {
         self.ended.store(true, Ordering::SeqCst);
         self.inbox.end();
-        // dropping the connection closes it
-        drop(
-            self.conn
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take(),
-        );
+        let conn = self
+            .conn
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let Some(conn) = conn else { return };
+        if let Some(fault) = fault {
+            log(&format!("connection {} closed here: {fault}", conn.0));
+            self.note_why(format!("closed here: {fault}"));
+            conn.close_on_fault(&fault);
+        }
+        // else dropping the connection closes it
     }
 }
+
+/// The shortest time a write waits for room before the connection is given up: Steam's relay
+/// may pause while it finds a new route, and Steam ends a connection to a machine that is gone
+/// by itself (after about ten seconds).
+const STALL_LEAST: Duration = Duration::from_secs(15);
 
 /// A handle on a relay connection, as the session's transport.
 struct SteamWire {
     link: Arc<Link>,
     read_limit: Arc<Mutex<Option<Duration>>>,
+    write_limit: Arc<Mutex<Option<Duration>>>,
+    /// Why the last write failed (the connection is closed with it).
+    fault: Arc<Mutex<Option<String>>>,
 }
 
 impl SteamWire {
@@ -286,6 +329,7 @@ impl SteamWire {
             conn: Mutex::new(Some(conn)),
             inbox: Inbox::default(),
             ended: AtomicBool::new(false),
+            why: Mutex::new(None),
             _lobby: lobby,
         });
         if let Some(steam) = state() {
@@ -298,6 +342,8 @@ impl SteamWire {
         SteamWire {
             link,
             read_limit: Arc::new(Mutex::new(None)),
+            write_limit: Arc::new(Mutex::new(None)),
+            fault: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -313,21 +359,44 @@ impl Read for SteamWire {
 }
 
 impl Write for SteamWire {
-    /// One write is one reliable message: the session writes a frame at a time.
+    /// One write is one reliable message: the session writes a frame at a time. While Steam
+    /// holds as much unsent as it may, the write waits for room as a socket's does (the
+    /// connection's lock is taken only for each try, so the pump goes on meanwhile).
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        let conn = self
-            .link
-            .conn
+        let stall_most = self
+            .write_limit
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let (Some(c), Some(steam)) = (conn.as_ref(), state()) else {
-            return Err(std::io::ErrorKind::BrokenPipe.into());
-        };
-        steam
-            .flat
-            .send(c.0, data)
-            .map_err(|e| std::io::Error::other(format!("Steam result {e}")))?;
-        Ok(data.len())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .map(|limit| limit.max(STALL_LEAST));
+        let link = &self.link;
+        let sent = steam_send::send_waiting(
+            || {
+                let conn = link
+                    .conn
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                match (conn.as_ref(), state()) {
+                    (Some(c), Some(steam)) => steam.flat.send(c.0, data),
+                    _ => RESULT_NO_CONNECTION,
+                }
+            },
+            || link.ended.load(Ordering::SeqCst),
+            stall_most,
+            Instant::now,
+            std::thread::sleep,
+        );
+        match sent {
+            Ok(()) => Ok(data.len()),
+            Err(steam_send::SendFailure::Ended) => Err(std::io::ErrorKind::BrokenPipe.into()),
+            Err(failure) => {
+                let why = format!("a message of {} bytes was not sent: {failure}", data.len());
+                *self
+                    .fault
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(why.clone());
+                Err(std::io::Error::other(why))
+            }
+        }
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -340,12 +409,27 @@ impl Wire for SteamWire {
         Ok(Box::new(SteamWire {
             link: self.link.clone(),
             read_limit: self.read_limit.clone(),
+            write_limit: self.write_limit.clone(),
+            fault: self.fault.clone(),
         }))
     }
 
     fn shutdown(&self) -> std::io::Result<()> {
-        self.link.close();
+        let fault = self
+            .fault
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        self.link.close(fault);
         Ok(())
+    }
+
+    fn end_reason(&self) -> Option<String> {
+        self.link
+            .why
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     fn set_read_timeout(&self, limit: Option<Duration>) -> std::io::Result<()> {
@@ -356,7 +440,11 @@ impl Wire for SteamWire {
         Ok(())
     }
 
-    fn set_write_timeout(&self, _limit: Option<Duration>) -> std::io::Result<()> {
+    fn set_write_timeout(&self, limit: Option<Duration>) -> std::io::Result<()> {
+        *self
+            .write_limit
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = limit;
         Ok(())
     }
 }
