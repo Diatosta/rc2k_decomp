@@ -22,7 +22,8 @@ use super::EditError;
 use super::face_pictures::tile_corners;
 use super::image::{Point, UNIT};
 use super::junction_middle;
-use super::land_ease::{LandAlong, LandCut};
+use super::junction_remesh::{self, ZoneKind};
+use super::land_ease::{Land, LandAlong, LandCut};
 use super::lines::Line;
 use super::look::Look;
 use super::new_stage::HEIGHT;
@@ -1469,6 +1470,14 @@ fn wedge_tiles(
 /// and faces.
 pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Report), EditError> {
     let n = input.laid.len();
+    let final_ground = FinalGround {
+        land: Land::new(input.laid.iter().map(|r| r.land.clone()).collect()),
+        kept: input
+            .laid
+            .iter()
+            .flat_map(|r| r.kept.iter().copied())
+            .collect(),
+    };
     let mut offsets = Vec::with_capacity(n);
     let mut points: Vec<Point> = Vec::new();
     for l in input.laid {
@@ -1773,6 +1782,7 @@ pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Repo
         };
         lay_patch(
             input,
+            &final_ground,
             &tiles,
             &fixed_at,
             &offsets,
@@ -2250,10 +2260,20 @@ type Made = (
     Option<PictureCorners>,
 );
 
+/// The land the roads' ground is laid on once the junctions are laid (every corner used by ground
+/// faces alone takes its height there, but the corners kept as they are): the junctions' re-mesh
+/// lays its points of the ground on it.
+struct FinalGround {
+    land: Land,
+    kept: BTreeSet<(i32, i32)>,
+}
+
 /// One patch laid: the faces that replace its tiles, with the face and the picture corners each
 /// has, and the points they need added to `points`.
+#[allow(clippy::too_many_arguments)] // the patch's tiles, kept corners and ground, and three outputs
 fn lay_patch(
     input: &Input,
+    final_ground: &FinalGround,
     tiles: &[Tile],
     fixed_at: &BTreeMap<Pt, (usize, u32)>,
     offsets: &[u32],
@@ -2607,6 +2627,57 @@ fn lay_patch(
             p.y as i32,
         ]);
     }
+    // The places whose cells came out badly shaped (needles, fans, slivers), laid again: points
+    // are added inside them and on the ground's edges, each at the height of the surface as laid
+    // there; no corner there is moves.
+    let vertices = {
+        let kinds: Vec<ZoneKind> = cells
+            .iter()
+            .map(|(r, _)| match tiles[*r as usize].band {
+                Band::Kerb | Band::Sidewalk | Band::Water => ZoneKind::Kept,
+                Band::Ground => ZoneKind::Ground,
+                Band::Road | Band::Verge => ZoneKind::Inner,
+            })
+            .collect();
+        let mut at = vertices;
+        // (A corner of no cell has no height and is never read.)
+        let mut up: Vec<f64> = at
+            .iter()
+            .map(|p| {
+                ids.get(p)
+                    .map_or(0.0, |&i| f64::from(points[i as usize][1]))
+            })
+            .collect();
+        let had = at.len();
+        let first_corner: Vec<Pt> = cells
+            .iter()
+            .map(|(r, _)| grid(tiles[*r as usize].pts[0]))
+            .collect();
+        junction_remesh::even_out(
+            &mut at,
+            &mut up,
+            &mut cells,
+            &kinds,
+            &first_corner,
+            f64::from(UNIT),
+            &junction_remesh::Ground {
+                height: &|p| {
+                    (!final_ground.kept.contains(&(p.x as i32, p.y as i32))).then(|| {
+                        (f64::from(HEIGHT) + final_ground.land.height(metres_of(p)))
+                            * f64::from(UNIT)
+                    })
+                },
+                outside: &|p| fixed_at.contains_key(&p),
+            },
+        );
+        for (&p, &h) in at[had..].iter().zip(&up[had..]) {
+            ids.entry(p).or_insert_with(|| {
+                points.push([p.x as i32, h.round() as i32, p.y as i32]);
+                (points.len() - 1) as u32
+            });
+        }
+        at
+    };
     // The road surface of the patch, piece by piece, with the road it is of: a weaker road's
     // surface fades into a stronger road's of another picture where it ends on it.
     let surfaces: Vec<RoadPiece> = cells
@@ -4641,20 +4712,6 @@ mod tests {
         );
     }
 
-    /// The verge slivers the fork at -15 degrees on the 100 m bend leaves (see below), as measured.
-    const FORK_ON_BEND_SLIVERS: [Sliver; 2] = [
-        Sliver {
-            band: Some(Band::Verge),
-            width_mm: 4,
-            long_cm: 401,
-        },
-        Sliver {
-            band: Some(Band::Verge),
-            width_mm: 9,
-            long_cm: 401,
-        },
-    ];
-
     #[test]
     fn junctions_on_a_bent_road_are_laid() {
         let mut bad = Vec::new();
@@ -4670,26 +4727,12 @@ mod tests {
                 // (The needles left are thin faces between a cut across one road and the edge of
                 // the other where they are within a few decimetres of one another.)
                 let allow = 2;
-                let found = |known| {
-                    report_knowing(
-                        &format!("bend {radius} m turning {turn}, side road at {angle}"),
-                        roads.clone(),
-                        p,
-                        allow,
-                        known,
-                    )
-                };
-                // (The fork at -15 degrees on the 100 m bend, whose arms follow their roads,
-                // leaves two verge slivers at its narrow inside corner, which is sharp (no arc):
-                // the verges' outer corner there is laid from either arm's side, and the two lie
-                // a centimetre and a half apart, further than corners are welded at. An open
-                // item; exactly these two are let through, no other sliver.)
-                let known: &[Sliver] = if (radius, turn, angle) == (100.0, 40.0, -15.0) {
-                    &FORK_ON_BEND_SLIVERS
-                } else {
-                    &[]
-                };
-                bad.extend(found(known));
+                bad.extend(report(
+                    &format!("bend {radius} m turning {turn}, side road at {angle}"),
+                    roads.clone(),
+                    p,
+                    allow,
+                ));
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -5169,7 +5212,8 @@ mod tests {
     /// their roads: every junction's middle is laid anew; when the land that follows a road came
     /// to hold the road's height out to its width, laid there; and when a junction's middle came to
     /// take the picture most of its arms have: the pieces of a road run no longer fade into one
-    /// another, at a square corner and at a T.)
+    /// another, at a square corner and at a T; and when the junctions' badly shaped faces came to
+    /// be laid again evenly shaped, and a fork's sharp corner to be one corner for both arms.)
     #[test]
     fn the_owners_tracks_with_line_wide_settings_build_the_same_stage() {
         // (The lines of each that were built, as the file had them, stay built when read.)
@@ -5177,19 +5221,19 @@ mod tests {
             (
                 "1219",
                 include_str!("testdata/owner_track_1219_lines.toml"),
-                0x51a5_50db,
+                0x6e8d_6ed4,
                 16,
             ),
             (
                 "1218",
                 include_str!("testdata/owner_track_1218_lines.toml"),
-                0x58a7_e310,
+                0xe45c_8933,
                 15,
             ),
             (
                 "1214",
                 include_str!("testdata/owner_track_1214_lines.toml"),
-                0xadac_ea76,
+                0x7944_e622,
                 7,
             ),
         ] {
@@ -5232,8 +5276,9 @@ mod tests {
             .collect();
         // (The check is of the stage as the builder laid it with the two settings on the line,
         // taken again when the land that follows a road came to hold the road's height out to its
-        // width, and when a junction's middle came to take the picture most of its arms have.)
-        assert_eq!(pack_check(&build_all(&roads)), 0x25df_88d8);
+        // width, when a junction's middle came to take the picture most of its arms have, and when
+        // the junctions' badly shaped faces came to be laid again evenly shaped.)
+        assert_eq!(pack_check(&build_all(&roads)), 0x0b5e_13af);
     }
 
     /// How far the picture of a band (the ground, a verge) is drawn out of shape on each face of it
@@ -5324,6 +5369,42 @@ mod tests {
             return Vec::new();
         };
         found.into_iter().map(|(m, l)| (m, l / mid)).collect()
+    }
+
+    /// How many of the faces `drawn` whose middle is where `near` says are badly shaped by the
+    /// limits of the junctions' re-mesh (least corner, widest corner of a quad, aspect).
+    fn badly_shaped_near(b: &Built, drawn: &[u32], near: impl Fn(f64, f64) -> bool) -> usize {
+        drawn
+            .iter()
+            .filter(|&&n| {
+                let f = &b.image.faces[n as usize];
+                let c = b.image.corner_numbers(f);
+                let mut ring: Vec<Pt> = c
+                    .iter()
+                    .map(|&q| {
+                        let p = b.image.points[q as usize];
+                        Pt::new(i64::from(p[0]), i64::from(p[2]))
+                    })
+                    .collect();
+                if ring.len() == 4 {
+                    ring.swap(2, 3);
+                }
+                ring.dedup();
+                if ring.len() < 3 {
+                    return false;
+                }
+                let n = ring.len() as f64;
+                let mx = ring.iter().map(|p| p.x as f64).sum::<f64>() / n / f64::from(UNIT);
+                let mz = ring.iter().map(|p| p.y as f64).sum::<f64>() / n / f64::from(UNIT);
+                if !near(mx, mz) {
+                    return false;
+                }
+                let (least, most, aspect) = junction_remesh::shape(&ring);
+                least < junction_remesh::LEAST_ANGLE
+                    || (ring.len() == 4 && most > junction_remesh::MOST_QUAD_ANGLE)
+                    || aspect > junction_remesh::MOST_ASPECT
+            })
+            .count()
     }
 
     /// The area of a face too small for its picture to be seen, in square metres.
@@ -5717,13 +5798,42 @@ mod tests {
             .map(|p| p.at)
             .collect();
         eprintln!(
-            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground upright stretch stretched-faces verge-stretch verge-stretched"
+            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground upright stretch stretched-faces verge-stretch verge-stretched badly-shaped"
         );
         for name in ["patch"] {
             let b = build_all(&roads);
             let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
                 .filter(|&n| is_drawn(&b.image.faces[n as usize]))
                 .collect();
+            // (P1_DUMP=file writes the triangles of every drawn face, its band and its corners
+            // in metres, x z y, a line each: to compare two builds' surfaces.)
+            if let Ok(path) = std::env::var("P1_DUMP") {
+                let mut out = String::new();
+                for &n in &drawn {
+                    let f = &b.image.faces[n as usize];
+                    let c: Vec<[f64; 3]> = b
+                        .image
+                        .corner_numbers(f)
+                        .iter()
+                        .map(|&q| {
+                            b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT))
+                        })
+                        .collect();
+                    let tris: Vec<[usize; 3]> = if c.len() == 4 && c[2] != c[3] {
+                        vec![[0, 1, 2], [1, 3, 2]]
+                    } else {
+                        vec![[0, 1, 2]]
+                    };
+                    for t in tris {
+                        out.push_str(&format!("{:?}", b.bands.get(n as usize)));
+                        for k in t {
+                            out.push_str(&format!(" {} {} {}", c[k][0], c[k][2], c[k][1]));
+                        }
+                        out.push('\n');
+                    }
+                }
+                std::fs::write(&path, out).unwrap();
+            }
             let overlaps = j::all_overlaps(&b);
             let turned = turned_over(&b);
             let cracks = t_cracks(&b);
@@ -5899,8 +6009,9 @@ mod tests {
                 };
                 let (worst, many) = measure(Band::Ground);
                 let (verge_worst, verge_many) = measure(Band::Verge);
+                let shapes = badly_shaped_near(&b, &drawn, |x, z| within(x, z, 40.0));
                 eprintln!(
-                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3} {:7} {worst:7.2} {many:4} {verge_worst:7.2} {verge_many:4}",
+                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3} {:7} {worst:7.2} {many:4} {verge_worst:7.2} {verge_many:4} {shapes:5}",
                     at[0],
                     at[1],
                     gaps.len(),
