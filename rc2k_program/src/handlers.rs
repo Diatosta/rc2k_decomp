@@ -104,6 +104,7 @@ use crate::editor::calls::{
 use crate::editor::mode::ModeSpec;
 use crate::editor::ops::{Op, ops_reply};
 use crate::editor::overlay3::{Overlay3Cmd, OverlayIn, overlay_reply};
+use crate::editor::places::{ModePlace, PlacesIn, places_reply};
 use crate::event::Event;
 use crate::guest::Failure;
 use crate::hud::{HudFrameIn, HudInput, HudInputs};
@@ -286,6 +287,9 @@ type OpsFunction<I> = fn(I) -> Result<Vec<Op>, Failure>;
 /// An editor mode's function that draws its overlays.
 type OverlayFunction = fn(OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure>;
 
+/// An editor mode's function that lists its places.
+type PlacesFunction = fn(PlacesIn) -> Result<Vec<ModePlace>, Failure>;
+
 /// The functions of one editor mode, one for each of the editor's events; `None` where the
 /// mode gave none.
 #[derive(Clone, Copy, Default)]
@@ -298,6 +302,7 @@ pub(crate) struct EditorFunctions {
     panel: Option<fn(PanelIn) -> Result<Page, Failure>>,
     panel_event: Option<OpsFunction<PanelEventIn>>,
     overlay: Option<OverlayFunction>,
+    places: Option<PlacesFunction>,
 }
 
 impl EditorFunctions {
@@ -339,6 +344,12 @@ impl EditorFunctions {
                 )?;
                 overlay_reply(&function(overlay)?).map_err(|e| does_not_fit("the overlay", e))
             }
+            EditorCallIn::Places(asked) => {
+                let function = self.places.ok_or(
+                    "the mode has places and no function that lists them (EditorMode::places)",
+                )?;
+                places_reply(&function(asked)?).map_err(|e| does_not_fit("the places", e))
+            }
         }
     }
 }
@@ -378,6 +389,10 @@ impl EditorFunctions {
                 !spec.overlays.is_empty() && self.overlay.is_none(),
                 "overlays and no EditorMode::overlay",
             ),
+            (
+                spec.places.is_some() && self.places.is_none(),
+                "places and no EditorMode::places",
+            ),
         ];
         needs
             .into_iter()
@@ -390,15 +405,16 @@ impl EditorFunctions {
 /// [`Handlers::editor_mode`] takes.
 ///
 /// The [`ModeSpec`] says what the mode is (its documents, kinds of entry, tools, commands,
-/// panel sections and overlays); the methods here give the function for each of the editor's
+/// panel sections, overlays and places); the methods here give the function for each of the editor's
 /// events ([`EditorEvent`](crate::editor::event::EditorEvent)). An event that may change the
 /// document (opening, a tool, a command, a pick of a popup menu, an edit of the editor's own,
 /// a panel's widget) answers the list of changes ([`Op`]); with no function for it nothing
 /// changes. What the mode makes needs its function: tools [`EditorMode::tool`], commands
 /// [`EditorMode::command`], edits taken over ([`HostEdits`](crate::editor::mode::HostEdits))
-/// [`EditorMode::translate`], panel sections [`EditorMode::panel`] and overlays
-/// [`EditorMode::overlay`]; `init` fails without it, and the program does not start. A mode whose
-/// answer shows a popup menu needs [`EditorMode::menu_pick`], or the call fails.
+/// [`EditorMode::translate`], panel sections [`EditorMode::panel`], overlays
+/// [`EditorMode::overlay`] and places [`EditorMode::places`]; `init` fails without it, and the
+/// program does not start. A mode whose answer shows a popup menu needs
+/// [`EditorMode::menu_pick`], or the call fails.
 ///
 /// ```
 /// use rc2k_program::editor::calls::OpenIn;
@@ -492,6 +508,13 @@ impl EditorMode {
     /// ([`EditorEvent::Overlay`](crate::editor::event::EditorEvent::Overlay)).
     pub fn overlay(&mut self, function: fn(OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure>) {
         self.functions.overlay = Some(function);
+    }
+
+    /// The function that lists the mode's places for the player to go to
+    /// ([`EditorEvent::Places`](crate::editor::event::EditorEvent::Places)); the mode's
+    /// [`ModeSpec::places`] says it has them ([`places`](crate::editor::places)).
+    pub fn places(&mut self, function: fn(PlacesIn) -> Result<Vec<ModePlace>, Failure>) {
+        self.functions.places = Some(function);
     }
 }
 

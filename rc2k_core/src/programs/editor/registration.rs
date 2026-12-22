@@ -308,7 +308,11 @@ fn check_panels_and_overlays(mode: &ModeSpec, id: &str) -> Result<(), Refusal> {
         "panel sections",
         mode.panels.iter().map(|p| p.id.as_str()),
     )?;
-    unique(id, "overlays", mode.overlays.iter().map(|o| o.id.as_str()))
+    unique(id, "overlays", mode.overlays.iter().map(|o| o.id.as_str()))?;
+    if let Some(places) = &mode.places {
+        check_text("places title", &places.title, MAX_LABEL_CHARS, false, false)?;
+    }
+    Ok(())
 }
 
 /// Checks a document's file name template: a relative path in the mod's data area, lower case,
@@ -364,6 +368,7 @@ mod tests {
     use rc2k_program::editor::entry::{Field, Phase};
     use rc2k_program::editor::keys::{CTRL, KeyCode};
     use rc2k_program::editor::mode::*;
+    use rc2k_program::editor::places::PlacesSpec;
     use rc2k_program::wire::Out;
 
     fn mode() -> ModeSpec {
@@ -409,6 +414,7 @@ mod tests {
             }],
             panels: vec![],
             overlays: vec![],
+            places: Some(PlacesSpec::new("Go to a join")),
             host_edits: HostEdits(0),
         }
     }
@@ -453,6 +459,18 @@ mod tests {
             m.overlays[0].tip = long.clone();
         });
         assert!(why.contains("overlay tooltip"), "{why}");
+    }
+
+    #[test]
+    fn an_empty_or_two_line_places_title_is_refused() {
+        let why = refused(mode(), |m| m.places = Some(PlacesSpec::new("")));
+        assert!(why.contains("places title"), "{why}");
+        let why = refused(mode(), |m| m.places = Some(PlacesSpec::new("a\nb")));
+        assert!(why.contains("places title"), "{why}");
+        let why = refused(mode(), |m| {
+            m.places = Some(PlacesSpec::new("x".repeat(MAX_LABEL_CHARS + 1)));
+        });
+        assert!(why.contains("places title"), "{why}");
     }
 
     #[test]

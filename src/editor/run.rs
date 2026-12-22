@@ -192,6 +192,8 @@ pub(super) mod key {
     pub const LEFT: usize = 0x68;
     pub const RIGHT: usize = 0x69;
     pub const DOWN: usize = 0x6B;
+    pub const PAGE_UP: usize = 0x67;
+    pub const PAGE_DOWN: usize = 0x6C;
 }
 
 /// The race's steps in a second (the step clock counts hundredths).
@@ -2525,6 +2527,12 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
     if !control {
         if pressed(key::N) {
             run_command(editor, Cmd::ItemPanel);
+        }
+        if pressed(key::PAGE_DOWN) {
+            run_command(editor, Cmd::NextPlace);
+        }
+        if pressed(key::PAGE_UP) {
+            run_command(editor, Cmd::PreviousPlace);
         }
         if pressed(key::T) {
             run_command(editor, Cmd::Shelf);

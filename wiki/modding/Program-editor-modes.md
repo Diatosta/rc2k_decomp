@@ -167,6 +167,52 @@ Ids are names of letters, digits, `_` and `-`, at most 32 bytes.
   Ctrl+S, Z, Y, W, F, T, E and D; Ctrl+0; Alt+H (shows the hidden faces) and Alt+A (lets go of the selection). (Ctrl+Space, the command palette, cannot be named: a key is a letter, a digit or F1 to F12; a mode's tools and commands are listed in the palette and the right-click menu with their keys.) (P and Ctrl+J are the editor's too, but a mode with a command on one of them has
   it while the mode is open.) A key on one of them, or on two specs of one mode, refuses the program.
 
+### Places
+
+A mode may list **places** of its course for the player to go to: the join editor lists the joins of a connected
+course, the markers sample its markers. The game knows nothing of what a place is; the program decides what it lists.
+The mode says it has places with `ModeSpec::places = Some(PlacesSpec::new("Go to a join"))` (the title of the list,
+1 to 64 characters) and gives `EditorMode::places` a function (a mode with places and no function refuses the program at
+its start). While the mode is open the game calls it (`editor.places`) when the mode opens, and again whenever the
+document or the course changed and has been left alone for a moment; the function answers the list:
+
+```rust
+use rc2k_program::editor::places::{ModePlace, PlacesIn};
+use rc2k_program::guest::Failure;
+
+/// A course unit is 1/65 536 of a metre.
+const UNIT: i32 = 65_536;
+
+fn places(_asked: PlacesIn) -> Result<Vec<ModePlace>, Failure> {
+    // "Join 41-42" at the first stage's finish, looking 30 m on along the road, with a note.
+    let mut join = ModePlace::new("Join 41-42", [120 * UNIT, 0, 40 * UNIT], [150 * UNIT, 0, 40 * UNIT]);
+    join.note = "3 entries".into();
+    Ok(vec![join])
+}
+```
+
+| `ModePlace` field | What it is |
+| --- | --- |
+| `name` | The name in the list and on the map, 1 to 64 characters, plain text, **each place's its own** (the editor keeps the place gone to last by it) |
+| `at` | The place, in course units |
+| `toward` | A place the view looks toward from `at` (along the road), in course units; the same x and z as `at` is no direction (the camera keeps its heading) |
+| `note` | A few words beside the name ("3 entries"), at most 40 characters; may be empty |
+
+The editor shows them, in the order given: a list as the first of the Item panel's sections, under the title, each
+row a **go** button, the name and the note (with **Previous** and **Next** above it); a mark with the name at each place
+on the map window (Shift+M), a click on a mark going there; and the keys PageDown and PageUp (the commands Next place and
+Previous place of the palette) for the next and the previous place. Going to a place puts the camera 24 m behind `at`
+(on the line from `toward` through it) and 10 m above it, looking down at it, so that the way on lies ahead in the
+picture. The place gone to last on each course (the mode and its target) is kept in `var/rc2k_editor_places.toml`; when
+the mode opens on that course again the editor goes back to it once the first list has come.
+
+`PlacesIn` holds the document's and the course's revisions the list is asked for; the function asks the game for the
+rest (the document's entries, the route's checkpoints) with queries, as an overlay's does. The answer is checked as a
+whole: more than 256 places (`MAX_EDITOR_PLACES`), a name that is empty, too long, not plain or the same as another
+place's, a note of more than 40 characters (`MAX_EDITOR_PLACE_NOTE_CHARS`), or a place more than `MAX_EDITOR_COORDINATE`
+from 0 fails the call, and the list then shows why. A mode in the raw form answers `editor.places` with
+`places::places_reply(&list)`.
+
 ### Host edits
 
 `HostEdits` is a set of bits for the editor's own tools. On a built course those tools do not change the course (the
@@ -197,7 +243,7 @@ course only on the course built for it ("works on the course its mod's builder m
 
 ## Events
 
-The editor's events are numbered 32 to 41 and are of the presentation class. The function the game calls is the one the
+The editor's events are numbered 32 to 42 and are of the presentation class. The function the game calls is the one the
 mode's `EditorMode` was given for the event (the method of the same name, in the third column).
 
 | Event | Code | Method | Given | Answers |
@@ -210,6 +256,7 @@ mode's `EditorMode` was given for the event (the method of the same name, in the
 | `editor.panel` | 39 | `panel` | `PanelIn`: the section, the two revisions, the entries chosen | a `Page` |
 | `editor.panel_event` | 40 | `panel_event` | `PanelEventIn`: the section, the widget's token, the `PageValue` | ops |
 | `editor.overlay` | 41 | `overlay` | `OverlayIn`: the overlay's id and the three revisions | a drawing |
+| `editor.places` | 42 | `places` | `PlacesIn`: the document's and the course's revisions | the places ([Places](#places)) |
 
 - The revisions in `PanelIn` and `OverlayIn` count how many times the course, the document and the selection changed.
 - `editor.open` comes once, when the mode opens on a target, after its documents are read.
@@ -559,6 +606,7 @@ What the game does with the second phase's result:
 | Ops of a call, bytes of a group | 2048, 1 MB |
 | Status line, selection | 128 characters, 8192 |
 | Popup items | 16 |
+| Places of a mode, note of a place | 256, 40 characters |
 | Output of an editor call | 1 MB |
 | Queries and bytes of a call | 64 and 8 MiB |
 | Faces, points of a query of a run or a circle | 2048, 4096 |

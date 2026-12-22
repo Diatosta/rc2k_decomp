@@ -71,6 +71,7 @@ pub mod message_log;
 pub mod mod_choice;
 pub mod mod_folder;
 pub mod mod_presets;
+pub mod mode_places;
 pub mod new_stage;
 pub mod next_steps;
 pub mod object_groups;

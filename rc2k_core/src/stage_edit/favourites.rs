@@ -136,6 +136,8 @@ pub fn applies(cmd: Cmd, clicked: Clicked) -> bool {
         | Cmd::WholeStage
         | Cmd::MapWindow
         | Cmd::ShowProblem
+        | Cmd::NextPlace
+        | Cmd::PreviousPlace
         | Cmd::BehindCar
         | Cmd::FasterFlying
         | Cmd::SlowerFlying

@@ -30,6 +30,7 @@ use rc2k_program::editor::calls::{
 use rc2k_program::editor::fade;
 use rc2k_program::editor::ops::{Op, ops_reply};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, overlay_reply};
+use rc2k_program::editor::places::{ModePlace, places_reply};
 use rc2k_program::editor::query::{
     CameraRecord, CheckpointRecord, EditorAnswer, EditorItem, EditorQuery, EntryRecord, FaceRecord,
     Info, NO_CORNER, PointRecord, SelectionRecord,
@@ -2653,9 +2654,9 @@ fn route_at(revision: u32) -> Result<Rc<RouteFrame>, String> {
     Ok(frame)
 }
 
-/// The document's entries that wait for the course's build (the game marks them), the newest first.
-fn waiting_entries() -> Result<Vec<EntryRecord>, String> {
-    let mut waiting = Vec::new();
+/// Every entry of the document, in its order.
+fn document_entries() -> Result<Vec<EntryRecord>, String> {
+    let mut entries = Vec::new();
     let mut start = 0;
     loop {
         let answer = ask::<EntryRecord>(&EditorQuery::Document {
@@ -2665,14 +2666,74 @@ fn waiting_entries() -> Result<Vec<EntryRecord>, String> {
         })
         .map_err(|e| format!("the document: {e}"))?;
         let read = answer.items.len() as u32;
-        waiting.extend(answer.items.into_iter().filter(|e| e.waiting));
+        entries.extend(answer.items);
         start += read;
         if read == 0 || start >= answer.header.total {
             break;
         }
     }
+    Ok(entries)
+}
+
+/// The document's entries that wait for the course's build (the game marks them), the newest first.
+fn waiting_entries() -> Result<Vec<EntryRecord>, String> {
+    let mut waiting: Vec<EntryRecord> = document_entries()?
+        .into_iter()
+        .filter(|e| e.waiting)
+        .collect();
     waiting.reverse();
     Ok(waiting)
+}
+
+/// The course's joins as the editor's places (the reply of `editor.places`; `revision`: the
+/// course's revision the call is for): in the order driven, each seen from its first stage's
+/// finish along the road, with the count of the document's entries filed under it.
+fn join_places(revision: u32) -> Result<Vec<u8>, String> {
+    let course = course()?;
+    let frame = route_at(revision)?;
+    let joins = course.tags.len().saturating_sub(1);
+    let mut counts = vec![0u32; joins];
+    for record in document_entries()? {
+        // An entry that does not decode is not under any join (as in the waiting overlay).
+        let Ok(doc) = doc_entries::decode(record.kind, &record.payload) else {
+            continue;
+        };
+        for place in join_places_of(&doc, &course.ids, &course.ways) {
+            if let Some(count) = counts.get_mut(place) {
+                *count += 1;
+            }
+        }
+    }
+    let units = |p: [f64; 3]| p.map(|m| (m * UNITS).round() as i32);
+    let mut places: Vec<ModePlace> = Vec::with_capacity(joins);
+    for (join, &count) in counts.iter().enumerate() {
+        let (Some([first, second]), Some((at, toward))) =
+            (frame.stages_of(join), frame.join_view(join))
+        else {
+            return Err(format!("the route has no join {}", join + 1));
+        };
+        let mut place = ModePlace::new(join_name(first, second, &places), units(at), units(toward));
+        place.note = match count {
+            1 => "1 entry".to_owned(),
+            n => format!("{n} entries"),
+        };
+        places.push(place);
+    }
+    places_reply(&places).map_err(|e| format!("the places do not fit: {e:?}"))
+}
+
+/// The name of the join from stage `first` to `second`: "Join 41-42", with the time it comes in
+/// the course after it when the course has that join already ("Join 41-42 (2)").
+fn join_name(first: u32, second: u32, before: &[ModePlace]) -> String {
+    let name = format!("Join {first}-{second}");
+    let taken = |n: &str| before.iter().any(|p| p.name == n);
+    let mut again = name.clone();
+    let mut time = 1;
+    while taken(&again) {
+        time += 1;
+        again = format!("{name} ({time})");
+    }
+    again
 }
 
 /// What each entry that waits for the course's build will do, drawn where it will be: the reply of
@@ -2780,6 +2841,7 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
             return waiting_drawing(o.course_revision);
         }
         EditorCallIn::Overlay(_) => return drawing(),
+        EditorCallIn::Places(asked) => return join_places(asked.course_revision),
         // A call a later game adds: the mode does nothing for it.
         _ => Vec::new(),
     };
@@ -2789,6 +2851,25 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_join_the_course_takes_again_is_named_with_its_time() {
+        let mut places = Vec::new();
+        for (a, b) in [(41, 42), (42, 41), (41, 42), (41, 42)] {
+            let name = join_name(a, b, &places);
+            places.push(ModePlace::new(name, [0; 3], [0; 3]));
+        }
+        let names: Vec<&str> = places.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Join 41-42",
+                "Join 42-41",
+                "Join 41-42 (2)",
+                "Join 41-42 (3)"
+            ]
+        );
+    }
 
     #[test]
     fn every_button_has_a_token_that_is_not_zero_and_a_tooltip_state_of_its_own() {

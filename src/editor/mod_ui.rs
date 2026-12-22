@@ -1058,6 +1058,10 @@ pub(super) fn process(o: &Owners<'static>, screen: &Screen, editor: &mut Editor)
         if let Some(call) = call {
             call_for_ops(o, screen, editor, EditorEvent::Open, call);
         }
+        // The new programs list their places anew.
+        if let Some(open) = editor.modes.open.as_mut() {
+            open.places.forget();
+        }
     }
     super::panel::sync_timeline(editor);
     if let Some(program) = editor.program.as_mut()
@@ -1081,6 +1085,7 @@ pub(super) fn process(o: &Owners<'static>, screen: &Screen, editor: &mut Editor)
         handle(o, screen, editor, request);
     }
     refresh_sections(o, screen, editor);
+    super::mode_places::refresh(o, screen, editor);
 }
 
 /// Whether the shelf has a mod mode to offer.
@@ -1332,6 +1337,7 @@ mod tests {
             panels: vec![],
             overlays: vec![],
             host_edits: HostEdits(0),
+            places: None,
         };
         OpenMode::new(
             &Available {
