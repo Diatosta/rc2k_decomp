@@ -1578,6 +1578,7 @@ mod tests {
             face: 5,
             hash: 0,
             kept: false,
+            of: None,
         });
         lines[1].replaced.push(7);
         session.set_lines(&mut image, lines);
@@ -1681,6 +1682,7 @@ mod tests {
                     face,
                     hash: 0,
                     kept,
+                    of: None,
                 })
                 .collect();
             line

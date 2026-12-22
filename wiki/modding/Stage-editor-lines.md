@@ -189,7 +189,10 @@ a line of points on the ground and builds a wall (a fence, a wall, stands or a t
   picture shows a change along the wall. A face a route marker names as its ground is named as face 0 afterwards
   (as for any face taken away; only the computer driver's choice of surface reads it): the message says how many. A line
   that crosses no face it may cut is not solid (the message says so); only faces of the stage's own file are cut, not faces other lines or hand edits
-  added. A fence that is not solid is only drawn.
+  added. A fence that is not solid is only drawn. **Taking the line away** (or Apply again, or joining it to another line) puts
+  the faces it cut back as they were, in whatever order lines are taken away, and Ctrl+Z takes that back too. Where you edited a piece of a
+  cut face by hand (its picture, its corners), that face stays away and all its pieces stay as plain faces, so your work stays and the
+  ground has no hole.
 - **Poles** stand on the ground every *spacing* metres along the line, *offset* to the left of the way it goes (negative: to
   the right), turned along the line plus the **Turn (degrees)** (-180 to 180), or across it with the **Faces across the line** switch. The object is chosen from the same grid as the New object tool's and
   takes a slot of the stage's table as it does.
