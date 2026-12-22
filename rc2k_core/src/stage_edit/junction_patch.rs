@@ -5623,11 +5623,13 @@ mod tests {
     #[test]
     #[ignore = "a measurement, not a check"]
     fn the_owners_junctions_measured() {
-        // (P1_TRACK=1218 measures the track of 18 December in place of the 19 December one.)
-        let file = if std::env::var("P1_TRACK").as_deref() == Ok("1218") {
-            include_str!("testdata/owner_track_1218_lines.toml")
-        } else {
-            include_str!("testdata/owner_track_1219_lines.toml")
+        // (P1_TRACK=1218, 1214 or 1213 measures the track of that day in place of the 19 December
+        // one.)
+        let file = match std::env::var("P1_TRACK").as_deref() {
+            Ok("1218") => include_str!("testdata/owner_track_1218_lines.toml"),
+            Ok("1214") => include_str!("testdata/owner_track_1214_lines.toml"),
+            Ok("1213") => include_str!("testdata/owner_track_1213_lines.toml"),
+            _ => include_str!("testdata/owner_track_1219_lines.toml"),
         };
         let list = crate::stage_edit::edits::EditList::parse(file).unwrap();
         let roads: Vec<(Line, Road)> = list
