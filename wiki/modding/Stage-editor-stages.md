@@ -217,7 +217,8 @@ What the editor does with the notes besides:
   little) ends at the next note's start; an overlap that was there before the Apply is left for you. A note the new
   route cannot take on its own (the start or the finish moved past it: before the first place a note can start, or
   past the route's end) stays where its road took it, red in the window with the reason, and the Apply's message says
-  how many; the stage is not saved until it is moved or deleted.
+  how many; the stage is not saved until it is moved or deleted. The window counts the notes left before the start
+  line and deletes them together with **Delete the notes before the start** (one step: Ctrl+Z brings them back).
 - **Reverse the race direction**: at the Apply after it, the forward notes become the backward ones and the backward
   notes the forward ones, at the same places of the road.
 - **A test drive or a save checks the notes against the course being saved**, as the game's load will: a note the course

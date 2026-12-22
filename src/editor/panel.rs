@@ -397,12 +397,24 @@ fn step_stage(editor: &mut Editor, redo: bool) -> bool {
     // What is picked, named before the step: faces the step takes off are found again by their
     // places (a cut taken back picks the face it was cut from, a cut done again its pieces).
     let names = editor.pick_names().made_from(editor.image.faces.len());
+    let lines_before = editor.session.lines().to_vec();
     let did = if redo {
         editor.session.redo(&mut editor.image)
     } else {
         editor.session.undo(&mut editor.image)
     };
     let did_any = did.is_some();
+    // A step of the lines is named by what it changed (the change done, also when it is undone).
+    let lines_step = (did == Some(Changed::Lines))
+        .then(|| {
+            let (from, to) = if redo {
+                (lines_before.as_slice(), editor.session.lines())
+            } else {
+                (editor.session.lines(), lines_before.as_slice())
+            };
+            rc2k_core::stage_edit::lines_said::changed(from, to)
+        })
+        .flatten();
     let renumbered = matches!(did, Some(Changed::Structure | Changed::Reshaped(_)));
     said(editor, did, "nothing to undo");
     if renumbered {
@@ -417,6 +429,9 @@ fn step_stage(editor: &mut Editor, redo: bool) -> bool {
         if let Some(note) = editor.refind_picks(&names, &|face| kept.get(&face).copied()) {
             editor.message = format!("{}; {note}", editor.message);
         }
+    }
+    if let Some(what) = lines_step {
+        editor.message = format!("{what} (Apply builds the line)");
     }
     if did_any {
         editor.message = format!(

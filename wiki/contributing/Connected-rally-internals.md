@@ -1056,7 +1056,8 @@ The mode's own commands are in the editor's menus, the command palette and the J
   as *Merge corners* entries, with a *Delete a face* entry for a face between them that is left with no area. One step
   of undo.
 - **Barrier run here**, **Drop the wall of trees here**, **Widen the road's land here**, **Light of the land here**:
-  the entries the course is built from, above. The place is measured against the route (`join_frame::RouteFrame`),
+  the entries the course is built from, above, made about the picked face or, with nothing picked, where the camera
+  is; the message says which, the stage's end, the side and the metres, and that Ctrl+Z takes the entry back. The place is measured against the route (`join_frame::RouteFrame`),
   which the program asks the game for (`EditorQuery::Route`; the stage of each checkpoint is its marker face's source).
 - **Changes not built yet** (an overlay of the mode, on by default; the shelf's Mod overlays): until the course is built
   again, each such entry the game marks as waiting (`EntryRecord::waiting`; the newest 12) is drawn where it will be,

@@ -664,6 +664,7 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
         return;
     }
     problems(ui, editor);
+    before_start(ui, editor);
     let [notes, offered] = list_heights(ui, editor, true);
     let top = ui.cursor_pos()[1];
     let used = list(ui, editor, notes) + suggestions(ui, editor, offered);
@@ -779,6 +780,36 @@ fn problems(ui: &Ui, editor: &Editor) {
             format!("The game would refuse the stage: {why}. Saving waits until it is put right."),
         );
     }
+}
+
+/// The notes a moved start line left before it, deleted together: the save waits for them.
+fn before_start(ui: &Ui, editor: &mut Editor) {
+    let count = editor.pace.doc.before_start();
+    if count == 0 {
+        return;
+    }
+    ui.text_colored(
+        RED,
+        format!(
+            "{} before the start line (the start was moved along the road).",
+            super::words::count(count, "note")
+        ),
+    );
+    if ui.button("Delete the notes before the start##pace_before_start") {
+        delete_before_start(editor);
+    }
+}
+
+/// Every note before the start line deleted, as one step of undo.
+pub(super) fn delete_before_start(editor: &mut Editor) -> String {
+    let count = editor.pace.doc.before_start();
+    let what = format!(
+        "{} before the start deleted (Ctrl+Z takes it back)",
+        super::words::count(count, "note")
+    );
+    let line = super::pace_notes::change(editor, &what, |doc| doc.remove_before_start().map(drop));
+    editor.pace.window.selected = None;
+    line
 }
 
 /// The note's red: lost (its road point is gone), outside the route on its own, or the one the load
