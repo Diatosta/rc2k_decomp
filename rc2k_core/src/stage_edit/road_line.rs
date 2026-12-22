@@ -2373,9 +2373,42 @@ impl TieRoad {
         at: [f64; 2],
         edge: impl Fn(RoadSide, f64) -> f64,
     ) -> (f64, RoadSide, f64) {
+        // (A middle with no stretch has its way 0, on neither side: the left, as an offset of 0.)
+        self.nearest_within(at, &edge, (f64::NEG_INFINITY, f64::INFINITY))
+            .unwrap_or_else(|| (0.0, RoadSide::Left, -edge(RoadSide::Left, 0.0)))
+    }
+
+    /// `nearest`, of the places of the road between the ways `near - reach` and `near + reach`
+    /// only: what a dragged handle follows, so that it stays by the way it was at and does not
+    /// leap to where the road comes by again (a hairpin, a loop). `None` where the road has
+    /// nothing there.
+    pub fn nearest_along(
+        &self,
+        at: [f64; 2],
+        near: f64,
+        reach: f64,
+    ) -> Option<(f64, RoadSide, f64)> {
+        self.nearest_within(
+            at,
+            &|side, way| self.edge(side, way),
+            (near - reach, near + reach),
+        )
+    }
+
+    /// `nearest_by` over the stretches of the middle that reach into the ways `within`.
+    fn nearest_within(
+        &self,
+        at: [f64; 2],
+        edge: &dyn Fn(RoadSide, f64) -> f64,
+        within: (f64, f64),
+    ) -> Option<(f64, RoadSide, f64)> {
         let centre = &self.prep.centre;
         let mut best = (f64::INFINITY, 0.0, 0.0);
         for (k, pair) in centre.poly.windows(2).enumerate() {
+            let (a, b) = (centre.along[k], centre.along[k] + dist(pair[0], pair[1]));
+            if b < within.0 || a > within.1 {
+                continue;
+            }
             let q = segment_nearest(at, pair[0], pair[1]);
             let d = dist(at, q);
             if d < best.0 {
@@ -2385,9 +2418,12 @@ impl TieRoad {
                 best = (d, centre.along[k] + t, lateral);
             }
         }
+        if !best.0.is_finite() {
+            return None;
+        }
         let (_, way, lateral) = best;
         let side = RoadSide::of_offset(lateral);
-        (way, side, lateral.abs() - edge(side, way))
+        Some((way, side, lateral.abs() - edge(side, way)))
     }
 
     /// The place of the road's middle at the way `s` (held to the road), in metres.

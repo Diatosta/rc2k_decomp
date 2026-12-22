@@ -296,14 +296,29 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Ti
                 })
                 .find_map(|&(c, k)| at_corner(c, k, tie, mates, distance))
         };
-        let (pieces, cuts_here) = pieces_between(cuts.clone(), from, to);
+        // Where the road turns at a junction and nothing leaves on this side, the edge as laid is
+        // the corner between the road's own two legs: the line goes round it, gone round or not
+        // (beside a tight turn the line along the road would fold back on itself).
+        let bends: Vec<(f64, f64)> = corners
+            .iter()
+            .filter(|(c, k)| c.arm(*k).2 < 0.0)
+            .filter_map(|&(c, k)| {
+                let at = at_corner(c, k, tie, mates, distance)?;
+                let (lo, hi) = (at.path.ends[k], at.path.ends[1 - k]);
+                (at.through && lo < hi && !cuts.iter().any(|&(a, b)| a <= hi && lo <= b))
+                    .then_some((lo, hi))
+            })
+            .collect();
+        let mut zones: Vec<(f64, f64)> = cuts.iter().chain(&bends).copied().collect();
+        zones.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let (pieces, cuts_here) = pieces_between(&zones, &bends, from, to);
         cut += cuts_here;
         // Each piece with how it ends at either end: (from, to, the corner it starts at, the
-        // corner it ends at).
-        let mut laid: Vec<(f64, f64, Option<AtCorner>, Option<AtCorner>)> = Vec::new();
+        // corner it ends at, whether that corner is a bend gone round).
+        let mut laid: Vec<(f64, f64, Option<AtCorner>, Option<AtCorner>, bool)> = Vec::new();
         for (p, q) in pieces {
-            let before = cuts.iter().find(|c| (c.1 - p).abs() < 1.0e-9);
-            let after = cuts.iter().find(|c| (c.0 - q).abs() < 1.0e-9);
+            let before = zones.iter().find(|c| (c.1 - p).abs() < 1.0e-9);
+            let after = zones.iter().find(|c| (c.0 - q).abs() < 1.0e-9);
             let start = before.and_then(|&(a, b)| corner_at(a, b, false));
             let end = after.and_then(|&(a, b)| corner_at(a, b, true));
             let own_way = |c: &AtCorner| c.path.ends[c.own];
@@ -313,7 +328,8 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Ti
                 short += 1;
                 continue;
             }
-            laid.push((p, q, start, end));
+            let bend = after.is_some_and(|z| bends.contains(z));
+            laid.push((p, q, start, end, bend));
         }
         if laid.is_empty() {
             return Err(EditError::new(format!(
@@ -322,7 +338,7 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Ti
             )));
         }
         let mut runs_on = false;
-        for (p, q, start, end) in &laid {
+        for (p, q, start, end, bend) in &laid {
             let mut gap = !runs_on;
             if let Some(c) = start.as_ref().filter(|_| tie.round && !runs_on) {
                 for at in c.turn(false) {
@@ -337,7 +353,7 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Ti
                 gap = false;
             }
             runs_on = false;
-            if let Some(c) = end.as_ref().filter(|_| tie.round) {
+            if let Some(c) = end.as_ref().filter(|_| tie.round || *bend) {
                 for at in c.turn(true) {
                     place(at, false, &mut points);
                 }
@@ -401,16 +417,23 @@ fn at_corner(
     })
 }
 
-/// The pieces of the stretch `from` .. `to` that `cuts` (ascending, apart) leave, and how many of
-/// the cuts fall on it.
-fn pieces_between(cuts: Vec<(f64, f64)>, from: f64, to: f64) -> (Vec<(f64, f64)>, usize) {
+/// The pieces of the stretch `from` .. `to` that `zones` (ascending, apart) leave, and how many of
+/// the zones fall on it that are not among `bends` (the corners gone round, which cut nothing).
+fn pieces_between(
+    zones: &[(f64, f64)],
+    bends: &[(f64, f64)],
+    from: f64,
+    to: f64,
+) -> (Vec<(f64, f64)>, usize) {
     let mut pieces: Vec<(f64, f64)> = Vec::new();
     let (mut s, mut cut) = (from, 0);
-    for (a, b) in cuts {
+    for &(a, b) in zones {
         if b <= s || a >= to {
             continue;
         }
-        cut += 1;
+        if !bends.contains(&(a, b)) {
+            cut += 1;
+        }
         if a > s {
             pieces.push((s, a));
         }
@@ -913,6 +936,45 @@ mod tests {
             assert!((away - 2.0).abs() < 0.05, "{p:?} at {way} is {away} m out");
         }
         off_the_roads(&closed.points, &tied);
+    }
+
+    /// Where the road turns at a junction and the other road leaves on the outside of the turn, a
+    /// line on the inside goes round the corner between the road's own legs, without a gap and
+    /// without folding back on itself, whether it goes round the corners or not.
+    #[test]
+    fn a_line_on_the_inside_of_a_turn_at_a_junction_goes_round_its_corner() {
+        let mut main = along_x(1, 100, 600, true);
+        main.0.points = [(0, 100), (300, 100), (300, 400)]
+            .iter()
+            .map(|&(x, z)| LinePoint::new(x * 1000, z * 1000))
+            .collect();
+        let side = side_road(2, &[(300, 100), (450, 100), (600, 100)]);
+        let tied = worked(&[main, side]);
+        let inside = if tied[0].cuts(RoadSide::Right).is_empty() {
+            RoadSide::Right
+        } else {
+            RoadSide::Left
+        };
+        assert_eq!(tied[0].cuts(inside), Vec::new());
+        assert_eq!(tied[0].cuts(inside.other()).len(), 1);
+        for round in [false, true] {
+            let line = retie(
+                &tie_on(inside.into(), round, &tied[0], 4000),
+                &tied[0],
+                "wall",
+                &[],
+            )
+            .unwrap();
+            assert_eq!(runs(&line.points).len(), 1, "round {round}");
+            let mut was = 0.0;
+            for p in &line.points {
+                let (way, _, away) = tied[0].nearest(p.metres());
+                assert!(way > was - 0.5, "{p:?} at {way} m folds back from {was} m");
+                assert!(away > 4.0 - 0.05, "{p:?} at {way} is {away} m out");
+                was = way;
+            }
+            off_the_roads(&line.points, &tied);
+        }
     }
 
     #[test]

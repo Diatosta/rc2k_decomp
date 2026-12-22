@@ -59,8 +59,9 @@ pub(super) fn begin(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
         editor.refuse("nothing to grab: choose a line's points first");
         return;
     };
+    // A tied line's points are worked out from the road: G takes its nearer end along the road.
     if line.tie.is_some() {
-        editor.refuse("a tied line's points are the road's: grab the road's");
+        super::lines_tie_ui::grab_end(editor, screen, at);
         return;
     }
     if editor.lines.selected.is_empty() {

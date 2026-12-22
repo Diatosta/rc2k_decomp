@@ -26,7 +26,16 @@ const REACH: f32 = 12.0;
 pub struct TieDrag {
     handle: Handle,
     now: Tie,
+    /// The line whose tie is dragged: only that line is tied by the drag.
+    line: u32,
+    /// Taken by G: it follows the mouse with no button held, a click keeps it.
+    by_key: bool,
 }
+
+/// How far along the road from where a dragged handle was it looks for the place under the mouse,
+/// in metres: the handle stays by the way it was at and does not leap to where the road comes by
+/// again.
+const DRAG_REACH: f64 = 40.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Handle {
@@ -414,8 +423,74 @@ pub(super) fn press(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
         return false;
     };
     let handle = [Handle::Start, Handle::End, Handle::Distance][k];
-    editor.lines.tie.drag = Some(TieDrag { handle, now: tie });
+    let Some(line) = editor.lines.current else {
+        return false;
+    };
+    editor.lines.tie.drag = Some(TieDrag {
+        handle,
+        now: tie,
+        line,
+        by_key: false,
+    });
     true
+}
+
+/// G on a tied line: the end of the line nearer the mouse is taken (start or end), to be put along
+/// the road by moving the mouse and kept by a click. `false` when the line being edited is not tied.
+pub(super) fn grab_end(editor: &mut Editor, screen: &Screen, at: [f32; 2]) -> bool {
+    let Some((line, tie, roads)) = tied_current(editor) else {
+        return false;
+    };
+    let Some(road) = roads.iter().find(|r| r.0 == tie.road).map(|r| &r.1) else {
+        editor.refuse(format!(
+            "{} is tied to road line {}, which has no road now",
+            line.label(),
+            tie.road
+        ));
+        return true;
+    };
+    let ground = ground_of(editor);
+    let on_window = |place: [f64; 2]| {
+        screen.on_window(world(
+            &ground,
+            &LinePoint::new(
+                (place[0] * 1000.0).round() as i32,
+                (place[1] * 1000.0).round() as i32,
+            ),
+            0.3,
+        ))
+    };
+    let [start, end, _] = handle_places(&tie, road);
+    let far = |p: Option<[f32; 2]>| {
+        p.map_or(f32::INFINITY, |w| {
+            (w[0] - at[0]).powi(2) + (w[1] - at[1]).powi(2)
+        })
+    };
+    let handle = if far(on_window(start)) <= far(on_window(end)) {
+        Handle::Start
+    } else {
+        Handle::End
+    };
+    editor.lines.tie.drag = Some(TieDrag {
+        handle,
+        now: tie,
+        line: line.id,
+        by_key: true,
+    });
+    editor.message = format!(
+        "the line's {} follows the mouse along the road: click to keep it, right-click or Escape to give it back",
+        if handle == Handle::Start {
+            "start"
+        } else {
+            "end"
+        }
+    );
+    true
+}
+
+/// Whether a handle was taken by G (it follows the mouse with no button held).
+pub(super) fn grabbed(editor: &Editor) -> bool {
+    editor.lines.tie.drag.is_some_and(|d| d.by_key)
 }
 
 /// The mouse moved with a handle held: the tie follows the ground place under it.
@@ -426,14 +501,25 @@ pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
     let Some(place) = ground_click(editor, screen, at) else {
         return;
     };
-    let Some((_, tie, roads)) = tied_current(editor) else {
+    let Some(tie) = editor.session.line(drag.line).and_then(|l| l.tie) else {
+        return;
+    };
+    let Ok(roads) = roads(editor) else {
         return;
     };
     let Some(road) = roads.iter().find(|r| r.0 == tie.road).map(|r| &r.1) else {
         return;
     };
-    let (way, side, away) =
-        road.nearest([f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0]);
+    // Near where the handle was: a road that comes by again further on is not leapt to.
+    let was = match drag.handle {
+        Handle::Start => f64::from(drag.now.from),
+        Handle::End => f64::from(drag.now.to),
+        Handle::Distance => f64::from(drag.now.from + drag.now.to) / 2.0,
+    } / 1000.0;
+    let at = [f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0];
+    let Some((way, side, away)) = road.nearest_along(at, was, DRAG_REACH) else {
+        return;
+    };
     let mm = |m: f64| (m * 1000.0).round() as i32;
     let least = rc2k_core::stage_edit::lines_tie::LEAST_PIECE;
     match drag.handle {
@@ -462,14 +548,14 @@ pub(super) fn release(editor: &mut Editor) {
     let Some(drag) = editor.lines.tie.drag.take() else {
         return;
     };
-    let Some(line) = current(editor) else {
+    // Only the line the drag began on is tied by it.
+    let Some(line) = editor.session.line(drag.line) else {
         return;
     };
     if line.tie == Some(drag.now) {
         return;
     }
-    let id = line.id;
-    set_tie(editor, id, drag.now);
+    set_tie(editor, drag.line, drag.now);
 }
 
 /// The drag is given up.

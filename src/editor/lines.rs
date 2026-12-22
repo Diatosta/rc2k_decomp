@@ -1817,7 +1817,7 @@ pub(super) fn remove_current(editor: &mut Editor) {
 pub(super) fn escape(editor: &mut Editor) {
     if super::line_grab::cancel(editor) {
         // The grab is given back.
-    } else if editor.lines.drag.is_some() {
+    } else if editor.lines.drag.is_some() || editor.lines.tie.drag.is_some() {
         cancel(editor);
     } else if editor.lines.starting {
         editor.lines.starting = false;
