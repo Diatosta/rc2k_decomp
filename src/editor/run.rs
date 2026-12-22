@@ -40,6 +40,10 @@ static WANTED: AtomicBool = AtomicBool::new(false);
 /// The stage is to be loaded again with the edits in its course (the editor's loop has ended for that).
 static RELOAD: AtomicBool = AtomicBool::new(false);
 
+/// From where the editor's loop ended for the stage to be loaded again: the load is timed from it.
+static RELOAD_ASKED: std::sync::Mutex<Option<super::step_time::StepTime>> =
+    std::sync::Mutex::new(None);
+
 /// How long after the last edit the scene is made again, when the edits need it, in seconds.
 const RELOAD_AFTER: f64 = 1.2;
 
@@ -591,6 +595,10 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         crate::program_log::log(&format!(
             "editor: stage {stage} loaded again with the edits"
         ));
+        *RELOAD_ASKED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(super::step_time::StepTime::start());
         resume = true;
     };
     crate::race::loading_bar_frame::QUIET.store(false, Ordering::Relaxed);
@@ -1133,6 +1141,14 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
 
 fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Result<(), Refused> {
     if resume {
+        let asked = RELOAD_ASKED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(asked) = asked {
+            asked.log("the game loaded the stage again");
+        }
+        let taking = super::step_time::StepTime::start();
         // The stage has been loaded again from the editor's course: the scene is numbered as that file is.
         let mut guard = state::lock();
         let editor = guard.as_mut().ok_or(crate::errors::BadInput(
@@ -1182,6 +1198,7 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
                 editor.status.noted(&rebuilt);
             }
         }
+        taking.log("the editor took the new scene");
     } else {
         let mut editor = begin(race, opening)?;
         if opening.new_stage {
@@ -1670,6 +1687,13 @@ pub(super) fn reload_reason(editor: &Editor) -> Option<String> {
 /// The course file the next load reads, and how it numbers the editor's faces and points: made from the
 /// editor's image, with the objects taken away left out.
 fn prepare_reload(editor: &mut Editor) {
+    let step = super::step_time::StepTime::start();
+    pack_for_reload(editor);
+    step.log("the course packed for the scene");
+}
+
+/// `prepare_reload`, untimed.
+fn pack_for_reload(editor: &mut Editor) {
     let removed = editor.session.list().removed.clone();
     let away: Vec<u32> = removed
         .keys()
@@ -1776,6 +1800,14 @@ fn editor_extras(race: &Race) -> rc2k_core::race::extended_course::Extras {
 }
 
 fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
+    let step = super::step_time::StepTime::start();
+    let went_on = rebase_on(editor, file);
+    step.log("the editor went on from the new course");
+    went_on
+}
+
+/// `rebase`, untimed.
+fn rebase_on(editor: &mut Editor, file: Vec<u8>) -> bool {
     // What is picked is found again in the course made again, by its places: the file numbers the
     // faces its own way.
     let names = editor
@@ -3077,6 +3109,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             continue;
         }
         crate::drive::race_parts::input_update(o);
+        let frame = super::step_time::StepTime::start();
         let seconds = last.elapsed().as_secs_f64().min(LONGEST_FRAME);
         last = Instant::now();
         steps += seconds * STEPS_PER_SECOND;
@@ -3245,7 +3278,15 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             super::work_light::show(race, o.scene, editor)?;
         }
         silence_controls(o);
+        let turn = frame.millis();
         crate::drive::race_parts::race_frame(race, o)?;
+        if frame.clock() > super::step_time::SLOW_FRAME {
+            let (processor, clock) = frame.millis();
+            crate::program_log::log(&format!(
+                "editor: a slow frame: {processor} ms of processor time ({clock} ms by the clock), of which the editor's turn before the game's frame {} ms ({} ms)",
+                turn.0, turn.1
+            ));
+        }
     }
 }
 

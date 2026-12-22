@@ -141,6 +141,7 @@ impl RoadJobs {
         let job = (inputs.clone(), works.clone());
         std::thread::spawn(move || {
             let (inputs, works) = job;
+            let step = super::step_time::StepTime::start();
             let output = inputs.build_now(&works[0]).and_then(|built| {
                 // No build of the roads as they were (none yet), or one that cannot be made: no zero
                 // then, and the reason goes to the player.
@@ -156,6 +157,7 @@ impl RoadJobs {
                     before_failed,
                 })
             });
+            step.log("the roads built on their thread");
             // The editor may have gone on without waiting: nobody to tell is no fault.
             let _ = send.send(output);
         });

@@ -207,7 +207,9 @@ pub(in crate::editor) fn reapply(editor: &mut Editor) {
             continue;
         };
         editor.refusal = None;
+        let step = crate::editor::step_time::StepTime::start();
         apply(editor, id);
+        step.log(&format!("{label} applied again"));
         warned.append(&mut editor.build_warnings);
         if let Some(why) = editor.refusal.take() {
             // The reason without the words the line's own Apply puts before it.
@@ -251,6 +253,7 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
 /// Whether it waits for its build (started here: the apply is asked again when it is done).
 fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
     let label = line.label();
+    let planning = crate::editor::step_time::StepTime::start();
     // The kinds of the textures numbered after the stage's own (a game stage's edit list has some).
     let listed: Vec<u32> = if matches!(editor.target, crate::editor::state::Target::Edits) {
         editor
@@ -305,6 +308,7 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
     // cancelled): the first time here starts the build and waits for it; when it is done the
     // apply is asked again and finds it.
     let inputs = plan.inputs();
+    planning.log("the road line's Apply planned");
     let output = match editor.lines.jobs.take_apply(&inputs) {
         Some(Ok(output)) => output,
         Some(Err(why)) => {
@@ -337,6 +341,7 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
         None => None,
     };
     let before_failed = output.before_failed;
+    let step = crate::editor::step_time::StepTime::start();
     let laid = if bare {
         road_apply::lay_bare(plan, output.built)
     } else {
@@ -375,9 +380,12 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
             return false;
         }
     };
+    step.log("the built roads laid and the stage finished");
     editor.lines.preview.set_place(None);
     // The stage as it is now, with its history of edits, to give back when the Apply is undone.
+    let step = crate::editor::step_time::StepTime::start();
     let dropped = editor.apply_history.applied(kept_of(editor));
+    step.log("the stage as it was kept for undo");
     crate::editor::panel::sync_timeline(editor);
     editor
         .modes

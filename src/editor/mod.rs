@@ -144,6 +144,8 @@ mod road_preview;
 #[cfg(all(test, debug_ui))]
 mod road_scan_survey;
 #[cfg(debug_ui)]
+mod step_time;
+#[cfg(debug_ui)]
 mod steps;
 #[cfg(all(test, debug_ui))]
 mod stream_survey;
