@@ -25,6 +25,7 @@ height is 30000 mm, it must be 1 to 20000`).
 | `hashes` | 8 hexadecimal digits for each owned face | none | The check number of each owned face, in order. |
 | `kept` | face numbers | none | Owned faces edited by hand and kept. |
 | `replaced` | face numbers of the stage's own file | none | Faces of the stage's file the line cut and deleted. |
+| `pieces` | pairs `[face, cut face]` | none | Owned faces that are pieces of ground the line cut, each with the face of `replaced` it is a piece of. Deleting the line puts each cut face back, but keeps a face away, with all its pieces, when one of them was edited by hand. Each face must be owned and each cut face in `replaced`, once each; a list without it puts every cut face back. |
 | `made_for` | a number | none | A check number of the points and settings the faces were made from; the line is "built" while it matches. |
 | `built_from` | `{ points, road }` | none | A road line: what its stage was last made from. |
 | `tie` | a table, below | none | A wall or pole line tied to a road. |

@@ -10,7 +10,7 @@ project shows the same pages offline). The other pages of the section are the re
 | --- | --- |
 | [The API](Program-API) | the fifteen functions, the exports, the blocks, every limit |
 | [Course builders](Program-course-builders) | a rally whose course a program builds from stages' files; the kept build; replays |
-| [Interface programs](Program-interface) | HUD pieces, menu entries, the debug window's section |
+| [Interface programs](Program-interface) | events, menu entries, the program's store, the debug window's section; [starting races](Program-races), [pages and the game's screens](Program-pages), [drawing and HUD pieces](Program-hud), [limits](Program-limits) |
 | [Editor modes](Program-editor-modes) | a mode of the stage editor with its own document |
 | [The connected rally, internals](Connected-rally-internals) | how the largest program is made |
 
@@ -225,7 +225,7 @@ Every interface program has this shape:
 
 The registration and the function are connected by name: the piece `speed_line` of `mod.toml` and
 `hud_frame(SPEED_LINE_PIECE, ...)`. `&[HudInput::Speed]` says the piece is told the cars' speeds and nothing else of
-the race ([Interface programs](Program-interface#what-a-frame-is-told)). A handler may also change the list while the
+the race ([Interface programs](Program-hud#what-a-frame-is-told)). A handler may also change the list while the
 program runs ([Interface programs](Program-interface#changing-the-handlers-while-the-program-runs)). The instance lives
 for the session, so a `static` keeps what the program wants to remember between calls.
 

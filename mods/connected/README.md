@@ -65,7 +65,8 @@ programs use is the crate `rc2k_joined` at the root of the repository.
 
 ## Wiki
 
-- [Connected rally, internals](../../wiki/contributing/Connected-rally-internals.md): the builder, the join editor, the documents
+- [Connected rally, internals](../../wiki/contributing/Connected-rally-internals.md): the builder
+- [The join editor](../../wiki/modding/Connected-join-editor.md): the editor mode and its documents
 - [Course builders](../../wiki/modding/Program-course-builders.md)
 - [Editor modes](../../wiki/modding/Program-editor-modes.md)
 - [Rallies and cars](../../wiki/modding/Mod-rallies-and-cars.md): the drives

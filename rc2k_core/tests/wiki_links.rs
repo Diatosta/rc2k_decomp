@@ -246,6 +246,131 @@ fn every_page_of_the_wiki_is_linked_from_the_sidebar() {
     );
 }
 
+/// The most entries the players' page of differences has under its "Highlights" heading.
+const HIGHLIGHTS_MOST: usize = 15;
+
+/// The highlights are a short list for a player: a new difference goes into its topic's section
+/// of the page (or, for mod makers, onto `Mod-changes`), and into the highlights only in the
+/// place of another.
+#[test]
+fn the_highlights_of_the_differences_are_a_short_list() {
+    let pages = pages();
+    let page = &pages["Differences-from-the-original"];
+    let entries = page
+        .lines()
+        .skip_while(|line| *line != "## Highlights")
+        .skip(1)
+        .take_while(|line| !line.starts_with("## "))
+        .filter(|line| line.starts_with("- "))
+        .count();
+    assert!(
+        (1..=HIGHLIGHTS_MOST).contains(&entries),
+        "the highlights have {entries} entries; at most {HIGHLIGHTS_MOST}"
+    );
+}
+
+/// The folder of the wiki's pictures, and how a page names one of them.
+const PICTURES: &str = "images";
+
+/// The pictures a line shows: the words for those who cannot see it and the file, of each
+/// `![words](images/file)`.
+fn pictures_of(line: &str) -> Vec<(String, String)> {
+    let line = without_code_spans(line);
+    let mut pictures = Vec::new();
+    let mut rest = line.as_str();
+    while let Some(open) = rest.find("![") {
+        rest = &rest[open + 2..];
+        let Some((words, after)) = rest.split_once("](") else {
+            break;
+        };
+        let Some((target, after)) = after.split_once(')') else {
+            break;
+        };
+        pictures.push((words.to_owned(), target.to_owned()));
+        rest = after;
+    }
+    pictures
+}
+
+#[test]
+fn every_picture_of_the_wiki_is_a_file_with_words_and_every_file_is_shown() {
+    let folder = repository().join("wiki").join(PICTURES);
+    let mut files: BTreeSet<String> = fs::read_dir(&folder)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut wrong = Vec::new();
+    for (name, text) in &pages() {
+        for (number, line) in prose_lines(text) {
+            for (words, target) in pictures_of(line) {
+                let file = target.strip_prefix(&format!("{PICTURES}/"));
+                match file {
+                    Some(file) if folder.join(file).is_file() => {
+                        files.remove(file);
+                    }
+                    _ => wrong.push(format!(
+                        "{name}:{number}: no picture `{target}` in wiki/{PICTURES}"
+                    )),
+                }
+                if words.trim().is_empty() {
+                    wrong.push(format!("{name}:{number}: `{target}` has no words"));
+                }
+            }
+        }
+    }
+    wrong.extend(
+        files
+            .iter()
+            .map(|file| format!("wiki/{PICTURES}/{file} is shown by no page")),
+    );
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_lines_pictures_are_read_with_their_words() {
+    assert_eq!(
+        pictures_of("See ![A T junction](images/t.png) and `![not](this)`, [a link](Page)."),
+        [("A T junction".to_owned(), "images/t.png".to_owned())]
+    );
+}
+
+/// The players' list of fixed bugs and the page of their full entries.
+const BUGS_PAGE: &str = "Fixed-bugs";
+const BUGS_DETAIL_PAGE: &str = "Fixed-bugs-in-detail";
+
+#[test]
+fn every_fixed_bug_has_one_row_for_players_and_one_full_entry() {
+    let pages = pages();
+    let link_start = format!("]({BUGS_DETAIL_PAGE}#");
+    // The anchors of the rows: a row is `| [name](detail#anchor) | what was seen |`.
+    let rows: Vec<&str> = pages[BUGS_PAGE]
+        .lines()
+        .filter(|line| line.starts_with("| ["))
+        .filter_map(|line| line.split_once(link_start.as_str()))
+        .filter_map(|(_, rest)| rest.split_once(')'))
+        .map(|(anchor, _)| anchor)
+        .collect();
+    let entries: Vec<String> = pages[BUGS_DETAIL_PAGE]
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .map(anchor_of)
+        .collect();
+    let listed: BTreeSet<&str> = rows.iter().copied().collect();
+    assert_eq!(listed.len(), rows.len(), "a bug has two rows");
+    let without_row: Vec<&String> = entries
+        .iter()
+        .filter(|entry| !listed.contains(entry.as_str()))
+        .collect();
+    assert!(
+        without_row.is_empty(),
+        "full entries with no row on the players' page: {without_row:?}"
+    );
+    assert_eq!(rows.len(), entries.len(), "a row names no full entry");
+}
+
 #[test]
 fn every_switch_the_program_reads_is_on_the_switches_page() {
     let pages = pages();

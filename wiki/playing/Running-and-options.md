@@ -226,7 +226,7 @@ rc2k --render-replay savedata/replay/replay00 --out run.mp4 --size 1920x1080 --f
 | `--render-replay` | A replay's slot or file, as `--replay` takes it. The program ends when the replay has played. No race switch and no `--replay` goes with it. |
 | `--out` | The video file. Needed. |
 | `--size` | The size of the video's frames, `WIDTHxHEIGHT` (each side 160 .. 16384): the race screen is made this size for the render, whatever the options hold. Without it, the race size of the options. |
-| `--quality` | `low`, `medium`, `high` (the default) or `best`: how well the encoder keeps the picture (software encoder: constant rate factor 28, 23, 18, 16, with the presets `veryfast`, `veryfast`, `faster`, `fast`; a graphics card's encoder: quantiser 32, 27, 22, 20). |
+| `--quality` | `low`, `medium`, `high` (the default) or `best`: how well the encoder keeps the picture (software encoder: constant rate factor 28, 23, 20, 18, with the presets `veryfast`, `veryfast`, `faster`, `fast`; a graphics card's H.264 encoder: quantiser 32, 29, 26, 24; its AV1 encoder: 165, 140, 110, 80; VideoToolbox: quality 40, 55, 70, 85). At 1920 x 1080 and 60 frames a second, "best" makes about 24 Mbit/s (11 GB an hour) on a graphics card's H.264 encoder (high about 19, medium 13, low 9), the software encoder about 30 and the AV1 encoder about 21: the picture is the same to the eye as the lossless frames. |
 | `--encoder` | `automatic` (the default) or `software`: see below. |
 | `--no-sound` | The video has no sound. |
 | `--from`, `--to` | The part of the replay to render, in seconds from its start (`12.5`, `1706`; two decimals), anywhere in a replay however long (a joined course's runs past half an hour). `--from` is exact to a hundredth of a second; the part ends at the whole second after `--to`. Without them, the whole replay. When a render that **Make video** started fails, its notice gives the render's own reason (a replay these mods cannot play, a refused switch). |
@@ -278,13 +278,17 @@ re-encoding the picture (AAC sound, Opus in a `.webm`) and the two parts are rem
 fails the video is kept without sound and the log says so. A render never changes the replay:
 the sound is only read from the mixer.
 
+![The stopped replay viewer's two rows of buttons under the time bar, with the two cars' view lines between the bar and the buttons](images/replay-viewer-controls.png)
+
+*The picture is of the game in Portuguese; the pages look the same in every language.*
+
 **The viewer's labels.** While the replay viewer is stopped, moving the highlight to another button shows that
 button's name for a second under the render button (and the render button's, when it has the highlight); see
 [Differences from the original](Differences-from-the-original#replays).
 
 **From the replay viewer.** Under the two rows of buttons the stopped viewer has a third row with
 one button, the snapshot button's camera picture. The down arrow from any lower-row button, and from an upper-row button whose way down is greyed (the play button too), reaches it
-(up or left goes back to the button it came from) and
+(up or left goes back to the button it came from; the viewer's shortcut keys, such as S to save, work there as anywhere, and the button is still chosen when a render ends) and
 Enter opens a dialog first (the error dialog's style): the size, the frames a second, the part of
 the replay (all of it, from the place shown to the end, or between the marks), the quality, the
 encoder (automatic, or software only) and the sound, each changed with Left and Right, then "render" or "cancel" (Escape). The sizes are those of the graphics page's list; the rates go up to the display's refresh (a 240 Hz display offers 240, 120, 80, 60 and 30) whatever the page's smooth frames setting, since a video always blends the frames between ticks; the video's file is `savedata/videos/replay_YYYY-MM-DD_HH-MM-SS.mp4`.
@@ -312,6 +316,8 @@ The choices but the part are kept in `var/rc2k.toml` (`[display.video]`: `size`,
 | `--stage-id <id>` | With `--measure-stage` and `--only-mod`: the stage of that mod to drive (its folder's name in `stages/`). The run lists it as the first stage of a rally of its own, so `--stage 7-1` chooses it. |
 | `--instance <1 .. 8>` | Run as that numbered instance of the folder, beside the others, with nothing written by two at once: its own lock (`rc2k.lock`, `rc2k.lock.<n>`; a taken one stops the start), log (`rc2k-<n>.log`) and, from 2 up, its own `var` and `savedata` folders in `instances/<n>/` (the options, best times, saved games, replays, snapshots, the game's log and the debug window's layout). The first start of an instance copies the folder's `var` files (not the game's log) so it begins with the same options; its `savedata` begins empty. Shared and read only: the game's `files`, films and languages. Shared and to be told apart by the player: the network port (give each hosting instance its own with `--port`), the controllers and the sound device. `--instance 1` is the folder's own folders. |
 | `--game-data <folder \| zip>` | Where to take the game's data from when the program's folder has none. Without it, the first-run page opens (see below). |
+
+![The first-run page: "This folder has no game data", two buttons, Pick a folder and Pick a zip file, and Esc: quit](images/first-run-page.png)
 
 **First run.** A program started in a folder with no game data (no `files/d/gfx/jade.bun`) opens a
 page that asks for the game: pick a folder or a zip file on disk, or drop one on the window
@@ -382,6 +388,10 @@ the cars) is not changed there.
 | `var/ral.cfg` | Switches as `name=value` lines, read at start and never written by the game: the log level, skipping the films, physics tuning. |
 
 The layouts are on [Options files](Options-files) and [Settings files](Settings-files).
+
+![The options menu: nine items, the last three being the ones this game adds](images/options-page.png)
+
+*The last three items are this game's own: "avançado" (advanced), "código de gravação" (save code) and "mods". The picture is of the game in Portuguese; the pages look the same in every language.*
 
 The options menu's **Save code** page shows the player's saved games, car set-ups and best times as text and as QR codes, copies it,
 and takes one in from the clipboard or a camera: [Save code](Save-code).

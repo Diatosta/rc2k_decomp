@@ -442,7 +442,7 @@ fn class_lines(ui: &Ui, editor: &mut Editor) {
     let clock = rc2k_core::mods::stage_times::clock;
     let from_timing: Vec<ClassRun> = if editor.measure.classes.is_empty() {
         match &editor.details.measured {
-            Some(m) if m.by_class() => (0..CLASSES)
+            Some(m) => (0..CLASSES)
                 .map(|class| ClassRun {
                     class,
                     outcome: Ok((m.cars[class] as usize, m.class[class].clone())),
@@ -528,10 +528,6 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
             [1.0, 0.8, 0.4, 1.0],
             "These times are estimates from the base stage's pace over this route. Timing the stage drives it with the game's computer driver in each class and fits them to this road.",
         ),
-        Some(m) if !m.by_class() => ui.text_colored(
-            [1.0, 0.8, 0.4, 1.0],
-            "The stage was measured by an older editor, in one car: time it again to fill the times from a run in each class's car.",
-        ),
         Some(m) => {
             ui.text(format!(
                 "Timed with the game's driver: {} over the route in the A8 car, {} timed places.",
@@ -557,11 +553,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     if super::greyed::unless(ui, reason.as_deref(), || ui.button(label)) {
         editor.measure.ask = true;
     }
-    if editor
-        .details
-        .measured
-        .as_ref()
-        .is_some_and(Measured::by_class)
+    if editor.details.measured.is_some()
         && ui.button("Fill the times from the timing##details_measure_fill")
         && let Some(m) = editor.details.measured.clone()
         && let Err(why) = editor.details.fill_from_measure(&m, editor.stage)

@@ -2898,9 +2898,8 @@ fn take_keys(o: Owners<'static>, editor: &mut Editor, seconds: f64) {
 /// race's own "no place" state, which its panel and mirror are not drawn in, is set for the loop.
 fn editor_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
     race.replay.finish_mut().no_place = true;
-    // The race is frozen while the editor is open, so the engine's sound has no new revs to follow:
-    // held (as a replay's are), it stays at what the frozen car has instead of going on rising by
-    // the last change for as long as the editor is open.
+    // The race is frozen while the editor is open, so the car's revs are held, as a replay's are.
+    // Nothing of the race is heard meanwhile: the race's sound step is not run for an open editor.
     race.shared.replay_file_mut().hold_car_revs = true;
     let result = frames(race, o);
     race.shared.replay_file_mut().hold_car_revs = false;
@@ -3380,8 +3379,8 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
 }
 
 /// The keys the editor has read are let go for the race's frame: the keys that fly the camera
-/// (W, S ...) are the car's throttle and brake too, and the engine would rev at full for as long as the
-/// editor is open. The car stands still with the engine idling.
+/// (W, S ...) are the car's throttle and brake too, and the car would take them for as long as the
+/// editor is open. The car stands still.
 fn silence_controls(o: Owners<'static>) {
     let devices = &o.input.devices;
     for key in 0..crate::input::store::KEYS {

@@ -297,6 +297,16 @@ pub struct Applied {
     pub kept: Vec<u32>,
 }
 
+/// The ground a line gives back (`Session::ground_back`).
+#[derive(Debug, Default)]
+struct GroundBack {
+    /// The faces of the course put back.
+    restored: Vec<u32>,
+    /// The pieces that stay, for the faces that stay away because a piece of them was edited by
+    /// hand.
+    pieces_kept: Vec<u32>,
+}
+
 /// Refuses a face that is not a drawn face of corners at different points that are there (among
 /// `total` points), or an object at a point that is there.
 fn validate_added(total: usize, faces: &[AddedFace]) -> Result<(), EditError> {
@@ -1390,6 +1400,39 @@ impl Session {
             .collect()
     }
 
+    /// The ground `line` cut that comes back when the line no longer cuts it (`still_cut` says
+    /// which faces it goes on cutting): the faces of the course to put back, and the pieces of the
+    /// faces that stay away. A face comes back whole unless a piece of it is among `kept` (edited by
+    /// hand): then the face stays away and all its pieces stay, so that the hand work is not lost
+    /// and the ground has no hole. A line read from a file that does not name its pieces gives each
+    /// face back, and its pieces edited by hand stay over it.
+    fn ground_back(
+        &self,
+        image: &CourseImage,
+        line: &Line,
+        kept: &[u32],
+        still_cut: &dyn Fn(u32) -> bool,
+    ) -> GroundBack {
+        let mut back = GroundBack::default();
+        for &face in &line.replaced {
+            if still_cut(face) || !self.is_removed(face) {
+                continue;
+            }
+            let pieces: Vec<u32> = line
+                .owned
+                .iter()
+                .filter(|o| o.of == Some(face) && (o.face as usize) < image.faces.len())
+                .map(|o| o.face)
+                .collect();
+            if pieces.iter().any(|p| kept.contains(p)) {
+                back.pieces_kept.extend(pieces);
+            } else {
+                back.restored.push(face);
+            }
+        }
+        back
+    }
+
     /// Builds line `id` again from what `made` is (one step): the faces it made before are
     /// replaced by the new ones, except those edited by hand, which stay (flagged) and are named in
     /// the answer. The stage's tables get what `tables` sets. Refused, with nothing changed: a line
@@ -1406,7 +1449,10 @@ impl Session {
             .line(id)
             .ok_or_else(|| EditError::new(format!("line {id} is not there")))?
             .clone();
-        let kept = self.edited_by_hand(image, &line);
+        let mut kept = self.edited_by_hand(image, &line);
+        // The faces the line cut before come back, but for those with a piece edited by hand.
+        let back = self.ground_back(image, &line, &kept, &|f| made.replaces.contains(&f));
+        kept.extend(&back.pieces_kept);
         let mut deleted: Vec<u32> = line
             .owned
             .iter()
@@ -1443,21 +1489,17 @@ impl Session {
         for o in &mut now.owned {
             o.kept = true;
         }
+        let pieces: HashMap<u32, u32> = made.cut_from.iter().copied().collect();
         for (k, record) in records.iter().enumerate() {
             now.owned.push(Owned {
                 face: first + k as u32,
                 hash: face_hash(record, &at),
                 kept: false,
+                of: pieces.get(&(k as u32)).copied(),
             });
         }
         now.made_for = Some(now.fingerprint());
-        // The faces the line cut before come back, and the faces it cuts now go.
-        let comes_back: Vec<u32> = line
-            .replaced
-            .iter()
-            .copied()
-            .filter(|f| !made.replaces.contains(f) && self.is_removed(*f))
-            .collect();
+        // The faces it cuts now go.
         let goes: Vec<u32> = made
             .replaces
             .iter()
@@ -1477,6 +1519,11 @@ impl Session {
             )));
         }
         now.replaced.clone_from(&made.replaces);
+        // A face no longer cut (it stays away for its pieces edited by hand) leaves its pieces
+        // plain faces of the line.
+        for o in &mut now.owned {
+            o.of = o.of.filter(|f| now.replaced.contains(f));
+        }
         let after: Vec<Line> = self
             .list
             .lines
@@ -1498,7 +1545,7 @@ impl Session {
                     .collect(),
             ));
         }
-        steps.extend(comes_back.iter().map(|&f| Step::Restore(f)));
+        steps.extend(back.restored.iter().map(|&f| Step::Restore(f)));
         steps.extend(goes.iter().map(|&f| Step::Remove(f)));
         steps.push(Step::Append {
             points: made.points.clone(),
@@ -1528,15 +1575,18 @@ impl Session {
     }
 
     /// Takes line `id` away (one step) with the faces it made, except those edited by hand, which
-    /// stay as plain faces. `None` where there is no such line.
+    /// stay as plain faces; the ground it cut comes back (`ground_back`). `None` where there is no
+    /// such line.
     pub fn remove_line(&mut self, image: &mut CourseImage, id: u32) -> Option<Applied> {
         let line = self.line(id)?.clone();
         let kept = self.edited_by_hand(image, &line);
+        let back = self.ground_back(image, &line, &kept, &|_| false);
+        let staying: Vec<u32> = kept.iter().chain(&back.pieces_kept).copied().collect();
         let mut deleted: Vec<u32> = line
             .owned
             .iter()
             .map(|o| o.face)
-            .filter(|f| !kept.contains(f) && (*f as usize) < image.faces.len())
+            .filter(|f| !staying.contains(f) && (*f as usize) < image.faces.len())
             .collect();
         deleted.sort_unstable();
         let after: Vec<Line> = self
@@ -1555,6 +1605,7 @@ impl Session {
                     .collect(),
             ));
         }
+        steps.extend(back.restored.iter().map(|&f| Step::Restore(f)));
         steps.push(Step::Lines {
             before: self.list.lines.clone(),
             after,
@@ -1569,8 +1620,9 @@ impl Session {
     }
 
     /// Line `second` taken into `joined`, which stands in the place of line `first` (one step): what
-    /// both lines made is taken away (but for the faces edited by hand, which stay), and the joined
-    /// line is to be applied again. `None` when `first` or `second` is not a line.
+    /// both lines made is taken away (but for the faces edited by hand, which stay), the ground they
+    /// cut comes back (`ground_back`), and the joined line is to be applied again. `None` when
+    /// `first` or `second` is not a line.
     pub fn join_lines(
         &mut self,
         image: &mut CourseImage,
@@ -1581,12 +1633,18 @@ impl Session {
         let (a, b) = (self.line(first)?.clone(), self.line(second)?.clone());
         let mut kept = self.edited_by_hand(image, &a);
         kept.extend(self.edited_by_hand(image, &b));
+        let (mut restored, mut staying) = (Vec::new(), kept.clone());
+        for line in [&a, &b] {
+            let back = self.ground_back(image, line, &kept, &|_| false);
+            staying.extend(back.pieces_kept);
+            restored.extend(back.restored);
+        }
         let mut deleted: Vec<u32> = a
             .owned
             .iter()
             .chain(&b.owned)
             .map(|o| o.face)
-            .filter(|f| !kept.contains(f) && (*f as usize) < image.faces.len())
+            .filter(|f| !staying.contains(f) && (*f as usize) < image.faces.len())
             .collect();
         deleted.sort_unstable();
         deleted.dedup();
@@ -1612,6 +1670,7 @@ impl Session {
                     .collect(),
             ));
         }
+        steps.extend(restored.iter().map(|&f| Step::Restore(f)));
         steps.push(Step::Lines {
             before: self.list.lines.clone(),
             after,

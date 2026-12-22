@@ -122,6 +122,7 @@ pub fn make(
         let mut line = line.clone();
         for o in &mut line.owned {
             o.face = number[&o.face];
+            o.of = o.of.and_then(face_in_file);
         }
         line.replaced = line
             .replaced

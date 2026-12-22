@@ -192,7 +192,7 @@ switch work as for the game's rallies, and the stage's ten times and its record 
 keeps. On **Best scores**, the pages go on past the game's eleven with a page for each rally, named by it,
 that shows the rally's ten best arcade scores (a rally of drives shows those of its first level, the
 ones the file keeps), then a page for each group of the best scores a mod's championship keeps in the mod's own
-`var/mods/<id>/best_scores.toml` ([Series best scores](Program-interface#series-best-scores)). The keys and pad turn
+`var/mods/<id>/best_scores.toml` ([Series best scores](Program-races#series-best-scores)). The keys and pad turn
 pages and rallies as they do on the game's. A rally or a table is there only while its mod is in force; the game's own
 entries and their order do not change.
 

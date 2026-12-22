@@ -88,7 +88,7 @@ impl VideoEncoder {
     }
 }
 
-/// How good the picture is kept by the encoder (its constant rate factor: lower is better).
+/// How good the picture is kept by the encoder (`Quality::numbers`: what each encoder is given).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Quality {
     Low,
@@ -98,17 +98,66 @@ pub enum Quality {
     Best,
 }
 
+/// What the encoders are given at one quality. Each number keeps more of the picture the better
+/// the quality, strictly (a test keeps the order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EncoderNumbers {
+    /// The software encoder's (`libx264`) constant rate factor: lower keeps more.
+    pub crf: u32,
+    /// Its preset: the faster ones make a somewhat larger file of the same quality.
+    pub preset: &'static str,
+    /// A graphics card's H.264 quantiser (VAAPI, NVENC, AMF, Quick Sync; constant): lower keeps
+    /// more, 0 .. 51.
+    pub card_h264: u32,
+    /// A graphics card's AV1 quantiser (the same four): lower keeps more, 0 .. 255.
+    pub card_av1: u32,
+    /// VideoToolbox's constant quality (macOS): higher keeps more, 1 .. 100.
+    pub videotoolbox: u32,
+}
+
+/// The numbers of `Quality::ALL`, in its order (low to best). Measured on 1920 x 1080 frames at 60
+/// a second of a game stage against the lossless frames: "best" (card H.264 24, about 24 Mbit/s,
+/// x264 18, card AV1 80) differs from the reference by nothing the eye sees (VMAF 99.98), where a
+/// quantiser of 20 made files twice the size for the same picture. The card's AV1 numbers make
+/// files a little smaller than its H.264 ones at the same quality; VideoToolbox's are not
+/// measured (no Mac to try them on).
+const NUMBERS: [EncoderNumbers; 4] = [
+    EncoderNumbers {
+        crf: 28,
+        preset: "veryfast",
+        card_h264: 32,
+        card_av1: 165,
+        videotoolbox: 40,
+    },
+    EncoderNumbers {
+        crf: 23,
+        preset: "veryfast",
+        card_h264: 29,
+        card_av1: 140,
+        videotoolbox: 55,
+    },
+    EncoderNumbers {
+        crf: 20,
+        preset: "faster",
+        card_h264: 26,
+        card_av1: 110,
+        videotoolbox: 70,
+    },
+    EncoderNumbers {
+        crf: 18,
+        preset: "fast",
+        card_h264: 24,
+        card_av1: 80,
+        videotoolbox: 85,
+    },
+];
+
 impl Quality {
     pub const ALL: [Quality; 4] = [Self::Low, Self::Medium, Self::High, Self::Best];
 
-    /// The encoder's constant rate factor.
-    pub fn crf(self) -> u32 {
-        match self {
-            Self::Low => 28,
-            Self::Medium => 23,
-            Self::High => 18,
-            Self::Best => 16,
-        }
+    /// What the encoders are given at this quality.
+    pub fn numbers(self) -> &'static EncoderNumbers {
+        &NUMBERS[self as usize]
     }
 
     /// The word the options file and `--quality` use.
@@ -589,5 +638,20 @@ mod tests {
         assert_eq!(Dialog::row_at(&places, 200, 45), None);
         assert_eq!(video_size(None, (800, 600)), (800, 600));
         assert_eq!(video_size(Some((1280, 720)), (800, 600)), (1280, 720));
+    }
+
+    #[test]
+    fn every_encoders_numbers_keep_more_of_the_picture_at_each_better_quality() {
+        for pair in Quality::ALL.windows(2) {
+            let (worse, better) = (pair[0].numbers(), pair[1].numbers());
+            assert!(better.crf < worse.crf, "{pair:?}");
+            assert!(better.card_h264 < worse.card_h264, "{pair:?}");
+            assert!(better.card_av1 < worse.card_av1, "{pair:?}");
+            assert!(better.videotoolbox > worse.videotoolbox, "{pair:?}");
+        }
+        for (n, quality) in Quality::ALL.into_iter().enumerate() {
+            assert_eq!(quality as usize, n, "NUMBERS follows ALL's order");
+        }
+        assert_eq!(Quality::Best.numbers().card_h264, 24);
     }
 }
