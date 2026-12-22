@@ -315,7 +315,7 @@ pub(super) fn end_junction_options(
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "How round the kerbs are where this end meets another road: 0 is a sharp corner. A corner too short for the radius is refused, with the largest that fits.",
+                "How round the kerbs are where this end meets another road: 0 is a sharp corner. A radius the roads' edges have no room for is made smaller.",
             );
         }
         if ui.is_item_deactivated_after_edit() {
