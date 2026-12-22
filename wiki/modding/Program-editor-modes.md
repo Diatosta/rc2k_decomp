@@ -78,7 +78,7 @@ a popup menu (`Op::Popup`) needs a `menu_pick` function, or that call fails. A p
 | --- | --- |
 | `id` | `modid:name`: the registering mod's id, a colon, a name. Up to 80 bytes of `a-z 0-9 _ . : / -`. |
 | `label` | The name in the editor, at most 64 characters. |
-| `help` | A help text of at most 1024 bytes (new lines allowed), listed in the editor's help. |
+| `help` | A help text of at most 1024 characters (new lines allowed), listed in the editor's help. |
 | `course` | The course the mode works on (`ModeCourse`): `OwnStage`, a stage of the mod's own; `Built`, the course the mod's course builder builds, in one call; `BuiltInTwoPhases`, the same in [two phases](#two-phases-on-a-built-course). |
 | `documents` | At most 4 `DocumentSpec`. |
 | `kinds` | At most 64 `EntryKind`. |
@@ -551,7 +551,7 @@ What the game does with the second phase's result:
 | Documents, kinds, tools, commands, panels, overlays of a mode | 4, 64, 16, 32, 8, 8 |
 | Fields of a kind, options of an enum | 32, 64 |
 | Text field, metres decimals | 256 characters, 3 |
-| Mode help, tool hint | 1024 bytes, 128 characters |
+| Mode help, tool hint | 1024 characters, 128 characters |
 | Tooltip of a tool, command or overlay | 240 characters |
 | Document file, template, target | 1 MB, 96 bytes, 48 bytes |
 | Entries of a document, payload of an entry, all of a document | 8192, 4096 bytes, 4 MB |

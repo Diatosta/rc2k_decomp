@@ -527,7 +527,7 @@ pub enum Event {
     ///   that [`Event::PageEvent`] is told. No two widgets of a page have the same token.
     /// - The title and the labels may be `text:<key>`, for the words of the mod's language
     ///   files in the player's language.
-    /// - All the texts of the page together are at most [`MAX_PAGE_TEXT_BYTES`] bytes, and all
+    /// - All the texts of the page together are at most [`MAX_PAGE_TEXT_CHARS`] characters, and all
     ///   its lists together hold at most [`MAX_LIST_ITEMS`] items.
     ///
     /// # What it may do
@@ -596,7 +596,7 @@ pub enum Event {
     /// [`PageBuildIn`]: crate::page::PageBuildIn
     /// [`Page`]: crate::page::Page
     /// [`MAX_PAGE_WIDGETS`]: crate::limits::MAX_PAGE_WIDGETS
-    /// [`MAX_PAGE_TEXT_BYTES`]: crate::limits::MAX_PAGE_TEXT_BYTES
+    /// [`MAX_PAGE_TEXT_CHARS`]: crate::limits::MAX_PAGE_TEXT_CHARS
     /// [`MAX_LIST_ITEMS`]: crate::limits::MAX_LIST_ITEMS
     /// [`MAX_OPEN_PAGES`]: crate::limits::MAX_OPEN_PAGES
     /// [`INTERFACE_FUEL_PER_CALL`]: crate::limits::INTERFACE_FUEL_PER_CALL
@@ -833,7 +833,7 @@ pub enum Event {
     /// player once.
     ///
     /// The piece is switched off, until the mods are read again, when it fails
-    /// [`HUD_FAILURES_TO_STOP`] of its last [`HUD_FAILURE_WINDOW`] calls, when its reserve runs dry
+    /// [`HUD_FAILURES_TO_STOP`] of its last [`HUD_FAILURE_WINDOW_CALLS`] calls, when its reserve runs dry
     /// [`HUD_RESERVE_RUNS_DRY_TO_STOP`] times before it has filled again, or at once when its
     /// handler panics or traps. The program and its other pieces, pages, menus and editor modes go
     /// on; the player reads a notice that names the mod and the piece, and the game's own piece it
@@ -930,7 +930,7 @@ pub enum Event {
     /// [`HUD_FUEL_RESERVE`]: crate::limits::HUD_FUEL_RESERVE
     /// [`HUD_FUEL_RESERVE_AFTER_RESTART`]: crate::limits::HUD_FUEL_RESERVE_AFTER_RESTART
     /// [`HUD_FAILURES_TO_STOP`]: crate::limits::HUD_FAILURES_TO_STOP
-    /// [`HUD_FAILURE_WINDOW`]: crate::limits::HUD_FAILURE_WINDOW
+    /// [`HUD_FAILURE_WINDOW_CALLS`]: crate::limits::HUD_FAILURE_WINDOW_CALLS
     /// [`HUD_RESERVE_RUNS_DRY_TO_STOP`]: crate::limits::HUD_RESERVE_RUNS_DRY_TO_STOP
     /// [`HudInput`]: crate::hud::HudInput
     /// [`HudInput::Course`]: crate::hud::HudInput::Course
@@ -962,14 +962,14 @@ pub enum Event {
     ///
     /// A [`DebugSection`]:
     ///
-    /// - `title`: at most [`MAX_DEBUG_TITLE_BYTES`] bytes. Empty: the mod's name is shown.
+    /// - `title`: at most [`MAX_DEBUG_TITLE_CHARS`] characters. Empty: the mod's name is shown.
     /// - `buttons`: at most [`MAX_DEBUG_BUTTONS`]. A button puts the first player's car on its
     ///   checkpoint when it is pressed. A race in which a car was put somewhere does not count,
     ///   and its replay is not saved.
     /// - `marks`: at most [`MAX_DEBUG_MARKS`]. A mark is a dot of its colour on the tab's plan
     ///   of the course, at its checkpoint.
     ///
-    /// A label is 1 to [`MAX_DEBUG_LABEL_BYTES`] bytes. A button or a mark at a checkpoint the
+    /// A label is 1 to [`MAX_DEBUG_LABEL_CHARS`] characters. A button or a mark at a checkpoint the
     /// course does not have is left out.
     ///
     /// # What it may do
@@ -1030,10 +1030,10 @@ pub enum Event {
     /// [`CourseIn`]: crate::course::CourseIn
     /// [`CoursePlace`]: crate::course::CoursePlace
     /// [`DebugSection`]: crate::debug::DebugSection
-    /// [`MAX_DEBUG_TITLE_BYTES`]: crate::limits::MAX_DEBUG_TITLE_BYTES
+    /// [`MAX_DEBUG_TITLE_CHARS`]: crate::limits::MAX_DEBUG_TITLE_CHARS
     /// [`MAX_DEBUG_BUTTONS`]: crate::limits::MAX_DEBUG_BUTTONS
     /// [`MAX_DEBUG_MARKS`]: crate::limits::MAX_DEBUG_MARKS
-    /// [`MAX_DEBUG_LABEL_BYTES`]: crate::limits::MAX_DEBUG_LABEL_BYTES
+    /// [`MAX_DEBUG_LABEL_CHARS`]: crate::limits::MAX_DEBUG_LABEL_CHARS
     /// [`INTERFACE_FUEL_PER_CALL`]: crate::limits::INTERFACE_FUEL_PER_CALL
     /// [`INTERFACE_MILLIS_PER_CALL`]: crate::limits::INTERFACE_MILLIS_PER_CALL
     /// [`MAX_INTERFACE_OUTPUT_BYTES`]: crate::limits::MAX_INTERFACE_OUTPUT_BYTES

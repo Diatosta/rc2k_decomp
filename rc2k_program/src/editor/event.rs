@@ -11,7 +11,7 @@
 //! A call fails when its handler returns `Err`, panics, runs past its allowance
 //! ([`EditorLimits`]) or answers what the game refuses (an op list that does not hold, a page or a
 //! drawing that does not). A failed call changes nothing, and the editor's status bar says why.
-//! A mode's handler that fails [`EDITOR_FAILURES_TO_STOP`] of its last [`EDITOR_FAILURE_WINDOW`]
+//! A mode's handler that fails [`EDITOR_FAILURES_TO_STOP`] of its last [`EDITOR_FAILURE_WINDOW_CALLS`]
 //! calls is switched off until the mods are read again, with a notice that names the mod. A trap
 //! (a panic) or memory that runs out stops the whole program at once, as in any other call.
 //!
