@@ -19,6 +19,15 @@ CARGO_TARGET_DIR=target/linux cargo test --target x86_64-unknown-linux-gnu -p rc
   cargo xwin test -p rc2k_core --xwin-arch x86 --target i686-pc-windows-msvc    # run under Wine
   ```
 
+  The tests of the stage editor build whole stages and are slow without optimisation. To run the
+  core's tests on optimised code, use the `release-tests` profile: the release's code without its
+  whole-program link, so it builds on every core (about two minutes from nothing on eight, where
+  `--release` links on one):
+
+  ```sh
+  cargo test --profile release-tests -p rc2k_core
+  ```
+
 - **`rc2k_base`** (errors, maths, memory, strings, the program's log) and **`rc2k_platform`** (the
   platform layer) have their own tests, and the shared test parts (the lock for tests that write
   process-wide state, the frozen results, the recorded vectors) live in `rc2k_base`'s
