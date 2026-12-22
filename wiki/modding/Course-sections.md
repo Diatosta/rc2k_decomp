@@ -20,7 +20,8 @@ What the game does with a sectioned course:
   byte for byte. The look is a pure function of the car's checkpoint, so a replay, a split screen and another
   machine read the same numbers.
 - **The sky follows each view.** In a split screen each player's view draws the sky of its own car's place; inside
-  a blend the old sky is drawn whole and the new one over it, more and more solid. (The rest of the look, the
+  a blend the old sky is drawn whole and the new one over it, more and more solid, each under its own look's fog
+  (a night sky is as dark as its own fog makes it). (The rest of the look, the
   light, fog and weather, follows the first player: the scene's light tables are made once for the screen.)
 - **The progress bar is not cut at the sections.** Its parts are divided at the timed gates, as on every course: the
   start, the splits and the finish, one part between each two, coloured as the game's own stages' bars are when the

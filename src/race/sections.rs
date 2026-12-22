@@ -239,26 +239,28 @@ fn from_files(
 /// The fog drawn for a view whose car is at `checkpoint`, by the noise at the car and the view's
 /// fog `settings` from the preferences in force (`level` the draw distance's): between two
 /// sections' looks, each look's own fog mixed (`look::fog_between`), so that it goes one way from
-/// the one to the other; elsewhere, and on a course with no sections, the fog of `settings`.
+/// the one to the other, with each look's own sky level (the old look's first); elsewhere, and on
+/// a course with no sections, the fog of `settings` and no levels of the skies' own.
 pub fn fog_for(
     checkpoint: u32,
     noise: u32,
     settings: &rc2k_core::race::view::FogSettings,
     level: u32,
-) -> rc2k_core::race::view::Fog {
+) -> (rc2k_core::race::view::Fog, Option<[u32; 2]>) {
     use rc2k_core::race::look::{fog_between, fog_settings};
     if is_active()
         && let Some(table) = table()
         && let Some((from, to, t)) = table.looks_between(checkpoint)
     {
-        return fog_between(
+        let between = fog_between(
             noise,
             &fog_settings(&from.prefs, level, settings),
             &fog_settings(&to.prefs, level, settings),
             t,
         );
+        return (between.fog, Some(between.skies));
     }
-    rc2k_core::race::view::fog_table(noise, settings)
+    (rc2k_core::race::view::fog_table(noise, settings), None)
 }
 
 /// The look for the place of the first player's car, written into the race's preferences when it
@@ -523,7 +525,7 @@ mod tests {
                             (fog_settings(a, level, &view), fog_settings(b, level, &view));
                         for noise in [0, 0x8000, 0xFF00] {
                             let fogs: Vec<Fog> =
-                                ts().map(|t| fog_between(noise, &sa, &sb, t)).collect();
+                                ts().map(|t| fog_between(noise, &sa, &sb, t).fog).collect();
                             assert!(
                                 goes_one_way(&fogs),
                                 "{name}: the change into section {}, level {level}, length {length}, noise {noise}",

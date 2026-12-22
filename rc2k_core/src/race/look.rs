@@ -326,41 +326,53 @@ pub fn fog_settings(prefs: &[u8], level: u32, view: &FogSettings) -> FogSettings
     }
 }
 
-/// The fog drawn `t` of the way from one look's fog to the next's (`from` and `to` their
-/// settings, `noise` the noise at the view's car): each look's own fog (`view::fog_table`), the
-/// two mixed level by level, the sky's level and the far level too. At `t` 0 and 1 it is the
-/// look's own fog.
+/// The fog of a place between two looks: the fog drawn there, and each look's own sky level
+/// (`Fog::next`, the fog every face of a sky gets), the old look's first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FogBetween {
+    pub fog: Fog,
+    pub skies: [u32; 2],
+}
+
+/// The fog `t` of the way from one look's fog to the next's (`from` and `to` their settings,
+/// `noise` the noise at the view's car): each look's own fog (`view::fog_table`), the two mixed
+/// level by level, the sky's level and the far level too; and each look's own sky level, under
+/// which each of the two skies drawn over one another is drawn (a sky is as dark as its own
+/// look's fog makes it: a night stage's sky seen through a lighter look's fog shows bright). At
+/// `t` 0 and 1 the fog is the look's own.
 ///
 /// The fog is not made from the mixed figures, as the rest of the look is: its levels are the low
 /// figure times the table's length plus the end figure, so a mixed low figure, a whole number,
 /// moves them a long way at each of its few steps while the end figure moves a little at a time,
 /// and the fog (the sky's above all) went from light to dark and back over a change of look.
-pub fn fog_between(noise: u32, from: &FogSettings, to: &FogSettings, t: f64) -> Fog {
-    if t <= 0.0 {
-        return fog_table(noise, from);
-    }
-    if t >= 1.0 {
-        return fog_table(noise, to);
-    }
+pub fn fog_between(noise: u32, from: &FogSettings, to: &FogSettings, t: f64) -> FogBetween {
     let (a, b) = (fog_table(noise, from), fog_table(noise, to));
-    let mix = |x: u32, y: u32| {
-        let (x, y) = (f64::from(x as i32), f64::from(y as i32));
-        (x + (y - x) * t).round() as i32 as u32
+    let skies = [a.next, b.next];
+    let fog = if t <= 0.0 {
+        a
+    } else if t >= 1.0 {
+        b
+    } else {
+        let mix = |x: u32, y: u32| {
+            let (x, y) = (f64::from(x as i32), f64::from(y as i32));
+            (x + (y - x) * t).round() as i32 as u32
+        };
+        Fog {
+            step: mix(a.step, b.step),
+            share: mix(a.share, b.share),
+            near: mix(a.near, b.near),
+            far: mix(a.far, b.far),
+            table: a
+                .table
+                .iter()
+                .zip(&b.table)
+                .map(|(&x, &y)| mix(u32::from(x), u32::from(y)) as u8)
+                .collect(),
+            sum: mix(a.sum, b.sum),
+            next: mix(a.next, b.next),
+        }
     };
-    Fog {
-        step: mix(a.step, b.step),
-        share: mix(a.share, b.share),
-        near: mix(a.near, b.near),
-        far: mix(a.far, b.far),
-        table: a
-            .table
-            .iter()
-            .zip(&b.table)
-            .map(|(&x, &y)| mix(u32::from(x), u32::from(y)) as u8)
-            .collect(),
-        sum: mix(a.sum, b.sum),
-        next: mix(a.next, b.next),
-    }
+    FogBetween { fog, skies }
 }
 
 #[cfg(test)]
@@ -622,8 +634,12 @@ mod tests {
         let (a, b) = (fogged(10, 21, -169), fogged(6, 0, 9));
         let v = view(0x800);
         let (sa, sb) = (fog_settings(&a, 0, &v), fog_settings(&b, 0, &v));
-        assert_eq!(fog_between(77, &sa, &sb, 0.0), fog_table(77, &sa));
-        assert_eq!(fog_between(77, &sa, &sb, 1.0), fog_table(77, &sb));
+        assert_eq!(fog_between(77, &sa, &sb, 0.0).fog, fog_table(77, &sa));
+        assert_eq!(fog_between(77, &sa, &sb, 1.0).fog, fog_table(77, &sb));
+        // Each sky's own level, all along.
+        let own = [fog_table(77, &sa).next, fog_table(77, &sb).next];
+        assert_ne!(own[0], own[1]);
+        assert!(ts().all(|t| fog_between(77, &sa, &sb, t).skies == own));
     }
 
     #[test]
@@ -634,7 +650,7 @@ mod tests {
         for length in [0x100, 0x800, 0x1000] {
             let v = view(length);
             let (sa, sb) = (fog_settings(&a, 0, &v), fog_settings(&b, 0, &v));
-            let fogs: Vec<Fog> = ts().map(|t| fog_between(0, &sa, &sb, t)).collect();
+            let fogs: Vec<Fog> = ts().map(|t| fog_between(0, &sa, &sb, t).fog).collect();
             assert!(goes_one_way(&fogs), "length {length}");
         }
     }
@@ -685,7 +701,7 @@ mod tests {
                 for level in 0..5 {
                     let v = view(0x1000);
                     let (sa, sb) = (fog_settings(a, level, &v), fog_settings(b, level, &v));
-                    let fogs: Vec<Fog> = ts().map(|t| fog_between(0, &sa, &sb, t)).collect();
+                    let fogs: Vec<Fog> = ts().map(|t| fog_between(0, &sa, &sb, t).fog).collect();
                     assert!(
                         goes_one_way(&fogs),
                         "stage {n} into stage {m}, level {level}"

@@ -114,13 +114,17 @@ pub fn fog_table(
     });
     // Between two looks of a course made of sections, the fog of the place of the car this view
     // shows (as its sky is).
-    let mut set = crate::race::sections::fog_for(car.checkpoint, noise, &settings, level);
+    let (mut set, mut own_skies) =
+        crate::race::sections::fog_for(car.checkpoint, noise, &settings, level);
     // An editor's work light thins the fog of what is drawn.
     if let Some(work) = crate::scene::work_light::shown() {
         for level in &mut set.table {
             *level = work.fog_level(*level);
         }
         set.next = u32::from(work.fog_level(set.next as u8));
+        for sky in own_skies.iter_mut().flatten() {
+            *sky = u32::from(work.fog_level(*sky as u8));
+        }
     }
     let mut fog = fog.borrow_mut();
     fog.far = set.far;
@@ -128,6 +132,7 @@ pub fn fog_table(
     // The table's bytes (any length up to 0x1000; the rest kept).
     fog.set_levels(&set.table);
     fog.next = set.next;
+    fog.own_skies = own_skies;
     Ok(())
 }
 
@@ -585,9 +590,16 @@ pub fn draw_sky(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refu
         },
         over: None,
     });
-    draw_one_sky(ctx, skies.under, None)?;
+    // Two skies drawn over one another are each drawn under their own look's sky level, the
+    // fog's own for the rest of the view kept.
+    let own = skies
+        .over
+        .and(ctx.view.fog.borrow().own_skies)
+        .map(|[old, new]| (Some(old), Some(new)))
+        .unwrap_or_default();
+    draw_one_sky(ctx, skies.under, None, own.0)?;
     if let Some((sky, amount)) = skies.over {
-        draw_one_sky(ctx, sky, Some(amount))?;
+        draw_one_sky(ctx, sky, Some(amount), own.1)?;
     }
     if sectioned.is_some() {
         // The sun's glare is turned by the matrix of the sky of the preferences in force (the
@@ -613,8 +625,25 @@ fn sky_of_view(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<Option<Sk
 }
 
 /// Draws one sky: its matrix, its object, full light, `view_kind` 4 and `no_far_clip` 1; with
-/// `amount`, every face of it see-through by that much (a byte).
+/// `amount`, every face of it see-through by that much (a byte); with `level`, under that sky
+/// level of the fog (`Fog::next`) in place of the view's.
 fn draw_one_sky(
+    ctx: &crate::race::view_scratch::DrawCtx<'_>,
+    sky: Sky,
+    amount: Option<u32>,
+    level: Option<u32>,
+) -> Result<(), Refused> {
+    let view_level = ctx.view.fog.borrow().next;
+    if let Some(level) = level {
+        ctx.view.fog.borrow_mut().next = level;
+    }
+    let drawn = draw_one_sky_under(ctx, sky, amount);
+    ctx.view.fog.borrow_mut().next = view_level;
+    drawn
+}
+
+/// `draw_one_sky` under the fog as it is.
+fn draw_one_sky_under(
     ctx: &crate::race::view_scratch::DrawCtx<'_>,
     sky: Sky,
     amount: Option<u32>,
