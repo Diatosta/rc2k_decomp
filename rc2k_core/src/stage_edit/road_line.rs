@@ -2435,7 +2435,7 @@ pub fn tie_roads(
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mitres = square_corners(&preps);
-        let mouths = junction_middle::mouths(&preps, &feet, &meetings, &mitres);
+        let mouths = junction_middle::mouths(&preps, &feet, &meetings, &mitres)?;
         return Ok(preps
             .into_iter()
             .zip(mouths)
@@ -3626,7 +3626,7 @@ pub fn build_stage_pictured(
         }
         plans[k].nudges.sort_by(f64::total_cmp);
     }
-    for (k, way) in junction_middle::end_cuts(&preps, &first, &meetings, &mitres) {
+    for (k, way) in junction_middle::end_cuts(&preps, &first, &meetings, &mitres)? {
         plans[k].corner_cuts.push(way);
     }
     for plan in &mut plans {

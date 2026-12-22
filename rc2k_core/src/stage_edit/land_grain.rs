@@ -334,9 +334,10 @@ impl PointIndex {
     }
 }
 
-/// The edges that take no new point (those of a face that is not cut), found by the place they
-/// pass: an edge that may be cut can lie along one of them without having its points (the ground
-/// beside a junction's middle, whose corners are at the places of the middle's own).
+/// The edges that take no new point (those of a face that is not cut, and those along a sliver),
+/// found by the place they pass: an edge that may be cut can lie along one of them without having
+/// its points (the ground beside a junction's middle, whose corners are at the places of the
+/// middle's own).
 struct FixedEdges {
     edges: Vec<([f64; 2], [f64; 2])>,
     cells: HashMap<(i64, i64), Vec<u32>>,
@@ -518,9 +519,11 @@ pub(super) fn divide(
         }
     }
     let index = PointIndex::new(points, &used);
+    // (An edge along a sliver takes no new point either, so a stretch that lies along one is not
+    // cut: a point there at the land's height would lie off the sliver's edge.)
     let mut fixed: Vec<(u32, u32)> = free
         .iter()
-        .filter(|&(_, &yes)| !yes)
+        .filter(|&(k, &yes)| !yes || thin.contains(k))
         .map(|(&k, _)| k)
         .collect();
     fixed.sort_unstable();
@@ -1306,9 +1309,12 @@ pub(super) mod tests {
         // edge came to take the edge's height (a few corners within a centimetre of an edge moved by at most 11 mm; no face changed).
         // With the bends and square corners above, the faces stay 21569 and 5059: the 14 December
         // hash is as before, the 19 December one taken again (heights only).
+        // Both were taken again when the junctions' arms came to follow their roads (every
+        // junction's middle laid anew, its end lines where the roads part) and a thin edge of the
+        // land came to be kept whole as a fixed one is.
         let golden = [
-            ("1219", 0x0d8e_d887_7b9c_05e7_u64),
-            ("1214", 0xcc9b_b6cc_1bfe_0a02),
+            ("1219", 0x13b8_256d_0a56_d664_u64),
+            ("1214", 0xaa2c_827a_823f_9f67),
         ];
         let mut changed = Vec::new();
         for (name, hash) in golden {

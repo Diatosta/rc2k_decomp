@@ -923,7 +923,7 @@ pub(super) mod tests {
     }
 
     /// The warnings of a build that tell a junction has no middle piece.
-    fn without_middle(built: &Built) -> Vec<&Warning> {
+    pub(crate) fn without_middle(built: &Built) -> Vec<&Warning> {
         warned_of(built, "has no middle piece")
     }
 
