@@ -264,8 +264,8 @@ second start of the same rally reads it instead of running the program.
 - A kept result is checked as a fresh one is.
 - Each file ends in its own hash and names its key. A short, altered, other-version or misnamed file is a
   miss, with the reason in `rc2k.log`: never a crash, never used.
-- The folder holds at most 8 builds and 1 GB; the oldest go first. Files are written whole or not at all,
-  and nothing is written for a build that failed.
+- The folder holds at most 8 builds and 1 GB; the ones used longest ago go first. Files are written whole
+  or not at all, and nothing is written for a build that failed.
 
 So a builder must be **a function of its input and the files it reads**. It has no clock and no random
 numbers, and each build starts from a fresh instance: the same input gives the same course, on every

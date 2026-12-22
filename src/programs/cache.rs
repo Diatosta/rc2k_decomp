@@ -142,11 +142,31 @@ fn lookup_in(
         return None;
     };
     match cache::decode_build(&bytes, &key) {
-        Ok(output) => Some((output, deps.reads)),
+        Ok(output) => {
+            // The folder lets go of its oldest files: a build that is used is as new as its use.
+            mark_used(&deps_path);
+            mark_used(&build_path);
+            Some((output, deps.reads))
+        }
         Err(e) => {
             miss(&build_path, &e);
             None
         }
+    }
+}
+
+/// Makes the kept file `path` as new as now, so that the files used last are the ones kept. A
+/// failure is logged: the file then goes as early as when it was written says.
+fn mark_used(path: &Path) {
+    let marked = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .and_then(|file| file.set_modified(std::time::SystemTime::now()));
+    if let Err(e) = marked {
+        crate::program_log::log(&format!(
+            "programs::cache: {} could not be marked as used: {e}",
+            path.display()
+        ));
     }
 }
 
@@ -257,6 +277,45 @@ mod tests {
         let mut with_model = files(b"v1");
         with_model.0.insert("files/a/obj0001.ro3".into(), vec![1]);
         assert!(lookup_in(&dir, &inputs(), &mut with_model).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_build_that_is_used_outlives_newer_ones_that_are_not() {
+        let dir = scratch("used");
+        let reads = vec![ReadFile {
+            path: "programs/data".into(),
+            hash: Digest::of(b"v1"),
+        }];
+        let input_of =
+            |n: usize| key::inputs_key(Kind::CourseBuilder, 1, &Digest::of(b"module"), &[n as u8]);
+        // Each build is written an hour after the one before, the last an hour ago.
+        let builds = cache::MOST_BUILDS;
+        let age = |path: &Path, hours: usize| {
+            let then =
+                std::time::SystemTime::now() - std::time::Duration::from_secs(3600 * hours as u64);
+            let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+            file.set_modified(then).unwrap();
+        };
+        for n in 0..builds {
+            store_in(&dir, &input_of(n), &reads, b"x");
+            age(&dir.join(cache::deps_name(&input_of(n))), builds - n);
+            age(
+                &dir.join(cache::build_name(&key::cache_key(&input_of(n), &reads))),
+                builds - n,
+            );
+        }
+        // The oldest is used; then one more build than the folder keeps is made.
+        assert!(lookup_in(&dir, &input_of(0), &mut files(b"v1")).is_some());
+        store_in(&dir, &input_of(builds), &reads, b"x");
+        assert!(
+            lookup_in(&dir, &input_of(0), &mut files(b"v1")).is_some(),
+            "the build used last is kept"
+        );
+        assert!(
+            lookup_in(&dir, &input_of(1), &mut files(b"v1")).is_none(),
+            "the one used longest ago went"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

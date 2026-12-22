@@ -252,7 +252,8 @@ pub fn decode_build(bytes: &[u8], key: &CacheKey) -> Result<Vec<u8>, CacheError>
 pub struct Kept {
     pub name: String,
     pub bytes: u64,
-    /// Seconds since a fixed time; a larger number is newer.
+    /// When the file was written or last used, in seconds since a fixed time: a larger number
+    /// is newer.
     pub modified: u64,
 }
 
