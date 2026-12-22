@@ -311,7 +311,9 @@ program in the raw form may answer the entries itself (`OUT_PLAN_ENTRY`, a docum
 no target, or an empty one, to be built in one call. A program that fails while giving its plan, or answers with
 something that is not a plan, is **refused**: the race does not start, and the player is told "The course of <rally>
 could not be built" with the reason (the reason is in the program log too). The game does not fall back to building
-the course in one call.
+the course in one call. While the plan is asked for (the first call also makes the program ready to run, which takes a
+while on a slow computer), the loading screen stays up as during the build: Escape stops it, and in a network race
+the others see this machine's progress.
 
 ## A whole course builder, from start to finish
 

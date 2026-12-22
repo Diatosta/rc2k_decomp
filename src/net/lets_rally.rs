@@ -61,7 +61,8 @@ pub(crate) fn lets_rally(o: Owners<'static>) -> Result<bool, Refused> {
         Waited::Raced(1, true)
     } else {
         loop {
-            run_frame(o, || Ok::<(), Refused>(()))?;
+            // The loading screen stays up, the other players' loads going on in its list.
+            run_frame(o, || crate::race::loading_bar_frame::waiting_frame(o))?;
             if crate::input::take_key::take_key(o.input) == 1
                 || o.input.pad_start_since(pad_at_start)
             {
