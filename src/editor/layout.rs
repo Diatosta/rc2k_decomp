@@ -1068,15 +1068,25 @@ fn details(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     };
     // Between the panels where they stand, the whole height down to the status bar (or to the
     // docked texture browser while it is open): whole on the display and over neither panel.
+    // Under the steps strip when it is drawn, so neither covers the other.
     let span = frame.between_panels(&editor.panels);
+    let top = span.y.max(editor.panels.strip_bottom + frame.gap);
     let width = (frame.item_width() * 1.2).min(span.width);
-    let high = if editor.panels.browser {
-        frame.above_dock()
+    let bottom = if editor.panels.browser {
+        frame.top + frame.above_dock()
     } else {
-        span.height
+        span.y + span.height
     };
-    let first = [span.x + (span.width - width) / 2.0, span.y];
+    let high = (bottom - top).max(frame.bar);
+    let first = [span.x + (span.width - width) / 2.0, top];
     let (first_at, first_size) = frame.first_of("details", first, [width, high]);
+    // A kept place reaching up under the strip is put below it, shorter by as much.
+    let (first_at, first_size) = if first_at[1] < top {
+        let lower = (first_size[1] - (top - first_at[1])).max(frame.bar);
+        ([first_at[0], top], [first_size[0], lower])
+    } else {
+        (first_at, first_size)
+    };
     // A place kept from a wider display is moved off the Item panel when there is room for it.
     let first_at = if first_at[0] + first_size[0] > span.right() && first_size[0] <= span.width {
         [span.right() - first_size[0], first_at[1]]

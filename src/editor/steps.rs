@@ -165,6 +165,7 @@ fn take(editor: &mut Editor, step: Step) {
 
 /// The strip, over the top of the view between the shelf and the Item panel.
 pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
+    editor.panels.strip_bottom = 0.0;
     if hidden() {
         return;
     }
@@ -198,6 +199,9 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
     let mut act = None;
     let mut fold = false;
     let mut hide = false;
+    // Its bottom from the row's height, not from the window's size: an auto-sized window takes its
+    // new size a frame late, the frame a changed display puts the other windows in their places.
+    let bottom = area.y + ui.frame_height() + style.window_padding()[1] * 2.0;
     ui.window("##edit_steps")
         .flags(
             WindowFlags::NO_TITLE_BAR
@@ -280,6 +284,7 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
                 );
             }
         });
+    editor.panels.strip_bottom = bottom;
     if fold {
         super::interface::set_window_open(FOLDED, !chosen_folded);
     }
