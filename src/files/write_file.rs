@@ -43,16 +43,6 @@ pub fn write_file_from(path: &[u8], data: &[u8]) -> Result<Written, BadInput> {
     })
 }
 
-/// `write_file_from` from the first `count` bytes of a buffer.
-pub fn write_file_from_buffer<const N: usize>(
-    path: &[u8],
-    from: &crate::memory::plain_buffer::PlainBuffer<N>,
-    count: u32,
-) -> Result<Written, BadInput> {
-    let data = from.read_at(0, count as usize, "a file's buffer")?;
-    write_file_from(path, &data)
-}
-
 /// How many names are tried for the temporary file of one write before it is given up: each
 /// name taken is another writer's, or what one that was killed left behind.
 const TEMPORARY_NAMES: u32 = 64;

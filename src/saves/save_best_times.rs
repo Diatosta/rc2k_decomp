@@ -8,7 +8,7 @@
 
 use crate::clock::packed_local_time::packed_local_time;
 use crate::errors::Refused;
-use crate::files::write_file::{Written, write_file_from};
+use crate::files::write_file::write_file_or_why;
 use crate::saves::owner::Saves;
 
 /// The tables of `allocate_best_times` the file holds, in the file's order.
@@ -21,7 +21,7 @@ pub enum BestTimesSave {
     Written,
     /// The tables are not taken and filled yet: nothing was written.
     NotReady,
-    /// The file could not be written (logged with the reason): the one from before is kept.
+    /// The file could not be written (told, `saves::not_saved`): the one from before is kept.
     NotWritten,
 }
 
@@ -48,10 +48,12 @@ fn write_tables(saves: &Saves) -> Result<BestTimesSave, Refused> {
     for table in WRITTEN {
         file.extend(saves.best_tables.typed(table).bytes()?);
     }
-    Ok(
-        match write_file_from(crate::saves::load_best_times::PATH, &file)? {
-            Written::Whole => BestTimesSave::Written,
-            Written::Failed => BestTimesSave::NotWritten,
-        },
-    )
+    let path = crate::saves::load_best_times::PATH;
+    Ok(match write_file_or_why(path, &file)? {
+        Ok(()) => BestTimesSave::Written,
+        Err(why) => {
+            crate::saves::not_saved::tell(&crate::files::ansi_text(path), &why.to_string());
+            BestTimesSave::NotWritten
+        }
+    })
 }

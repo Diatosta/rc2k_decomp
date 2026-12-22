@@ -539,13 +539,32 @@ pub fn set_up_again(o: Owners<'static>) -> Result<(), Refused> {
     set_up(o)
 }
 
-/// Writes the records of the rallies in force into the file (the other rallies' kept).
+/// Writes the records of the rallies in force into the file (the other rallies' kept). A file
+/// that cannot be written is a refusal: the callers go on to change what the records are of.
 pub fn save(o: Owners<'static>) -> Result<(), Refused> {
+    write(o)?.map_err(|why| {
+        crate::program_log::log(&format!("mods: {NAME} was not written: {why}"));
+        BadInput("var/mods/records.toml could not be written").into()
+    })
+}
+
+/// `save` where the game is saving all it keeps (a level's end, the way out): a file that cannot
+/// be written is told (`saves::not_saved`) and the game goes on.
+pub fn save_going_on(o: Owners<'static>) -> Result<(), Refused> {
+    if let Err(why) = write(o)? {
+        crate::saves::not_saved::tell(NAME, &why.to_string());
+    }
+    Ok(())
+}
+
+/// The records put into the file, or why it could not be written. Refuses records that cannot
+/// be gathered and a file that is there and cannot be read.
+fn write(o: Owners<'static>) -> Result<std::io::Result<()>, Refused> {
     let stages = &o.system.records().stage_tables();
     let rallies = stages.mod_rallies();
     let game = crate::saves::game_records::to_keep(o)?;
     if (rallies.is_empty() && game.is_none()) || !MADE.load(Ordering::Relaxed) {
-        return Ok(());
+        return Ok(Ok(()));
     }
     let mut file = read_file()?;
     for (k, table) in rallies.iter().enumerate() {
@@ -563,10 +582,10 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
         file.put_game(game);
     }
     let path = crate::files::host_path(PATH.as_bytes());
-    crate::mods::var_files::write_whole(&path, file.to_text().as_bytes()).map_err(|e| {
-        crate::program_log::log(&format!("mods: {NAME} was not written: {e}"));
-        BadInput("var/mods/records.toml could not be written").into()
-    })
+    Ok(crate::mods::var_files::write_whole(
+        &path,
+        file.to_text().as_bytes(),
+    ))
 }
 
 #[cfg(test)]
