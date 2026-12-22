@@ -18,7 +18,10 @@ the imports and the block format are on [Program API](Program-API); the first pr
 
 ## What the game calls today
 
-A program of this kind is presentation only. It cannot change a race, and nothing it says is in a replay.
+A program shows its own things and starts races. What it starts (the stages, the cars, the conditions, the modifiers,
+the rivals: [Starting races](Program-races)) is what the race is, and the race's replay keeps it. Once a race runs, a
+program only draws over it and is told how it went: nothing it draws or says is in a replay, and nothing it answers
+changes the race.
 
 | What | Event | Where it shows today |
 | --- | --- | --- |

@@ -12,7 +12,7 @@ In a stage made with **New stage** (flat ground, a straight road), choose "the r
 
 ### The road, the verges and the ground
 
-- The **road** is laid as faces a few metres long across the whole road, with a **verge** each side and **flat ground** beyond, out to 32 m past the verge.
+- The **road** is laid as faces a few metres long across the whole road, with a **verge** each side and the road's own **ground** beyond, out to 32 m past the verge, at the road's height.
 - The pictures are the road and verge pictures of the line's sections and the line's ground picture. Each is any texture of the stage's list, or is taken from the stage with "Take the looks from the stage as it is now" in the Section tab. Taken looks count only ground a car drives on, never a fence's or a wall's faces, and a road's picture is turned to run along the road.
 
 Where there is no room for the full ground, it is narrower:
@@ -24,7 +24,7 @@ Where there is no room for the full ground, it is narrower:
 | A hairpin (the road coming back beside itself) | The legs' grounds meet halfway between them right up to the bend. The narrow holes this leaves (a slit along that line, the eye at the bend's centre, a strip under a metre wide) are laid with ground at the land's height, so the inside of a hairpin is one surface. Land that a loop of road closes round, wider than 8 m across, stays as it was laid. |
 
 - Two roads whose surfaces (with their sidewalks) come within 0.25 m of each other without a junction are built with their faces overlapping there, and told by a **warning** that names the two roads and how far along each the place is: draw them further apart, or join them.
-- Where two such roads are at different heights, each road's ground still falls to the stage's flat height at its edge, so the edges meet without a step as long as each road is lower than its ground is wide.
+- Where two such roads are at different heights, the land between them goes from one road's height to the other's with no step (see [Where the land of two roads meets](#where-the-land-of-two-roads-meets)).
 - Where the halfway line curves, the two grounds' edges may lie a little over each other; the earlier road's face stays and the other's is cut to what it leaves, so no place has two faces. Beside the end of a road a narrow sliver of the ground may be left open.
 - Near a junction the junction's own rules hold (see [Junctions](Stage-editor-junctions)).
 
@@ -361,7 +361,7 @@ From its point on, until the next section, the road has the section's settings:
 | --- | --- | --- |
 | Road look, verge look | | The pictures of the road and the verge. |
 | Half width, verge width | | |
-| Ground on the right, on the left | 0 to 48 m (32 m unless set) | The flat ground beside the verge; 0 is none. It eases over the same run as the widths. |
+| Ground on the right, on the left | 0 to 48 m (32 m unless set) | The road's own ground beside the verge, at the road's height; 0 is none. It eases over the same run as the widths. |
 | Sidewalks | none, left, right or both | As a driver sees the road. |
 | Kerb height | 0.02 to 0.4 m | |
 | Sidewalk width | 0.5 to 8 m | |
