@@ -431,10 +431,11 @@ fn rewrite_extension(path: &[u8], extension: &[u8]) -> Option<usize> {
     let old_len =
         u32::from_le_bytes(data.get(EXT_LEN_AT..EXT_LEN_AT + 4)?.try_into().ok()?) as usize;
     let spliced = with_extension(&data, extension)?;
-    let to = handle::open_by_mode(path, 1).ok()??;
-    let (n, ok) = handle::write_slice(to, &spliced);
-    handle::close(to);
-    (ok && n as usize == spliced.len()).then_some(old_len)
+    // Written whole or not at all: a rewrite that is cut leaves the race's replay as it was.
+    crate::files::write_file::write_file_or_why(path, &spliced)
+        .ok()?
+        .ok()
+        .map(|()| old_len)
 }
 
 /// Opens the replay: `replay_closed` 0; with replays on (`no_replay_switch` off,

@@ -13,6 +13,7 @@ the switches of the command line are on [Running and options](Running-and-option
 
 ## Highlights
 
+- **A save that is cut never costs the file that was there**: saved games, car set-ups, the best times and the options are written under a name beside the file and then put in its place, so a crash, a power cut or a full disk while saving leaves the old file whole (before, the file was emptied first and then written).
 - **Network races on a course a mod's program builds**: a host can choose a rally such as the connected rally for a network game; every machine builds the course itself while the loading screen shows each player's progress, and the race starts only when every machine built the same course, else it is called off with the reason and everyone is back in the lobby. Before, every machine raced the rally's first ordinary stage without a word ([Network play](Network-play#a-course-a-mods-program-builds)).
 - **A player who leaves while a network race loads is not waited for**: the race starts without them and their car is taken out at the start. Before, everyone stayed on the loading screen for good ([Fixed bugs](Fixed-bugs)).
 - **What the editor saved over a zipped mod counts as that mod's file**: it is in the mod's fingerprint and sent with it in a network game, so a host races what it sees offline and a joiner with another saved copy takes the host's mod for the session, its own files untouched ([Mods in play](Mods-in-play)).
@@ -653,7 +654,7 @@ or IPX connection), and Steam when Valve's library is beside the program (it is 
   championship; they are the mods' own (in `var/mods/<id>/`), never the game's saved games, and the screen cannot
   delete them (a mod lets one go on its own page). With none, there is no such page.
 - Every file the original wrote keeps its format: replays, saved games, car set-ups, best times,
-  `var/ral.cfg`. The menus' changes to `var/ral.cfg` are written whole or not at all (a name beside it, then put in its place), so that a crash or a full disk cannot leave a cut file.
+  `var/ral.cfg`. Saved games, car set-ups, the best times (`var/hst.dat`), the options (`var/ral.dat`, `var/rc2k.toml`) and the menus' changes to `var/ral.cfg` are written whole or not at all (a name beside the file, then put in its place), so that a crash, a power cut or a full disk leaves the file that was there, never a cut one.
 - **Save code**: the options menu's "save code" page shows the player's saved games, car set-ups and best
   times (not the settings, not the replays) as a text on the left and a QR code of it on the right, with
   buttons to copy the text, paste one from the clipboard, and read one from a camera. A code that comes in
