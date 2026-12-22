@@ -787,7 +787,7 @@ fn wrong_note(editor: &Editor, direction: Direction, n: usize) -> Option<String>
     let held = editor.pace.doc.notes(direction)?.get(n)?;
     if held.lost {
         return Some(
-            "its road point was taken away: it stays at its metres until it is moved".to_owned(),
+            "its road point was deleted: it stays at its metres until it is moved".to_owned(),
         );
     }
     let view = editor.pace.window.view.as_ref();
@@ -1339,7 +1339,7 @@ fn selected_note(ui: &Ui, editor: &mut Editor) {
     }
     ui.same_line();
     if ui.button("Delete##pace_delete") {
-        super::pace_notes::change(editor, &format!("note {} taken away", n + 1), |doc| {
+        super::pace_notes::change(editor, &format!("note {} deleted", n + 1), |doc| {
             doc.remove(direction, n)
         });
         editor.pace.window.selected = None;
@@ -1412,7 +1412,7 @@ fn words_editor(ui: &Ui, editor: &mut Editor, direction: Direction, n: usize, no
             raised = Some(k);
         }
         ui.same_line();
-        if ui.small_button("Take away") {
+        if ui.small_button("Delete") {
             taken = Some(k);
         }
     }
@@ -1435,7 +1435,7 @@ fn words_editor(ui: &Ui, editor: &mut Editor, direction: Direction, n: usize, no
             direction,
             n,
             changed,
-            &format!("note {} word taken away", n + 1),
+            &format!("note {} word deleted", n + 1),
         );
     }
     let after: Vec<Phrase> = all

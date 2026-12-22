@@ -1650,7 +1650,7 @@ pub(super) fn delete_selected(editor: &mut Editor) {
         return;
     }
     if current(editor).is_some_and(|l| l.tie.is_some()) {
-        editor.refuse("not taken away: the line is tied to a road, its points are worked out from it: untie it first");
+        editor.refuse("not deleted: the line is tied to a road, its points are worked out from it: untie it first");
         return;
     }
     let count = editor.lines.selected.len();
@@ -1667,7 +1667,7 @@ pub(super) fn delete_selected(editor: &mut Editor) {
         remove_current(editor);
     }
     editor.message = format!(
-        "{} taken away (Apply builds the line again)",
+        "{} deleted (Apply builds the line again)",
         super::words::count(count, "point")
     );
 }
@@ -1685,7 +1685,7 @@ pub(super) fn remove_current(editor: &mut Editor) {
         .any(|o| o.id != id && road_attach::ends(o).iter().any(|(_, a)| a.road == id));
     if hosted {
         editor.lines.current = Some(id);
-        editor.refuse("not taken away: a road is attached to it, detach that road first");
+        editor.refuse("not deleted: a road is attached to it, detach that road first");
         return;
     }
     let was_main = editor
@@ -1779,7 +1779,7 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "Makes a wall line through the corners of the faces you picked (Move tool), so you can move, add or remove its points.",
+            "Makes a wall line through the corners of the faces you picked (Move tool), so you can move, add or delete its points.",
         );
     }
     let lines = editor.session.lines().len();
@@ -1993,7 +1993,7 @@ pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
         apply(editor, line.id);
     }
     ui.same_line();
-    if ui.button("Take the line away") {
+    if ui.button("Delete the line") {
         remove_current(editor);
     }
     super::lines_attach_ui::buttons(ui, editor, &line);
@@ -2435,16 +2435,13 @@ fn road_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road) {
     // The posts at the start line, the splits and the finish line are the main road's.
     if road.main {
         let mut gates = road.gates;
-        if ui.checkbox(
-            "Gates: posts at the start, splits and finish##roadgates",
-            &mut gates,
-        ) {
+        if ui.checkbox("Gate posts##roadgates", &mut gates) {
             edit(editor, |l, _| l.spec = Spec::Road(Road { gates, ..road }));
         }
         if ui.is_item_hovered() {
             super::hint::tip(
                 ui,
-                "Stands the game's posts either side of the road at the start, every split and the finish. A post you move or remove stays as you left it.",
+                "Stands the game's posts either side of the road at the start, every split and the finish. A post you move or delete stays as you left it.",
             );
         }
         if ui.button("Lay the stage again from the lines##roadbare") {

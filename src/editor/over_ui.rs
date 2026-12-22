@@ -138,7 +138,7 @@ pub(super) fn over_controls(ui: &Ui, editor: &mut Editor) {
         ui,
         grey,
         Some("Takes the second picture (and its opacity) off the selected faces."),
-        || ui.button("Remove picture over it"),
+        || ui.button("Delete picture over it"),
     );
     if take_off {
         remove(editor);

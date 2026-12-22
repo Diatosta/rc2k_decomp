@@ -308,7 +308,7 @@ pub const TABLE: [Info; COUNT] = [
         "Undo",
         File,
         Some(Chord::ctrl("Z")),
-        "takes the last step back (a new face is taken away whole)",
+        "takes the last step back (a new face is deleted whole)",
     ),
     info(
         Cmd::Redo,
@@ -368,10 +368,10 @@ pub const TABLE: [Info; COUNT] = [
     ),
     edit(
         Cmd::TakeAway,
-        "Take away",
+        "Delete",
         Edit,
         Some(Chord::plain("Del")),
-        "takes the picked faces away, again puts them back (a mode that deletes: deletes)",
+        "deletes the picked faces, again puts them back (a mode that deletes: deletes)",
     ),
     edit(
         Cmd::Hide,
@@ -987,14 +987,14 @@ pub const TABLE: [Info; COUNT] = [
         "Delete the point",
         Edit,
         None,
-        "takes the chosen points of the line away (Del does too; Apply builds the line again)",
+        "deletes the chosen points of the line (Del does too; Apply builds the line again)",
     ),
     edit(
         Cmd::TakeLineAway,
-        "Take the line away",
+        "Delete the line",
         Edit,
         None,
-        "takes the line being edited away, with what it made (faces edited by hand stay)",
+        "deletes the line being edited, with what it made (faces edited by hand stay)",
     ),
     edit(
         Cmd::SelectWholeLine,

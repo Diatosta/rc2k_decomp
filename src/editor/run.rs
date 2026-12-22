@@ -1102,7 +1102,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     if !editor.session.list().is_empty() && editor.program.is_none() {
         let list = editor.session.list();
         editor.message = format!(
-            "a mod's edits are in: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} face(s) changed",
+            "a mod's edits are in: {} face(s) deleted, {} point(s) moved, {} face(s) and {} point(s) added, {} face(s) changed",
             list.removed.len(),
             list.moved.len(),
             list.added_faces.len(),
@@ -1371,7 +1371,7 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         editor.course_title(),
         class.word(),
         if editor.session.is_removed(face_number) {
-            " (taken away)"
+            " (deleted)"
         } else {
             ""
         }
@@ -1423,9 +1423,9 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         details.push(format!("Type byte {}, kind {}", face[0], face[1]));
         lines.push(
             if rc2k_core::stage_edit::edits::can_remove(face) {
-                "An object: it can be moved (its point) and taken away."
+                "An object: it can be moved (its point) and deleted."
             } else {
-                "A marker: it can be moved (its point) but not taken away (only drawn faces and objects are)."
+                "A marker: it can be moved (its point) but not deleted (only drawn faces and objects are)."
             }
             .to_owned(),
         );
@@ -1656,7 +1656,7 @@ pub(super) fn reload_reason(editor: &Editor) -> Option<String> {
     if !editor.built.shows(&signature) {
         let shown = &editor.built.signature;
         return Some(if signature.markers_away != shown.markers_away {
-            "an object was taken away or put back".to_owned()
+            "an object was deleted or put back".to_owned()
         } else if signature.added_faces != shown.added_faces {
             format!(
                 "the added faces are not the scene's ({} against {})",

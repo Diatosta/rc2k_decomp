@@ -87,7 +87,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.course_changed();
             editor.message = format!(
                 "face {face} {}",
-                if removed { "taken away" } else { "put back" }
+                if removed { "deleted" } else { "put back" }
             );
         }
         Some(Changed::Faces { faces, removed }) => {
@@ -96,7 +96,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.message = format!(
                 "{} {}",
                 super::words::count(faces.len(), "face"),
-                if removed { "taken away" } else { "put back" }
+                if removed { "deleted" } else { "put back" }
             );
         }
         Some(Changed::Points(points)) => {
@@ -135,7 +135,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.course_changed();
             editor.keep_corner_picks();
             editor.message = format!(
-                "{} moved, faces taken away or put back",
+                "{} moved, faces deleted or put back",
                 super::words::count(points.len(), "point")
             );
         }
@@ -168,7 +168,7 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         let mut drawn = faces.clone();
         if super::host_edits::takes_objects(editor) {
             // Too many objects refuse the whole step, the faces with them.
-            if super::host_edits::objects_refused(editor, &faces, "taken away") {
+            if super::host_edits::objects_refused(editor, &faces, "deleted") {
                 return;
             }
             super::host_edits::take_away_objects(editor, &faces);
@@ -179,7 +179,7 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         }
         // The program's own reply replaces this when it comes.
         editor.message = format!(
-            "{} taken away, told to the mode",
+            "{} deleted, told to the mode",
             super::words::count(faces.len(), "face")
         );
         return;
@@ -198,7 +198,7 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
     let nothing = if all_away {
         "nothing to put back"
     } else {
-        "only drawn faces and objects are taken away"
+        "only drawn faces and objects are deleted"
     };
     said(editor, did, nothing);
 }
@@ -213,7 +213,7 @@ pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
     if listed.is_empty() {
         return;
     }
-    if ui.button(format!("Taken away ({}) (F4)", listed.len())) {
+    if ui.button(format!("Deleted ({}) (F4)", listed.len())) {
         editor
             .outliner
             .show(rc2k_core::stage_edit::outline::GroupId::TakenAway);
@@ -1597,7 +1597,7 @@ fn merged_rungs(editor: &mut Editor, what: &str, at: Place, rungs: Vec<[Point; 2
             editor.keep_corner_picks();
             editor.refusal = None;
             editor.message = format!(
-                "{what}: {pairs} place(s), {away} face(s) taken away ({})",
+                "{what}: {pairs} place(s), {away} face(s) deleted ({})",
                 at.name()
             );
         }

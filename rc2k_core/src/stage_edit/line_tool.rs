@@ -1946,7 +1946,7 @@ mod tests {
                 .map(|g| g.1)
         };
         assert!(session.is_removed(under));
-        assert_eq!(at(&line), None, "taken away by hand");
+        assert_eq!(at(&line), None, "deleted by hand");
         assert!(!cuttable(&image, &session, &line)(under));
         line.replaced.push(under);
         assert_eq!(at(&line), Some(under), "cut by the line itself");

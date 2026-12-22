@@ -542,11 +542,11 @@ pub fn carry_work(
         let targets = targets_of(&new_index, new, rs, look_of(reference, rs));
         if targets.is_empty() {
             carried.note(format!(
-                "a face you took away at {} has no face like it in the new stage",
+                "a face you deleted at {} has no face like it in the new stage",
                 name(rs.centre)
             ));
         } else {
-            carried.kept(format!("a face taken away at {}", name(rs.centre)));
+            carried.kept(format!("a face deleted at {}", name(rs.centre)));
         }
         dropped.extend(targets);
     }
@@ -576,13 +576,13 @@ pub fn carry_work(
             Some((n, _)) => {
                 gone.insert(*n);
                 carried.kept(format!(
-                    "{} taken away at {}",
+                    "{} deleted at {}",
                     called_kind(key.1),
                     name([metres(key.0[0][0]), metres(key.0[0][1])])
                 ));
             }
             None => carried.note(format!(
-                "{} you took away or moved at {} is not in the new stage",
+                "{} you deleted or moved at {} is not in the new stage",
                 called_kind(key.1),
                 name([metres(key.0[0][0]), metres(key.0[0][1])])
             )),

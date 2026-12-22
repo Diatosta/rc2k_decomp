@@ -12,7 +12,7 @@ every file here can also be written by hand. The sample mod `mods/sample_track` 
 | Kind | Where |
 | --- | --- |
 | A stage of the mod: a new course driven as one of the game's 36 stages (its base) | `stages/<id>/` |
-| An edit of a game stage: faces taken away, points moved, faces added | `srclvls/level<NN>/cdat00c.edit.toml` |
+| An edit of a game stage: faces deleted, points moved, faces added | `srclvls/level<NN>/cdat00c.edit.toml` |
 | Sections for a game stage | `srclvls/level<NN>/sections.toml`, `<name>.look` |
 | The editor's lines of a stage of the mod | `stage_lines/<id>/lines.base`, `lines.toml`, `lines.laid` |
 
@@ -473,7 +473,7 @@ bytes at `0x100` + cells x `0x20` + `n` x `0x40`, point `n` the 12 bytes after t
 ([Course files](Course-files#overall-layout)). A face's `kind` is its byte 0, `texture` its byte 1, `switches`
 the 16 bits at 2, `second_kind` and `second_texture` its bytes `0x20` and `0x21`; an object's `object` is its
 byte 1. When the stage loads, `rc2k.log` says what the lists did: `editor: stage 41: by the mods' edit lists 6
-face(s) taken away, 2 point(s) moved, 0 face(s) and 0 point(s) added, 15 face(s) changed`.
+face(s) deleted, 2 point(s) moved, 0 face(s) and 0 point(s) added, 15 face(s) changed`.
 
 The file is plain TOML and can be written by hand. Every list is checked against the course as it is read, so a list
 only fits the file it was made for: a number that names nothing, or a check that differs, refuses the whole list.
@@ -485,7 +485,7 @@ The root keys: `format` (1, or 2 when an added face has a `rest`; a list without
 `file_faces` and `file_points` (how many faces and points the stage's own file has). Every other key is in a table.
 An unknown key anywhere in the file refuses it.
 
-- `[[remove]]`: `face`, `kind`, and `object` (markers only). Takes a face away. `kind` is the face's first byte, which
+- `[[remove]]`: `face`, `kind`, and `object` (markers only). Deletes a face. `kind` is the face's first byte, which
   must match. For an object (first byte 255) `object` is its second byte, the slot it stands for.
 - `[[move]]`: `point`, `from`, `to`. Moves a point. `from` is where the file has it (x, y, z), which must match.
 - `[[change]]`: `face`, `from`, `to`. Changes a face's look; `from` is the look the file has (below).
@@ -587,7 +587,7 @@ TOML's own words follow, for example `line 12: unknown field ...`), and then:
   `the edit list for stage 42 moves point 700 from [..], but the course has it at [..]`
 - A number past the file's end (also for `changes`, `lights`, `moves point`):
   `the edit list for stage 42 removes face 12, but the course has only N faces`
-- A face that is neither a drawn face nor an object, taken away:
+- A face that is neither a drawn face nor an object, deleted:
   `the edit list for stage 42 removes face 12, which is neither a drawn face nor an object`
 - A face of a type byte of 16 or more, added or made by a change (a drawn face is below 16):
   `the edit list for stage 42 adds face 0 of type 20, which is not a drawn face`
@@ -615,10 +615,10 @@ same stage whichever comes first. The mod whose list overlaps an earlier one is 
 its edit list of stage 42 and the mod a's both take away face 12: two mods cannot change the same thing, so the later one is refused
 ```
 
-Overlaps: both take away a face, both move a point, both change a face's look, corner lights or opacity, both give an
+Overlaps: both delete a face, both move a point, both change a face's look, corner lights or opacity, both give an
 object slot different kinds, both give a skin different pictures, and both add faces, points, lines or textures (the
 added ones are numbered after the file's own, so two lists that add would number them alike). A list that adds can sit
-beside lists that only take away, move or change. The mod comes back when the earlier one is switched off.
+beside lists that only delete, move or change. The mod comes back when the earlier one is switched off.
 
 ### A complete example
 

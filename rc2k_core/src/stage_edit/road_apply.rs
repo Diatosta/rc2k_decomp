@@ -1313,11 +1313,7 @@ mod tests {
         let (hand, _) = hand_work_of(&image, &session, Some(&laid)).unwrap();
         assert_eq!((hand.looks, hand.removed), (1, 1), "{hand:?}");
         assert_eq!(hand.kept.len(), 2, "{:?}", hand.kept);
-        assert!(
-            hand.kept
-                .iter()
-                .any(|k| k.starts_with("a face taken away at"))
-        );
+        assert!(hand.kept.iter().any(|k| k.starts_with("a face deleted at")));
         // Without a record of what the lines laid, the hand work cannot be told.
         assert!(hand_work_of(&image, &session, None).is_none());
         // Laid again from the lines alone: the same stage the lines make on their own, also
@@ -1586,7 +1582,7 @@ mod tests {
         let skip = hand_work(&session);
         assert!(skip(5), "made by a line");
         assert!(!skip(7), "cut by a line: it makes it again");
-        assert!(skip(9), "taken away by hand");
+        assert!(skip(9), "deleted by hand");
         assert!(!skip(11));
     }
 

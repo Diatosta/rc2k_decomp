@@ -424,7 +424,7 @@ impl SectionsDoc {
     /// Section `n` taken away; the blend of the one after it is dropped when it no longer fits.
     pub fn remove(&mut self, finish: u32, n: usize) -> Result<(), String> {
         if n == 0 {
-            return Err("the first section begins the stage: it cannot be taken away".into());
+            return Err("the first section begins the stage: it cannot be deleted".into());
         }
         if n >= self.items.len() {
             return Err(format!("there is no section {}", n + 1));

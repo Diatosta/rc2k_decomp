@@ -88,7 +88,7 @@ of the road and absent after it. The backdrop is the second tree wall: each stag
 
 The layer's pictures are those lit as its commonest is (the brighter faces' light of each picture within 48 of 255 of the layer's): a stage has more than one kind of opaque tree wall along 1.5 km (stage 42's start has the dark depth of the wood between the trunks, lit 40, and a bright line of pines elsewhere, lit about 170, of the same kind and switches), and a picture of the other kind laid as a variant with the layer's light and flags was a dark pine silhouette with an opaque strip of sky colour over it. A wall's style (its rows, the layer and its crown) is taken from the faces with no second picture over them where there are any: a face with one is where the stage turns one wall into another along the face, and a wall of copies of it showed the other picture all along. A layer with a crown over it is no taller than the first row (the trunks) of the wall before it at that place, the crown standing on it there: the wall's height wanders by the stage's measure and the dark layer showed as a band over a low stretch; the rule holds at both ends of every row laid in such a layer. A layer with no crown (a line of trees of its own) keeps its height.
 
-At a join the backdrop begins 0.5 m behind the wall and opens to its 6 m over 24 m, so that the stage's wall and the two that go on from it meet at one place. Where the stage ends in a fence with its tree wall behind, that wall is carried on behind the road's fence whatever the count: with a second wall it eases to the backdrop's place, without one it comes in to where the fence closes on the road's wall (a metre behind it) and ends there. Where the stage's usual wall is no wall of trees (a hedge, a low wall), that tall wall is another kind of wall than the road's: it goes on behind the road's fence in its own picture, one face as tall as its own faces stand (`Barrier::face`), and ends upright where the fence closes; and such an end has no backdrop at the join (a hedge's picture laid as tall as a wood, or as a backdrop behind the hedge, is a sheet of streaks). Those faces stand where the stage's own land may run on under them, and `over_stage::drop_on_stage_land` leaves them (the feet the road names, `RoadMade::stage_walls`): taken away with the builder's other walls on a stage's land, they left the stage's tree wall ending in the open some 20 m before the road's began (stage 41's finish, the fence's side). Where the backdrop is at least 7 m tall at both ends of a
+At a join the backdrop begins 0.5 m behind the wall and opens to its 6 m over 24 m, so that the stage's wall and the two that go on from it meet at one place. Where the stage ends in a fence with its tree wall behind, that wall is carried on behind the road's fence whatever the count: with a second wall it eases to the backdrop's place, without one it comes in to where the fence closes on the road's wall (a metre behind it) and ends there. Where the stage's usual wall is no wall of trees (a hedge, a low wall), that tall wall is another kind of wall than the road's: it goes on behind the road's fence in its own picture, one face as tall as its own faces stand (`Barrier::face`), and ends upright where the fence closes; and such an end has no backdrop at the join (a hedge's picture laid as tall as a wood, or as a backdrop behind the hedge, is a sheet of streaks). Those faces stand where the stage's own land may run on under them, and `over_stage::drop_on_stage_land` leaves them (the feet the road names, `RoadMade::stage_walls`): deleted with the builder's other walls on a stage's land, they left the stage's tree wall ending in the open some 20 m before the road's began (stage 41's finish, the fence's side). Where the backdrop is at least 7 m tall at both ends of a
 row no floor, hill or land is made beyond it: it is opaque. A stage end with a tree wall and no dense layer found keeps the
 wall's rows for the backdrop and the land beyond it, and the build's log says so on that end's look line.
 Behind the one backdrop the land rises in two
@@ -141,7 +141,7 @@ three passes and was laid three times: Wales forwards had 40 such groups, 71 fac
 courses 27 to 99 groups), and after the
 walls' shade is cut, of two faces of the builder's with the same corners (the later strip, or a face two welded points
 made a twin of)
-the later is taken away. A face that has collapsed to a line or a point (a merged corner) is drawn as nothing and is
+the later is deleted. A face that has collapsed to a line or a point (a merged corner) is drawn as nothing and is
 no twin. The stages' own twins (the
 original's doubled faces: stage 56 has 552 groups, stage 53 a few) are the stages' data and stay.
 
@@ -181,7 +181,7 @@ backdrop behind keeps its
 growth, and its tree-top strip (the crown rows) all along, also where the fence stands in front of it.
 
 A stage's walls and fences end at its line, where the road's own walls meet them, and its land beyond
-is taken away for the road's land to lie over. Where the road turns away from the end's line its land does not
+is deleted for the road's land to lie over. Where the road turns away from the end's line its land does not
 reach the
 stage's walls that stay, and they hung in the air over a hole. After the roads are laid (`rc2k_joined::floating`), the
 walls the cut
@@ -189,7 +189,7 @@ left in the strip across a joined end (the 12 m before it) that have no land wit
 foot, from 4 m
 under it to 1 m over it, and no wall that stays right under them (a face whose foot lies on the corners of a face
 that reaches down under it stands on that one: a tree wall's crowns on its trunks, which went while the trunks
-stayed, flat-topped with the sky over them), are taken away. The report counts them.
+stayed, flat-topped with the sky over them), are deleted. The report counts them.
 
 The road's height runs from the first end's to the second's in an eased curve, and the route a stage ends on may be
 climbing: a
@@ -327,7 +327,7 @@ a checkpoint whose nearest camera is more than 52 m (the first set) or 78 m (the
 given a camera of
 its own, and a stage's camera that is under the road's land or behind a face the builder made, and for which there is
 no place for
-another, is taken away. The report counts the cameras laid, those taken away and the checkpoints left with none that
+another, is deleted. The report counts the cameras laid, those deleted and the checkpoints left with none that
 sees them. Both
 sets keep to the game's list of 2048 faces (the game drops the rest without a word, and Kielder's stages alone hold
 more than that in the first set): a set over it gives up first the cameras no checkpoint looks through, then those the
@@ -647,7 +647,7 @@ the line).
 height share is under 0.25 (`STANDING`, `WALL_STEEPNESS`: the stages' walls stand upright or lean a little). A
 steeper slope than land lies at that leans more is a hillside or a cliff, the land itself: stood up as a wall
 it was a sheet of grass against the sky, tens of metres tall. (An upright bank, the side of a step in the land,
-is still taken for a wall; telling it by the land lying on from its top took the woods' walls away as well, whose
+is still taken for a wall; telling it by the land lying on from its top deleted the woods' walls as well, whose
 crowns lie the same way.)
 
 **Things that stood beyond a line** (`set_down`): a stage's objects (trees, people) beyond a joined end stay, but
@@ -679,7 +679,7 @@ rows 0, 4 and 8 m in). The road's land behind its wall and the land rising beyon
 (`SideLand::outermost`), which is where the land laid on lies.
 
 A stage's **own ground right behind its line stays** whatever of the builder's lies under it: the builder's land
-runs a row past each line, under the stage's, and the pass that takes away a stage's face lying as a slab over
+runs a row past each line, under the stage's, and the pass that deletes a stage's face lying as a slab over
 the builder's land (`over_stage::drop_slabs`) took the stage's verge beside its road's first row where that verge
 rises (blue wedges of sky beside the road at the line). Faces within 16 m behind a joined end's line are left.
 
@@ -909,8 +909,8 @@ value = 200
 **Faces cut by the knife** (`[[join.knife]]`: `at`, a place on the cut, x, y, z in metres of the finished course;
 `across`, a direction square to the cut; `exact_look = true` when the editor's option *Knife: keep the exact look*
 was on, else left out; the faces as `[[join.knife.face]]` tables or `runs`, as *Delete faces* names them; the
-editor's **Shift+K**). Not the hand fixes' `[[join.cut]]`, which takes a stage's faces away beyond a
-line. Each named face the plane crosses is taken away and laid again at the end of the course as its pieces, cut
+editor's **Shift+K**). Not the hand fixes' `[[join.cut]]`, which deletes a stage's faces beyond a
+line. Each named face the plane crosses is deleted and laid again at the end of the course as its pieces, cut
 edge to edge (`rc2k_program::knife`): into the simplest pieces (a quad cut across is two quads) where the face is flat
 and its pictures lie evenly on it (`knife::evenly_laid`), else, and always with `exact_look`, each of the two
 triangles the game draws it as on its own, so the pieces look exactly as the face did; a face of the course that shares an edge the cut crosses (welded or not, its corners at the same
@@ -925,7 +925,7 @@ line crosses none of its faces, a face is crossed twice (bent in) or its texture
 centres by later entries.
 
 **Faces split off** (`[[join.split]]`: the faces as `[[join.split.face]]` tables or `runs`; the editor's **Y**):
-each corner a named face shares with a face that is not named (and not taken away), as the same point or at the
+each corner a named face shares with a face that is not named (and not deleted), as the same point or at the
 same place, gets a point of its own that the named faces use (they keep their numbers). The copy stands the least
 step the course holds (a 65536th of a metre on each axis) toward the middle of the faces using it: the editor joins
 corners by their places when it moves them, so the faces split off then move alone and the others stay; no gap
@@ -972,17 +972,17 @@ tool makes is said to the mode (`editor.translate`) and its program writes it as
 document stays the one source of the course and a rebuilt first phase keeps the edits. Besides the bits above
 (`TEXTURE`, `SWITCHES`, `LIGHT`, `OVER`, `HIDE`, `MOVE_CORNERS`) the mode asks for `ADD_FACES` (any tool that adds
 faces, whatever it is: New face, the Lines tool (its walls too); the call `Laid` carries each face's corners (course
-units), its record and the kinds of its two pictures, and the faces of the course the tool took away (the ground a
+units), its record and the kinds of its two pictures, and the faces of the course the tool deleted (the ground a
 fence cuts), the objects it put (the poles of a line) and the switches the tool changed on faces beside them; the game
 tells a long plan in calls of 64 and joins their steps into one undo step) and `OBJECTS` (the calls `PutObject`,
 `ObjectsMoved`, `ObjectsPosed` and `ObjectsAway`: an object put with its kind, place, turn, record (its lean and size
-in it), pictures and skins; objects moved and turned; objects leant or sized; objects taken away). A face a tool lays is a *Face laid by a tool* entry (`[[join.lay]]`: `corner` x, y, z
+in it), pictures and skins; objects moved and turned; objects leant or sized; objects deleted). A face a tool lays is a *Face laid by a tool* entry (`[[join.lay]]`: `corner` x, y, z
 in metres in the engine's corner order, three or four; `record`, the 64 bytes of the face's record (128 hexadecimal
 digits) of which the corners and pictures are the builder's to set; `texture` and `over`, the kinds of the table's
 entries for its two pictures, 0 for none); each corner is a point of the face's own, as a *Lay a face* entry's are. An
 object is named in the document by where it stands (`centre 3008.577 121.838 1137.978 kind 65534`: the kind 65534 says
 an object, found within a centimetre of the place, the nearest first), whoever made it (a stage, the builder or an
-earlier entry): *Delete a face* with such a name takes the object away, and *Move a corner* (corner 0; its optional
+earlier entry): *Delete a face* with such a name deletes the object, and *Move a corner* (corner 0; its optional
 `turn`, the way the object turns to in degrees) moves and turns it, and *An object's stance* (`[[join.stance]]`) leans
 and sizes it (below). The object keeps its face number: its record is
 set on a point of its own, standing on the ground under its new place, so the editor shows the move in the scene as it
@@ -1030,7 +1030,7 @@ the entries after it bring the other corners, of different faces in each entry, 
 (`connected_editor::merge::merge_steps`); up to 12 places at once, since the places all meet at one and an entry
 brings a corner of a face from each, 12 at most (fields `corner1` .. `corner12`; documents written when it held four
 read as they were); more picks are refused with that reason, and rows of places merge in pairs instead), **Ctrl+T** (the editor's own key: the face picked last gives its picture to the other selected faces) and the
-editor's own **Del** (take away: the picked faces are deleted from the built course, a *Delete a face* entry), the
+editor's own **Del** (delete: the picked faces are deleted from the built course, a *Delete a face* entry), the
 Item panel's coordinates, G and the handle (move the picked places by a *Move a corner* entry) are the stage editor's
 own and the mode takes them over (host edit bits `HIDE` and `MOVE_CORNERS`, calls `Hide`, `Merge`, `MergePairs`,
 `Collapse` and `Move` of `editor.translate`; `MOVE_CORNERS` also takes the merge, Ctrl+J, with the menu's choice as
@@ -1186,7 +1186,7 @@ The second phase (`rc2k_joined::program::second`) is the old editor's way of app
 course the first phase made: it opens the course again from its
 own numbers (the origins part names each face's stage and number, the sections the route's stages), applies the
 entries and, in a race, packs the course for the loader
-(hidden faces taken away, faces and points grouped by cell); in the editor it keeps the numbers (hidden faces marked,
+(hidden faces deleted, faces and points grouped by cell); in the editor it keeps the numbers (hidden faces marked,
 new faces and points after the last). A race builds both phases
 in one call from the rally's document, and a build with the entries equals, byte for byte, a build of the same entries
 as tables of the joins file (the golden test
@@ -1213,7 +1213,7 @@ fail the build: it is left out, the rest apply, the result lists it (`OUT_SKIPPE
 red in the outliner
 (F4: the entries grouped by their kind) with the reason on hover and in the entry's fields, and says in the status line how many entries did not apply;
 the player can
-delete or edit them, or press **Remove the entries that did not apply** in the Entries section, which deletes them
+delete or edit them, or press **Delete the entries that did not apply** in the Entries section, which deletes them
 all from the document in one step of undo (nothing is removed without it: an entry left out today may apply again
 when the builder's rules change back). A merge whose face (named by its centre) is no longer made, or finds a face another corner
 already named, takes

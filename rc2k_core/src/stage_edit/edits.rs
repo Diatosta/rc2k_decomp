@@ -382,7 +382,7 @@ pub enum Overlap {
 impl std::fmt::Display for Overlap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Overlap::Face(n) => write!(f, "both take away face {n}"),
+            Overlap::Face(n) => write!(f, "both delete face {n}"),
             Overlap::Point(n) => write!(f, "both move point {n}"),
             Overlap::Look(n) => write!(f, "both change the look of face {n}"),
             Overlap::Light(n) => write!(f, "both change the corner lights of face {n}"),
