@@ -36,6 +36,7 @@
 - [Mod texts in several languages](Mod-texts)
 - [Testing a mod](Testing-a-mod)
 - [Why a mod is refused](Mod-refusals)
+- [Changes for mod makers](Mod-changes)
 - [Packaging and sharing](Packaging-a-mod)
 - [Mods (the mods page)](Mods), [Mods in play](Mods-in-play)
 

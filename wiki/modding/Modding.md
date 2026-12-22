@@ -78,6 +78,7 @@ The basics:
 - [Packaging and sharing](Packaging-a-mod): the zip, versions, sizes.
 - [Testing a mod](Testing-a-mod) and [Why a mod is refused](Mod-refusals).
 - [Mods in play](Mods-in-play): records, replays, saved games and network games with mods.
+- [Changes for mod makers](Mod-changes): what each version added for mods, the newest first.
 
 The files, each with a whole example:
 

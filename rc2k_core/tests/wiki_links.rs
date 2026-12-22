@@ -246,6 +246,29 @@ fn every_page_of_the_wiki_is_linked_from_the_sidebar() {
     );
 }
 
+/// The most entries the players' page of differences has under its "Highlights" heading.
+const HIGHLIGHTS_MOST: usize = 15;
+
+/// The highlights are a short list for a player: a new difference goes into its topic's section
+/// of the page (or, for mod makers, onto `Mod-changes`), and into the highlights only in the
+/// place of another.
+#[test]
+fn the_highlights_of_the_differences_are_a_short_list() {
+    let pages = pages();
+    let page = &pages["Differences-from-the-original"];
+    let entries = page
+        .lines()
+        .skip_while(|line| *line != "## Highlights")
+        .skip(1)
+        .take_while(|line| !line.starts_with("## "))
+        .filter(|line| line.starts_with("- "))
+        .count();
+    assert!(
+        (1..=HIGHLIGHTS_MOST).contains(&entries),
+        "the highlights have {entries} entries; at most {HIGHLIGHTS_MOST}"
+    );
+}
+
 #[test]
 fn every_switch_the_program_reads_is_on_the_switches_page() {
     let pages = pages();
