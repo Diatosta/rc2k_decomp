@@ -76,6 +76,24 @@ What a junction measures: a **corner** (the T of a road that turns, a square cor
 
 A side road starts with its first point at the junction, **attached** to the road's point there (it stays on the point when the point is moved and takes the road's height there; see *Attaching a road's end to another road*; its kerb radius is the field of the row), and one more point 40 m away with no height of its own (the side road runs level from the junction to it until a point fixes a height), and that point is **chosen**. It starts with the **section the road has at the point** (its road and verge pictures, widths, sidewalks, turns and fades; a road with no section there gives none, and its own settings hold), so it looks as the road it leaves does there; its own sections change it further on, as on any road (before, it took the road's own settings, not the section's: a different picture, and no verge where the section had one). The point is chosen: drag it to lead the side road where it should go (the box beside it takes its fields), click the ground to add points. One press is one step: Ctrl+Z takes the whole junction back. A button that cannot be used is **greyed**, and hovering it says why, in the box beside the point too: the roads would meet at less than the 40 degrees a wedge needs (a turn so sharp that two legs of the road are closer than that), a crossroads where the road turns more than 45 degrees, a fork beyond the turn it allows on that side (25 degrees outside, 8 inside), a square corner where it does not, a point at an end, another road that starts or ends at the point already. What only the builder can tell (a point of the road too near the junction for the road to be made straight to it, a road with no room for the corner) is shown by the **preview**: the reason is written in red in the box at the point before Apply. The junction itself is laid as ever (the square corner, the side road and the junction's middle: see "A square junction corner (a T)" above); the palette only sets the point's corner and the side roads' first points, and **Start a side road here** and the **Square junction corner** checkbox in the Item panel keep doing the same one at a time. (The palette places with a click; it does not take a thing dragged onto the point.)
 
+## Forks
+
+A fork is a side road that starts on (or ends on) another road at a shallow angle, from **5 degrees** up. It is laid as every junction is:
+
+- The two roads end at lines across them, past the place where their edges, kerbs, sidewalks and verges part.
+- The middle between those lines is the shared road, which **widens** as the side road leaves.
+- The **gore** (the wedge of verge between the roads) ends in a nose rounded by the kerb radius where there is room, and the bands are laid across the gore from one road's side to the other's.
+
+The side road must run on past the place where the roads part: for two roads 8 m wide with 4 m verges at 15 degrees, about 90 m. A shorter one is refused. A fork's side road should leave on the **outside** of a road that bends.
+
+The **Fork** button of the Junctions palette starts a side road at 15 degrees from the road's direction at the point, long enough for its roads' widths (see [The Junctions palette](#the-junctions-palette)).
+
+## Junctions on a bent road
+
+A road that curves through a junction **keeps its curve across the middle**. The roads are laid as drawn up to their end lines, the middle is worked out between the end lines, and then its corners are moved onto the roads as they are laid. So the road's edges do not straighten, and the ground beside the middle meets it.
+
+On a tight bend (a radius of a few tens of metres) the end lines stand aslant and the middle is tried from lines further out. Where it still cannot be laid, the junction is laid without a middle and warned of at its place.
+
 ## How a junction is laid
 
 Apply lays every road first as if it were alone, then lays each place where roads meet again:
