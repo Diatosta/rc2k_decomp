@@ -4402,7 +4402,9 @@ mod tests {
     fn junctions_whose_arms_bend_or_part_slowly_have_a_middle_that_follows_the_roads() {
         // (The thin faces a fork inside a bend may keep, as on any bent road: between a cut across
         // one road and the edge of the other where they lie within a few decimetres.)
-        let mut cases: Vec<(String, Vec<(Line, Road)>, [f64; 2], usize)> = Vec::new();
+        // A case: its name, its roads, where they meet and how many thin faces it may keep.
+        type Case = (String, Vec<(Line, Road)>, [f64; 2], usize);
+        let mut cases: Vec<Case> = Vec::new();
         for angle in [25.0, 30.0, 35.0] {
             let (at, middle) = j::bent_centre(40.0, 40.0);
             cases.push((
