@@ -24,6 +24,7 @@ it. How the mod works is in [Connected rally, internals](../../wiki/contributing
   `"shape"`, the default, or `"none"`).
 - A "Route bar" on the HUD instead of the game's progress bar: a window of the course with the car a third in,
   and a thin bar of the whole.
+- The mod's name, its setting and its HUD piece are in English and Portuguese (`lang/en.toml`, `lang/pt.toml`).
 - On the mods page, one entry for each drive and way ("Joins: Connected: Wales, forwards") opens the stage editor in
   the join editor.
 

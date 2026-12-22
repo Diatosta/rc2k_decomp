@@ -1,21 +1,22 @@
 id = "connected"
-name = "Connected rally"
+name = "text:name"
 version = "1.3.0"
 author = "Sample"
-description = "The road builder of the connected rally as a course builder program (the stages of a rally joined by generated road), and its join editor, a mode of the stage editor."
+description = "text:description"
+default_language = "en"
 game = ">= 0.1"
 
 # How the car wears over the six stages: a sixth of a stage's wear at each step (as much as one stage's
 # race wears), a third, a half, or in full. Records and replays are kept apart for each value.
 [[settings]]
 id = "damage"
-label = "Damage"
+label = "text:damage.label"
 kind = "choice"
 choices = [
-  { id = "stage", label = "As a stage (a sixth)" },
-  { id = "third", label = "A third" },
-  { id = "half", label = "A half" },
-  { id = "full", label = "Full" },
+  { id = "stage", label = "text:damage.stage" },
+  { id = "third", label = "text:damage.third" },
+  { id = "half", label = "text:damage.half" },
+  { id = "full", label = "text:damage.full" },
 ]
 default = "stage"
 
@@ -33,7 +34,7 @@ kind = "interface"
 # that depend on it: a window of the course with the car a third in, and a thin bar of the whole.
 [[hud_pieces]]
 id = "route_bar"
-name = "Route bar"
+name = "text:route_bar"
 per_player = true
 default_on = true
 replaces = "progress_bar"

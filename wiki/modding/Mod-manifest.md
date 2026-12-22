@@ -145,7 +145,7 @@ A mod that lists pieces must have an interface program, and the program must hav
 | Key | Needed | Rule |
 | --- | --- | --- |
 | `id` | yes | 1 to 32 characters: lower-case letters, digits and `_ . : / -`; no piece twice. |
-| `name` | yes | What the HUD page calls it: 1 to 200 characters. |
+| `name` | yes | What the HUD page calls it: 1 to 200 characters. It may be a key of the mod's texts, `text:<key>` ([Mod texts](Mod-texts)). |
 | `per_player` | no | `true`: drawn once for each player's view. `false` (when left out): once, over the whole screen. |
 | `default_on` | no | Whether it is shown before the player chooses. `true` when left out. |
 | `replaces` | no | The piece of the game's HUD it is drawn instead of: one of the ids below. Two pieces of a mod cannot replace the same one. |

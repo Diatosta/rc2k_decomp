@@ -46,6 +46,9 @@ default_language = "en"
 Keys are lower-case letters, digits, `_`, `-` and `.`, at most 64 characters. Any text of these may be a key:
 
 - `name` and `description` of `mod.toml`;
+- the `label` of a setting and of each of its choices ([Mod settings](Mod-settings)), and the `name` of a HUD piece
+  ([The manifest](Mod-manifest)): the sample `connected` has its option "Damage" and its "Route bar" in English and
+  Portuguese;
 - `name` and `description` of a rally and of its `[[drive]]`s ([Rallies and cars](Mod-rallies-and-cars)), and `car.name` and
   `car.description` of a new car ([Car files](Car-files)); what comes out must still follow those files' rules (a rally's or
   a car's name is plain ASCII, so a key's text for them must be too);
