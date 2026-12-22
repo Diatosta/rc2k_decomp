@@ -260,13 +260,14 @@ const TOPICS: [Topic; 28] = [
                 "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall), a row of objects or a stream along it.",
             ),
             Block::Text(
-                "Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges (nothing is cut): with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall always follows the edges between points, inside a corridor of the Reach each side of the line (a stretch with no edges there is ringed in red and refused); with Snap off it cuts the ground faces it crosses.",
+                "Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges (nothing is cut): with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall always follows the edges between points, inside a corridor of the Reach each side of the line (a stretch with no edges there is ringed in red and refused; a point with no corner within the Reach is laid where it is, told once; a new wall's Reach on a stage made here is its land's face size, 16 m); with Snap off it cuts the ground faces it crosses.",
             ),
             Block::Text(
                 "A point of a snapping wall can be left free (untick \"Snap this point\" in the Point tab, or Alt+click to place it): it stays where it is put and the stretches to and from it are laid as with Snap off.",
             ),
             Block::Bullets(&[
-                "The Item panel's \"The next click starts\" chooses what the next click starts: walls, poles, a stream or the road. A stream is a channel cut into the ground along the line and laid with water; where it meets a road the road needs a ford.",
+                "The Item panel's \"New line: Road | Wall | Poles | Stream\" buttons start a new line: the one pressed lets go of the chosen line and stays pressed until the next click places the new line's first point, wherever it lands (beside a road too, so a new road starts there instead of making the chosen one longer); Escape lets go of it. With a line chosen a click on the ground adds to that line. A stream is a channel cut into the ground along the line and laid with water; where it meets a road the road needs a ford.",
+                "A new road started within 30 m of a point of another road offers that point's junction (T, Fork, Crossroads) at the top of the Item panel, as the Point tab's junction palette does: pressing one places it there instead of the new road, its side road on the side you clicked.",
                 "A click on any line's point or curve, or its row in the outliner (F4), chooses that line.",
                 "Walls and presets, and the road with its bends, junctions and fords, have topics of their own.",
                 "The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",
@@ -515,7 +516,7 @@ const TOPICS: [Topic; 28] = [
     Topic {
         name: "Race it",
         blocks: &[Block::Bullets(&[
-            "Test drive (F9) saves and races the stage as a time trial; Escape comes back to the editor where you were.",
+            "Test drive (F9) saves and races the stage as a time trial; Escape comes back to the editor as you left it, its undo history too.",
             "Or close the editor (Esc): a mod the editor made is switched on already (one switched off is switched on in the options menu's mods page).",
             "A stage of a mod is raced through a rally of the mod: make one in the Rallies window (Make and save the rally), then choose it in the game's rally menu.",
         ])],
@@ -705,7 +706,7 @@ const TOPICS: [Topic; 28] = [
             "The whole stage (M) shows every face from above; Map window (Shift+M) opens a small map of the stage beside the 3D view: click it to move the camera there, double click to look at the place.",
             "Make the stage's map (palette) draws the stage from above as the game's route maps are drawn and shows it; the stage must be saved for it to be written.",
             "Show the problem (Shift+P) puts the camera where a road line that was refused is at fault.",
-            "Test drive (F9) saves and races the stage as a time trial from the checkpoint nearest the camera; Esc comes back to the editor.",
+            "Test drive (F9) saves and races the stage as a time trial from the checkpoint nearest the camera; Esc comes back to the editor as you left it: the undo and redo steps, the road lines' Apply history, the picks, the tool and the view.",
             "Place the car (P) and Camera behind the car (C) put the car on the ground and the camera behind it; Fly faster (Keypad +) and Fly slower (Keypad -) change the flying speed.",
         ])],
     },
@@ -714,7 +715,7 @@ const TOPICS: [Topic; 28] = [
         blocks: &[
             Block::Heading("Lines"),
             Block::Bullets(&[
-                "Apply the line (Enter) builds the line being edited. Next line is the road, Next line is a wall, Next line is poles and Next line is a stream (palette) set what the next click in the Lines tool starts.",
+                "Apply the line (Enter) builds the line being edited. Next line is the road, Next line is a wall, Next line is poles and Next line is a stream (palette) press the Lines tool's New line buttons: the next click starts that line.",
                 "Join these lines joins the line being edited with the line of its kind whose end is within 1 m of one of its ends. Reverse the race direction turns the main road round: its last point becomes the first, so the start and the finish swap.",
                 "Numbers of the chosen road point (F2) puts the cursor in the box of the chosen road point: height, bend radius or kerb radius, and road width.",
             ]),
