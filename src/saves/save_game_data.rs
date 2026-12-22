@@ -32,6 +32,18 @@ pub fn save_game_data_to_files(o: Owners<'static>) -> Result<BestTimesSave, Refu
     Ok(written)
 }
 
+/// The records alone, once a page of best times or scores was shown: a time or a score just
+/// entered is in its file from then on, not only when the game is left, so a crash or a power
+/// cut later does not cost it. Nothing after "delete all saved data" or before the tables are
+/// taken and filled; a file that cannot be written is told and the game goes on.
+pub fn save_records_now(o: Owners<'static>) -> Result<(), Refused> {
+    if crate::saves::delete_all::deleted() {
+        return Ok(());
+    }
+    crate::saves::save_best_times::in_game(o)?;
+    crate::saves::mod_records::save_going_on(o)
+}
+
 /// The options alone (the options files), written when a page that changes them is left. Not
 /// before the game's data is loaded (a save then would write blanks); a failure is logged and
 /// the game goes on, the exit save tries again.
