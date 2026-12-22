@@ -399,7 +399,7 @@ const TOPICS: [Topic; 28] = [
     Topic {
         name: "Race it",
         blocks: &[Block::Bullets(&[
-            "Test drive (F9) saves and races the stage as a time trial; Escape comes back to the editor where you were.",
+            "Test drive (F9) saves and races the stage as a time trial; Escape comes back to the editor as you left it, its undo history too.",
             "Or close the editor (Esc): a mod the editor made is switched on already (one switched off is switched on in the options menu's mods page).",
             "A stage of a mod is raced through a rally of the mod: make one in the Rallies window (Make and save the rally), then choose it in the game's rally menu.",
         ])],
@@ -587,7 +587,7 @@ const TOPICS: [Topic; 28] = [
             "The whole stage (M) shows every face from above; Map window (Shift+M) opens a small map of the stage beside the 3D view: click it to move the camera there, double click to look at the place.",
             "Make the stage's map (palette) draws the stage from above as the game's route maps are drawn and shows it; the stage must be saved for it to be written.",
             "Show the problem (Shift+P) puts the camera where a road line that was refused is at fault.",
-            "Test drive (F9) saves and races the stage as a time trial from the checkpoint nearest the camera; Esc comes back to the editor.",
+            "Test drive (F9) saves and races the stage as a time trial from the checkpoint nearest the camera; Esc comes back to the editor as you left it: the undo and redo steps, the road lines' Apply history, the picks, the tool and the view.",
             "Place the car (P) and Camera behind the car (C) put the car on the ground and the camera behind it; Fly faster (Keypad +) and Fly slower (Keypad -) change the flying speed.",
         ])],
     },
