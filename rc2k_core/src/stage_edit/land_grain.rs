@@ -1314,8 +1314,11 @@ pub(super) mod tests {
         // land came to be kept whole as a fixed one is.
         // Both were taken again when the land that follows a road came to hold the road's height
         // out to its width, laid there, in place of coming down to the flat ground.
+        // The 19 December one was taken again when a junction's middle came to take the picture
+        // most of its arms have (the pieces of the gravel road's run no longer fade into one
+        // another at a square corner: four faces lose the picture over them; the faces stay).
         let golden = [
-            ("1219", 0x5ba9_f977_21b2_bff5_u64),
+            ("1219", 0x1bc3_a1ad_24b0_f79b_u64),
             ("1214", 0xc03b_27e9_496e_ba76),
         ];
         let mut changed = Vec::new();

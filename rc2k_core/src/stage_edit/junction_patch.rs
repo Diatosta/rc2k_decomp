@@ -31,6 +31,7 @@ use super::road_junction::Resolved;
 use super::road_line::{Band, Laid, LaidFace, Mitre, Prep, Road, V2, dist, side_of, sub, unit};
 use super::road_network::{NetRoad, Network, PlaceOverride, RoadEnd};
 use super::road_rivals::Footprint;
+use super::road_surfaces;
 use super::road_work::RoadWork;
 use super::surface::{Section, Surface, SurfaceRoad};
 use crate::race::extended_course::{OVER_PICTURE, PictureCorners};
@@ -64,6 +65,9 @@ pub struct PictureRecords {
     /// The textures whose record lays their picture from the world's x and z (a part of a face
     /// shows its part of it without picture corners of its own).
     from_world: Vec<u16>,
+    /// The surface each texture is to drive on (0 tarmac, 1 gravel, 2 mud, 3 snow), where its
+    /// record says one.
+    surfaces: Vec<(u16, usize)>,
 }
 
 impl PictureRecords {
@@ -79,6 +83,18 @@ impl PictureRecords {
         if rc2k_program::knife::laid_from_world(record) {
             self.from_world.push(texture);
         }
+        if let Some(surface) = record
+            .get(road_surfaces::CELLS)
+            .and_then(road_surfaces::main_surface)
+        {
+            self.surfaces.push((texture, surface));
+        }
+    }
+
+    /// The surface (0 tarmac, 1 gravel, 2 mud, 3 snow) a car feels on texture `texture`, where
+    /// its record is known and says one.
+    pub(super) fn surface(&self, texture: u16) -> Option<usize> {
+        self.surfaces.iter().find(|e| e.0 == texture).map(|e| e.1)
     }
 
     /// Whether a face of `look` shows a picture laid from the world's x and z.
@@ -155,6 +171,7 @@ pub(super) fn claim_order(
                     forward: leg.forward,
                     end: leg.end.map(|e| usize::from(e == RoadEnd::Finish)),
                     goes_on: Some(road) == first && leg.end.is_none(),
+                    told: place.runs_through == Some(leg.road),
                 })
             })
             .collect();
@@ -230,6 +247,7 @@ pub(super) fn claim_order(
                 forward,
                 end: None,
                 goes_on: true,
+                told: false,
             };
             meetings.push(Meeting {
                 legs: vec![leg(false), leg(true)],
@@ -275,6 +293,8 @@ pub(super) struct MeetingLeg {
     pub end: Option<usize>,
     /// Whether the leg is of the road that comes first at the place and goes on through it.
     pub goes_on: bool,
+    /// Whether the place is told (by the stage's maker) that the leg's road runs through it.
+    pub told: bool,
 }
 
 /// The ways along the road of footprint `a` where the edges of the road of footprint `b` (its road's,
@@ -5146,8 +5166,10 @@ mod tests {
     /// and the junction blend on the line: read, they build the stages they built before those
     /// moved to the sections and the ends. The checks are those of the stages as the builder laid
     /// them with the settings on the line. (Taken again when the junctions' arms came to follow
-    /// their roads: every junction's middle is laid anew; and when the land that follows a road came
-    /// to hold the road's height out to its width, laid there.)
+    /// their roads: every junction's middle is laid anew; when the land that follows a road came
+    /// to hold the road's height out to its width, laid there; and when a junction's middle came to
+    /// take the picture most of its arms have: the pieces of a road run no longer fade into one
+    /// another, at a square corner and at a T.)
     #[test]
     fn the_owners_tracks_with_line_wide_settings_build_the_same_stage() {
         // (The lines of each that were built, as the file had them, stay built when read.)
@@ -5155,13 +5177,13 @@ mod tests {
             (
                 "1219",
                 include_str!("testdata/owner_track_1219_lines.toml"),
-                0x22f2_03f5,
+                0x51a5_50db,
                 16,
             ),
             (
                 "1218",
                 include_str!("testdata/owner_track_1218_lines.toml"),
-                0x76e9_631f,
+                0x58a7_e310,
                 15,
             ),
             (
@@ -5191,7 +5213,8 @@ mod tests {
 
     /// The owner's track of 19 December as a file that also had a kerb radius and a junction blend
     /// of 6 m and 12 m on every road line (they were the line's, one for both ends). (Taken again
-    /// when the junctions' arms came to follow their roads.)
+    /// when the junctions' arms came to follow their roads, and when a junction's middle came to
+    /// take the picture most of its arms have.)
     #[test]
     fn the_owners_track_with_a_line_wide_kerb_radius_and_junction_blend_builds_the_same_stage() {
         let text = include_str!("testdata/owner_track_1219_lines.toml").replace(
@@ -5209,8 +5232,8 @@ mod tests {
             .collect();
         // (The check is of the stage as the builder laid it with the two settings on the line,
         // taken again when the land that follows a road came to hold the road's height out to its
-        // width.)
-        assert_eq!(pack_check(&build_all(&roads)), 0x3a80_4110);
+        // width, and when a junction's middle came to take the picture most of its arms have.)
+        assert_eq!(pack_check(&build_all(&roads)), 0x25df_88d8);
     }
 
     /// How far the picture of a band (the ground, a verge) is drawn out of shape on each face of it
@@ -5653,9 +5676,10 @@ mod tests {
     #[test]
     #[ignore = "a measurement, not a check"]
     fn the_owners_junctions_measured() {
-        // (P1_TRACK=1218, 1214 or 1213 measures the track of that day in place of the 19 December
-        // one.)
+        // (P1_TRACK=1222, 1218, 1214 or 1213 measures the track of that day in place of the 19
+        // December one.)
         let file = match std::env::var("P1_TRACK").as_deref() {
+            Ok("1222") => include_str!("testdata/owner_track_1222_lines.toml"),
             Ok("1218") => include_str!("testdata/owner_track_1218_lines.toml"),
             Ok("1214") => include_str!("testdata/owner_track_1214_lines.toml"),
             Ok("1213") => include_str!("testdata/owner_track_1213_lines.toml"),
@@ -6221,6 +6245,292 @@ mod tests {
             faded >= 1 && whole >= 2 && none >= 2,
             "{faded} faded, {whole} whole, {none} none"
         );
+    }
+
+    /// The road lines of a lines file, each with its road.
+    fn roads_of(text: &str) -> Vec<(Line, Road)> {
+        crate::stage_edit::edits::EditList::parse(text)
+            .unwrap()
+            .lines
+            .iter()
+            .filter_map(|l| match &l.spec {
+                Spec::Road(r) => Some((l.clone(), *r)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The pictures of the roads' sections that are one look: a section's picture with those its
+    /// run takes in turn, joined where two sections share one.
+    fn looks_of(roads: &[(Line, Road)]) -> Vec<BTreeSet<u16>> {
+        let mut looks: Vec<BTreeSet<u16>> = Vec::new();
+        for (line, road) in roads {
+            let sections = line.points.iter().filter_map(|p| p.section.as_ref());
+            for section in std::iter::once(&road.first).chain(sections) {
+                let mut look: BTreeSet<u16> = section.run.more().iter().copied().collect();
+                look.insert(section.road.texture);
+                let (joined, rest): (Vec<_>, Vec<_>) =
+                    looks.into_iter().partition(|l| !l.is_disjoint(&look));
+                for l in joined {
+                    look.extend(l);
+                }
+                looks = rest;
+                looks.push(look);
+            }
+        }
+        looks
+    }
+
+    /// A corner of a face in the plan, in the course's units.
+    type Place = (i32, i32);
+    /// The looks a face shows at one of its corners.
+    type Shown = BTreeSet<i64>;
+
+    /// The edges between two faces of the band `band` within `reach` metres of `at` where the
+    /// picture shown jumps from one look to another (`looks`; a picture in none is a look of its
+    /// own): at a corner of the edge each face shows its own picture, the picture over it (whole there), or both (partly over), and the
+    /// two faces show no look in common there. Each edge by its two ends in the plan, in metres.
+    fn cut_edges(
+        b: &Built,
+        looks: &[BTreeSet<u16>],
+        band: Band,
+        at: V2,
+        reach: f64,
+    ) -> Vec<[V2; 2]> {
+        use crate::stage_edit::over::{WAY_BITS, opacity_of};
+        let look_of = |t: u16| {
+            looks
+                .iter()
+                .position(|l| l.contains(&t))
+                .map_or(-i64::from(t), |k| k as i64)
+        };
+        let place = |q: u32| {
+            let p = b.image.points[q as usize];
+            (p[0], p[2])
+        };
+        let metres_of = |p: (i32, i32)| {
+            [
+                f64::from(p.0) / f64::from(UNIT),
+                f64::from(p.1) / f64::from(UNIT),
+            ]
+        };
+        // Each edge (its ends in order) with what each face along it shows at its two ends.
+        let mut edges: BTreeMap<(Place, Place), Vec<[Shown; 2]>> = BTreeMap::new();
+        for n in 0..b.image.faces.len() {
+            let f = &b.image.faces[n];
+            if !is_drawn(f) || b.bands.get(n) != Some(&band) {
+                continue;
+            }
+            let corners = b.image.corner_numbers(f);
+            if !corners
+                .iter()
+                .any(|&q| dist(metres_of(place(q)), at) < reach)
+            {
+                continue;
+            }
+            let look = Look::of(f);
+            let opacity = opacity_of(f);
+            let shows = |k: usize| -> BTreeSet<i64> {
+                let mut s = BTreeSet::new();
+                if look.second_texture == 0 || opacity[k] <= WAY_BITS {
+                    s.insert(look_of(look.texture));
+                } else if opacity[k] >= u8::MAX - WAY_BITS {
+                    s.insert(look_of(look.second_texture));
+                } else {
+                    s.insert(look_of(look.texture));
+                    s.insert(look_of(look.second_texture));
+                }
+                s
+            };
+            let ring: Vec<usize> = if corners.len() == 4 {
+                vec![0, 1, 3, 2]
+            } else {
+                vec![0, 1, 2]
+            };
+            for i in 0..ring.len() {
+                let (a, c) = (ring[i], ring[(i + 1) % ring.len()]);
+                let (pa, pc) = (place(corners[a]), place(corners[c]));
+                let (key, shown) = if pa <= pc {
+                    ((pa, pc), [shows(a), shows(c)])
+                } else {
+                    ((pc, pa), [shows(c), shows(a)])
+                };
+                edges.entry(key).or_default().push(shown);
+            }
+        }
+        edges
+            .into_iter()
+            .filter(|(_, faces)| {
+                faces.len() == 2 && (0..2).any(|end| faces[0][end].is_disjoint(&faces[1][end]))
+            })
+            .map(|(key, _)| [metres_of(key.0), metres_of(key.1)])
+            .collect()
+    }
+
+    /// The owner's crossing of 22 December (the main road's gravel section ends where two side
+    /// roads leave it, one of grey tarmac and one of the same grey tarmac's two pieces in turn,
+    /// and the main road goes on as tarmac with lettering): the middle shows the grey tarmac two
+    /// of its four arms have, the gravel arm and the lettered tarmac arm show it over their own
+    /// from their end lines in, and no edge of the road's surface there cuts one picture off
+    /// against another; nor at any other junction of the track.
+    #[test]
+    fn the_owners_crossing_of_22_december_shows_the_picture_most_arms_have() {
+        const GREY: [u16; 2] = [129, 161];
+        const GRAVEL: [u16; 2] = [256, 257];
+        const LETTERED: u16 = 263;
+        const CROSSING: V2 = [-747.0, -650.0];
+        let roads = roads_of(include_str!("testdata/owner_track_1222_lines.toml"));
+        let b = build_all(&roads);
+        assert_eq!(course_problem(&b.image.pack()), None);
+        // Whether a face's middle (the mean of its corners) is within `reach` of the crossing.
+        let near = |n: usize, reach: f64| {
+            let corners = b.image.corner_numbers(&b.image.faces[n]);
+            let sum = corners.iter().fold([0.0, 0.0], |s, &q| {
+                let p = b.image.points[q as usize];
+                [s[0] + f64::from(p[0]), s[1] + f64::from(p[2])]
+            });
+            let k = corners.len() as f64 * f64::from(UNIT);
+            dist([sum[0] / k, sum[1] / k], CROSSING) < reach
+        };
+        let surface: Vec<usize> = (0..b.image.faces.len())
+            .filter(|&n| is_drawn(&b.image.faces[n]) && b.bands.get(n) == Some(&Band::Road))
+            .collect();
+        // The middle: grey tarmac, with nothing over it.
+        let middle: Vec<Look> = surface
+            .iter()
+            .filter(|&&n| near(n, 3.0))
+            .map(|&n| Look::of(&b.image.faces[n]))
+            .collect();
+        assert!(!middle.is_empty());
+        assert!(
+            middle
+                .iter()
+                .all(|l| GREY.contains(&l.texture) && l.second_texture == 0),
+            "{middle:?}"
+        );
+        // The gravel and the lettered tarmac turn into the grey near the middle.
+        for own in [GRAVEL[0], GRAVEL[1], LETTERED] {
+            for &n in surface.iter().filter(|&&n| near(n, 6.0)) {
+                let look = Look::of(&b.image.faces[n]);
+                if look.texture == own {
+                    assert!(GREY.contains(&look.second_texture), "{own}: {look:?}");
+                }
+            }
+        }
+        let looks = looks_of(&roads);
+        for band in [Band::Road, Band::Kerb, Band::Sidewalk, Band::Verge] {
+            let cut = cut_edges(&b, &looks, band, CROSSING, 40.0);
+            assert!(
+                cut.is_empty(),
+                "{} cut edges of {band:?}: {cut:?}",
+                cut.len()
+            );
+        }
+    }
+
+    /// A measure, not a check: the edges where the picture of the road's surface is cut off
+    /// against another within 40 m of each place roads meet at, on each of the owner's tracks.
+    #[test]
+    #[ignore = "a measure: run by hand"]
+    fn cut_picture_edges_at_the_owners_junctions() {
+        for (name, text) in [
+            ("1222", include_str!("testdata/owner_track_1222_lines.toml")),
+            ("1219", include_str!("testdata/owner_track_1219_lines.toml")),
+            ("1218", include_str!("testdata/owner_track_1218_lines.toml")),
+            ("1214", include_str!("testdata/owner_track_1214_lines.toml")),
+            ("1213", include_str!("testdata/owner_track_1213_lines.toml")),
+        ] {
+            let roads = roads_of(text);
+            let b = build_all(&roads);
+            let looks = looks_of(&roads);
+            let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+            let net = super::super::road_network::of_lines(&refs, &[]).unwrap();
+            let mut total = 0;
+            for place in net.places.iter().filter(|p| p.is_meeting()) {
+                for band in [Band::Road, Band::Kerb, Band::Sidewalk, Band::Verge] {
+                    let cut = cut_edges(&b, &looks, band, place.at, 40.0);
+                    total += cut.len();
+                    if !cut.is_empty() {
+                        eprintln!(
+                            "{name} ({:.1}, {:.1}) {band:?}: {} cut edges",
+                            place.at[0],
+                            place.at[1],
+                            cut.len()
+                        );
+                    }
+                }
+            }
+            eprintln!("{name}: {total} cut edges in all");
+        }
+    }
+
+    /// A measure, not a check: within 40 m of each place roads meet at on the owner's tracks, the
+    /// faces of each band, those with a picture over their own and their textures, and the count
+    /// of the stage's faces and textures.
+    #[test]
+    #[ignore = "a measure: run by hand"]
+    fn pictures_over_faces_at_the_owners_junctions() {
+        for (name, text) in [
+            ("1222", include_str!("testdata/owner_track_1222_lines.toml")),
+            ("1219", include_str!("testdata/owner_track_1219_lines.toml")),
+            ("1218", include_str!("testdata/owner_track_1218_lines.toml")),
+            ("1214", include_str!("testdata/owner_track_1214_lines.toml")),
+            ("1213", include_str!("testdata/owner_track_1213_lines.toml")),
+        ] {
+            let roads = roads_of(text);
+            let b = build_all(&roads);
+            let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+            let net = super::super::road_network::of_lines(&refs, &[]).unwrap();
+            let drawn: Vec<usize> = (0..b.image.faces.len())
+                .filter(|&n| is_drawn(&b.image.faces[n]))
+                .collect();
+            let textures: BTreeSet<u16> = drawn
+                .iter()
+                .flat_map(|&n| {
+                    let l = Look::of(&b.image.faces[n]);
+                    [l.texture, l.second_texture]
+                })
+                .collect();
+            eprintln!(
+                "{name}: {} faces, {} drawn, {} textures",
+                b.image.faces.len(),
+                drawn.len(),
+                textures.len()
+            );
+            for place in net.places.iter().filter(|p| p.is_meeting()) {
+                let mut line = format!("{name} ({:.1}, {:.1})", place.at[0], place.at[1]);
+                for band in [Band::Road, Band::Kerb, Band::Sidewalk, Band::Verge] {
+                    let mut all = 0;
+                    let mut over: BTreeMap<(u16, u16), usize> = BTreeMap::new();
+                    for &n in &drawn {
+                        if b.bands.get(n) != Some(&band) {
+                            continue;
+                        }
+                        let f = &b.image.faces[n];
+                        let near = b.image.corner_numbers(f).iter().any(|&q| {
+                            let p = b.image.points[q as usize];
+                            dist(
+                                [
+                                    f64::from(p[0]) / f64::from(UNIT),
+                                    f64::from(p[2]) / f64::from(UNIT),
+                                ],
+                                place.at,
+                            ) < 40.0
+                        });
+                        if !near {
+                            continue;
+                        }
+                        all += 1;
+                        let l = Look::of(f);
+                        if l.second_texture != 0 {
+                            *over.entry((l.texture, l.second_texture)).or_default() += 1;
+                        }
+                    }
+                    line += &format!(" | {band:?} {all} {over:?}");
+                }
+                eprintln!("{line}");
+            }
+        }
     }
 
     #[test]
