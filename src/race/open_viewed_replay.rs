@@ -16,7 +16,8 @@ use crate::errors::Refused;
 use crate::files::handle::{self, FileId};
 use crate::race::owner::Race;
 use crate::race::replay_path::replay_path;
-
+use rc2k_core::mods::race_uses::Uses;
+use rc2k_core::mods::record::Weigh;
 use rc2k_core::race::replay_v2::{
     BASE_BLOCKS, CARS_AT, MAGIC_AT, OWN_INDEX_LEN, TRAILER_LEN, VERSION_AT, own_index_len,
     trailer_blocks,
@@ -159,18 +160,28 @@ pub fn open_viewed_replay(
         };
         replay.v2().lock().ext = Some(extension);
     }
-    // The mods the replay was made with must be installed as they were: it plays with exactly those.
-    let made_with = replay
-        .v2()
-        .lock()
-        .ext
-        .as_ref()
-        .map(|e| e.mods.clone())
-        .unwrap_or_default();
-    if let Some(why) = crate::mods::refusal(&made_with) {
+    // The mods the replay's race needed must be installed as they were: it plays with exactly
+    // those. An older replay's mod that is missing may be one its race never used: the player is
+    // asked, and the replay's own checks tell a difference.
+    let stage_word = shared.replays().header.get_u32(CARS_AT);
+    let (made_with, uses, needed_only) = weigh_of(race, stage_word);
+    let weigh = Weigh::Race {
+        uses: &uses,
+        needed_only,
+    };
+    if let Some(why) = crate::mods::refusal(&made_with, weigh) {
         crate::program_log::log(&format!("replay refused: {why}"));
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         return Ok(Opened::Refused(why));
+    }
+    let unchecked = crate::mods::unchecked(&made_with, weigh);
+    if !unchecked.is_empty() && !watch_unchecked(&unchecked) {
+        crate::program_log::log(&format!(
+            "replay not watched: its mods {} are not here to be checked",
+            unchecked.join(", ")
+        ));
+        crate::race::close_viewed_replay::close_viewed_replay(race)?;
+        return Ok(Opened::Missing);
     }
     // The index is the file's last bytes: 0x3850 bytes in the old format; in the own one the usual
     // index (`BASE_BLOCKS` blocks), or the long one a replay of more blocks has, whose trailer
@@ -243,7 +254,7 @@ pub fn open_viewed_replay(
     crate::race::replay_patches::apply_replay_patches(race)?;
     // From here the race's files are read: the replay's own mods are in force until the viewer
     // is tidied away (`viewer_tidy_stage`).
-    crate::mods::enter_race(&made_with)?;
+    crate::mods::enter_race(&made_with, weigh)?;
     // A car a mod adds is there, in the mods the replay brought.
     if let Some(ext) = replay.v2().lock().ext.as_ref() {
         for car in &ext.cars {
@@ -281,6 +292,34 @@ fn own_index_size(file: FileId) -> (u32, u32, u32) {
         ),
         None => (OWN_INDEX_LEN as u32, OWN_INDEX_LEN as u32, BASE_BLOCKS),
     }
+}
+
+/// The mods the open replay keeps, what its race used (on the header's stage `stage_word`) and
+/// whether it keeps only the mods its race needed.
+pub(crate) fn weigh_of(
+    race: &Race,
+    stage_word: u32,
+) -> (Vec<rc2k_core::mods::record::ModRecord>, Uses, bool) {
+    race.replay
+        .v2()
+        .lock()
+        .ext
+        .as_ref()
+        .map(|e| (e.mods.clone(), Uses::of(e, stage_word), e.needed_only))
+        .unwrap_or_default()
+}
+
+/// Whether the player watches a replay whose mods `unchecked` (ids) are not here to be checked:
+/// asked, No to begin with.
+fn watch_unchecked(unchecked: &[String]) -> bool {
+    crate::error_dialog::ask_yes_text(
+        rc2k_core::strings::own::id::DIALOG_NOTICE,
+        &crate::notices::text_with(
+            rc2k_core::strings::own::id::REPLAY_MODS_UNCHECKED,
+            &unchecked.join(", "),
+        ),
+        0,
+    )
 }
 
 /// The cars' header (`CAR_HEADER_LEN` bytes) into the replay work's fields from `header_stage` on:

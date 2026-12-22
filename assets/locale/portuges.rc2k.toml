@@ -402,6 +402,7 @@ bad_peer = "O jogador {} enviou dados que não foram compreendidos e foi retirad
 course_no_map = "Um percurso feito por um mod não tem mapa próprio: a página da etapa mostra a imagem da primeira etapa e a corrida o mapa da primeira etapa ({})."
 mod_picture_lost = "Uma imagem de um mod não pode ser usada e aparece a do jogo: {}. Desligue esse mod no menu de mods."
 mod_parts_left_out = "O mod {} está ligado com partes dos seus ficheiros deixadas de fora, que já não condizem com aquilo a que pertencem: a sua página no menu de mods diz quais e porquê."
+replay_mods_unchecked = "Esta repetição foi feita com mods que não estão aqui: {}. Podem ser mods que a corrida nunca usou. Ver mesmo assim? Sem eles pode correr de forma diferente da corrida."
 bad_replay_play = "A repetição parou: os seus dados estão danificados a partir daqui."
 back_to_menu = "O jogo não pode continuar com isto e volta ao menu principal: {}"
 delete = "Apagar todos os jogos gravados, repetições, melhores tempos e definições? Não é possível desfazer."

@@ -26,6 +26,7 @@ pub mod overlay;
 pub mod own_list;
 pub mod picture_surface;
 pub mod play_set;
+pub mod race_uses;
 pub mod rally;
 pub mod rally_records;
 pub mod record;

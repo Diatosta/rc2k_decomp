@@ -90,9 +90,11 @@ pub(super) fn cars_of_race(
             by_class: true,
         }
     };
-    Extension {
+    let mut ext = Extension {
         cars: entries,
-        mods: crate::mods::records(),
+        // The mods are those the race needed, below.
+        mods: Vec::new(),
+        needed_only: true,
         stage: crate::mods::stage_redirect::current().map(|s| s.content_id),
         rally: crate::records::mod_rallies::rally_of_event(menus, stages),
         program: crate::race::program_course::record(),
@@ -104,7 +106,12 @@ pub(super) fn cars_of_race(
         arcade: crate::race::arcade_level::record(&race.shared.vars()),
         // Each car teleported in the race goes in as it is put (`drive::teleport`).
         teleports: Vec::new(),
-    }
+    };
+    // Only the mods whose files or settings decided this race, by what it was set up with: an
+    // edit to another mod, or its being missing, does not stop the replay.
+    let uses = rc2k_core::mods::race_uses::Uses::of(&ext, race.shared.vars().stage_number);
+    ext.mods = crate::mods::needed_records(&uses);
+    ext
 }
 
 /// The number a replay's car has among the cars in force: its own for one of the game's, the

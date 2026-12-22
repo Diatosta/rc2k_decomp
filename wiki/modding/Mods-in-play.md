@@ -12,14 +12,14 @@ Everything here follows from one division: a mod's files are **looks** or **beha
 
 ## The short rules
 
-| A mod with | Replays, saved games | The game's own records | Network game |
-| --- | --- | --- | --- |
-| looks only | play with or without it | in use | stays each player's own, never sent |
-| rallies, stages or a course builder, and nothing else that changes play | need it, with the same fingerprint | in use; its rallies keep their own | the host's is every player's |
-| any other behaviour file, or a setting that changes play | need it, with the same fingerprint | put aside while it is on | the host's is every player's |
+| A mod with | Replays | Saved games | The game's own records | Network game |
+| --- | --- | --- | --- | --- |
+| looks only | play with or without it | play with or without it | in use | stays each player's own, never sent |
+| rallies, stages, cars or a course builder, and nothing else that changes play | need it, with the same fingerprint, when the race used one of them | need it, with the same fingerprint | in use; its rallies keep their own | the host's is every player's |
+| any other behaviour file, or a setting that changes play | need it, with the same fingerprint | need it, with the same fingerprint | put aside while it is on | the host's is every player's |
 
-Another `version` with the same behaviour files is the same mod to all three. A new texture never spoils a
-replay; a changed rally file, course, car or course builder does.
+Another `version` with the same behaviour files is the same mod to all of them. A new texture never spoils a
+replay; a changed rally file, course, car or course builder spoils the replays of races that used it, and no other.
 
 ## Names of content
 
@@ -222,10 +222,37 @@ some 260 KB before packing. The file is written whole in one go, and kept with t
 
 ## Replays and saved games
 
-A replay or a saved game made with mods keeps them: each mod in force with its id, its version, the
+A replay or a saved game made with mods keeps them: each mod with its id, its version, the
 fingerprint of its behaviour files and the areas it has files in. For a mod with settings that change
 play it keeps their values too. Nothing is kept of a race made with no mod, so those files are as they
 always were.
+
+**Which mods a replay keeps.** Only those whose files or settings decided its race, by what the race was
+set up with: the stage it was driven on (a stage of a mod, or the game's stage with the mods' courses, edit
+lists, sections and pictures of it), the rally of a mod it was in, the course builder that built its course
+and the stages that course is made of, the cars in it (a car a mod patches or adds), a look a program gave
+it, and every mod whose files are read by every race (a replaced table, a model, a sound, a picture of the
+game: any file not known to belong to one of those). A mod with a setting that changes play (as its
+value is set then) is kept in every race, as nothing tells which races the setting reaches. Every mod a kept
+mod needs (`depends`) is kept too.
+A mod that only adds what the race did not use (another stage, a rally the race was not in, a car nobody
+drove) is not kept: changing it, switching it off or taking it away leaves the replay playable. A replay
+of a race that needed no mod is the game's own file. The race's log says which mods it left out (`mods:
+the replay keeps the mods the race needed; not these, ...`). Each file of a mod belongs to one part:
+
+| Files | Part | Kept when the race |
+| --- | --- | --- |
+| `stages/<name>/`, `stage_lines/<name>/` | the stage `<name>` | was driven on it, or on a course built from it |
+| `rallies/<id>.toml` | the rally | was in it |
+| `srclvls/levelNN/` (a course, edit list, sections, pictures) | the game's stage NN | was on it, on a course built from it, or in its look |
+| `cars/NN.toml` | the game's car NN | had that car, or a car a mod made from it |
+| `cars/<id>.toml` and the car's sounds and pictures | the added car | had it |
+| `programs/`, `documents/`, `editor/` of a mod with a course builder | its course builder | was on a course it built |
+| interface programs, `lang/`, `mod.toml`, files the game never opens | none | never |
+| anything else | every race | always |
+
+A **saved game** keeps every mod in force, as before: the races still to come of its championship are not
+known yet, so no mod can be called unused.
 
 - A replay or a saved game is played with **exactly its own mods**. The mods it was made with are switched
   in for it, even if they are off, in the order it has; the player's other mods are
@@ -235,6 +262,13 @@ always were.
   championship's mods back when it is left; the player's own list comes back with the championship's end.
 - It is **refused**, with the mod named, only when a mod that changes play is not installed, or its
   behaviour files differ. A mod of looks only that is not installed is left out.
+- **A replay made before** replays kept only the mods their race needed keeps every mod that was in force.
+  Each is weighed when it is watched: one that is installed (on, off or changed) and whose files now decide
+  nothing the replay names is passed over, neither checked nor switched in, so editing a stage mod does not
+  stop the replay of a race on another rally. One that is not installed, or refused by its checks, cannot be
+  weighed: the player is asked ("This replay was made with mods that are not here: ... Watch it anyway?"),
+  and on Yes it is watched without them; the replay's own checks (the built course's hash, the states its
+  frames keep) then tell if it plays differently. A mod the replay's race used must still be as it was.
 - The values of a mod's settings that change play are the replay's own while it is played. A value the
   installed mod does not allow refuses it, naming the mod and the setting.
 - A replay made on a stage of a mod, or on a stage a mod's edit list changed, is played with that mod in
@@ -250,11 +284,15 @@ always were.
 **The checker.** The replay viewer's **mods** button opens it: "Unmodified", or each mod with its version,
 looks or play (and which areas), whether this install has the same one (installed, on or off), the rally
 of a mod it was made in, the values set for it (`set to blue = true for the replay`), and what is missing
-or different.
+or different; for an older replay, the mods left out as unused by its race ("decides nothing this race
+used: left out") and those not here to be weighed.
 
 The bytes are on [Replay files](Replay-files) and [Saved games](Saved-games).
 
 ## Network games
+
+Network games keep their rule (and the "same mod" fingerprints theirs): a session is played with all the
+host's mods that change play, since its races are not known when it is joined.
 
 A network game is played with **the host's mods that change play**: the mods in force on the host with
 files or settings that decide play, and the mods they need, in the host's order and with the host's

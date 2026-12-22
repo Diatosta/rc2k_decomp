@@ -18,7 +18,8 @@ every file here can also be written by hand. The sample mod `mods/sample_track` 
 
 `<NN>` is the game stage's course number in two digits (`21` .. `26`, `31` .. `36`, `41` .. `46`, `51` .. `56`,
 `61` .. `66`, `71` .. `76`). All of these files belong to the mod's data files, so they are part of its fingerprint: a
-replay or a saved game made on the stage plays back only with the same files ([Mods in play](Mods-in-play)).
+replay or a saved game made on the stage plays back only with the same files ([Mods in play](Mods-in-play)). A replay of
+a race on another stage does not keep the mod for these files: changing them leaves that replay playable.
 
 ## The stage folder
 

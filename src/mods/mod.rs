@@ -1549,20 +1549,127 @@ pub fn installed() -> Vec<ModRecord> {
         .collect()
 }
 
-/// What the mods installed say about a replay or a saved game made with `made_with`: why it
-/// cannot be played here, or nothing when it can (it is played with its own mods, `enter`).
-pub fn refusal(made_with: &[ModRecord]) -> Option<String> {
-    if let Some(why) = rc2k_core::mods::record::check(made_with, &installed()).refusal() {
+/// Every mod that passed its checks, switched on or off, as a replay's mods are weighed against
+/// it: its record, the pieces of its files and the mods it needs.
+fn installed_weighed() -> Vec<rc2k_core::mods::record::Installed> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    s.folders
+        .iter()
+        .filter_map(|f| f.result.as_ref().ok())
+        .map(|m| rc2k_core::mods::record::Installed {
+            record: record_of(m, &s.values),
+            pieces: m.pieces(),
+            depends: m
+                .manifest
+                .depends
+                .iter()
+                .map(|(id, _)| id.clone())
+                .collect(),
+        })
+        .collect()
+}
+
+/// The mods in force that the race of `uses` needed (`race_uses::needed`), in their order, as a
+/// replay keeps them.
+pub fn needed_records(uses: &rc2k_core::mods::race_uses::Uses) -> Vec<ModRecord> {
+    let guard = state();
+    let Some(s) = guard.as_ref() else {
+        return Vec::new();
+    };
+    let in_force: Vec<&Accepted> = s
+        .in_force
+        .iter()
+        .filter_map(|id| accepted_of(&s.folders, id))
+        .collect();
+    let pieces: Vec<Vec<rc2k_core::mods::race_uses::Piece>> =
+        in_force.iter().map(|m| m.pieces()).collect();
+    let depends: Vec<Vec<ModId>> = in_force
+        .iter()
+        .map(|m| {
+            m.manifest
+                .depends
+                .iter()
+                .map(|(id, _)| id.clone())
+                .collect()
+        })
+        .collect();
+    let records: Vec<ModRecord> = in_force.iter().map(|m| record_of(m, &s.values)).collect();
+    let weighed: Vec<rc2k_core::mods::race_uses::Weighed<'_>> = records
+        .iter()
+        .zip(pieces.iter().zip(&depends))
+        .map(
+            |(record, (pieces, depends))| rc2k_core::mods::race_uses::Weighed {
+                id: &record.id,
+                pieces,
+                depends,
+                plays_by_settings: !record.settings.is_empty(),
+            },
+        )
+        .collect();
+    let needed = rc2k_core::mods::race_uses::needed(&weighed, uses);
+    let left: Vec<&str> = in_force
+        .iter()
+        .map(|m| m.manifest.id.as_str())
+        .filter(|id| !needed.iter().any(|n| n.as_str() == *id))
+        .collect();
+    if !left.is_empty() {
+        log(&format!(
+            "the replay keeps the mods the race needed; not these, which decide nothing it used: {}",
+            left.join(", ")
+        ));
+    }
+    records
+        .iter()
+        .filter(|r| needed.contains(&&r.id))
+        .cloned()
+        .collect()
+}
+
+/// `made_with`'s mods against those installed, weighed as `weigh` says.
+pub fn report(
+    made_with: &[ModRecord],
+    weigh: rc2k_core::mods::record::Weigh<'_>,
+) -> rc2k_core::mods::record::Report {
+    rc2k_core::mods::record::check_with(made_with, &installed_weighed(), weigh)
+}
+
+/// The mods of an older replay `made_with` that this install lacks and that cannot be weighed
+/// (`Report::unchecked`), by id: the player is asked before it is watched.
+pub fn unchecked(
+    made_with: &[ModRecord],
+    weigh: rc2k_core::mods::record::Weigh<'_>,
+) -> Vec<String> {
+    report(made_with, weigh)
+        .unchecked()
+        .iter()
+        .map(|r| r.id.to_string())
+        .collect()
+}
+
+/// What the mods installed say about a replay or a saved game made with `made_with`, weighed as
+/// `weigh` says: why it cannot be played here, or nothing when it can (it is played with the mods
+/// it needs, `enter`).
+pub fn refusal(
+    made_with: &[ModRecord],
+    weigh: rc2k_core::mods::record::Weigh<'_>,
+) -> Option<String> {
+    let report = report(made_with, weigh);
+    if let Some(why) = report.refusal() {
         return Some(if safe_mode() {
             rc2k_core::mods::switch::in_safe_mode(&why)
         } else {
             why
         });
     }
-    // The values it was made with must be values the mods installed allow.
+    // The values it was made with must be values the mods installed allow, for the mods it is
+    // played with.
+    let played = played_with(made_with, &report);
     let guard = state();
     let s = guard.as_ref()?;
-    values_for(&s.folders, &s.values, made_with)
+    values_for(&s.folders, &s.values, &played)
         .err()
         .map(|why| format!("the replay's settings of the mods cannot be used: {why}"))
 }
@@ -2676,18 +2783,40 @@ pub fn around_event(
 /// Exactly the mods a replay was `made_with` put in force for its race, whatever the list
 /// switches on: the overlay only, as the menus stay as they are; `leave_race` puts the list's
 /// back. The caller has seen that `refusal` has nothing to say.
-pub fn enter_race(made_with: &[ModRecord]) -> Result<(), Refused> {
-    enter(Reach::Race, made_with, Changed::default())
+pub fn enter_race(
+    made_with: &[ModRecord],
+    weigh: rc2k_core::mods::record::Weigh<'_>,
+) -> Result<(), Refused> {
+    enter(Reach::Race, made_with, weigh, Changed::default())
+}
+
+/// The records of `made_with` that `report` switches in.
+fn played_with(
+    made_with: &[ModRecord],
+    report: &rc2k_core::mods::record::Report,
+) -> Vec<ModRecord> {
+    let ids = report.switch_in();
+    made_with
+        .iter()
+        .filter(|r| ids.contains(&r.id))
+        .cloned()
+        .collect()
 }
 
 /// Exactly the mods a saved game was `made_with` put in force, the menus included; `leave_menus`
 /// puts the list's back. The caller has seen that `refusal` has nothing to say.
 pub fn enter_menus(o: Owners<'static>, made_with: &[ModRecord]) -> Result<(), Refused> {
-    enter(Reach::Menus(o), made_with, Changed::default())
+    let every = rc2k_core::mods::record::Weigh::Every;
+    enter(Reach::Menus(o), made_with, every, Changed::default())
 }
 
-fn enter(reach: Reach, made_with: &[ModRecord], changed: Changed) -> Result<(), Refused> {
-    let report = rc2k_core::mods::record::check(made_with, &installed());
+fn enter(
+    reach: Reach,
+    made_with: &[ModRecord],
+    weigh: rc2k_core::mods::record::Weigh<'_>,
+    changed: Changed,
+) -> Result<(), Refused> {
+    let report = report(made_with, weigh);
     if let Some(why) = report.refusal() {
         log(&format!("a set that cannot be put in force: {why}"));
         return Err(crate::errors::BadInput("a set of mods that is not installed").into());
@@ -2700,10 +2829,11 @@ fn enter(reach: Reach, made_with: &[ModRecord], changed: Changed) -> Result<(), 
         };
         // The values it kept are set for it, the player's others stay.
         let own = resolved_values(&s.folders, &s.saved).0;
-        let values = values_for(&s.folders, &own, made_with).map_err(|why| {
-            log(&format!("a set that cannot be put in force: {why}"));
-            crate::errors::BadInput("a set of mods whose settings cannot be used")
-        })?;
+        let values =
+            values_for(&s.folders, &own, &played_with(made_with, &report)).map_err(|why| {
+                log(&format!("a set that cannot be put in force: {why}"));
+                crate::errors::BadInput("a set of mods whose settings cannot be used")
+            })?;
         choose(&s.folders, ids.iter().map(String::as_str), &values)
     };
     put_in_force(reach, chosen, changed)?;
@@ -2921,6 +3051,9 @@ pub(crate) fn set_state_for_test(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    /// Every mod a file keeps weighed, as a saved game's are.
+    const EVERY: rc2k_core::mods::record::Weigh<'static> = rc2k_core::mods::record::Weigh::Every;
+
     use super::*;
 
     /// A folder mod's own files are plain files within the size a program may read: a link (made
@@ -3352,7 +3485,7 @@ pub(crate) mod tests {
         let in_force = || -> Vec<String> { records().iter().map(|r| r.id.to_string()).collect() };
         assert_eq!(in_force(), ["a"]);
         // A replay made with no mod: none of the list's mods are in force for it.
-        enter_race(&[]).unwrap();
+        enter_race(&[], EVERY).unwrap();
         assert!(in_force().is_empty());
         leave_race().unwrap();
         assert_eq!(in_force(), ["a"]);
@@ -3361,8 +3494,8 @@ pub(crate) mod tests {
             .into_iter()
             .find(|r| r.id.as_str() == "b")
             .unwrap();
-        assert_eq!(refusal(std::slice::from_ref(&b)), None);
-        enter_race(std::slice::from_ref(&b)).unwrap();
+        assert_eq!(refusal(std::slice::from_ref(&b), EVERY), None);
+        enter_race(std::slice::from_ref(&b), EVERY).unwrap();
         assert_eq!(in_force(), ["b"]);
         leave_race().unwrap();
         assert_eq!(in_force(), ["a"]);
@@ -3400,7 +3533,7 @@ pub(crate) mod tests {
         }
         assert_eq!(in_force(), ["b"]);
         // The race's replay, made with no mod, and the viewer left.
-        enter_race(&[]).unwrap();
+        enter_race(&[], EVERY).unwrap();
         assert!(in_force().is_empty());
         assert_eq!(aside(), Some(Aside::Race { in_menus: true }));
         leave_race().unwrap();
@@ -3414,7 +3547,7 @@ pub(crate) mod tests {
             let s = guard.as_mut().unwrap();
             s.aside = None;
         }
-        enter_race(&[]).unwrap();
+        enter_race(&[], EVERY).unwrap();
         assert_eq!(aside(), Some(Aside::Race { in_menus: false }));
         leave_race().unwrap();
         assert_eq!(in_force(), ["a"]);
@@ -3431,11 +3564,11 @@ pub(crate) mod tests {
         let mut gone = installed().remove(0);
         gone.id = rc2k_core::mods::id::ModId::new("gone").unwrap();
         gone.areas = ModRecord::area_bits([rc2k_core::mods::fingerprint::Area::Courses]);
-        assert!(refusal(&[gone.clone()]).unwrap().contains("`gone`"));
-        assert!(enter_race(&[gone]).is_err());
+        assert!(refusal(&[gone.clone()], EVERY).unwrap().contains("`gone`"));
+        assert!(enter_race(&[gone], EVERY).is_err());
         let mut changed = installed().remove(0);
         changed.fingerprint = Fingerprint(changed.fingerprint.0 ^ 1);
-        assert!(refusal(&[changed]).unwrap().contains("`a`"));
+        assert!(refusal(&[changed], EVERY).unwrap().contains("`a`"));
     }
 
     #[test]

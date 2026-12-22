@@ -62,6 +62,69 @@ pub struct Accepted {
     pub left_out: Vec<String>,
 }
 
+impl Accepted {
+    /// The pieces of the mod's files (`race_uses`): what part of the game each decides, so a
+    /// race that used none of them does not need the mod.
+    pub fn pieces(&self) -> Vec<super::race_uses::Piece> {
+        let interface: Vec<&str> = self
+            .programs
+            .iter()
+            .filter(|p| p.kind == Kind::Interface)
+            .map(|p| p.file.as_str())
+            .collect();
+        let patch_keys: Vec<String> = self
+            .cars
+            .iter()
+            .map(|p| {
+                format!(
+                    "{}{:02}{}",
+                    crate::race::car_def::FOLDER,
+                    p.car,
+                    crate::race::car_def::ENDING
+                )
+            })
+            .collect();
+        let patches: Vec<(&str, u32)> = patch_keys
+            .iter()
+            .zip(&self.cars)
+            .map(|(key, p)| (key.as_str(), p.car as u32))
+            .collect();
+        let car_keys: Vec<String> = self
+            .new_cars
+            .iter()
+            .map(|c| {
+                format!(
+                    "{}{}{}",
+                    crate::race::car_def::FOLDER,
+                    c.id,
+                    crate::race::car_def::ENDING
+                )
+            })
+            .collect();
+        let added_cars: Vec<(&str, &str, Vec<&str>)> = car_keys
+            .iter()
+            .zip(&self.new_cars)
+            .map(|(key, c)| {
+                let media = c.media.files().iter().map(|(_, k)| k.as_str()).collect();
+                (key.as_str(), c.id.as_str(), media)
+            })
+            .collect();
+        let keys: Vec<&str> = self
+            .keys
+            .iter()
+            .map(String::as_str)
+            .chain(self.variant_files.iter().map(|f| f.key.as_str()))
+            .collect();
+        super::race_uses::pieces_of(&super::race_uses::Holding {
+            keys: &keys,
+            interface_files: &interface,
+            builds_courses: self.programs.iter().any(|p| p.kind == Kind::CourseBuilder),
+            patches: &patches,
+            added_cars: &added_cars,
+        })
+    }
+}
+
 /// A program of a mod, found in its files.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program {
@@ -1053,6 +1116,20 @@ mod tests {
         );
         assert_eq!(holds_text(&m.holds), "1 course files, 2 pictures");
         assert_eq!(m.manifest.name, "Night");
+    }
+
+    #[test]
+    fn the_pieces_of_a_mod_are_what_its_files_decide() {
+        use crate::mods::race_uses::Piece;
+        let m = run(
+            "night",
+            MANIFEST,
+            &["files/a/tx0001.pcx", "srclvls/level05/cdat00c"],
+        )
+        .unwrap();
+        assert_eq!(m.pieces(), [Piece::Every, Piece::GameStage(5)]);
+        let m = run("night", MANIFEST, &["srclvls/level05/cdat00c"]).unwrap();
+        assert_eq!(m.pieces(), [Piece::GameStage(5)]);
     }
 
     /// A mono or stereo 16 bit PCM WAVE head with `frames` frames of 22050 Hz.

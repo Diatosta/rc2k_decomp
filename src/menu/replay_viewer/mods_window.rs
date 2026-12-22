@@ -7,15 +7,23 @@ use crate::race::owner::Race;
 
 /// The window's text for the replay being viewed.
 fn text(race: &Race) -> String {
-    let (made_with, rally, stage) = race
+    let (rally, stage) = race
         .replay
         .v2()
         .lock()
         .ext
         .as_ref()
-        .map(|e| (e.mods.clone(), e.rally.clone(), e.stage.clone()))
+        .map(|e| (e.rally.clone(), e.stage.clone()))
         .unwrap_or_default();
-    let report = rc2k_core::mods::record::check(&made_with, &crate::mods::installed());
+    let (made_with, uses, needed_only) =
+        crate::race::open_viewed_replay::weigh_of(race, race.replay_work().header_stage);
+    let report = crate::mods::report(
+        &made_with,
+        rc2k_core::mods::record::Weigh::Race {
+            uses: &uses,
+            needed_only,
+        },
+    );
     let rally = rally.map(|id| {
         let installed = crate::mods::rally_installed(&id);
         (id, installed)
