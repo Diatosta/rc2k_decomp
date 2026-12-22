@@ -186,6 +186,10 @@ pub struct LineTool {
     /// lands (it chooses no line or point there), until the line's first point is placed or
     /// Escape lets go.
     pub starting: bool,
+    /// A point of a snapping wall was just put where no corner is within the wall's reach (the
+    /// line, and its reach): told once for each line (`laid_told`).
+    pub laid_here: Option<(u32, i32)>,
+    pub laid_told: BTreeSet<u32>,
     /// Where on the ground the right click that opened the menu was (a line started from the
     /// menu starts there), in whole millimetres.
     pub menu_place: Option<[i32; 2]>,
@@ -904,24 +908,11 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 }
             }
         }
-        // A stretch of the line with no ground edges near it (or a point with no corner in reach):
-        // ringed in red, as Apply refuses it.
+        // A stretch of the line with no ground edges near it: ringed in red, as Apply refuses it.
         if let Some(follow) = follow {
             for r in &follow.refused {
-                let (mut last, mut ring): (Option<Point>, Vec<[f64; 2]>) = (None, Vec::new());
-                if r.first == r.last {
-                    let c = 1.5;
-                    ring.extend([
-                        [r.from[0] - c, r.from[1] - c],
-                        [r.from[0] + c, r.from[1] - c],
-                        [r.from[0] + c, r.from[1] + c],
-                        [r.from[0] - c, r.from[1] + c],
-                        [r.from[0] - c, r.from[1] - c],
-                    ]);
-                } else {
-                    ring = resample(&[r.from, r.to], line_tool::DRAWN_STEP);
-                }
-                for p in ring {
+                let mut last: Option<Point> = None;
+                for p in resample(&[r.from, r.to], line_tool::DRAWN_STEP) {
                     let here = line_tool::draped(&ground, p);
                     if let Some(before) = last
                         && let Some((a, b)) = screen.segment(before, here)
@@ -1404,6 +1395,8 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
             point.free = true;
         } else if let Some([x, z]) = corner_of(&graph_of(editor, &line), &fence, place) {
             point = LinePoint::new(x, z);
+        } else {
+            editor.lines.laid_here = Some((line.id, fence.reach));
         }
     }
     if let Some(line) = current(editor) {
@@ -1423,12 +1416,28 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
             Some(Renumber::Inserted(place))
         });
         editor.message = said;
+        tell_laid_here(editor);
         if inside.is_none() {
             super::lines_tie_ui::ask_if_beside(editor);
         }
         return;
     }
     start_line_at(editor, place, free);
+}
+
+/// A point of a wall that snaps was put where no corner of the ground is within its reach: it is
+/// laid on the ground there (the wall runs straight to it), said once for each line.
+fn tell_laid_here(editor: &mut Editor) {
+    let Some((id, reach)) = editor.lines.laid_here.take() else {
+        return;
+    };
+    if editor.lines.laid_told.insert(id) {
+        editor.message = format!(
+            "{}; no corner of the ground within its reach ({:.1} m): it is laid where it is and the wall runs straight to it (said once)",
+            editor.message,
+            f64::from(reach) / 1000.0
+        );
+    }
 }
 
 /// A new line of the kind chosen to start next, its first point at `place` (whole millimetres): on
@@ -1462,6 +1471,8 @@ fn start_line_at(editor: &mut Editor, place: [i32; 2], free: bool) {
             point.free = true;
         } else if let Some([x, z]) = corner_of(&graph_of(editor, &line), &fence, place) {
             point = LinePoint::new(x, z);
+        } else {
+            editor.lines.laid_here = Some((id, fence.reach));
         }
     }
     line.points.push(point);
@@ -1487,6 +1498,7 @@ fn start_line_at(editor: &mut Editor, place: [i32; 2], free: bool) {
         ),
         (None, None) => "a new line started: click the ground for its next points".to_owned(),
     };
+    tell_laid_here(editor);
 }
 
 /// What a New line button is called and says it is for.

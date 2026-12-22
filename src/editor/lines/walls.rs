@@ -220,7 +220,7 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "Each point goes to the nearest corner of the ground within the reach, and the wall follows the ground's edges between points, so it cuts no face. Shown in blue before Apply; a stretch with no edges near it is ringed in red and refused. Off: a straight wall that cuts the faces it crosses.",
+            "Keeps the wall on the ground's edges: each point goes to the nearest corner of the ground within the reach, and the wall follows the edges between points, so it cuts no face. A point with no corner in reach stays where it is (the wall runs straight to it); a stretch no edges join is ringed in red and refused. Off: a straight wall that cuts the faces it crosses.",
         );
     }
     if fence.snap {
@@ -228,7 +228,7 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "How far each side of the line to look for ground corners and edges to snap to.",
+                "How far each side of the line to look for ground corners and edges to snap to. A new wall starts with the size of the land's faces on a stage made here (16 m), 5 m on a game's stage.",
             );
         }
         if let Some(mm) = typed {
@@ -288,6 +288,9 @@ pub(in crate::editor) fn picked_faces(editor: &Editor) -> Vec<u32> {
 pub(in crate::editor) fn new_wall(editor: &Editor) -> (Wall, Option<String>) {
     let plain = Wall {
         texture: editor.chosen_texture.unwrap_or(editor.new_look.texture),
+        reach: rc2k_core::stage_edit::lines::new_wall_reach(
+            rc2k_core::stage_edit::new_stage::made_here(&editor.image),
+        ),
         ..Wall::default()
     };
     match wall_taken_from(editor, &picked_faces(editor), plain) {
