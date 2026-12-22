@@ -1192,9 +1192,14 @@ fn lay_run(
         }
         for o in [-reach, 0.0, reach] {
             let p = f.place(o);
-            candidates.extend(ground.near(p[0], p[1]).into_iter().filter(|&g| cuttable(g)));
+            candidates.extend(ground.near(p[0], p[1]));
         }
     }
+    // Neighbouring places name the same faces many times over: each is asked about once (the
+    // question walks a road's whole centre line for a face by a bridge's deck).
+    candidates.sort_unstable();
+    candidates.dedup();
+    candidates.retain(|&g| cuttable(g));
     Ok(Laid { cells, candidates })
 }
 

@@ -419,6 +419,10 @@ read it, and it is written, whole or not at all, after a call that wrote ends we
 - **Not in a replay.** The store belongs to presentation programs: a play handler (a course builder) has none (its
   calls answer `NotAllowed`), and a replay never reads it. What a program wants a race to have it says in the
   race's description (`StartRace`), which the replay keeps.
+- **A mod the host of a network game sent has a store apart.** Such a mod stands in the place of the player's mod of
+  the same id while the session lasts ([Mods in play](Mods-in-play)). Its program starts on an empty store that is
+  never a file: it lasts as long as the program's instance, and the player's own store under that id is neither read
+  nor written.
 - The store is the player's own file and the player can edit it: it is a save, not a protection. There is one store a
   mod for the whole install (the game has no player profiles); a numbered instance (`--instance`) has its own `var`
   and so its own store.
