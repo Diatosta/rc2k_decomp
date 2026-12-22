@@ -20,12 +20,14 @@ mods/
     mod.toml
     stages/flat/stage.toml
     stages/flat/cdat00c         its course
+    stages/flat/pacenotes.toml  its co-driver's calls
     stages/flat/tx0902.pcx      its own texture
+    variants/blue/stages/flat/tx0902.pcx   the picture a setting swaps in
   sample_car/                   a new car and a stronger engine for one of the game's
     mod.toml
     cars/sunrise.toml
     cars/07.toml
-  sample_rally/                 a rally of the track's stage and five of the game's
+  sample_rally/                 a rally of the track's stage and four of the game's
     mod.toml
     rallies/mixed.toml
 ```
@@ -37,7 +39,7 @@ are three ways, which make the same thing:
 
 | Where | How |
 | --- | --- |
-| The mods page | The row **new mod**: type the id and the name, choose "make the mod" ([Mods](Mods#adding-and-removing-a-mod-from-the-page)). |
+| The mods page | **add or remove**, then the row **new mod**: type the id and the name, choose "make the mod" ([Mods](Mods#adding-and-removing-a-mod-from-the-page)). |
 | The command line | `rc2k --new-mod <id>` in the game's folder ([Running and options](Running-and-options#how-the-program-runs-here)). |
 | The stage editor | The shelf's **New mod...** button, under the Mod field. A save into a mod that is not there makes it too. |
 
@@ -148,6 +150,8 @@ folder = "variants/blue"   # variants/blue/stages/flat/tx0902.pcx stands for sta
 # mods/sample_track/stages/flat/stage.toml
 name = "Flat Sample"
 base = 21                # the game's stage it is driven as: its texts, map, weather and class times
+# The stage page's text (without it, the page shows the text of the base stage).
+description = "A short flat road on open ground, made with the stage editor: the sample of a mod's own stage."
 ```
 
 A stage that is only added leaves the game's own stages and records alone; what is raced on it is raced in a rally of
@@ -170,7 +174,11 @@ A race and its replay made with the switch on are played with it on, even if it 
 [car]
 name = "Sunrise"
 model = 3                # looks, sounds and lights of the game's car 3
-description = ["A clone of car 3", "with a bigger engine", "and no mud."]
+description = [
+  "A clone of car 3",
+  "with a bigger engine",
+  "and no mud.",
+]
 
 [spec]
 engine_top = 9500
@@ -200,6 +208,7 @@ id = "sample_rally"
 name = "Sample rally"
 version = "1.0.0"
 author = "Sample"
+description = "A rally of the sample track's stage and four of the game's, some in rain, at night or in snow."
 game = ">= 0.1"
 depends = { sample_track = ">= 1.0" }     # the track mod must be on, version 1.0 or later
 ```
@@ -213,14 +222,17 @@ name = "Sample Mix"
 stage = "sample_track:flat"    # a stage of another mod: its id, a colon, the stage's name
 
 [[stage]]
-course = 41                    # one of the game's stages
+course = 63                    # one of the game's stages
+rain = 150                     # rain all along it: 0 (none) to 255 (the heaviest)
 
 [[stage]]
 course = 22
 direction = "reverse"          # driven backwards
+look = 31                      # night: the look of the game's stage 31
 
 [[stage]]
-course = 63
+course = 44
+snow = 180                     # heavy snow
 
 [[stage]]
 course = 51
