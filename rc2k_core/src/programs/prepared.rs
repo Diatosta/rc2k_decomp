@@ -199,6 +199,7 @@ mod tests {
                 records: 0,
                 checks_forward: 0,
                 checks_backward: 0,
+                farthest: 0,
             },
             banks: vec![Bank {
                 sky_slot: 1,

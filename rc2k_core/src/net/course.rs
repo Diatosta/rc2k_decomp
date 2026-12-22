@@ -95,8 +95,121 @@ pub enum Verdict {
     Wait,
     /// Every player built the host's course.
     Go,
-    /// A player built another course: the reason, naming the player.
-    Refuse(String),
+    /// The race is called off, and why.
+    Refuse(Refusal),
+}
+
+/// Why the host called a race off. It goes to every machine as it is (`to_bytes`), and each words
+/// it in its own language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The host could not build the course.
+    HostNotBuilt,
+    /// The named player could not build it.
+    NotBuilt { name: String },
+    /// The named player built another course: its hash, then the host's.
+    Differs {
+        name: String,
+        course: Digest,
+        host: Digest,
+    },
+    /// The course reaches farther from the world's centre than a car's place in a race message
+    /// may be (`net::race::POSITION_MOST`): the other cars would stop being seen there.
+    TooFar,
+}
+
+/// The kinds of `Refusal` on the wire.
+const HOST_NOT_BUILT: u8 = 1;
+const NOT_BUILT_BY: u8 = 2;
+const DIFFERS: u8 = 3;
+const TOO_FAR: u8 = 4;
+
+/// The most bytes of a player's name a refusal carries (a name is far shorter; a longer one is cut
+/// at a character's start).
+pub const REFUSAL_NAME_MOST: usize = 64;
+
+impl Refusal {
+    /// The kind, then for a player the name's length (one byte) and its UTF-8, then for a
+    /// difference the two hashes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let named = |kind: u8, name: &str| {
+            let mut cut = name.len().min(REFUSAL_NAME_MOST);
+            while !name.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            let mut out = vec![kind, cut as u8];
+            out.extend_from_slice(&name.as_bytes()[..cut]);
+            out
+        };
+        match self {
+            Refusal::HostNotBuilt => vec![HOST_NOT_BUILT],
+            Refusal::TooFar => vec![TOO_FAR],
+            Refusal::NotBuilt { name } => named(NOT_BUILT_BY, name),
+            Refusal::Differs { name, course, host } => {
+                let mut out = named(DIFFERS, name);
+                out.extend_from_slice(&course.0);
+                out.extend_from_slice(&host.0);
+                out
+            }
+        }
+    }
+
+    /// The refusal `to_bytes` wrote; None for any other bytes (an unknown kind, a cut or
+    /// lengthened refusal, a name that is not UTF-8).
+    pub fn from_bytes(bytes: &[u8]) -> Option<Refusal> {
+        let (&kind, rest) = bytes.split_first()?;
+        match kind {
+            HOST_NOT_BUILT => return rest.is_empty().then_some(Refusal::HostNotBuilt),
+            TOO_FAR => return rest.is_empty().then_some(Refusal::TooFar),
+            _ => {}
+        }
+        let (&length, rest) = rest.split_first()?;
+        let length = usize::from(length);
+        if length > REFUSAL_NAME_MOST || rest.len() < length {
+            return None;
+        }
+        let name = std::str::from_utf8(&rest[..length]).ok()?.to_owned();
+        let rest = &rest[length..];
+        let digest = |at: usize| Some(Digest(rest.get(at..at + 32)?.try_into().ok()?));
+        match kind {
+            NOT_BUILT_BY => rest.is_empty().then_some(Refusal::NotBuilt { name }),
+            DIFFERS if rest.len() == 64 => Some(Refusal::Differs {
+                name,
+                course: digest(0)?,
+                host: digest(32)?,
+            }),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    /// The refusal in the program's English, for the log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refusal::HostNotBuilt => write!(f, "the host could not build the course"),
+            Refusal::TooFar => write!(
+                f,
+                "the course reaches farther from its centre than a network race carries"
+            ),
+            Refusal::NotBuilt { name } => write!(f, "{name} could not build the course"),
+            Refusal::Differs { name, course, host } => write!(
+                f,
+                "{name} built another course than the host's (course {}, the host's {})",
+                course.prefix(8),
+                host.prefix(8)
+            ),
+        }
+    }
+}
+
+/// Whether a course reaching `farthest` (its largest coordinate, 16.16, `CourseSummary::farthest`)
+/// can be raced over the network: every car's place on it fits a race message.
+pub fn within_reach(farthest: u32) -> Result<(), Refusal> {
+    if farthest > crate::net::race::POSITION_MOST {
+        return Err(Refusal::TooFar);
+    }
+    Ok(())
 }
 
 /// The verdict from the host's hash (none while it builds) and each other player's, by name (none
@@ -104,20 +217,20 @@ pub enum Verdict {
 /// refuses at once, whatever is still awaited.
 pub fn verdict(host: Option<&Digest>, players: &[(String, Option<Digest>)]) -> Verdict {
     if host == Some(&NOT_BUILT) {
-        return Verdict::Refuse("the host could not build the course".to_owned());
+        return Verdict::Refuse(Refusal::HostNotBuilt);
     }
     let mut waiting = host.is_none();
     for (name, hash) in players {
         match (host, hash) {
             (_, Some(hash)) if *hash == NOT_BUILT => {
-                return Verdict::Refuse(format!("{name} could not build the course"));
+                return Verdict::Refuse(Refusal::NotBuilt { name: name.clone() });
             }
             (Some(host), Some(hash)) if hash != host => {
-                return Verdict::Refuse(format!(
-                    "{name} built another course than the host's (course {}, the host's {})",
-                    hash.prefix(8),
-                    host.prefix(8)
-                ));
+                return Verdict::Refuse(Refusal::Differs {
+                    name: name.clone(),
+                    course: *hash,
+                    host: *host,
+                });
             }
             (_, None) => waiting = true,
             _ => {}
@@ -211,14 +324,17 @@ mod tests {
         assert_eq!(verdict(Some(&a), &named(None)), Verdict::Wait);
         assert_eq!(verdict(Some(&a), &named(Some(a))), Verdict::Go);
         assert_eq!(verdict(Some(&a), &[]), Verdict::Go);
-        let Verdict::Refuse(why) = verdict(Some(&a), &named(Some(b))) else {
-            panic!("a different course must refuse");
-        };
-        assert!(why.starts_with("Sam built another course"), "{why}");
-        let not_built = verdict(Some(&a), &named(Some(NOT_BUILT)));
         assert_eq!(
-            not_built,
-            Verdict::Refuse("Sam could not build the course".to_owned())
+            verdict(Some(&a), &named(Some(b))),
+            Verdict::Refuse(Refusal::Differs {
+                name: "Sam".into(),
+                course: b,
+                host: a
+            })
+        );
+        assert_eq!(
+            verdict(Some(&a), &named(Some(NOT_BUILT))),
+            Verdict::Refuse(Refusal::NotBuilt { name: "Sam".into() })
         );
         assert!(matches!(verdict(Some(&NOT_BUILT), &[]), Verdict::Refuse(_)));
         // Even before the host has built, a machine that could not refuses.
@@ -229,5 +345,57 @@ mod tests {
         // A difference is not held back by a player still building.
         let mixed = vec![("Ann".to_owned(), None), ("Sam".to_owned(), Some(b))];
         assert!(matches!(verdict(Some(&a), &mixed), Verdict::Refuse(_)));
+    }
+
+    #[test]
+    fn refusals_round_trip_and_odd_bytes_are_not_read() {
+        let differs = Refusal::Differs {
+            name: "Sám".into(),
+            course: Digest::of(b"a"),
+            host: Digest::of(b"b"),
+        };
+        for refusal in [
+            Refusal::HostNotBuilt,
+            Refusal::TooFar,
+            Refusal::NotBuilt { name: "Ann".into() },
+            differs.clone(),
+        ] {
+            assert_eq!(Refusal::from_bytes(&refusal.to_bytes()), Some(refusal));
+        }
+        let bytes = differs.to_bytes();
+        assert_eq!(Refusal::from_bytes(&bytes[..bytes.len() - 1]), None);
+        assert_eq!(
+            Refusal::from_bytes(&[bytes.clone(), vec![0]].concat()),
+            None
+        );
+        assert_eq!(Refusal::from_bytes(&[9]), None);
+        assert_eq!(Refusal::from_bytes(&[TOO_FAR, 0]), None);
+        assert_eq!(Refusal::from_bytes(&[]), None);
+        assert_eq!(Refusal::from_bytes(&[NOT_BUILT_BY, 2, 0xFF, 0xFE]), None);
+        // A long name is cut at a character's start and still fits a message.
+        let long = Refusal::NotBuilt {
+            name: "é".repeat(40),
+        };
+        let Some(Refusal::NotBuilt { name }) = Refusal::from_bytes(&long.to_bytes()) else {
+            panic!("a long name must still be read");
+        };
+        assert_eq!(name, "é".repeat(32));
+        assert!(differs.to_bytes().len() <= crate::net::message::COURSE_REASON_MOST);
+        assert_eq!(
+            differs.to_string(),
+            format!(
+                "Sám built another course than the host's (course {}, the host's {})",
+                Digest::of(b"a").prefix(8),
+                Digest::of(b"b").prefix(8)
+            )
+        );
+    }
+
+    #[test]
+    fn a_course_past_the_messages_reach_is_refused() {
+        let most = crate::net::race::POSITION_MOST;
+        assert_eq!(within_reach(0), Ok(()));
+        assert_eq!(within_reach(most), Ok(()));
+        assert_eq!(within_reach(most + 1), Err(Refusal::TooFar));
     }
 }

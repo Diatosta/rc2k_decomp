@@ -34,7 +34,7 @@ pub(super) fn race_wait(
                     }
                 }
                 Verdict::Wait => {}
-                Verdict::Refuse(why) => crate::net::course::call_off(net, &why),
+                Verdict::Refuse(refusal) => crate::net::course::call_off(net, refusal),
             }
         }
     }

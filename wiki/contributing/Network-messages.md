@@ -188,7 +188,7 @@ without separate messages.
 | `0x61` | How far through the stage a machine's race is: its car's checkpoint over the stage's checkpoints. Sent when the figure changes and again every 128th step of the car; a copy that does not know the byte drops the message. | One byte: the percentage (0 to 100). |
 | `0x62` | A computer driver's race message, host to every other machine: the host's copy of the bot's car (see below). | The car's number (1 byte), then a race message's bytes: its sequence byte (top bit set, counted by the host for all bots together) and the tag and values. Only `PGSM` and `XGSM` are sent this way; a machine takes it only from the host and only for a car that is a bot's in this race. |
 | `0x63` | The course a machine built for a race on a course a mod's program builds, to every other machine, once its load is done. A copy that does not know the byte drops the message. | The course's SHA-256 (32 bytes); all zeros when the machine could not build the host's course. |
-| `0x64` | The host calls the race off before it starts: a machine built another course (or none). Host only; every machine goes back to the lobby and shows the reason. | The reason's text (UTF-8, at most 255 bytes). |
+| `0x64` | The host calls the race off before it starts: a machine built another course (or none). Host only; every machine goes back to the lobby and shows the reason. | The reason: one byte, `1` the host could not build, `2` a player could not, `3` a player built another course; for `2` and `3` a byte of the name's length and the name (UTF-8, at most 64 bytes); for `3` the player's course hash and the host's (32 bytes each); `4` the course reaches past what the race messages carry. Each machine words it in its own language. |
 | `0x41` | Answer to `0x40`. | One byte: the same round number. |
 | `0x50` | The host asks: is everyone done with the race? | One byte: the round number. |
 | `0x51` | Answer to `0x50`. | One byte: the round number. |
@@ -333,4 +333,5 @@ The second field of the `14` frame (`rc2k_core::net::course::Order`), all number
 Every machine puts the order in force at the race's set-up (refusing, with its reason in the log, when its mod's
 fingerprint or its program is not the host's: it then tells zeros as its course), builds the course as a single race
 does, and sends `0x63`. The host starts the race (its `0x50` call) only when every player's hash is its own; a
-difference, or zeros, makes it send `0x64` and leave the wait, and every machine is back in the lobby.
+difference, or zeros, or a course whose farthest point is past the race messages' reach (a coordinate of more than
+`0x7800_0000`, 30720 m), makes it send `0x64` and leave the wait, and every machine is back in the lobby.

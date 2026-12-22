@@ -84,7 +84,7 @@ impl Payload {
 /// it to this.
 pub const CHAT_TEXT_MOST: usize = MESSAGE_MOST - 1 - 4 - 4;
 
-/// The longest reason a `CourseRefused` carries: the message is its kind byte and the text.
+/// The longest reason a `CourseRefused` carries: the message is its kind byte and the reason.
 pub const COURSE_REASON_MOST: usize = MESSAGE_MOST - 1;
 
 /// A message as it goes between machines.
@@ -121,9 +121,9 @@ pub enum Message {
     },
     /// The hash of the course the sender built for the race (`net::course`).
     CourseBuilt { course: Digest },
-    /// The host's word that the race will not start, with the reason (`net::course`): the text,
-    /// cut to `COURSE_REASON_MOST` bytes by whoever sends it.
-    CourseRefused(Vec<u8>),
+    /// The host's word that the race will not start, with the reason (`net::course::Refusal`,
+    /// at most `COURSE_REASON_MOST` bytes).
+    CourseRefused(crate::net::course::Refusal),
     /// A call, an answer or a race message of the wrong length.
     Malformed(Vec<u8>),
     /// A first byte of none of the kinds, or no bytes at all.
@@ -165,7 +165,10 @@ impl Message {
                 },
                 Err(_) => Message::Malformed(bytes.to_vec()),
             },
-            COURSE_REFUSED => Message::CourseRefused(rest.to_vec()),
+            COURSE_REFUSED => match crate::net::course::Refusal::from_bytes(rest) {
+                Some(refusal) => Message::CourseRefused(refusal),
+                None => Message::Malformed(bytes.to_vec()),
+            },
             CHAT_RELAYED => match rest.split_first_chunk::<4>() {
                 Some((sequence, rest)) => match rest.split_first_chunk::<4>() {
                     Some((author, text)) => Message::ChatRelayed {
@@ -230,7 +233,7 @@ impl Message {
             Message::Loading { share } => vec![LOADING, *share],
             Message::Progress { share } => vec![PROGRESS, *share],
             Message::CourseBuilt { course } => [&[COURSE_BUILT][..], &course.0].concat(),
-            Message::CourseRefused(reason) => [&[COURSE_REFUSED][..], reason].concat(),
+            Message::CourseRefused(reason) => [&[COURSE_REFUSED][..], &reason.to_bytes()].concat(),
             Message::Race { sequence, payload } => [&[*sequence][..], &payload.encode()].concat(),
             Message::BotRace {
                 car,
@@ -540,10 +543,17 @@ mod tests {
         // A hash cut short is not a hash.
         let cut = &built.encode()[..20];
         assert_eq!(Message::parse(cut), Message::Malformed(cut.to_vec()));
-        let refused = Message::CourseRefused(b"Sam built another course".to_vec());
+        let refused = Message::CourseRefused(crate::net::course::Refusal::Differs {
+            name: "n".repeat(crate::net::course::REFUSAL_NAME_MOST),
+            course: Digest::of(b"a"),
+            host: Digest::of(b"b"),
+        });
         assert_eq!(Message::parse(&refused.encode()), refused);
         assert!(refused.host_only());
-        let longest = Message::CourseRefused(vec![b'x'; COURSE_REASON_MOST]);
-        assert!(longest.encode_for_send().is_ok());
+        assert!(refused.encode().len() <= 1 + COURSE_REASON_MOST);
+        assert!(refused.encode_for_send().is_ok());
+        // A reason this game does not read is not a reason.
+        let odd = [COURSE_REFUSED, 9];
+        assert_eq!(Message::parse(&odd), Message::Malformed(odd.to_vec()));
     }
 }

@@ -379,6 +379,10 @@ pub fn chosen_edits_note() -> Option<String> {
     edits_note_english(&stages)
 }
 
+/// The player stopped the build with Escape: a single race goes back to the menu, a network race
+/// leaves the session (`net::lets_rally`).
+pub const STOPPED: Recover = Recover("The course was not built: it was stopped.");
+
 /// Waits for `building` while the window's events are taken, so that the system never sees the game
 /// hang; `mark` is given how far the program is (0 ..= 100) each time round. Escape stops the build
 /// and the player is taken back to the menu. `refuse` makes the refusal of a program that fails.
@@ -408,9 +412,7 @@ fn wait_for(
         crate::program_log::log(&format!(
             "race::program_course: {rally} was stopped by the player"
         ));
-        return Err(Refused::from(Recover(
-            "The course was not built: it was stopped.",
-        )));
+        return Err(Refused::from(STOPPED));
     }
     building
         .finish()

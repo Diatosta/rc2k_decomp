@@ -11,9 +11,9 @@
 
 use crate::errors::Refused;
 use crate::net::owner::Net;
-use rc2k_core::net::course::{NOT_BUILT, Order, Verdict};
+use rc2k_core::net::course::{NOT_BUILT, Order, Refusal, Verdict};
 use rc2k_core::net::ids::PlayerId;
-use rc2k_core::net::message::{COURSE_REASON_MOST, Message};
+use rc2k_core::net::message::Message;
 use rc2k_core::programs::key::{Digest, HOST_REVISION};
 use rc2k_core::programs::record::ProgramRecord;
 use std::collections::HashMap;
@@ -31,7 +31,7 @@ struct State {
     /// The others' hashes, by player.
     heard: HashMap<PlayerId, Digest>,
     /// Why the race was called off, when it was.
-    called_off: Option<String>,
+    called_off: Option<Refusal>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -225,10 +225,9 @@ pub fn note_built(id: PlayerId, course: Digest) {
 }
 
 /// The host called the race off, with the reason.
-pub fn note_refused(reason: &[u8]) {
-    let why = String::from_utf8_lossy(reason).into_owned();
-    crate::program_log::log(&format!("net: the host called the race off: {why}"));
-    with(|s| s.called_off = Some(why));
+pub fn note_refused(refusal: Refusal) {
+    crate::program_log::log(&format!("net: the host called the race off: {refusal}"));
+    with(|s| s.called_off = Some(refusal));
 }
 
 /// The host's look at the hashes before the race starts: whether every player built its course.
@@ -243,7 +242,13 @@ pub fn host_verdict(net: &Net) -> Result<Verdict, Refused> {
     for n in 0..net.race_slot.players() {
         let block = net.vars.player_block(n)?;
         let Some(id) = block.id.get() else { continue };
-        if Some(id) == me {
+        // A player who left is not waited for.
+        if Some(id) == me
+            || block
+                .record
+                .state()
+                .has(rc2k_core::net::players::State::LEFT_OUT)
+        {
             continue;
         }
         let name = block.name.text();
@@ -253,25 +258,41 @@ pub fn host_verdict(net: &Net) -> Result<Verdict, Refused> {
             heard.get(&id).copied(),
         ));
     }
+    // Every machine that builds the host's course has the same, so the host's own reach is all's.
+    if own.is_some_and(|own| own != NOT_BUILT)
+        && let Some(built) = crate::race::program_course::built()
+        && let Err(refusal) = rc2k_core::net::course::within_reach(built.result.summary.farthest)
+    {
+        return Ok(Verdict::Refuse(refusal));
+    }
     Ok(rc2k_core::net::course::verdict(own.as_ref(), &players))
 }
 
 /// The host calls the race off: every machine is told the reason, and this one leaves too.
-pub fn call_off(net: &Net, why: &str) {
-    crate::program_log::log(&format!("net: the race is called off: {why}"));
-    let mut reason = why.as_bytes().to_vec();
-    reason.truncate(COURSE_REASON_MOST);
+pub fn call_off(net: &Net, refusal: Refusal) {
+    crate::program_log::log(&format!("net: the race is called off: {refusal}"));
     crate::net::transport_send::transport_send(
         &net.link,
         net.link.send_target(),
-        &Message::CourseRefused(reason).encode(),
+        &Message::CourseRefused(refusal.clone()).encode(),
     );
-    with(|s| s.called_off = Some(why.to_owned()));
+    with(|s| s.called_off = Some(refusal));
 }
 
 /// Why the race was called off, when it was.
-pub fn called_off() -> Option<String> {
+pub fn called_off() -> Option<Refusal> {
     with(|s| s.called_off.clone())
+}
+
+/// The refusal in the language in use, for the player.
+pub fn refusal_text(refusal: &Refusal) -> String {
+    use rc2k_core::strings::own::id;
+    match refusal {
+        Refusal::HostNotBuilt => crate::notices::text_with(id::NET_COURSE_HOST_NOT_BUILT, ""),
+        Refusal::TooFar => crate::notices::text_with(id::NET_COURSE_TOO_FAR, ""),
+        Refusal::NotBuilt { name } => crate::notices::text_with(id::NET_COURSE_NOT_BUILT, name),
+        Refusal::Differs { name, .. } => crate::notices::text_with(id::NET_COURSE_DIFFERS, name),
+    }
 }
 
 /// The race is over (run, left or called off): its course is let go, and the hashes heard with it.

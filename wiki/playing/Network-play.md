@@ -110,7 +110,8 @@ machine).
 connection) has their car taken out of the race on every other machine: it is no longer drawn,
 collides with nothing, makes no sound and no longer shows on the stage bar or the map; the others
 see "<NAME> LEFT THE RACE" in the race's big message font with its dark outline and no box, near the top of the screen under the car warnings' place, blinking for five seconds like the game's own race warnings (several leavers one after another; in Portuguese "<name> saiu da corrida"). A player who had already finished keeps their car and
-their time. When the host leaves, the session ends for everybody, in a race as in the lobby (a joiner in the lobby is told the same and is back in the menus, with no error panel; a joiner leaving only takes its own row from the host's lobby): each joiner's race ends as if they had quit it, they are back in the menus and told ("The host <name> left: the session has ended"), every time it happens in a run; the view and the controls never move to another car. Computer drivers are not players and stay.
+their time. A player who leaves while the race loads is not waited for: the race starts without them and
+their car is taken out at the start, with the same message. When the host leaves, the session ends for everybody, in a race as in the lobby (a joiner in the lobby is told the same and is back in the menus, with no error panel; a joiner leaving only takes its own row from the host's lobby): each joiner's race ends as if they had quit it, they are back in the menus and told ("The host <name> left: the session has ended"), every time it happens in a run; the view and the controls never move to another car. Computer drivers are not players and stay.
 
 **The map.** In a network race the HUD's map disc shows the other cars as small markers, each in
 the colour of its marker on the stage bar (players first, then the computer drivers), turned with
@@ -159,7 +160,7 @@ A network replay is saved only in the own format (`replayNN.rc2r`): the original
 
 ### A course a mod's program builds
 
-A rally whose course a mod's program builds (the connected rally, for one) can be raced over the network:
+A rally whose course a mod's program builds can be raced over the network:
 
 - The host chooses it as any stage. The lobby shows the rally's name (its stage's, for a rally of several).
   Every machine has the host's mods for the session, so every machine has the program.
@@ -169,8 +170,11 @@ A rally whose course a mod's program builds (the connected rally, for one) can b
   as during any load; the others go on without that player.
 - Each machine then tells the others the hash of the course it built. The race starts only when every player's
   course is the host's. If one differs (or a machine could not build it), the race is **called off** on every
-  machine: everyone is back in the lobby, not ready, with the reason on the screen ("The race was called off:
-  Sam built another course than the host's ...") and in `rc2k.log`.
+  machine: everyone is back in the lobby, not ready, with the reason on the screen in each player's own language
+  ("The race was called off: Sam built another course than the host's") and, with the courses' hashes, in
+  `rc2k.log`.
+- A course that reaches farther than 30 km from its centre is called off the same way: a car's place past that
+  does not fit the race's messages, and the other cars would stop being seen there.
 - The rules of play on the course (how the car wears over the stages, the tyres changing with each stage) are
   the host's, from its mod settings, so every car runs under the same ones.
 - The network replay records the course as a single race's does: watching it builds the course again (or reads
