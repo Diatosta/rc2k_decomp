@@ -14,6 +14,8 @@ pub enum Tone {
     Working,
     /// Something cannot be built.
     Failed,
+    /// A line is being laid: the next point is awaited (not a fault, said in the plain colour).
+    Laying,
 }
 
 /// A state and its words.
@@ -47,6 +49,8 @@ pub struct PreviewFacts<'a> {
 /// What the status of a line is made from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LineFacts<'a> {
+    /// Whether the line has fewer points than its kind is built from (it was just begun).
+    pub begun: bool,
     /// Why the line cannot be built (the line's own check).
     pub problem: Option<&'a str>,
     /// Whether what the line made is of its present points and settings.
@@ -64,14 +68,20 @@ fn percent(fraction: f32) -> String {
     format!("{:.0}%", fraction.clamp(0.0, 1.0) * 100.0)
 }
 
+/// What a line just begun says until it has the points its kind needs.
+pub const NEXT_POINT: &str = "Click the ground for the next point";
+
 /// The status of a line: a build that is running comes first, then an Apply that was refused, then
-/// what cannot be built, then whether what is shown is of the line as it is.
+/// a line still being laid, then what cannot be built, then whether what is shown is of the line as it is.
 pub fn line_status(facts: LineFacts) -> Status {
     if let Some(done) = facts.applying {
         return Status::new(Tone::Working, format!("Applying: {}", percent(done)));
     }
     if let Some(why) = facts.refused {
         return Status::new(Tone::Failed, format!("Not applied: {why}"));
+    }
+    if facts.begun {
+        return Status::new(Tone::Laying, NEXT_POINT);
     }
     if let Some(why) = facts.problem {
         return Status::new(Tone::Failed, format!("Cannot be built: {why}"));
@@ -179,6 +189,7 @@ mod tests {
 
     fn line(problem: Option<&str>, built: bool) -> LineFacts<'_> {
         LineFacts {
+            begun: false,
             problem,
             built,
             applying: None,
@@ -221,6 +232,18 @@ mod tests {
             status.text,
             "Cannot be built: it has 1 point(s), it needs two"
         );
+    }
+
+    #[test]
+    fn a_line_just_begun_asks_for_its_next_point_and_is_not_a_fault() {
+        let facts = LineFacts {
+            begun: true,
+            preview: preview(None, Some("no road yet"), false),
+            ..line(Some("it has 1 point(s), it needs 2"), false)
+        };
+        let status = line_status(facts);
+        assert_eq!(status.tone, Tone::Laying);
+        assert_eq!(status.text, NEXT_POINT);
     }
 
     #[test]

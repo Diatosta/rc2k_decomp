@@ -34,6 +34,9 @@ use std::collections::HashMap;
 const MM: f64 = 1000.0;
 /// The most points a line has.
 pub const MOST_POINTS: usize = 4096;
+/// The fewest points a line of any kind is built from: a road, a wall, a row of poles and a stream
+/// all run between two points at least.
+pub const LEAST_POINTS: usize = 2;
 /// The most lines a stage has.
 pub const MOST_LINES: usize = 256;
 /// The highest number a line of a file may have (new lines are numbered one past the highest, so
@@ -409,6 +412,13 @@ pub enum Spec {
 }
 
 impl Spec {
+    /// The fewest points a line of this kind is built from.
+    pub fn least_points(&self) -> usize {
+        match self {
+            Spec::Wall(_) | Spec::Poles(_) | Spec::Road(_) | Spec::Stream(_) => LEAST_POINTS,
+        }
+    }
+
     /// The spacing of posts or poles, for the lines that have one.
     pub fn spacing(&self) -> Option<i32> {
         match self {
@@ -639,13 +649,20 @@ impl Line {
         None
     }
 
+    /// Whether the line is still being laid: it has fewer points than its kind is built from. It
+    /// cannot be built yet, but that is the state of every line just begun, not a fault.
+    pub fn begun(&self) -> bool {
+        self.points.len() < self.spec.least_points()
+    }
+
     /// Why the line cannot be built, if it cannot.
     pub fn problem(&self) -> Option<String> {
-        if self.points.len() < 2 {
+        if self.begun() {
             return Some(format!(
-                "{} has {} point(s), it needs two",
+                "{} has {} point(s), it needs {}",
                 self.label(),
-                self.points.len()
+                self.points.len(),
+                self.spec.least_points()
             ));
         }
         if self.points.len() > MOST_POINTS {
@@ -3160,8 +3177,10 @@ mod tests {
     #[test]
     fn a_line_with_no_picture_or_one_point_is_refused() {
         let mut l = line(&[(0, 0)]);
-        assert!(l.problem().unwrap().contains("needs two"));
+        assert!(l.begun());
+        assert!(l.problem().unwrap().contains("needs 2"));
         l.points.push(LinePoint::new(5000, 0));
+        assert!(!l.begun());
         assert_eq!(l.problem(), None);
         l.spec = Spec::Wall(Wall::default());
         assert!(l.problem().unwrap().contains("picture"));

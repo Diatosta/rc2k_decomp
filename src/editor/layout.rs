@@ -18,13 +18,15 @@ use rc2k_core::stage_edit::camera_view;
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::weld::MergeKind;
 use rc2k_core::stage_edit::window_fit::first_place;
+use rc2k_core::stage_edit::window_places;
 use rc2k_program::editor::mode::HostEdits;
 
 /// The Item panel's and the shelf's widths, and the help's, at the font size the layout was made
-/// for (13 pixels); they grow with the font and never take more than a share of the display.
+/// for (13 pixels); they grow with the font and never take more than a share of the display (a
+/// side panel at most a third, `window_places::SIDE_SHARE`, also when the player widens it).
 const ITEM_WIDTH: f32 = 340.0;
 const SHELF_WIDTH: f32 = 190.0;
-const ITEM_SHARE: f32 = 0.42;
+const ITEM_SHARE: f32 = window_places::SIDE_SHARE;
 const SHELF_SHARE: f32 = 0.26;
 /// The texture browser's window, in font heights: its height, and the least width it is docked with.
 const BROWSER_EMS: f32 = 17.0;
@@ -75,7 +77,8 @@ impl Frame {
     }
 
     /// Where a window is put: `first` as `when` says, unless the editor decides its place (it is
-    /// held by its title bar, or was found outside the display).
+    /// held by its title bar, or was found outside the display) and the windows are not being put
+    /// back at their first places (`when` is `Always`).
     pub(super) fn place(
         &self,
         float: &super::float::Float,
@@ -83,6 +86,11 @@ impl Frame {
         first: [f32; 2],
         when: Condition,
     ) -> ([f32; 2], Condition) {
+        // Put back at the first places (a display of another size): the window's place of the
+        // frame before, made for the other display, does not count.
+        if matches!(when, Condition::Always) {
+            return (first, when);
+        }
         match float.forced(ui, [self.width, self.height], self.bar) {
             Some(at) => (at, Condition::Always),
             None => (first, when),
@@ -100,13 +108,31 @@ impl Frame {
         super::interface::opening(name, (at, size), [self.width, self.height], self.bar)
     }
 
-    /// The size a window is given: `first` as `when` says, cut to the display when it is larger.
+    /// Where the side panel `name` (the tool shelf, the Item panel) opens and how large: as
+    /// `first_of`, its width a share of the display (at most a third).
+    fn first_of_side(&self, name: &str, at: [f32; 2], size: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+        super::interface::side_opening(name, (at, size), [self.width, self.height], self.bar)
+    }
+
+    /// The least and the most size of a side panel: it is never widened past its share.
+    fn side_limits(&self) -> ([f32; 2], [f32; 2]) {
+        (
+            [window_places::LEAST_SIDE, window_places::LEAST_SIDE],
+            [window_places::side_widest(self.width), self.height],
+        )
+    }
+
+    /// The size a window is given: `first` as `when` says, cut to the display when it is larger
+    /// (unless the windows are being put back at their first places).
     pub(super) fn sized(
         &self,
         float: &super::float::Float,
         first: [f32; 2],
         when: Condition,
     ) -> ([f32; 2], Condition) {
+        if matches!(when, Condition::Always) {
+            return (first, when);
+        }
         match float.cut([self.width, self.height], self.bar) {
             Some(size) => (size, Condition::Always),
             None => (first, when),
@@ -157,6 +183,39 @@ impl Frame {
         } else {
             self.width - self.gap
         };
+        let bottom = self.height - self.bar - self.gap;
+        rc2k_core::stage_edit::inset::Rect::new(
+            left,
+            self.top,
+            (right - left).max(1.0),
+            (bottom - self.top).max(1.0),
+        )
+    }
+
+    /// The part of the display between the side panels as they stand this frame (wherever the player
+    /// put them, laid anew each frame), from under the mode's line to above the status bar.
+    pub(super) fn between_panels(
+        &self,
+        panels: &super::state::Panels,
+    ) -> rc2k_core::stage_edit::inset::Rect {
+        let mut edges = Vec::new();
+        if panels.shelf {
+            edges.push(match panels.shelf_at.last_drawn() {
+                Some((at, size)) => (at[0], at[0] + size[0]),
+                None => (self.gap, self.gap + self.shelf_width()),
+            });
+        }
+        if panels.item {
+            edges.push(match panels.item_at.last_drawn() {
+                Some((at, size)) => (at[0], at[0] + size[0]),
+                None => (
+                    self.width - self.item_width() - self.gap,
+                    self.width - self.gap,
+                ),
+            });
+        }
+        let (left, right) =
+            rc2k_core::stage_edit::window_fit::between(self.width, &edges, self.gap);
         let bottom = self.height - self.bar - self.gap;
         rc2k_core::stage_edit::inset::Rect::new(
             left,
@@ -373,11 +432,12 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
         Condition::FirstUseEver
     };
     let mut open = true;
-    let (first_at, first_size) = frame.first_of(
+    let (first_at, first_size) = frame.first_of_side(
         "shelf",
         [frame.gap, frame.top],
         [frame.shelf_width(), frame.panel_height()],
     );
+    let (least, most) = frame.side_limits();
     let (at, put) = frame.place(&editor.panels.shelf_at, ui, first_at, when);
     let (size, grown) = frame.sized(&editor.panels.shelf_at, first_size, when);
     let drawn = ui
@@ -389,6 +449,7 @@ fn shelf(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 | WindowFlags::NO_SCROLL_WITH_MOUSE,
         )
         .size(size, grown)
+        .size_constraints(least, most)
         .position(at, put)
         .bg_alpha(BACKGROUND)
         .build(|| {
@@ -412,6 +473,35 @@ fn bar_button(ui: &Ui, full: f32, n: usize, count: usize, label: &str, on: bool)
     let spacing = ui.clone_style().item_spacing()[0];
     let width = (full - spacing * (count as f32 - 1.0)) / count as f32;
     let _lit = on.then(|| ui.push_style_color(StyleColor::Button, LIT));
+    ui.button_with_size(label, [width, 0.0])
+}
+
+/// The widths of a row of buttons with `labels` sharing the room the row has: each its label's width
+/// and an equal share of what is left, or, where the row is narrower than the labels, each cut in
+/// proportion (the row never runs past its window).
+pub(super) fn row_widths(ui: &Ui, labels: &[&str]) -> Vec<f32> {
+    let style = ui.clone_style();
+    let spacing = style.item_spacing()[0];
+    let padding = style.frame_padding()[0] * 2.0;
+    let room = ui.content_region_avail()[0] - spacing * (labels.len().saturating_sub(1)) as f32;
+    let natural: Vec<f32> = labels
+        .iter()
+        .map(|l| ui.calc_text_size(l)[0] + padding)
+        .collect();
+    let total: f32 = natural.iter().sum();
+    if total <= room {
+        let extra = (room - total) / labels.len().max(1) as f32;
+        natural.iter().map(|w| w + extra).collect()
+    } else {
+        natural.iter().map(|w| w * room / total).collect()
+    }
+}
+
+/// A button of a row laid by `row_widths`, on the same line as the one before (`n` > 0).
+pub(super) fn row_button(ui: &Ui, n: usize, width: f32, label: &str) -> bool {
+    if n > 0 {
+        ui.same_line();
+    }
     ui.button_with_size(label, [width, 0.0])
 }
 
@@ -897,11 +987,12 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
     };
     let width = frame.item_width();
     let mut open = true;
-    let (first_at, first_size) = frame.first_of(
+    let (first_at, first_size) = frame.first_of_side(
         "item",
         [frame.width - width - frame.gap, frame.top],
         [width, frame.panel_height()],
     );
+    let (least, most) = frame.side_limits();
     let (at, put) = frame.place(&editor.panels.item_at, ui, first_at, when);
     let (size, grown) = frame.sized(&editor.panels.item_at, first_size, when);
     let drawn = ui
@@ -913,6 +1004,7 @@ fn item(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
                 | WindowFlags::NO_SCROLL_WITH_MOUSE,
         )
         .size(size, grown)
+        .size_constraints(least, most)
         .position(at, put)
         .bg_alpha(BACKGROUND)
         .build(|| {
@@ -966,18 +1058,31 @@ fn sections(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
 
 /// The Stage details window (an extra of the shelf): what the stage sets over its base stage's.
 fn details(ui: &Ui, editor: &mut Editor, frame: &Frame, refit: bool) {
+    // Each time it opens it is put at the place below (the one the player left it at, or the
+    // layout's), not where the toolkit last had it: that may be over the Item panel or past the
+    // bottom of a smaller display.
     let when = if refit {
         Condition::Always
     } else {
-        Condition::FirstUseEver
+        Condition::Appearing
     };
-    let width = frame.item_width() * 1.2;
-    let first = frame.view_place(editor.panels.shelf, editor.panels.item, width, 1);
-    let (first_at, first_size) = frame.first_of(
-        "details",
-        first,
-        [width, (frame.panel_height() * 0.7).min(frame.above_dock())],
-    );
+    // Between the panels where they stand, the whole height down to the status bar (or to the
+    // docked texture browser while it is open): whole on the display and over neither panel.
+    let span = frame.between_panels(&editor.panels);
+    let width = (frame.item_width() * 1.2).min(span.width);
+    let high = if editor.panels.browser {
+        frame.above_dock()
+    } else {
+        span.height
+    };
+    let first = [span.x + (span.width - width) / 2.0, span.y];
+    let (first_at, first_size) = frame.first_of("details", first, [width, high]);
+    // A place kept from a wider display is moved off the Item panel when there is room for it.
+    let first_at = if first_at[0] + first_size[0] > span.right() && first_size[0] <= span.width {
+        [span.right() - first_size[0], first_at[1]]
+    } else {
+        first_at
+    };
     let (at, put) = frame.place(&editor.panels.details_at, ui, first_at, when);
     let (size, grown) = frame.sized(&editor.panels.details_at, first_size, when);
     let mut open = true;
@@ -1125,7 +1230,7 @@ fn view_buttons(ui: &Ui, editor: &mut Editor) {
 }
 
 /// What a line of the status bar is cut to when it is too long for the bar: the end, with dots.
-fn fitted(ui: &Ui, text: &str, width: f32) -> String {
+pub(super) fn fitted(ui: &Ui, text: &str, width: f32) -> String {
     if ui.calc_text_size(text)[0] <= width {
         return text.to_owned();
     }

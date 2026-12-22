@@ -733,13 +733,16 @@ pub struct Panels {
     pub pace_at: super::float::Float,
     pub objects_at: super::float::Float,
     pub messages_at: super::float::Float,
+    /// The height the foot of the Item panel (what comes and goes under its fixed rows) took the
+    /// frame before: the room kept for it under the panel's body.
+    pub item_foot: f32,
 }
 
 impl Default for Panels {
     fn default() -> Self {
         Self {
             item: true,
-            browser: true,
+            browser: false,
             shelf: true,
             help: false,
             help_topic: 0,
@@ -757,6 +760,7 @@ impl Default for Panels {
             pace_at: Default::default(),
             objects_at: Default::default(),
             messages_at: Default::default(),
+            item_foot: 0.0,
         }
     }
 }

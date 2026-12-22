@@ -128,7 +128,7 @@ last_stage_mod = "my-mod"    # the mod the new-stage form opens on (a mod id)
 ```
 
 A file that cannot be read is refused with its reason on the Interface group, the first settings stand and the file is not written over.
-The editor remembers which of its windows (the Item panel, the texture browser, the tool shelf, help, the outliner, Sections, Stage details, Messages, the paint window, the Objects window, Pace notes, the Item panel's Junctions row) are open and which of the shelf's groups are unfolded: they come back as they were left, each change being written at once (the second view and the overview map keep theirs the same way). A workspace put on still sets the windows it names. A file without these keys has the windows of a first run.
+The editor remembers which of its windows (the Item panel, the texture browser, the tool shelf, help, the outliner, Sections, Stage details, Messages, the paint window, the Objects window, Pace notes, the Item panel's Junctions row) are open and which of the shelf's groups are unfolded: they come back as they were left, each change being written at once (the second view and the overview map keep theirs the same way). A workspace put on still sets the windows it names. A file without these keys has the windows of a first run: the Item panel and the tool shelf open, the texture browser closed (K or its button opens it, in its usual place).
 The other windows of the debug UI keep their own size while the editor is closed.
 
 ### Where the windows stand

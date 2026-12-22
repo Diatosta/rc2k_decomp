@@ -77,7 +77,7 @@ const TOPICS: [Topic; 28] = [
         name: "The windows",
         blocks: &[Block::Bullets(&[
             "The tool shelf on the left (T hides and shows it) has the tools, each with its key (1 Move, 2 New face, 3 New object, 4 Lines, 5 Sculpt), the edits, the view switches, and the mod to save into.",
-            "The Item panel on the right (N) has, pinned at the top, a build status line (with the Lines tool, or in a mode whose course a program builds: up to date, changed and not applied, building with how far it is, or failed with the reason; a long text is cut with dots and the whole of it is in its hover), what is open and selected and the tool's buttons (Take away, Make the face, Apply), and under them the tool's options, the selection's coordinates, the picked face's properties, the textures and the stage.",
+            "The Item panel on the right (N) keeps the same rows at its top whatever is chosen, so no button slips from under the mouse: the build status (with the Lines tool, or in a mode whose course a program builds: up to date, changed and not applied, building with how far it is, failed with the reason, or, for a line just begun, Click the ground for the next point; a long text is cut with dots and is whole in its hover), what is chosen, the stage (with the unsaved mark), the tool's action row (Delete and Hide, Make the face, Apply and Delete the line, the Objects window, the stroke), and the tool's own row (Pick: faces or corners; New line: Road, Wall, Poles, Stream; the tool's short hint). Under them the tool's options, the selection's coordinates, the picked face's properties, the textures and the stage scroll; what comes and goes (a new road's junction offer, a line's attachments and joins, the build warnings) is at the panel's foot.",
             "In the Item panel the coordinates can be typed in place: a corner's x, y, z; for several corners their centre, and a change moves them all.",
             "The bar at the bottom says what was done or why it was refused, and the keys of the tool that is up.",
             "F1 (or the Help button) opens this window.",
@@ -238,7 +238,7 @@ const TOPICS: [Topic; 28] = [
             ),
             Block::Bullets(&[
                 "The Item panel's \"New line: Road | Wall | Poles | Stream\" buttons start a new line: the one pressed lets go of the chosen line and stays pressed until the next click places the new line's first point, wherever it lands (beside a road too, so a new road starts there instead of making the chosen one longer); Escape lets go of it. With a line chosen a click on the ground adds to that line. A stream is a channel cut into the ground along the line and laid with water; where it meets a road the road needs a ford.",
-                "A new road started within 30 m of a point of another road offers that point's junction (T, Fork, Crossroads) at the top of the Item panel, as the Point tab's junction palette does: pressing one places it there instead of the new road, its side road on the side you clicked.",
+                "A new road started within 30 m of a point of another road offers that point's junction (T, Fork, Crossroads) at the foot of the Item panel, as the Point tab's junction palette does: pressing one places it there instead of the new road, its side road on the side you clicked.",
                 "A click on any line's point or curve, or its row in the outliner (F4), chooses that line.",
                 "Walls and presets, and the road with its bends, junctions and fords, have topics of their own.",
                 "The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",
@@ -342,7 +342,7 @@ const TOPICS: [Topic; 28] = [
         name: "Textures",
         blocks: &[
             Block::Bullets(&[
-                "The Textures window (K) is a grid of every texture of the game and the enabled mods, docked under the view; the Item panel's Textures section shows the picked face's pictures.",
+                "The Textures window (K) is a grid of every texture of the game and the enabled mods, docked under the view (closed at first: K or its button opens it); the Item panel's Textures section shows the picked face's pictures.",
                 "Filter the grid, size it, hover a texture for where it comes from.",
                 "Click a texture to put it on the selected faces; star it as a favourite; right-click it to add it to a collection.",
                 "A stage of a mod may add textures of other stages (a click does it) or of your own pictures.",

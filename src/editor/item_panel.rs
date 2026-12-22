@@ -9,7 +9,7 @@ use super::panel::{
 use super::program::FirstPhase;
 use super::state::{Editor, Mode, Target, Tool};
 use super::{browser, stage_ui, tool_ui};
-use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, TreeNodeFlags, Ui};
+use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, StyleColor, TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::build_status::{self, CourseFacts, Status, Tone};
 use rc2k_core::stage_edit::commands::Cmd;
 use rc2k_core::stage_edit::handle::{self, Axis};
@@ -32,21 +32,66 @@ const FOLLOWS: [f32; 4] = [1.0, 0.55, 0.1, 0.9];
 /// The most faces named in the line about the faces that follow.
 const MOST_LISTED: usize = 12;
 
-/// The panel's contents: a header (what is open, what is selected) and the tool's action row, both
-/// pinned at the top, and under them the sections in one scrolling body in a fixed order: the tool's
-/// options, the selection, the face's switches, picture and light, a mod's sections, the textures.
+/// The panel's contents. Its top is the same rows in the same places whatever is chosen, so no
+/// button slips from under the mouse: the build status, what is chosen, the stage, the tool's action
+/// row and the tool's own row (for the Lines tool the kinds a new line can be). Under them the body
+/// scrolls (a line's tabs, or the sections in a fixed order: the tool's options, the selection, the
+/// face's switches, picture and light, a mod's sections, the textures), and at the foot is what
+/// comes and goes (a line's attachments and junction offer, the build warnings, a note that the
+/// scene is behind), so that nothing above it moves when it appears.
 pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     build_bar(ui, editor);
     header(ui, editor);
     actions(ui, editor);
+    tool_row(ui, editor);
     ui.separator();
-    // A line being edited has tabs under the action row, each scrolling on its own.
-    if editor.tool == Tool::Line && super::lines::tabs(ui, editor, &mut line_tail) {
-        return;
+    let foot = foot_room(ui, editor);
+    // A line being edited has tabs under the fixed rows, each scrolling on its own.
+    let tabbed = editor.tool == Tool::Line && super::lines::tabs(ui, editor, &mut line_tail, foot);
+    if !tabbed {
+        ui.child_window("item body")
+            .size([0.0, -foot])
+            .build(ui, || body(ui, editor));
     }
-    ui.child_window("item body")
-        .size([0.0, 0.0])
-        .build(ui, || body(ui, editor));
+    foot_part(ui, editor, foot);
+}
+
+/// The most of the panel's height its foot takes; a longer foot scrolls in it.
+const FOOT_SHARE: f32 = 0.4;
+/// The least room kept for the foot: it is drawn every frame (also when it has nothing) to measure it.
+const LEAST_FOOT: f32 = 1.0;
+
+/// The room kept under the body for the foot: as high as the foot was the frame before, within its
+/// share of the panel, with the spacing between them.
+fn foot_room(ui: &Ui, editor: &Editor) -> f32 {
+    let avail = ui.content_region_avail()[1];
+    let spacing = ui.clone_style().item_spacing()[1];
+    editor
+        .panels
+        .item_foot
+        .clamp(LEAST_FOOT, (avail * FOOT_SHARE).max(LEAST_FOOT))
+        + spacing
+}
+
+/// The foot of the panel: what comes and goes, in a part of its own whose height is measured for the
+/// next frame.
+fn foot_part(ui: &Ui, editor: &mut Editor, room: f32) {
+    let spacing = ui.clone_style().item_spacing()[1];
+    let mut used = 0.0;
+    ui.child_window("item foot")
+        .size([0.0, (room - spacing).max(LEAST_FOOT)])
+        .build(ui, || {
+            let top = ui.cursor_pos()[1];
+            let _wrap = ui.push_text_wrap_pos(0.0);
+            if editor.tool == Tool::Line {
+                super::lines::foot(ui, editor);
+            }
+            stale_note(ui, editor);
+            let bottom = ui.cursor_pos()[1];
+            // Nothing drawn leaves the cursor where it was.
+            used = if bottom > top { bottom - top } else { 0.0 };
+        });
+    editor.panels.item_foot = used;
 }
 
 /// The build status of what is being worked on, if there is one: a line of the Lines tool, or the
@@ -68,15 +113,11 @@ fn build_status(editor: &Editor) -> Option<Status> {
 }
 
 /// The build status as the panel's first line, above everything and outside what scrolls: always
-/// one line high while the tool has a status (nothing under it moves as it changes), its text cut
+/// one line high, empty while there is no status (nothing under it moves as it changes), its text cut
 /// with dots to the width beside the "Show the problem" button, and the whole of a cut text in its
 /// hover.
 fn build_bar(ui: &Ui, editor: &mut Editor) {
-    let line_tool = editor.tool == Tool::Line;
     let status = build_status(editor);
-    if status.is_none() && !(line_tool && super::lines::current(editor).is_none()) {
-        return;
-    }
     let _id = ui.push_id("build bar");
     let spot = status.as_ref().is_some_and(|s| s.tone == Tone::Failed)
         && super::problem_spot::has_place(editor);
@@ -94,12 +135,12 @@ fn build_bar(ui: &Ui, editor: &mut Editor) {
         Some(status) => {
             let room = ui.content_region_avail()[0] - reserved;
             let shown = build_status::fit(&status.text, room, |t| ui.calc_text_size(t)[0]);
-            ui.text_colored(tone_colour(status.tone), &shown);
+            ui.text_colored(tone_colour(ui, status.tone), &shown);
             if shown != status.text && ui.is_item_hovered() {
                 super::hint::tip(ui, &status.text);
             }
         }
-        // No line is chosen: the line stays, empty.
+        // Nothing is being built: the line stays, empty.
         None => ui.dummy([0.0, ui.text_line_height()]),
     }
     if spot {
@@ -111,9 +152,10 @@ fn build_bar(ui: &Ui, editor: &mut Editor) {
     ui.separator();
 }
 
-/// The colour of a build status.
-fn tone_colour(tone: Tone) -> [f32; 4] {
+/// The colour of a build status: a line being laid is in the text's own colour.
+fn tone_colour(ui: &Ui, tone: Tone) -> [f32; 4] {
     match tone {
+        Tone::Laying => ui.style_color(StyleColor::Text),
         Tone::Done => NOTICE,
         Tone::Pending => UNSAVED,
         Tone::Working => WORKING,
@@ -130,8 +172,13 @@ fn line_tail(ui: &Ui, editor: &mut Editor) {
     stage_ui::stage_ui(ui, editor);
 }
 
-/// The scrolling part.
+/// The scrolling part. In a mod's mode (the join editor) the mode's own sections come first, right
+/// under the panel's fixed rows: what the mode works on is listed there.
 fn body(ui: &Ui, editor: &mut Editor) {
+    let mode_open = editor.modes.open.is_some();
+    if mode_open {
+        super::mod_panel::sections(ui, editor);
+    }
     tool_section(ui, editor);
     if !matches!(editor.tool, Tool::Line | Tool::Sculpt)
         && ui.collapsing_header("Item", TreeNodeFlags::DEFAULT_OPEN)
@@ -151,7 +198,9 @@ fn body(ui: &Ui, editor: &mut Editor) {
     if face_sections && ui.collapsing_header("Light", TreeNodeFlags::DEFAULT_OPEN) {
         light(ui, editor);
     }
-    super::mod_panel::sections(ui, editor);
+    if !mode_open {
+        super::mod_panel::sections(ui, editor);
+    }
     if faces_apply
         && editor.tool != Tool::Line
         && ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN)
@@ -247,32 +296,45 @@ fn selection_line(editor: &Editor) -> String {
     }
 }
 
-/// The two lines at the top: what is open (with a mark when it has unsaved edits) and what is
-/// selected. Hovering them tells what has been edited so far.
+/// The two lines under the status: what is chosen, then what is open (with a mark when it has
+/// unsaved edits). Each is one line, cut with dots to the panel's width and whole in its hover;
+/// hovering the second also tells what has been edited so far.
 fn header(ui: &Ui, editor: &mut Editor) {
+    let room = ui.content_region_avail()[0];
+    let chosen = selection_line(editor);
+    let shown = super::layout::fitted(ui, &chosen, room);
+    ui.text_colored(NOTICE, &shown);
+    if shown != chosen && ui.is_item_hovered() {
+        super::hint::tip(ui, &chosen);
+    }
     let unsaved = editor.unsaved();
-    let list = editor.session.list();
-    let _wrap = ui.push_text_wrap_pos(0.0);
+    let name = open_name(editor);
     ui.group(|| {
-        // The mark comes first: a title that wraps cannot squeeze it.
+        // The mark comes first: a long title cannot push it out.
+        let mut room = room;
         if unsaved {
-            ui.text_colored(UNSAVED, "unsaved *");
+            let mark = "unsaved *";
+            ui.text_colored(UNSAVED, mark);
             ui.same_line();
+            room -= ui.calc_text_size(mark)[0] + ui.clone_style().item_spacing()[0];
         }
-        ui.text(open_name(editor));
-        ui.text_colored(NOTICE, selection_line(editor));
+        ui.text_disabled(super::layout::fitted(ui, &name, room));
     });
     if ui.is_item_hovered() {
         use super::words::count;
-        let mut said = vec![format!(
-            "{} taken away, {} moved, {} and {} added, {} and {} changed",
-            count(list.removed.len(), "face"),
-            count(list.moved.len(), "point"),
-            count(list.added_faces.len(), "face"),
-            count(list.added_points.len(), "point"),
-            count(list.changed.len(), "look"),
-            count(list.lit.len(), "light")
-        )];
+        let list = editor.session.list();
+        let mut said = vec![
+            name,
+            format!(
+                "{} taken away, {} moved, {} and {} added, {} and {} changed",
+                count(list.removed.len(), "face"),
+                count(list.moved.len(), "point"),
+                count(list.added_faces.len(), "face"),
+                count(list.added_points.len(), "point"),
+                count(list.changed.len(), "look"),
+                count(list.lit.len(), "light")
+            ),
+        ];
         said.extend(super::mod_ui::summary_line(editor));
         // A course a program builds is read with the edits of the mods in force: the mods are named.
         if editor.program.is_some() {
@@ -280,6 +342,10 @@ fn header(ui: &Ui, editor: &mut Editor) {
         }
         super::hint::tip(ui, said.join("\n"));
     }
+}
+
+/// That the scene is behind the edits, at the panel's foot: it comes and goes.
+fn stale_note(ui: &Ui, editor: &mut Editor) {
     // A mod's program course is shown again at once after each change: nothing to wait for or press.
     if editor.stale && editor.program.is_none() {
         ui.text_colored(
@@ -292,14 +358,58 @@ fn header(ui: &Ui, editor: &mut Editor) {
     }
 }
 
-/// The tool's action row, pinned under the header: what ends the task at hand, whatever the body
-/// is scrolled to.
+/// The tool's action row, under the header: what ends the task at hand, whatever the body is
+/// scrolled to. It is one row high for every tool, greyed while there is nothing to act on.
 fn actions(ui: &Ui, editor: &mut Editor) {
     match editor.tool {
         Tool::Move | Tool::Mod => edit_actions(ui, editor),
         Tool::Face => tool_ui::face_actions(ui, editor),
         Tool::Line => super::lines::actions(ui, editor),
-        Tool::Object | Tool::Sculpt => {}
+        Tool::Object => tool_ui::object_actions(ui, editor),
+        Tool::Sculpt => super::sculpt::stroke_row(ui, editor),
+    }
+}
+
+/// The tool's own row, under the action row: one row high for every tool. With Lines, the kinds a
+/// new line can be; with Move, faces or corners; with the others, what the next click does.
+fn tool_row(ui: &Ui, editor: &mut Editor) {
+    match editor.tool {
+        Tool::Line => super::lines::new_line_row(ui, editor),
+        Tool::Move => pick_row(ui, editor),
+        Tool::Face => tool_ui::face_row(ui, editor),
+        Tool::Object => tool_ui::object_row(ui, editor),
+        Tool::Sculpt => super::sculpt::hint_row(ui, editor),
+        Tool::Mod => super::mod_ui::tool_row(ui, editor),
+    }
+}
+
+/// What a click picks with the Move tool: faces or corners (Tab switches).
+fn pick_row(ui: &Ui, editor: &mut Editor) {
+    let label = "Pick:";
+    ui.text(label);
+    let spacing = ui.clone_style().item_spacing()[0];
+    let room = ui.content_region_avail()[0] - ui.calc_text_size(label)[0] - spacing;
+    let each = (room - spacing) / 2.0;
+    for (n, (mode, name)) in [(Mode::Faces, "Faces"), (Mode::Corner, "Corners")]
+        .into_iter()
+        .enumerate()
+    {
+        ui.same_line();
+        let on = editor.mode == mode;
+        let _lit = on.then(|| ui.push_style_color(StyleColor::Button, super::layout::LIT));
+        if ui.button_with_size(format!("{name}##pick_mode"), [each, 0.0]) && !on {
+            super::panel::switch_mode(editor);
+        }
+        if ui.is_item_hovered() {
+            super::hint::tip(
+                ui,
+                if n == 0 {
+                    "A click picks faces (Tab switches to corners)."
+                } else {
+                    "A click picks corners: Shift+click adds one, Ctrl+J merges them (Tab switches to faces)."
+                },
+            );
+        }
     }
 }
 
@@ -310,14 +420,16 @@ fn edit_actions(ui: &Ui, editor: &mut Editor) {
     let picked = !faces.is_empty() || super::panel::corners_decide(editor);
     let _off = ui.begin_disabled_with_cond(!picked);
     let deletes = editor.mode_takes(rc2k_program::editor::mode::HostEdits::HIDE);
-    if ui.button(super::commands::label_with_key(editor, Cmd::TakeAway)) {
+    let take = super::commands::label_with_key(editor, Cmd::TakeAway);
+    let hide = super::commands::label_with_key(editor, Cmd::Hide);
+    let widths = super::layout::row_widths(ui, &[&take, &hide]);
+    if super::layout::row_button(ui, 0, widths[0], &take) {
         super::commands::run(editor, Cmd::TakeAway);
     }
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         super::hint::tip(ui, take_away_tip(deletes));
     }
-    ui.same_line();
-    if ui.button(super::commands::label_with_key(editor, Cmd::Hide)) {
+    if super::layout::row_button(ui, 1, widths[1], &hide) {
         super::commands::run(editor, Cmd::Hide);
     }
     if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {

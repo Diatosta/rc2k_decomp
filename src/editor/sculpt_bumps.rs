@@ -896,26 +896,6 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     } else if drop_now && dropped(editor) {
         editor.message = "bumps dropped".to_owned();
     }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    let (short, more) = match editor.sculpt.bumps.place {
-        Place::Box => (
-            "Drag a box over the ground.",
-            "Press on the ground and drag a box: the bumps show in it, rising from nothing at its border over the Edge. Change the settings while they show; Enter applies them, Escape drops them.",
-        ),
-        Place::Outline => (
-            "Click the corners of an outline.",
-            "Click the ground at each corner; click the first corner again (or press Enter) to close the outline. The bumps show in it, rising from nothing at its border over the Edge; Enter applies them, Escape drops them.",
-        ),
-        Place::Brush => (
-            "Hold the left button and paint the bumps.",
-            "Hold the left button and sweep the circle over the ground: the bumps show where it went, fading out to its rim. Paint more strokes; Enter applies them all, Escape drops them.",
-        ),
-        Place::Road => (
-            "Click a road to bump the land beside it.",
-            "Click a road (or beside it) to show the bumps in a band beside it, From and To metres beyond the edge of what the road lays (its verges and sidewalks too), on one side or both; Every road takes all of them. Enter applies them, Escape drops them.",
-        ),
-    };
-    super::hint::note(ui, short, more);
     if let Some(road) = editor
         .sculpt
         .bumps
@@ -1036,4 +1016,27 @@ pub(super) fn probe(editor: &mut Editor, words: &[String]) -> String {
             |p| format!("{} point(s)", p.now.len())
         )
     )
+}
+
+/// What the way of placing bumps asks for: a short line and its explanation, for the Item panel's
+/// fixed row.
+pub(super) fn hint(editor: &Editor) -> (&'static str, &'static str) {
+    match editor.sculpt.bumps.place {
+        Place::Box => (
+            "Drag a box over the ground.",
+            "Press on the ground and drag a box: the bumps show in it, rising from nothing at its border over the Edge. Change the settings while they show; Enter applies them, Escape drops them.",
+        ),
+        Place::Outline => (
+            "Click the corners of an outline.",
+            "Click the ground at each corner; click the first corner again (or press Enter) to close the outline. The bumps show in it, rising from nothing at its border over the Edge; Enter applies them, Escape drops them.",
+        ),
+        Place::Brush => (
+            "Hold the left button and paint the bumps.",
+            "Hold the left button and sweep the circle over the ground: the bumps show where it went, fading out to its rim. Paint more strokes; Enter applies them all, Escape drops them.",
+        ),
+        Place::Road => (
+            "Click a road to bump the land beside it.",
+            "Click a road (or beside it) to show the bumps in a band beside it, From and To metres beyond the edge of what the road lays (its verges and sidewalks too), on one side or both; Every road takes all of them. Enter applies them, Escape drops them.",
+        ),
+    }
 }
