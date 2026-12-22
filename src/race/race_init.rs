@@ -97,6 +97,22 @@ pub fn reset_car_race_state(race: &Race) -> Result<(), BadInput> {
     Ok(())
 }
 
+/// Puts each car block's messages (the notice, the split gaps, the time labels) as the race had
+/// them where a replay is played from, `steps` steps (replay frames) after the race's start: those
+/// of the race's start, with the "get ready" notice standing for what is left of its time (none past
+/// it). The replay's frames do not hold them, so a play would carry on with those of the place
+/// played or looked at before.
+pub fn set_replay_play_messages(race: &Race, steps: u32) -> Result<(), BadInput> {
+    reset_car_race_state(race)?;
+    let notice = rc2k_core::physics::notices::Notice::at_race_step(steps);
+    for n in 0..BLOCKS {
+        let mut car = block(&race.shared, n)?;
+        car.notice_id = notice.id;
+        car.notice_time = notice.time;
+    }
+    Ok(())
+}
+
 /// Finds the first checkpoint from 1 whose face's check byte is not 0, looking up to
 /// `last_checkpoint` (not included); 0 for none or with `checkpoint_count` - 2 negative. Refuses a
 /// look that would run past the list.
@@ -122,6 +138,42 @@ mod tests {
     use super::*;
     use rc2k_core::race::cars::RACE_STATE;
     use rc2k_core::race::panel::OVERLAY_CLEARED;
+
+    /// What each car block's messages are after a replay's play is set up at `steps`.
+    fn messages_at(race: &Race, steps: u32) -> Vec<[u32; 4]> {
+        set_replay_play_messages(race, steps).unwrap();
+        (0..BLOCKS)
+            .map(|n| {
+                let car = block(&race.shared, n).unwrap();
+                [
+                    car.notice_id,
+                    car.notice_time,
+                    car.notice_shown as u32,
+                    car.split_gaps[0],
+                ]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_replay_played_from_further_in_has_no_get_ready_left_over() {
+        let race = crate::test_support::own::race();
+        // The place looked at before left a notice standing and a split gap.
+        for n in 0..BLOCKS {
+            let mut car = block(&race.shared, n).unwrap();
+            car.notice_id = 0;
+            car.notice_last = 0xC9;
+            car.notice_shown = true;
+            car.notice_time = 77;
+            car.split_gaps[0] = 5;
+        }
+        let at_start = messages_at(race, 0);
+        assert!(at_start.iter().all(|m| *m == [0xCA, 0x12C, 0, u32::MAX]));
+        let after_a_second = messages_at(race, 100);
+        assert!(after_a_second.iter().all(|m| m[..2] == [0xCA, 200]));
+        let later = messages_at(race, 38_100);
+        assert!(later.iter().all(|m| *m == [0, 0, 0, u32::MAX]));
+    }
 
     /// Each name the core's tables use is a car block field of the same words: the notice
     /// fields, the split gaps and the panel's marks.

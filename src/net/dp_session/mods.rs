@@ -203,7 +203,7 @@ impl Session {
 
     fn send_mods_now(&self, machine: u32, ids: &[String], host: &dyn ModsHost) {
         for id in ids.iter().take(mod_sync::MODS_MOST) {
-            if !self.wait_turn() {
+            if !self.wait_turn(machine) {
                 return;
             }
             let sent = self.send_one_mod(machine, id, host);
@@ -218,22 +218,25 @@ impl Session {
         }
     }
 
-    /// Waits for one of the host's places to send a mod; false when the session closes or it takes
-    /// too long.
-    fn wait_turn(&self) -> bool {
-        let deadline = Instant::now() + TRANSFER_WAIT;
+    /// Waits for one of the host's places to send a mod; false when the session closes or
+    /// `machine` has gone.
+    fn wait_turn(&self, machine: u32) -> bool {
         let mut busy = self
             .transfers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         while *busy >= TRANSFERS_MOST {
-            let now = Instant::now();
-            if now >= deadline || self.stop.is_set() {
+            let gone = !self
+                .links
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .contains_key(&machine);
+            if gone || self.stop.is_set() {
                 return false;
             }
             busy = self
                 .transfer_turn
-                .wait_timeout(busy, (deadline - now).min(Duration::from_millis(200)))
+                .wait_timeout(busy, Duration::from_millis(200))
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }

@@ -21,6 +21,8 @@ pub(crate) fn find_connections(
     }
     allocate_lists::allocate_lists(link)?;
     link.connections().set(0);
+    // Steam started since the last time is listed from now on.
+    crate::net::steam::look();
     for found in Transport::connections() {
         if crate::net::connection_found::callback(link, strings, lines, &found) == Flow::Stop {
             break;

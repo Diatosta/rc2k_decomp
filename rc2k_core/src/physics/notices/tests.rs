@@ -61,3 +61,21 @@ fn queue_and_take() {
     q.count = QUEUE_ROOM + 1;
     assert!(q.queue(true, 1, 1, 1).is_err());
 }
+
+#[test]
+fn a_race_has_get_ready_only_at_its_start() {
+    let at = |steps| Notice::at_race_step(steps);
+    assert_eq!(
+        at(0),
+        Notice {
+            id: GET_READY_NOTICE,
+            time: GET_READY_TIME,
+            ..Notice::default()
+        }
+    );
+    assert_eq!((at(100).id, at(100).time), (GET_READY_NOTICE, 200));
+    assert_eq!((at(299).id, at(299).time), (GET_READY_NOTICE, 1));
+    assert_eq!(at(300), Notice::default());
+    assert_eq!(at(38_100), Notice::default());
+    assert_eq!(at(u32::MAX), Notice::default());
+}

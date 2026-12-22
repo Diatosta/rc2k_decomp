@@ -34,7 +34,7 @@ const PENALTY_COUNT: u32 = 500;
 const PENALTY: u32 = 1000;
 /// The notices shown: the jump start, and the car put back.
 pub(crate) const JUMP_START_NOTICE: u32 = 0xCC;
-pub(crate) const PUT_BACK_NOTICE: u32 = 0xCA;
+pub(crate) const PUT_BACK_NOTICE: u32 = super::notices::GET_READY_NOTICE;
 
 /// What the false-start check did: the timer when it was compared, and whether the car is
 /// to be put back at its start.

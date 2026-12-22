@@ -148,6 +148,11 @@ fn engine_config(metering: Metering) -> Config {
             true,
         )
         .consume_fuel(metering == Metering::Engine)
+        // The module's data is copied into its memory by the engine's start-up code, which counts
+        // as the module's own code does, on every system: a copy-on-write image of the data,
+        // which Linux alone has, would leave the start-up code out there and make a module's
+        // making cost differ by system.
+        .memory_init_cow(false)
         .epoch_interruption(true)
         .max_wasm_stack(MAX_NATIVE_STACK_BYTES);
     config
@@ -306,10 +311,23 @@ impl ProgramRuntime for Compiled {
         });
         let mut linker = Linker::new(&shared.engine);
         define_imports(&mut linker)?;
-        // No code of the module runs while it is made (it has no start function): nothing to count.
-        let instance = linker
-            .instantiate(&mut store, &module)
-            .map_err(|e| ProgramError::InvalidModule(format!("{e:#}")))?;
+        // The module has no start function, but the engine's start-up code copies its data into its
+        // memory while it is made: that is counted too, held to one call's allowance.
+        if self.metering == Metering::Engine {
+            store
+                .set_fuel(to_operators(limits.fuel))
+                .map_err(internal)?;
+        }
+        // The start-up code looks at the player's cancel as a call does.
+        let instance = linker.instantiate(&mut store, &module).map_err(|e| {
+            if e.is::<CallOver>() {
+                over(&store.data().host, &limits)
+            } else if let Some(Trap::OutOfFuel) = e.downcast_ref::<Trap>() {
+                ProgramError::OutOfFuel
+            } else {
+                ProgramError::InvalidModule(format!("{e:#}"))
+            }
+        })?;
         let memory = instance
             .get_memory(&mut store, EXPORT_MEMORY)
             .ok_or_else(|| ProgramError::BadExport(EXPORT_MEMORY.into()))?;
@@ -1032,6 +1050,51 @@ mod tests {
                 "{allowance}"
             );
         }
+    }
+
+    /// A module with `bytes` of data past the test modules' own (from 64 KiB on).
+    fn with_data(bytes: usize) -> Vec<u8> {
+        let pages = 2 + bytes.div_ceil(PAGE as usize);
+        let data = "a".repeat(bytes);
+        crate::programs::tests::module_with(
+            1,
+            &format!("(memory (export \"memory\") {pages})"),
+            INIT_OK,
+            CALL_OK,
+            &format!("(data (i32.const 65536) \"{data}\")"),
+        )
+    }
+
+    #[test]
+    fn a_modules_data_is_counted_while_it_is_made_and_costs_little() {
+        let roomy = Limits {
+            memory: 4 << 20,
+            ..quick()
+        };
+        let made_within = |wasm: &[u8], fuel: u64| {
+            let limits = Limits { fuel, ..roomy };
+            Compiled::new(Metering::Engine)
+                .instantiate(wasm, 1, host_with(Arc::new(Control::new())), limits)
+                .map(|_| ())
+        };
+        // Copying the data is the engine's code, counted as the module's: it has to have room.
+        let big = with_data(1 << 20);
+        assert_eq!(made_within(&big, 1_000), Err(ProgramError::OutOfFuel));
+        // A mebibyte of data, ten times the most a program the game ships has (the connected
+        // rally's builder, 95 KB), is made within a tenth of the smallest allowance a menu's call
+        // has; a module is made with the allowance of its first call (its `init`'s or more).
+        let tenth = rc2k_program::limits::INTERFACE_FUEL_PER_CALL / 10;
+        made_within(&big, tenth).unwrap();
+        // The player's cancel while it is made is a cancel, not a module the game refuses.
+        let control = Arc::new(Control::new());
+        control.cancel();
+        let cancelled = Compiled::new(Metering::Engine)
+            .instantiate(&big, 1, host_with(control), roomy)
+            .map(|_| ());
+        assert_eq!(cancelled, Err(ProgramError::Cancelled));
+        // Made under the engine's count, a module with data runs on.
+        let mut instance = made(Metering::Engine, &big, roomy, Arc::new(Control::new())).unwrap();
+        instance.call(Kind::CourseBuilder, b"a").unwrap();
     }
 
     #[test]

@@ -8,8 +8,16 @@ use crate::errors::{BadInput, Refused};
 use crate::hud::draw_view_strip::Overlay;
 use crate::hud::overlay_pass::shown_layout;
 
-/// Whether the strip of the view block `handle` names is shown (see the header).
-fn flashing(shared: &crate::race::owner_shared::RaceShared, handle: u32) -> Result<bool, BadInput> {
+/// Whether the strip of the view block `handle` names is shown (see the header); `allowed` is
+/// whether the view's HUD lets notices be drawn (`strips::notice_allowed`).
+fn flashing(
+    shared: &crate::race::owner_shared::RaceShared,
+    handle: u32,
+    allowed: bool,
+) -> Result<bool, BadInput> {
+    if !allowed {
+        return Ok(false);
+    }
     let blocks = shared.car_blocks();
     let car = blocks.of(handle).ok_or(BadInput("a view's block"))?;
     Ok(rc2k_core::hud::strips::strip(
@@ -47,13 +55,17 @@ pub fn draw_view_strips(overlay: &Overlay) -> Result<(), Refused> {
     }
     // A mod's piece may stand in for a view's notice strip.
     let blocks = race.shared.view().view_blocks;
-    if !replaced(&race.shared, blocks[0], 0)? && flashing(&race.shared, blocks[0])? {
+    // A replay's view shows its notices only with the message display of its HUD on.
+    let replayed = rc2k_core::drive::replay_frames::draws_replay(race.course.replay_mode());
+    let flags = race.frame.panel.borrow().hud_flags;
+    let allowed = |view: usize| rc2k_core::hud::strips::notice_allowed(replayed, flags[view]);
+    if !replaced(&race.shared, blocks[0], 0)? && flashing(&race.shared, blocks[0], allowed(0))? {
         scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[0];
         draw_view_strip(overlay, shown_layout(&race.shared))?;
     }
     if shown_layout(&race.shared) != 0
         && !replaced(&race.shared, blocks[1], 1)?
-        && flashing(&race.shared, blocks[1])?
+        && flashing(&race.shared, blocks[1], allowed(1))?
     {
         scratch.polygon.scalars.borrow_mut().polygon_textures[0] = TEXTURES[1];
         draw_view_strip(
