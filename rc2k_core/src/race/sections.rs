@@ -265,6 +265,19 @@ impl Sections {
         }
     }
 
+    /// The two looks a checkpoint is between and how far from the first to the second it is
+    /// (0 < t < 1), where the look changes; `None` where a look holds whole.
+    pub fn looks_between(&self, checkpoint: u32) -> Option<(&Look, &Look, f64)> {
+        let mix = self.look_at(checkpoint);
+        (mix.from != mix.to).then(|| {
+            (
+                &self.sections[mix.from].look,
+                &self.sections[mix.to].look,
+                mix.t,
+            )
+        })
+    }
+
     /// The skies to draw at a checkpoint.
     pub fn skies_at(&self, checkpoint: u32) -> Skies {
         let mix = self.look_at(checkpoint);
@@ -441,6 +454,20 @@ mod tests {
             u32::from_le_bytes(live[0x630..0x634].try_into().unwrap()),
             400
         );
+    }
+
+    #[test]
+    fn the_looks_between_are_named_only_while_the_look_changes() {
+        let sections = three();
+        let looks = |at| {
+            sections
+                .looks_between(at)
+                .map(|(a, b, t)| (a.prefs[0x630], b.prefs[0x630], t))
+        };
+        assert_eq!(looks(10), None);
+        assert_eq!(looks(300), None);
+        assert_eq!(looks(350), Some((100, 200, 0.5)));
+        assert_eq!(looks(400), None);
     }
 
     #[test]

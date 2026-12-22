@@ -13,7 +13,10 @@ What the game does with a sectioned course:
 - **The look follows the car.** The light, fog, sun, lamps, rain or snow are the section's own. Where a section
   names a **blend**, the look changes from the section before's to its own between two checkpoints, little by
   little: the colours and figures move in proportion, the sun's and sky's turn go the short way round, and a switch
-  (cars' lights default, flat depth) changes half way. At either end of the blend the look is the section's own,
+  (cars' lights default, flat depth) changes half way. The fog is each look's own fog (its levels with distance,
+  and the sky's) mixed in proportion, not a fog made from the mixed figures: its levels are the low figure times the
+  view's depth plus the end figure, and a low figure moving a whole step at a time made the fog, the sky above all,
+  go from light to dark and back over the blend. At either end of the blend the look is the section's own,
   byte for byte. The look is a pure function of the car's checkpoint, so a replay, a split screen and another
   machine read the same numbers.
 - **The sky follows each view.** In a split screen each player's view draws the sky of its own car's place; inside

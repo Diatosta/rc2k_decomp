@@ -236,6 +236,31 @@ fn from_files(
     Sections::new(sections, finish)
 }
 
+/// The fog drawn for a view whose car is at `checkpoint`, by the noise at the car and the view's
+/// fog `settings` from the preferences in force (`level` the draw distance's): between two
+/// sections' looks, each look's own fog mixed (`look::fog_between`), so that it goes one way from
+/// the one to the other; elsewhere, and on a course with no sections, the fog of `settings`.
+pub fn fog_for(
+    checkpoint: u32,
+    noise: u32,
+    settings: &rc2k_core::race::view::FogSettings,
+    level: u32,
+) -> rc2k_core::race::view::Fog {
+    use rc2k_core::race::look::{fog_between, fog_settings};
+    if is_active()
+        && let Some(table) = table()
+        && let Some((from, to, t)) = table.looks_between(checkpoint)
+    {
+        return fog_between(
+            noise,
+            &fog_settings(&from.prefs, level, settings),
+            &fog_settings(&to.prefs, level, settings),
+            t,
+        );
+    }
+    rc2k_core::race::view::fog_table(noise, settings)
+}
+
 /// The look for the place of the first player's car, written into the race's preferences when it
 /// is not the one in force, and the light tables made from it. Before each tick of the race.
 pub fn apply_look(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(), Refused> {
@@ -424,4 +449,114 @@ pub fn after_tick(race: &Race) -> Result<(), Refused> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use rc2k_core::race::look::{fog_between, fog_settings, overlay};
+    use rc2k_core::race::view::{Fog, FogSettings, fog_table};
+
+    /// The places of a change of look looked at: 0 to 1 in 512 steps.
+    fn ts() -> impl Iterator<Item = f64> {
+        (0..=512).map(|n| f64::from(n) / 512.0)
+    }
+
+    /// Whether a run of values never turns back (it may stand still).
+    fn one_way(values: impl Iterator<Item = u32> + Clone) -> bool {
+        let pairs = || values.clone().zip(values.clone().skip(1));
+        !(pairs().any(|(a, b)| b > a) && pairs().any(|(a, b)| b < a))
+    }
+
+    /// Whether the fogs along a change of look go one way: the sky's, and each level of the table.
+    fn goes_one_way(fogs: &[Fog]) -> bool {
+        one_way(fogs.iter().map(|f| f.next))
+            && (0..fogs[0].table.len()).all(|n| one_way(fogs.iter().map(|f| u32::from(f.table[n]))))
+    }
+
+    /// Every kept build of a course program in a folder of the programs' cache (`RC2K_KEPT_BUILDS`,
+    /// e.g. a copy of `var/cache/programs` after the connected rallies were driven): at every change
+    /// of look of its sections, at every draw distance level, for views of several depths and noises,
+    /// the fog the race draws goes one way from the one look to the other, the sky's with it. The
+    /// count of changes the fog made from the mixed figures turned back at is printed.
+    #[test]
+    #[ignore = "needs a folder of kept course builds (RC2K_KEPT_BUILDS)"]
+    fn every_kept_courses_changes_of_look_fog_one_way() {
+        use rc2k_core::programs::{cache, key::CacheKey, key::Digest, prepared::Prepared};
+        let dir = std::env::var("RC2K_KEPT_BUILDS").expect("RC2K_KEPT_BUILDS");
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|n| n.ends_with(".bin"))
+            .collect();
+        names.sort();
+        let (mut changes, mut turned_before) = (0, 0);
+        for name in &names {
+            let key = CacheKey(Digest::from_hex(name.trim_end_matches(".bin")).unwrap());
+            let bytes = std::fs::read(std::path::Path::new(&dir).join(name)).unwrap();
+            let output = cache::decode_build(&bytes, &key).unwrap();
+            let result = rc2k_core::programs::output::decode_course_result(
+                &output,
+                &crate::programs::course_build::RESULT_CONTEXT,
+            )
+            .unwrap();
+            let sections = Prepared::new(result).unwrap().sections();
+            for (n, pair) in sections.windows(2).enumerate() {
+                if pair[1].blend.is_none() {
+                    continue;
+                }
+                let (a, b) = (&pair[0].look.prefs, &pair[1].look.prefs);
+                changes += 1;
+                let mut turned = false;
+                for level in 0..5 {
+                    for length in [0x100, 0x400, 0x800, 0x1000] {
+                        let view = FogSettings {
+                            low: 0,
+                            high: 0,
+                            scale: [0x40, 0x100],
+                            near: 0,
+                            far: 0,
+                            start: 0,
+                            end: 0,
+                            length,
+                        };
+                        let (sa, sb) =
+                            (fog_settings(a, level, &view), fog_settings(b, level, &view));
+                        for noise in [0, 0x8000, 0xFF00] {
+                            let fogs: Vec<Fog> =
+                                ts().map(|t| fog_between(noise, &sa, &sb, t)).collect();
+                            assert!(
+                                goes_one_way(&fogs),
+                                "{name}: the change into section {}, level {level}, length {length}, noise {noise}",
+                                n + 2
+                            );
+                            let mut live = a.clone();
+                            let before: Vec<Fog> = ts()
+                                .map(|t| {
+                                    overlay(&mut live, a, b, t);
+                                    fog_table(noise, &fog_settings(&live, level, &view))
+                                })
+                                .collect();
+                            turned |= !goes_one_way(&before);
+                        }
+                    }
+                }
+                if turned {
+                    turned_before += 1;
+                    eprintln!(
+                        "{name}: the change into section {} turned back before",
+                        n + 2
+                    );
+                }
+            }
+        }
+        assert!(
+            changes > 0,
+            "no change of look in {} kept builds",
+            names.len()
+        );
+        eprintln!(
+            "{} kept builds, {changes} changes of look fog one way; {turned_before} turned back with the mixed figures",
+            names.len()
+        );
+    }
 }

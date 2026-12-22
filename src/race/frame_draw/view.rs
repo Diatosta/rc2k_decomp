@@ -80,7 +80,8 @@ pub fn sample_noise(
 /// `race().course.stage_prefs.fog_start` + the near value held to 0 ..= 0xFF; `fog.next` the next
 /// `fog.next` the next one's value with `race().course.stage_prefs.fog_end` (held) plus the near
 /// value (held). The step (`fog_step`) and the near value (`fog_near`) are not stored: nothing
-/// reads them. Refused (before anything): a table length of 0 or past 0x1000.
+/// reads them. On a course made of sections, between two looks the two looks' own fogs are mixed
+/// (`race::sections::fog_for`). Refused (before anything): a table length of 0 or past 0x1000.
 pub fn fog_table(
     tables: crate::math::engine_tables::EngineTablesRef,
     prefs: crate::race::prefs_store::StagePrefsRef<'_>,
@@ -98,17 +99,22 @@ pub fn fog_table(
         let sun = sun.borrow();
         (sun.size, sun.view_out)
     };
-    let settings = prefs.read(|p| rc2k_core::race::view::FogSettings {
-        low: p.fog_low,
-        high: p.fog_high,
-        scale: [sun_size, sun_view_out],
-        near: p.fog_near,
-        far: p.fog_far,
-        start: p.fog_start,
-        end: p.fog_end,
-        length,
+    let (settings, level) = prefs.read(|p| {
+        let settings = rc2k_core::race::view::FogSettings {
+            low: p.fog_low,
+            high: p.fog_high,
+            scale: [sun_size, sun_view_out],
+            near: p.fog_near,
+            far: p.fog_far,
+            start: p.fog_start,
+            end: p.fog_end,
+            length,
+        };
+        (settings, p.draw_distance_level)
     });
-    let mut set = rc2k_core::race::view::fog_table(noise, &settings);
+    // Between two looks of a course made of sections, the fog of the place of the car this view
+    // shows (as its sky is).
+    let mut set = crate::race::sections::fog_for(car.checkpoint, noise, &settings, level);
     // An editor's work light thins the fog of what is drawn.
     if let Some(work) = crate::scene::work_light::shown() {
         for level in &mut set.table {
