@@ -57,6 +57,10 @@ pub enum EditorEvent {
     /// ([`OverlayIn`](super::overlay3::OverlayIn)). Answers a drawing
     /// ([`Overlay3Cmd`](super::overlay3::Overlay3Cmd)).
     Overlay = 41,
+    /// The editor needs the mode's places: the mode was opened, or its document or the course
+    /// changed since they were last asked ([`PlacesIn`](super::places::PlacesIn)). Answers a list
+    /// of [`ModePlace`](super::places::ModePlace)s.
+    Places = 42,
 }
 
 /// What one call of an editor event may spend. Past any of it the call fails.
@@ -74,7 +78,7 @@ pub struct EditorLimits {
 impl EditorEvent {
     /// Every editor event.
     #[doc(hidden)]
-    pub const ALL: [EditorEvent; 8] = [
+    pub const ALL: [EditorEvent; 9] = [
         EditorEvent::Open,
         EditorEvent::Tool,
         EditorEvent::Command,
@@ -83,6 +87,7 @@ impl EditorEvent {
         EditorEvent::Panel,
         EditorEvent::PanelEvent,
         EditorEvent::Overlay,
+        EditorEvent::Places,
     ];
 
     /// The event's code.
@@ -108,10 +113,11 @@ impl EditorEvent {
             EditorEvent::Panel => "editor.panel",
             EditorEvent::PanelEvent => "editor.panel_event",
             EditorEvent::Overlay => "editor.overlay",
+            EditorEvent::Places => "editor.places",
         }
     }
 
-    /// Whether the reply may hold ops. The panel's widgets and the overlays' drawings cannot: ops only answer what the player did.
+    /// Whether the reply may hold ops. The panel's widgets, the overlays' drawings and the places cannot: ops only answer what the player did.
     #[doc(hidden)]
     pub const fn may_return_ops(self) -> bool {
         matches!(
@@ -180,13 +186,14 @@ mod tests {
             }
         }
         assert_eq!(EditorEvent::from_code(31), None);
-        assert_eq!(EditorEvent::from_code(42), None);
+        assert_eq!(EditorEvent::from_code(43), None);
     }
 
     #[test]
     fn only_the_players_actions_may_return_ops_and_a_translation_is_allowed_more() {
         assert!(!EditorEvent::Overlay.may_return_ops());
         assert!(!EditorEvent::Panel.may_return_ops());
+        assert!(!EditorEvent::Places.may_return_ops());
         assert!(EditorEvent::Tool.may_return_ops());
         assert!(EditorEvent::Translate.limits().fuel > EditorEvent::Tool.limits().fuel);
         assert!(EditorEvent::Overlay.limits().fuel < EditorEvent::Tool.limits().fuel);

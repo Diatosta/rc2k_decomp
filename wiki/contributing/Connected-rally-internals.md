@@ -773,6 +773,12 @@ in the course. The builder lists the stages first among the course's sources, in
 editor knows the order. With no document of hand work yet the builder lays its automatic joins, and the editor opens
 on that course and saves the document when the player does.
 
+**Going to a join.** The mode lists the course's joins as its places ([Program editor
+modes](Program-editor-modes#places)): "Join 41-42" for each join in the order driven ("Join 41-42 (2)" when the course
+takes that join again), seen from the first stage's finish looking 30 m on along the route (`RouteFrame::join_view`),
+with the count of the document's entries filed under it (`join_places_of`, as a build applies them). The editor lists
+them under "Go to a join" in the Item panel, marks them on its map and goes through them with PageDown and PageUp.
+
 **The documents.** A document belongs to a drive and a way, not to its stages: `programs/joins/<name>.toml` in the
 mod's files, and the player's own under `var/mods/connected/documents/`. The name is `document` of the drive's `[course]` in the
 rally file with `_fwd` or `_back` added; the six drives of the connected rally name `manx`, `scotland`, `wales`,

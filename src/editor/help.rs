@@ -705,6 +705,7 @@ const TOPICS: [Topic; 28] = [
             "The whole stage (M) shows every face from above; Map window (Shift+M) opens a small map of the stage beside the 3D view: click it to move the camera there, double click to look at the place.",
             "Make the stage's map (palette) draws the stage from above as the game's route maps are drawn and shows it; the stage must be saved for it to be written.",
             "Show the problem (Shift+P) puts the camera where a road line that was refused is at fault.",
+            "A mod mode may list places (the join editor lists the course's joins, in driving order, each with its count of hand-made entries): they are in a list, the first of the Item panel's sections, and marked with their names on the map window. Go (or a click on the name, or on a mark of the map) puts the camera behind the place and above it, looking along the road; Next place (PageDown) and Previous place (PageUp) go through the list. The place gone to last on each course is kept, and the editor goes back to it when the mode opens on that course again.",
             "Test drive (F9) saves and races the stage as a time trial from the checkpoint nearest the camera; Esc comes back to the editor.",
             "Place the car (P) and Camera behind the car (C) put the car on the ground and the camera behind it; Fly faster (Keypad +) and Fly slower (Keypad -) change the flying speed.",
         ])],

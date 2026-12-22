@@ -6,6 +6,7 @@
 //!
 //! Mouse: the wheel zooms about the cursor, a drag pans, a click puts the camera over that place
 //! (at the height over the ground it had), a double click puts it behind the place looking at it.
+//! The open mod mode's places are marked with their names; a click on a mark goes to that place.
 //! Shift+M opens and closes the window; whether it is open is kept in `var`.
 
 use super::overview::{Cache, ground_under};
@@ -397,7 +398,13 @@ fn body(ui: &Ui, editor: &mut Editor) {
     });
     list.add_rect(corner, end, FRAME).build();
     if let Some(action) = action {
-        act(editor, action);
+        // A click on a mark of the open mode's places goes to that place.
+        let (Action::Jump(xz) | Action::Frame(xz)) = action;
+        let p = view.to_window(xz, size);
+        let at = [(origin[0] + p[0]) as f32, (origin[1] + p[1]) as f32];
+        if !super::mode_places::map_click(ui, editor, at) {
+            act(editor, action);
+        }
     }
 }
 
@@ -577,6 +584,8 @@ fn overlays(
     list.add_circle(at[0], 4.0 * scale, CAMERA)
         .filled(true)
         .build();
+    // The open mod mode's places, over the rest.
+    super::mode_places::map_marks(ui, list, editor, screen);
 }
 
 /// The file of the top reference picture, resolved once for the path it is named by.

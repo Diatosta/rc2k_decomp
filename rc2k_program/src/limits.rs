@@ -493,6 +493,12 @@ pub const MAX_EDITOR_DECIMALS: u8 = 3;
 /// The most items of a popup menu an editor call opens. An editor call over it fails
 /// ([`EDITOR_FAILURES_TO_STOP`]).
 pub const MAX_EDITOR_POPUP_ITEMS: usize = 16;
+/// The most places an editor mode's places call answers (the joins of a course of the most stages
+/// are far fewer). An editor call over it fails ([`EDITOR_FAILURES_TO_STOP`]).
+pub const MAX_EDITOR_PLACES: usize = 256;
+/// The most characters of a place's note ("3 entries"). An editor call over it fails
+/// ([`EDITOR_FAILURES_TO_STOP`]).
+pub const MAX_EDITOR_PLACE_NOTE_CHARS: usize = 40;
 /// The most bytes a document's file may be given as its size limit (1 MiB): a document's own limit
 /// is 1 to this. A mode over it is refused, and the program is stopped at its start.
 pub const MAX_EDITOR_DOCUMENT_BYTES: u32 = 1 << 20;
