@@ -55,7 +55,7 @@ description, length, surfaces, temperature and start time too unless its `stage.
 - Its stages are played in the order the rally has, each the other way from its direction in the rally's file
   (a forward stage backwards, a reverse one forwards), as the game's arcade drives its own stages the other way
   round. The cheat that turns the arcade's stages round turns them back.
-- Winning or losing it ends the event, as the game's last level does. A lost one can be retried first.
+- No level follows it. Won or lost, its results are followed by the menu where you can drive it again from its first stage, or watch and save its replay; leaving that menu ends the event.
 - It is won in first place at the end of its last stage, as the game's levels are. A won level plays the winning
   tune and ends on the game's words for a completed level (it has no ending scene); a lost one plays the losing
   tune and ends on the words for a lost level.
