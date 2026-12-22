@@ -169,7 +169,6 @@ pub fn put_in_force(session: &crate::net::dp_session::Session) {
         order.record.mod_id
     ));
     crate::mods::stage_redirect::clear();
-    crate::mods::store::set_session_only(true);
     let record = order.record;
     crate::race::program_course::choose(Some(crate::race::program_course::Chosen {
         rally: record.rally,
@@ -298,7 +297,6 @@ pub fn refusal_text(refusal: &Refusal) -> String {
 /// The race is over (run, left or called off): its course is let go, and the hashes heard with it.
 pub fn finish() {
     crate::race::program_course::finish();
-    crate::mods::store::set_session_only(false);
     with(|s| {
         s.ordered = false;
         s.own = None;
@@ -307,24 +305,23 @@ pub fn finish() {
     });
 }
 
-/// The text id of the name the lobby shows for the session's course, when it is one a program
-/// builds: the drive's own name, else its rally's. None when the order names a rally the menus
-/// do not list (then the lobby shows what the stage's number names).
-pub fn lobby_name_id(
+/// The text ids of the name the lobby shows for the session's course, when it is one a program
+/// builds, as the stage page names it: the rally's name, then its drive's when the drive has one
+/// ("Connected" "Wales"). None when the order names a rally the menus do not list (then the lobby
+/// shows what the stage's number names).
+pub fn lobby_name_ids(
     tables: &crate::records::stages_store::StageTables,
     session: &crate::net::dp_session::Session,
-) -> Option<u32> {
+) -> Option<Vec<u32>> {
     let order = Order::from_bytes(&session.course())?;
     let table = tables
         .mod_rallies()
         .iter()
         .find(|t| t.rally.id.to_string() == order.record.rally)?;
-    Some(
-        table
-            .drive_name_ids
-            .get(order.drive as usize)
-            .copied()
-            .flatten()
-            .unwrap_or(table.name_id),
-    )
+    let drive = table
+        .drive_name_ids
+        .get(order.drive as usize)
+        .copied()
+        .flatten();
+    Some(std::iter::once(table.name_id).chain(drive).collect())
 }

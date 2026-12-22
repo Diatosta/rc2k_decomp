@@ -413,7 +413,8 @@ game reads the text back and compares it with the entries.
   `var/mods/<mod id>/documents/<the same file name>`; the game puts a document there only under the mod's id and only a plain name
   of a `.toml`, `.txt` or `.json` file up to 1 MB.
 - What a build of that mod reads of its own data (`programs/...`) is the store's copy when there is one, else the mod's
-  file.
+  file. The store's copies count as the mod's files everywhere: in its fingerprint (replays, records, a network game),
+  in its size and in what a host sends (see [Mods in play](Mods-in-play)). The mods are read again after a save.
 - The old file is kept as `<name>.bak`; the new one is written beside it and moved into place, so a failed save never
   leaves half a file.
 - "Revert to the mod's file" (a button in the Entries section) asks, then drops the unsaved changes (for a mod in a

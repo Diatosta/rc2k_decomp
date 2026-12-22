@@ -174,7 +174,7 @@ A network replay is saved only in the own format (`replayNN.rc2r`): the original
 
 A rally whose course a mod's program builds can be raced over the network:
 
-- The host chooses it as any stage. The lobby shows the rally's name (its stage's, for a rally of several).
+- The host chooses it as any stage. The lobby names it as the stage page does: the rally's name, then its drive's ("Connected Wales").
   Every machine has the host's mods for the session, so every machine has the program.
 - When the race loads, **every machine builds the course itself** (a kept build of the same course is read at
   once). Building can take from a few seconds to a minute on a slower computer; the loading screen shows each

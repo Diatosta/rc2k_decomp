@@ -1154,12 +1154,7 @@ impl OwnPlace {
     /// too large, before it is read. Only a file that is in neither place is "not there".
     fn read(&self, key: &str) -> Result<Vec<u8>, OwnError> {
         if let Some(archive) = &self.archive {
-            let saved = if store::session_only() {
-                store::note_passed_over(&self.id, key);
-                None
-            } else {
-                store::read(&self.id, key).map_err(OwnError::Failed)?
-            };
+            let saved = store::read(&self.id, key).map_err(OwnError::Failed)?;
             return match saved {
                 Some(saved) => Ok(saved),
                 None if archive.holds(key.as_bytes()) => {

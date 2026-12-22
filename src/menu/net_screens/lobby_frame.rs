@@ -291,16 +291,21 @@ fn draw_chosen_stage(
     let Some(stage) = chosen else {
         return Ok(());
     };
-    // A course a program builds is named by its rally (its drive), not by the stage it starts on.
+    // A course a program builds is named by its rally and drive, not by the stage it starts on.
     let course_name = o
         .net
         .link
         .transport()
         .and_then(|t| t.open_session())
-        .and_then(|session| crate::net::course::lobby_name_id(stages, &session));
-    if let Some(name) = course_name {
+        .and_then(|session| crate::net::course::lobby_name_ids(stages, &session));
+    if let Some(names) = course_name {
         let mut text = Vec::new();
-        push_id(o, &mut text, name)?;
+        for (n, name) in names.into_iter().enumerate() {
+            if n > 0 {
+                text.push(b' ');
+            }
+            push_id(o, &mut text, name)?;
+        }
         let text = store_text(o.strings, text)?;
         crate::text::draw_text::draw_text_at(HEADING_FONT, &text, STAGE_AT.0, STAGE_AT.1, canvas)?;
         return Ok(());

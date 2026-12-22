@@ -549,7 +549,7 @@ pub fn build(
             .map_err(|why| refuse(format!("the race {why}")))?;
     }
     crate::program_log::log(&format!(
-        "race::program_course: {}{} {how} (course {}, {}): {} faces, {} checkpoints, {} sheets, {} textures",
+        "race::program_course: {}{} {how} (course {}, {}): {} faces, {} checkpoints, {} sheets, {} textures, reaching {:.0} m from the centre",
         chosen.rally,
         // A replay's course is not of a stage of the rally the player chose.
         if chosen.expect.is_some() {
@@ -567,6 +567,7 @@ pub fn build(
         result.summary.checks_forward,
         result.parts.sheets.len(),
         result.parts.textures.as_ref().map_or(0, Vec::len),
+        f64::from(result.summary.farthest) / 65536.0,
     ));
     if let Some(note) = edits_note(&chosen.stages, o.strings) {
         crate::program_log::log(&format!("race::program_course: {}: {note}", chosen.rally));
