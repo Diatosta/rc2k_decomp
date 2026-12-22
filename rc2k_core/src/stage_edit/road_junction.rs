@@ -1173,18 +1173,19 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_land_beside_a_raised_road_comes_down_to_the_flat_ground() {
-        // A road 50 m up with 32 m of ground each side: the land reaches the flat ground 150 m
-        // out from the verges (3 times the height), past the road's own ground.
+    fn the_land_beside_a_raised_road_keeps_its_height_and_ends_in_the_air() {
+        // A road 50 m up with 32 m of ground each side: the land keeps the road's height past the
+        // road's own ground out to its land width, and never comes down to the flat ground.
         let built = stage(&[lifted_main(50.0)]).unwrap();
         assert_eq!(course_problem(&built.image.pack()), None);
-        let low = heights_in(&built, Band::Ground, [100.0, 140.0], [-200.0, 200.0])
-            .into_iter()
-            .fold(f64::INFINITY, f64::min);
-        assert!(
-            low.abs() < 1.0e-3,
-            "the ground ends {low} m above the flat ground"
-        );
+        let heights = heights_in(&built, Band::Ground, [100.0, 140.0], [-200.0, 200.0]);
+        assert!(!heights.is_empty());
+        for h in heights {
+            assert!(
+                (h - 50.0).abs() < 1.0e-3,
+                "the ground is {h} m above the flat ground"
+            );
+        }
     }
 
     #[test]

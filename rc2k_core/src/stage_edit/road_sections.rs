@@ -13,7 +13,7 @@
 //! The way along is the road's own (metres from its first point); everything is worked out with the
 //! four basic operations, so the same line makes the same bytes everywhere.
 
-use super::land_ease::{SetLand, SideLandAt};
+use super::land_ease::{SideLand, SideLandAt};
 use super::look::Look;
 use super::road_blend::{self, Ahead, PictureBlend};
 use super::road_line::Road;
@@ -274,12 +274,12 @@ pub struct RoadSection {
     /// the left (0 is none).
     pub ground_right: i32,
     pub ground_left: i32,
-    /// The land beyond the verge on the driver's right and on the left: set to a height, or (none)
-    /// following the road (`land_ease`).
+    /// The land beyond the verge on the driver's right and on the left (`land_ease`): none follows
+    /// the road, its land as wide as the default (`RoadSection::land`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub land_right: Option<SetLand>,
+    pub land_right: Option<SideLand>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub land_left: Option<SetLand>,
+    pub land_left: Option<SideLand>,
     /// How the pictures of the verge, the sidewalks and the ground are turned against the road from
     /// here on.
     #[serde(default, skip_serializing_if = "PictureTurns::is_default")]
@@ -347,22 +347,24 @@ impl RoadSection {
         }
     }
 
-    /// The land of `side` (0 the driver's right, 1 the left): what it is set to, or none where it
-    /// follows the road.
-    pub fn land(&self, side: usize) -> Option<SetLand> {
+    /// The land of `side` (0 the driver's right, 1 the left).
+    pub fn land(&self, side: usize) -> SideLand {
         if side == 1 {
             self.land_left
         } else {
             self.land_right
         }
+        .unwrap_or_default()
     }
 
-    /// The land of `side` set to `land` (none: it follows the road).
-    pub fn set_land(&mut self, side: usize, land: Option<SetLand>) {
+    /// The land of `side` set to `land` (kept as none where it is the default: the land follows the
+    /// road, as wide as the default).
+    pub fn set_land(&mut self, side: usize, land: SideLand) {
+        let kept = (land != SideLand::default()).then_some(land);
         if side == 1 {
-            self.land_left = land;
+            self.land_left = kept;
         } else {
-            self.land_right = land;
+            self.land_right = kept;
         }
     }
 
@@ -452,8 +454,8 @@ impl RoadSection {
                 ));
             }
         }
-        for (name, land) in [("right", self.land_right), ("left", self.land_left)] {
-            if let Some(why) = land.and_then(|l| l.problem()) {
+        for (name, side) in [("right", 0), ("left", 1)] {
+            if let Some(why) = self.land(side).problem() {
                 return Some(format!("{label}: on the {name}, {why}"));
             }
         }

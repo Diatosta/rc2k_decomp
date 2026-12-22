@@ -440,6 +440,30 @@ pub struct EditList {
     pub read_notes: Vec<super::road_file::ReadNote>,
 }
 
+/// The ids of the lines of an edit list's text with a point whose land settings have the retired
+/// key `ease` (read and passed over: `land_ease::PointLand`), to be told of.
+fn lines_with_point_ease(text: &str) -> Vec<u32> {
+    if !text.contains("ease") {
+        return Vec::new();
+    }
+    let Ok(file) = toml::from_str::<toml::Table>(text) else {
+        return Vec::new();
+    };
+    let Some(toml::Value::Array(lines)) = file.get("line") else {
+        return Vec::new();
+    };
+    lines
+        .iter()
+        .filter_map(|line| {
+            let points = line.get("points")?.as_array()?;
+            points
+                .iter()
+                .any(|p| p.get("land").and_then(|l| l.get("ease")).is_some())
+                .then(|| line.get("id")?.as_integer()?.try_into().ok())?
+        })
+        .collect()
+}
+
 impl EditList {
     /// About the bytes the list holds: the items of its tables and lists by their size, each entry
     /// of a table with its key, and its lines (`Line::bytes`).
@@ -727,13 +751,20 @@ impl EditList {
             .and_then(|n| first.checked_add(n))
             .ok_or_else(|| EditError::new("the edit list's faces are more than a stage has"))?;
         let added = first..added_end;
+        let point_ease = lines_with_point_ease(text);
         for text in file.line {
             let id = text.id;
             if list.lines.iter().any(|l| l.id == id) {
                 return Err(EditError::new(format!("the edit list has line {id} twice")));
             }
-            list.lines
-                .push(text.into_line_noting(added.clone(), &mut list.read_notes)?);
+            let line = text.into_line_noting(added.clone(), &mut list.read_notes)?;
+            if point_ease.contains(&id) {
+                list.read_notes.push(super::road_file::ReadNote {
+                    line: line.label(),
+                    upgrade: super::road_file::Upgrade::PointEase,
+                });
+            }
+            list.lines.push(line);
         }
         for j in file.junction {
             let at = super::road_network::PlaceKey {
