@@ -23,10 +23,35 @@ pub(super) struct Aside {
 }
 
 /// The mods folder as a path on disk.
-fn mods_root() -> Result<PathBuf, String> {
+pub(super) fn mods_root() -> Result<PathBuf, String> {
     crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
         .map(|root| crate::files::host_path(&root))
         .map_err(|e| format!("the mods folder is not known: {}", e.0))
+}
+
+/// The ids of every mod installed under `root`, the mods folder: the player's own, switched on
+/// or not, checked or refused, and the ones hosts sent that are still kept. Why not, when a
+/// folder cannot be listed: what is installed is then not known.
+pub(super) fn installed_ids_at(root: &Path) -> Result<Vec<String>, String> {
+    let mut ids = super::scan::names(root)?;
+    let received = root.join(mod_sync::RECEIVED_ROOT);
+    match std::fs::read_dir(&received) {
+        Ok(hosts) => {
+            for host in hosts.flatten().filter(|host| host.path().is_dir()) {
+                ids.extend(super::scan::names(&host.path())?);
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(format!(
+                "the folder {} cannot be listed: {e}",
+                received.display()
+            ));
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
 }
 
 /// The folder of the host `key`'s mods on disk.
@@ -255,10 +280,39 @@ fn store_at(
         let _ = std::fs::remove_dir_all(&place);
         return Err(format!("the mod {id} sent is refused: {why}"));
     }
+    mark_used(root);
     Ok(())
 }
 
-/// Hosts' folders past the most recent `HOSTS_KEPT` are removed (the one at `current` is never).
+/// The file in a host's folder whose time says when the host's mods were last used (a name the
+/// scan of the folder passes over).
+const USED_MARK: &str = ".used";
+
+/// Notes that the mods the host of the folder `host` sent are used now. A folder's own time
+/// changes only when a mod is written into it, so a host joined often whose mods never change
+/// would count as the oldest. Nothing when the host never sent a mod.
+fn mark_used(host: &Path) {
+    if host.is_dir()
+        && let Err(e) = std::fs::write(host.join(USED_MARK), b"")
+    {
+        log(&format!(
+            "the use of {} could not be noted: {e}",
+            host.display()
+        ));
+    }
+}
+
+/// When the mods in the host's folder `host` were last used: the mark's time, or the folder's
+/// own for a folder with no mark.
+fn last_used(host: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(host.join(USED_MARK))
+        .or_else(|_| std::fs::metadata(host))
+        .ok()?
+        .modified()
+        .ok()
+}
+
+/// Hosts' folders past the `HOSTS_KEPT` used last are removed (the one at `current` is never).
 fn prune_hosts(current: &Path) {
     let Some(parent) = current.parent() else {
         return;
@@ -269,7 +323,7 @@ fn prune_hosts(current: &Path) {
     let mut hosts: Vec<(std::time::SystemTime, PathBuf)> = listing
         .flatten()
         .filter(|e| e.path().is_dir() && e.path() != current)
-        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .filter_map(|e| Some((last_used(&e.path())?, e.path())))
         .collect();
     remove_oldest(&mut hosts);
 }
@@ -289,6 +343,7 @@ fn remove_oldest(hosts: &mut Vec<(std::time::SystemTime, PathBuf)>) {
 /// player's own mods of looks only. Why not, in words, when a mod of the offer cannot be in force
 /// as the host has it; then nothing has changed.
 pub fn begin(o: Owners<'static>, key: &str, offer: &Offer) -> Result<(), String> {
+    mark_used(&received_root(key)?);
     let received = scan_received(key)?;
     let (original, own_records) = {
         let guard = state();
@@ -800,6 +855,57 @@ mod tests {
         // The newest of the others stays, the oldest is gone.
         assert!(all.join(format!("h{}", HOSTS_KEPT + 2)).exists());
         assert!(!all.join("h0").exists());
+    }
+
+    /// A host joined again counts as used then, whenever its mods were written.
+    #[test]
+    fn the_mods_installed_are_the_players_and_the_ones_hosts_sent() {
+        let root = scratch("installed");
+        for folder in [
+            "own",
+            "refused",
+            ".received/h1/sent",
+            ".received/h2/other",
+            ".hidden",
+        ] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        std::fs::write(root.join("packed.zip"), b"").unwrap();
+        std::fs::write(root.join("notes.txt"), b"").unwrap();
+        std::fs::write(root.join(".received/h1/.used"), b"").unwrap();
+        assert_eq!(
+            installed_ids_at(&root).unwrap(),
+            ["other", "own", "packed", "refused", "sent"]
+        );
+        // No mods folder at all: nothing is installed, and that is known.
+        assert!(installed_ids_at(&root.join("none")).unwrap().is_empty());
+        // A folder that cannot be listed: not known.
+        assert!(installed_ids_at(&root.join("notes.txt")).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_hosts_folder_is_as_old_as_its_last_use() {
+        let all = scratch("hosts_used");
+        let host = all.join("h1");
+        // A host that never sent a mod has no folder, and none is made for the mark.
+        mark_used(&host);
+        assert!(!host.exists());
+        std::fs::create_dir_all(&host).unwrap();
+        mark_used(&host);
+        let mark = host.join(USED_MARK);
+        let then = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        std::fs::File::options()
+            .write(true)
+            .open(&mark)
+            .unwrap()
+            .set_modified(then)
+            .unwrap();
+        assert_eq!(last_used(&host), Some(then));
+        mark_used(&host);
+        assert!(last_used(&host).unwrap() > then);
+        // The mark is not a mod of the host's.
+        assert!(scan_received_at(&host, "h1", 0).unwrap().is_empty());
     }
 
     #[test]

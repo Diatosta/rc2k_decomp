@@ -1,0 +1,11 @@
+# As palavras do rali ligado, em português.
+name = "Rali ligado"
+description = "O construtor de estradas do rali ligado como programa construtor de percursos (as etapas de um rali unidas por estrada gerada), e o seu editor de ligações, um modo do editor de etapas."
+route_bar = "Barra do percurso"
+
+[damage]
+label = "Danos"
+stage = "Como uma etapa (um sexto)"
+third = "Um terço"
+half = "Metade"
+full = "Completos"

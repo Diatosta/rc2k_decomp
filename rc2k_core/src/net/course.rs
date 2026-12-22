@@ -42,7 +42,7 @@ impl Order {
     }
 
     /// The order in `bytes`; none when they are not one this game reads (another version, cut
-    /// short, bytes left over, too long).
+    /// short, bytes left over, too long, a stage past the most a rally has).
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         if bytes.len() > ORDER_MOST {
             return None;
@@ -57,10 +57,19 @@ impl Order {
         if rest.len() != u32::from_le_bytes(*len) as usize {
             return None;
         }
+        let drive = u32::from_le_bytes(*drive);
+        if drive as usize >= crate::mods::rally::STAGES {
+            return None;
+        }
+        // The length above is the frame's word; the record itself must end where it does.
+        let (record, after) = ProgramRecord::read(rest)?;
+        if !after.is_empty() {
+            return None;
+        }
         Some(Order {
-            drive: u32::from_le_bytes(*drive),
+            drive,
             fingerprint: Fingerprint(u64::from_le_bytes(*fingerprint)),
-            record: ProgramRecord::from_bytes(rest)?,
+            record,
         })
     }
 
@@ -295,6 +304,24 @@ mod tests {
         other[0] = VERSION + 1;
         assert_eq!(Order::from_bytes(&other), None);
         assert_eq!(Order::from_bytes(&vec![VERSION; ORDER_MOST + 1]), None);
+    }
+
+    /// What only another program would send: bytes after the record that its length counts in,
+    /// and a stage no rally has.
+    #[test]
+    fn bytes_after_the_record_and_a_stage_past_a_rallys_are_not_read() {
+        let mut longer = order().to_bytes();
+        longer.push(0);
+        let len_at = 1 + 4 + 8;
+        let len = u32::from_le_bytes(longer[len_at..len_at + 4].try_into().unwrap()) + 1;
+        longer[len_at..len_at + 4].copy_from_slice(&len.to_le_bytes());
+        assert_eq!(Order::from_bytes(&longer), None);
+        let last = crate::mods::rally::STAGES as u32 - 1;
+        for (drive, read) in [(last, true), (last + 1, false), (u32::MAX, false)] {
+            let mut bytes = order().to_bytes();
+            bytes[1..5].copy_from_slice(&drive.to_le_bytes());
+            assert_eq!(Order::from_bytes(&bytes).is_some(), read, "stage {drive}");
+        }
     }
 
     #[test]

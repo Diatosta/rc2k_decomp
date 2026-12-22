@@ -64,7 +64,7 @@ folder = "variants/cloud"
 | Key | Needed | Rule |
 | --- | --- | --- |
 | `id` | yes | Lower-case letters, digits, `_` and `-`; 1 to 48 characters; no id twice. |
-| `label` | yes | What the page shows: 1 to 200 characters, no control character. |
+| `label` | yes | What the page shows: 1 to 200 characters, no control character. It may be a key of the mod's texts, `text:<key>` ([Mod texts](Mod-texts)), as a choice's `label` may. |
 | `kind` | yes | `"switch"`, `"slider"` or `"choice"`. |
 | `default` | yes | One of the setting's values: `true` or `false`, a whole number, a choice's id. |
 | `min`, `max` | a slider | Whole numbers within 1 000 000 of zero, `min` less than `max`. |

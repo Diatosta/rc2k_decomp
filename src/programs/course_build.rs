@@ -116,8 +116,29 @@ pub fn start(
     files: Box<dyn Files>,
     limits: Limits,
 ) -> Result<Building, ProgramError> {
-    let running = Running::start(
+    start_on(
         crate::programs::runtime::standard(),
+        mod_id,
+        module,
+        api,
+        input,
+        files,
+        limits,
+    )
+}
+
+/// `start` on the engine `engine` (the game's own, or one a test compares with another).
+fn start_on(
+    engine: Arc<dyn crate::programs::runtime::ProgramRuntime + Send + Sync>,
+    mod_id: &str,
+    module: Vec<u8>,
+    api: u32,
+    input: Vec<u8>,
+    files: Box<dyn Files>,
+    limits: Limits,
+) -> Result<Building, ProgramError> {
+    let running = Running::start(
+        engine,
         Job {
             mod_id: mod_id.to_owned(),
             module,
@@ -132,6 +153,20 @@ pub fn start(
         mod_id: mod_id.to_owned(),
         running,
     })
+}
+
+/// `run` on the engine `engine`.
+#[cfg(test)]
+pub fn run_on(
+    engine: Arc<dyn crate::programs::runtime::ProgramRuntime + Send + Sync>,
+    mod_id: &str,
+    module: Vec<u8>,
+    api: u32,
+    input: Vec<u8>,
+    files: Box<dyn Files>,
+    limits: Limits,
+) -> Result<Built, ProgramError> {
+    start_on(engine, mod_id, module, api, input, files, limits)?.finish()
 }
 
 /// Runs the course builder to its end and checks what it returns (`start`, waited for).

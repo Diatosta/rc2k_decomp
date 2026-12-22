@@ -62,15 +62,9 @@ pub fn check_mode(mode: &ModeSpec, mod_id: &str) -> Result<(), Refusal> {
         "label",
         check_text("label", &mode.label, MAX_LABEL_CHARS, false, false),
     )?;
-    if mode.help.len() > MAX_EDITOR_HELP_BYTES {
-        return Err(Refusal::new(format!(
-            "has an editor mode {id} with a help text of {} bytes, more than the {MAX_EDITOR_HELP_BYTES} allowed",
-            mode.help.len()
-        )));
-    }
     within(
         "help",
-        check_text("help text", &mode.help, MAX_EDITOR_HELP_BYTES, true, true),
+        check_text("help text", &mode.help, MAX_EDITOR_HELP_CHARS, true, true),
     )?;
     // On a stage of the mod's own the editor's tools change the stage itself: nothing is taken
     // over there.
@@ -567,7 +561,7 @@ mod tests {
         for change in [
             (|m: &mut ModeSpec| m.label = String::new()) as fn(&mut ModeSpec),
             |m| m.label = "a\u{202E}b".into(),
-            |m| m.help = "x".repeat(MAX_EDITOR_HELP_BYTES + 1),
+            |m| m.help = "x".repeat(MAX_EDITOR_HELP_CHARS + 1),
             |m| {
                 let d = m.documents[0].clone();
                 m.documents.push(d);

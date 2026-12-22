@@ -51,7 +51,7 @@ kind = "interface"
 
 [[hud_pieces]]
 id = "route_bar"
-name = "Route bar"
+name = "text:route_bar"         # "Route bar", "Barra do percurso" (lang/)
 per_player = true
 default_on = true
 replaces = "progress_bar"

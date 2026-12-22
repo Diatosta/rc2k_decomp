@@ -19,6 +19,9 @@ One file for each check:
   stage page's picture of it is made with both markers.
 - `connected_overlay.rs`: no call of the join editor's overlay runs more instructions than a fraction of the
   allowance while a face is grabbed.
+- `engines_alike.rs`: every course the repository's mods build (the connected rally's twelve drives and the two
+  sample builders' rallies) is the same bytes on the interpreter and on the compiled engine, and has the hash a
+  file of another machine's run holds (`RC2K_COURSE_HASHES`), so an x86 and an ARM machine can be compared.
 - `connected_twins.rs`: twin faces (two drawn faces with the same corner points) in the connected courses.
 
 Most need a game install and the built programs (`tools/programs/build_mods.sh`), so they are marked ignored.

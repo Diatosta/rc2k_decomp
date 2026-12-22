@@ -513,7 +513,7 @@ pub struct ModeSpec {
     pub id: String,
     /// The mode's name on the editor's shelf, 1 to [`MAX_LABEL_CHARS`] characters.
     pub label: String,
-    /// What the editor's help shows for the mode: at most [`MAX_EDITOR_HELP_BYTES`] bytes, new
+    /// What the editor's help shows for the mode: at most [`MAX_EDITOR_HELP_CHARS`] characters, new
     /// lines allowed; may be empty.
     pub help: String,
     /// The course the mode works on.

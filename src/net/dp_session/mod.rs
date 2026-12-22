@@ -153,6 +153,9 @@ struct Shared {
     mods_failure: Option<String>,
     /// The host: the machines a mod is being sent to.
     transferring: std::collections::HashSet<u32>,
+    /// The host: the mods each machine has asked for since it joined (at most the offer's). A mod
+    /// is sent once to a connection; a machine that needs it again joins again.
+    mods_asked: HashMap<u32, Vec<String>>,
 }
 
 impl Shared {
@@ -308,6 +311,7 @@ impl Session {
                 unavailable: Vec::new(),
                 mods_failure: None,
                 transferring: Default::default(),
+                mods_asked: HashMap::new(),
             }),
             answered: Condvar::new(),
             stop: Arc::new(Closing::default()),

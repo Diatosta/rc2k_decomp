@@ -243,7 +243,7 @@ pub enum Leg {
 pub struct SeriesRally {
     /// The rally's name on the game's screens (the stage details, the stage pages, the results):
     /// a `text:` key of the mod's language files or the words themselves, 1 to
-    /// [`MAX_SERIES_NAME_BYTES`](crate::limits::MAX_SERIES_NAME_BYTES) bytes.
+    /// [`MAX_SERIES_NAME_CHARS`](crate::limits::MAX_SERIES_NAME_CHARS) characters.
     pub name: String,
     /// The picture of the rally's welcome screen, shown before its first stage as the game shows
     /// a rally's sponsor picture: a PNG of the mod's `programs/` folder, by its path in the mod
@@ -429,7 +429,7 @@ pub struct SeriesScores {
     pub key: String,
     /// The table's title on the best scores page, before the game's name of each page (the
     /// class, or the overall): a `text:` key of the mod's language files or the words, 1 to
-    /// [`MAX_SERIES_NAME_BYTES`](crate::limits::MAX_SERIES_NAME_BYTES) bytes. The words of the
+    /// [`MAX_SERIES_NAME_CHARS`](crate::limits::MAX_SERIES_NAME_CHARS) characters. The words of the
     /// player's language at the series' end are kept.
     pub title: String,
 }

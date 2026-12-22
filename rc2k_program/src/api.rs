@@ -418,11 +418,11 @@ impl fmt::Display for HostError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             HostError::BadRange => "a pointer and length outside the module's memory",
-            HostError::BadPath => "not a game path",
-            HostError::NotFound => "no such game file",
-            HostError::NotAllowed => "a file this kind of program may not read",
-            HostError::TooBig => "more than one call or the run may take",
-            HostError::Quota => "more calls than the run may make",
+            HostError::BadPath => "not a path the game takes",
+            HostError::NotFound => "nothing of that name",
+            HostError::NotAllowed => "not allowed to this program now",
+            HostError::TooBig => "more than the game takes or gives at once",
+            HostError::Quota => "more of these than a program may make or hold",
             HostError::BadArgument => "an argument the function does not take",
             HostError::NotKept => "something the game does not keep now",
         })
