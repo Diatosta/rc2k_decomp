@@ -474,7 +474,7 @@ mod tests {
         let why = refused(mode(), |m| m.places = Some(PlacesSpec::new("a\nb")));
         assert!(why.contains("places title"), "{why}");
         let why = refused(mode(), |m| {
-            m.places = Some(PlacesSpec::new("x".repeat(MAX_LABEL_CHARS + 1)))
+            m.places = Some(PlacesSpec::new("x".repeat(MAX_LABEL_CHARS + 1)));
         });
         assert!(why.contains("places title"), "{why}");
     }
