@@ -1,11 +1,10 @@
-//! Creates a file (replacing one that exists), writes a buffer to it, closes it. It fails if the
-//! open fails, if the write fails or writes less than asked, or if the close fails. It does not
-//! create missing folders.
+//! A file written whole: `write_file_from` puts a game file's new bytes in its place (replacing
+//! one that exists), `write_whole_atomic` does the same for a host path. Either way the bytes go
+//! to a new file beside the place and that file then takes it, so a write that is cut (the
+//! disk fills, the power goes, the program is ended) leaves the file that was there. Missing
+//! folders are not made.
 
 use crate::errors::BadInput;
-
-use crate::files::handle::GameFiles;
-pub use rc2k_core::files::io::WriteResult;
 
 /// Whether a file was written whole (a write that fails is not a refusal: the caller goes on).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,31 +13,42 @@ pub enum Written {
     Failed,
 }
 
-impl From<WriteResult> for Written {
-    fn from(result: WriteResult) -> Self {
-        if result.ok {
-            Written::Whole
-        } else {
+/// The game file `path` holding `data`, or why it could not be written: the file that was there
+/// is then as it was. The last file path is the resolved path when the write failed and none
+/// when it was done. Refuses what `resolve_path` refuses. A mod never replaces a file the game
+/// writes.
+pub fn write_file_or_why(path: &[u8], data: &[u8]) -> Result<std::io::Result<()>, BadInput> {
+    let resolved = crate::files::resolve_path::resolve_unmodded(path)?;
+    crate::files::state::set_last_file_path(Some(&resolved));
+    crate::remote::note_open(&resolved);
+    let written = write_whole_atomic(&crate::files::host_path(&resolved), data);
+    if written.is_ok() {
+        crate::files::state::set_last_file_path(None);
+    }
+    Ok(written)
+}
+
+/// `write_file_or_why` for a caller that goes on either way: the reason of a write that failed
+/// goes to the log.
+pub fn write_file_from(path: &[u8], data: &[u8]) -> Result<Written, BadInput> {
+    Ok(match write_file_or_why(path, data)? {
+        Ok(()) => Written::Whole,
+        Err(why) => {
+            crate::program_log::log(&format!(
+                "files: {} was not written: {why}",
+                crate::files::ansi_text(path)
+            ));
             Written::Failed
         }
-    }
+    })
 }
 
-/// The file written from `data`. Refuses what `resolve_path` refuses.
-pub fn write_file_from(path: &[u8], data: &[u8]) -> Result<WriteResult, BadInput> {
-    Ok(rc2k_core::files::io::write_file(
-        &mut GameFiles::new(),
-        path,
-        data,
-    )?)
-}
-
-/// `write_file` from the first `count` bytes of a buffer.
+/// `write_file_from` from the first `count` bytes of a buffer.
 pub fn write_file_from_buffer<const N: usize>(
     path: &[u8],
     from: &crate::memory::plain_buffer::PlainBuffer<N>,
     count: u32,
-) -> Result<WriteResult, BadInput> {
+) -> Result<Written, BadInput> {
     let data = from.read_at(0, count as usize, "a file's buffer")?;
     write_file_from(path, &data)
 }
@@ -232,6 +242,30 @@ mod tests {
         assert_eq!(std::fs::read(path.join("kept")).unwrap(), b"old");
         // A folder that is not there is not made.
         assert!(write_whole_atomic(&dir.join("none/list.toml"), b"new").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A game file is written through its resolved path, with nothing beside it; one whose place
+    /// cannot be taken (a folder is there) is told as failed and what was there stays.
+    #[cfg(unix)]
+    #[test]
+    fn a_game_file_is_written_whole_and_a_failed_write_keeps_what_was_there() {
+        let _guard = crate::test_support::test_lock();
+        let dir = folder("game");
+        std::fs::create_dir_all(dir.join("savegame/taken")).unwrap();
+        crate::files::redirect::add("savedata", &dir.to_string_lossy());
+        let written = write_file_from(b"savedata\\savegame\\one", b"first").unwrap();
+        assert_eq!(written, Written::Whole);
+        let written = write_file_from(b"savedata\\savegame\\one", b"second").unwrap();
+        assert_eq!(written, Written::Whole);
+        assert_eq!(std::fs::read(dir.join("savegame/one")).unwrap(), b"second");
+        assert!(crate::files::state::last_file_path().is_none());
+        let failed = write_file_from(b"savedata\\savegame\\taken", b"new").unwrap();
+        assert_eq!(failed, Written::Failed);
+        assert!(crate::files::state::last_file_path().is_some());
+        assert_eq!(names(&dir.join("savegame")), ["one", "taken"]);
+        crate::files::state::set_last_file_path(None);
+        crate::files::redirect::clear();
         std::fs::remove_dir_all(dir).unwrap();
     }
 
