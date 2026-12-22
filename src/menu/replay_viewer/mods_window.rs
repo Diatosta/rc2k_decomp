@@ -15,15 +15,8 @@ fn text(race: &Race) -> String {
         .as_ref()
         .map(|e| (e.rally.clone(), e.stage.clone()))
         .unwrap_or_default();
-    let (made_with, uses, needed_only) =
-        crate::race::open_viewed_replay::weigh_of(race, race.replay_work().header_stage);
-    let report = crate::mods::report(
-        &made_with,
-        rc2k_core::mods::record::Weigh::Race {
-            uses: &uses,
-            needed_only,
-        },
-    );
+    let weighing = crate::race::open_viewed_replay::weigh_of(race, race.replay_work().header_stage);
+    let report = crate::mods::report(&weighing.made_with, weighing.weigh());
     let rally = rally.map(|id| {
         let installed = crate::mods::rally_installed(&id);
         (id, installed)

@@ -1618,7 +1618,6 @@ pub fn needed_records(uses: &rc2k_core::mods::race_uses::Uses) -> Vec<ModRecord>
                 id: &record.id,
                 pieces,
                 depends,
-                plays_by_settings: !record.settings.is_empty(),
             },
         )
         .collect();
@@ -1649,17 +1648,13 @@ pub fn report(
     rc2k_core::mods::record::check_with(made_with, &installed_weighed(), weigh)
 }
 
-/// The mods of an older replay `made_with` that this install lacks and that cannot be weighed
-/// (`Report::unchecked`), by id: the player is asked before it is watched.
+/// The mods of a replay `made_with` that cannot be checked here (`Report::unchecked`), each
+/// with what is not known of it (`Report::questions`): the player is asked before it is watched.
 pub fn unchecked(
     made_with: &[ModRecord],
     weigh: rc2k_core::mods::record::Weigh<'_>,
 ) -> Vec<String> {
-    report(made_with, weigh)
-        .unchecked()
-        .iter()
-        .map(|r| r.id.to_string())
-        .collect()
+    report(made_with, weigh).questions()
 }
 
 /// What the mods installed say about a replay or a saved game made with `made_with`, weighed as

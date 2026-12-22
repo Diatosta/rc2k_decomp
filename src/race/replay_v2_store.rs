@@ -11,6 +11,12 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 pub struct V2 {
     pub ext: Option<Extension>,
     pub tail: Tail,
+    /// A kept build of the course the open replay's record names is here
+    /// (`programs::cache::kept_course`): its race is played on it.
+    pub course_kept: bool,
+    /// The player chose to watch the open replay though mods it used are not here as they were:
+    /// a course built again that is not the recorded one is played, not refused.
+    pub course_may_differ: bool,
 }
 
 impl V2 {
@@ -35,6 +41,8 @@ impl ReplayV2 {
             Mutex::new(V2 {
                 ext: None,
                 tail: Tail::new(),
+                course_kept: false,
+                course_may_differ: false,
             })
         }))
     }

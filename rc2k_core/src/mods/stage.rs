@@ -101,6 +101,9 @@ pub struct StageDef {
     /// The directions (`pace_file::Direction::key`) whose pace notes do not fit the stage's route
     /// and are left out: the stage is driven with its course's own there.
     pub pace_notes_left_out: Vec<String>,
+    /// Why the stage's times made for each timed place were left out (made for other splits):
+    /// the stage is driven with its fitted times, and the stage editor says so.
+    pub times_left_out: Option<String>,
 }
 
 /// What a stage's manifest may set over its base stage's: what the stage's page shows and the time
@@ -461,6 +464,7 @@ impl StageDef {
             base_track,
             details,
             pace_notes_left_out: Vec::new(),
+            times_left_out: None,
         })
     }
 

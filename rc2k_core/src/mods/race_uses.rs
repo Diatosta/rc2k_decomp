@@ -213,6 +213,41 @@ impl Uses {
     pub fn is_used(&self, id: &ModId, pieces: &[Piece]) -> bool {
         self.whole_mods.contains(id.as_str()) || pieces.iter().any(|p| self.uses(id, p))
     }
+
+    /// What of the mod `id` the race cannot be played without and `pieces` (its files here)
+    /// lack, in words: the stage of it the race was driven on, or a car of it in the race. None
+    /// when the race's own stage and cars are all there.
+    pub fn gone(&self, id: &ModId, pieces: &[Piece]) -> Option<String> {
+        let own = |c: &&ContentId| c.mod_id == *id;
+        if let Some(stage) = self.mod_stages.iter().find(own).filter(|c| {
+            !pieces
+                .iter()
+                .any(|p| matches!(p, Piece::Stage(n) if n == c.name()))
+        }) {
+            return Some(format!(
+                "its stage `{}` the race was driven on is gone",
+                stage.name()
+            ));
+        }
+        self.added_cars.iter().find(own).and_then(|car| {
+            (!pieces
+                .iter()
+                .any(|p| matches!(p, Piece::AddedCar(n) if n == car.name())))
+            .then(|| format!("its car `{}` that was in the race is gone", car.name()))
+        })
+    }
+
+    /// Whether all the race used of the mod `id` (by `pieces`) is the course its program built
+    /// and the rally that course was of: the replay keeps the course's hash and the rules it was
+    /// driven under, so a kept build of that course stands for those files.
+    pub fn only_for_course(&self, id: &ModId, pieces: &[Piece]) -> bool {
+        self.builder.as_deref() == Some(id.as_str())
+            && !self.whole_mods.contains(id.as_str())
+            && pieces
+                .iter()
+                .filter(|p| self.uses(id, p))
+                .all(|p| matches!(p, Piece::Builder | Piece::Rally(_)))
+    }
 }
 
 /// A mod as `needed` weighs it.
@@ -221,17 +256,16 @@ pub struct Weighed<'a> {
     pub pieces: &'a [Piece],
     /// The mods it needs (its manifest's `depends`).
     pub depends: &'a [ModId],
-    /// Whether it has settings that change play: such a mod is kept in every race, as nothing
-    /// tells which races a setting reaches.
-    pub plays_by_settings: bool,
 }
 
-/// The mods of `mods` that the race of `uses` needs: those it used a piece of or that have
-/// settings that change play, and every mod those need (among `mods`), in the order of `mods`.
+/// The mods of `mods` that the race of `uses` needs: those it used a piece of, and every mod
+/// those need. A setting changes play only through the files that bind it (a rally's `@id`, a
+/// variant's files), each a piece of its mod: a race that used none of them is not reached by
+/// it (among `mods`), in the order of `mods`.
 pub fn needed<'a>(mods: &[Weighed<'a>], uses: &Uses) -> Vec<&'a ModId> {
     let mut kept: BTreeSet<&ModId> = mods
         .iter()
-        .filter(|m| m.plays_by_settings || uses.is_used(m.id, m.pieces))
+        .filter(|m| uses.is_used(m.id, m.pieces))
         .map(|m| m.id)
         .collect();
     loop {
@@ -448,25 +482,21 @@ mod tests {
                 id: &pack,
                 pieces: &[],
                 depends: &[],
-                plays_by_settings: false,
             },
             Weighed {
                 id: &connected,
                 pieces: &connected_pieces,
                 depends: &depends,
-                plays_by_settings: false,
             },
             Weighed {
                 id: &track,
                 pieces: &track_pieces,
                 depends: &[],
-                plays_by_settings: false,
             },
             Weighed {
                 id: &looks,
                 pieces: &every,
                 depends: &[],
-                plays_by_settings: false,
             },
         ];
         assert_eq!(needed(&mods, &uses), [&pack, &connected, &looks]);
@@ -477,20 +507,35 @@ mod tests {
     }
 
     #[test]
-    fn a_mod_with_settings_that_change_play_is_kept_in_any_race() {
+    fn a_built_course_stands_for_the_builder_and_its_rally_only() {
         let mut ext = extension();
         ext.stage = None;
-        let uses = Uses::of(&ext, 41);
+        ext.rally = Some("connected:connected".parse().unwrap());
+        let mut uses = Uses::of(&ext, 41);
+        uses.builder = Some("connected".into());
         let connected = id("connected");
-        let pieces = [Piece::Builder, Piece::Rally("iom".into())];
-        let mut weighed = Weighed {
-            id: &connected,
-            pieces: &pieces,
-            depends: &[],
-            plays_by_settings: false,
-        };
-        assert!(needed(std::slice::from_ref(&weighed), &uses).is_empty());
-        weighed.plays_by_settings = true;
-        assert_eq!(needed(&[weighed], &uses), [&connected]);
+        let course_only = [Piece::Builder, Piece::Rally("connected".into())];
+        assert!(uses.only_for_course(&connected, &course_only));
+        // A file every race reads is not the course's.
+        let with_every = [Piece::Builder, Piece::Every];
+        assert!(!uses.only_for_course(&connected, &with_every));
+        // Nor is a mod whose program did not build the course.
+        assert!(!uses.only_for_course(&id("other"), &course_only));
+    }
+
+    #[test]
+    fn a_stage_or_car_the_race_had_that_is_gone_is_named() {
+        let mut uses = Uses::default();
+        uses.mod_stages.insert("track:glen".parse().unwrap());
+        uses.added_cars.insert("track:buggy".parse().unwrap());
+        let track = id("track");
+        let all = [Piece::Stage("glen".into()), Piece::AddedCar("buggy".into())];
+        assert_eq!(uses.gone(&track, &all), None);
+        let why = uses.gone(&track, &all[1..]).unwrap();
+        assert!(why.contains("stage `glen`"), "{why}");
+        let why = uses.gone(&track, &all[..1]).unwrap();
+        assert!(why.contains("car `buggy`"), "{why}");
+        // Another mod's stage is not this one's to lack.
+        assert_eq!(uses.gone(&id("other"), &[]), None);
     }
 }

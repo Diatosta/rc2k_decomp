@@ -177,8 +177,13 @@ pub enum Standing {
     Same,
     /// Not installed here (or refused by its checks).
     Missing,
-    /// Installed, but with other behaviour files (its version `here`).
-    Changed { here: Version },
+    /// Installed, but with other behaviour files (its version `here`); `gone`: what of it the
+    /// race cannot be played without that its files here lack (`Uses::gone`).
+    Changed { here: Version, gone: Option<String> },
+    /// Installed with other behaviour files (its version `here`), but all the race used of it is
+    /// the course its program built, and a kept build of that very course is here: the race
+    /// plays the same on it.
+    CourseKept { here: Version },
     /// Installed with another version but the same behaviour files, or with other files that
     /// only change looks: the race plays the same.
     Differs { here: Version },
@@ -191,14 +196,20 @@ impl Standing {
     /// Whether the race plays as it was made.
     pub fn plays_the_same(&self, record: &ModRecord) -> bool {
         match self {
-            Standing::Same | Standing::Differs { .. } | Standing::Unused { .. } => true,
+            Standing::Same
+            | Standing::Differs { .. }
+            | Standing::Unused { .. }
+            | Standing::CourseKept { .. } => true,
             Standing::Missing | Standing::Changed { .. } => !record.changes_play(),
         }
     }
 
     /// Whether the mod is there to be switched in for the replay.
     pub fn switchable(&self) -> bool {
-        matches!(self, Standing::Same | Standing::Differs { .. })
+        matches!(
+            self,
+            Standing::Same | Standing::Differs { .. } | Standing::CourseKept { .. }
+        )
     }
 }
 
@@ -218,6 +229,10 @@ pub struct Report {
     /// force, so one that is not here may be one its race never used. The player is asked
     /// (`unchecked`) instead of the replay being refused.
     pub may_ask: bool,
+    /// Whether a mod the race used whose files changed is asked about (a replay: the cars'
+    /// states it keeps every second put them right) instead of refusing, unless the race cannot
+    /// be played without what it lost.
+    pub ask_changed: bool,
 }
 
 /// What a file's mods are weighed against.
@@ -225,9 +240,14 @@ pub struct Report {
 pub enum Weigh<'a> {
     /// Every mod it keeps counts (a saved game, whose later races are not known yet).
     Every,
-    /// What its race used (`race_uses::Uses::of`), and whether the file keeps only the mods the
-    /// race needed (`Extension::needed_only`).
-    Race { uses: &'a Uses, needed_only: bool },
+    /// What its race used (`race_uses::Uses::of`), whether the file keeps only the mods the
+    /// race needed (`Extension::needed_only`), and whether a kept build of the course the race
+    /// was built on (the hash its record names) is here.
+    Race {
+        uses: &'a Uses,
+        needed_only: bool,
+        course_kept: bool,
+    },
 }
 
 /// A mod installed here as a replay's are weighed against it: its record, the pieces of its files
@@ -272,10 +292,6 @@ fn needed_here(replay: &[ModRecord], installed: &[Installed], uses: &Uses) -> BT
             // A mod the replay does not name is there only as another's need.
             pieces: if named(&h) { &h.pieces } else { &[] },
             depends: &h.depends,
-            // The settings it played with, as the replay names them.
-            plays_by_settings: replay
-                .iter()
-                .any(|r| r.id == h.record.id && !r.settings.is_empty()),
         })
         .collect();
     needed(&weighed, uses).into_iter().cloned().collect()
@@ -287,11 +303,18 @@ pub fn check_with(replay: &[ModRecord], installed: &[Installed], weigh: Weigh<'_
         Weigh::Race {
             uses,
             needed_only: false,
+            ..
         } => (Some(needed_here(replay, installed, uses)), true),
         Weigh::Race {
             needed_only: true, ..
         }
         | Weigh::Every => (None, false),
+    };
+    let race = match weigh {
+        Weigh::Race {
+            uses, course_kept, ..
+        } => Some((uses, course_kept)),
+        Weigh::Every => None,
     };
     let lines = replay
         .iter()
@@ -303,10 +326,20 @@ pub fn check_with(replay: &[ModRecord], installed: &[Installed], weigh: Weigh<'_
                         here: h.record.version,
                     }
                 }
-                Some(Installed { record: h, .. }) => {
+                Some(Installed {
+                    record: h, pieces, ..
+                }) => {
                     let behaviour = record.changes_play() || h.changes_play();
                     if behaviour && h.fingerprint != record.fingerprint {
-                        Standing::Changed { here: h.version }
+                        match race {
+                            Some((uses, true)) if uses.only_for_course(&h.id, pieces) => {
+                                Standing::CourseKept { here: h.version }
+                            }
+                            _ => Standing::Changed {
+                                here: h.version,
+                                gone: race.and_then(|(uses, _)| uses.gone(&h.id, pieces)),
+                            },
+                        }
                     } else if h.version != record.version {
                         Standing::Differs { here: h.version }
                     } else {
@@ -320,7 +353,11 @@ pub fn check_with(replay: &[ModRecord], installed: &[Installed], weigh: Weigh<'_
             }
         })
         .collect();
-    Report { lines, may_ask }
+    Report {
+        lines,
+        may_ask,
+        ask_changed: race.is_some(),
+    }
 }
 
 impl Report {
@@ -334,7 +371,14 @@ impl Report {
                 return None;
             }
             Some(match &line.standing {
-                Standing::Changed { here } => format!(
+                Standing::Changed {
+                    here,
+                    gone: Some(gone),
+                } => format!(
+                    "the replay was made with the mod `{}` {}, and in its files here (version {here}) {gone}",
+                    record.id, record.version
+                ),
+                Standing::Changed { here, gone: None } => format!(
                     "the replay was made with the mod `{}` {}, but its files here (version {here}) play differently",
                     record.id, record.version
                 ),
@@ -348,18 +392,37 @@ impl Report {
 
     /// Whether `line` is a mod the player is asked about instead of the replay being refused.
     fn asked(&self, line: &Line) -> bool {
-        self.may_ask && line.standing == Standing::Missing
+        match &line.standing {
+            Standing::Missing => self.may_ask,
+            Standing::Changed { gone: None, .. } => self.ask_changed,
+            _ => false,
+        }
     }
 
-    /// The mods that change play the replay keeps and this install lacks (not installed, or
-    /// refused by their checks), when they cannot be weighed: an older replay's, which may not
-    /// have been used by its race. The player is asked whether to watch it anyway; it may play
-    /// differently, which its own checks then tell.
+    /// The mods that change play the replay keeps and that cannot be checked here: missing
+    /// (not installed, or refused by their checks) from an older replay, which may not have been
+    /// used by its race, or used by the race and with other files here. The player is asked
+    /// whether to watch it anyway; it may play differently, which its own checks then tell.
     pub fn unchecked(&self) -> Vec<&ModRecord> {
         self.lines
             .iter()
             .filter(|line| !line.standing.plays_the_same(&line.record) && self.asked(line))
             .map(|line| &line.record)
+            .collect()
+    }
+
+    /// The mods `unchecked` names, each with what is not known of it, for the question.
+    pub fn questions(&self) -> Vec<String> {
+        self.lines
+            .iter()
+            .filter(|line| !line.standing.plays_the_same(&line.record) && self.asked(line))
+            .map(|line| match &line.standing {
+                Standing::Changed { here, .. } => format!(
+                    "`{}` {} (version {here} here, with other files)",
+                    line.record.id, line.record.version
+                ),
+                _ => format!("`{}` {} (not here)", line.record.id, line.record.version),
+            })
             .collect()
     }
 
@@ -369,12 +432,16 @@ impl Report {
     }
 
     /// The mods to have in force for the replay, in the replay's order: those of its mods that are
-    /// installed (a mod of looks only that is not is left out). The player's own list is set
-    /// aside meanwhile. Nothing for a replay made with no mod.
+    /// installed (a mod of looks only that is not is left out), those with other files here
+    /// included when the player is asked about them. The player's own list is set aside
+    /// meanwhile. Nothing for a replay made with no mod.
     pub fn switch_in(&self) -> Vec<ModId> {
         self.lines
             .iter()
-            .filter(|line| line.standing.switchable())
+            .filter(|line| {
+                line.standing.switchable()
+                    || (matches!(line.standing, Standing::Changed { .. }) && self.asked(line))
+            })
             .map(|line| line.record.id.clone())
             .collect()
     }
@@ -427,7 +494,10 @@ pub fn describe(report: &Report, rally: Option<(&ContentId, bool)>) -> Vec<Strin
         let here = match standing {
             Standing::Same => "installed here, the same".to_string(),
             Standing::Missing => "not installed here".to_string(),
-            Standing::Changed { here } => format!("version {here} here, with other files"),
+            Standing::Changed { here, .. } => format!("version {here} here, with other files"),
+            Standing::CourseKept { here } => format!(
+                "version {here} here, with other files; the course the race was built on is kept here"
+            ),
             Standing::Differs { here } => format!("version {here} here (plays the same)"),
             Standing::Unused { here } => {
                 format!("version {here} here, which decides nothing this race used: left out")
@@ -460,12 +530,8 @@ pub fn describe(report: &Report, rally: Option<(&ContentId, bool)>) -> Vec<Strin
     match report.refusal() {
         Some(why) => out.push(format!("It cannot be played here: {why}.")),
         None if !unchecked.is_empty() => out.push(format!(
-            "Not installed here, so not known to be unused by its race: {}. It can be watched without them, and may then play differently.",
-            unchecked
-                .iter()
-                .map(|r| r.id.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
+            "Not here as the race had them: {}. It can be watched anyway, and may then play differently.",
+            report.questions().join(", ")
         )),
         None => out.push(
             "It is played with exactly the mods it needs, whatever is switched on.".into(),
@@ -765,6 +831,7 @@ mod tests {
         let old = Weigh::Race {
             uses: &uses,
             needed_only: false,
+            course_kept: false,
         };
         let report = check_with(&replay, &here, old);
         assert_eq!(
@@ -777,53 +844,89 @@ mod tests {
         // What the race needs is switched in: the builder and what it depends on.
         let ids: Vec<String> = report.switch_in().iter().map(ToString::to_string).collect();
         assert_eq!(ids, ["connected", "pack"]);
-        // The same mod used by the race and changed still refuses.
+        // The same mod used by the race and changed is asked about, and switched in when the
+        // player watches anyway; with a kept build of the race's course it plays the same.
         let mut built = here.clone();
         built[0].record.fingerprint = Fingerprint(7);
-        assert!(
-            check_with(&replay, &built, old)
-                .refusal()
-                .unwrap()
-                .contains("connected")
+        let report = check_with(&replay, &built, old);
+        assert_eq!(report.refusal(), None);
+        let asked: Vec<&str> = report.unchecked().iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(asked, ["connected"]);
+        assert!(report.questions()[0].contains("with other files"));
+        let ids: Vec<String> = report.switch_in().iter().map(ToString::to_string).collect();
+        assert_eq!(ids, ["connected", "pack"]);
+        let kept = Weigh::Race {
+            uses: &uses,
+            needed_only: false,
+            course_kept: true,
+        };
+        let report = check_with(&replay, &built, kept);
+        assert_eq!(
+            report.lines[0].standing,
+            Standing::CourseKept {
+                here: cars("x", 0).version
+            }
         );
-        // A newer replay keeps only what its race needed: a change refuses as before.
+        assert!(report.playable());
+        // A newer replay keeps only what its race needed: each of those changed is asked about.
         let new = Weigh::Race {
             uses: &uses,
             needed_only: true,
+            course_kept: false,
         };
-        assert!(
-            check_with(&replay, &here, new)
-                .refusal()
-                .unwrap()
-                .contains("track_mod")
-        );
+        let report = check_with(&replay, &here, new);
+        assert_eq!(report.refusal(), None);
+        let asked: Vec<&str> = report.unchecked().iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(asked, ["track_mod"]);
+        // A mod whose stage the race was driven on is gone refuses, naming it.
+        let mut on_stage = Uses::default();
+        on_stage
+            .mod_stages
+            .insert("track_mod:mod-track".parse().unwrap());
+        let stage_race = Weigh::Race {
+            uses: &on_stage,
+            needed_only: true,
+            course_kept: false,
+        };
+        let mut no_stage = here.clone();
+        no_stage[1].pieces = vec![Piece::Rally("mod_rally".into())];
+        let why = check_with(&replay, &no_stage, stage_race)
+            .refusal()
+            .unwrap();
+        assert!(why.contains("its stage `mod-track`"), "{why}");
         // A saved game weighs every mod.
         assert!(check_with(&replay, &here, Weigh::Every).refusal().is_some());
     }
 
     #[test]
-    fn an_older_replay_of_a_game_stage_keeps_a_mod_whose_settings_played() {
-        // A game stage raced with the connected mod's damage setting: the setting decided the
-        // race though no file of the mod did.
+    fn a_setting_reaches_a_race_only_through_the_files_that_bind_it() {
+        // A game stage raced with the connected mod's damage setting in force: the setting is
+        // bound only in the mod's own rally, which the race was not in.
         let mut played = cars("connected", 1);
         played.settings = vec![("damage".to_owned(), "third".to_owned())];
-        let replay = [played.clone()];
+        let replay = [played];
         let mut uses = Uses::default();
         uses.game_stages.insert(41);
         let old = Weigh::Race {
             uses: &uses,
             needed_only: false,
+            course_kept: false,
         };
-        let changed = [installed(cars("connected", 7), &[Piece::Builder], &[])];
-        assert!(
-            check_with(&replay, &changed, old)
-                .refusal()
-                .unwrap()
-                .contains("connected")
-        );
-        // With no setting it played, the same change is passed over.
-        let plain = [cars("connected", 1)];
-        assert!(check_with(&plain, &changed, old).playable());
+        let pieces = [Piece::Builder, Piece::Rally("connected".into())];
+        let changed = [installed(cars("connected", 7), &pieces, &[])];
+        let report = check_with(&replay, &changed, old);
+        assert!(report.playable(), "{:?}", report.refusal());
+        assert!(report.switch_in().is_empty());
+        // In the rally that binds it, the mod changed is asked about.
+        uses.rally = Some("connected:connected".parse().unwrap());
+        let in_rally = Weigh::Race {
+            uses: &uses,
+            needed_only: false,
+            course_kept: false,
+        };
+        let report = check_with(&replay, &changed, in_rally);
+        assert_eq!(report.refusal(), None);
+        assert_eq!(report.unchecked().len(), 1);
     }
 
     #[test]
@@ -837,6 +940,7 @@ mod tests {
             Weigh::Race {
                 uses: &uses,
                 needed_only: false,
+                course_kept: false,
             },
         );
         assert_eq!(old.refusal(), None);
@@ -851,6 +955,7 @@ mod tests {
             Weigh::Race {
                 uses: &uses,
                 needed_only: true,
+                course_kept: false,
             },
         );
         assert!(new.refusal().unwrap().contains("gone"));

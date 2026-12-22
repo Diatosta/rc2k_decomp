@@ -232,9 +232,10 @@ set up with: the stage it was driven on (a stage of a mod, or the game's stage w
 lists, sections and pictures of it), the rally of a mod it was in, the course builder that built its course
 and the stages that course is made of, the cars in it (a car a mod patches or adds), a look a program gave
 it, and every mod whose files are read by every race (a replaced table, a model, a sound, a picture of the
-game: any file not known to belong to one of those). A mod with a setting that changes play (as its
-value is set then) is kept in every race, as nothing tells which races the setting reaches. Every mod a kept
-mod needs (`depends`) is kept too.
+game: any file not known to belong to one of those). A setting reaches a race only through the files that
+bind it (a rally's `@id`, the files of a variant), so a mod is not kept for its settings in a race that used
+none of those (the connected rally's `damage`, bound in its own rally, does not reach a race on a game
+stage). Every mod a kept mod needs (`depends`) is kept too.
 A mod that only adds what the race did not use (another stage, a rally the race was not in, a car nobody
 drove) is not kept: changing it, switching it off or taking it away leaves the replay playable. A replay
 of a race that needed no mod is the game's own file. The race's log says which mods it left out (`mods:
@@ -260,22 +261,35 @@ known yet, so no mod can be called unused.
 - A replay is watched with the menus as they are; only the files of the race change. A saved game's
   championship switches the menus too. A replay watched in a loaded championship gives the
   championship's mods back when it is left; the player's own list comes back with the championship's end.
-- It is **refused**, with the mod named, only when a mod that changes play is not installed, or its
-  behaviour files differ. A mod of looks only that is not installed is left out.
+- A mod the race used whose behaviour files differ here is **asked about**: "What this replay's race
+  had is not all here as it was: `mod` 1.3.0 (version 1.3.0 here, with other files). Watch it anyway?"
+  On Yes it is switched in as it is now and the replay is watched; the cars' states the replay keeps every
+  second put them right, but what they drive on may differ. It is **refused**, naming the mod and what it
+  lacks, only when the stage the race was driven on or a car of the race is gone from the mod. A mod of
+  looks only that is not installed is left out.
+- **A built course stands for its program's files.** A race on a course a mod's program built keeps the
+  course's hash and the rules it was driven under. When a kept build of that very course is here
+  (`var/cache/programs`, whatever program or files made it), the course is played from it, and the
+  builder's mod whose files changed counts as the same (the checker: "the course the race was built on is
+  kept here") as long as all the race used of it is its course and its rally. When none is kept and the
+  builder's files or the game's program host changed, the player is asked as above; on Yes the course is
+  built again, and a course that is not the recorded one is told in the log and played. A course built
+  from the same files that is not the recorded one (the joins or other hand work changed since) is asked
+  about when it is built.
 - **A replay made before** replays kept only the mods their race needed keeps every mod that was in force.
   Each is weighed when it is watched: one that is installed (on, off or changed) and whose files now decide
   nothing the replay names is passed over, neither checked nor switched in, so editing a stage mod does not
   stop the replay of a race on another rally. One that is not installed, or refused by its checks, cannot be
-  weighed: the player is asked ("This replay was made with mods that are not here: ... Watch it anyway?"),
-  and on Yes it is watched without them; the replay's own checks (the built course's hash, the states its
+  weighed: the player is asked as above ("`mod` 1.0.0 (not here)"), and on Yes it is watched without
+  them; the replay's own checks (the built course's hash, the states its
   frames keep) then tell if it plays differently. A mod the replay's race used must still be as it was.
 - The values of a mod's settings that change play are the replay's own while it is played. A value the
   installed mod does not allow refuses it, naming the mod and the setting.
 - A replay made on a stage of a mod, or on a stage a mod's edit list changed, is played with that mod in
   force even if the player's list has another mod that edits the same stage: the other is switched out for
   the replay.
-- A replay of a race on a built course builds the course again and compares it
-  ([Course builders](Program-course-builders#replays)).
+- A replay of a race on a built course plays a kept build of its course, or builds the course again and
+  compares it ([Course builders](Program-course-builders#replays)).
 - A replay of a race with a mod that changes play has the version `0x00020001`, so an older game refuses
   it. A saved game with one is written in this game's own format only.
 - A race on a mod's rally or stage keeps the content id (`mod:rally`, `mod:stage`).

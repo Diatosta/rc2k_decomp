@@ -277,6 +277,8 @@ struct Opening {
     new_stage: bool,
     /// What the stage of a mod sets itself over its base stage's.
     details: rc2k_core::mods::stage::StageDetails,
+    /// Why the stage's times made for each timed place were left out when the mod was read.
+    times_left_out: Option<String>,
     /// The stages a new stage may take its look from (`NewStageForm::looks`).
     looks: Vec<(u32, String)>,
     /// The mode of a mod and its target, when the course is one the mod's program builds.
@@ -338,6 +340,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         stages: drive_stages,
         document: None,
         expect: None,
+        may_differ: false,
         rules: rc2k_core::mods::rally::ResolvedRules {
             damage: rc2k_core::mods::rally::Damage::AsStage,
             tyres: false,
@@ -355,6 +358,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         mod_id: Some(request.mod_id.clone()),
         new_stage: false,
         details: Default::default(),
+        times_left_out: None,
         looks: Vec::new(),
         program: Some(request.clone()),
     })
@@ -483,10 +487,10 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
             opening
         } else {
             let new_stage = choice == list::Choice::New;
-            let (stage, target, mod_id, details) = match choice {
+            let (stage, target, mod_id, details, times_left_out) = match choice {
                 list::Choice::Game(course) => {
                     LOOK.store(course, Ordering::Relaxed);
-                    (course, Target::Edits, None, Default::default())
+                    (course, Target::Edits, None, Default::default(), None)
                 }
                 // A new stage's page starts with no description, not the base stage's text.
                 list::Choice::New => (
@@ -497,6 +501,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                         description: Some(String::new()),
                         ..Default::default()
                     },
+                    None,
                 ),
                 list::Choice::Mode(_) => {
                     return Err(crate::errors::BadInput(
@@ -531,6 +536,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                                 .filter(|_| !made.length_from_route),
                             ..made.def.details.clone()
                         },
+                        made.def.times_left_out.clone(),
                     )
                 }
             };
@@ -545,6 +551,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                 mod_id,
                 new_stage,
                 details,
+                times_left_out,
                 looks,
                 program: None,
             }
@@ -862,7 +869,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         stage,
         target: target.clone(),
         form: NewStageForm::default(),
-        details: super::details_ui::State::of(&opening.details).made_for(opened_places.as_deref()),
+        details: super::details_ui::State::of(&opening.details)
+            .made_for(opened_places.as_deref())
+            .left_out_at_read(opening.times_left_out.clone()),
         details_save: false,
         pictures: Default::default(),
         measure: Default::default(),

@@ -681,7 +681,9 @@ fn stages_of(
                 .map_err(|why| format!("{manifest}: {why}"))?;
             def.details = details;
             if let Some(left_out) = left_out {
-                left.push(format!("{manifest}: {}", left_out.text()));
+                let why = left_out.text();
+                left.push(format!("{manifest}: {why}"));
+                def.times_left_out = Some(why);
             }
             if let Some(why) = own_picture_problem(id, course, keyed) {
                 return Err(format!("{course_key}: {why}"));

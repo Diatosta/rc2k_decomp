@@ -137,6 +137,8 @@ pub fn open_viewed_replay(
         let mut v2 = replay.v2().lock();
         v2.ext = None;
         v2.tail = rc2k_core::race::replay_v2::Tail::new();
+        v2.course_kept = false;
+        v2.course_may_differ = false;
     }
     if own {
         let len = shared
@@ -158,30 +160,56 @@ pub fn open_viewed_replay(
             }
             return failed("its extension does not read");
         };
-        replay.v2().lock().ext = Some(extension);
+        // A race on a course a program built plays on a kept build of that very course when
+        // one is here, whatever changed in the program's mod since.
+        let course_kept = extension
+            .program
+            .as_ref()
+            .is_some_and(|p| crate::programs::cache::kept_course(&p.course).is_some());
+        let mut v2 = replay.v2().lock();
+        v2.ext = Some(extension);
+        v2.course_kept = course_kept;
     }
-    // The mods the replay's race needed must be installed as they were: it plays with exactly
-    // those. An older replay's mod that is missing may be one its race never used: the player is
-    // asked, and the replay's own checks tell a difference.
+    // The mods the replay's race needed are played with, and only those. One that is not here
+    // as it was (an older replay's missing mod, which may be one its race never used, or a mod
+    // the race used whose files changed) is asked about, and the replay's own checks tell a
+    // difference; one whose stage or car the race had is gone refuses.
     let stage_word = shared.replays().header.get_u32(CARS_AT);
-    let (made_with, uses, needed_only) = weigh_of(race, stage_word);
-    let weigh = Weigh::Race {
-        uses: &uses,
-        needed_only,
-    };
-    if let Some(why) = crate::mods::refusal(&made_with, weigh) {
+    let weighing = weigh_of(race, stage_word);
+    let weigh = weighing.weigh();
+    let made_with = &weighing.made_with;
+    if let Some(why) = crate::mods::refusal(made_with, weigh) {
         crate::program_log::log(&format!("replay refused: {why}"));
         crate::race::close_viewed_replay::close_viewed_replay(race)?;
         return Ok(Opened::Refused(why));
     }
-    let unchecked = crate::mods::unchecked(&made_with, weigh);
-    if !unchecked.is_empty() && !watch_unchecked(&unchecked) {
+    let mut unchecked = crate::mods::unchecked(made_with, weigh);
+    if let Some(why) = race
+        .replay
+        .v2()
+        .lock()
+        .ext
+        .as_ref()
+        .and_then(|e| e.program.as_ref())
+        .filter(|_| !weighing.course_kept)
+        .and_then(|p| p.check_host().err())
+    {
+        unchecked.push(format!("its course {why}"));
+    }
+    if !unchecked.is_empty() {
+        if !watch_unchecked(&unchecked) {
+            crate::program_log::log(&format!(
+                "replay not watched: not here as its race had them: {}",
+                unchecked.join(", ")
+            ));
+            crate::race::close_viewed_replay::close_viewed_replay(race)?;
+            return Ok(Opened::Missing);
+        }
         crate::program_log::log(&format!(
-            "replay not watched: its mods {} are not here to be checked",
+            "replay watched though not here as its race had them: {}",
             unchecked.join(", ")
         ));
-        crate::race::close_viewed_replay::close_viewed_replay(race)?;
-        return Ok(Opened::Missing);
+        race.replay.v2().lock().course_may_differ = true;
     }
     // The index is the file's last bytes: 0x3850 bytes in the old format; in the own one the usual
     // index (`BASE_BLOCKS` blocks), or the long one a replay of more blocks has, whose trailer
@@ -254,7 +282,7 @@ pub fn open_viewed_replay(
     crate::race::replay_patches::apply_replay_patches(race)?;
     // From here the race's files are read: the replay's own mods are in force until the viewer
     // is tidied away (`viewer_tidy_stage`).
-    crate::mods::enter_race(&made_with, weigh)?;
+    crate::mods::enter_race(made_with, weigh)?;
     // A car a mod adds is there, in the mods the replay brought.
     if let Some(ext) = replay.v2().lock().ext.as_ref() {
         for car in &ext.cars {
@@ -294,22 +322,45 @@ fn own_index_size(file: FileId) -> (u32, u32, u32) {
     }
 }
 
-/// The mods the open replay keeps, what its race used (on the header's stage `stage_word`) and
-/// whether it keeps only the mods its race needed.
-pub(crate) fn weigh_of(
-    race: &Race,
-    stage_word: u32,
-) -> (Vec<rc2k_core::mods::record::ModRecord>, Uses, bool) {
-    race.replay
-        .v2()
-        .lock()
-        .ext
+/// How the open replay's mods are weighed (`weigh_of`).
+#[derive(Default)]
+pub(crate) struct Weighing {
+    /// The mods the replay keeps.
+    pub made_with: Vec<rc2k_core::mods::record::ModRecord>,
+    /// What its race used.
+    pub uses: Uses,
+    /// Whether it keeps only the mods its race needed.
+    pub needed_only: bool,
+    /// Whether a kept build of its race's built course is here.
+    pub course_kept: bool,
+}
+
+impl Weighing {
+    pub fn weigh(&self) -> Weigh<'_> {
+        Weigh::Race {
+            uses: &self.uses,
+            needed_only: self.needed_only,
+            course_kept: self.course_kept,
+        }
+    }
+}
+
+/// How the open replay's mods are weighed, its race on the header's stage `stage_word`.
+pub(crate) fn weigh_of(race: &Race, stage_word: u32) -> Weighing {
+    let v2 = race.replay.v2().lock();
+    v2.ext
         .as_ref()
-        .map(|e| (e.mods.clone(), Uses::of(e, stage_word), e.needed_only))
+        .map(|e| Weighing {
+            made_with: e.mods.clone(),
+            uses: Uses::of(e, stage_word),
+            needed_only: e.needed_only,
+            course_kept: v2.course_kept,
+        })
         .unwrap_or_default()
 }
 
-/// Whether the player watches a replay whose mods `unchecked` (ids) are not here to be checked:
+/// Whether the player watches a replay of which `unchecked` (its mods, each with what is not known
+/// of it, and what else of its race is not here as it was) cannot be checked:
 /// asked, No to begin with.
 fn watch_unchecked(unchecked: &[String]) -> bool {
     crate::error_dialog::ask_yes_text(

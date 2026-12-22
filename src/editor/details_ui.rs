@@ -89,6 +89,10 @@ pub struct State {
     /// is set. A save leaves them out of the stage while the course's places are not these
     /// (`stage_timing::fit_for_save`), and an undo that brings the places back has them saved.
     pub times_places: Option<Vec<u32>>,
+    /// Why the stage's times made for each timed place were left out when the mod was read (made
+    /// for other splits): they are not among the fields, so the next save writes the stage
+    /// without them; told above the times and by that save, then forgotten.
+    pub times_left_out: Option<String>,
     /// Whether the table of all the rivals' times is shown, and the row being typed in it.
     pub table: bool,
     pub editing: Option<(u32, Vec<String>)>,
@@ -234,6 +238,7 @@ impl State {
             }),
             measured: details.measured.clone(),
             times_places: None,
+            times_left_out: None,
             table: false,
             editing: None,
             base: None,
@@ -245,6 +250,12 @@ impl State {
     /// course they were read with).
     pub fn made_for(mut self, ways: Option<&[f64]>) -> Self {
         self.follow_places(ways);
+        self
+    }
+
+    /// The same, with why the stage's per-place times were left out when the mod was read.
+    pub fn left_out_at_read(mut self, why: Option<String>) -> Self {
+        self.times_left_out = why;
         self
     }
 
@@ -1049,6 +1060,14 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
 /// those they were made for: told above the times, with a way to keep them for the places as they
 /// are (when there are as many).
 fn splits_changed_note(ui: &Ui, editor: &mut Editor, now: Option<&[f64]>) {
+    if let Some(why) = &editor.details.times_left_out {
+        ui.text_colored(
+            WARNING,
+            format!(
+                "When the mod was read: {why}. Those times are not in the fields, and a save writes the stage without them."
+            ),
+        );
+    }
     let (Some(then), Some(now)) = (editor.details.places_then(), now) else {
         return;
     };
@@ -1484,5 +1503,16 @@ mod tests {
         state.fastest[2] = "3000".to_owned();
         state.follow_places(Some(&[700.0, 900.0, 1500.0]));
         assert_eq!(state.times_places, Some(vec![700, 900, 1500]));
+    }
+
+    #[test]
+    fn times_left_out_when_the_mod_was_read_are_remembered_and_not_among_the_fields() {
+        let why = "the fastest times left out: they are for 14 timed places".to_owned();
+        let state = State::of(&StageDetails::default())
+            .made_for(Some(&[400.0, 900.0]))
+            .left_out_at_read(Some(why.clone()));
+        assert_eq!(state.times_left_out, Some(why));
+        assert!(!state.per_place_set());
+        assert_eq!(state.times_places, None);
     }
 }

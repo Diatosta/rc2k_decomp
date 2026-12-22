@@ -150,6 +150,32 @@ fn lookup_in(
     }
 }
 
+/// The output block of a kept build whose course is `course` (`Digest::of` the block), whatever
+/// inputs and files it was built from: a replay's course found here though the program or its
+/// files changed since. The builds are few (`cache::MOST_BUILDS`), each read and hashed.
+pub fn kept_course(course: &Digest) -> Option<Vec<u8>> {
+    let started = std::time::Instant::now();
+    let entries = std::fs::read_dir(folder()).ok()?;
+    let found = entries.flatten().find_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        let stem = name.strip_suffix(&format!(".{}", cache::BUILD_EXTENSION))?;
+        let key = CacheKey(Digest::from_hex(stem)?);
+        let output = cache::decode_build(&read_file(&entry.path())?, &key).ok()?;
+        (Digest::of(&output) == *course).then_some(output)
+    });
+    crate::program_log::log(&format!(
+        "programs::cache: a kept build of the course {} {} ({} ms)",
+        course.prefix(8),
+        if found.is_some() {
+            "is here"
+        } else {
+            "is not here"
+        },
+        started.elapsed().as_millis()
+    ));
+    found
+}
+
 /// Keeps a build: its result, then the list of reads that leads to it, and lets go of the files
 /// past the cache's limits. A failure to write is logged and the build is not kept.
 pub fn store(inputs: &InputsKey, reads: &[ReadFile], output: &[u8]) {

@@ -277,7 +277,10 @@ A race on a built course is recorded as any race is, with one more section in th
 mod, the rally, the module's hash, the API version and host revision, the arguments, the stages with their
 ways, and the SHA-256 of the program's output. A replay holds no course bytes.
 
-Playing it builds the course again, or reads the kept build, and refuses with the reason when:
+Playing it first looks for a kept build whose output has that hash, among all those in `var/cache/programs`
+(whatever module, inputs or files made it): one found is played, and nothing below is asked. Otherwise it
+builds the course again, or reads the kept build of the inputs as they are now, and refuses with the reason
+when:
 
 | Reason shown | Cause |
 | --- | --- |
@@ -286,11 +289,18 @@ Playing it builds the course again, or reads the kept build, and refuses with th
 | `was made with another revision of the game's program host ...` | The game's side of the API changed. |
 | `was made on a course that the program of <mod> built from other files ...` | The stages, models or the mod's data are not what they were. |
 
+Instead of the last three the player is asked whether to watch it anyway: when the replay is opened (the
+builder's mod has other files than the race had, or the host revision changed, and no kept build of the
+course is here), or else when the course built is not the recorded one (the same files build another
+course: a document's hand work changed since). On Yes the difference is told in the log (`... ; played as
+the player chose`) and the course built now is played; on No it is refused as above.
+
 A replay with a `PROG` section has the modded version number, so a game that does not know it refuses the
 file. The format is on [Replay files](Replay-files).
 
-Since the module is in the mod's fingerprint, a new build of the builder is another mod to replays, saved
-games, records and network games ([Mods in play](Mods-in-play)). Keep the module of a released version.
+Since the module is in the mod's fingerprint, a new build of the builder is another mod to saved games,
+records and network games ([Mods in play](Mods-in-play)), and to a replay whose course is no longer kept.
+Keep the module of a released version.
 
 ## A builder and the stage editor
 
@@ -480,8 +490,9 @@ rc2k_program::course_builder!(build_course);
 3. **The race starts.** The game reads the kept build and loads it as it loads a stage: no
    program runs. If a file the builder read has changed since, the course is built again.
 4. **A replay of the race** holds the rally's stages and arguments and a hash of the course,
-   never the course: playing it reads the kept build or builds the course again, and refuses
-   to play when the course is not the one that was raced.
+   never the course: playing it reads a kept build of that course or builds the course again,
+   and refuses to play when the course is not the one that was raced (unless the player chose
+   to watch it anyway).
 
 So a builder must be a function of its `BuildIn` and of the files it reads: it has no
 clock and no random numbers, and nothing stays in its memory from one build to the next.
