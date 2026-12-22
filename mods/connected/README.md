@@ -17,8 +17,8 @@ it. How the mod works is in [Connected rally, internals](../../wiki/contributing
   difficulty, which would add up over the six (Isle of Man 0.84 of the game's clock, Ireland 0.85, Jim Clark
   0.88, Scotland 0.91, Kielder 0.92, Wales 0.96): a drive is given about its stages' own seconds, the pace of
   the game's fastest class, times the car's own time factor.
-- A setting, "Damage", says how fast the car wears over the six stages: as one stage (a sixth, the default), a
-  third, a half, or in full.
+- A setting, "Damage", says how fast the car wears over the six stages: as one stage (a sixth), a
+  third (the default), a half, or in full.
 - The co-driver calls the whole drive: each stage's calls where the stage alone says them, "finish" only at the
   last stage's finish, and the bends of the roads between the stages (`road_calls` in `programs/joins.toml`:
   `"shape"`, the default, or `"none"`).

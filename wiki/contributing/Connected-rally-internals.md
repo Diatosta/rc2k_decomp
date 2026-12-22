@@ -10,7 +10,7 @@ the interfaces this one uses are on [Course builders](Program-course-builders) a
 
 ## Player-facing features
 
-- **The connected mod has a "Damage" setting** (mod settings: as a stage, a sixth of a stage's wear at each step, which is the default; a third; a half; or full): the car lasts the six stages as it lasts one, or wears faster. The records, replays and saved games of each value are kept apart: [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
+- **The connected mod has a "Damage" setting** (mod settings: as a stage, a sixth of a stage's wear at each step; a third, which is the default; a half; or full): the car lasts the six stages as it lasts one, or wears faster. The records, replays and saved games of each value are kept apart: [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
 - **A rally may have six stages that are each a course a mod's program builds** (the connected mod's "Connected" rally: six countries, each joined whole, forwards in the simulation and backwards in the arcade, the arcade giving each drive a level of its own, "Connected 1" to "Connected 6", in the reverse order as the game's own rallies are; each stage with its own records and a map of its whole route, built when the stage is chosen if no build is kept): [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
 
 ## The connected rally's builder

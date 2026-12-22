@@ -17,7 +17,7 @@ choices = [
   { id = "half", label = "A half" },
   { id = "full", label = "Full" },
 ]
-default = "stage"
+default = "third"
 
 [[programs]]
 file = "programs/connected_builder.wasm"
