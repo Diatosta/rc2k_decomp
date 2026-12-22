@@ -464,6 +464,10 @@ pub struct Drive {
     pub arcade: ArcadeLevel,
 }
 
+/// The fewest rivals an arcade level of a rally may have: the arcade keeps two rivals on the road
+/// near the player, the two starts before the player's at the start, and moves a third up as the
+/// player passes; with fewer the start before the first would be asked for.
+pub const LEAST_ARCADE_RIVALS: u32 = 3;
 /// The most rivals an arcade level of a rally may have (the arcade's tables hold 89 cars).
 pub const MOST_ARCADE_RIVALS: u32 = 89;
 /// The shares of its pace a computer driver of the arcade may start with, in thousandths (the game's
@@ -530,10 +534,10 @@ impl ArcadeLevel {
             return Ok(ArcadeLevel::default());
         };
         if let Some(n) = raw.rivals
-            && !(1..=MOST_ARCADE_RIVALS).contains(&n)
+            && !(LEAST_ARCADE_RIVALS..=MOST_ARCADE_RIVALS).contains(&n)
         {
             return Err(format!(
-                "`arcade.rivals` is {n}: a level has 1 to {MOST_ARCADE_RIVALS} rivals"
+                "`arcade.rivals` is {n}: a level has {LEAST_ARCADE_RIVALS} to {MOST_ARCADE_RIVALS} rivals"
             ));
         }
         let permille = |name: &str, v: f64| thousandths(name, "a pace share", v, &ARCADE_PACE);
@@ -623,7 +627,9 @@ impl ArcadeLevel {
         let rivals = match rivals {
             "" => None,
             t => Some(t.parse::<u32>().map_err(|_| {
-                format!("Rivals: \"{t}\" is not a whole number (1 to {MOST_ARCADE_RIVALS})")
+                format!(
+                    "Rivals: \"{t}\" is not a whole number ({LEAST_ARCADE_RIVALS} to {MOST_ARCADE_RIVALS})"
+                )
             })?),
         };
         let raw = RawArcade {
@@ -1433,8 +1439,10 @@ mod arcade_tests {
     #[test]
     fn arcade_rivals_out_of_the_limits_are_refused_with_the_reason() {
         let why = |t: &str| read(t).unwrap_err();
-        assert!(why("[arcade]\nrivals = 0").contains("1 to 89 rivals"));
-        assert!(why("[arcade]\nrivals = 90").contains("1 to 89 rivals"));
+        for n in [0, 1, 2, 90] {
+            assert!(why(&format!("[arcade]\nrivals = {n}")).contains("3 to 89 rivals"));
+        }
+        assert_eq!(read("[arcade]\nrivals = 3").unwrap().arcade.rivals, Some(3));
         assert!(why("[arcade]\npace_first = 0.9").contains("come together"));
         assert!(why("[arcade]\npace_first = 1.2\npace_last = 0.7").contains("0.6 to 1"));
         assert!(why("[arcade]\npace_first = 0.6\npace_last = 0.8").contains("strongest"));

@@ -107,6 +107,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_rival_count_a_mod_may_give_keeps_the_starts_on_the_field() {
+        use crate::mods::rally::{LEAST_ARCADE_RIVALS, MOST_ARCADE_RIVALS};
+        for cars in LEAST_ARCADE_RIVALS..=MOST_ARCADE_RIVALS {
+            // The two rivals put on the road at the start (the player starts last, at `cars`).
+            for (start, _) in first_starts(cars) {
+                assert!(start < cars, "{cars} rivals: first start {start}");
+            }
+            // A rival moved up ahead: `cars - 3 - behind`, while fewer than `cars - 3` are behind.
+            for behind in 0..cars - 3 {
+                assert!(cars - 3 - behind < cars, "{cars} rivals, {behind} behind");
+            }
+        }
+    }
+
+    #[test]
     fn starts_and_gaps() {
         assert_eq!(first_starts(10), [(8, 0x50), (9, 0x28)]);
         assert_eq!(gap_start(0, 5), 0);

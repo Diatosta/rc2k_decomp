@@ -1,5 +1,5 @@
-//! The screens that draw one string: the leave question, string 0x1FD, the arcade stage's
-//! title and the no-controller note.
+//! The screens that draw one string: the leave question, string 0x1FD, the arcade level end's
+//! words and the no-controller note.
 
 use crate::screens::screen::{Drawn, Screen};
 
@@ -36,8 +36,8 @@ pub const UNUSED_SPECS_NOTE: Note = Note {
     y: 0x118,
     font: Font::Question,
 };
-/// The arcade's after-stage screen's title.
-pub const ARCADE_STAGE_TITLE: Note = Note {
+/// The words of the arcade level end's page for a lost level (the game's "level over").
+pub const ARCADE_LEVEL_OVER: Note = Note {
     id: 0x1FC,
     x: 0x19A,
     y: 0x118,
@@ -50,6 +50,22 @@ pub const NO_CONTROLLER: Note = Note {
     y: 0xD5,
     font: Font::Value,
 };
+/// The words of the arcade level end's page for a won level (the game's "level complete", in the
+/// place of the lost level's words). The game's own won levels go on to the finale and never
+/// show the page; a mod's level, which has no finale, ends on it.
+pub const ARCADE_LEVEL_COMPLETE: Note = Note {
+    id: 0x1FD,
+    ..ARCADE_LEVEL_OVER
+};
+
+/// The words of the arcade level end's page: complete for a won level, over for one not won.
+pub fn arcade_level_end_words(won: bool) -> &'static Note {
+    if won {
+        &ARCADE_LEVEL_COMPLETE
+    } else {
+        &ARCADE_LEVEL_OVER
+    }
+}
 
 /// The words of a program's banner as the arcade's title draws them: its line, and under it the
 /// second when there is one (the font starts a new line at the line break, as in the game's own
@@ -79,6 +95,18 @@ pub fn note<S: Screen<Font = Font, Work = Work>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_won_level_ends_on_the_complete_words_and_a_lost_one_on_the_over_words() {
+        use crate::menu::arcade::won;
+        for place in [0, 1, 2, 3, 15, 89] {
+            let words = arcade_level_end_words(won(place));
+            let (id, x, y) = (words.id, words.x, words.y);
+            assert_eq!(id, if place == 1 { 0x1FD } else { 0x1FC }, "place {place}");
+            assert_eq!((x, y), (0x19A, 0x118), "place {place}");
+            assert_eq!(words.font, Font::Question);
+        }
+    }
 
     #[test]
     fn a_banner_of_two_lines_breaks_where_the_game_breaks_its_own() {
