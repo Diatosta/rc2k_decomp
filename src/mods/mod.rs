@@ -1548,6 +1548,20 @@ pub fn play_fingerprint(id: &str) -> Option<rc2k_core::mods::fingerprint::Finger
     accepted_of(&s.folders, id).map(|m| fingerprint_in(m, &s.values))
 }
 
+/// The ids of the mods installed, switched on or not, checked or refused, with the ones hosts
+/// sent that are still kept: what a thing kept for a mod (a program's builds) is kept by. None
+/// when that is not known: in safe mode, where no mod is read, or when a mods folder cannot be
+/// listed now (the reason is logged), so that nothing is let go for a folder unreadable for once.
+pub fn installed_ids() -> Option<Vec<String>> {
+    if safe_mode() {
+        return None;
+    }
+    online::mods_root()
+        .and_then(|root| online::installed_ids_at(&root))
+        .map_err(|why| log(&format!("the mods installed are not known: {why}")))
+        .ok()
+}
+
 /// Every mod that passed its checks, switched on or off, as a replay or a saved game keeps a mod:
 /// what a replay's mods are looked for among.
 pub fn installed() -> Vec<ModRecord> {

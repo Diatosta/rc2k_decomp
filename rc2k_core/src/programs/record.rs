@@ -88,6 +88,12 @@ impl ProgramRecord {
 
     /// The record in `bytes`; none when they are not a record this game reads.
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        Self::read(bytes).map(|(record, _)| record)
+    }
+
+    /// The record `bytes` begin with and the bytes after it; none when they do not begin with a
+    /// record this game reads.
+    pub fn read(bytes: &[u8]) -> Option<(Self, &[u8])> {
         let mut at = Reader(bytes);
         let version = at.u16()?;
         if version != VERSION {
@@ -137,7 +143,7 @@ impl ProgramRecord {
             _ => return None,
         };
         let document = Some(at.text()?).filter(|name| !name.is_empty());
-        Some(Self {
+        let record = Self {
             mod_id,
             rally,
             module,
@@ -148,7 +154,8 @@ impl ProgramRecord {
             document,
             course,
             rules: ResolvedRules { damage, tyres },
-        })
+        };
+        Some((record, at.0))
     }
 
     /// Whether the program installed here is the one the record names, and the game builds as it

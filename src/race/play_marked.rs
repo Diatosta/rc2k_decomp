@@ -5,6 +5,7 @@
 //!   `replay_frame`) to the end (the index's `block_count`); it jumps into `play_marked`'s tail.
 //!
 //! The tail: the block to stop at into `play_end`, `viewer_stopped` 0 (playing), the
+//! pace notes' symbols forgotten (`forget_pace_arrows`), the
 //! start read (`drive::read_replay_frame` with the block and the frame; its failure not
 //! looked at), the messages as the race had them there (`race::set_replay_play_messages`), the
 //! play (`race::play_replay_range`), `play_from_here` 0.
@@ -23,6 +24,7 @@ pub(super) fn play_tail(
     let replay = &race.replay;
     replay.replay_view().play_end.set(Some(play.end));
     race.shared.replay_file_mut().viewer_stopped = false;
+    forget_pace_arrows(race);
     { crate::drive::read_replay_frame::read_replay_frame(race, o.system, play.from, play.frame) }?;
     // The notices are not in the replay's frames: those of the race's start for a play from its
     // start, none from further in.
@@ -33,6 +35,14 @@ pub(super) fn play_tail(
     crate::race::race_init::set_replay_play_messages(race, steps)?;
     crate::race::play_replay_range::play_replay_range(race, o)?;
     Ok(())
+}
+
+/// The pace notes' symbols the cars show forgotten: a replay played or shown from another place
+/// shows the calls of that place only, from there on.
+pub fn forget_pace_arrows(race: &Race) {
+    for car in race.car_blocks_mut().cars.iter_mut() {
+        crate::physics::queue_car_event::forget(car);
+    }
 }
 
 /// `play_marked`.

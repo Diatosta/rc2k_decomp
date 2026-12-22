@@ -267,6 +267,17 @@ impl RaceView {
         Ok(word)
     }
 
+    /// The cars shown in a view whose HUD is switched on, a bit for each car below 32: the views
+    /// shown (at least the first), each with its car (`view_number`) and its HUD switch.
+    pub fn cars_with_hud(&self) -> u32 {
+        let views = self.views.clamp(1, 4) as usize;
+        (0..views)
+            .filter(|&n| self.view_on[rc2k_core::race::view::hud_switch_of(n)] != 0)
+            .filter_map(|n| self.view_number(n).ok())
+            .filter(|&car| car < 32)
+            .fold(0, |cars, car| cars | 1 << car)
+    }
+
     /// The number of view `n`'s car block, refused for none.
     pub(super) fn view_number(&self, n: usize) -> Result<usize, crate::errors::BadInput> {
         match self.view_blocks.get(n) {

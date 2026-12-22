@@ -32,6 +32,12 @@ pub fn store(car: &mut Car, was: &CarEvents, now: &CarEvents) {
     set_changed(&mut car.car_event_position, was.shown, now.shown);
 }
 
+/// The queue emptied: none of its symbols is shown any more (a replay played from another place
+/// has none of the place it left).
+pub fn forget(car: &mut Car) {
+    car.car_event_count = 0;
+}
+
 pub(super) fn queue_car_event(
     car: &mut Car,
     scene_clock: u32,

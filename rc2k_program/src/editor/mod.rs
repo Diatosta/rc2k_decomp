@@ -29,6 +29,7 @@
 //! | looks at one of the mode's panel sections | [`Panel`](event::EditorEvent::Panel) | [`EditorMode::panel`](crate::handlers::EditorMode::panel) | a [`Page`](crate::page::Page) |
 //! | uses a widget of a panel section | [`PanelEvent`](event::EditorEvent::PanelEvent) | [`EditorMode::panel_event`](crate::handlers::EditorMode::panel_event) | ops |
 //! | has one of the mode's overlays on, each frame it needs drawing | [`Overlay`](event::EditorEvent::Overlay) | [`EditorMode::overlay`](crate::handlers::EditorMode::overlay) | a drawing ([`overlay3::Overlay3Cmd`]) |
+//! | opens the mode, or changes its document or the course, when the mode has places | [`Places`](event::EditorEvent::Places) | [`EditorMode::places`](crate::handlers::EditorMode::places) | the places to go to ([`places::ModePlace`]) |
 //!
 //! # A whole mode
 //!
@@ -101,6 +102,7 @@
 //! | [`ops`] | the changes a handler answers with |
 //! | [`query`] | the questions a handler may ask the game |
 //! | [`overlay3`] | the drawings of an overlay |
+//! | [`places`] | the places of the course the editor lists, marks on its map and goes to |
 //! | [`build_in`] | what a course builder is given when the editor asks it for a mode's course |
 //! | [`circle`], [`fade`] | helpers for places and the opacity of pictures |
 
@@ -114,4 +116,5 @@ pub mod keys;
 pub mod mode;
 pub mod ops;
 pub mod overlay3;
+pub mod places;
 pub mod query;

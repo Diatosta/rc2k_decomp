@@ -8,6 +8,7 @@ use rc2k_program::editor::mode::{
     CHANGE_COURSE, CHANGE_DOCUMENT, CommandSpec, DocumentSpec, HostEdits, ModeCourse, ModeSpec,
     OverlaySpec, OverlayValidity, PanelSpec, PanelWhen, SelectionRule,
 };
+use rc2k_program::editor::places::PlacesSpec;
 
 /// The number of the handler of the mode's editor events.
 pub const EDITOR: u32 = 1;
@@ -87,6 +88,9 @@ fn commands() -> Vec<CommandSpec> {
         .collect()
 }
 
+/// The title of the list of the course's joins in the Item panel.
+pub const PLACES_TITLE: &str = "Go to a join";
+
 pub fn mode() -> ModeSpec {
     let mut mode = ModeSpec::new(MODE, "Connected rally joins");
     mode.course = ModeCourse::BuiltInTwoPhases;
@@ -98,6 +102,7 @@ pub fn mode() -> ModeSpec {
                The Object, Sculpt, Face and Lines tools' work is kept too.\n\
                Ctrl+G takes a wall's foot down to the ground; Ctrl+U joins two fences or walls end to end.\n\
                The Joins section's buttons make a barrier run, drop the wall of trees, widen the road's land or light it about the picked face: drawn over the view until the course is built again (the banner's or the Entries section's button).\n\
+               Go to a join (the list at the top of the Item panel, the marks on the map, PageDown and PageUp) puts the camera at a join.\n\
                Ctrl+S saves the joins of this rally."
             .into();
     mode.documents = vec![DocumentSpec::new(
@@ -128,6 +133,8 @@ pub fn mode() -> ModeSpec {
     waiting.default_on = true;
     waiting.tip = "Draws the entries you have made that the course does not show yet, where they will be, until you build the course again.".into();
     mode.overlays = vec![overlay, waiting];
+    // The course's joins, in the order driven, for the editor to list, mark and go to.
+    mode.places = Some(PlacesSpec::new(PLACES_TITLE));
     mode.host_edits = HostEdits(
         HostEdits::TEXTURE
             | HostEdits::SWITCHES

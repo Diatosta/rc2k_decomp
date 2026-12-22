@@ -841,6 +841,36 @@ fn the_host_sends_the_mods_asked_for_in_pieces() {
     host.close();
 }
 
+/// A mod is sent once to a connection: asked for again, the machine is told it is not sent, and a
+/// machine that joins anew is sent it.
+#[test]
+fn a_mod_asked_for_again_on_one_connection_is_not_sent_again() {
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let guest = joined_guest(port);
+    guest.want_mods(&["big".into()]);
+    wait_until(|| guest.mods_progress().0 == 100_000 && host.lock().transferring.is_empty());
+    assert!(matches!(guest.mod_arrival("big"), ModArrival::Arrived(_)));
+    guest.want_mods(&["big".into(), "empty".into()]);
+    wait_until(|| guest.mod_arrival("big") == ModArrival::Unavailable);
+    // What was not asked for before still comes, and nothing more of the first.
+    // (An arrival is given once, and the wait looks again after it is over.)
+    let came = std::cell::Cell::new(false);
+    wait_until(|| {
+        if guest.mod_arrival("empty") == ModArrival::Arrived(Vec::new()) {
+            came.set(true);
+        }
+        came.get()
+    });
+    assert_eq!(guest.mods_progress().0, 100_000);
+    guest.close();
+    let anew = joined_guest(port);
+    anew.want_mods(&["big".into()]);
+    wait_until(|| anew.mods_progress().0 == 100_000);
+    anew.close();
+    host.close();
+}
+
 /// A host whose bundle of "empty" cannot be made (a panic), with the mods of `TestMods`.
 struct FailingMods {
     /// How many times the bundle was asked for and failed.

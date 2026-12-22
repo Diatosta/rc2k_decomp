@@ -171,7 +171,7 @@ mod point_hits_car;
 mod probe_and_keep;
 pub(crate) mod probe_ground;
 mod put_back_motion_vectors;
-mod queue_car_event;
+pub(crate) mod queue_car_event;
 mod queue_listed_event;
 mod queue_notice;
 mod queue_pace_note;

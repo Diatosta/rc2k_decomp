@@ -106,7 +106,7 @@ fn check_selection(selection: &Selection) -> Result<(), Refusal> {
     }
 }
 
-fn check_place(place: &[i32; 3]) -> Result<(), Refusal> {
+pub(super) fn check_place(place: &[i32; 3]) -> Result<(), Refusal> {
     if place
         .iter()
         .any(|c| c.unsigned_abs() > MAX_EDITOR_COORDINATE.unsigned_abs())

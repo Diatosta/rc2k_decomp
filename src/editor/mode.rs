@@ -59,6 +59,8 @@ pub struct OpenMode {
     /// document then starts empty and is not saved, so the files that could not be read are not
     /// written over.
     pub unread: Option<String>,
+    /// The mode's places, as its program last listed them.
+    pub places: super::mode_places::Places,
 }
 
 impl OpenMode {
@@ -87,6 +89,7 @@ impl OpenMode {
             skipped: HashMap::new(),
             said_at: None,
             unread: None,
+            places: Default::default(),
         })
     }
 

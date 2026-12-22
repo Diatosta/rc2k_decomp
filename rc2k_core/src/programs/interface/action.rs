@@ -9,7 +9,7 @@ use rc2k_program::action::{Action, CourseRef, Environment, Look, Mode, PlayerSpe
 use rc2k_program::event::{Event, Reply};
 use rc2k_program::limits::{
     DAMAGE_GAUGES, MAX_ID_BYTES, MAX_INTERFACE_OUTPUT_BYTES, MAX_MESSAGE_CHARS, MAX_OPPONENTS,
-    MAX_PLACE_POINTS, MAX_PLAYERS, MAX_RECORDS_KEY_BYTES, MAX_SERIES_LEGS, MAX_SERIES_NAME_BYTES,
+    MAX_PLACE_POINTS, MAX_PLAYERS, MAX_RECORDS_KEY_BYTES, MAX_SERIES_LEGS, MAX_SERIES_NAME_CHARS,
     MAX_SERIES_POINTS, MAX_SERIES_RALLIES, MAX_SERIES_STATE_BYTES, MAX_SERVICE_MINUTES, MAX_SKILL,
     MAX_SOURCE_ARG_NAME_BYTES, MAX_SOURCE_ARGS, MAX_SOURCE_STAGES, MAX_STAGE_LIST, MODIFIER_MAX,
     MODIFIER_MIN,
@@ -301,7 +301,7 @@ fn check_series(series: &rc2k_program::action::Series) -> Result<(), Refusal> {
         check_text(
             "the title of the series' best scores",
             &scores.title,
-            MAX_SERIES_NAME_BYTES,
+            MAX_SERIES_NAME_CHARS,
             false,
             false,
         )?;
@@ -311,7 +311,7 @@ fn check_series(series: &rc2k_program::action::Series) -> Result<(), Refusal> {
         check_text(
             &format!("the name of the series' rally {n}"),
             &rally.name,
-            MAX_SERIES_NAME_BYTES,
+            MAX_SERIES_NAME_CHARS,
             false,
             false,
         )?;

@@ -7,7 +7,7 @@ use crate::content::registry::MOD_STAGE_FIRST;
 use crate::programs::Refusal;
 use rc2k_program::limits::{
     MAX_CHOICE_OPTIONS, MAX_INTERFACE_OUTPUT_BYTES, MAX_LABEL_CHARS, MAX_LIST_ITEMS,
-    MAX_PAGE_TEXT_BYTES, MAX_PAGE_WIDGETS, MAX_TIP_CHARS,
+    MAX_PAGE_TEXT_CHARS, MAX_PAGE_WIDGETS, MAX_TIP_CHARS,
 };
 use rc2k_program::page::{
     Column, ColumnKind, FIGURE_CHARS, MAX_CAR_NUMBER, MAX_CAROUSEL_ITEMS, MAX_COLUMN_WEIGHT,
@@ -18,13 +18,15 @@ use rc2k_program::page::{
 use rc2k_program::tags::interface as tag;
 use std::collections::HashSet;
 
-/// Counts the text a page holds against `MAX_PAGE_TEXT_BYTES`.
+/// Counts the text a page holds against `MAX_PAGE_TEXT_CHARS`.
 struct TextBudget(usize);
 
 impl TextBudget {
     fn spend(&mut self, text: &str) -> Result<(), Refusal> {
-        self.0 = self.0.checked_sub(text.len()).ok_or_else(|| {
-            Refusal::new(format!("has more than {MAX_PAGE_TEXT_BYTES} bytes of text"))
+        self.0 = self.0.checked_sub(text.chars().count()).ok_or_else(|| {
+            Refusal::new(format!(
+                "has more than {MAX_PAGE_TEXT_CHARS} characters of text"
+            ))
         })?;
         Ok(())
     }
@@ -44,7 +46,7 @@ pub fn decode_page(bytes: &[u8]) -> Result<Page, Refusal> {
     let title = read_record(tag::OUT_PAGE_TITLE, title_data, 1, |f| {
         f.text().map(String::from)
     })?;
-    let mut budget = TextBudget(MAX_PAGE_TEXT_BYTES);
+    let mut budget = TextBudget(MAX_PAGE_TEXT_CHARS);
     budget.label("page title", &title, false)?;
     let mut widgets = Vec::new();
     let mut tokens = HashSet::new();
@@ -156,7 +158,7 @@ fn check_widget(
     };
     match widget {
         Widget::Text(text) => {
-            check_text("paragraph", text, MAX_PAGE_TEXT_BYTES, true, false)?;
+            check_text("paragraph", text, MAX_PAGE_TEXT_CHARS, true, false)?;
             budget.spend(text)?;
         }
         Widget::List(list) => {
@@ -471,6 +473,15 @@ fn check_table(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The page's text is counted in characters, not bytes.
+    #[test]
+    fn the_pages_text_is_counted_in_characters() {
+        let mut budget = TextBudget(MAX_PAGE_TEXT_CHARS);
+        assert!(budget.spend(&"\u{e3}".repeat(MAX_PAGE_TEXT_CHARS)).is_ok());
+        let why = budget.spend("a").unwrap_err();
+        assert!(format!("{why:?}").contains("characters of text"));
+    }
     use rc2k_program::block::BlockWriter;
     use rc2k_program::page::ListItem;
 

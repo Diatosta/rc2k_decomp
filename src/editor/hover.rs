@@ -10,6 +10,7 @@ use rc2k_core::stage_edit::image::{Point, UNIT, is_drawn};
 use rc2k_core::stage_edit::lines::Spec;
 use rc2k_core::stage_edit::pick::pick;
 use rc2k_core::stage_edit::road_line::point_facts;
+use rc2k_core::stage_edit::road_sections;
 
 /// The place under the mouse as last found, with what it was found for.
 #[derive(Default)]
@@ -95,10 +96,13 @@ fn road_point(editor: &Editor) -> Option<String> {
     };
     let facts = point_facts(line, &road, k)?;
     let sidewalk = |side: usize| {
-        let s = facts.cross.sides[side];
+        let s = facts.cross.sides[road_sections::by_offsets(side)];
         (s.present && s.width > 0.0).then_some(s.width)
     };
-    let walks = match (sidewalk(1), sidewalk(0)) {
+    let walks = match (
+        sidewalk(road_sections::LEFT),
+        sidewalk(road_sections::RIGHT),
+    ) {
         (None, None) => String::new(),
         (Some(l), Some(r)) => format!(", sidewalks {l:.1} m left and {r:.1} m right"),
         (Some(l), None) => format!(", a sidewalk {l:.1} m wide on the left"),

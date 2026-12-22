@@ -222,6 +222,23 @@ orange), and the outline of the top reference picture while it is shown.
 The window is moved by its title bar and resized by its corner like the others, and stays inside the display. Whether it
 is open is kept between runs in `var/rc2k_editor_map.toml`, its place and size in the debug UI's own settings.
 
+### A mode's places
+
+A mod's mode may list **places** to go to: the connected rally's join editor lists the course's joins ("Join 41-42",
+in the order driven, each with how many hand-made entries the document has for it), the markers sample its markers. They
+are in a list at the top of the Item panel's sections (under the mode's title for them, "Go to a join"), with
+**Previous** and **Next** above it, and marked on the map window with their names (a dot, a tick the way the place
+looks, and the name; the place gone to last in green).
+
+| Input | Does |
+| --- | --- |
+| **go**, or a click on a place's name | Puts the camera behind the place and above it (24 m back, 10 m up), looking at it along its way: at a join, behind the first stage's finish looking along the road to the next stage |
+| A click on a mark of the map | The same, for that place |
+| PageDown, PageUp (Next place, Previous place) | The next and the previous place of the list, round from the last to the first |
+
+The place gone to last is kept for each course in `var/rc2k_editor_places.toml`: when the mode opens on that course
+again, the camera goes back there. How a mode lists its places: [Program editor modes](Program-editor-modes#places).
+
 ### Gamepad
 
 With a gamepad connected a cross is drawn at the middle of the screen: it is the cursor.
@@ -493,10 +510,10 @@ whole-stage view.
 | New object tool | 3 | puts objects on the ground |
 | Lines tool | 4 | walls, fences, poles and roads drawn as lines |
 | Apply the line |  | builds the line being edited (the Lines tool; Enter does it in the view) |
-| Next line is the road |  | the Lines tool is up and the next click starts the road line |
-| Next line is a wall |  | the Lines tool is up and the next click starts a wall line |
-| Next line is poles |  | the Lines tool is up and the next click starts a row of poles |
-| Next line is a stream |  | the Lines tool is up and the next click starts a stream line (a channel cut into the ground and laid with water) |
+| Next line is the road |  | the Lines tool is up and the next click starts a new road, wherever it lands |
+| Next line is a wall |  | the Lines tool is up and the next click starts a new wall line, wherever it lands |
+| Next line is poles |  | the Lines tool is up and the next click starts a new row of poles, wherever it lands |
+| Next line is a stream |  | the Lines tool is up and the next click starts a new stream line (a channel cut into the ground and laid with water), wherever it lands |
 | Sculpt tool | 5 | raises and lowers the ground |
 
 **Edit**
@@ -590,6 +607,8 @@ whole-stage view.
 | --- | --- | --- |
 | Frame the picked face | F | the camera in front of the picked face |
 | Show the problem | Shift+P | the camera at the place a refused road line is at fault |
+| Next place | PageDown | the camera at the next place the open mod mode lists (the next join of a connected course) |
+| Previous place | PageUp | the camera at the place before in the open mod mode's list |
 | Camera behind the car | C | puts the camera behind the car |
 | Place the car | P | click the ground or the road to put the car there; P or Escape leaves |
 | Fly faster | Keypad + | the next flying speed |

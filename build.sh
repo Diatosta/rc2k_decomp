@@ -71,7 +71,7 @@ while [ $# -gt 0 ]; do
         --release) PROFILE=release ;;
         --debug) PROFILE=debug ;;
         --pgo) PGO=true ;;
-        --arch) shift; MAC_ARCH="${1:-}" ;;
+        --arch) shift; [ $# -gt 0 ] || fail "--arch takes x64 or a64"; MAC_ARCH="$1" ;;
         -h|--help) usage; exit 0 ;;
         -*) usage >&2; fail "unknown switch $1" ;;
         *) [ -z "$TARGET" ] || fail "one target at a time (got $TARGET and $1)"; TARGET="$1" ;;

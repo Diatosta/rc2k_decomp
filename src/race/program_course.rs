@@ -520,6 +520,11 @@ pub fn build(
     }
     .map_err(|e| refuse(format!("the input {}", e.0)))?;
     let inputs_key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
+    let route = match &chosen.editor {
+        Some(e) => first_phase_route(&chosen.mod_id, &chosen.stages, &e.target)
+            .map_err(|e| refuse(format!("the input {}", e.0)))?,
+        None => cache::route(&chosen.mod_id, &input),
+    };
     let api = program.api;
     let mut files = BuilderFiles { own: program.own };
     let kept = match recorded {
@@ -549,7 +554,7 @@ pub fn build(
                 )?;
                 // The whole course is kept by the whole input, with every file the three calls
                 // read: the next start with nothing changed takes it at once.
-                cache::store(&inputs_key, &reads, &output);
+                cache::store(&route, &inputs_key, &reads, &output);
                 (result, output, "built in two phases".to_owned())
             }
             Plan::OneCall { reads: plan_reads } => {
@@ -571,6 +576,7 @@ pub fn build(
                     progress.mark(share)
                 })?;
                 cache::store(
+                    &route,
                     &inputs_key,
                     &with_plan_reads(reads.reads(), plan_reads),
                     &output,
@@ -708,12 +714,28 @@ pub fn build(
     Ok(())
 }
 
+/// What the builds of the first phase of the stages' course for the document `target` are kept
+/// as builds of: the first phase's input with no entry, so that the build for each state of the
+/// document's entries is a version of one course, of which the one used last is the one kept.
+fn first_phase_route(
+    mod_id: &str,
+    stages: &[StageInput],
+    target: &str,
+) -> Result<cache::Route, rc2k_core::programs::Refusal> {
+    Ok(cache::route(
+        mod_id,
+        &first_phase_input(stages, target, &[])?,
+    ))
+}
+
 /// What a build of the course `chosen` asks for is read and written by: the program, its module's
 /// digest and the key of its input.
 struct Ask {
     program: crate::mods::BuilderProgram,
     input: Vec<u8>,
     inputs_key: key::InputsKey,
+    /// What its builds are kept as builds of.
+    route: cache::Route,
 }
 
 impl Ask {
@@ -731,6 +753,7 @@ impl Ask {
         .ok()?;
         let inputs_key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
         Some(Ask {
+            route: cache::route(&chosen.mod_id, &input),
             program,
             input,
             inputs_key,
@@ -851,6 +874,7 @@ pub fn build_for_page(
     .map_err(|e| refuse(e.to_string()))?;
     let built = wait_for(o, &chosen.rally, building, &refuse, &mut |_| Ok(()))?;
     cache::store(
+        &ask.route,
         &ask.inputs_key,
         &with_plan_reads(reads.reads(), plan_reads),
         &built.output,
@@ -906,9 +930,10 @@ fn first_phase_input(
 /// same as the program's one build of it makes.
 struct Split {
     target: String,
-    /// The first phase's input and the key it is kept by.
+    /// The first phase's input, the key it is kept by and what its builds are builds of.
     first_input: Vec<u8>,
     first_key: key::InputsKey,
+    first_route: cache::Route,
     /// The entries of the second phase.
     after: Vec<EntryInput>,
     /// The files the plan read (the document among them).
@@ -1045,6 +1070,8 @@ fn plan_from(
     let first_input = first_phase_input(&chosen.stages, plan.target, &before)
         .map_err(|e| format!("the plan's first phase is refused: {}", e.0))?;
     let first_key = key::inputs_key(Kind::CourseBuilder, api, module, &first_input);
+    let first_route = first_phase_route(&chosen.mod_id, &chosen.stages, plan.target)
+        .map_err(|e| format!("the plan's first phase is refused: {}", e.0))?;
     crate::program_log::log(&format!(
         "race::program_course: {}: plan of {} ({} entries before the build, {} after it) in {} ms",
         chosen.rally,
@@ -1057,6 +1084,7 @@ fn plan_from(
         target: plan.target.to_owned(),
         first_input,
         first_key,
+        first_route,
         after,
         reads,
     }))
@@ -1167,7 +1195,7 @@ fn build_first_phase(
     .map_err(|e| refuse(e.to_string()))?;
     let built = wait_for(o, &chosen.rally, building, refuse, mark)?;
     let reads = reads.reads();
-    cache::store(&split.first_key, &reads, &built.output);
+    cache::store(&split.first_route, &split.first_key, &reads, &built.output);
     BUILDS.fetch_add(1, Ordering::Relaxed);
     crate::program_log::log(&format!(
         "race::program_course: {}: first phase built in {} ms",
@@ -1308,6 +1336,9 @@ pub struct FirstPhaseAgain {
     /// The entries it is built for, as the document has them.
     entries: Vec<EntryInput>,
     key: key::InputsKey,
+    /// What the build is kept as a build of: the course of the stages and the document,
+    /// whatever its entries.
+    route: cache::Route,
     how: FirstPhaseHow,
 }
 
@@ -1360,7 +1391,7 @@ impl FirstPhaseAgain {
             FirstPhaseHow::Kept(built) => *built,
             FirstPhaseHow::Running { building, reads } => {
                 let built = building.finish().map_err(|e| format!("the program {e}"))?;
-                cache::store(&self.key, &reads.reads(), &built.output);
+                cache::store(&self.route, &self.key, &reads.reads(), &built.output);
                 BUILDS.fetch_add(1, Ordering::Relaxed);
                 crate::program_log::log(&format!(
                     "race::program_course: the editor's first phase of {} built again in {} ms",
@@ -1404,6 +1435,8 @@ pub fn start_first_phase(entries: &[EntryInput]) -> Result<FirstPhaseAgain, Stri
         .map_err(|e| format!("the input {}", e.0))?;
     let module = Digest::of(&program.module);
     let key = key::inputs_key(Kind::CourseBuilder, program.api, &module, &input);
+    let route = first_phase_route(&chosen.mod_id, &chosen.stages, &editor.target)
+        .map_err(|e| format!("the input {}", e.0))?;
     let mut files = BuilderFiles { own: program.own };
     let how = match cache::lookup(&key, &mut files)
         .and_then(|output| course_build::from_output(&chosen.mod_id, output).ok())
@@ -1427,6 +1460,7 @@ pub fn start_first_phase(entries: &[EntryInput]) -> Result<FirstPhaseAgain, Stri
         mod_id: chosen.mod_id.clone(),
         entries: entries.to_vec(),
         key,
+        route,
         how,
     })
 }

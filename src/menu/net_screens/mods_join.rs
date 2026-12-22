@@ -99,10 +99,7 @@ pub fn joined(o: Owners<'static>) -> Result<Option<InForce>, Refused> {
     note_session_mods(&offer);
     if crate::mods::safe_mode() && !offer.mods.is_empty() {
         let ids: Vec<String> = offer.mods.iter().map(|m| m.record.id.to_string()).collect();
-        not_joined(&rc2k_core::mods::switch::in_safe_mode(&format!(
-            "the host plays with mods ({})",
-            ids.join(", ")
-        )));
+        not_joined(&text_with(id::NET_MODS_SAFE_MODE, &ids.join(", ")));
         return Ok(None);
     }
     if offer.mods.is_empty() && crate::mods::records().iter().all(|r| !r.changes_play()) {
@@ -134,7 +131,7 @@ pub fn joined(o: Owners<'static>) -> Result<Option<InForce>, Refused> {
         }
     }
     if let Err(why) = crate::mods::online::begin(o, &key, &offer) {
-        not_joined(&why);
+        not_joined(&text_with(id::NET_MODS_UNUSABLE, &why));
         return Ok(None);
     }
     guard.begun = true;
@@ -179,7 +176,7 @@ fn take(
                 }
                 ModArrival::Arrived(bundle) => {
                     if let Err(why) = crate::mods::online::store(key, offered, &bundle) {
-                        failure.get_or_insert(why);
+                        failure.get_or_insert_with(|| text_with(id::NET_MODS_UNUSABLE, &why));
                     }
                     false
                 }

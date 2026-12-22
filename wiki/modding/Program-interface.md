@@ -1176,7 +1176,7 @@ in the table); a row with `highlight` is drawn in the colour the game gives the 
 of the rows are unique within the table (0 is no token).
 
 A number's `min`, `max`, `step` and `value` are whole counts of the least unit shown: 12.50 with 2 decimals is 1250. A
-page has at most 64 widgets, 512 list items in all and 4096 bytes of text; labels are at most 64 characters; the
+page has at most 64 widgets, 512 list items in all and 4096 characters of text; labels are at most 64 characters; the
 tokens are unique in the page. The same widgets are the stage
 editor's panel sections ([Program editor modes](Program-editor-modes#tools-commands-panels-and-overlays)), where they are shown.
 
@@ -1258,7 +1258,7 @@ program says drives what is shown: a program that ignores a change shows the sam
 
 An entry of the mod's page in the Mods list can open pages too (`OpenPage` from its pick); Escape from the first page
 goes back to the entries. The sandbox limits hold: a `page.build` or `page.event` call is a menu call (20 million
-instructions, 0.5 s, 256 KB), the page has at most 64 widgets, 512 list items and 4096 bytes of text, and a program
+instructions, 0.5 s, 256 KB), the page has at most 64 widgets, 512 list items and 4096 characters of text, and a program
 whose page is refused is stopped with the reason.
 
 ### Starting races and the pages after them
@@ -1868,8 +1868,8 @@ file.
 ### Replays
 
 The HUD is presentation only: it is not in a replay. A replay is watched with the HUD of the mods the list has on,
-whether or not it was made with them. `--render-replay` leaves the mods' HUD out unless `--mod-hud` is given, so a
-render is what it was.
+whether or not it was made with them. A video made of a replay (`--render-replay`, the viewer's "render to video")
+shows the same pieces as the viewer; `--no-mod-hud` leaves them out.
 
 ### Replacing a piece of the game's HUD
 
@@ -2201,8 +2201,8 @@ once for each race and when the mods change, for every mod in force whose progra
 course, or the course of a mod that depends on it), telling it the timed places (`CourseIn`, without cars). The answer
 (a `DebugSection`) is:
 
-- a title of at most 32 bytes;
-- at most 128 buttons, each a label (at most 40 bytes of plain text) and a checkpoint: the button puts the first
+- a title of at most 32 characters;
+- at most 128 buttons, each a label (at most 40 characters of plain text) and a checkpoint: the button puts the first
   player's car on that checkpoint, as the tab's own do;
 - at most 128 marks, each a label, a checkpoint and a colour: a dot on the tab's plan, listed under the section.
 
@@ -2282,7 +2282,7 @@ Each HUD piece has its own reserve of instructions, and its own count of failure
 | The reserve, full when the program starts | 8 000 000 | `HUD_FUEL_RESERVE` |
 | The reserve after the program is made again, at least | 2 000 000 | `HUD_FUEL_RESERVE_AFTER_RESTART` |
 | Times the reserve may run dry before it has filled again | under 2 | `HUD_RESERVE_RUNS_DRY_TO_STOP` |
-| Failed calls that switch the piece off | 3 of its last 120 | `HUD_FAILURES_TO_STOP`, `HUD_FAILURE_WINDOW` |
+| Failed calls that switch the piece off | 3 of its last 120 | `HUD_FAILURES_TO_STOP`, `HUD_FAILURE_WINDOW_CALLS` |
 
 - **The reserve fills again.** A call that runs under the allowance puts back what it left, up to the full reserve. So
   a piece whose calls average under the allowance never runs out, whatever its larger jobs once in a while.
@@ -2363,7 +2363,7 @@ cap of 1.5 ms.
 | Cars a HUD call is told of | 8 |
 | Timed places told, damage gauges, splits | 256, 51, 64 |
 | Debug buttons, marks | 128, 128 |
-| Debug title, label | 32 bytes, 40 bytes |
+| Debug title, label | 32 characters, 40 characters |
 | Race players, opponents, stages in a list | 4, 7, 32 |
 | Records key | 64 bytes |
 | Game screen title, question | 32 characters, 64 characters |

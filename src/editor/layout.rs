@@ -39,7 +39,7 @@ const BACKGROUND: f32 = 1.0;
 pub(super) const REFUSED: [f32; 4] = [1.0, 0.45, 0.4, 1.0];
 const STATUS: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
 /// The colour of a lit button (the tool that is up, a window that is open).
-const LIT: [f32; 4] = [0.25, 0.45, 0.75, 1.0];
+pub(super) const LIT: [f32; 4] = [0.25, 0.45, 0.75, 1.0];
 /// The colour of a mark that edits are unsaved.
 const UNSAVED: [f32; 4] = [1.0, 0.75, 0.25, 1.0];
 

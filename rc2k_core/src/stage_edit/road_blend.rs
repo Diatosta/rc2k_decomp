@@ -73,7 +73,7 @@ pub struct Ahead {
     pub amount: u8,
     pub road: Option<u16>,
     pub verge: Option<u16>,
-    /// The sidewalk tops, the driver's right first.
+    /// The sidewalk tops, by the cross-section's sides (`road_sections::Cross`).
     pub sidewalk: [Option<u16>; 2],
 }
 
