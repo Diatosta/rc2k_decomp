@@ -39,6 +39,8 @@ pub struct Preview {
     pub on: bool,
     /// The check number of the line the pieces (or the refusal) are of.
     built_for: Option<u32>,
+    /// Whether the picture is of the roads as they were at the last look (`refresh`).
+    current: bool,
     pieces: Vec<Piece>,
     /// Why the roads as they are now cannot be previewed: the pieces are then the last that could.
     problem: Option<String>,
@@ -52,6 +54,7 @@ impl Default for Preview {
         Self {
             on: true,
             built_for: None,
+            current: false,
             pieces: Vec::new(),
             problem: None,
             place: None,
@@ -63,6 +66,11 @@ impl Preview {
     /// Why the road line cannot be previewed, if it cannot (shown in the panel).
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
+    }
+
+    /// Whether the picture (or the refusal) shown is of the roads as they are now.
+    pub fn is_current(&self) -> bool {
+        self.current
     }
 
     /// The place on a road line the problem is at, when the refusal told one.
@@ -134,7 +142,8 @@ pub(super) fn refresh(editor: &mut Editor) {
             key.rotate_left(5) ^ o.at.road ^ o.at.way_mm as u32 ^ o.runs_through.rotate_left(16)
         },
     );
-    if editor.lines.preview.built_for == Some(key) {
+    editor.lines.preview.current = editor.lines.preview.built_for == Some(key);
+    if editor.lines.preview.current {
         return;
     }
     let pieces = match roads.iter().find_map(Line::problem) {
@@ -187,6 +196,7 @@ pub(super) fn refresh(editor: &mut Editor) {
     };
     let preview = &mut editor.lines.preview;
     preview.built_for = Some(key);
+    preview.current = true;
     // A refusal keeps the last picture, so that the road does not vanish while the panel says why.
     match pieces {
         Ok(pieces) => {

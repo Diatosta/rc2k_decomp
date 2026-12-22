@@ -341,13 +341,13 @@ enum Act {
 /// The row of the course's own build, in a mode whose course a program builds: an entry the course
 /// is built from (not one applied to the built course) shows once the course is built again, which
 /// takes its time and so is asked for.
-fn first_phase_row(ui: &Ui, first: Option<FirstPhase>, notice: Option<&str>, acts: &mut Vec<Act>) {
+fn first_phase_row(ui: &Ui, first: Option<FirstPhase>, acts: &mut Vec<Act>) {
+    // How the build stands is in the panel's top bar: only its buttons are here.
     let Some(first) = first else {
         return;
     };
     match first {
-        FirstPhase::Building(percent) => {
-            ui.text(format!("Building the course again: {percent}%"));
+        FirstPhase::Building(_) => {
             if ui.button("Stop the build") {
                 acts.push(Act::StopBuild);
             }
@@ -356,19 +356,6 @@ fn first_phase_row(ui: &Ui, first: Option<FirstPhase>, notice: Option<&str>, act
             }
         }
         FirstPhase::Changed(_) | FirstPhase::Current => {
-            if let Some(notice) = notice {
-                let warn = ui.push_style_color(StyleColor::Text, WARNING);
-                ui.text_wrapped(format!(
-                    "{notice}: the course shown is the one built before."
-                ));
-                drop(warn);
-            } else if matches!(first, FirstPhase::Changed(_)) {
-                let warn = ui.push_style_color(StyleColor::Text, WARNING);
-                ui.text_wrapped(
-                    "The course is to be built again: the course shown is the one built before.",
-                );
-                drop(warn);
-            }
             if ui.button("Build the course again") {
                 acts.push(Act::BuildAgain);
             }
@@ -386,7 +373,6 @@ fn first_phase_row(ui: &Ui, first: Option<FirstPhase>, notice: Option<&str>, act
 /// choose, edit the numbers in place, delete, go to.
 fn entries_section(ui: &Ui, editor: &mut Editor) {
     let first = super::program::first_phase(editor);
-    let notice = super::program::waiting_notice(editor);
     let Some(open) = editor.modes.open.as_mut() else {
         return;
     };
@@ -419,7 +405,7 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
             "The outliner lists the entries by the kind that made them: a click chooses one and takes the camera to it.",
         );
     }
-    first_phase_row(ui, first, notice.as_deref(), &mut acts);
+    first_phase_row(ui, first, &mut acts);
     if !open.skipped.is_empty() {
         let red = ui.push_style_color(StyleColor::Text, SKIPPED);
         ui.text_wrapped(format!(

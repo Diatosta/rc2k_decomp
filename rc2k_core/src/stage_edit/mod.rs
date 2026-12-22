@@ -8,6 +8,7 @@
 pub mod apply_history;
 pub mod box_place;
 pub mod build;
+pub mod build_status;
 pub mod camera_view;
 pub mod check;
 pub mod closing;
