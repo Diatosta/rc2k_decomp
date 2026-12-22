@@ -446,6 +446,11 @@ pub mod id {
     pub const NET_MODS_LOST: u32 = FIRST + 0x19B;
     pub const NET_MODS_LATE: u32 = FIRST + 0x19C;
     pub const NET_MODS_NOT_TAKEN: u32 = FIRST + 0x19D;
+    /// Two more reasons: the game was started without mods and the host plays with some ("{}"
+    /// their ids), and a mod of the host's that cannot be used on this machine ("{}" the mod and
+    /// why, as the mods' page words a mod's refusal).
+    pub const NET_MODS_SAFE_MODE: u32 = FIRST + 0x19E;
+    pub const NET_MODS_UNUSABLE: u32 = FIRST + 0x19F;
     pub const NET_PROGRAM_COURSE: u32 = FIRST + 0x183;
     pub const NET_RACE_CALLED_OFF: u32 = FIRST + 0x184;
     pub const NET_COURSE_HOST_NOT_BUILT: u32 = FIRST + 0x185;
@@ -820,6 +825,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.mods_lost", id::NET_MODS_LOST),
     ("network.mods_late", id::NET_MODS_LATE),
     ("network.mods_not_taken", id::NET_MODS_NOT_TAKEN),
+    ("network.mods_safe_mode", id::NET_MODS_SAFE_MODE),
+    ("network.mods_unusable", id::NET_MODS_UNUSABLE),
     ("network.program_course", id::NET_PROGRAM_COURSE),
     ("network.race_called_off", id::NET_RACE_CALLED_OFF),
     (
