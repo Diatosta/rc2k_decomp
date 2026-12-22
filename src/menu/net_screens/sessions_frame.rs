@@ -26,9 +26,13 @@ pub(super) fn sessions_frame(o: crate::owners::Owners<'static>) -> Result<(), Re
         o.strings,
         rc2k_core::strings::own::id::LOCK_MARK,
     );
-    list_frame(o, title, link.sessions(), |n| {
-        crate::net::tables::with_session(link, n, |s| listed_name(s.name, s.locked, &mark))
-    })
+    list_frame(
+        o,
+        title,
+        link.sessions(),
+        |n| crate::net::tables::with_session(link, n, |s| listed_name(s.name, s.locked, &mark)),
+        None,
+    )
 }
 
 #[cfg(test)]

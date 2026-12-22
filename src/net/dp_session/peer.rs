@@ -208,7 +208,16 @@ impl Session {
                 None => break,
             }
         }
+        if let Some(why) = stream.end_reason() {
+            crate::program_log::log(&format!("net: the host's connection ended: {why}"));
+            self.lock().lost_why = Some(why);
+        }
         self.lose();
+    }
+
+    /// A joined machine: why the host's connection ended, when its transport told.
+    pub fn lost_why(&self) -> Option<String> {
+        self.lock().lost_why.clone()
     }
 
     /// The host's connection ended: the session lost.
