@@ -19,6 +19,9 @@ It is in the game's folder, beside `files` and `var`. Make it if it is not there
 | Handheld | the game's folder on the card | copy it, then "look in the mods folder again" |
 | Web | the page's storage | the mods page's "add a mod" row, with a `.zip` |
 
+The rows named here ("add a mod", "look in the mods folder again", "new mod") are on the mods page's second
+screen: the button **add or remove**, between the page selector and "back".
+
 A game built from the source has its `mods` folder filled with the [sample mods](Modding#the-sample-mods).
 
 ## 2. Make the folder and the manifest
@@ -73,12 +76,13 @@ A PNG works too, at any size and with its own transparency: save it as `files/a/
 
 1. Start the game. A mod found for the first time is listed **off**: a mod is never switched on by itself.
 2. Open the options and their last item before "back": **mods**.
-3. The row reads `My reskin` on the left and `1.0.0 - off` on the right. Press Enter on it: `1.0.0 - on`.
+3. The row reads its place in the list and `My reskin` on the left and `1.0.0 - off` on the right (with more
+   than ten mods, turn the pages with the page selector under the rows). Press Enter on it: `1.0.0 - on`.
    The change counts at once.
 4. Start the first stage of Wales (a single rally, the first rally's first stage; from a command line
    `rc2k --stage 1-1`) and look at the two signs ahead of the car.
 
-With the game already running, the mods page's row **look in the mods folder again** finds a mod copied in
+With the game already running, the row **look in the mods folder again** (under **add or remove**) finds a mod copied in
 by hand, and reads a changed mod again. There is no watcher: after changing a file, choose that row or
 start the game again.
 
