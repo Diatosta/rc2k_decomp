@@ -23,7 +23,7 @@
 
 use crate::block::{Block, BlockError, BlockWriter};
 use crate::limits::{
-    MAX_DEBUG_BUTTONS, MAX_DEBUG_LABEL_BYTES, MAX_DEBUG_MARKS, MAX_DEBUG_TITLE_BYTES,
+    MAX_DEBUG_BUTTONS, MAX_DEBUG_LABEL_CHARS, MAX_DEBUG_MARKS, MAX_DEBUG_TITLE_CHARS,
 };
 use crate::tags::interface as tag;
 use crate::wire::{Out, Rec};
@@ -36,7 +36,7 @@ use alloc::vec::Vec;
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DebugButton {
     /// The words on the button: 1 to
-    /// [`MAX_DEBUG_LABEL_BYTES`] bytes, no control characters.
+    /// [`MAX_DEBUG_LABEL_CHARS`] characters, no control characters.
     pub label: String,
     /// The checkpoint the car is put on, by its number from 0.
     pub checkpoint: u32,
@@ -58,7 +58,7 @@ impl DebugButton {
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DebugMark {
     /// The words beside the mark: 1 to
-    /// [`MAX_DEBUG_LABEL_BYTES`] bytes, no control characters.
+    /// [`MAX_DEBUG_LABEL_CHARS`] characters, no control characters.
     pub label: String,
     /// The checkpoint the mark is at, by its number from 0.
     pub checkpoint: u32,
@@ -85,7 +85,7 @@ impl DebugMark {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
 pub struct DebugSection {
-    /// The section's title: 1 to [`MAX_DEBUG_TITLE_BYTES`] bytes, no control characters. An
+    /// The section's title: 1 to [`MAX_DEBUG_TITLE_CHARS`] characters, no control characters. An
     /// empty title is refused: make the section with [`DebugSection::new`].
     pub title: String,
     /// The section's buttons, in the order they are shown: at most [`MAX_DEBUG_BUTTONS`].
@@ -143,7 +143,7 @@ impl DebugSection {
     pub fn read(block: &Block<'_>) -> Result<DebugSection, &'static str> {
         let text = |f: &mut crate::block::Fields<'_>, most: usize| -> Option<String> {
             let t = f.text()?;
-            (!t.is_empty() && t.len() <= most && !t.chars().any(char::is_control))
+            (!t.is_empty() && t.chars().count() <= most && !t.chars().any(char::is_control))
                 .then(|| String::from(t))
         };
         let mut section = DebugSection::default();
@@ -152,7 +152,7 @@ impl DebugSection {
             .map_err(|_| "has two titles")?;
         if let Some(data) = title {
             let mut rec = Rec::open(data).ok_or("has a title that does not read")?;
-            section.title = text(&mut rec.fields, MAX_DEBUG_TITLE_BYTES)
+            section.title = text(&mut rec.fields, MAX_DEBUG_TITLE_CHARS)
                 .filter(|_| rec.ends(1))
                 .ok_or("has a title that is empty, too long or not plain text")?;
         }
@@ -161,7 +161,7 @@ impl DebugSection {
                 return Err("has more buttons than the debug window takes");
             }
             let mut rec = Rec::open(data).ok_or("has a button that does not read")?;
-            let button = text(&mut rec.fields, MAX_DEBUG_LABEL_BYTES)
+            let button = text(&mut rec.fields, MAX_DEBUG_LABEL_CHARS)
                 .zip(rec.fields.u32())
                 .filter(|_| rec.ends(1))
                 .ok_or("has a button with a label that is empty, too long or not plain text")?;
@@ -176,7 +176,7 @@ impl DebugSection {
             }
             let mut rec = Rec::open(data).ok_or("has a mark that does not read")?;
             let f = &mut rec.fields;
-            let mark = text(f, MAX_DEBUG_LABEL_BYTES).and_then(|label| {
+            let mark = text(f, MAX_DEBUG_LABEL_CHARS).and_then(|label| {
                 Some(DebugMark {
                     label,
                     checkpoint: f.u32()?,
@@ -220,9 +220,27 @@ mod tests {
         );
     }
 
+    /// A label's room is counted in characters: one with accents has as much as one without.
+    #[test]
+    fn a_label_of_the_most_characters_is_taken_whatever_its_bytes() {
+        let accented = DebugSection {
+            title: "\u{e9}".repeat(MAX_DEBUG_TITLE_CHARS),
+            buttons: alloc::vec![DebugButton {
+                label: "\u{e7}".repeat(MAX_DEBUG_LABEL_CHARS),
+                checkpoint: 1
+            }],
+            ..sample()
+        };
+        let bytes = accented.block().unwrap();
+        assert_eq!(
+            DebugSection::read(&Block::parse(&bytes).unwrap()),
+            Ok(accented)
+        );
+    }
+
     #[test]
     fn labels_counts_and_cut_records_are_refused() {
-        let long = "x".repeat(MAX_DEBUG_LABEL_BYTES + 1);
+        let long = "x".repeat(MAX_DEBUG_LABEL_CHARS + 1);
         for bad in [
             DebugSection {
                 buttons: alloc::vec![DebugButton {

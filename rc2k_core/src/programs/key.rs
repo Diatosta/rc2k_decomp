@@ -65,6 +65,12 @@ pub struct InputsKey(pub Digest);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CacheKey(pub Digest);
 
+/// What a kept build is a build of, whatever the program's version and the files were when it
+/// was made: the mod and the request (the stages with their ways, the arguments and rules that
+/// change the build, the document's name). The builds of one route are versions of one course.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RouteKey(pub Digest);
+
 /// A file the module read in a run, by its game path, with the hash of what it got.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadFile {
@@ -107,6 +113,15 @@ pub fn inputs_key(kind: Kind, api: u32, module: &ModuleHash, input_block: &[u8])
     f.u32(HOST_REVISION);
     f.bytes(input_block);
     InputsKey(f.finish())
+}
+
+/// The route a build of the mod `mod_id` is of: `request` is the input block with what changes
+/// from one version of the course to the next left out (an editor's entries).
+pub fn route_key(mod_id: &str, request: &[u8]) -> RouteKey {
+    let mut f = Fields::new("rc2k program route");
+    f.bytes(mod_id.as_bytes());
+    f.bytes(request);
+    RouteKey(f.finish())
 }
 
 /// The key of a build with the files its module read: the inputs' key and every file's path and

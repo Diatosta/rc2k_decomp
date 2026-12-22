@@ -154,6 +154,9 @@ pub mod interface {
     pub const IN_EDITOR_MENU_PICK: u16 = 0x0210;
     pub const IN_EDITOR_PANEL: u16 = 0x0211;
     pub const IN_EDITOR_PANEL_EVENT: u16 = 0x0212;
+    /// Input of `editor.places`, once: the revisions the places are asked for
+    /// (`editor::places::PlacesIn`).
+    pub const IN_EDITOR_PLACES: u16 = 0x0213;
     /// Input of `hud.frame` (with the `course` input) and `debug.section`, at most once: the timed
     /// places of the course, in order (`course::CoursePlace`), all in the one record.
     pub const IN_COURSE_PLACES: u16 = 0x0221;
@@ -262,6 +265,8 @@ pub mod interface {
     pub const OUT_OVERLAY_POLY: u16 = 0x02A6;
     pub const OUT_OVERLAY_MARKER: u16 = 0x02A7;
     pub const OUT_OVERLAY_LABEL: u16 = 0x02A8;
+    /// Output of `editor.places`: a place each, in the list's order (`editor::places::ModePlace`).
+    pub const OUT_EDITOR_PLACE: u16 = 0x02B4;
 
     /// Every tag a program may output, by the reply it belongs to.
     pub const REGISTRATION_TAGS: &[u16] = &[OUT_REGISTER, OUT_EDITOR_MODE];
@@ -273,6 +278,7 @@ pub mod interface {
         OUT_OVERLAY_MARKER,
         OUT_OVERLAY_LABEL,
     ];
+    pub const EDITOR_PLACES_TAGS: &[u16] = &[OUT_EDITOR_PLACE];
     pub const DEBUG_TAGS: &[u16] = &[OUT_DEBUG_TITLE, OUT_DEBUG_BUTTON, OUT_DEBUG_MARK];
     pub const ENTRIES_TAGS: &[u16] = &[OUT_ENTRY_ADD];
     pub const ACTION_TAGS: &[u16] = &[OUT_ACTION];
@@ -404,6 +410,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(interface::IN_EDITOR_MENU_PICK),
     named!(interface::IN_EDITOR_PANEL),
     named!(interface::IN_EDITOR_PANEL_EVENT),
+    named!(interface::IN_EDITOR_PLACES),
     named!(interface::IN_COURSE_PLACES),
     named!(interface::IN_COURSE_CAR),
     named!(interface::IN_EDITOR_TRANSLATE),
@@ -454,6 +461,7 @@ const NAMES: &[(u16, &str)] = &[
     named!(interface::OUT_DRAW_CLIP_CIRCLE),
     named!(interface::OUT_EDITOR_MODE),
     named!(interface::OUT_EDITOR_OP),
+    named!(interface::OUT_EDITOR_PLACE),
     named!(interface::OUT_DEBUG_TITLE),
     named!(interface::OUT_DEBUG_BUTTON),
     named!(interface::OUT_DEBUG_MARK),
@@ -594,6 +602,7 @@ mod tests {
             IN_EDITOR_MENU_PICK,
             IN_EDITOR_PANEL,
             IN_EDITOR_PANEL_EVENT,
+            IN_EDITOR_PLACES,
             IN_EDITOR_TRANSLATE,
         ];
         let mut outputs = Vec::new();
@@ -606,6 +615,7 @@ mod tests {
             DEBUG_TAGS,
             EDITOR_OPS_TAGS,
             EDITOR_OVERLAY_TAGS,
+            EDITOR_PLACES_TAGS,
         ] {
             outputs.extend_from_slice(set);
         }

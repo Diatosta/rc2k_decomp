@@ -1518,7 +1518,7 @@ mod tests {
     #[test]
     fn a_failure_is_made_of_the_errors_a_handler_meets() {
         let from_game: Failure = Error::NotFound.into();
-        assert_eq!(from_game, Failure("no such game file".into()));
+        assert_eq!(from_game, Failure("nothing of that name".into()));
         let from_block: Failure = BlockError::TooLong.into();
         assert_eq!(
             from_block,

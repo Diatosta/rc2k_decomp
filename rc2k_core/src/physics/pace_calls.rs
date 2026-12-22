@@ -8,8 +8,8 @@ use crate::race::cars::DriverKind;
 /// The start timer from which notes are called (unsigned).
 pub(crate) const CALL_FROM: u32 = 1000;
 
-/// What keeps the notes quiet: the car's finish and start timers, the held revs, the credits, the
-/// false starts and the wheels off the ground.
+/// What keeps the notes quiet in a race and in a replay alike: the car's finish and start timers,
+/// the credits, the false starts and the wheels off the ground.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CallGates {
     /// The finish flag, then the slow steps counted after it.
@@ -18,8 +18,6 @@ pub struct CallGates {
     pub go_stand_timer: u32,
     /// The slow steps stood once going.
     pub started_stand_timer: u32,
-    /// The replay file's held car revs.
-    pub held_revs: bool,
     /// The credits are on.
     pub in_credits: bool,
     /// The false-start penalty count.
@@ -34,17 +32,68 @@ impl CallGates {
         self.finish == 0
             && self.go_stand_timer == 0
             && self.started_stand_timer == 0
-            && !self.held_revs
             && !self.in_credits
             && self.false_starts == 0
             && !self.all_wheels_off
     }
 }
 
-/// Whether notes are called this step: all gates open, a player's car, the start timer at
-/// `CALL_FROM`.
-pub fn calling(gates: &CallGates, driver: DriverKind, timer: u32) -> bool {
-    gates.open() && driver == DriverKind::Player && timer >= CALL_FROM
+/// Where the step that reaches the notes runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallPlace {
+    /// A race: the notes are called.
+    Race,
+    /// A replay shown by the viewer (or rendered to a video), played or stepped for its still
+    /// frame.
+    Replay(ReplayHearing),
+    /// The cars' revs held outside a replay (the stage editor's frozen race): nothing is called.
+    Held,
+}
+
+/// What a shown replay makes of a car's notes. The original's viewer called none; here they
+/// are heard and seen as the race had them where the replay is watched as a race is: playing, at
+/// the normal speed, the car in a view whose HUD is switched on. Elsewhere they are passed over
+/// in silence, so that none of them is called late in a burst once they are heard again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReplayHearing {
+    /// The replay plays (not its still frame).
+    pub playing: bool,
+    /// At the normal speed (not half or a quarter).
+    pub normal_speed: bool,
+    /// The car is shown in a view whose HUD is switched on.
+    pub shown_with_hud: bool,
+}
+
+impl ReplayHearing {
+    fn heard(self) -> bool {
+        self.playing && self.normal_speed && self.shown_with_hud
+    }
+}
+
+/// What a step does with the notes up to its target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Calls {
+    /// Nothing: the last called stays.
+    Quiet,
+    /// Each is called (cued and queued) and the last called moves to the target.
+    Called,
+    /// The last called moves to the target as when called, with no call.
+    Passed,
+}
+
+/// What this step does with the notes: with all gates open, for a player's car with the start
+/// timer at `CALL_FROM`, a race calls them and a replay calls or passes them (`ReplayHearing`);
+/// otherwise, and outside a replay with the revs held, nothing.
+pub fn calls_of(gates: &CallGates, driver: DriverKind, timer: u32, place: CallPlace) -> Calls {
+    if !(gates.open() && driver == DriverKind::Player && timer >= CALL_FROM) {
+        return Calls::Quiet;
+    }
+    match place {
+        CallPlace::Race => Calls::Called,
+        CallPlace::Replay(hearing) if hearing.heard() => Calls::Called,
+        CallPlace::Replay(_) => Calls::Passed,
+        CallPlace::Held => Calls::Quiet,
+    }
 }
 
 /// The checkpoint up to which notes are called: the car's plus the look-ahead when that is
@@ -132,6 +181,9 @@ mod tests {
     #[test]
     fn steps() {
         let open = CallGates::default();
+        let calling = |gates: &CallGates, driver, timer| {
+            calls_of(gates, driver, timer, CallPlace::Race) == Calls::Called
+        };
         assert!(calling(&open, DriverKind::Player, 1000));
         assert!(!calling(
             &CallGates {
@@ -178,5 +230,67 @@ mod tests {
         assert_eq!(code(0x54), Code::Bad);
         assert!(text_place(TEXT_LEN).is_err());
         assert_eq!(text_place(TEXT_LEN - 1), Ok(TEXT_LEN - 1));
+    }
+
+    #[test]
+    fn a_replay_calls_where_it_is_watched_as_a_race_and_passes_the_rest() {
+        let open = CallGates::default();
+        let watched = ReplayHearing {
+            playing: true,
+            normal_speed: true,
+            shown_with_hud: true,
+        };
+        let replay =
+            |hearing| calls_of(&open, DriverKind::Player, 1000, CallPlace::Replay(hearing));
+        assert_eq!(replay(watched), Calls::Called);
+        // The still frame, another speed, a car not shown or its HUD off: passed in silence.
+        for hearing in [
+            ReplayHearing {
+                playing: false,
+                ..watched
+            },
+            ReplayHearing {
+                normal_speed: false,
+                ..watched
+            },
+            ReplayHearing {
+                shown_with_hud: false,
+                ..watched
+            },
+        ] {
+            assert_eq!(replay(hearing), Calls::Passed);
+        }
+        // The race's gates hold in a replay as well: nothing moves while they are shut.
+        let in_the_air = CallGates {
+            all_wheels_off: true,
+            ..open
+        };
+        assert_eq!(
+            calls_of(
+                &in_the_air,
+                DriverKind::Player,
+                1000,
+                CallPlace::Replay(watched)
+            ),
+            Calls::Quiet
+        );
+        assert_eq!(
+            calls_of(
+                &open,
+                DriverKind::Computer,
+                1000,
+                CallPlace::Replay(watched)
+            ),
+            Calls::Quiet
+        );
+        assert_eq!(
+            calls_of(&open, DriverKind::Player, 999, CallPlace::Replay(watched)),
+            Calls::Quiet
+        );
+        // The revs held outside a replay (the editor's frozen race): nothing.
+        assert_eq!(
+            calls_of(&open, DriverKind::Player, 1000, CallPlace::Held),
+            Calls::Quiet
+        );
     }
 }

@@ -7,7 +7,7 @@
 
 use crate::clock::packed_local_time::packed_local_time;
 use crate::errors::Refused;
-use crate::files::write_file::write_file_from_buffer;
+use crate::files::write_file::write_file_or_why;
 use crate::owners::Owners;
 use crate::saves::options_state::capture;
 
@@ -17,7 +17,7 @@ fn file_len() -> usize {
     HEAD_LEN + rc2k_core::options::model::PIECES_LEN + 4
 }
 
-/// The file written; a write that fails is logged and the game goes on.
+/// The file written; a write that fails is told (`saves::not_saved`) and the game goes on.
 pub(super) fn save_options(o: Owners<'static>, path: &[u8]) -> Result<(), Refused> {
     // The file holds the game's own records, not those of mods that change play.
     crate::saves::game_records::as_the_game(o, || write_options(o, path))
@@ -29,9 +29,9 @@ fn write_options(o: Owners<'static>, path: &[u8]) -> Result<(), Refused> {
     let pieces: Vec<&[u8]> = owned.iter().map(std::vec::Vec::as_slice).collect();
     let bytes = rc2k_core::saves::kept::options_file(packed_local_time(), &pieces);
     file.write_at(0, &bytes, "the scratch buffer")?;
-    let written = write_file_from_buffer(path, file, file_len() as u32)?;
-    if !written.ok {
-        crate::program_log::log("saves: the old options file was not written");
+    let data = file.read_at(0, file_len(), "the scratch buffer")?;
+    if let Err(why) = write_file_or_why(path, &data)? {
+        crate::saves::not_saved::tell(&crate::files::ansi_text(path), &why.to_string());
     }
     Ok(())
 }

@@ -121,4 +121,6 @@ module's job) updates the wiki page in the same commit. The wiki's source is the
 folder of the repository: `Home.md` and `_Sidebar.md` at its top, the pages in
 `playing/`, `modding/` and `contributing/` by reader. The published wiki is one set of pages, so a
 link names a page without its folder (`[Car files](Car-files)`), a page's name is in one folder
-only, and a page moves between folders with no change to its links.
+only, and a page moves between folders with no change to its links. Two tests read the wiki
+(`cargo test -p rc2k_core --test wiki_examples --test wiki_links`): its example files with the game's
+readers, and its links, sidebar and switches ([Testing](Testing#the-tests-of-mods)).

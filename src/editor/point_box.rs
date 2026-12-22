@@ -609,24 +609,29 @@ fn describe(junction: Junction) -> String {
 /// Places `junction` on point `k` of line `id`, a T's or a fork's side road on `side`: one step; a side road is chosen with its far end
 /// point, to drag.
 pub(super) fn place(editor: &mut Editor, id: u32, k: usize, junction: Junction, side: Side) {
+    let lines = editor.session.lines().to_vec();
+    place_among(editor, lines, id, k, junction, side);
+}
+
+/// `place` on `lines` (the session's lines with a change of the same step, such as a road just
+/// started taken away), set as the lines in one step.
+pub(super) fn place_among(
+    editor: &mut Editor,
+    mut lines: Vec<Line>,
+    id: u32,
+    k: usize,
+    junction: Junction,
+    side: Side,
+) {
     let kerb = line_tool::typed_kerb(editor.lines.point_box.kerb);
     let first_new = editor.next_line_id();
-    let placed = match junction_place::place(
-        editor.session.lines(),
-        id,
-        k,
-        junction,
-        side,
-        kerb,
-        first_new,
-    ) {
+    let placed = match junction_place::place(&lines, id, k, junction, side, kerb, first_new) {
         Ok(placed) => placed,
         Err(why) => {
             editor.refuse(format!("not placed: {why}"));
             return;
         }
     };
-    let mut lines = editor.session.lines().to_vec();
     if let Some(line) = lines.iter_mut().find(|l| l.id == id) {
         *line = placed.line;
     }

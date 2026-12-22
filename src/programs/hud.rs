@@ -49,8 +49,8 @@ use std::time::Instant;
 /// The fonts a program's text may name.
 const FONTS: u8 = rc2k_core::programs::hud::text::FONTS;
 
-/// Whether a render of a replay shows the mods' HUD (`--mod-hud`).
-static IN_RENDERS: AtomicBool = AtomicBool::new(false);
+/// Whether a render of a replay shows the mods' HUD: as the viewer does, unless `--no-mod-hud`.
+static IN_RENDERS: AtomicBool = AtomicBool::new(true);
 /// Changes with every choice the player makes for a piece, so what was drawn for the old one is old.
 static CHOICES: AtomicU64 = AtomicU64::new(0);
 

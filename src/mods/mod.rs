@@ -1356,6 +1356,19 @@ pub fn course_builders(mod_id: &str) -> Result<Vec<(String, BuilderProgram)>, St
         .collect()
 }
 
+/// Where the store of the programs of the mod in `folder` is kept: the player's file of the mod's
+/// id, or, for a mod a network game's host sent (it stands in the place of the player's mod of
+/// that id for the session), a store apart, so the host's program neither reads nor changes what
+/// the player's own mod saved.
+fn program_store(folder: &Folder) -> Result<crate::programs::store_file::StoreFile, String> {
+    use crate::programs::store_file::StoreFile;
+    if folder.under.is_empty() {
+        StoreFile::of(&folder.id)
+    } else {
+        Ok(StoreFile::apart())
+    }
+}
+
 /// The interface programs of the mods `in_force`, as the host takes them. `world` tells the host
 /// whether an instance made before was answered from the same game (the mods and values in force).
 fn interface_specs(
@@ -1391,7 +1404,7 @@ fn interface_specs(
         {
             let (load, watch) = module_loader(folder, &program.file);
             let place = place.clone();
-            let store = match crate::programs::store_file::StoreFile::of(id) {
+            let store = match program_store(folder) {
                 // A run that checks a mod leaves the mod's saved data as it is.
                 Ok(store) if check::active().is_some() => store.never_written(),
                 Ok(store) => store,
@@ -1509,6 +1522,20 @@ pub fn play_fingerprint(id: &str) -> Option<rc2k_core::mods::fingerprint::Finger
         return None;
     }
     accepted_of(&s.folders, id).map(|m| fingerprint_in(m, &s.values))
+}
+
+/// The ids of the mods installed, switched on or not, checked or refused, with the ones hosts
+/// sent that are still kept: what a thing kept for a mod (a program's builds) is kept by. None
+/// when that is not known: in safe mode, where no mod is read, or when a mods folder cannot be
+/// listed now (the reason is logged), so that nothing is let go for a folder unreadable for once.
+pub fn installed_ids() -> Option<Vec<String>> {
+    if safe_mode() {
+        return None;
+    }
+    online::mods_root()
+        .and_then(|root| online::installed_ids_at(&root))
+        .map_err(|why| log(&format!("the mods installed are not known: {why}")))
+        .ok()
 }
 
 /// Every mod that passed its checks, switched on or off, as a replay or a saved game keeps a mod:
@@ -2894,6 +2921,22 @@ pub(crate) fn set_state_for_test(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// The program of a mod a host sent never gets the file of the player's own mod of that id.
+    #[test]
+    fn a_received_mods_program_has_a_store_apart_from_the_players() {
+        let folder = |under: &str| Folder {
+            id: "career".to_owned(),
+            under: under.to_owned(),
+            result: Err("not looked at".to_owned()),
+            archive: None,
+            edit_lists: Vec::new(),
+        };
+        let _lock = crate::test_support::test_lock();
+        assert!(!program_store(&folder("")).unwrap().is_apart());
+        let received = rc2k_core::net::mod_sync::received_folder("192.168.1.2:47624");
+        assert!(program_store(&folder(&received)).unwrap().is_apart());
+    }
 
     /// A folder mod's own files are plain files within the size a program may read: a link (made
     /// after the scan) or a file too large is refused before a byte is read.

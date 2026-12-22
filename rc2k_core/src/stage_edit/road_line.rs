@@ -53,7 +53,7 @@ use super::road_network::PlaceOverride;
 use super::road_over::{self, Fade};
 use super::road_rivals::{Footprint, Rivals};
 use super::road_route::{self, Placed, RoadEnds, RouteEnd};
-use super::road_sections::{Along, Cross, EASE, RoadSection};
+use super::road_sections::{self, Along, Cross, EASE, RoadSection};
 use super::road_work::RoadWork;
 use super::route_map::{self, RouteDrawn};
 use super::trouble::{self, Warning, Where};
@@ -344,7 +344,9 @@ const MOST_SLANT: f64 = 2.0;
 /// their lines to be taken to cross.
 const NO_TURN: f64 = 1.0e-6;
 
-/// The side of the way the cross-section's positive offsets are on.
+/// The side of the way the cross-section's positive offsets are on: a quarter turn anticlockwise
+/// on the plan, which is the left of a driver going along `t` (the course has x to the right and z
+/// ahead; `road_sections::by_offsets`).
 pub(super) fn side_of(t: V2) -> V2 {
     [-t[1], t[0]]
 }
@@ -1621,7 +1623,7 @@ pub(super) fn cross_section(
     }
 }
 
-/// The fade of the picture over the strip of band `band` on `side` of the road (0 the driver's right).
+/// The fade of the picture over the strip of band `band` on `side` of the road's cross-section.
 fn strip_fade(cross: &Cross, band: Band, side: usize) -> Fade {
     let fades = &cross.fades;
     match band {
@@ -1733,7 +1735,7 @@ fn timed_places(
     places.push(finish);
     if places.len() > MOST_TIMED {
         return Err(EditError::new(format!(
-            "the splits {:.0} m apart and the {} placed make {} timed places of the road's {:.0} m, a stage has at most {MOST_TIMED} (the start, the splits and the finish): space them at least {:.0} m apart or take placed splits away",
+            "the splits {:.0} m apart and the {} placed make {} timed places of the road's {:.0} m, a stage has at most {MOST_TIMED} (the start, the splits and the finish): space them at least {:.0} m apart or delete placed splits",
             split_every,
             ways.len(),
             places.len(),
@@ -1977,7 +1979,7 @@ fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditE
         cuts += least_cuts(prep.length);
         if cuts * LEAST_FACES_PER_CUT > MOST_FACES {
             return Err(EditError::new(format!(
-                "the stage's roads are too long together: up to {} of them ({:.1} km) need at least {cuts} cuts across them, which is {} faces at the least, and the game holds {MOST_FACES} (shorten the roads or take some away)",
+                "the stage's roads are too long together: up to {} of them ({:.1} km) need at least {cuts} cuts across them, which is {} faces at the least, and the game holds {MOST_FACES} (shorten the roads or delete some)",
                 k + 1,
                 preps.iter().chain([&prep]).map(|p| p.length).sum::<f64>() / 1000.0,
                 cuts * LEAST_FACES_PER_CUT
@@ -2172,8 +2174,8 @@ fn laying_ranges(preps: &[Prep], main: usize, step: f64) -> Vec<(f64, f64, f64)>
         .collect()
 }
 
-/// A side of a road: the right of the way it is laid in (the positive offsets of its cross-section)
-/// or the left.
+/// A side of a road as a driver going along it from its first point has it: the right or the left
+/// of the way it is laid in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RoadSide {
@@ -2193,6 +2195,24 @@ impl RoadSide {
         match self {
             RoadSide::Right => RoadSide::Left,
             RoadSide::Left => RoadSide::Right,
+        }
+    }
+
+    /// The side of the road's cross-section (`road_sections::Cross`, numbered by its offsets).
+    pub fn cross_side(self) -> usize {
+        road_sections::by_offsets(match self {
+            RoadSide::Right => road_sections::RIGHT,
+            RoadSide::Left => road_sections::LEFT,
+        })
+    }
+
+    /// The side that the offsets of sign `offset` lie on (`side_of`'s way: the positive ones on the
+    /// left).
+    fn of_offset(offset: f64) -> Self {
+        if offset >= 0.0 {
+            RoadSide::Left
+        } else {
+            RoadSide::Right
         }
     }
 }
@@ -2229,7 +2249,7 @@ impl TieRoad {
     /// and with a sidewalk on that side its width too (the outer edge of what is built for walking).
     pub fn edge(&self, side: RoadSide, s: f64) -> f64 {
         let cross = self.prep.sections.at(s, s);
-        let walk = cross.sides[side as usize];
+        let walk = cross.sides[side.cross_side()];
         cross.half + if walk.present { walk.width } else { 0.0 }
     }
 
@@ -2239,7 +2259,7 @@ impl TieRoad {
         let at = self.prep.centre.at(s);
         let across = side_of(self.prep.centre.tangent(s));
         let off = self.edge(side, s) + distance;
-        let off = if side == RoadSide::Right { off } else { -off };
+        let off = if side == RoadSide::Left { off } else { -off };
         [at[0] + across[0] * off, at[1] + across[1] * off]
     }
 
@@ -2252,7 +2272,7 @@ impl TieRoad {
     /// verge and its sidewalk (what a ford's water covers; the ground beyond is the stage's).
     pub fn built_edge(&self, side: RoadSide, s: f64) -> f64 {
         let cross = self.prep.sections.at(s, s);
-        let walk = cross.sides[side as usize];
+        let walk = cross.sides[side.cross_side()];
         cross.half + cross.verge_width + if walk.present { walk.width } else { 0.0 }
     }
 
@@ -2320,11 +2340,7 @@ impl TieRoad {
             }
         }
         let (_, way, lateral) = best;
-        let side = if lateral >= 0.0 {
-            RoadSide::Right
-        } else {
-            RoadSide::Left
-        };
+        let side = RoadSide::of_offset(lateral);
         (way, side, lateral.abs() - edge(side, way))
     }
 
@@ -5919,7 +5935,8 @@ pub(super) mod tests {
         l.points[2].section = Some(settings().first);
         let made = built(&l);
         assert_eq!(course_problem(&made.image.pack()), None);
-        // In the town, the right side (z > 0) has the shared pictures and the left side its own.
+        // In the town, the right side (z < 0, for a driver along +x) has the shared pictures and the
+        // left side its own.
         let mut seen = std::collections::BTreeSet::new();
         for band in [Band::Sidewalk, Band::Kerb] {
             for face in faces_of(&made, band) {
@@ -5930,7 +5947,7 @@ pub(super) mod tests {
                 if !x_in {
                     continue;
                 }
-                let right = corners.iter().all(|p| p[2] > 0);
+                let right = corners.iter().all(|p| p[2] < 0);
                 seen.insert((band == Band::Sidewalk, right, Look::of(&face).texture));
             }
         }
@@ -6307,7 +6324,8 @@ pub(super) mod tests {
     #[test]
     fn a_road_with_one_sidewalk_has_it_on_that_side_only() {
         use super::super::road_sections::Sides;
-        for (sides, side) in [(Sides::Right, 1.0), (Sides::Left, -1.0)] {
+        // A driver along +x has -z on the right.
+        for (sides, side) in [(Sides::Right, -1.0), (Sides::Left, 1.0)] {
             let mut l = line(&[(0, 0), (200, 0), (400, 0), (600, 0)]);
             let mut section = town();
             section.sidewalks.sides = sides;
@@ -8213,70 +8231,88 @@ pub(super) mod tests {
         problems: Vec<String>,
     }
 
+    /// A face's outline in the plan (in order round it), in metres.
+    fn face_ring(made: &Built, k: usize) -> Vec<[f64; 2]> {
+        let unit = f64::from(UNIT);
+        let corners = made.image.corners(&made.image.faces[k]);
+        let v: Vec<[f64; 2]> = corners
+            .iter()
+            .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+            .collect();
+        if v.len() == 4 {
+            vec![v[0], v[1], v[3], v[2]]
+        } else {
+            v
+        }
+    }
+
+    /// The measures of one face: (area, aspect, least corner, widest corner) and what of them
+    /// breaks a limit.
+    fn face_shape(ring: &[[f64; 2]]) -> ((f64, f64, f64, f64), Vec<String>) {
+        let n = ring.len();
+        let area = (0..n)
+            .map(|i| ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1])
+            .sum::<f64>()
+            .abs()
+            / 2.0;
+        let longest = (0..n)
+            .map(|i| dist(ring[i], ring[(i + 1) % n]))
+            .fold(0.0, f64::max);
+        let aspect = longest * longest / if n == 3 { 2.0 * area } else { area };
+        let (mut least, mut most) = (180.0f64, 0.0f64);
+        for i in 0..n {
+            let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+            let (u, w) = ([a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]]);
+            let angle =
+                portable::atan2((u[0] * w[1] - u[1] * w[0]).abs(), u[0] * w[0] + u[1] * w[1])
+                    .to_degrees();
+            least = least.min(angle);
+            most = most.max(angle);
+        }
+        let mut why: Vec<String> = Vec::new();
+        if least < LEAST_FACE_ANGLE {
+            why.push(format!("angle {least:.1}"));
+        }
+        if n == 4 && most > MOST_QUAD_ANGLE {
+            why.push(format!("quad corner {most:.1}"));
+        }
+        if aspect > MOST_FACE_ASPECT {
+            why.push(format!("aspect {aspect:.1}"));
+        }
+        if area < LEAST_FACE_AREA {
+            why.push(format!("area {area:.3}"));
+        }
+        ((area, aspect, least, most), why)
+    }
+
+    /// The middle of a face's outline.
+    fn ring_middle(ring: &[[f64; 2]]) -> [f64; 2] {
+        let n = ring.len() as f64;
+        [
+            ring.iter().map(|p| p[0]).sum::<f64>() / n,
+            ring.iter().map(|p| p[1]).sum::<f64>() / n,
+        ]
+    }
+
     /// The measures of the faces whose middle is within `QUALITY_REACH` of `centre`.
     fn mesh_quality(made: &Built, centre: [f64; 2]) -> MeshQuality {
-        let unit = f64::from(UNIT);
         let mut q = MeshQuality {
             least_angle: 180.0,
             least_area: f64::MAX,
             ..MeshQuality::default()
         };
         for (k, band) in made.bands.iter().enumerate() {
-            let corners = made.image.corners(&made.image.faces[k]);
-            let v: Vec<[f64; 2]> = corners
-                .iter()
-                .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
-                .collect();
-            let ring: Vec<[f64; 2]> = if v.len() == 4 {
-                vec![v[0], v[1], v[3], v[2]]
-            } else {
-                v
-            };
-            let n = ring.len();
-            let middle = [
-                ring.iter().map(|p| p[0]).sum::<f64>() / n as f64,
-                ring.iter().map(|p| p[1]).sum::<f64>() / n as f64,
-            ];
+            let ring = face_ring(made, k);
+            let middle = ring_middle(&ring);
             if dist(middle, centre) > QUALITY_REACH {
                 continue;
             }
-            let area = (0..n)
-                .map(|i| ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1])
-                .sum::<f64>()
-                .abs()
-                / 2.0;
-            let longest = (0..n)
-                .map(|i| dist(ring[i], ring[(i + 1) % n]))
-                .fold(0.0, f64::max);
-            let aspect = longest * longest / if n == 3 { 2.0 * area } else { area };
-            let (mut least, mut most) = (180.0f64, 0.0f64);
-            for i in 0..n {
-                let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
-                let (u, w) = ([a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]]);
-                let angle =
-                    portable::atan2((u[0] * w[1] - u[1] * w[0]).abs(), u[0] * w[0] + u[1] * w[1])
-                        .to_degrees();
-                least = least.min(angle);
-                most = most.max(angle);
-            }
+            let ((area, aspect, least, _), why) = face_shape(&ring);
             q.faces += 1;
-            q.quads += usize::from(n == 4);
+            q.quads += usize::from(ring.len() == 4);
             q.least_angle = q.least_angle.min(least);
             q.most_aspect = q.most_aspect.max(aspect);
             q.least_area = q.least_area.min(area);
-            let mut why: Vec<String> = Vec::new();
-            if least < LEAST_FACE_ANGLE {
-                why.push(format!("angle {least:.1}"));
-            }
-            if n == 4 && most > MOST_QUAD_ANGLE {
-                why.push(format!("quad corner {most:.1}"));
-            }
-            if aspect > MOST_FACE_ASPECT {
-                why.push(format!("aspect {aspect:.1}"));
-            }
-            if area < LEAST_FACE_AREA {
-                why.push(format!("area {area:.3}"));
-            }
             if !why.is_empty() {
                 q.problems.push(format!(
                     "{band:?} face at {:.1}, {:.1}: {}",
@@ -8287,6 +8323,23 @@ pub(super) mod tests {
             }
         }
         q
+    }
+
+    /// The badly shaped faces the kinds of junction still have, all kinds together (the open item
+    /// of the test below: road faces where a kerb's arc meets a straight edge, thin faces of a
+    /// curved corner, faces of a kerb or a sidewalk, which are laid as they are cut).
+    const BAD_FACES_LEFT: usize = 83;
+
+    #[test]
+    fn the_kinds_of_junction_have_no_more_badly_shaped_faces_than_known() {
+        let bad: usize = junction_kinds()
+            .into_iter()
+            .map(|(name, roads)| {
+                let made = stage_of(&roads).unwrap_or_else(|e| panic!("{name}: {e}"));
+                mesh_quality(&made, [160.0, 0.0]).problems.len()
+            })
+            .sum();
+        assert!(bad <= BAD_FACES_LEFT, "{bad} badly shaped faces");
     }
 
     #[test]
@@ -8312,10 +8365,7 @@ pub(super) mod tests {
                     share * 100.0
                 ));
             }
-            problems.extend(q.problems.iter().take(6).map(|p| format!("{name}: {p}")));
-            if q.problems.len() > 6 {
-                problems.push(format!("{name}: ... {} in all", q.problems.len()));
-            }
+            problems.extend(q.problems.iter().map(|p| format!("{name}: {p}")));
         }
         assert!(problems.is_empty(), "{problems:#?}");
     }
@@ -8348,6 +8398,7 @@ pub(super) mod tests {
             );
             for (k, band) in made.bands.iter().enumerate() {
                 let colour = match band {
+                    _ if !face_shape(&face_ring(&made, k)).1.is_empty() => "#d33",
                     Band::Road => "#888",
                     Band::Verge => "#a96",
                     _ => "#4a5",
@@ -9548,29 +9599,29 @@ pub(super) mod tests {
     #[test]
     fn a_road_cut_into_a_hillside_has_its_land_over_it_on_one_side_and_under_it_on_the_other() {
         use super::super::land_grain::tests::cracks;
-        // A level road along x, its verges ending 8 m from its middle: the left (towards -z) 6 m
-        // over the road within 12 m, the right 6 m under it within 16 m.
+        // A level road along x, its verges ending 8 m from its middle: the right (towards -z, for a
+        // driver along +x) 6 m over the road within 12 m, the left 6 m under it within 16 m.
         let road = with_land(
             line(&[(0, 0), (150, 0), (300, 0), (450, 0)]),
             0,
-            over_road(-6, 16),
             over_road(6, 12),
+            over_road(-6, 16),
         );
         for step in [16_000, 4_000] {
             let made = grained(&[(road.clone(), settings())], 0, step, 50_000);
             assert_eq!(course_problem(&made.image.pack()), None, "{step}");
-            // The top of the rise 12 m out on the left, the foot of the drop 16 m out on the
-            // right, at the set heights; nothing over or under them.
-            let left = land_heights(&made, [100.0, 350.0], [-20.05, -19.95]);
-            let right = land_heights(&made, [100.0, 350.0], [23.95, 24.05]);
-            assert!(!left.is_empty() && !right.is_empty(), "{step}");
+            // The top of the rise 12 m out on the right, the foot of the drop 16 m out on the
+            // left, at the set heights; nothing over or under them.
+            let right = land_heights(&made, [100.0, 350.0], [-20.05, -19.95]);
+            let left = land_heights(&made, [100.0, 350.0], [23.95, 24.05]);
+            assert!(!right.is_empty() && !left.is_empty(), "{step}");
             assert!(
-                left.iter().all(|h| (h - 6.0).abs() < 0.01),
-                "{step}: {left:?}"
+                right.iter().all(|h| (h - 6.0).abs() < 0.01),
+                "{step}: {right:?}"
             );
             assert!(
-                right.iter().all(|h| (h + 6.0).abs() < 0.01),
-                "{step}: {right:?}"
+                left.iter().all(|h| (h + 6.0).abs() < 0.01),
+                "{step}: {left:?}"
             );
             let all = land_heights(&made, [-100.0, 550.0], [-100.0, 100.0]);
             assert!(highest(&all) < 6.01 && lowest(&all) > -6.01, "{step}");
@@ -9604,16 +9655,17 @@ pub(super) mod tests {
 
     #[test]
     fn a_fixed_level_stays_while_land_over_the_road_climbs_with_it() {
-        // A road climbing 8 m between x = 100 and x = 400: the right 3 m over the road, the left
-        // at the level 20 m (10 m over the flat ground), both within 10 m.
+        // A road climbing 8 m between x = 100 and x = 400: the left (+z, for a driver along +x)
+        // 3 m over the road, the right at the level 20 m (10 m over the flat ground), both within
+        // 10 m.
         let mut road = line(&[(0, 0), (100, 0), (400, 0), (500, 0)]);
         road.points[1].height = Some(10_000);
         road.points[2].height = Some(18_000);
         let road = with_land(
             road,
             0,
-            over_road(3, 10),
             Some(SideLand::Set(SetLand::new(20_000, LandFrom::Stage, 10_000))),
+            over_road(3, 10),
         );
         let made = build(&road, &settings()).unwrap();
         assert_eq!(course_problem(&made.image.pack()), None);
@@ -9635,20 +9687,17 @@ pub(super) mod tests {
                 .unwrap()
         };
         for x in [150.0, 250.0, 350.0] {
-            let left = land_heights(&made, [x - 4.5, x + 4.5], [-18.05, -17.95]);
-            let right = land_heights(&made, [x - 4.5, x + 4.5], [17.95, 18.05]);
-            assert!(!left.is_empty() && !right.is_empty(), "{x}");
+            let right = land_heights(&made, [x - 4.5, x + 4.5], [-18.05, -17.95]);
+            let left = land_heights(&made, [x - 4.5, x + 4.5], [17.95, 18.05]);
+            assert!(!right.is_empty() && !left.is_empty(), "{x}");
             assert!(
-                left.iter().all(|h| (h - 10.0).abs() < 0.01),
-                "{x}: {left:?}"
+                right.iter().all(|h| (h - 10.0).abs() < 0.01),
+                "{x}: {right:?}"
             );
             // (The road's height is read at its cut nearest `x`, a cut or so of a climb of up to
             // 4 % from the land's point.)
             let over = road_at(x) + 3.0;
-            assert!(
-                right.iter().all(|h| (h - over).abs() < 0.4),
-                "{x}: {right:?}"
-            );
+            assert!(left.iter().all(|h| (h - over).abs() < 0.4), "{x}: {left:?}");
         }
         let open = open_short_of(&made, 47.5, [20.0, 480.0], [-200.0, 200.0]);
         assert!(open.is_empty(), "{:?}", &open[..open.len().min(4)]);
@@ -9952,5 +10001,236 @@ pub(super) mod tests {
         l.points[2].radius = r;
         l.points[3].radius = r;
         l
+    }
+
+    /// The roads the sides are checked on: a straight along +z, a bend to the left and one to the
+    /// right (each a few points, so no corner is sharp), the section starting at point 1.
+    fn sided_roads() -> Vec<Line> {
+        let left = [
+            (0, 0),
+            (0, 150),
+            (0, 300),
+            (-40, 390),
+            (-110, 450),
+            (-200, 480),
+        ];
+        let right = left.map(|(x, z)| (-x, z));
+        vec![
+            line(&[(0, 0), (0, 150), (0, 300), (0, 450), (0, 600)]),
+            line(&left),
+            line(&right),
+        ]
+    }
+
+    /// How far the place `p` (x, z) lies to the right of a driver going along the points of `l`
+    /// (negative: to the left), from the nearest stretch between two points; none where that is
+    /// round an end of the line (past its first or last point), where a place has no side.
+    fn right_of_driver(l: &Line, p: [f64; 2]) -> Option<f64> {
+        let points: Vec<V2> = l.points.iter().map(LinePoint::metres).collect();
+        let mut best: Option<(f64, Option<f64>)> = None;
+        for (k, pair) in points.windows(2).enumerate() {
+            let d = sub(pair[1], pair[0]);
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let t = ((p[0] - pair[0][0]) * d[0] + (p[1] - pair[0][1]) * d[1]) / l2;
+            let foot = segment_nearest(p, pair[0], pair[1]);
+            let away = dist(p, foot);
+            let way = unit(d);
+            // The course has x to the right and z ahead: the right of the way (x, z) is (z, -x).
+            let right = [way[1], -way[0]];
+            let past_end = (k == 0 && t < 0.0) || (k + 2 == points.len() && t > 1.0);
+            let side =
+                (!past_end).then(|| (p[0] - foot[0]) * right[0] + (p[1] - foot[1]) * right[1]);
+            if best.is_none_or(|(b, _)| away < b) {
+                best = Some((away, side));
+            }
+        }
+        best?.1
+    }
+
+    /// The places (x, z) of the points of the faces of `band` in a built road.
+    fn band_places(made: &Built, band: Band) -> Vec<V2> {
+        let mut out = Vec::new();
+        for (face, &b) in made.image.faces.iter().zip(&made.bands) {
+            if b == band {
+                for c in made.image.corner_numbers(face) {
+                    let m = metres(&made.image, c);
+                    out.push([m[0], m[2]]);
+                }
+            }
+        }
+        out
+    }
+
+    /// The road `l` (a main road, or a secondary one) with the section `section` from its point 1
+    /// on, laid as a stage with its land, as it is and turned round (the section then holds over
+    /// the same stretch, its sides swapped for the driver going the other way): both must lay the
+    /// same ground.
+    fn built_both_ways(l: &Line, section: RoadSection, main: bool) -> [Built; 2] {
+        let mut l = l.clone();
+        l.points[1].section = Some(section);
+        let road = Road { main, ..settings() };
+        l.spec = Spec::Road(road);
+        let mut turned = l.clone();
+        line_tool::turn_round(&mut turned).unwrap();
+        // A stage needs a main road: a secondary road has one far away beside it
+        // (`FAR_MAIN_ROAD`).
+        let far = line(&[(FAR_MAIN_ROAD, 0), (FAR_MAIN_ROAD, 600)]);
+        // (A turned road's first section is its own: the far end's, mirrored.)
+        [l, turned].map(|l| {
+            let Spec::Road(road) = l.spec else {
+                unreachable!("a road line")
+            };
+            let mut roads = vec![(l, road)];
+            if !main {
+                roads.push((far.clone(), settings()));
+            }
+            grained(&roads, 0, 16_000, 50_000)
+        })
+    }
+
+    /// How far, in metres, a thing on the right of a bend's road may lie left of the straight
+    /// lines between its points (the road is a curve through them): half the road of `town`, whose
+    /// sidewalks are past it.
+    const CURVE_SLACK: f64 = 2.5;
+
+    /// The x, in metres, of the main road laid beside a secondary one (`built_both_ways`): far
+    /// enough that neither's land reaches the other.
+    const FAR_MAIN_ROAD: i32 = 2000;
+
+    /// The places of `places` near the roads of `sided_roads` (not those of the far main road).
+    fn near_the_road(places: Vec<V2>) -> impl Iterator<Item = V2> {
+        places
+            .into_iter()
+            .filter(|p| p[0].abs() < f64::from(FAR_MAIN_ROAD) / 2.0)
+    }
+
+    #[test]
+    fn the_positive_offsets_are_on_the_drivers_left() {
+        // The course has x to the right and z ahead: a driver along +z has -x on the left.
+        assert_eq!(side_of([0.0, 1.0]), [-1.0, 0.0]);
+        assert_eq!(RoadSide::Left.cross_side(), 0);
+        assert_eq!(RoadSide::Right.cross_side(), 1);
+    }
+
+    #[test]
+    fn a_sidewalk_on_the_right_is_on_the_drivers_right() {
+        use super::super::road_sections::Sides;
+        for l in sided_roads() {
+            for main in [true, false] {
+                let mut section = town();
+                section.sidewalks.sides = Sides::Right;
+                for made in built_both_ways(&l, section, main) {
+                    let sides: Vec<f64> = near_the_road(band_places(&made, Band::Sidewalk))
+                        .filter_map(|p| right_of_driver(&l, p))
+                        .collect();
+                    assert!(!sides.is_empty(), "{main}");
+                    assert!(sides.iter().all(|&r| r > -CURVE_SLACK), "{main}: {sides:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sidewalks_that_differ_keep_the_right_ones_on_the_right() {
+        // Measured on the straight road (a bend's road is a curve through its points).
+        for l in sided_roads().into_iter().take(1) {
+            let mut section = town();
+            section.set_sides_differ(true);
+            let mut right = section.walk(super::super::road_sections::RIGHT);
+            right.width = 3000;
+            section.set_walk(super::super::road_sections::RIGHT, right);
+            let mut left = section.walk(super::super::road_sections::LEFT);
+            left.width = 1000;
+            section.set_walk(super::super::road_sections::LEFT, left);
+            for made in built_both_ways(&l, section, true) {
+                // After the section's ease, short of the road's end.
+                let sides: Vec<f64> = band_places(&made, Band::Sidewalk)
+                    .into_iter()
+                    .filter(|p| (170.0..550.0).contains(&p[1]))
+                    .filter_map(|p| right_of_driver(&l, p))
+                    .collect();
+                // The road is 5 m each side of its middle: the right sidewalk reaches 8 m, the
+                // left 6 m.
+                let most_right = sides.iter().copied().fold(f64::MIN, f64::max);
+                let most_left = -sides.iter().copied().fold(f64::MAX, f64::min);
+                assert!((most_right - 8.0).abs() < 0.3, "{most_right}");
+                assert!((most_left - 6.0).abs() < 0.3, "{most_left}");
+            }
+        }
+    }
+
+    #[test]
+    fn land_set_on_the_right_is_on_the_drivers_right() {
+        for l in sided_roads() {
+            for main in [true, false] {
+                let mut section = settings().first;
+                section.land_right = over_road(-6, 12);
+                for made in built_both_ways(&l, section, main) {
+                    let low: Vec<f64> = ground_points(&made)
+                        .into_iter()
+                        .filter(|p| p[1] - f64::from(HEIGHT) < -3.0)
+                        .filter(|p| p[0].abs() < f64::from(FAR_MAIN_ROAD) / 2.0)
+                        .filter_map(|p| right_of_driver(&l, [p[0], p[2]]))
+                        .collect();
+                    assert!(!low.is_empty(), "{main}");
+                    assert!(low.iter().all(|&r| r > -CURVE_SLACK), "{main}: {low:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_wider_ground_on_the_right_is_on_the_drivers_right() {
+        for l in sided_roads() {
+            let mut section = settings().first;
+            (section.ground_right, section.ground_left) = (48_000, 0);
+            let sections = Along::new(&settings(), &[(200.0, section)]);
+            let cross = sections.at(300.0, 300.0);
+            // The verge's edge is 8 m out; the ground goes on 48 m on the right and none on the left
+            // (the land past the verge's edge stays as wide as it is).
+            let made = built_both_ways(&l, section, true);
+            assert_eq!(
+                cross.ground[road_sections::by_offsets(road_sections::RIGHT)],
+                48.0
+            );
+            assert_eq!(
+                cross.ground[road_sections::by_offsets(road_sections::LEFT)],
+                0.0
+            );
+            for made in made {
+                let ground: Vec<f64> = band_places(&made, Band::Ground)
+                    .into_iter()
+                    .filter_map(|p| right_of_driver(&l, p))
+                    .collect();
+                let most_right = ground.iter().copied().fold(f64::MIN, f64::max);
+                let most_left = -ground.iter().copied().fold(f64::MAX, f64::min);
+                // (Before the section the ground is 32 m each side: 40 m from the middle.)
+                assert!(
+                    most_right > 55.0 && most_left < 41.0,
+                    "{most_right} {most_left}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_tied_to_the_right_of_a_road_is_on_the_drivers_right() {
+        for l in sided_roads() {
+            for main in [true, false] {
+                let road = Road { main, ..settings() };
+                let mut l = l.clone();
+                l.spec = Spec::Road(road);
+                let tie = &tie_roads(&[(&l, road)], &[]).unwrap()[0];
+                for way in [100.0, 350.0] {
+                    let place = tie.place(RoadSide::Right, way, 3.0);
+                    let r = right_of_driver(&l, place).unwrap();
+                    assert!(r > 0.0, "{r}");
+                    assert_eq!(tie.nearest(place).1, RoadSide::Right);
+                    let place = tie.place(RoadSide::Left, way, 3.0);
+                    assert!(right_of_driver(&l, place).unwrap() < 0.0);
+                    assert_eq!(tie.nearest(place).1, RoadSide::Left);
+                }
+            }
+        }
     }
 }

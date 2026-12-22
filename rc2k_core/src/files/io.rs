@@ -123,12 +123,6 @@ fn read_counted<F: Files>(f: &mut F, file: F::Handle, into: &mut [u8]) -> (u32, 
     f.read(file, into).map_or((0, false), |n| (n, true))
 }
 
-/// One write as the whole-file jobs report it: the bytes written and whether all of them were.
-fn write_counted<F: Files>(f: &mut F, file: F::Handle, from: &[u8]) -> (u32, bool) {
-    f.write(file, from)
-        .map_or((0, false), |n| (n, n as usize >= from.len()))
-}
-
 /// All of `from` written, or what stopped it (a short write is a failure).
 fn write_whole<F: Files>(f: &mut F, file: F::Handle, from: &[u8]) -> Io<()> {
     match f.write(file, from) {
@@ -177,30 +171,6 @@ pub fn read_file<F: Files>(
     let closed = f.close(file).is_ok();
     result.ok &= closed;
     Ok(result)
-}
-
-/// What a write of a whole file leaves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WriteResult {
-    pub ok: bool,
-    /// `None` when the write was not reached (the open failed).
-    pub bytes_written: Option<u32>,
-}
-
-/// A file created (or replaced) holding `data`; ok when all was written and it closed.
-pub fn write_file<F: Files>(f: &mut F, path: F::Path, data: &[u8]) -> Result<WriteResult, Invalid> {
-    let Ok(file) = f.open(path, Mode::Create)? else {
-        return Ok(WriteResult {
-            ok: false,
-            bytes_written: None,
-        });
-    };
-    let (n, all) = write_counted(f, file, data);
-    let closed = f.close(file).is_ok();
-    Ok(WriteResult {
-        ok: closed && all,
-        bytes_written: Some(n),
-    })
 }
 
 /// Whether a file opens to read (and closes again).
@@ -609,7 +579,7 @@ mod tests {
         let data: Vec<u8> = (0..0x4567u32)
             .map(|n| ((n * 31) >> 3) as u8 ^ n as u8)
             .collect();
-        assert!(write_file(&mut f, 1, &data).unwrap().ok);
+        f.files.insert(1, data.clone());
         assert_eq!(file_size(&mut f, 1).unwrap(), (0x4567, true));
         assert_eq!(file_size(&mut f, 9).unwrap(), (u32::MAX, false));
         let mut back = vec![0; 0x10];

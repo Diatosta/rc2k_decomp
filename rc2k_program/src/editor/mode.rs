@@ -16,6 +16,7 @@
 
 use super::entry::EntryKind;
 use super::keys::Key;
+use super::places::PlacesSpec;
 use crate::block::Fields;
 #[cfg(doc)]
 use crate::limits::*;
@@ -513,7 +514,7 @@ pub struct ModeSpec {
     pub id: String,
     /// The mode's name on the editor's shelf, 1 to [`MAX_LABEL_CHARS`] characters.
     pub label: String,
-    /// What the editor's help shows for the mode: at most [`MAX_EDITOR_HELP_BYTES`] bytes, new
+    /// What the editor's help shows for the mode: at most [`MAX_EDITOR_HELP_CHARS`] characters, new
     /// lines allowed; may be empty.
     pub help: String,
     /// The course the mode works on.
@@ -537,12 +538,15 @@ pub struct ModeSpec {
     pub overlays: Vec<OverlaySpec>,
     /// The edits of the editor's own tools the mode takes over.
     pub host_edits: HostEdits,
+    /// Whether the mode has places for the player to go to, and the title of their list
+    /// ([`places`](super::places)): `None` for none.
+    pub places: Option<PlacesSpec>,
 }
 
 impl ModeSpec {
     /// The mode `id` (`modid:name`), named `label` on the shelf, on a stage of the mod's own
     /// ([`ModeCourse::OwnStage`]): no help, documents, kinds, tools, commands, panel sections or
-    /// overlays, and none of the editor's own edits taken over. Set the fields to change them.
+    /// overlays, none of the editor's own edits taken over and no places. Set the fields to change them.
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> ModeSpec {
         ModeSpec {
             id: id.into(),
@@ -557,6 +561,7 @@ impl ModeSpec {
             panels: Vec::new(),
             overlays: Vec::new(),
             host_edits: HostEdits::default(),
+            places: None,
         }
     }
 }
@@ -635,6 +640,14 @@ impl ModeSpec {
                 OverlayValidity::Every => out.u8(3).u16(0),
             };
         }
+        match &self.places {
+            None => {
+                out.bool(false);
+            }
+            Some(places) => {
+                out.bool(true).text(&places.title);
+            }
+        }
     }
 
     #[doc(hidden)]
@@ -710,6 +723,13 @@ impl ModeSpec {
                 tip,
             });
         }
+        let places = if f.bool()? {
+            Some(PlacesSpec {
+                title: String::from(f.text()?),
+            })
+        } else {
+            None
+        };
         Some(ModeSpec {
             id,
             label,
@@ -723,6 +743,7 @@ impl ModeSpec {
             panels,
             overlays,
             host_edits,
+            places,
         })
     }
 }
@@ -785,6 +806,7 @@ pub(crate) mod tests {
                 },
             ],
             host_edits: HostEdits(HostEdits::MOVE_CORNERS | HostEdits::HIDE),
+            places: Some(PlacesSpec::new("Joins")),
         }
     }
 

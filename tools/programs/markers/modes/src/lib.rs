@@ -11,7 +11,9 @@
 //!   "Take every marker away";
 //! - a section of the editor's panel ([`panel_section`]) that lists the markers and sets the
 //!   height and colour of new ones ([`panel_changed`]);
-//! - an overlay ([`draw_pins`]): each marker drawn in the world as a pole with its name.
+//! - an overlay ([`draw_pins`]): each marker drawn in the world as a pole with its name;
+//! - the markers as places to go to ([`marker_places`]): the editor lists them in its panel,
+//!   marks them on its map and goes from one to the next with PageDown.
 //!
 //! [`init`] tells the game all of it. The program never holds the document: the game does, with
 //! its undo, redo and saving. A handler asks the game what it needs to know (a query) and
@@ -34,6 +36,7 @@ use rc2k_program::editor::mode::{
 };
 use rc2k_program::editor::ops::{Op, PopupItem, Selection};
 use rc2k_program::editor::overlay3::{MarkerShape, Overlay3Cmd, OverlayIn};
+use rc2k_program::editor::places::{ModePlace, PlacesIn, PlacesSpec};
 use rc2k_program::editor::query::{EditorAnswer, EditorQuery, EntryRecord, SelectionRecord};
 use rc2k_program::guest::{self, Failure, Level};
 use rc2k_program::handlers::{EditorMode, Handlers};
@@ -132,6 +135,9 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     pins.default_on = true;
     pins.tip = "Draws a coloured pole at each marker, so you can see where they stand.".into();
     place_mode.overlays = vec![pins];
+    // The markers are places to go to: the editor lists them under this title in its panel, marks
+    // them on its map (Shift+M) and goes to the next with PageDown.
+    place_mode.places = Some(PlacesSpec::new("Go to a marker"));
 
     // The same mode on the course of the mod's rally, which the mod's course builder makes
     // (`programs/markers_builder.wasm`, the second program of the manifest mods/markers/mod.toml:
@@ -164,6 +170,8 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
         mode.panel_event(panel_changed);
         // "When the overlay is to be drawn, call `draw_pins`."
         mode.overlay(draw_pins);
+        // "When the editor needs the places to go to, call `marker_places`."
+        mode.places(marker_places);
         handlers.editor_mode(mode);
     }
     Ok(handlers)
@@ -464,6 +472,32 @@ fn draw_pins(_asked: OverlayIn) -> Result<Vec<Overlay3Cmd>, Failure> {
         });
     }
     Ok(drawing)
+}
+
+/// The handler of the editor's `Places` event: a place at each marker, by its name, with no
+/// direction (the camera keeps its heading when it goes there) and its height as a note.
+fn marker_places(_asked: PlacesIn) -> Result<Vec<ModePlace>, Failure> {
+    let (markers, _) = read_markers()?;
+    let mut places: Vec<ModePlace> = Vec::new();
+    for marker in markers {
+        // The editor tells places apart by their names: two markers renamed alike get a number.
+        // A marker with no name is listed as "Marker".
+        let base = if marker.name.is_empty() {
+            "Marker"
+        } else {
+            marker.name.as_str()
+        };
+        let mut name = base.to_owned();
+        let mut again = 1;
+        while places.iter().any(|p| p.name == name) {
+            again += 1;
+            name = format!("{base} ({again})");
+        }
+        let mut place = ModePlace::new(name, marker.at, marker.at);
+        place.note = format!("{:.1} m", f64::from(marker.height) / 1000.0);
+        places.push(place);
+    }
+    Ok(places)
 }
 
 /// A marker of the document: its entry's id and what its fields hold.

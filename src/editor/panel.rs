@@ -446,6 +446,16 @@ pub(super) fn save_now(editor: &mut Editor) -> bool {
     worked
 }
 
+/// The stage just saved kept as the editor holds it: the saved course it was to begin again from
+/// is let go and the session is marked saved, its steps kept for undo (a test drive keeps the
+/// editor whole through the race).
+pub(super) fn keep_session_after_save(editor: &mut Editor) {
+    if editor.rebase.take().is_some() {
+        editor.rebase_lines = None;
+        editor.session.saved();
+    }
+}
+
 /// Why the edits cannot be saved now, when they cannot (the Save button is greyed out with it).
 /// (A new stage not made yet can be: Save takes the player to the form that makes it.)
 pub(super) fn save_unavailable(editor: &Editor) -> Option<&'static str> {

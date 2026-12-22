@@ -349,7 +349,8 @@ mod tests {
         assert!(made.points.len() > 100);
         assert!(made.points.iter().all(|p| !p.gap));
         let first = made.points[0].metres();
-        let side = (first[1] - 100.0).abs();
+        // A driver along +x has -z on the right.
+        let side = 100.0 - first[1];
         assert!((side - (half + 5.0)).abs() < 0.01, "{side}");
         // The left side is the other way over the road.
         let left = retie(
@@ -361,7 +362,7 @@ mod tests {
             "wall",
         )
         .unwrap();
-        assert!(((left.points[0].metres()[1] - 100.0) + side).abs() < 0.01);
+        assert!(((left.points[0].metres()[1] - 100.0) - side).abs() < 0.01);
     }
 
     #[test]
@@ -501,6 +502,8 @@ mod tests {
         let half = f64::from(road(true).first.half_width) / MM;
         let (way, side, away) = tied[0].nearest([250.0, 100.0 + half + 7.0]);
         assert!((way - 250.0).abs() < 0.01 && (away - 7.0).abs() < 0.01);
+        // A driver along +x has +z on the left.
+        assert_eq!(side, RoadSide::Left);
         let (_, other, _) = tied[0].nearest([250.0, 100.0 - half - 7.0]);
         assert_eq!(side.other(), other);
     }

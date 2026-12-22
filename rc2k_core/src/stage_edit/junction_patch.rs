@@ -22,7 +22,8 @@ use super::EditError;
 use super::face_pictures::tile_corners;
 use super::image::{Point, UNIT};
 use super::junction_middle;
-use super::land_ease::{LandAlong, LandCut};
+use super::junction_remesh::{self, ZoneKind};
+use super::land_ease::{Land, LandAlong, LandCut};
 use super::lines::Line;
 use super::look::Look;
 use super::new_stage::HEIGHT;
@@ -1469,6 +1470,14 @@ fn wedge_tiles(
 /// and faces.
 pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Report), EditError> {
     let n = input.laid.len();
+    let final_ground = FinalGround {
+        land: Land::new(input.laid.iter().map(|r| r.land.clone()).collect()),
+        kept: input
+            .laid
+            .iter()
+            .flat_map(|r| r.kept.iter().copied())
+            .collect(),
+    };
     let mut offsets = Vec::with_capacity(n);
     let mut points: Vec<Point> = Vec::new();
     for l in input.laid {
@@ -1773,6 +1782,7 @@ pub(super) fn assemble(input: &Input, work: &RoadWork) -> Result<(Resolved, Repo
         };
         lay_patch(
             input,
+            &final_ground,
             &tiles,
             &fixed_at,
             &offsets,
@@ -2250,10 +2260,20 @@ type Made = (
     Option<PictureCorners>,
 );
 
+/// The land the roads' ground is laid on once the junctions are laid (every corner used by ground
+/// faces alone takes its height there, but the corners kept as they are): the junctions' re-mesh
+/// lays its points of the ground on it.
+struct FinalGround {
+    land: Land,
+    kept: BTreeSet<(i32, i32)>,
+}
+
 /// One patch laid: the faces that replace its tiles, with the face and the picture corners each
 /// has, and the points they need added to `points`.
+#[allow(clippy::too_many_arguments)] // the patch's tiles, kept corners and ground, and three outputs
 fn lay_patch(
     input: &Input,
+    final_ground: &FinalGround,
     tiles: &[Tile],
     fixed_at: &BTreeMap<Pt, (usize, u32)>,
     offsets: &[u32],
@@ -2607,6 +2627,58 @@ fn lay_patch(
             p.y as i32,
         ]);
     }
+    // The places whose cells came out badly shaped (needles, fans, slivers), laid again: points
+    // are added inside them and on the ground's edges, each at the height of the surface as laid
+    // there; no corner there is moves.
+    let vertices = {
+        let kinds: Vec<ZoneKind> = cells
+            .iter()
+            .map(|(r, _)| match tiles[*r as usize].band {
+                Band::Kerb | Band::Sidewalk | Band::Water => ZoneKind::Kept,
+                Band::Ground => ZoneKind::Ground,
+                Band::Road => ZoneKind::Inner,
+                Band::Verge => ZoneKind::Verge,
+            })
+            .collect();
+        let mut at = vertices;
+        // (A corner of no cell has no height and is never read.)
+        let mut up: Vec<f64> = at
+            .iter()
+            .map(|p| {
+                ids.get(p)
+                    .map_or(0.0, |&i| f64::from(points[i as usize][1]))
+            })
+            .collect();
+        let had = at.len();
+        let first_corner: Vec<Pt> = cells
+            .iter()
+            .map(|(r, _)| grid(tiles[*r as usize].pts[0]))
+            .collect();
+        junction_remesh::even_out(
+            &mut at,
+            &mut up,
+            &mut cells,
+            &kinds,
+            &first_corner,
+            f64::from(UNIT),
+            &junction_remesh::Ground {
+                height: &|p| {
+                    (!final_ground.kept.contains(&(p.x as i32, p.y as i32))).then(|| {
+                        (f64::from(HEIGHT) + final_ground.land.height(metres_of(p)))
+                            * f64::from(UNIT)
+                    })
+                },
+                outside: &|p| fixed_at.contains_key(&p),
+            },
+        );
+        for (&p, &h) in at[had..].iter().zip(&up[had..]) {
+            ids.entry(p).or_insert_with(|| {
+                points.push([p.x as i32, h.round() as i32, p.y as i32]);
+                (points.len() - 1) as u32
+            });
+        }
+        at
+    };
     // The road surface of the patch, piece by piece, with the road it is of: a weaker road's
     // surface fades into a stronger road's of another picture where it ends on it.
     let surfaces: Vec<RoadPiece> = cells
@@ -2646,11 +2718,12 @@ fn lay_patch(
         };
         // (A tile of ground on the inside of a road's corner is a slice of a fan, one of its ends
         // along the road a point beside the other: the whole picture on it is drawn out along
-        // the slice.)
+        // the slice. So is a tile of ground that narrows to a point across, where the ground
+        // ends against another road's: the picture is squeezed across at that end.)
         let fanned = tile.band == Band::Ground && tile.fill.is_empty() && tile.proto.is_none() && {
             let p = tile.pts.map(metres);
-            let (near, far) = (dist(p[0], p[1]), dist(p[2], p[3]));
-            near.min(far) < FAN_ENDS * near.max(far)
+            let tapers = |a: f64, b: f64| a.min(b) < FAN_ENDS * a.max(b);
+            tapers(dist(p[0], p[1]), dist(p[2], p[3])) || tapers(dist(p[0], p[2]), dist(p[1], p[3]))
         };
         let framed = tile.fill.is_empty()
             && !(tile.band == Band::Ground && tile.proto.is_some())
@@ -2859,7 +2932,13 @@ fn lay_patch(
                 if fades {
                     fade_into(&mut face, &surfaces, input.rank[tile.road], &at4);
                 }
-                if framed {
+                if framed && tile.band == Band::Ground && reaches_off(tile, &at4) {
+                    // (Its picture by the tile would be drawn out over the part off it.)
+                    picture = input
+                        .pictures
+                        .corners(&tile.look)
+                        .and_then(|whole| even_window(whole, &tile.pts, &at4).ok());
+                } else if framed {
                     (picture, picture_over) = windows(tile, &face.look, &at4, report)?;
                 } else {
                     picture = evenly(&at4);
@@ -2981,8 +3060,38 @@ fn picture_of(
     window(whole, like.is_triangle(), places)
 }
 
-/// A tile of ground one of whose ends along the road is shorter than this share of the other is a
-/// slice of a fan: it shows its picture evenly.
+/// How far a corner of a face may lie off the tile whose picture it shows, in metres, before the
+/// face shows the picture evenly in its place: a corner off the tile shows the picture at the
+/// tile's edge nearest it, and the picture is drawn out over the way between.
+const OFF_TILE: f64 = 0.2;
+
+/// Whether a face of `tile` with its corners at `at` reaches farther than `OFF_TILE` off the tile
+/// its picture is laid by (a sliver of a neighbour given to the tile's cell, or a corner of the
+/// cell that is no corner of the tile's).
+fn reaches_off(tile: &Tile, at: &[V2; 4]) -> bool {
+    let (like, _) = picture_tile(tile);
+    let corner = |k: usize| metres(like.pts[k]);
+    at.iter().any(|&p| {
+        let (s, t) = parameters(&like, p);
+        let (s, t) = (s.clamp(0.0, 1.0), t.clamp(0.0, 1.0));
+        let on = |axis: usize| {
+            if like.is_triangle() {
+                corner(0)[axis]
+                    + (corner(1)[axis] - corner(0)[axis]) * s
+                    + (corner(2)[axis] - corner(0)[axis]) * t
+            } else {
+                (1.0 - s) * (1.0 - t) * corner(0)[axis]
+                    + s * (1.0 - t) * corner(1)[axis]
+                    + (1.0 - s) * t * corner(2)[axis]
+                    + s * t * corner(3)[axis]
+            }
+        };
+        dist(p, [on(0), on(1)]) > OFF_TILE
+    })
+}
+
+/// A tile of ground one of whose ends (along the road, or across it) is shorter than this share of
+/// the other is a slice of a fan: it shows its picture evenly.
 const FAN_ENDS: f64 = 0.5;
 
 /// The side of the square one picture of the ground is laid over on a piece that is no part of
@@ -4641,20 +4750,6 @@ mod tests {
         );
     }
 
-    /// The verge slivers the fork at -15 degrees on the 100 m bend leaves (see below), as measured.
-    const FORK_ON_BEND_SLIVERS: [Sliver; 2] = [
-        Sliver {
-            band: Some(Band::Verge),
-            width_mm: 4,
-            long_cm: 401,
-        },
-        Sliver {
-            band: Some(Band::Verge),
-            width_mm: 9,
-            long_cm: 401,
-        },
-    ];
-
     #[test]
     fn junctions_on_a_bent_road_are_laid() {
         let mut bad = Vec::new();
@@ -4670,26 +4765,12 @@ mod tests {
                 // (The needles left are thin faces between a cut across one road and the edge of
                 // the other where they are within a few decimetres of one another.)
                 let allow = 2;
-                let found = |known| {
-                    report_knowing(
-                        &format!("bend {radius} m turning {turn}, side road at {angle}"),
-                        roads.clone(),
-                        p,
-                        allow,
-                        known,
-                    )
-                };
-                // (The fork at -15 degrees on the 100 m bend, whose arms follow their roads,
-                // leaves two verge slivers at its narrow inside corner, which is sharp (no arc):
-                // the verges' outer corner there is laid from either arm's side, and the two lie
-                // a centimetre and a half apart, further than corners are welded at. An open
-                // item; exactly these two are let through, no other sliver.)
-                let known: &[Sliver] = if (radius, turn, angle) == (100.0, 40.0, -15.0) {
-                    &FORK_ON_BEND_SLIVERS
-                } else {
-                    &[]
-                };
-                bad.extend(found(known));
+                bad.extend(report(
+                    &format!("bend {radius} m turning {turn}, side road at {angle}"),
+                    roads.clone(),
+                    p,
+                    allow,
+                ));
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -5026,12 +5107,11 @@ mod tests {
     /// is the road's own grade drawn tighter, not a fault of the junction.
     const INSIDE_STEEP: ([[f64; 2]; 3], f64) =
         ([[-98.0, -333.0], [59.3, 528.1], [-462.1, -167.4]], 0.7);
-    /// The two verge faces of the fork on the bend at (31, 548) that fan round the middle's corner
-    /// where the sidewalk ends, from the road's edge down to the verge's outer line, each with its
-    /// steepness as measured (an open item: since the kerb radius and the junction blend are each
-    /// end's, the fan falls 0.9 m over a metre there). None may be steeper, and no other face.
-    const FORK_CORNER_STEEP: [([f64; 2], f64); 2] =
-        [([51.53, 530.24], 1.063), ([53.50, 525.77], 0.540)];
+    /// The verge face of the fork on the bend at (31, 548) between the sidewalk's end and the
+    /// middle's rounded corner, with its steepness as measured: the sidewalk's outer corner stands
+    /// 35 cm above the corner's verge edge 34 cm away (the edge between the two verges' tiles, so no
+    /// diagonal of either lies across it). None may be steeper, and no other face.
+    const FORK_CORNER_STEEP: [([f64; 2], f64); 1] = [([51.53, 530.24], 1.063)];
 
     /// The owner's track of 19 December (roads raised up to 40 m over the flat ground, junctions of
     /// every kind) with its land following the roads, laid with patches: it is built
@@ -5169,7 +5249,10 @@ mod tests {
     /// their roads: every junction's middle is laid anew; when the land that follows a road came
     /// to hold the road's height out to its width, laid there; and when a junction's middle came to
     /// take the picture most of its arms have: the pieces of a road run no longer fade into one
-    /// another, at a square corner and at a T.)
+    /// another, at a square corner and at a T; and when the junctions' badly shaped faces came to
+    /// be laid again evenly shaped, and a fork's sharp corner to be one corner for both arms; the
+    /// 19 December one again when a verge came to be laid across its other diagonals where less
+    /// steep.)
     #[test]
     fn the_owners_tracks_with_line_wide_settings_build_the_same_stage() {
         // (The lines of each that were built, as the file had them, stay built when read.)
@@ -5177,19 +5260,19 @@ mod tests {
             (
                 "1219",
                 include_str!("testdata/owner_track_1219_lines.toml"),
-                0x51a5_50db,
+                0x96a8_47d0,
                 16,
             ),
             (
                 "1218",
                 include_str!("testdata/owner_track_1218_lines.toml"),
-                0x58a7_e310,
+                0xe45c_8933,
                 15,
             ),
             (
                 "1214",
                 include_str!("testdata/owner_track_1214_lines.toml"),
-                0xadac_ea76,
+                0x7944_e622,
                 7,
             ),
         ] {
@@ -5232,8 +5315,10 @@ mod tests {
             .collect();
         // (The check is of the stage as the builder laid it with the two settings on the line,
         // taken again when the land that follows a road came to hold the road's height out to its
-        // width, and when a junction's middle came to take the picture most of its arms have.)
-        assert_eq!(pack_check(&build_all(&roads)), 0x25df_88d8);
+        // width, when a junction's middle came to take the picture most of its arms have, and when
+        // the junctions' badly shaped faces came to be laid again evenly shaped, and a verge
+        // across its other diagonals where less steep.)
+        assert_eq!(pack_check(&build_all(&roads)), 0x8e3e_b902);
     }
 
     /// How far the picture of a band (the ground, a verge) is drawn out of shape on each face of it
@@ -5324,6 +5409,42 @@ mod tests {
             return Vec::new();
         };
         found.into_iter().map(|(m, l)| (m, l / mid)).collect()
+    }
+
+    /// How many of the faces `drawn` whose middle is where `near` says are badly shaped by the
+    /// limits of the junctions' re-mesh (least corner, widest corner of a quad, aspect).
+    fn badly_shaped_near(b: &Built, drawn: &[u32], near: impl Fn(f64, f64) -> bool) -> usize {
+        drawn
+            .iter()
+            .filter(|&&n| {
+                let f = &b.image.faces[n as usize];
+                let c = b.image.corner_numbers(f);
+                let mut ring: Vec<Pt> = c
+                    .iter()
+                    .map(|&q| {
+                        let p = b.image.points[q as usize];
+                        Pt::new(i64::from(p[0]), i64::from(p[2]))
+                    })
+                    .collect();
+                if ring.len() == 4 {
+                    ring.swap(2, 3);
+                }
+                ring.dedup();
+                if ring.len() < 3 {
+                    return false;
+                }
+                let n = ring.len() as f64;
+                let mx = ring.iter().map(|p| p.x as f64).sum::<f64>() / n / f64::from(UNIT);
+                let mz = ring.iter().map(|p| p.y as f64).sum::<f64>() / n / f64::from(UNIT);
+                if !near(mx, mz) {
+                    return false;
+                }
+                let (least, most, aspect) = junction_remesh::shape(&ring);
+                least < junction_remesh::LEAST_ANGLE
+                    || (ring.len() == 4 && most > junction_remesh::MOST_QUAD_ANGLE)
+                    || aspect > junction_remesh::MOST_ASPECT
+            })
+            .count()
     }
 
     /// The area of a face too small for its picture to be seen, in square metres.
@@ -5480,10 +5601,10 @@ mod tests {
             turned.len(),
             found.iter().map(|o| o.area).collect::<Vec<_>>()
         );
-        // (Known: in the gore between two roads in cuttings at [-646.8, -210.6] the edges of the
-        // two roads' ground do not meet on one line, and their faces lap over each other by
-        // 0.738 m2; with the land following the roads both lie at the cuttings' height, one
-        // plane, so the overlap finder sees them. The junction's gore is to be mended.)
+        // (Known: on the inside of a hairpin at [-646.8, -210.6] one road's own ground laps over
+        // itself, the faces of two of its cuts (no junction's) by 0.738 m2: their sides from the
+        // corner they share part by 24 cm. With the land following the road both lie at the
+        // cutting's height, one plane, so the overlap finder sees them.)
         let gore = |o: &&crate::stage_edit::overlaps::Overlap| {
             dist([o.at[0], o.at[2]], [-646.788, -210.595]) < 0.01 && (o.area - 0.738).abs() < 0.001
         };
@@ -5717,13 +5838,42 @@ mod tests {
             .map(|p| p.at)
             .collect();
         eprintln!(
-            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground upright stretch stretched-faces verge-stretch verge-stretched"
+            "JT place            build faces gaps overlaps(m2) turned Tcracks steps needles slivers kerb(m) gaps-off-the-ground upright stretch stretched-faces verge-stretch verge-stretched badly-shaped"
         );
         for name in ["patch"] {
             let b = build_all(&roads);
             let drawn: Vec<u32> = (0..b.image.faces.len() as u32)
                 .filter(|&n| is_drawn(&b.image.faces[n as usize]))
                 .collect();
+            // (P1_DUMP=file writes the triangles of every drawn face, its band and its corners
+            // in metres, x z y, a line each: to compare two builds' surfaces.)
+            if let Ok(path) = std::env::var("P1_DUMP") {
+                let mut out = String::new();
+                for &n in &drawn {
+                    let f = &b.image.faces[n as usize];
+                    let c: Vec<[f64; 3]> = b
+                        .image
+                        .corner_numbers(f)
+                        .iter()
+                        .map(|&q| {
+                            b.image.points[q as usize].map(|v| f64::from(v) / f64::from(UNIT))
+                        })
+                        .collect();
+                    let tris: Vec<[usize; 3]> = if c.len() == 4 && c[2] != c[3] {
+                        vec![[0, 1, 2], [1, 3, 2]]
+                    } else {
+                        vec![[0, 1, 2]]
+                    };
+                    for t in tris {
+                        out.push_str(&format!("{:?}", b.bands.get(n as usize)));
+                        for k in t {
+                            out.push_str(&format!(" {} {} {}", c[k][0], c[k][2], c[k][1]));
+                        }
+                        out.push('\n');
+                    }
+                }
+                std::fs::write(&path, out).unwrap();
+            }
             let overlaps = j::all_overlaps(&b);
             let turned = turned_over(&b);
             let cracks = t_cracks(&b);
@@ -5899,8 +6049,9 @@ mod tests {
                 };
                 let (worst, many) = measure(Band::Ground);
                 let (verge_worst, verge_many) = measure(Band::Verge);
+                let shapes = badly_shaped_near(&b, &drawn, |x, z| within(x, z, 40.0));
                 eprintln!(
-                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3} {:7} {worst:7.2} {many:4} {verge_worst:7.2} {verge_many:4}",
+                    "JT [{:7.1},{:7.1}] {name:5} {faces:5} {:4} {:3}({:.2}) {turned_near:6} {cracked:7} {:5} {needle:7} {sliver:7} {kerb:6.0} {hard:3} {:7} {worst:7.2} {many:4} {verge_worst:7.2} {verge_many:4} {shapes:5}",
                     at[0],
                     at[1],
                     gaps.len(),
@@ -6099,6 +6250,40 @@ mod tests {
             .collect();
         let b = build_all(&roads);
         assert_eq!(course_problem(&b.image.pack()), None);
+    }
+
+    #[test]
+    fn a_face_reaching_off_its_tile_is_told() {
+        let p = |x: i32, z: i32| [x * UNIT, 0, z * UNIT];
+        let tile = Tile {
+            road: 0,
+            face: 0,
+            corners: None,
+            pts: [p(0, 0), p(8, 0), p(0, 8), p(8, 8)],
+            proto: None,
+            rows: None,
+            fill: Vec::new(),
+            cuts: Vec::new(),
+            band: Band::Ground,
+            look: Look::default(),
+            opacity: [0; 4],
+            priority: 0,
+            piece: None,
+        };
+        // (Inside, on its edge and a hair off it: the picture is laid by the tile.)
+        assert!(!reaches_off(
+            &tile,
+            &[[0.0, 0.0], [8.0, 0.0], [4.0, 4.0], [4.0, 4.0]]
+        ));
+        assert!(!reaches_off(
+            &tile,
+            &[[-0.1, 0.0], [8.0, 0.0], [8.0, 8.0], [8.0, 8.0]]
+        ));
+        // (A sliver of a neighbour given to it a metre wide: the picture would be drawn out.)
+        assert!(reaches_off(
+            &tile,
+            &[[-1.0, 0.5], [0.0, 0.0], [0.0, 8.0], [0.0, 8.0]]
+        ));
     }
 
     #[test]

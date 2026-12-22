@@ -10,7 +10,7 @@ the interfaces this one uses are on [Course builders](Program-course-builders) a
 
 ## Player-facing features
 
-- **The connected mod has a "Damage" setting** (mod settings: as a stage, a sixth of a stage's wear at each step, which is the default; a third; a half; or full): the car lasts the six stages as it lasts one, or wears faster. The records, replays and saved games of each value are kept apart: [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
+- **The connected mod has a "Damage" setting** (mod settings: as a stage, a sixth of a stage's wear at each step; a third, which is the default; a half; or full): the car lasts the six stages as it lasts one, or wears faster. The records, replays and saved games of each value are kept apart: [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
 - **A rally may have six stages that are each a course a mod's program builds** (the connected mod's "Connected" rally: six countries, each joined whole, forwards in the simulation and backwards in the arcade, the arcade giving each drive a level of its own, "Connected 1" to "Connected 6", in the reverse order as the game's own rallies are; each stage with its own records and a map of its whole route, built when the stage is chosen if no build is kept): [Mods](Mod-rallies-and-cars#drive-a-rally-of-six-drives).
 
 ## The connected rally's builder
@@ -772,6 +772,12 @@ reports and labels, by 100 and its place in the course (`stage 103`); a join is 
 in the course. The builder lists the stages first among the course's sources, in the order driven, which is how the
 editor knows the order. With no document of hand work yet the builder lays its automatic joins, and the editor opens
 on that course and saves the document when the player does.
+
+**Going to a join.** The mode lists the course's joins as its places ([Program editor
+modes](Program-editor-modes#places)): "Join 41-42" for each join in the order driven ("Join 41-42 (2)" when the course
+takes that join again), seen from the first stage's finish looking 30 m on along the route (`RouteFrame::join_view`),
+with the count of the document's entries filed under it (`join_places_of`, as a build applies them). The editor lists
+them under "Go to a join" in the Item panel, marks them on its map and goes through them with PageDown and PageUp.
 
 **The documents.** A document belongs to a drive and a way, not to its stages: `programs/joins/<name>.toml` in the
 mod's files, which is where the editor saves it for a mod in a folder; for a zipped mod the player's own is kept under `var/mods/connected/documents/`. The name is `document` of the drive's `[course]` in the

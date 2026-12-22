@@ -33,8 +33,9 @@ const FOLLOWS: [f32; 4] = [1.0, 0.55, 0.1, 0.9];
 const MOST_LISTED: usize = 12;
 
 /// The panel's contents: a header (what is open, what is selected) and the tool's action row, both
-/// pinned at the top, and under them the sections in one scrolling body in a fixed order: the tool's
-/// options, the selection, the face's switches, picture and light, a mod's sections, the textures.
+/// pinned at the top, and under them the sections in one scrolling body in a fixed order: the open
+/// mod mode's places, the tool's options, the selection, the face's switches, picture and light, a
+/// mod's sections, the textures.
 pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     build_bar(ui, editor);
     header(ui, editor);
@@ -124,6 +125,7 @@ fn tone_colour(tone: Tone) -> [f32; 4] {
 /// What follows a line's own settings: the properties of the kind in hand, a mod's sections and the
 /// stage.
 fn line_tail(ui: &Ui, editor: &mut Editor) {
+    super::mode_places::section(ui, editor);
     super::kind_props::section(ui, editor);
     super::mod_panel::sections(ui, editor);
     ui.separator();
@@ -132,6 +134,8 @@ fn line_tail(ui: &Ui, editor: &mut Editor) {
 
 /// The scrolling part.
 fn body(ui: &Ui, editor: &mut Editor) {
+    // The open mode's places first: where to go comes before what to do there.
+    super::mode_places::section(ui, editor);
     tool_section(ui, editor);
     if !matches!(editor.tool, Tool::Line | Tool::Sculpt)
         && ui.collapsing_header("Item", TreeNodeFlags::DEFAULT_OPEN)

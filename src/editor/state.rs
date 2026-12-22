@@ -1400,6 +1400,11 @@ pub(super) fn close() {
     *lock() = None;
 }
 
+/// The editor closed, taken out whole (to be kept through a test drive).
+pub(super) fn take() -> Option<Editor> {
+    lock().take()
+}
+
 /// The window's close asked for: the editor closes as Escape would (asking about unsaved edits),
 /// and the program leaves after it. `false` when the editor is not open or is busy this moment.
 pub(super) fn window_closed() -> bool {

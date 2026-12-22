@@ -812,3 +812,71 @@ fn a_function_first_run_at_the_end_of_a_slice_is_not_refused_for_its_translation
     let out = run(&spinner(spin as u32, true), b"", quick()).unwrap();
     assert!(out.stats.fuel > FUEL_SLICE, "{:?}", out.stats);
 }
+
+/// A call that makes a number that is none ("not a number") six ways and answers their bits: zero
+/// by zero in both float widths, the root of a negative, infinity less infinity, a sum with one
+/// that carries a sign and a payload, and that one narrowed. The operands come from the input's
+/// length (none), so no compiler works the results out beforehand.
+const NOT_NUMBERS: &str = "(local $zero f64)
+    (local $marked f64)
+    (local.set $zero (f64.convert_i32_u (local.get $len)))
+    (local.set $marked (f64.add (local.get $zero)
+        (f64.reinterpret_i64 (i64.const 0xFFF0000000000123))))
+    (f64.store (i32.const 3000) (f64.div (local.get $zero) (local.get $zero)))
+    (f32.store (i32.const 3008) (f32.div (f32.demote_f64 (local.get $zero))
+        (f32.demote_f64 (local.get $zero))))
+    (f64.store (i32.const 3012) (f64.sqrt (f64.sub (local.get $zero) (f64.const 1))))
+    (f64.store (i32.const 3020) (f64.sub
+        (f64.div (f64.const 1) (local.get $zero))
+        (f64.div (f64.const 1) (local.get $zero))))
+    (f64.store (i32.const 3028) (f64.add (local.get $marked) (f64.const 1)))
+    (f32.store (i32.const 3036) (f32.demote_f64 (local.get $marked)))
+    (i32.store (local.get $out) (i32.const 3000))
+    (i32.store offset=4 (local.get $out) (i32.const 40))
+    (i32.const 0)";
+
+/// The bits `NOT_NUMBERS` answers when each is the one WebAssembly names canonical: no sign, the
+/// first bit of the payload and no other.
+fn canonical_not_numbers() -> Vec<u8> {
+    const WIDE: [u8; 8] = 0x7FF8_0000_0000_0000_u64.to_le_bytes();
+    const NARROW: [u8; 4] = 0x7FC0_0000_u32.to_le_bytes();
+    [
+        &WIDE[..],
+        &NARROW[..],
+        &WIDE[..],
+        &WIDE[..],
+        &WIDE[..],
+        &NARROW[..],
+    ]
+    .concat()
+}
+
+/// The answer of `NOT_NUMBERS` on `engine`.
+fn not_numbers_on(engine: &dyn super::runtime::ProgramRuntime) -> Vec<u8> {
+    let wasm = module(INIT_OK, NOT_NUMBERS, "");
+    let mut instance = engine
+        .instantiate(&wasm, 1, host_with(Arc::new(Control::new())), quick())
+        .unwrap();
+    instance.init().unwrap();
+    instance.call(Kind::CourseBuilder, b"").unwrap().bytes
+}
+
+#[test]
+fn a_number_that_is_none_has_the_same_bits_on_every_engine_and_processor() {
+    // Processors differ in the sign and the payload of such a result (x86 sets the sign, ARM does
+    // not), and a program can read the bits: both engines give the one canonical value, so a
+    // course built from them is the same bytes on every machine of a network race.
+    assert_eq!(
+        not_numbers_on(&super::interpreter::Interpreter::new()),
+        canonical_not_numbers(),
+        "the interpreter"
+    );
+    #[cfg(compiled_programs)]
+    assert_eq!(
+        not_numbers_on(&super::compiled::Compiled::new(
+            super::compiled::Metering::Engine
+        )),
+        canonical_not_numbers(),
+        "the compiled engine"
+    );
+}

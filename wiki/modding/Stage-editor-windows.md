@@ -254,8 +254,9 @@ drive is never ticked: it is done each time. **Fold** shortens the strip to a li
 ### Test drive
 
 **Test drive** (F9, the "6 Test drive" button of the strip, or the command palette) saves the stage, closes the editor, races the stage as a time trial and opens the editor
-again on it, at the camera and with the tool it had, when Escape leaves the race (Escape leaves at once, without the quit question; the undo history starts again from the
-saved stage). The car starts from the checkpoint nearest where the camera looks when that is within 60 m of the road, else from the start line. The race is the
+again on it as it was when Escape leaves the race (Escape leaves at once, without the quit question): every undo and redo step, the road lines' Apply history, the
+unsaved marks, the picks, the tool, the windows and the view. The save before the race marks the steps saved, so undoing past it marks the stage unsaved again; a race
+left any other way (finished, retired, or ended by a refusal of the game's) comes back the same way. The car starts from the checkpoint nearest where the camera looks when that is within 60 m of the road, else from the start line. The race is the
 game's own on the saved files (a mod the editor made is switched on for it); it makes no record. It is refused with the reason for a stage not made yet, a mod that is
 switched off (the message names the way on: the strip's "5 Mod on" button for a stage of a mod, the options menu's mods page for a game stage's edits; the key 5 is the Sculpt tool's, not this step) and a course a mod's program builds.
 
