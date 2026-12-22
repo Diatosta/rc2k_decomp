@@ -431,6 +431,21 @@ pub mod id {
     pub const NET_MODS_TAKING: u32 = FIRST + 0x1CC;
     pub const NET_MODS_LOBBY: u32 = FIRST + 0x1CD;
     pub const NET_MODS_NONE: u32 = FIRST + 0x1CE;
+    /// The last line of the question's list: the mods' size in all ("{}").
+    pub const NET_MODS_TOTAL: u32 = FIRST + 0x195;
+    /// Why the game was not joined, for the notice's "{}": a mod ("{}" its id) too big to send,
+    /// the mods more in all ("{}" their size) than is taken from one host, the player's "no"
+    /// ("{}" the mods' ids), a host that told nothing of its mods, a mod ("{}" its id) the host
+    /// does not send, the connection lost ("{}" nothing, or the transport's reason in brackets
+    /// after a space), the mods not come in time, and the player's Escape while they came.
+    pub const NET_MODS_TOO_BIG: u32 = FIRST + 0x196;
+    pub const NET_MODS_TOO_MANY: u32 = FIRST + 0x197;
+    pub const NET_MODS_DECLINED: u32 = FIRST + 0x198;
+    pub const NET_MODS_NOT_TOLD: u32 = FIRST + 0x199;
+    pub const NET_MODS_NOT_SENT: u32 = FIRST + 0x19A;
+    pub const NET_MODS_LOST: u32 = FIRST + 0x19B;
+    pub const NET_MODS_LATE: u32 = FIRST + 0x19C;
+    pub const NET_MODS_NOT_TAKEN: u32 = FIRST + 0x19D;
     pub const NET_PROGRAM_COURSE: u32 = FIRST + 0x183;
     pub const NET_RACE_CALLED_OFF: u32 = FIRST + 0x184;
     pub const NET_COURSE_HOST_NOT_BUILT: u32 = FIRST + 0x185;
@@ -804,6 +819,15 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.mods_taking", id::NET_MODS_TAKING),
     ("network.mods_lobby", id::NET_MODS_LOBBY),
     ("network.mods_none", id::NET_MODS_NONE),
+    ("network.mods_total", id::NET_MODS_TOTAL),
+    ("network.mods_too_big", id::NET_MODS_TOO_BIG),
+    ("network.mods_too_many", id::NET_MODS_TOO_MANY),
+    ("network.mods_declined", id::NET_MODS_DECLINED),
+    ("network.mods_not_told", id::NET_MODS_NOT_TOLD),
+    ("network.mods_not_sent", id::NET_MODS_NOT_SENT),
+    ("network.mods_lost", id::NET_MODS_LOST),
+    ("network.mods_late", id::NET_MODS_LATE),
+    ("network.mods_not_taken", id::NET_MODS_NOT_TAKEN),
     ("network.program_course", id::NET_PROGRAM_COURSE),
     ("network.race_called_off", id::NET_RACE_CALLED_OFF),
     (

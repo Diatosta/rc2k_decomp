@@ -85,19 +85,8 @@ pub(super) fn write_record(
     );
     start.write(&text, "the install record's text")?;
     let path = fixed::RECORD_PATH;
-    let written = crate::files::write_file::write_file_from(path, &text)?;
-    if written.ok {
-        return Ok(());
-    }
-    let reason = match written.bytes_written {
-        None => "the file did not open".to_string(),
-        Some(bytes) => format!(
-            "{bytes} of {} bytes written, or it did not close",
-            text.len()
-        ),
-    };
-    Err(InstallError::Record {
+    crate::files::write_file::write_file_or_why(path, &text)?.map_err(|why| InstallError::Record {
         path: crate::files::ansi_text(path),
-        reason,
+        reason: why.to_string(),
     })
 }

@@ -29,10 +29,8 @@ fn write_options(o: Owners<'static>, path: &[u8]) -> Result<(), Refused> {
     let pieces: Vec<&[u8]> = owned.iter().map(std::vec::Vec::as_slice).collect();
     let bytes = rc2k_core::saves::kept::options_file(packed_local_time(), &pieces);
     file.write_at(0, &bytes, "the scratch buffer")?;
-    let written = write_file_from_buffer(path, file, file_len() as u32)?;
-    if !written.ok {
-        crate::program_log::log("saves: the old options file was not written");
-    }
+    // A write that fails is in the log with its reason.
+    write_file_from_buffer(path, file, file_len() as u32)?;
     Ok(())
 }
 

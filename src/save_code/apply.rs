@@ -8,7 +8,7 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
-use crate::files::write_file::write_file_from;
+use crate::files::write_file::{Written, write_file_from};
 use crate::owners::Owners;
 use crate::save_code::gather;
 use crate::saves::owner::SAVEGAME_TEMPLATE;
@@ -130,7 +130,7 @@ fn commit_stores(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
         for s in setups {
             let path = numbered_path_bytes(SETUP_TEMPLATE, u32::from(s.slot))?;
             let file = kept::setup_file(time, &s.name, s.values);
-            if !write_file_from(&path[..], &file)?.ok {
+            if write_file_from(&path[..], &file)? == Written::Failed {
                 return Err(BadInput("a set-up file could not be written").into());
             }
             crate::service::read_setup_slot::read_setup_slot(&o.data.service, u32::from(s.slot))?;
@@ -147,7 +147,7 @@ fn commit_stores(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
                 &g.name,
             ));
             file[0x30..0x30 + g.state.len()].copy_from_slice(&g.state);
-            if !write_file_from(&path[..], &file)?.ok {
+            if write_file_from(&path[..], &file)? == Written::Failed {
                 return Err(BadInput("a saved game file could not be written").into());
             }
             // The slot's own-format file would be read in its place.

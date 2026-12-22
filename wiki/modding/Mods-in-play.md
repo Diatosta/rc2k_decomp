@@ -308,7 +308,9 @@ At the join, host and client compare:
 
 - What arrives is kept in `mods/.received/<host>/<id>/`, apart from the player's own mods, which are never
   touched. It is checked like any mod, its fingerprint must be the one the host offered, and it stands in
-  the place of the player's mod of the same id for the session only.
+  the place of the player's mod of the same id for the session only. Its program does not get the data the player's
+  own mod saved: it runs on an empty store of its own, gone with the session
+  ([The program's own store](Program-interface#the-programs-own-store)).
 - A mod received once is not sent again while the host's files are the same. The folders of the eight
   hosts used last are kept.
 - The player's own set (list, order and values) comes back when the session ends, however it ends.

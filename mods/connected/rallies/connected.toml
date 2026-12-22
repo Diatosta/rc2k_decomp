@@ -3,8 +3,9 @@
 # simulation's order, the game's own; the arcade lists them the other way round, as it does the game's rallies.
 name = "Connected"
 
-# The arcade's rivals: each drive has the number of the game's level its country is in (Isle of Man 50, Ireland 55,
-# Jim Clark 30, Scotland 70, Kielder 85, Wales 85), the first on the grid at the full pace and the last at 0.8 of it.
+# The arcade's rivals: each drive has ten more than the game's level its country is in, up to the most a level can
+# have (Isle of Man 60, Ireland 65, Jim Clark 40, Scotland 80, Kielder 89, Wales 89), the first on the grid at the
+# full pace and the last at 0.8 of it.
 # Each drive's `[drive.arcade]` gives a share of the game's clock that takes away the time the game adds to each
 # stage's clock for its difficulty (of the seconds the drive is given: Isle of Man 16%, Ireland 15%, Jim Clark 12%,
 # Scotland 9%, Kielder 8%, Wales 4%), which a drive of six stages carries along on one clock. The drive is then given
@@ -27,6 +28,7 @@ damage = "@damage"
 
 [drive.arcade]
 clock = 0.96
+rivals = 89
 
 [[drive.stage]]
 course = 41
@@ -58,6 +60,7 @@ damage = "@damage"
 
 [drive.arcade]
 clock = 0.92
+rivals = 89
 
 [[drive.stage]]
 course = 61
@@ -89,6 +92,7 @@ damage = "@damage"
 
 [drive.arcade]
 clock = 0.91
+rivals = 80
 
 [[drive.stage]]
 course = 31
@@ -120,6 +124,7 @@ damage = "@damage"
 
 [drive.arcade]
 clock = 0.88
+rivals = 40
 
 [[drive.stage]]
 course = 71
@@ -151,6 +156,7 @@ damage = "@damage"
 
 [drive.arcade]
 clock = 0.85
+rivals = 65
 
 [[drive.stage]]
 course = 51
@@ -182,6 +188,7 @@ damage = "@damage"
 
 [drive.arcade]
 clock = 0.84
+rivals = 60
 
 [[drive.stage]]
 course = 21
