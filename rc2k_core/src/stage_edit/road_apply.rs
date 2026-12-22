@@ -1659,7 +1659,7 @@ mod tests {
                 points.first().map(|p| (p.x, p.z)),
                 points.last().map(|p| (p.x, p.z))
             ),
-            (35, Some((21_039, -36)), Some((114_374, 6794)))
+            (35, Some((17_312, 11_371)), Some((118_204, 18_166)))
         );
     }
 

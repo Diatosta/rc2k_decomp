@@ -341,6 +341,10 @@ ready-made road looks): it shows the section that starts at the chosen point, wi
 and verge pictures for the section, its ground picture for the line), or, with no point or several chosen, the list of the line's sections (a
 click chooses the section's point); at a chosen point where none starts it says which section the point is in and has **Start a section here**.
 
+**Right and left** in a section (the ground, the land, the sidewalks and their own sides when they differ) are the sides of a driver going along
+the line **from point 1 towards its last point**: the side the orange **Right** arrow of the Point box's junction row points to. Lines tied to a
+road (walls along roads) and the Sculpt tool's road bumps count their sides the same way.
+
 #### The Line tab
 
 Holds only what is the whole line's: the main road (its race direction, *Road ends at its points*, **Splits every**, the gates,

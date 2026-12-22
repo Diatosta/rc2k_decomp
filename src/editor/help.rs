@@ -427,6 +427,9 @@ const TOPICS: [Topic; 28] = [
             Block::Heading("The land beside the road"),
             Block::Text("The land beside every road is one surface with the roads."),
             Block::Text(
+                "Right and left in a section (the ground, the land, the sidewalks) are the sides of a driver going along the line from point 1 towards its last point: the side the orange Right arrow of the Point box's junction row points to. Walls tied to a road and the road bumps of the Sculpt tool count their sides the same way.",
+            ),
+            Block::Text(
                 "Each side of a section (Section tab, Land on the right / left) either follows the road, keeping the height of the road's edge straight out to the land width you type (48 m unless typed), or is set to a height: metres over the road (under it when negative; the land follows the road up and down) or a fixed level, reached over the slope width you type and held from there out to the land width.",
             ),
             Block::Text(
