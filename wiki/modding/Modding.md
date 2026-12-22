@@ -106,7 +106,7 @@ The programs:
 
 The tools:
 
-- [Stage editor](Stage-editor): the manual of the editor, with [windows and keys](Stage-editor-windows), [lines, roads and streams](Stage-editor-lines) and [saving, maps, new stages, sections and pace notes](Stage-editor-stages); [Line files](Line-files) has every key of a `[[line]]`.
+- [Stage editor](Stage-editor): the manual of the editor, with [windows and keys](Stage-editor-windows), [lines, walls and streams](Stage-editor-lines), [roads](Stage-editor-roads), [junctions](Stage-editor-junctions) and [saving, maps, new stages, sections and pace notes](Stage-editor-stages); [Line files](Line-files) has every key of a `[[line]]`.
 - [The debug window](The-debug-window): its Console tab lists the mods and the log.
 
 ## Promises a mod can rely on

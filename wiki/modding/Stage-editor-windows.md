@@ -108,7 +108,7 @@ multiples of the text's height, so they grow with it.
   hover has the note and its explanation, so a panel shows more at once.
 
 The settings are the editor's own and are kept in `var/rc2k_editor_ui.toml` (`format = 1`, `scale`, `follow_height`, `compact`, and the
-[tour](#the-first-run-tour)'s `tour_seen` and the [second view](Stage-editor#the-second-view)'s `inset`, `inset_corner` and `inset_share`, and `point_box_open`, whether the [box at the chosen road point](Stage-editor-lines#the-box-at-the-chosen-point) is open, `windows_open`, the editor's windows that are open, `shelf_open`, the shelf's groups that are unfolded, `bands_open`, the bands of looks of the Item panel and the point box that are unfolded, and `last_stage_mod`, the mod the new-stage form last put a stage into):
+[tour](#the-first-run-tour)'s `tour_seen` and the [second view](Stage-editor#the-second-view)'s `inset`, `inset_corner` and `inset_share`, and `point_box_open`, whether the [box at the chosen road point](Stage-editor-roads#the-box-at-the-chosen-point) is open, `windows_open`, the editor's windows that are open, `shelf_open`, the shelf's groups that are unfolded, `bands_open`, the bands of looks of the Item panel and the point box that are unfolded, and `last_stage_mod`, the mod the new-stage form last put a stage into):
 
 <!-- example: editor_ui -->
 ```toml
