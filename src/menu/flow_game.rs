@@ -507,7 +507,10 @@ impl flow::Game for Game<'_> {
                 tables,
                 self.owners.data,
             )?,
-            C::BestTimesLoop => self.screen(ScreenId::BestTimes)?,
+            C::BestTimesLoop => {
+                self.screen(ScreenId::BestTimes)?;
+                crate::saves::save_game_data::save_records_now(self.owners)?;
+            }
             C::InspectionPass => m::inspection_pass::inspection_pass(menus, entry)?,
             C::AutoSaveProgress => crate::saves::auto_save::save_progress(self.owners)?,
             C::ChampionshipServiceReview => {
@@ -616,7 +619,10 @@ impl flow::Game for Game<'_> {
                     self.owners.data,
                 )?;
             }
-            C::TimeTrialBestTimesLoop => self.screen(ScreenId::TimeTrialBestTimes)?,
+            C::TimeTrialBestTimesLoop => {
+                self.screen(ScreenId::TimeTrialBestTimes)?;
+                crate::saves::save_game_data::save_records_now(self.owners)?;
+            }
             C::SingleRallyReview => self.screen(ScreenId::SingleRallyReview)?,
             // A series' welcome plays the program's speech, if any: the game's names its own
             // championship.

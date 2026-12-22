@@ -569,7 +569,7 @@ Making a mod is on [Modding](Modding); what each version of the program added fo
   championship; they are the mods' own (in `var/mods/<id>/`), never the game's saved games, and the screen cannot
   delete them (a mod lets one go on its own page). With none, there is no such page.
 - Every file the original wrote keeps its format: replays, saved games, car set-ups, best times,
-  `var/ral.cfg`. Saved games, car set-ups, the best times (`var/hst.dat`), the options (`var/ral.dat`, `var/rc2k.toml`) and the menus' changes to `var/ral.cfg` are written whole or not at all (a name beside the file, then put in its place), so that a crash, a power cut or a full disk leaves the file that was there, never a cut one.
+  `var/ral.cfg`. Saved games, car set-ups, the best times (`var/hst.dat`), the options (`var/ral.dat`, `var/rc2k.toml`) and the menus' changes to `var/ral.cfg` are written whole or not at all (a name beside the file, then put in its place), so that a crash, a power cut or a full disk leaves the file that was there, never a cut one. A file of these that cannot be written when the game saves (the options, the best times, a mod's records) no longer ends the program before the others are saved: a notice names the file, `rc2k.log` has the reason, and the rest is written. The best times and scores are written as soon as their page was shown after a stage (the championship's, the time trial's, the arcade's), not only when the game is left.
 - **Save code**: the options menu's "save code" page shows the player's saved games, car set-ups and best
   times (not the settings, not the replays) as a text on the left and a QR code of it on the right, with
   buttons to copy the text, paste one from the clipboard, and read one from a camera. A code that comes in
