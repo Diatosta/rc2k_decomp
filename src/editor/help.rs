@@ -43,7 +43,7 @@ const TOPICS: [Topic; 28] = [
                 "P enters place mode: a click on the ground or the road puts the car there, facing along the course; C then puts the camera behind it.",
                 "P again or Escape leaves place mode.",
                 "A click on no face, on a wall or fence or past the stage's limits is refused.",
-                "The car stands on the slope; the engine sound and C follow it. It is not saved: the next race starts on the start line.",
+                "The car stands on the slope, and C puts the camera behind it there. It is not saved: the next race starts on the start line.",
             ]),
         ],
     },

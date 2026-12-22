@@ -26,7 +26,7 @@ the 32-bit Windows build.
 | Page | What it holds |
 | --- | --- |
 | This page | Opening a stage, flying, views, the work light, picking, taking away, moving, the command palette, adding faces and objects, sculpting, painting, textures, collision |
-| [Windows and keys](Stage-editor-windows) | The editor's windows (the Item panel, the shelf, the status bar, workspaces, the outliner, the Rallies window, the next-step strip and the test drive), the command palette and the right-click menu, and the Blender-style keys. |
+| [Windows and keys](Stage-editor-windows) | The editor's windows (the Item panel, the shelf, the status bar, workspaces, the outliner, the Rallies window, the next-step strip and the test drive), the Blender-style keys and the stage's checks (gaps, overlaps, the road network). |
 | [Lines, roads and streams](Stage-editor-lines) | The Lines tool: wall, pole and stream lines, and the road line with its sections, fords, junctions and heights. |
 | [Saving, maps, new stages, sections and pace notes](Stage-editor-stages) | Saving into a mod, the stage's map, new stages and the Stage details, the Sections window, the pace notes and the edit list. |
 
@@ -35,34 +35,55 @@ the 32-bit Windows build.
 
 The same steps are in the help window (F1), under "How to use the editor": a list of topics on the left (the steps, the keys, the gamepad, and one topic for each mod mode that works on the course open) and the text of the one chosen on the right, in short points, with the keys in tables. F1 (or the Help button) opens on the topic of the tool that is up: Move, Add a face or a wall, New objects, Sculpt the ground, Lines (a wall line opens "Lines: walls and presets", a road line "Lines: roads and junctions") or the topic of the mod mode's tool. The long explanations of the Item panel live there: the panel keeps one dim line, marked (?), for each, and hovering it shows the rest. Every tooltip wraps at one width.
 
+## Opening it
+
+1. In the game's menus choose Options, then "advanced". The first page's last row is "stage editor" (the builds
+   that have no editor have no such row).
+2. Enter (or the left or right key, or a tap) shows the list of stages, on the screen of the replay slots.
+3. Move the highlight to a stage and press Enter (or click it, or press the pad's confirm button). The stage
+   loads as for a race, with its loading picture, then the editor draws it. A stage of a mod opens as the mod
+   has it, with what was saved into it.
+
+Escape (or "back") leaves the list without opening a stage.
+
+The list holds every stage at once, twenty to a page, in two columns:
+
+| Rows | What they are |
+| --- | --- |
+| "New stage", the list's **first** row | Opens the editor on a blank flat stage, in the look of the last course of the game opened from the list, with the panel's new stage form already open ([New stages](Stage-editor-stages#new-stages)). |
+| The game's stages | Each with its course number; the first digit is the rally (`41 Clocaenog centro`). |
+| The stages of the mods in force | The stage and its mod (`Flat (sample)`). |
+| The targets of the mods' editor modes | The mode and the target of its document (`wales_fwd - Connected rally joins`), one for each file of the document's folder. A target opens the editor on that mode as the mods page does. A mod in an archive has none here: its own menus open them. |
+
+| Input | Does |
+| --- | --- |
+| Up, down, the pad's stick, the mouse | Move the highlight; it goes over the empty rows of the last page |
+| Left, right on a stage | Move to the other column |
+| Left, right on the page row (`2/3`: the page and how many there are) | Turn the page |
+
+The list opens on the page of the stage opened last. That holds for a stage of a mod too (it is found by its name,
+so a stage made or a mod switched on since does not move it), and a stage made in the editor is the one the list
+opens on next time.
+
+### Leaving
+
+Escape, or the Close button, leaves for the menus and closes the panel's window. The
+[debug window](The-debug-window) stays as it was: open if it was open before the editor, closed if the editor
+opened it. Nothing is saved on leaving: the panel's button saves.
+
+The car stands still, there only to show a size: the keys that fly the camera are not the car's. Neither the car
+nor anything else of the race makes a sound while an editor is open; the sounds come back with the next race.
+
 ## Placing the car
 
 The car is never driven in the editor, but it can be put anywhere to see the stage from it. P (or "Place the car" on the tool shelf)
 enters place mode; a click on the scene puts the car on the ground under the click: standing on the face the click hit, at its
 height and on its slope with the wheels on it, and facing along the course at the nearest checkpoint of the route. Place mode then
-ends. C puts the camera behind the car where it now stands, and the car's engine sound is placed where the car is, so it fades
-with the distance from the camera. P again or Escape leaves place mode without placing, and a gamepad's pick button at the cross
+ends. C puts the camera behind the car where it now stands. P again or Escape leaves place mode without placing, and a gamepad's pick button at the cross
 places as a click does. A click on no face, on a wall or a fence, on a face the car does not drive on, or at a place the game
 finds no ground of that face under (past the stage's limits) is refused, with the reason in the status bar. The place is not saved
 in any document, and the next race starts on the start line as always. It works on a stage and on a mod's mode on a course a
 program builds (the connected rally's join editor). A mode that has a command on P keeps it: the button on the shelf then enters place mode.
-
-## Opening it
-
-In the game's menus choose Options, then "advanced": the first page's last row is "stage editor" (the builds that have no
-editor have no such row). Enter (or the left or right key, or a tap) shows
-the list of stages, on the screen of the replay slots: every stage at once, twenty to a page, in two columns. The
-game's stages come first, each with its course number (the first digit is the rally, `41 Clocaenog centro`), then the
-stages the mods in force have (`Flat (sample)`: the stage and its mod), then the targets the mods' editor modes have in their folders (`wales_fwd - Connected rally joins`: the mode and the target of its document, one for each file of the document's folder; a mod in an archive has none here, its own menus open them). "New stage" is the list's **first** row, one key press from where the list starts. A target opens the editor on that mode as the mods page does. The up and down keys, the
-pad's stick and the mouse move the highlight; the page between the arrows (`2/3`: the page and how many
-there are, and no more pages than the stages need) turns with the left and right keys when it is the highlighted row (the left and right keys on a stage move to the other column); the highlight goes over the empty rows of the last page; Enter, a click or the pad's confirm button opens the editor on the highlighted stage, and Escape (or "back")
-leaves the list without opening it. The list opens on the page of the stage opened last: a stage of a mod too (found by its name, so a stage made or a mod switched on since does not move it), and a stage made in the editor is the one it opens on next time. The stage loads as for a
-race, with its loading picture, then the editor draws it (a stage of a mod opens as the mod has it, with what was saved into it). "New stage" opens the editor on a blank flat stage, in the look of the last course of the game
-opened from the list, with the panel's new stage form already open (see [New stages](Stage-editor-stages#new-stages)).
-
-Escape, or the Close button, leaves for the menus and closes the panel's window (the [debug window](The-debug-window)
-stays as it was: open if it was open before the editor, closed if the editor opened it). Nothing is saved on leaving: the panel's
-button saves. The car stands still, there only to show a size: the keys that fly the camera are not the car's, and it makes no sound (nor does anything else of the race) while an editor is open; the sounds come back with the next race.
 
 ## Flying
 
