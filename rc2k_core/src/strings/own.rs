@@ -431,6 +431,12 @@ pub mod id {
     pub const NET_MODS_TAKING: u32 = FIRST + 0x1CC;
     pub const NET_MODS_LOBBY: u32 = FIRST + 0x1CD;
     pub const NET_MODS_NONE: u32 = FIRST + 0x1CE;
+    pub const NET_PROGRAM_COURSE: u32 = FIRST + 0x183;
+    pub const NET_RACE_CALLED_OFF: u32 = FIRST + 0x184;
+    pub const NET_COURSE_HOST_NOT_BUILT: u32 = FIRST + 0x185;
+    pub const NET_COURSE_NOT_BUILT: u32 = FIRST + 0x186;
+    pub const NET_COURSE_DIFFERS: u32 = FIRST + 0x187;
+    pub const NET_COURSE_TOO_FAR: u32 = FIRST + 0x188;
     /// The mods' page's rows that add a mod from a zip or a folder and remove one (the next mod chosen), the row's name
     /// while removing, and the line that says what Enter does then; the notices and questions of adding and removing ("{}" is
     /// the reason, the folder, the versions, the mod or the mods).
@@ -790,6 +796,15 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.mods_taking", id::NET_MODS_TAKING),
     ("network.mods_lobby", id::NET_MODS_LOBBY),
     ("network.mods_none", id::NET_MODS_NONE),
+    ("network.program_course", id::NET_PROGRAM_COURSE),
+    ("network.race_called_off", id::NET_RACE_CALLED_OFF),
+    (
+        "network.course_host_not_built",
+        id::NET_COURSE_HOST_NOT_BUILT,
+    ),
+    ("network.course_not_built", id::NET_COURSE_NOT_BUILT),
+    ("network.course_differs", id::NET_COURSE_DIFFERS),
+    ("network.course_too_far", id::NET_COURSE_TOO_FAR),
     ("viewer.mods", id::VIEWER_MODS),
     ("viewer.tip_mods", id::VIEWER_TIP_MODS),
     ("advanced.share_log", id::SHARE_LOG),

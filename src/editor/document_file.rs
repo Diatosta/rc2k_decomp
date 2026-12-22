@@ -176,7 +176,9 @@ pub(super) fn write_document(
         Ok(())
     } else {
         let relative = document_path(template, target).map_err(|e| e.to_string())?;
-        crate::mods::store::write(mod_id, &relative, text.as_bytes())
+        crate::mods::store::write(mod_id, &relative, text.as_bytes())?;
+        set_wrote();
+        Ok(())
     }
 }
 
@@ -289,8 +291,10 @@ pub fn save(editor: &mut Editor) -> Result<String, String> {
     if saved.is_empty() {
         return Ok("nothing to save: the documents are as the files have them".into());
     }
+    // What a build reads changed, the store's copy of an archive mod's file too (it is part of the
+    // mod's fingerprint): the mods are read again.
+    set_wrote();
     if folder {
-        set_wrote();
         Ok(format!("saved {} in mods/{mod_id}", saved.join(", ")))
     } else {
         Ok(format!(
@@ -320,6 +324,7 @@ pub fn revert(editor: &mut Editor) -> Result<String, String> {
             let relative = document_path(template, &target).map_err(|e| e.to_string())?;
             crate::mods::store::remove(&mod_id, &relative)?;
         }
+        set_wrote();
     }
     let done = load(editor)?;
     // The entries changed, so the places picked are not where they were.

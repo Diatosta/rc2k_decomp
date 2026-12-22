@@ -36,7 +36,7 @@ pub fn sync(
         net.lobby().vals_mut().sync_clock = now.get();
         // A lobby with no players still sends to the first.
         for n in 0..net.race_slot.players().max(1) {
-            if !net.vars.synced(n as usize)? {
+            if !net.vars.synced(n as usize)? && !left_out(net, n)? {
                 let to = net
                     .vars
                     .player_block(n)?
@@ -52,10 +52,21 @@ pub fn sync(
             }
         }
     }
-    // Every listed player answered (a lobby with none still looks at the first).
+    // Every listed player answered (a lobby with none still looks at the first); a player who
+    // left is not waited for.
     let mut all_answered = true;
     for n in 0..net.race_slot.players().max(1) {
-        all_answered &= net.vars.synced(n as usize)?;
+        all_answered &= net.vars.synced(n as usize)? || left_out(net, n)?;
     }
     Ok(all_answered)
+}
+
+/// Whether player `n` left the session after the race's players were listed (`net::left`).
+fn left_out(net: &Net, n: u32) -> Result<bool, Refused> {
+    Ok(net
+        .vars
+        .player_block(n)?
+        .record
+        .state()
+        .has(State::LEFT_OUT))
 }

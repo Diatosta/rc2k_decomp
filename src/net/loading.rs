@@ -8,6 +8,7 @@ use rc2k_core::net::ids::PlayerId;
 use rc2k_core::net::message::Message;
 use rc2k_core::net::shares::Shares;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// The shares heard of (`rc2k_core::net::shares`).
 static SHARES: Mutex<Shares> = Mutex::new(Shares::new());
@@ -18,14 +19,25 @@ fn shares() -> std::sync::MutexGuard<'static, Shares> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// A share moved since the list was last drawn.
+static MOVED: AtomicBool = AtomicBool::new(false);
+
 /// Forgets every player's share.
 pub fn clear() {
     shares().clear();
+    MOVED.store(false, Relaxed);
 }
 
 /// Notes the share of the player with id `id` (held to 100).
 pub fn note(id: PlayerId, share: u8) {
-    shares().note(id, share);
+    if shares().note(id, share) {
+        MOVED.store(true, Relaxed);
+    }
+}
+
+/// Whether a share moved since this was last asked: the list is to be drawn again.
+pub fn take_moved() -> bool {
+    MOVED.swap(false, Relaxed)
 }
 
 /// Whether a game with other players is going: what the loading screen is shown for.

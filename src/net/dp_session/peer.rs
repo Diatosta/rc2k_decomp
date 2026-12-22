@@ -200,8 +200,10 @@ impl Session {
                     self.take_mod_unavailable(&id);
                 }
                 Some(STAGE) => {
-                    let Some(stage) = r.str() else { break };
-                    self.take_stage(stage);
+                    let (Some(stage), Some(course)) = (r.str(), r.bytes()) else {
+                        break;
+                    };
+                    self.take_stage(stage, course);
                 }
                 // A kind this machine does not know is passed over.
                 Some(_) => {}

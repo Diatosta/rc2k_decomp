@@ -51,7 +51,7 @@ pub fn tell_stage(session: &Session) {
         }
     }
     crate::program_log::log(&format!("net: the session's stage is `{text}`"));
-    session.set_stage(&text);
+    session.set_stage(&text, &crate::net::course::chosen_order());
 }
 
 /// Puts the session's course in force for the race about to load, on every machine alike: the

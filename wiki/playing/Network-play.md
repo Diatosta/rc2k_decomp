@@ -122,7 +122,8 @@ machine).
 connection) has their car taken out of the race on every other machine: it is no longer drawn,
 collides with nothing, makes no sound and no longer shows on the stage bar or the map; the others
 see "<NAME> LEFT THE RACE" in the race's big message font with its dark outline and no box, near the top of the screen under the car warnings' place, blinking for five seconds like the game's own race warnings (several leavers one after another; in Portuguese "<name> saiu da corrida"). A player who had already finished keeps their car and
-their time. When the host leaves, the session ends for everybody, in a race as in the lobby (a joiner in the lobby is told the same and is back in the menus, with no error panel; a joiner leaving only takes its own row from the host's lobby): each joiner's race ends as if they had quit it, they are back in the menus and told ("The host <name> left: the session has ended"), every time it happens in a run; the view and the controls never move to another car. Computer drivers are not players and stay.
+their time. A player who leaves while the race loads is not waited for: the race starts without them and
+their car is taken out at the start, with the same message. When the host leaves, the session ends for everybody, in a race as in the lobby (a joiner in the lobby is told the same and is back in the menus, with no error panel; a joiner leaving only takes its own row from the host's lobby): each joiner's race ends as if they had quit it, they are back in the menus and told ("The host <name> left: the session has ended"), every time it happens in a run; the view and the controls never move to another car. Computer drivers are not players and stay.
 
 **The map.** In a network race the HUD's map disc shows the other cars as small markers, each in
 the colour of its marker on the stage bar (players first, then the computer drivers), turned with
@@ -136,7 +137,7 @@ found. With an address it asks that machine only. Choose a
 session to join it. Full or closed sessions are not listed. A session with a password shows a lock mark before its name; choosing it asks for the password there and then (typed as stars, on the on-screen keyboard from a pad; the question and the stars stand high on the screen so the keyboard, below them, covers neither). A wrong one asks again; Escape goes back to the list of sessions. A session without a password is joined at once. Nothing about the right password is revealed to a joiner, and the joiner's answer is not kept.
 
 **The lobby.** Everyone chooses a car; the host chooses the stage, and its name is shown at
-the top left of everybody's lobby. While the stage loads, the loading screen lists every player's progress in percent (names in a column, the percentages after it) in a framed box half way down the left of its picture, clear of the car; on a screen wider than 4:3 the box stays inside the picture's 4:3 middle. There is a chat line under the last six chat lines (older ones are kept but not shown, so that no line runs under the buttons; a long message is cut into lines as wide as the screen); the chat starts closed each time the lobby is entered, also on coming back from a race (a key still held from the race's last screen does not open it); the host puts the lines in order, so everyone sees the same order (a line you type shows when the host sends it back). Each joined player's **ping** (the round trip to the host in milliseconds, a moving average of the host's once-a-second measurement) is shown after the name; the host's own row has none. Pressing **ready** again takes the ready back (the button reads "not ready" while you are ready; left and right move between it and the chat). When every player is ready the host
+the top left of everybody's lobby. While the stage loads, the loading screen lists every player's progress in percent (a machine whose load is done keeps the screen up, its list following the others until the race starts) (names in a column, the percentages after it) in a framed box half way down the left of its picture, clear of the car; on a screen wider than 4:3 the box stays inside the picture's 4:3 middle. There is a chat line under the last six chat lines (older ones are kept but not shown, so that no line runs under the buttons; a long message is cut into lines as wide as the screen); the chat starts closed each time the lobby is entered, also on coming back from a race (a key still held from the race's last screen does not open it); the host puts the lines in order, so everyone sees the same order (a line you type shows when the host sends it back). Each joined player's **ping** (the round trip to the host in milliseconds, a moving average of the host's once-a-second measurement) is shown after the name; the host's own row has none. Pressing **ready** again takes the ready back (the button reads "not ready" while you are ready; left and right move between it and the chat). When every player is ready the host
 starts the race; a player who takes the ready back before the start stops it, and a machine that is no longer ready does not answer the host's start call.
 
 Above the bottom row of buttons is a second row. Its rightmost buttons are **bots** and **start** (the host's switches for computer drivers, below; the other players do not have them, they read the bots' label instead), then **settings** (always shown): it opens the options of the menu
@@ -168,6 +169,32 @@ watched from the replays menu. Backing out of the slot screen leaves the lobby a
 replay that cannot be saved (its recording cannot be read, or the slot's file cannot be written)
 gives a message and the lobby stays; it never ends the program.
 A network replay is saved only in the own format (`replayNN.rc2r`): the original's format cannot hold it.
+
+### A course a mod's program builds
+
+A rally whose course a mod's program builds can be raced over the network:
+
+- The host chooses it as any stage. The lobby names it as the stage page does: the rally's name, then its drive's ("Connected Wales").
+  Every machine has the host's mods for the session, so every machine has the program.
+- When the race loads, **every machine builds the course itself** (a kept build of the same course is read at
+  once). Building can take from a few seconds to a minute on a slower computer; the loading screen shows each
+  player's progress meanwhile (a machine that is done keeps its loading screen up, the others' figures still
+  rising in its list), and nobody is dropped for being slow. Escape while building leaves the session,
+  as during any load; the others go on without that player.
+- Each machine then tells the others the hash of the course it built. The race starts only when every player's
+  course is the host's. If one differs (or a machine could not build it), the race is **called off** on every
+  machine: everyone is back in the lobby, not ready, with the reason on the screen in each player's own language
+  ("The race was called off: Sam built another course than the host's") and, with the courses' hashes, in
+  `rc2k.log`.
+- A course that reaches farther than 30 km from its centre is called off the same way: a car's place past that
+  does not fit the race's messages, and the other cars would stop being seen there.
+- The rules of play on the course (how the car wears over the stages, the tyres changing with each stage) are
+  the host's, from its mod settings, so every car runs under the same ones.
+- The network replay records the course as a single race's does: watching it builds the course again (or reads
+  the kept build) and checks it is the same.
+
+If the host's choice cannot be raced (its mod's program cannot be read), the lobby says why and keeps the
+stage it had.
 
 ## From the command line
 

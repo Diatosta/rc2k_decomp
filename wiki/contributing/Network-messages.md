@@ -63,14 +63,14 @@ player typed or, with no address, to the network's broadcast address and to its 
 
 | Offset | Size | Content |
 | --- | --- | --- |
-| 0 | 8 | The text `RC2KNET8`. |
+| 0 | 8 | The text `RC2KNET9`. |
 | 8 | 16 | The application's GUID. |
 
 A host with a session of that application answers the sender with:
 
 | Size | Content |
 | --- | --- |
-| 8 | `RC2KNET8`. |
+| 8 | `RC2KNET9`. |
 | 4 | u32: the TCP port to connect to. |
 | varies | The session's description. |
 
@@ -90,7 +90,7 @@ first byte of a frame says what it is.
 
 | First byte | Name | Direction | Rest of the frame |
 | --- | --- | --- | --- |
-| `01` | join | machine → host | `RC2KNET8`. Must be the first frame. The last character of the text is the protocol's version (`8`); a join that starts `RC2KNET` with another version is answered with a refuse (reason `0x887700E0`, not a DirectPlay number) and a host that ends the connection on the join is taken for an older version. |
+| `01` | join | machine → host | `RC2KNET9`. Must be the first frame. The last character of the text is the protocol's version (`9`); a join that starts `RC2KNET` with another version is answered with a refuse (reason `0x887700E0`, not a DirectPlay number) and a host that ends the connection on the join is taken for an older version. |
 | `02` | welcome | host → machine | u32 your machine number; description; u32 count and that many (u32 id, player); u32 count and that many (u32 id, group). |
 | `03` | refuse | host → machine | u32 reason (a DirectPlay error number). Sent in place of the welcome when joining is off. |
 | `04` | request | machine → host | u32 request number; one operation (below). |
@@ -105,7 +105,7 @@ first byte of a frame says what it is.
 | `0E` | pong | machine → host | u32 the same stamp, given back. |
 | `0F` | pings | host → every machine | u32 count, then that many (u32 machine number, u32 round trip in ms): the host's moving average for each machine. |
 | `10` to `13` | mods | both | The host's play set of mods and the sending of the ones a machine lacks: [Network internals](Network-internals). |
-| `14` | stage | host → machine | u32 length and the text of the stage of a mod the session races on (`modid:name`), empty when the stage is one of the game's (then it is the number in the host's record). Sent right after the host's mods when a machine joins, and again each time the host's choice changes, so that every machine races the course the host chose. |
+| `14` | stage | host → machine | u32 length and the text of the stage of a mod the session races on (`modid:name`), empty when the stage is one of the game's (then it is the number in the host's record); then u32 length and the order of a course a mod's program builds, empty for none (at most 32 KB; below). Sent right after the host's mods when a machine joins, and again each time the host's choice changes, so that every machine races the course the host chose. |
 | `0A` | kicked | host → machine | Nothing. The host has put this machine out; the host ends its connection after it, and the machine's players go as when a machine leaves. |
 
 A **locked session** is joined in two more steps. After the join the host sends a challenge; the
@@ -187,6 +187,8 @@ without separate messages.
 | `0x60` | A machine's stage load's progress. | One byte: the percentage (0 to 100). |
 | `0x61` | How far through the stage a machine's race is: its car's checkpoint over the stage's checkpoints. Sent when the figure changes and again every 128th step of the car; a copy that does not know the byte drops the message. | One byte: the percentage (0 to 100). |
 | `0x62` | A computer driver's race message, host to every other machine: the host's copy of the bot's car (see below). | The car's number (1 byte), then a race message's bytes: its sequence byte (top bit set, counted by the host for all bots together) and the tag and values. Only `PGSM` and `XGSM` are sent this way; a machine takes it only from the host and only for a car that is a bot's in this race. |
+| `0x63` | The course a machine built for a race on a course a mod's program builds, to every other machine, once its load is done. A copy that does not know the byte drops the message. | The course's SHA-256 (32 bytes); all zeros when the machine could not build the host's course. |
+| `0x64` | The host calls the race off before it starts: a machine built another course (or none). Host only; every machine goes back to the lobby and shows the reason. | The reason: one byte, `1` the host could not build, `2` a player could not, `3` a player built another course; for `2` and `3` a byte of the name's length and the name (UTF-8, at most 64 bytes); for `3` the player's course hash and the host's (32 bytes each); `4` the course reaches past what the race messages carry. Each machine words it in its own language. |
 | `0x41` | Answer to `0x40`. | One byte: the same round number. |
 | `0x50` | The host asks: is everyone done with the race? | One byte: the round number. |
 | `0x51` | Answer to `0x50`. | One byte: the round number. |
@@ -315,3 +317,21 @@ game's messages by first byte), `rc2k_core/src/net/race.rs` (race message kinds,
 arrival), `src/net/send_inputs.rs` (which of the car's values each kind carries),
 `rc2k_core/src/net/record.rs` (the player's 16 bytes), `rc2k_core/src/net/inbox.rs`,
 `src/net/frozen_formats.rs` (tests that pin these bytes).
+
+### The order of a course a program builds
+
+The second field of the `14` frame (`rc2k_core::net::course::Order`), all numbers little-endian:
+
+| Bytes | What |
+| --- | --- |
+| 1 | The order's version (1); an order of another is not read. |
+| 4 | Which stage of the rally (from 0) the course is. |
+| 8 | The building mod's fingerprint as it is in force on the host: its files that change play and the values of its settings that do. |
+| 4 | The length of the record that follows. |
+| ... | The program's record, as a replay's `PROG` section holds it ([Replay files](Replay-files)): the mod, the rally, the program's SHA-256, its API, the game's host revision, the arguments, the stages with their ways, the document, the course's hash (zeros: not known before the host builds) and the rules of play. |
+
+Every machine puts the order in force at the race's set-up (refusing, with its reason in the log, when its mod's
+fingerprint or its program is not the host's: it then tells zeros as its course), builds the course as a single race
+does, and sends `0x63`. The host starts the race (its `0x50` call) only when every player's hash is its own; a
+difference, or zeros, or a course whose farthest point is past the race messages' reach (a coordinate of more than
+`0x7800_0000`, 30720 m), makes it send `0x64` and leave the wait, and every machine is back in the lobby.

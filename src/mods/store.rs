@@ -92,6 +92,70 @@ pub fn write(mod_id: &str, relative: &str, bytes: &[u8]) -> Result<(), String> {
     crate::files::write_file::write_whole_atomic(&path, bytes).map_err(fail)
 }
 
+/// Every store file of the mod `mod_id` that a build would read (its name is one the store
+/// allows), by its path from the mod's root with `/`, with its length, sorted by path: none when
+/// the player saved nothing. Refused: a store folder that cannot be listed, a store file larger
+/// than the store holds (a build would be refused reading it).
+pub fn saved_files(mod_id: &str) -> Result<Vec<(String, u64)>, String> {
+    saved_files_in(&super::var_files::documents_of(mod_id)?)
+}
+
+/// `saved_files` of the store folder `root` (none when it is not there).
+fn saved_files_in(root: &std::path::Path) -> Result<Vec<(String, u64)>, String> {
+    let mut found = Vec::new();
+    list_under(root, root, 0, &mut found)?;
+    found.sort();
+    Ok(found)
+}
+
+/// The deepest a store file lies (`check_relative`'s parts, less the file's own).
+const MOST_DEPTH: usize = 5;
+
+fn list_under(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    depth: usize,
+    out: &mut Vec<(String, u64)>,
+) -> Result<(), String> {
+    let listing = match std::fs::read_dir(dir) {
+        Ok(listing) => listing,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    };
+    for entry in listing {
+        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = entry.path();
+        let meta = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if meta.is_dir() {
+            if depth < MOST_DEPTH {
+                list_under(root, &path, depth + 1, out)?;
+            }
+            continue;
+        }
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        let parts: Vec<String> = relative
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        let relative = parts.join("/");
+        // A name the store does not allow (the `.bak` of a save among them) is never read.
+        if !meta.is_file() || check_relative(&relative).is_err() {
+            continue;
+        }
+        if meta.len() > MOST_BYTES {
+            return Err(format!(
+                "{} is {} bytes, more than the {MOST_BYTES} the store holds",
+                path.display(),
+                meta.len()
+            ));
+        }
+        out.push((relative, meta.len()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,5 +181,32 @@ mod tests {
             assert!(check_relative(bad).is_err(), "{bad}");
         }
         assert!(path("../x", "a.toml").is_err());
+    }
+
+    /// The files a build would read are listed, sorted, with their lengths; a save's `.bak` and a
+    /// name the store does not allow are not; a missing store has none; a file too large refuses.
+    #[test]
+    fn the_saved_files_are_those_a_build_reads() {
+        let dir = crate::test_support::scratch_dir("rc2k_store", "saved_files");
+        assert_eq!(saved_files_in(&dir.join("none")), Ok(Vec::new()));
+        let put = |relative: &str, len: usize| {
+            let path = dir.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, vec![b'x'; len]).unwrap();
+        };
+        put("programs/joins/wales_fwd.toml", 7);
+        put("programs/joins/wales_fwd.toml.bak", 5);
+        put("programs/lines/a.toml", 3);
+        put("Odd Name.toml", 2);
+        assert_eq!(
+            saved_files_in(&dir),
+            Ok(vec![
+                ("programs/joins/wales_fwd.toml".to_owned(), 7),
+                ("programs/lines/a.toml".to_owned(), 3),
+            ])
+        );
+        put("big.toml", MOST_BYTES as usize + 1);
+        assert!(saved_files_in(&dir).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

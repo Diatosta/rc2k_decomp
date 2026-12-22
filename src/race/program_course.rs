@@ -379,6 +379,10 @@ pub fn chosen_edits_note() -> Option<String> {
     edits_note_english(&stages)
 }
 
+/// The player stopped the build with Escape: a single race goes back to the menu, a network race
+/// leaves the session (`net::lets_rally`).
+pub const STOPPED: Recover = Recover("The course was not built: it was stopped.");
+
 /// Waits for `building` while the window's events are taken, so that the system never sees the game
 /// hang; `mark` is given how far the program is (0 ..= 100) each time round. Escape stops the build
 /// and the player is taken back to the menu. `refuse` makes the refusal of a program that fails.
@@ -389,6 +393,19 @@ fn wait_for(
     refuse: &dyn Fn(String) -> Refused,
     mark: &mut dyn FnMut(u32) -> Result<(), Refused>,
 ) -> Result<Built, Refused> {
+    wait_out(o, rally, building, mark)?
+        .finish()
+        .map_err(|e| refuse(format!("the program {e}")))
+}
+
+/// `wait_for` up to the program's end: the call, finished, to be read. Escape: `STOPPED`, the
+/// program joined.
+fn wait_out(
+    o: crate::owners::Owners<'static>,
+    rally: &str,
+    building: course_build::Building,
+    mark: &mut dyn FnMut(u32) -> Result<(), Refused>,
+) -> Result<course_build::Building, Refused> {
     let session = &o.system.session;
     crate::input::take_key::take_key(o.input);
     let mut stopped = false;
@@ -408,14 +425,15 @@ fn wait_for(
         crate::program_log::log(&format!(
             "race::program_course: {rally} was stopped by the player"
         ));
-        return Err(Refused::from(Recover(
-            "The course was not built: it was stopped.",
-        )));
+        return Err(Refused::from(STOPPED));
     }
-    building
-        .finish()
-        .map_err(|e| refuse(format!("the program {e}")))
+    Ok(building)
 }
+
+/// How a program's call is waited for before it is read: `wait_out` (the frames go on, Escape
+/// stops it) or at once (the reading waits).
+type Waiter<'a> =
+    &'a mut dyn FnMut(course_build::Building) -> Result<course_build::Building, Refused>;
 
 /// Builds the chosen course, if one is chosen and not built, while the loading bar shows how far
 /// the program is. Refused: the program could not be run or what it built is not a course the game
@@ -469,7 +487,11 @@ pub fn build(
             progress.mark(100)?;
             (result, output, "read from the kept build".to_owned())
         }
-        None => match plan_of(&chosen, &modes_started(o)).map_err(&refuse)? {
+        None => match plan_of(&chosen, &modes_started(o), &mut |plan| {
+            wait_out(o, &chosen.rally, plan, &mut |share| progress.mark(share))
+        })?
+        .map_err(&refuse)?
+        {
             Plan::Phases(split) => {
                 let (Built { result, output, .. }, reads) = build_in_phases(
                     o,
@@ -547,7 +569,7 @@ pub fn build(
             .map_err(|why| refuse(format!("the race {why}")))?;
     }
     crate::program_log::log(&format!(
-        "race::program_course: {}{} {how} (course {}, {}): {} faces, {} checkpoints, {} sheets, {} textures",
+        "race::program_course: {}{} {how} (course {}, {}): {} faces, {} checkpoints, {} sheets, {} textures, reaching {:.0} m from the centre",
         chosen.rally,
         // A replay's course is not of a stage of the rally the player chose.
         if chosen.expect.is_some() {
@@ -565,6 +587,7 @@ pub fn build(
         result.summary.checks_forward,
         result.parts.sheets.len(),
         result.parts.textures.as_ref().map_or(0, Vec::len),
+        f64::from(result.summary.farthest) / 65536.0,
     ));
     if let Some(note) = edits_note(&chosen.stages, o.strings) {
         crate::program_log::log(&format!("race::program_course: {}: {note}", chosen.rally));
@@ -684,7 +707,7 @@ pub fn kept_map(chosen: &Chosen) -> Option<rc2k_program::built::Map> {
         // The first phase of a course built in two phases has the same map.
         None => {
             // A refused plan is told by the build that follows.
-            let Plan::Phases(split) = plan_of(chosen, &modes_running).ok()? else {
+            let Plan::Phases(split) = plan_of(chosen, &modes_running, &mut Ok).ok()?.ok()? else {
                 return None;
             };
             let program = crate::mods::course_builder(&chosen.mod_id).ok()?;
@@ -760,7 +783,11 @@ pub fn build_for_page(
         }
     };
     // A course built in two phases keeps its first phase, which is the map's.
-    let plan_reads = match plan_of(chosen, &modes_started(o)).map_err(&refuse)? {
+    let plan_reads = match plan_of(chosen, &modes_started(o), &mut |plan| {
+        wait_out(o, &chosen.rally, plan, &mut |_| Ok(()))
+    })?
+    .map_err(&refuse)?
+    {
         Plan::Phases(split) => {
             build_first_phase(o, chosen, &split, &refuse, &mut |_| Ok(()), &mut announce)?;
             return Ok(());
@@ -872,44 +899,82 @@ fn modes_running(mod_id: &str) -> Result<Vec<ModeSpec>, String> {
 
 /// How the race's course `chosen` is built: the program is asked which document its build reads
 /// (its plan), and the course is built in the editor's two phases when the document has entries,
-/// else in one call. Err: the program failed to give its plan, gave one the game refuses, or its
-/// documents cannot be read, in words: the course is not built.
-fn plan_of(chosen: &Chosen, modes: ModesOf<'_>) -> Result<Plan, String> {
+/// else in one call, the program's call waited for by `wait`. Inner Err: the program failed to give
+/// its plan, gave one the game refuses, or its documents cannot be read, in words: the course is
+/// not built. Outer Err: `wait`'s (the player stopped it).
+fn plan_of(
+    chosen: &Chosen,
+    modes: ModesOf<'_>,
+    wait: Waiter<'_>,
+) -> Result<Result<Plan, String>, Refused> {
     if chosen.editor.is_some() {
-        return Ok(Plan::OneCall { reads: Vec::new() });
+        return Ok(Ok(Plan::OneCall { reads: Vec::new() }));
     }
     let started = std::time::Instant::now();
-    let program = crate::mods::course_builder(&chosen.mod_id)?;
-    let module = Digest::of(&program.module);
-    let api = program.api;
+    let program = match crate::mods::course_builder(&chosen.mod_id) {
+        Ok(program) => program,
+        Err(why) => return Ok(Err(why)),
+    };
     let settings = settings_of(chosen);
-    let ask = course_builder_plan_input(
+    let ask = match course_builder_plan_input(
         HOST_REVISION,
         &chosen.stages,
         &settings,
         chosen.document.as_deref(),
-    )
-    .map_err(|e| format!("the plan cannot be asked for: {}", e.0))?;
+    ) {
+        Ok(ask) => ask,
+        Err(e) => return Ok(Err(format!("the plan cannot be asked for: {}", e.0))),
+    };
     let limits = Limits {
         fuel: PLAN_FUEL,
         ..Limits::standard()
     };
+    let module = Digest::of(&program.module);
+    let api = program.api;
     let (recording, plan_reads) = Recording::new(Box::new(BuilderFiles { own: program.own }));
-    let answer = course_build::start(
+    let building = match course_build::start(
         &chosen.mod_id,
         program.module,
         api,
         ask,
         Box::new(recording),
         limits,
-    )
-    .and_then(course_build::Building::finish_raw);
-    let (bytes, _) = answer.map_err(|why| format!("the program gave no plan: {why}"))?;
-    let Some(plan) = read_plan(&bytes)? else {
+    ) {
+        Ok(building) => building,
+        Err(why) => return Ok(Err(format!("the program gave no plan: {why}"))),
+    };
+    let answer = wait(building)?.finish_raw();
+    Ok(answer
+        .map_err(|why| format!("the program gave no plan: {why}"))
+        .and_then(|(bytes, _)| {
+            plan_from(
+                chosen,
+                modes,
+                &bytes,
+                plan_reads.reads(),
+                &module,
+                api,
+                started,
+            )
+        }))
+}
+
+/// The plan the program answered (`bytes`), its documents read; `reads`: the files the plan's
+/// call read.
+fn plan_from(
+    chosen: &Chosen,
+    modes: ModesOf<'_>,
+    bytes: &[u8],
+    reads: Vec<ReadFile>,
+    module: &Digest,
+    api: u32,
+    started: std::time::Instant,
+) -> Result<Plan, String> {
+    let Some(plan) = read_plan(bytes)? else {
         return Ok(Plan::OneCall { reads: Vec::new() });
     };
     let (mut before, mut after) = (Vec::new(), Vec::new());
-    let mut reads = plan_reads.reads();
+    let mut reads = reads;
     if plan.mode_documents {
         let (entries, document_reads) =
             mode_document_entries(&chosen.mod_id, plan.target, &modes(&chosen.mod_id)?)?;
@@ -935,7 +1000,7 @@ fn plan_of(chosen: &Chosen, modes: ModesOf<'_>) -> Result<Plan, String> {
     }
     let first_input = first_phase_input(&chosen.stages, plan.target, &before)
         .map_err(|e| format!("the plan's first phase is refused: {}", e.0))?;
-    let first_key = key::inputs_key(Kind::CourseBuilder, api, &module, &first_input);
+    let first_key = key::inputs_key(Kind::CourseBuilder, api, module, &first_input);
     crate::program_log::log(&format!(
         "race::program_course: {}: plan of {} ({} entries before the build, {} after it) in {} ms",
         chosen.rally,

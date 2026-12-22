@@ -30,12 +30,15 @@ impl Shares {
         self.0.clear();
     }
 
-    /// The share of player `id` noted (held to 100).
-    pub fn note(&mut self, id: PlayerId, percent: u8) {
+    /// The share of player `id` noted (held to 100); true when it is new or moved.
+    pub fn note(&mut self, id: PlayerId, percent: u8) -> bool {
         let percent = percent.min(WHOLE);
         match self.0.iter_mut().find(|share| share.id == id) {
-            Some(share) => share.percent = percent,
-            None => self.0.push(Share { id, percent }),
+            Some(share) => std::mem::replace(&mut share.percent, percent) != percent,
+            None => {
+                self.0.push(Share { id, percent });
+                true
+            }
         }
     }
 
@@ -64,5 +67,17 @@ mod tests {
         assert_eq!(shares.of(nine), Some(100));
         shares.clear();
         assert_eq!(shares.of(seven), None);
+    }
+
+    #[test]
+    fn a_share_noted_says_whether_it_is_new_or_moved() {
+        let seven = PlayerId::new(7).unwrap();
+        let mut shares = Shares::new();
+        assert!(shares.note(seven, 40));
+        assert!(!shares.note(seven, 40));
+        assert!(shares.note(seven, 41));
+        // Held to 100: a second share past it is no move.
+        assert!(shares.note(seven, 120));
+        assert!(!shares.note(seven, 200));
     }
 }

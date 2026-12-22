@@ -109,6 +109,9 @@ pub fn set_up_race(
     }
     // Every machine drives the course the host chose: a mod's stage, or the game's own.
     crate::net::mods_online::select_session_stage(o)?;
+    if let Some(session) = o.net.link.transport().and_then(|t| t.open_session()) {
+        crate::net::course::put_in_force(&session);
+    }
     { crate::race::stage_loading::load_stage(race, o) }?;
     // The stage bar and the map disc show the players' cars only, not the bots' (the load
     // cleared this).

@@ -62,6 +62,9 @@ pub struct CourseSummary {
     /// The checkpoints of the route forwards and of the route backwards.
     pub checks_forward: usize,
     pub checks_backward: usize,
+    /// The largest coordinate of any point, either way, in 16.16 fixed point: how far from the
+    /// world's centre the course reaches.
+    pub farthest: u32,
 }
 
 /// Whether a record's range of faces or points is outside the list: its ends are both none, or the
@@ -236,6 +239,13 @@ pub fn validate_course_with(
         records,
         checks_forward,
         checks_backward,
+        farthest: image
+            .points
+            .iter()
+            .flatten()
+            .map(|c| c.unsigned_abs())
+            .max()
+            .unwrap_or(0),
     })
 }
 
@@ -295,6 +305,10 @@ pub(crate) mod tests {
         assert_eq!(summary.checks_backward, 6);
         assert_eq!(summary.faces, 6 + 6 + 6 + 1);
         assert!(summary.records > 0);
+        let mut image = good_image(6);
+        image.points[0] = [-0x7000_0000, 3, 0x10_0000];
+        let summary = validate_course(&image.pack(), &CourseContext::GAME).unwrap();
+        assert_eq!(summary.farthest, 0x7000_0000);
     }
 
     #[test]
