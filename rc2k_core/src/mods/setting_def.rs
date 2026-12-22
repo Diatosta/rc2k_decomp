@@ -93,6 +93,25 @@ pub struct Def {
 }
 
 impl Def {
+    /// The label and the choices' labels as the player reads them: `shown` gives the text a
+    /// label names (a key of the mod's texts, or the label itself), which is held to a label's
+    /// rules again.
+    pub(super) fn show_labels(
+        &mut self,
+        shown: impl Fn(&str) -> Result<String, String>,
+    ) -> Result<(), String> {
+        let at = |why: String| format!("mod.toml: setting `{}`: {why}", self.id);
+        self.label = shown(&self.label).map_err(at)?;
+        label_ok(&self.label, "the label").map_err(at)?;
+        if let Kind::Choice(choices) = &mut self.kind {
+            for (_, label) in choices {
+                *label = shown(label).map_err(at)?;
+                label_ok(label, "a choice's label").map_err(at)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Whether `value` is one of the values the setting can have.
     pub fn allows(&self, value: &Value) -> bool {
         match (&self.kind, value) {

@@ -365,6 +365,8 @@ fn start(o: Owners<'static>) {
     read_settings_and_start_log(o);
     // Before any file of the game is read.
     crate::mods::start();
+    // The builds kept of mods' courses, by the mods installed now: what a removed mod left goes.
+    crate::programs::cache::tidy();
     make_save_folders();
     read_command_line_and_install_state(o);
     load_language_and_game_data(o);
@@ -724,7 +726,7 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
         refuse_second_copy(&why);
     }
     crate::programs::session::set_watching(switches.mod_dev);
-    crate::programs::hud::set_in_renders(switches.mod_hud);
+    crate::programs::hud::set_in_renders(!switches.no_mod_hud);
     // Before the folder's lock and log: a folder with no game data is replaced by the one the
     // player picks.
     crate::first_run::find_game_data(switches.game_data.as_deref());

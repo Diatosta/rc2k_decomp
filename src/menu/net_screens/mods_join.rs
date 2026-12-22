@@ -62,6 +62,14 @@ fn not_joined(why: &str) {
     crate::notices::notice_with(id::NET_MODS_NOT_JOINED, why);
 }
 
+/// Why the host's mods cannot be taken, in the language in use.
+fn too_much_text(why: &mod_sync::TooMuch) -> String {
+    match why {
+        mod_sync::TooMuch::Mod(mod_id) => text_with(id::NET_MODS_TOO_BIG, mod_id.as_str()),
+        mod_sync::TooMuch::Total(size) => text_with(id::NET_MODS_TOO_MANY, size),
+    }
+}
+
 /// The machine has joined the session: the host's mods are put in force for it, the ones it
 /// lacks taken from the host first if the player agrees. `None` when the game is not to go on
 /// (the player has been told why; nothing of the player's mods has changed).
@@ -84,17 +92,14 @@ pub fn joined(o: Owners<'static>) -> Result<Option<InForce>, Refused> {
         },
         (Waited::Cancelled, _) => return Ok(None),
         _ => {
-            not_joined("the host did not tell its mods");
+            not_joined(&text_with(id::NET_MODS_NOT_TOLD, ""));
             return Ok(None);
         }
     };
     note_session_mods(&offer);
     if crate::mods::safe_mode() && !offer.mods.is_empty() {
         let ids: Vec<String> = offer.mods.iter().map(|m| m.record.id.to_string()).collect();
-        not_joined(&rc2k_core::mods::switch::in_safe_mode(&format!(
-            "the host plays with mods ({})",
-            ids.join(", ")
-        )));
+        not_joined(&text_with(id::NET_MODS_SAFE_MODE, &ids.join(", ")));
         return Ok(None);
     }
     if offer.mods.is_empty() && crate::mods::records().iter().all(|r| !r.changes_play()) {
@@ -105,19 +110,19 @@ pub fn joined(o: Owners<'static>) -> Result<Option<InForce>, Refused> {
     let plan = mod_sync::plan(&offer, &candidates);
     if !plan.send.is_empty() {
         if let Some(why) = mod_sync::too_much(&plan.send) {
-            not_joined(&why);
+            crate::program_log::log(&format!("net: the host's mods are not taken: {why}"));
+            not_joined(&too_much_text(&why));
             return Ok(None);
         }
-        let text = text_with(
-            id::NET_MODS_ASK,
-            &mod_sync::consent_lines(&plan.send).join("\n"),
-        );
+        let mut lines = mod_sync::consent_lines(&plan.send);
+        lines.push(text_with(
+            id::NET_MODS_TOTAL,
+            &mod_sync::total_size_text(&plan.send),
+        ));
+        let text = text_with(id::NET_MODS_ASK, &lines.join("\n"));
         if !crate::error_dialog::ask_yes_text(id::DIALOG_NOTICE, &text, 0) {
             let names: Vec<String> = plan.send.iter().map(|m| m.record.id.to_string()).collect();
-            not_joined(&format!(
-                "the mods the host plays with were not accepted ({})",
-                names.join(", ")
-            ));
+            not_joined(&text_with(id::NET_MODS_DECLINED, &names.join(", ")));
             return Ok(None);
         }
         if let Err(why) = take(o, &session, &key, &plan.send)? {
@@ -126,7 +131,7 @@ pub fn joined(o: Owners<'static>) -> Result<Option<InForce>, Refused> {
         }
     }
     if let Err(why) = crate::mods::online::begin(o, &key, &offer) {
-        not_joined(&why);
+        not_joined(&text_with(id::NET_MODS_UNUSABLE, &why));
         return Ok(None);
     }
     guard.begun = true;
@@ -165,13 +170,13 @@ fn take(
                 ModArrival::Waiting => true,
                 ModArrival::Unavailable => {
                     failure.get_or_insert_with(|| {
-                        format!("the host does not send the mod {}", offered.record.id)
+                        text_with(id::NET_MODS_NOT_SENT, offered.record.id.as_str())
                     });
                     false
                 }
                 ModArrival::Arrived(bundle) => {
                     if let Err(why) = crate::mods::online::store(key, offered, &bundle) {
-                        failure.get_or_insert(why);
+                        failure.get_or_insert_with(|| text_with(id::NET_MODS_UNUSABLE, &why));
                     }
                     false
                 }
@@ -187,11 +192,13 @@ fn take(
     }
     Ok(match waited {
         Waited::Done if pending.is_empty() => Ok(()),
-        Waited::Done => Err(match session.lost_why() {
-            Some(why) => format!("the connection to the host was lost ({why})"),
-            None => "the connection to the host was lost".to_owned(),
-        }),
-        Waited::TimedOut => Err("the host's mods did not come in time".to_owned()),
-        Waited::Cancelled => Err("the mods were not taken".to_owned()),
+        Waited::Done => Err(text_with(
+            id::NET_MODS_LOST,
+            &session
+                .lost_why()
+                .map_or_else(String::new, |why| format!(" ({why})")),
+        )),
+        Waited::TimedOut => Err(text_with(id::NET_MODS_LATE, "")),
+        Waited::Cancelled => Err(text_with(id::NET_MODS_NOT_TAKEN, "")),
     })
 }

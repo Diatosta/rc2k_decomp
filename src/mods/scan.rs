@@ -535,14 +535,17 @@ pub fn read_all(root: &Path, name: &str) -> Result<Vec<(String, Vec<u8>)>, Strin
     Ok(files)
 }
 
-/// Every folder and archive of `root` (a missing `root` has none), by name, each assessed.
-/// Other files beside them are not mods and are not looked at; a name held by both a folder and
-/// an archive is held by neither (both are refused as one mod with the reason); a folder that
-/// cannot be listed is an error.
-pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
+/// Each name of a mods folder with the folder and the archive that carry it.
+type Carriers = std::collections::BTreeMap<String, (Option<PathBuf>, Option<PathBuf>)>;
+
+/// The folder and the archive that carry each name of `root`, a mod's place (a missing `root` has
+/// none). Other files beside them are not mods and are not looked at; a folder that cannot be
+/// listed is an error.
+fn carriers(root: &Path) -> Result<Carriers, String> {
+    let mut found = Carriers::new();
     let listing = match std::fs::read_dir(root) {
         Ok(listing) => listing,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(found),
         Err(e) => {
             return Err(format!(
                 "the folder {} cannot be listed: {e}",
@@ -550,9 +553,6 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
             ));
         }
     };
-    // Each name with the folder and the archive that carry it.
-    let mut found: std::collections::BTreeMap<String, (Option<PathBuf>, Option<PathBuf>)> =
-        std::collections::BTreeMap::new();
     for entry in listing.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_clutter(&name) {
@@ -574,6 +574,21 @@ pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
             found.entry(stem).or_default().1 = Some(path);
         }
     }
+    Ok(found)
+}
+
+/// The names of the mods `root` holds, as `scan` names them, whatever a check of them would say:
+/// what is installed there.
+pub fn names(root: &Path) -> Result<Vec<String>, String> {
+    Ok(carriers(root)?.into_keys().collect())
+}
+
+/// Every folder and archive of `root` (a missing `root` has none), by name, each assessed.
+/// Other files beside them are not mods and are not looked at; a name held by both a folder and
+/// an archive is held by neither (both are refused as one mod with the reason); a folder that
+/// cannot be listed is an error.
+pub fn scan(root: &Path, base_len: usize) -> Result<Vec<Folder>, String> {
+    let found = carriers(root)?;
     Ok(found
         .into_iter()
         .map(|(name, (dir, archive))| match (dir, archive) {

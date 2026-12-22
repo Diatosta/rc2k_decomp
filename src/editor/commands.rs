@@ -170,6 +170,9 @@ pub(super) fn why_not(editor: &Editor, cmd: Cmd) -> Option<String> {
             .then(|| "no face is picked".to_owned()),
         Cmd::ShowProblem => (!super::problem_spot::has_place(editor))
             .then(|| "no refusal of a road line has a place to show".to_owned()),
+        Cmd::NextPlace | Cmd::PreviousPlace => {
+            super::mode_places::why_not(editor).map(str::to_owned)
+        }
         Cmd::StageDetails | Cmd::SectionsWindow | Cmd::MakeMap
             if matches!(editor.target, Target::Program) =>
         {
@@ -320,6 +323,8 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         Cmd::MapWindow => editor.overview_map.toggle(),
         Cmd::FrameFace => editor.look_at = editor.picked_face(),
         Cmd::ShowProblem => super::problem_spot::show(editor),
+        Cmd::NextPlace => super::mode_places::go_next(editor, true),
+        Cmd::PreviousPlace => super::mode_places::go_next(editor, false),
         Cmd::BehindCar => editor.behind_car = true,
         Cmd::PlaceCar => super::place_car::toggle(editor),
         Cmd::FasterFlying => editor.step_speed(1),

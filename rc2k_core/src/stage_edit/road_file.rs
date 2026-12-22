@@ -617,8 +617,9 @@ smooth = true
     /// (their junction as a middle the roads end at; taken again when the junctions' arms came to
     /// follow their roads, when the land that follows a road came to hold the road's height out to
     /// its width, laid there, and when a junction's middle came to take the picture most of its arms
-    /// have: the three pictures there tie, and the main road's wider arm, its town section, gives it).
-    const OLD_COURSE: (u64, usize) = (0x556e_5855_3bc2_f6f7, 86048);
+    /// have: the three pictures there tie, and the main road's wider arm, its town section, gives it;
+    /// and when the junctions' badly shaped faces came to be laid again evenly shaped).
+    const OLD_COURSE: (u64, usize) = (0x07f6_2d62_b864_2589, 86812);
 
     fn look(kind: u8, texture: u16) -> Look {
         Look {

@@ -1475,6 +1475,7 @@ mod editor_overlay {
                 tip: String::new(),
             }],
             host_edits: HostEdits(0),
+            places: None,
         }
     }
 
@@ -2432,6 +2433,26 @@ mod editor_markers {
             drawing
         }
 
+        fn places(&mut self) -> Vec<rc2k_program::editor::places::ModePlace> {
+            let call = EditorCallIn::Places(rc2k_program::editor::places::PlacesIn {
+                document_revision: self.document.revision() as u32,
+                course_revision: 0,
+            });
+            let reply = self.host.call_editor(
+                "markers",
+                self.handler,
+                EditorEvent::Places,
+                &call,
+                self.snapshot(),
+                &mut sources,
+                |bytes| rc2k_core::programs::editor::places::decode_places(bytes).map_err(|e| e.0),
+            );
+            let crate::programs::interface::EditorCall::Done(places) = reply else {
+                panic!("the call failed: {reply:?}");
+            };
+            places
+        }
+
         fn click(&mut self, at: [i32; 3]) -> Vec<Op> {
             self.ops(
                 EditorEvent::Tool,
@@ -2618,6 +2639,21 @@ mod editor_markers {
         };
         assert_eq!((*a, *b), ([2.0, 1.0, 5.0], [2.0, 4.0, 5.0]));
         assert!(matches!(&drawing.prims[2], Prim::Label { text, .. } if text == "Marker 1"));
+    }
+
+    #[test]
+    fn each_marker_is_a_place_to_go_to_by_its_name() {
+        let mut rig = Rig::new();
+        assert!(rig.places().is_empty());
+        rig.click([2 * UNIT, UNIT, 5 * UNIT]);
+        rig.click([7 * UNIT, UNIT, -UNIT]);
+        let places = rig.places();
+        let names: Vec<&str> = places.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Marker 1", "Marker 2"]);
+        assert_eq!(places[0].at, [2 * UNIT, UNIT, 5 * UNIT]);
+        // A marker has no way: the camera keeps its heading.
+        assert_eq!(places[1].toward, places[1].at);
+        assert_eq!(places[0].note, "3.0 m");
     }
 
     #[test]

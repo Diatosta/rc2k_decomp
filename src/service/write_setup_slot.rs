@@ -67,7 +67,7 @@ pub(crate) fn write_setup_slot(
         );
         file.write_at(0, &bytes, "the setup file")?;
         let path = numbered_path_bytes(SETUP_TEMPLATE, slot)?;
-        Ok(write_file_from(&path[..], &file.read()[..SETUP_FILE_LEN])?.into())
+        Ok(write_file_from(&path[..], &file.read()[..SETUP_FILE_LEN])?)
     }
 }
 

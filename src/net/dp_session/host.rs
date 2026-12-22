@@ -279,6 +279,7 @@ impl Session {
             s.pings.remove(&machine);
             s.trips.remove(&machine);
             s.pings_outstanding.remove(&machine);
+            s.mods_asked.remove(&machine);
         }
         let gone: Vec<Id> = {
             let s = self.lock();

@@ -260,6 +260,9 @@ pub mod id {
     /// The notice of a kept file (options, best times, settings) that is damaged and was not
     /// used: the game goes on with its defaults ("{}" the file's name).
     pub const DAMAGED_FILE: u32 = FIRST + 0x14D;
+    /// The notice of a kept file (options, best times, the mods' records) that could not be
+    /// written: the game goes on ("{}" the file's name).
+    pub const NOT_SAVED: u32 = FIRST + 0x8B;
     /// The dialog's way back to the main menu, and the notices of a picture, a sound, a film
     /// and a replay that could not be used ("{}" what it was), and of a player dropped from a
     /// network session ("{}" the player).
@@ -403,6 +406,9 @@ pub mod id {
     /// The stage editor's list of stages: its title and the entry that makes a new stage.
     pub const STAGE_LIST_TITLE: u32 = FIRST + 0x1A9;
     pub const STAGE_LIST_NEW: u32 = FIRST + 0x1AA;
+    /// The notice that a course a mod's program built could not be kept on disk ("{}" the file
+    /// and why): it is built again at the next start.
+    pub const BUILD_NOT_KEPT: u32 = FIRST + 0x1AB;
     /// The mods' page (the options menu's last item before back): the item's name and the page's
     /// title, the page selector of the list, the label of each row, the words for a refused mod and one whose folder is gone, the line
     /// when there is none, and what the keys do.
@@ -431,6 +437,26 @@ pub mod id {
     pub const NET_MODS_TAKING: u32 = FIRST + 0x1CC;
     pub const NET_MODS_LOBBY: u32 = FIRST + 0x1CD;
     pub const NET_MODS_NONE: u32 = FIRST + 0x1CE;
+    /// The last line of the question's list: the mods' size in all ("{}").
+    pub const NET_MODS_TOTAL: u32 = FIRST + 0x195;
+    /// Why the game was not joined, for the notice's "{}": a mod ("{}" its id) too big to send,
+    /// the mods more in all ("{}" their size) than is taken from one host, the player's "no"
+    /// ("{}" the mods' ids), a host that told nothing of its mods, a mod ("{}" its id) the host
+    /// does not send, the connection lost ("{}" nothing, or the transport's reason in brackets
+    /// after a space), the mods not come in time, and the player's Escape while they came.
+    pub const NET_MODS_TOO_BIG: u32 = FIRST + 0x196;
+    pub const NET_MODS_TOO_MANY: u32 = FIRST + 0x197;
+    pub const NET_MODS_DECLINED: u32 = FIRST + 0x198;
+    pub const NET_MODS_NOT_TOLD: u32 = FIRST + 0x199;
+    pub const NET_MODS_NOT_SENT: u32 = FIRST + 0x19A;
+    pub const NET_MODS_LOST: u32 = FIRST + 0x19B;
+    pub const NET_MODS_LATE: u32 = FIRST + 0x19C;
+    pub const NET_MODS_NOT_TAKEN: u32 = FIRST + 0x19D;
+    /// Two more reasons: the game was started without mods and the host plays with some ("{}"
+    /// their ids), and a mod of the host's that cannot be used on this machine ("{}" the mod and
+    /// why, as the mods' page words a mod's refusal).
+    pub const NET_MODS_SAFE_MODE: u32 = FIRST + 0x19E;
+    pub const NET_MODS_UNUSABLE: u32 = FIRST + 0x19F;
     pub const NET_PROGRAM_COURSE: u32 = FIRST + 0x183;
     pub const NET_RACE_CALLED_OFF: u32 = FIRST + 0x184;
     pub const NET_COURSE_HOST_NOT_BUILT: u32 = FIRST + 0x185;
@@ -679,6 +705,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.damaged_replay", id::DAMAGED_REPLAY),
     ("dialog.settings_reset", id::SETTINGS_RESET),
     ("dialog.damaged_file", id::DAMAGED_FILE),
+    ("dialog.not_saved", id::NOT_SAVED),
     ("dialog.main_menu", id::DIALOG_MENU),
     ("dialog.bad_picture", id::BAD_PICTURE),
     ("dialog.bad_sound", id::BAD_SOUND),
@@ -711,6 +738,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.mods_none", id::MODS_NONE),
     ("advanced.mods_safe", id::MODS_SAFE),
     ("advanced.safe_mode_notice", id::SAFE_MODE_NOTICE),
+    ("advanced.build_not_kept", id::BUILD_NOT_KEPT),
     ("advanced.safe_mode_refused", id::SAFE_MODE_REFUSED),
     ("advanced.mods_help", id::MODS_HELP),
     ("advanced.mods_settings_help", id::MODS_SETTINGS_HELP),
@@ -796,6 +824,17 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.mods_taking", id::NET_MODS_TAKING),
     ("network.mods_lobby", id::NET_MODS_LOBBY),
     ("network.mods_none", id::NET_MODS_NONE),
+    ("network.mods_total", id::NET_MODS_TOTAL),
+    ("network.mods_too_big", id::NET_MODS_TOO_BIG),
+    ("network.mods_too_many", id::NET_MODS_TOO_MANY),
+    ("network.mods_declined", id::NET_MODS_DECLINED),
+    ("network.mods_not_told", id::NET_MODS_NOT_TOLD),
+    ("network.mods_not_sent", id::NET_MODS_NOT_SENT),
+    ("network.mods_lost", id::NET_MODS_LOST),
+    ("network.mods_late", id::NET_MODS_LATE),
+    ("network.mods_not_taken", id::NET_MODS_NOT_TAKEN),
+    ("network.mods_safe_mode", id::NET_MODS_SAFE_MODE),
+    ("network.mods_unusable", id::NET_MODS_UNUSABLE),
     ("network.program_course", id::NET_PROGRAM_COURSE),
     ("network.race_called_off", id::NET_RACE_CALLED_OFF),
     (

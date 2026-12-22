@@ -26,13 +26,13 @@ pub fn world_mapped(records: &[(u16, Record)], texture: u16) -> bool {
 }
 
 /// The turn of the faces of a strip beside the road whose picture has its edge on the road's side
-/// when the face's corners 2 and 3 are the road's side (the strip on the driver's right of a
-/// road laid along the line's way: corner 0 to 1 runs along the road, 0 to 2 across it, towards
-/// the road). The game's own stages lay their verge so (Port Soderick's picture 82: its edge on the
-/// road's side is the picture's bottom, and its corners 2 and 3 are the face's road side).
+/// when the face's corners 2 and 3 are the road's side (a strip of the bands laid after the road's
+/// own across it: corner 0 to 1 runs along the road, 0 to 2 across it, towards the road). The
+/// game's own stages lay their verge so (Port Soderick's picture 82: its edge on the road's side
+/// is the picture's bottom, and its corners 2 and 3 are the face's road side).
 pub const ROAD_SIDE_ORDER: u8 = 0;
-/// The same for a strip whose corners 0 and 1 are the road's side (the driver's left): the picture
-/// mirrored across, so its edge is on the road's side there too.
+/// The same for a strip whose corners 0 and 1 are the road's side (the bands before the road's):
+/// the picture mirrored across, so its edge is on the road's side there too.
 pub const FAR_SIDE_ORDER: u8 = 2;
 
 /// How a picture beside a road is turned against the road, as the game's own stages turn theirs:

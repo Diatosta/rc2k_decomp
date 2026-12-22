@@ -1317,9 +1317,12 @@ pub(super) mod tests {
         // The 19 December one was taken again when a junction's middle came to take the picture
         // most of its arms have (the pieces of the gravel road's run no longer fade into one
         // another at a square corner: four faces lose the picture over them; the faces stay).
+        // Both were taken again when the junctions' badly shaped faces came to be laid again
+        // evenly shaped (points added inside the ground, short edges merged away); the 19 December
+        // one again when a verge came to be laid across its other diagonals where less steep.
         let golden = [
-            ("1219", 0x1bc3_a1ad_24b0_f79b_u64),
-            ("1214", 0xc03b_27e9_496e_ba76),
+            ("1219", 0x0dc0_4018_18c6_d6b0_u64),
+            ("1214", 0x3502_4e2c_f4f4_5b22),
         ];
         let mut changed = Vec::new();
         for (name, hash) in golden {

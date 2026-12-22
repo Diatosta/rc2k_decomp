@@ -46,7 +46,9 @@ smallvec = { version = "1", features = ["const_generics"] }
 
 # The interpreter that runs a mod's program (`src/programs`): pure Rust, no JIT and no machine code made at
 # run time, so it runs on every platform the game does. Without the text format (the tests have it), memory64 and SIMD.
-wasmi = { version = "=2.0.5", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
+# `deterministic`: a float result that is not a number is the one canonical value on every processor, as the
+# compiled engine gives it, so a program's output is the same bytes on every machine.
+wasmi = { version = "=2.0.5", default-features = false, features = ["std", "stable", "validate", "auto-dispatch", "deterministic"] }
 
 # A JPEG read for the editors' reference pictures (scalar code only, no unsafe).
 zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
@@ -81,6 +83,16 @@ workspace = true
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# The release's code built quickly, for running tests on it: the release profile without the
+# whole-program link (no LTO, 16 units), so every core compiles and a change to one crate does not
+# link the program again on one core. The code is optimised as the release's and checks what it
+# checks (no overflow checks, no debug assertions); only inlining across crates differs, which no
+# result depends on. `cargo test --profile release-tests -p rc2k_core`.
+[profile.release-tests]
+inherits = "release"
+lto = "off"
+codegen-units = 16
 
 # The tests at opt-level 1: about six times faster than unoptimised. Safe since play makes no NaN
 # and the tests compare NaN results by class, not payload (LLVM folds NaN payloads freely).

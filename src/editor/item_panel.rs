@@ -35,10 +35,10 @@ const MOST_LISTED: usize = 12;
 /// The panel's contents. Its top is the same rows in the same places whatever is chosen, so no
 /// button slips from under the mouse: the build status, what is chosen, the stage, the tool's action
 /// row and the tool's own row (for the Lines tool the kinds a new line can be). Under them the body
-/// scrolls (a line's tabs, or the sections in a fixed order: the tool's options, the selection, the
-/// face's switches, picture and light, a mod's sections, the textures), and at the foot is what
-/// comes and goes (a line's attachments and junction offer, the build warnings, a note that the
-/// scene is behind), so that nothing above it moves when it appears.
+/// scrolls (a line's tabs, or the sections in a fixed order: the open mod mode's places, the tool's
+/// options, the selection, the face's switches, picture and light, a mod's sections, the textures),
+/// and at the foot is what comes and goes (a line's attachments and junction offer, the build
+/// warnings, a note that the scene is behind), so that nothing above it moves when it appears.
 pub(super) fn draw(ui: &Ui, editor: &mut Editor) {
     build_bar(ui, editor);
     header(ui, editor);
@@ -166,19 +166,18 @@ fn tone_colour(ui: &Ui, tone: Tone) -> [f32; 4] {
 /// What follows a line's own settings: the properties of the kind in hand, a mod's sections and the
 /// stage.
 fn line_tail(ui: &Ui, editor: &mut Editor) {
+    super::mode_places::section(ui, editor);
     super::kind_props::section(ui, editor);
     super::mod_panel::sections(ui, editor);
     ui.separator();
     stage_ui::stage_ui(ui, editor);
 }
 
-/// The scrolling part. In a mod's mode (the join editor) the mode's own sections come first, right
-/// under the panel's fixed rows: what the mode works on is listed there.
+/// The scrolling part. In a mod's mode (the join editor) the mode's places come first, right under
+/// the panel's fixed rows: what the mode works on is listed there.
 fn body(ui: &Ui, editor: &mut Editor) {
-    let mode_open = editor.modes.open.is_some();
-    if mode_open {
-        super::mod_panel::sections(ui, editor);
-    }
+    // The open mode's places first: where to go comes before what to do there.
+    super::mode_places::section(ui, editor);
     tool_section(ui, editor);
     if !matches!(editor.tool, Tool::Line | Tool::Sculpt)
         && ui.collapsing_header("Item", TreeNodeFlags::DEFAULT_OPEN)
@@ -198,9 +197,7 @@ fn body(ui: &Ui, editor: &mut Editor) {
     if face_sections && ui.collapsing_header("Light", TreeNodeFlags::DEFAULT_OPEN) {
         light(ui, editor);
     }
-    if !mode_open {
-        super::mod_panel::sections(ui, editor);
-    }
+    super::mod_panel::sections(ui, editor);
     if faces_apply
         && editor.tool != Tool::Line
         && ui.collapsing_header("Textures", TreeNodeFlags::DEFAULT_OPEN)

@@ -26,6 +26,10 @@
 //! only a call that itself runs too long is stopped. Where the system gives no thread's processor
 //! time (the browser build) the clock is the measure instead, and the program log says so.
 //!
+//! **The unit is in the name.** A text the player reads is counted in characters (`_CHARS`), so
+//! a text with accents has the room of one without; an id, a key, a file or an answer's whole
+//! size is counted in bytes (`_BYTES`); a `_CALLS` constant counts calls of a handler.
+//!
 //! The numbers may grow in a later version of the game, and never shrink.
 
 /// The most bytes of an id: a car's, a rally's, a stage's (`game:3`, `modid:name`), as a query, a
@@ -65,7 +69,7 @@ pub const MAX_SETTINGS_ANSWER_BYTES: usize = 1024;
 /// overlay of an editor mode). One paragraph, no new line; a tip that is empty is none. An answer
 /// over it is refused, and the program is stopped ([When a handler
 /// fails](crate::event::Event#when-a-handler-fails)). A tip does not count against
-/// [`MAX_PAGE_TEXT_BYTES`].
+/// [`MAX_PAGE_TEXT_CHARS`].
 pub const MAX_TIP_CHARS: usize = 240;
 /// The most bytes of a HUD piece's id (1 or more of lower-case letters, digits and
 /// `_ . : / -`), as the manifest's `[[hud_pieces]]` and the program's registration give it. A
@@ -103,10 +107,10 @@ pub const MAX_PAGE_WIDGETS: usize = 64;
 /// refused, and the program is stopped ([When a handler
 /// fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_LIST_ITEMS: usize = 512;
-/// The most bytes of text a page holds: its title, texts, labels and values together. An answer
+/// The most characters of text a page holds: its title, texts, labels and values together. An answer
 /// over it is refused, and the program is stopped ([When a handler
 /// fails](crate::event::Event#when-a-handler-fails)).
-pub const MAX_PAGE_TEXT_BYTES: usize = 4096;
+pub const MAX_PAGE_TEXT_CHARS: usize = 4096;
 /// The most options a choice widget has. An answer over it is refused, and the program is stopped
 /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_CHOICE_OPTIONS: usize = 64;
@@ -277,13 +281,13 @@ pub const HUD_FUEL_RESERVE_AFTER_RESTART: u64 = 2_000_000;
 /// or one of them needs more than the allowance and the reserve together, every time. A reserve
 /// that is full again forgets the times it ran dry.
 pub const HUD_RESERVE_RUNS_DRY_TO_STOP: u32 = 2;
-/// A HUD piece that fails this many of its last [`HUD_FAILURE_WINDOW`] calls is switched off until
+/// A HUD piece that fails this many of its last [`HUD_FAILURE_WINDOW_CALLS`] calls is switched off until
 /// the mods are read again; its program and its other pieces go on. A call fails when it runs
 /// past its allowance of instructions or time, its handler returns `Err`, or its drawing is
 /// refused ([`Event::HudFrame`](crate::event::Event::HudFrame)).
 pub const HUD_FAILURES_TO_STOP: u32 = 3;
 /// The calls of a HUD piece [`HUD_FAILURES_TO_STOP`] counts failures in: the last this many.
-pub const HUD_FAILURE_WINDOW: u32 = 120;
+pub const HUD_FAILURE_WINDOW_CALLS: u32 = 120;
 /// The fonts of the game a drawn text may name ([`Font::Game`](crate::draw::Font::Game)): the
 /// numbers 0 to this less one.
 pub const GAME_FONTS: u8 = 2;
@@ -347,14 +351,14 @@ pub const MAX_DEBUG_BUTTONS: usize = 128;
 /// The most marks of a mod's section of the debug window. An answer over it is refused, and the
 /// program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
 pub const MAX_DEBUG_MARKS: usize = 128;
-/// The most bytes of the title of a mod's section of the debug window. An answer over it is
+/// The most characters of the title of a mod's section of the debug window. An answer over it is
 /// refused, and the program is stopped ([When a handler
 /// fails](crate::event::Event#when-a-handler-fails)).
-pub const MAX_DEBUG_TITLE_BYTES: usize = 32;
-/// The most bytes of a button's or a mark's label in a mod's section of the debug window. An answer
+pub const MAX_DEBUG_TITLE_CHARS: usize = 32;
+/// The most characters of a button's or a mark's label in a mod's section of the debug window. An answer
 /// over it is refused, and the program is stopped ([When a handler
 /// fails](crate::event::Event#when-a-handler-fails)).
-pub const MAX_DEBUG_LABEL_BYTES: usize = 40;
+pub const MAX_DEBUG_LABEL_CHARS: usize = 40;
 
 /// The most players of a race a program starts. An answer over it is refused, and the program is
 /// stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
@@ -399,10 +403,10 @@ pub const MAX_PLACE_POINTS: u32 = 99;
 /// [`Series::resume`](crate::action::Series::resume)): one value of the program's store, so that
 /// a program keeps it under one key.
 pub const MAX_SERIES_STATE_BYTES: usize = MAX_STORE_VALUE_BYTES;
-/// The most bytes of a series rally's name ([`SeriesRally::name`](crate::action::SeriesRally::name)):
+/// The most characters of a series rally's name ([`SeriesRally::name`](crate::action::SeriesRally::name)):
 /// a `text:` key of the mod's language files, or the words themselves. An answer over it is
 /// refused, and the program is stopped ([When a handler fails](crate::event::Event#when-a-handler-fails)).
-pub const MAX_SERIES_NAME_BYTES: usize = 64;
+pub const MAX_SERIES_NAME_CHARS: usize = 64;
 /// The most stages a course a program builds for a race is built from
 /// ([`CourseRef::Source`](crate::action::CourseRef::Source)). An answer over it is refused, and the program is stopped
 /// ([When a handler fails](crate::event::Event#when-a-handler-fails)).
@@ -451,9 +455,9 @@ pub const MAX_RECORDS_KEY_BYTES: usize = 64;
 
 // ---- The editor extensions (`editor`): what a mod's editor mode registers, returns and keeps. ----
 
-/// The most bytes of an editor mode's help text. A mode over it is refused, and the program is
+/// The most characters of an editor mode's help text. A mode over it is refused, and the program is
 /// stopped at its start.
-pub const MAX_EDITOR_HELP_BYTES: usize = 1024;
+pub const MAX_EDITOR_HELP_CHARS: usize = 1024;
 /// The most characters of a tool's hint. A mode over it is refused, and the program is stopped at
 /// its start.
 pub const MAX_EDITOR_HINT_CHARS: usize = 128;
@@ -493,6 +497,12 @@ pub const MAX_EDITOR_DECIMALS: u8 = 3;
 /// The most items of a popup menu an editor call opens. An editor call over it fails
 /// ([`EDITOR_FAILURES_TO_STOP`]).
 pub const MAX_EDITOR_POPUP_ITEMS: usize = 16;
+/// The most places an editor mode's places call answers (the joins of a course of the most stages
+/// are far fewer). An editor call over it fails ([`EDITOR_FAILURES_TO_STOP`]).
+pub const MAX_EDITOR_PLACES: usize = 256;
+/// The most characters of a place's note ("3 entries"). An editor call over it fails
+/// ([`EDITOR_FAILURES_TO_STOP`]).
+pub const MAX_EDITOR_PLACE_NOTE_CHARS: usize = 40;
 /// The most bytes a document's file may be given as its size limit (1 MiB): a document's own limit
 /// is 1 to this. A mode over it is refused, and the program is stopped at its start.
 pub const MAX_EDITOR_DOCUMENT_BYTES: u32 = 1 << 20;
@@ -582,7 +592,7 @@ pub const MAX_EDITOR_QUERY_ARGS: usize = MAX_EDITOR_QUERY_NUMBERS + 1;
 /// The most bytes of one editor query's arguments, as they are written. More are answered
 /// [`Error::BadArgument`](crate::error::Error::BadArgument).
 pub const MAX_EDITOR_QUERY_ARG_BYTES: usize = 8 * MAX_EDITOR_QUERY_ARGS + 1024;
-/// A handler of an editor mode that fails this many of its last [`EDITOR_FAILURE_WINDOW`] calls is
+/// A handler of an editor mode that fails this many of its last [`EDITOR_FAILURE_WINDOW_CALLS`] calls is
 /// switched off for the session. A call fails when it returns `Err`, runs past its allowance, asks
 /// a query that is refused or gives an answer the game refuses. A handler that traps, or whose
 /// program runs out of memory, is switched off at its first such call, and the program is made
@@ -590,7 +600,7 @@ pub const MAX_EDITOR_QUERY_ARG_BYTES: usize = 8 * MAX_EDITOR_QUERY_ARGS + 1024;
 pub const EDITOR_FAILURES_TO_STOP: u32 = 3;
 /// The calls of a handler of an editor mode [`EDITOR_FAILURES_TO_STOP`] counts failures in: the
 /// last this many.
-pub const EDITOR_FAILURE_WINDOW: u32 = 20;
+pub const EDITOR_FAILURE_WINDOW_CALLS: u32 = 20;
 
 /// The most faces one query of a run of numbers, of a circle or of an origin answers (the queries
 /// that take a list are held to the call's bytes instead). A query that would answer more is

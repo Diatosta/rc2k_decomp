@@ -39,6 +39,11 @@ replays and save files. Where the original had bugs, they are fixed (see below).
   freezes a race). Not in the 32-bit Windows build, on the handheld, on phones or in the
   web build.
 - Old replays and save files are read as they are.
+- Mods: folders or zips in the game's `mods` folder that replace the game's files and add
+  stages, rallies, cars, models, pictures and sandboxed WebAssembly programs (HUD pieces, pages,
+  races, course builders), switched on the options' mods page. A stage editor (in the 64-bit
+  desktop builds) changes the game's stages and makes new ones into a mod. Sample mods are in
+  [`mods/`](mods/README.md); the wiki's [Modding](wiki/modding/Modding.md) pages are the start.
 
 Platforms:
 
@@ -369,8 +374,11 @@ files, texts, network messages). `tools/remote.py` drives a build made with
 | `rc2k_core/` | The game's logic with no platform and no `unsafe`; most unit tests are here. |
 | `rc2k_platform/` | The platform under the game: SDL3 and the system's services (sound output, controllers, events, pacing, threads, system facts) and the C libraries' wrappers; `src/lib.rs` re-exports it as `platform`. It uses `rc2k_base` and `rc2k_core`. |
 | `rc2k_base/` | The foundation the rest of the program stands on: the typed cells and stores, the x87-exact arithmetic, text building, the refusal types and the log. It uses only `rc2k_core` and `rc2k_derive`. |
+| `rc2k_program/` | The API crate a mod's program is written with, and that the game reads a program's answers with. |
+| `rc2k_roadkit/`, `rc2k_joined/` | Road laying over a course (road, walls, land, the map picture), and the connected rally's builder that stands on it. |
+| `mods/` | The sample mods, each with a `README.md`; `tools/programs/` holds their programs' source, `templates/` what `--new-mod` writes. |
 | `rc2k_derive/` | Derive macros for the game's records (plain records, typed cells, byte views). |
-| `tools/` | Build scripts (SDL, shaders), each platform's tooling (`windows`, `mac`, `ios`, `android`, `deck`, `anbernic`, `web`), the installer tests, the remote test driver. |
+| `tools/` | Build scripts (SDL, shaders), each platform's tooling (`windows`, `mac`, `ios`, `android`, `deck`, `anbernic`, `web`), the installer tests, the remote test driver, the Blender add-ons for cars and asset packs (`blender`). |
 | `fuzz/` | Fuzz targets for `rc2k_core`'s readers. |
 | `data/vectors/` | Recorded inputs and results that the tests compare against. |
 | `android/` | The crate that builds the program as the Android app's library. |

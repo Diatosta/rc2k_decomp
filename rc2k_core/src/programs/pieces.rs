@@ -12,8 +12,8 @@
 
 use crate::programs::interface::calls::Outcome;
 use rc2k_program::limits::{
-    EDITOR_FAILURE_WINDOW, EDITOR_FAILURES_TO_STOP, HUD_FAILURE_WINDOW, HUD_FAILURES_TO_STOP,
-    HUD_FUEL_PER_CALL, HUD_FUEL_RESERVE, HUD_FUEL_RESERVE_AFTER_RESTART,
+    EDITOR_FAILURE_WINDOW_CALLS, EDITOR_FAILURES_TO_STOP, HUD_FAILURE_WINDOW_CALLS,
+    HUD_FAILURES_TO_STOP, HUD_FUEL_PER_CALL, HUD_FUEL_RESERVE, HUD_FUEL_RESERVE_AFTER_RESTART,
     HUD_RESERVE_RUNS_DRY_TO_STOP,
 };
 use std::collections::VecDeque;
@@ -39,12 +39,12 @@ impl FailureWindow {
 
     /// The window of a handler of an editor mode.
     pub fn editor() -> Self {
-        Self::new(EDITOR_FAILURE_WINDOW, EDITOR_FAILURES_TO_STOP)
+        Self::new(EDITOR_FAILURE_WINDOW_CALLS, EDITOR_FAILURES_TO_STOP)
     }
 
     /// The window of a HUD piece.
     pub fn hud() -> Self {
-        Self::new(HUD_FAILURE_WINDOW, HUD_FAILURES_TO_STOP)
+        Self::new(HUD_FAILURE_WINDOW_CALLS, HUD_FAILURES_TO_STOP)
     }
 
     /// Counts a call; true when the piece has now failed too often and is to be switched off.
@@ -335,7 +335,7 @@ impl HudPiece {
                     ))
                 } else if too_often {
                     PieceVerdict::Off(format!(
-                        "it failed {HUD_FAILURES_TO_STOP} of its last {HUD_FAILURE_WINDOW} calls, the last because it {why}"
+                        "it failed {HUD_FAILURES_TO_STOP} of its last {HUD_FAILURE_WINDOW_CALLS} calls, the last because it {why}"
                     ))
                 } else {
                     PieceVerdict::Skip
@@ -380,8 +380,8 @@ mod tests {
         }
         // Two failures, then good calls until they leave the window, then two more: fine.
         for (mut w, size) in [
-            (FailureWindow::editor(), EDITOR_FAILURE_WINDOW),
-            (FailureWindow::hud(), HUD_FAILURE_WINDOW),
+            (FailureWindow::editor(), EDITOR_FAILURE_WINDOW_CALLS),
+            (FailureWindow::hud(), HUD_FAILURE_WINDOW_CALLS),
         ] {
             w.record(true);
             w.record(true);

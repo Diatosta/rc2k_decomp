@@ -75,4 +75,7 @@ For how the modules work together, start at [How the game runs](How-the-game-run
 | [`rc2k_core`](Module-rc2k-core) | The game's logic as plain functions and types: no state of its own, no platform, no unsafe code. Most unit tests are here. |
 | [`rc2k_base`](Code-layers#crates) | The foundation of `src/`: `memory`, `math`, `strings`, `errors` and the program's log. |
 | [`rc2k_platform`](Module-platform) | The platform layer (see above). |
+| [`rc2k_program`](Program-API) | The API of the programs that mods bring: what a program and the game say to each other. A mod's program is written with it; the game reads the same blocks with it. |
+| [`rc2k_roadkit`](Code-layers#crates) | Course reading and road laying shared by the game and by course builders: a stage's road looks, walls and land, the map picture, pace notes. |
+| [`rc2k_joined`](Connected-rally-internals) | The connected rally's builder, wrapped by the mod's two programs (`tools/programs/connected_builder`, `connected_editor`). |
 | [`rc2k_derive`](Module-rc2k-core) | The derive macros `Cells`, `ByteView`, `ZeroCells` and `PlainRecord` for the game's records. |

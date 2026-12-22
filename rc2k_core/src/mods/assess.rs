@@ -336,6 +336,14 @@ pub fn assess_in(
     if !manifest.description.is_empty() {
         super::manifest::plain(&manifest.description, "description")?;
     }
+    for setting in &mut manifest.settings {
+        setting.show_labels(resolve)?;
+    }
+    for piece in &mut manifest.hud_pieces {
+        piece.name = resolve(&piece.name)
+            .map_err(|e| format!("mod.toml: hud_pieces: `{}`: {e}", piece.id))?;
+        super::manifest::plain(&piece.name, "hud_pieces name")?;
+    }
     // The files of the variants' folders stand for other files; the rest are the mod's own.
     let mut own: Vec<(&String, &String)> = Vec::new();
     let mut in_variants: Vec<(&String, &String, VariantFile)> = Vec::new();
@@ -1842,11 +1850,22 @@ mod tests {
         manifest: &str,
         langs: &[(&str, &str)],
     ) -> Result<Accepted, String> {
+        with_texts_and(language, manifest, langs, &[])
+    }
+
+    /// `with_texts`, the mod holding the files `more` as well (a program the manifest names).
+    fn with_texts_and(
+        language: &str,
+        manifest: &str,
+        langs: &[(&str, &str)],
+        more: &[&str],
+    ) -> Result<Accepted, String> {
         let mut names: Vec<String> = langs
             .iter()
             .map(|(c, _)| format!("lang/{c}.toml"))
             .collect();
         names.push("rallies/x.toml".into());
+        names.extend(more.iter().map(|name| (*name).to_owned()));
         let found = Found {
             folder: "night",
             archive: false,
@@ -1883,6 +1902,54 @@ mod tests {
         assert_eq!(de.manifest.name, "Night");
         let shown = de.shown_language.unwrap();
         assert_eq!((shown.code.as_str(), shown.is_default), ("en", true));
+    }
+
+    #[test]
+    fn a_settings_labels_and_a_hud_pieces_name_are_in_the_players_language() {
+        let manifest = "id = \"night\"\nname = \"text:name\"\nversion = \"1.0.0\"\nauthor = \"A\"\n\
+            [[settings]]\nid = \"sky\"\nlabel = \"text:sky\"\nkind = \"choice\"\n\
+            choices = [{ id = \"dry\", label = \"text:dry\" }, { id = \"wet\", label = \"Wet\" }]\n\
+            default = \"dry\"\n\
+            [[programs]]\nfile = \"programs/ui.wasm\"\napi = 1\nkind = \"interface\"\n\
+            [[hud_pieces]]\nid = \"bar\"\nname = \"text:bar\"\n";
+        let assessed = |language: &str, manifest: &str, langs: &[(&str, &str)]| {
+            with_texts_and(language, manifest, langs, &["programs/ui.wasm"])
+        };
+        let langs = [
+            (
+                "en",
+                "name = \"Night\"\nrally = \"Dusk\"\nsky = \"Sky\"\ndry = \"Dry\"\nbar = \"Bar\"",
+            ),
+            ("pt", "sky = \"Céu\"\ndry = \"Seco\"\nbar = \"Barra\""),
+        ];
+        let pt = assessed("portuges", manifest, &langs).unwrap();
+        let sky = &pt.manifest.settings[0];
+        assert_eq!(sky.label, "Céu");
+        assert_eq!(
+            sky.kind,
+            crate::mods::setting_def::Kind::Choice(vec![
+                ("dry".into(), "Seco".into()),
+                ("wet".into(), "Wet".into())
+            ])
+        );
+        assert_eq!(pt.manifest.hud_pieces[0].name, "Barra");
+        let en = assessed("english", manifest, &langs).unwrap();
+        assert_eq!(en.manifest.settings[0].label, "Sky");
+        // A key no language has is refused naming the setting or the piece.
+        let e = assessed(
+            "english",
+            &manifest.replace("text:dry", "text:nope"),
+            &langs,
+        )
+        .unwrap_err();
+        assert!(e.contains("`sky`") && e.contains("nope"), "{e}");
+        let e = assessed(
+            "english",
+            &manifest.replace("text:bar", "text:nope"),
+            &langs,
+        )
+        .unwrap_err();
+        assert!(e.contains("`bar`") && e.contains("nope"), "{e}");
     }
 
     #[test]

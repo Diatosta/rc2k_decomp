@@ -43,7 +43,7 @@ const TOPICS: [Topic; 28] = [
                 "P enters place mode: a click on the ground or the road puts the car there, facing along the course; C then puts the camera behind it.",
                 "P again or Escape leaves place mode.",
                 "A click on no face, on a wall or fence or past the stage's limits is refused.",
-                "The car stands on the slope; the engine sound and C follow it. It is not saved: the next race starts on the start line.",
+                "The car stands on the slope, and C puts the camera behind it there. It is not saved: the next race starts on the start line.",
             ]),
         ],
     },
@@ -122,11 +122,16 @@ const TOPICS: [Topic; 28] = [
                 "Take away (Del) takes the picked faces away; pressed again it puts them back.",
                 "Select nothing (Alt+A) lets go of everything picked. Hide (H) hides the picked faces in the view only; Show hidden (Alt+H) shows them again.",
                 "Grab with the mouse (G): the picked faces follow the mouse. X, Y or Z locks the move to that axis (the same key again, or Shift with it, to the plane without it), a typed number is the exact distance in metres, a click or Enter keeps it, Escape or a right click cancels. In the Lines tool it grabs the chosen points.",
-                "Turn or scale (R): the picked faces or corners turn about their middle (the centre of the box of their corners, marked with a yellow ring) with the mouse, about the upright axis; X, Y or Z turns about that axis instead. S scales them (along every axis; then X, Y or Z along that one, the same key again along all). A typed number is the degrees or the factor exactly, Shift and the wheel step it (15 degrees, a tenth), a click or Enter keeps it as one undo step, Escape or a right click gives it back. Corners shared with faces not picked go along, and objects among the picked faces go to their new places standing as they stood; objects alone are turned in their own stance (New objects). In a mod's mode that builds the course (the join editor) a marker that is neither a drawn face nor an object is left out, and the status line says how many.",
+                "Turn or scale (R): the picked faces or corners turn about their middle (the centre of the box of their corners, marked with a yellow ring) with the mouse, about the upright axis; X, Y or Z turns about that axis instead.",
+                "S scales them (along every axis; then X, Y or Z along that one, the same key again along all). A typed number is the degrees or the factor exactly, Shift and the wheel step it (15 degrees, a tenth), a click or Enter keeps it as one undo step, Escape or a right click gives it back.",
+                "Corners shared with faces not picked go along, and objects among the picked faces go to their new places standing as they stood; objects alone are turned in their own stance (New objects).",
+                "In a mod's mode that builds the course (the join editor) a marker that is neither a drawn face nor an object is left out, and the status line says how many.",
             ]),
             Block::Heading("Cut, extend, copy and join"),
             Block::Bullets(&[
-                "Knife (Shift+K): click the two ends of a line over the view, or drag it. The selected faces the line crosses are cut in two along it (with nothing selected, the faces under the line), into the simplest pieces: a quad cut from edge to edge is two quads, the light, opacity and picture mixed along the edges. A face that is not flat, or whose picture does not lie evenly on it, is cut as its two triangles so that it looks as it did; the Move tool's option Knife: keep the exact look cuts every face so. The faces beside get the new corners too (no crack), and the pieces are picked afterwards. Escape or a right click puts the knife down.",
+                "Knife (Shift+K): click the two ends of a line over the view, or drag it. The selected faces the line crosses are cut in two along it (with nothing selected, the faces under the line), into the simplest pieces: a quad cut from edge to edge is two quads, the light, opacity and picture mixed along the edges.",
+                "A face that is not flat, or whose picture does not lie evenly on it, is cut as its two triangles so that it looks as it did; the Move tool's option Knife: keep the exact look cuts every face so. The faces beside get the new corners too (no crack), and the pieces are picked afterwards.",
+                "Escape or a right click puts the knife down.",
                 "Extrude an edge (Ctrl+E): with one face picked, a new face is carried on beyond its edge nearest the mouse (picking corners, beyond the edge between the two corners picked). It has the face's picture, light and switches. The mouse places its far edge: a click or Enter lays it, Escape lays it straight on. Use it for the next fence panel beside a fence or the next strip of ground.",
                 "Duplicate faces (Ctrl+D): copies of the picked faces follow the mouse; a click or Enter lays them, Escape lays them where the faces are.",
                 "Split faces off (Y): the picked faces get points of their own where they meet faces not picked, so moving them leaves those where they are (a tree wall welded to a fence can be moved back from it). Y also locks the y axis during a grab.",
@@ -149,7 +154,13 @@ const TOPICS: [Topic; 28] = [
         name: "Sculpt the ground",
         blocks: &[
             Block::Text(
-                "The Sculpt tool (key 5, the shelf's Sculpt) raises and lowers the ground within a circle, as Blender's proportional editing does. It works on the ground of any stage: the points of the ground move (the hills and banks beyond the course's edge too, unless \"Include the ground beyond the course\" is off), and the objects standing on it rise and fall with the ground face they stand on. The road, the walls and the fences stay unless the tool's switches \"Include the road\" and \"Include walls and fences\" are on.",
+                "The Sculpt tool (key 5, the shelf's Sculpt) raises and lowers the ground within a circle, as Blender's proportional editing does.",
+            ),
+            Block::Text(
+                "It works on the ground of any stage: the points of the ground move (the hills and banks beyond the course's edge too, unless \"Include the ground beyond the course\" is off), and the objects standing on it rise and fall with the ground face they stand on.",
+            ),
+            Block::Text(
+                "The road, the walls and the fences stay unless the tool's switches \"Include the road\" and \"Include walls and fences\" are on.",
             ),
             Block::Bullets(&[
                 "A ring on the ground under the mouse shows the radius; the white dots are the points that will move, the bigger the more. The wheel sets the radius, Shift and the wheel in finer steps; Ctrl and the wheel moves the camera as usual.",
@@ -202,7 +213,19 @@ const TOPICS: [Topic; 28] = [
         name: "New objects",
         blocks: &[
             Block::Text(
-                "The Objects window (docked under the view like the Textures window; the Objects button of the shelf's Stage and mod group, or the Item panel's button, opens and closes it) lists the objects of every stage of the game, each with a picture of its model and its kind or name: a filter, and the tabs This stage's, All, Trees, Buildings, Signs, People and Others (right-click one: the camera flies to one the stage has). The objects the game's files could not give are named once in the Messages window. Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click. An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so. With the Move tool a click picks an object of the course (a stage's own or one put) where its model is drawn: as it stands, from the side the race draws, one turned to the eye turned to the view; the object a click would pick is outlined in yellow under the cursor, and Alt+click goes to what is behind. G and Delete move and take it away, R and Shift + wheel turn it, R then X or Z tips it, R then S sizes it (or the Item panel's Lean, Lean heading and Size sliders), each one step of undo. The race draws an object and hits it as it stands: leant and sized.",
+                "The Objects window (docked under the view like the Textures window; the Objects button of the shelf's Stage and mod group, or the Item panel's button, opens and closes it) lists the objects of every stage of the game, each with a picture of its model and its kind or name: a filter, and the tabs This stage's, All, Trees, Buildings, Signs, People and Others (right-click one: the camera flies to one the stage has).",
+            ),
+            Block::Text(
+                "The objects the game's files could not give are named once in the Messages window. Choose one and click the ground: it stands on the face under the click, and a ghost of it follows the mouse before the click.",
+            ),
+            Block::Text(
+                "An object of a kind the stage has not takes a free slot of the stage's table of objects; with none free the tool says so.",
+            ),
+            Block::Text(
+                "With the Move tool a click picks an object of the course (a stage's own or one put) where its model is drawn: as it stands, from the side the race draws, one turned to the eye turned to the view; the object a click would pick is outlined in yellow under the cursor, and Alt+click goes to what is behind.",
+            ),
+            Block::Text(
+                "G and Delete move and take it away, R and Shift + wheel turn it, R then X or Z tips it, R then S sizes it (or the Item panel's Lean, Lean heading and Size sliders), each one step of undo. The race draws an object and hits it as it stands: leant and sized.",
             ),
             Block::Keys(&[
                 (
@@ -234,7 +257,13 @@ const TOPICS: [Topic; 28] = [
         name: "Lines",
         blocks: &[
             Block::Text(
-                "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall), a row of objects or a stream along it. Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges (nothing is cut): with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall always follows the edges between points, inside a corridor of the Reach each side of the line (a stretch with no edges there is ringed in red and refused; a point with no corner within the Reach is laid where it is, told once; a new wall's Reach on a stage made here is its land's face size, 16 m); with Snap off it cuts the ground faces it crosses. A point of a snapping wall can be left free (untick \"Snap this point\" in the Point tab, or Alt+click to place it): it stays where it is put and the stretches to and from it are laid as with Snap off.",
+                "Lay a line of points on the ground and build a wall (a fence, a wall, stands or a tree wall), a row of objects or a stream along it.",
+            ),
+            Block::Text(
+                "Nothing is built until Apply; it replaces what the line made before (one undo step), keeps faces you edited by hand (flagged red) and a solid wall makes the car meet it: on the ground's own edges (nothing is cut): with \"Snap to the ground's corners\" each point goes to the nearest corner and the wall always follows the edges between points, inside a corridor of the Reach each side of the line (a stretch with no edges there is ringed in red and refused; a point with no corner within the Reach is laid where it is, told once; a new wall's Reach on a stage made here is its land's face size, 16 m); with Snap off it cuts the ground faces it crosses.",
+            ),
+            Block::Text(
+                "A point of a snapping wall can be left free (untick \"Snap this point\" in the Point tab, or Alt+click to place it): it stays where it is put and the stretches to and from it are laid as with Snap off.",
             ),
             Block::Bullets(&[
                 "The Item panel's \"New line: Road | Wall | Poles | Stream\" buttons start a new line: the one pressed lets go of the chosen line and stays pressed until the next click places the new line's first point, wherever it lands (beside a road too, so a new road starts there instead of making the chosen one longer); Escape lets go of it. With a line chosen a click on the ground adds to that line. A stream is a channel cut into the ground along the line and laid with water; where it meets a road the road needs a ford.",
@@ -271,12 +300,19 @@ const TOPICS: [Topic; 28] = [
         blocks: &[
             Block::Heading("A wall line"),
             Block::Text(
-                "A wall's picture is chosen like a face's: click a texture in the Textures window, or press the picture's \"Pick...\" button and then click one (the number field is the other way). The buttons Fence, Wall, Stands and Tree wall set the wall's size and make (Tree wall takes its layers from the Trees list). A wall with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own \"Pick...\" button. \"Wall line from the picked faces' corners\" starts a wall line through the corners, at the foot, of the faces selected (a wall's faces: its points on the foot in order, with the wall's picture, height and layers taken at once).",
+                "A wall's picture is chosen like a face's: click a texture in the Textures window, or press the picture's \"Pick...\" button and then click one (the number field is the other way). The buttons Fence, Wall, Stands and Tree wall set the wall's size and make (Tree wall takes its layers from the Trees list).",
+            ),
+            Block::Text(
+                "A wall with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own \"Pick...\" button.",
+            ),
+            Block::Text(
+                "\"Wall line from the picked faces' corners\" starts a wall line through the corners, at the foot, of the faces selected (a wall's faces: its points on the foot in order, with the wall's picture, height and layers taken at once).",
             ),
             Block::Bullets(&[
                 "A preset is the whole look of a wall: the layers' heights and the pictures along the wall (its columns), how each picture lies, the post spacing, the thickness and whether the car meets it. A picture the stage lacks is added to the stage.",
                 "The Wall presets section lists the ready-made ones in groups and, under Yours, the player's own; a click sets the wall line to it. Rename and Delete are beside each of yours.",
-                "From the game's stages lists the walls of the game's own stages, read from your install the first time the list is shown (kept in var/rc2k_game_walls.toml until the game's files change): by region, then stage (a header with its count of looks, closed at first), each kind of wall along the road shown by its pictures with its heights and columns in small letters. Hover one for its whole name and what differs from the stage's (drawn from one side only, crowns the game leaves off some pieces, a few pictures mixed); kinds no wall line can make are counted under the stage with why. Read this stage's walls lists the walls along the road of the stage being edited, a mod's stage too.",
+                "From the game's stages lists the walls of the game's own stages, read from your install the first time the list is shown (kept in var/rc2k_game_walls.toml until the game's files change): by region, then stage (a header with its count of looks, closed at first), each kind of wall along the road shown by its pictures with its heights and columns in small letters.",
+                "Hover one for its whole name and what differs from the stage's (drawn from one side only, crowns the game leaves off some pieces, a few pictures mixed); kinds no wall line can make are counted under the stage with why. Read this stage's walls lists the walls along the road of the stage being edited, a mod's stage too.",
                 "Save as a new preset: name it, then From this wall keeps the wall line's settings as they are now, with the pattern; From picked faces takes them from the wall's faces picked with the Move tool (one stack of faces, or up to four stacks side by side along the wall for a pattern).",
                 "Your presets are kept in a file of their own, apart from any stage.",
             ]),
@@ -291,7 +327,10 @@ const TOPICS: [Topic; 28] = [
         blocks: &[
             Block::Heading("The road line"),
             Block::Text(
-                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, replay cameras (by the connected rally builder's rule: on the ground, off walls, seeing their checkpoints) and map, keeping what you did by hand (objects, replay cameras, faces, looks, removed faces; what cannot be placed is listed in red) and building the other lines (walls, poles, streams) again in the order they were last built; a line that no longer builds stays a line and is named in red. It is one step: Ctrl+Z takes it back, and further Ctrl+Z undo the edits made before it one by one (Save keeps it).",
+                "In a stage made with New stage, \"the road\" starts the road line: Apply makes the whole stage again around it, road, verges, ground, route, replay cameras (by the connected rally builder's rule: on the ground, off walls, seeing their checkpoints) and map, keeping what you did by hand (objects, replay cameras, faces, looks, removed faces; what cannot be placed is listed in red) and building the other lines (walls, poles, streams) again in the order they were last built; a line that no longer builds stays a line and is named in red.",
+            ),
+            Block::Text(
+                "It is one step: Ctrl+Z takes it back, and further Ctrl+Z undo the edits made before it one by one (Save keeps it).",
             ),
             Block::Heading("Heights"),
             Block::Text(
@@ -302,35 +341,115 @@ const TOPICS: [Topic; 28] = [
                 "Choose a point and type or drag a Bend radius to make a corner: the road runs straight, round an arc of that radius, and straight on (the least is the half width plus 1 m; the verge and the ground end where those of the two legs meet inside a tight bend). In a hairpin (the road coming back beside itself) the two legs' ground meets halfway between them, and the holes left inside the bend are laid with ground.",
             ),
             Block::Text(
-                "A square junction corner is laid as a T, not a curve: the road runs straight to the point and meets there with a square outer corner (the route alone takes a small arc, so cars can drive it). The bend radius rule does not apply at such a point. The kerb radius rounds the corner's inside (0 for none); on the first point of a side road it rounds the corners at the side road's mouth. Two side roads starting at one point, one each side, make a crossroads, and so does a road drawn across another. Every wedge between two roads at the point needs at least 40 degrees.",
+                "A square junction corner is laid as a T, not a curve: the road runs straight to the point and meets there with a square outer corner (the route alone takes a small arc, so cars can drive it). The bend radius rule does not apply at such a point.",
             ),
+            Block::Text(
+                "The kerb radius rounds the corner's inside (0 for none); on the first point of a side road it rounds the corners at the side road's mouth. Two side roads starting at one point, one each side, make a crossroads, and so does a road drawn across another.",
+            ),
+            Block::Text("Every wedge between two roads at the point needs at least 40 degrees."),
             Block::Heading("The box at the chosen point"),
             Block::Text(
-                "Choose one point of a road line: a small label beside it in the view says its box is there (F2 opens it, or the Point box button of the Point tab) and the box follows the point. It holds the point's Height, its Bend radius (or, at a square corner or a side road's first point, its Kerb radius) and the Road width from there on (typing a width starts a section at the point). Each is a slider that also takes a typed number: drag it, or Ctrl+click it (Tab reaches it too) and type, then press Tab for the next one or Enter to set it (a drag is set when let go); Escape gives the typing up; F2 puts the cursor in the first field. Values are kept to what the road can have, as in the Item panel, whose fields stay. The box stands across the road from the point, away from the road ahead, and stays clear of the panels; a refusal is told in the status line and ringed in the view, not in the box. The x folds the box back into its label; the folded label takes no clicks, so a click on it is a click on the road under it.",
+                "Choose one point of a road line: a small label beside it in the view says its box is there (F2 opens it, or the Point box button of the Point tab) and the box follows the point.",
+            ),
+            Block::Text(
+                "It holds the point's Height, its Bend radius (or, at a square corner or a side road's first point, its Kerb radius) and the Road width from there on (typing a width starts a section at the point).",
+            ),
+            Block::Text(
+                "Each is a slider that also takes a typed number: drag it, or Ctrl+click it (Tab reaches it too) and type, then press Tab for the next one or Enter to set it (a drag is set when let go); Escape gives the typing up; F2 puts the cursor in the first field.",
+            ),
+            Block::Text(
+                "Values are kept to what the road can have, as in the Item panel, whose fields stay. The box stands across the road from the point, away from the road ahead, and stays clear of the panels; a refusal is told in the status line and ringed in the view, not in the box.",
+            ),
+            Block::Text(
+                "The x folds the box back into its label; the folded label takes no clicks, so a click on it is a click on the road under it.",
             ),
             Block::Heading("The Junctions row"),
             Block::Text(
-                "The Junctions row of the Item panel's Point tab (a fold-out: the Point tab shows with a point chosen) has a T, a Fork, a Crossroads and a Square corner: choose one point between the road's ends and press one, and it is placed there in one step (Ctrl+Z takes it back). Left and Right are the sides as you drive along the line from its point 1 towards its last point: while the row is open, arrows on the road at the chosen point show that way (green) and the chosen side (orange). A T on a straight road starts a side road on the chosen side; on a road that turns at the point the point becomes a square corner and the side road goes straight on. A Fork starts a side road at a shallow angle on the chosen side, also on a road that turns (less on the inside of the turn than on the outside). A Crossroads starts side roads on both sides of the road. (A bend is set with the Bend radius field.) A side road starts with a length of 40 m: its far end point is chosen, drag it where the road should go. The kerb radius field is the radius of the corners. A button that cannot be used is greyed and its hover says why (a wedge between two roads under 40 degrees, a road that turns too much for a crossroads or a fork, another road at the point already); what only the builder can tell (a point too near the junction) shows in red at the point with the preview. Start a side road here and the Square junction corner box in the Item panel do the same, one by one.",
+                "The Junctions row of the Item panel's Point tab (a fold-out: the Point tab shows with a point chosen) has a T, a Fork, a Crossroads and a Square corner: choose one point between the road's ends and press one, and it is placed there in one step (Ctrl+Z takes it back).",
+            ),
+            Block::Text(
+                "Left and Right are the sides as you drive along the line from its point 1 towards its last point: while the row is open, arrows on the road at the chosen point show that way (green) and the chosen side (orange).",
+            ),
+            Block::Text(
+                "A T on a straight road starts a side road on the chosen side; on a road that turns at the point the point becomes a square corner and the side road goes straight on.",
+            ),
+            Block::Text(
+                "A Fork starts a side road at a shallow angle on the chosen side, also on a road that turns (less on the inside of the turn than on the outside).",
+            ),
+            Block::Text(
+                "A Crossroads starts side roads on both sides of the road. (A bend is set with the Bend radius field.) A side road starts with a length of 40 m: its far end point is chosen, drag it where the road should go. The kerb radius field is the radius of the corners.",
+            ),
+            Block::Text(
+                "A button that cannot be used is greyed and its hover says why (a wedge between two roads under 40 degrees, a road that turns too much for a crossroads or a fork, another road at the point already); what only the builder can tell (a point too near the junction) shows in red at the point with the preview.",
+            ),
+            Block::Text(
+                "Start a side road here and the Square junction corner box in the Item panel do the same, one by one.",
             ),
             Block::Heading("Tabs of the Item panel"),
             Block::Text(
-                "A line being edited has tabs under the Apply row, each scrolling on its own. A road line: Point (the chosen points: bend, corner, split, height, reach, a side road, the Junctions row, the buttons that start a section or make a ford, and, at the line's first or last point, the end's Kerb radius and Junction blend), Section (every look of the road: the section that starts at the chosen point, section 1 at point 1 always, or the list of the sections), Line (what is the whole line's: the main road, its ends, splits, gates and the land's face size; the tool's options) and Ford (only where a ford is). A wall line: Point, Look (the presets), Wall (the wall's settings by hand) and Along the road. A line of poles: Point, Poles and Along the road. The tab chosen is kept for the kind of line; a tab the chosen point does not have is left for the first one, and comes back when the point has it again.",
+                "A line being edited has tabs under the Apply row, each scrolling on its own.",
+            ),
+            Block::Text(
+                "A road line: Point (the chosen points: bend, corner, split, height, reach, a side road, the Junctions row, the buttons that start a section or make a ford, and, at the line's first or last point, the end's Kerb radius and Junction blend), Section (every look of the road: the section that starts at the chosen point, section 1 at point 1 always, or the list of the sections), Line (what is the whole line's: the main road, its ends, splits, gates and the land's face size; the tool's options) and Ford (only where a ford is).",
+            ),
+            Block::Text(
+                "A wall line: Point, Look (the presets), Wall (the wall's settings by hand) and Along the road. A line of poles: Point, Poles and Along the road. The tab chosen is kept for the kind of line; a tab the chosen point does not have is left for the first one, and comes back when the point has it again.",
             ),
             Block::Heading("Sections"),
             Block::Text(
-                "Every road line has a first section, at point 1, holding its looks: the Section tab shows it with point 1 chosen (it cannot be removed). Choose one point and \"Start a section here\": from there the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture) until the next section; the widths ease in over a short run, the pictures change at the point, and a kerb starts and ends with a ramp. A section also sets the width of the flat ground each side of the verge (0 to 48 m, 0 none), the land beyond each side's verge (below) and the sidewalk's picture and the kerb's own picture (new sidewalks start with Port Soderick's). A section after the first also has Blend into this section: where it gives the road, its verge or its sidewalk another picture than the section before's (tarmac to gravel, say), Apply lays the new picture over the faces before the section's start with more of it at each cut across the road, whole where the section starts, instead of cutting; its Blend length is how many metres that takes (no further back than the section before starts). A face that already has a picture over its own keeps it. Each section has its own, so one change can fade and the next cut; section 1 has nothing before it, so its box is greyed.",
+                "Every road line has a first section, at point 1, holding its looks: the Section tab shows it with point 1 chosen (it cannot be removed).",
+            ),
+            Block::Text(
+                "Choose one point and \"Start a section here\": from there the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture) until the next section; the widths ease in over a short run, the pictures change at the point, and a kerb starts and ends with a ramp.",
+            ),
+            Block::Text(
+                "A section also sets the width of the flat ground each side of the verge (0 to 48 m, 0 none), the land beyond each side's verge (below) and the sidewalk's picture and the kerb's own picture (new sidewalks start with Port Soderick's).",
+            ),
+            Block::Text(
+                "A section after the first also has Blend into this section: where it gives the road, its verge or its sidewalk another picture than the section before's (tarmac to gravel, say), Apply lays the new picture over the faces before the section's start with more of it at each cut across the road, whole where the section starts, instead of cutting; its Blend length is how many metres that takes (no further back than the section before starts).",
+            ),
+            Block::Text(
+                "A face that already has a picture over its own keeps it. Each section has its own, so one change can fade and the next cut; section 1 has nothing before it, so its box is greyed.",
             ),
             Block::Heading("Side roads and junctions"),
             Block::Text(
-                "\"Start a side road here\" on a chosen point starts a secondary road there (on the bend's arc at a bend), its first point attached to the point (it follows the point and takes the road's height there; the side road runs level from it until a point of it fixes a height). A click on any line's point or curve, or its row in the outliner (F4), chooses that line. Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel); when the road cannot be made as it is the preview keeps the last road that could and the panel says why. A stage has one main road (the first road line: the route, cameras and map are its) and any number of secondary roads with no route: where one ends on, meets or crosses another road a junction is made with no step or seam and the kerbs come down there (at 40 degrees or more, where the road is level and near the flat ground; \"Make this the main road\" changes the main one).",
+                "\"Start a side road here\" on a chosen point starts a secondary road there (on the bend's arc at a bend), its first point attached to the point (it follows the point and takes the road's height there; the side road runs level from it until a point of it fixes a height).",
+            ),
+            Block::Text(
+                "A click on any line's point or curve, or its row in the outliner (F4), chooses that line.",
+            ),
+            Block::Text(
+                "Before Apply a see-through preview of the road, its kerbs, sidewalks and ground is drawn (the Preview switch in the panel); when the road cannot be made as it is the preview keeps the last road that could and the panel says why.",
+            ),
+            Block::Text(
+                "A stage has one main road (the first road line: the route, cameras and map are its) and any number of secondary roads with no route: where one ends on, meets or crosses another road a junction is made with no step or seam and the kerbs come down there (at 40 degrees or more, where the road is level and near the flat ground; \"Make this the main road\" changes the main one).",
             ),
             Block::Heading("The land beside the road"),
+            Block::Text("The land beside every road is one surface with the roads."),
             Block::Text(
-                "The land beside every road is one surface with the roads. Each side of a section (Section tab, Land on the right / left) either follows the road, keeping the height of the road's edge straight out to the land width you type (48 m unless typed), or is set to a height: metres over the road (under it when negative; the land follows the road up and down) or a fixed level, reached over the slope width you type and held from there out to the land width. Either way the land ends there in an open edge: no slope down to the flat ground, nothing laid past it, best out of the player's sight; past a road's end it goes on round the end. Both sides over the road make a cutting, both under it an embankment, one over and one under a road along a hillside. Where the land of two roads meets, the land is the nearer road's, blended where the two are about as near, so a road high above another does not lay its land over the lower one; along the road the land eases where a section changes it. A point's Land set here (Point tab) sets the curve of a set side's slope and the land's height at the road's edge.",
+                "Right and left in a section (the ground, the land, the sidewalks) are the sides of a driver going along the line from point 1 towards its last point: the side the orange Right arrow of the Point box's junction row points to. Walls tied to a road and the road bumps of the Sculpt tool count their sides the same way.",
+            ),
+            Block::Text(
+                "Each side of a section (Section tab, Land on the right / left) either follows the road, keeping the height of the road's edge straight out to the land width you type (48 m unless typed), or is set to a height: metres over the road (under it when negative; the land follows the road up and down) or a fixed level, reached over the slope width you type and held from there out to the land width.",
+            ),
+            Block::Text(
+                "Either way the land ends there in an open edge: no slope down to the flat ground, nothing laid past it, best out of the player's sight; past a road's end it goes on round the end. Both sides over the road make a cutting, both under it an embankment, one over and one under a road along a hillside.",
+            ),
+            Block::Text(
+                "Where the land of two roads meets, the land is the nearer road's, blended where the two are about as near, so a road high above another does not lay its land over the lower one; along the road the land eases where a section changes it.",
+            ),
+            Block::Text(
+                "A point's Land set here (Point tab) sets the curve of a set side's slope and the land's height at the road's edge.",
             ),
             Block::Heading("Land face size"),
             Block::Text(
-                "Land face size (the main road's Line tab) lays the land in faces of 16 m (as before), 8, 4, 2 or 1 m, so the Sculpt tool and its Bumps can shape it finely: the roads' own ground at that size, and the land past it out to the Finer land reach (past it, as before). The picture repeats as before and the land stays one surface with the roads. Each halving is about four times the faces; Apply tells the faces against the game's 524,287, the course's megabytes against the 64 MB room for a mod's course and the most faces one view of the race may hold against its 65,536 (and where), and refuses a stage past any of them with the reason (a larger land face size or a shorter finer land reach).",
+                "Land face size (the main road's Line tab) lays the land in faces of 16 m (as before), 8, 4, 2 or 1 m, so the Sculpt tool and its Bumps can shape it finely: the roads' own ground at that size, and the land past it out to the Finer land reach (past it, as before).",
+            ),
+            Block::Text(
+                "The picture repeats as before and the land stays one surface with the roads.",
+            ),
+            Block::Text(
+                "Each halving is about four times the faces; Apply tells the faces against the game's 524,287, the course's megabytes against the 64 MB room for a mod's course and the most faces one view of the race may hold against its 65,536 (and where), and refuses a stage past any of them with the reason (a larger land face size or a shorter finer land reach).",
             ),
             Block::Heading("Fords"),
             Block::Text(
@@ -562,7 +681,8 @@ const TOPICS: [Topic; 28] = [
                 "Collapse the faces opens the same choice as the Edit section's button: onto the top, onto the bottom or to the middle.",
                 "The keyboard works the menu: Up and Down move the highlight, Right or Enter does the highlighted line (or opens its choices), Left goes back (from Collapse's choices to the menu) and Escape closes. While a menu is open the editor's other keys wait.",
                 "A right click on a face that is not selected picks it first (the Move tool); on a selected face the selection stays.",
-                "In the Lines tool the menu is about the line: a right click on a point chooses it (the chosen points stay when it is among them) and lists Split here, Start line here, Finish line here, T junction, left, T junction, right, Fork, left, Fork, right, Crossroads, Square corner, left, Square corner, right, Start a side road here, Start a section here, Bend radius of the point (the point's box, the cursor in its radius), Delete the point and the point's box (F2); one on a line's curve chooses that line and lists Join these lines, Reverse the race direction, Apply the line, Take the line away and Select the whole line; one on the ground lists a new road, wall, pole or stream line started there. A line that cannot be done is greyed, with the reason in its hover. Favourites about a line's point come first.",
+                "In the Lines tool the menu is about the line: a right click on a point chooses it (the chosen points stay when it is among them) and lists Split here, Start line here, Finish line here, T junction, left, T junction, right, Fork, left, Fork, right, Crossroads, Square corner, left, Square corner, right, Start a side road here, Start a section here, Bend radius of the point (the point's box, the cursor in its radius), Delete the point and the point's box (F2); one on a line's curve chooses that line and lists Join these lines, Reverse the race direction, Apply the line, Take the line away and Select the whole line; one on the ground lists a new road, wall, pole or stream line started there.",
+                "A line that cannot be done is greyed, with the reason in its hover. Favourites about a line's point come first.",
                 "Holding the right button and moving the mouse more than 4 pixels (at the usual text size; it grows with the text) turns the camera as before; the menu does not open then.",
             ]),
             Block::Heading("Every command and its key"),
@@ -584,10 +704,12 @@ const TOPICS: [Topic; 28] = [
         name: "Checking the stage",
         blocks: &[Block::Bullets(&[
             "Wireframe (Z) draws the faces round the camera as lines. Gaps in red (V) shows edges no other face covers; Overlaps in magenta (B) shows faces lying on each other (, and . then jump between the overlaps).",
-            "Work light (Alt+L, in the Tools window's View group) lights the editor's picture and thins its fog, to see the work on a dark stage, a night look or a join; its slider sets how bright (at the most: the plain light, no fog). Faces dark by their own corner light come up too. It is only the view: nothing is saved with it or marked unsaved, and a test drive and the race keep the stage's own light. It starts off each time the editor opens and comes back after a test drive.",
+            "Work light (Alt+L, in the Tools window's View group) lights the editor's picture and thins its fog, to see the work on a dark stage, a night look or a join; its slider sets how bright (at the most: the plain light, no fog). Faces dark by their own corner light come up too.",
+            "It is only the view: nothing is saved with it or marked unsaved, and a test drive and the race keep the stage's own light. It starts off each time the editor opens and comes back after a test drive.",
             "The whole stage (M) shows every face from above; Map window (Shift+M) opens a small map of the stage beside the 3D view: click it to move the camera there, double click to look at the place.",
             "Make the stage's map (palette) draws the stage from above as the game's route maps are drawn and shows it; the stage must be saved for it to be written.",
             "Show the problem (Shift+P) puts the camera where a road line that was refused is at fault.",
+            "A mod mode may list places (the join editor lists the course's joins, in driving order, each with its count of hand-made entries): they are in a list, the first of the Item panel's sections, and marked with their names on the map window. Go (or a click on the name, or on a mark of the map) puts the camera behind the place and above it, looking along the road; Next place (PageDown) and Previous place (PageUp) go through the list. The place gone to last on each course is kept, and the editor goes back to it when the mode opens on that course again.",
             "Test drive (F9) saves and races the stage as a time trial from the checkpoint nearest the camera; Esc comes back to the editor as you left it: the undo and redo steps, the road lines' Apply history, the picks, the tool and the view.",
             "Place the car (P) and Camera behind the car (C) put the car on the ground and the camera behind it; Fly faster (Keypad +) and Fly slower (Keypad -) change the flying speed.",
         ])],
@@ -623,7 +745,9 @@ const TOPICS: [Topic; 28] = [
             ]),
             Block::Heading("Junctions, looks, laying again and timing"),
             Block::Bullets(&[
-                "Where roads meet, each road ends at a line across it a little before the junction and one middle piece fills the space between: it is of the surface most of the roads have there (tarmac, gravel, mud, snow) and shows the picture most of those roads have (on a tie the road the place is told runs through, then the main road, then the wider road) and the roads of another picture fade into it along their arms, as kerbs, sidewalks and verges of two pictures do round a corner, kerbs and sidewalks go round the corners by the kerb radius, and the heights are one surface. Each arm follows its road as it bends, so forks of a few degrees and junctions on bends have their middle too; a junction whose middle cannot be laid is laid without one (sharp corners) and told by a warning with the reason. On a road that turns, Left and Right of the Junctions row still mean the sides as you drive from point 1 to the last point (the arrows on the road show them).",
+                "Where roads meet, each road ends at a line across it a little before the junction and one middle piece fills the space between: it is of the surface most of the roads have there (tarmac, gravel, mud, snow) and shows the picture most of those roads have (on a tie the road the place is told runs through, then the main road, then the wider road) and the roads of another picture fade into it along their arms, as kerbs, sidewalks and verges of two pictures do round a corner, kerbs and sidewalks go round the corners by the kerb radius, and the heights are one surface.",
+                "Each arm follows its road as it bends, so forks of a few degrees and junctions on bends have their middle too; a junction whose middle cannot be laid is laid without one (sharp corners) and told by a warning with the reason.",
+                "On a road that turns, Left and Right of the Junctions row still mean the sides as you drive from point 1 to the last point (the arrows on the road show them).",
                 "A road's looks come from its sections: the Section tab's Road looks lists ready-made runs of the game's own roads (dirt road, dashed tarmac, snow tracks, painted lettering) and your own; click one to lay it on the section.",
                 "Lay the stage again from the lines (the main road's panel) lays the whole stage from its road lines alone, as a first Apply does, and builds the other lines on it again. Hand work since (sculpted ground, faces, objects, looks) is not kept; it asks first and lists what it would leave out. Ctrl+Z takes it back.",
                 "Time the stage (Stage details window, Computer drivers' times) has the game's own computer driver drive the stage (save it first) and fills the class times, the fastest rivals' times and the arcade's clock from what it took; Time the stage again makes them anew.",
@@ -666,7 +790,14 @@ const TOPICS: [Topic; 28] = [
             ),
             Block::Heading("Several mods"),
             Block::Text(
-                "When more than one mod, in force or only installed, keeps sections for a stage of the game, the window lists them with their number of sections and the one the race uses (the first in force; a later one is left out, as the mods page says). Click one to load its sections for editing; Ctrl+S saves into that mod. The window always shows the list on a stage of the game, with a name field and two buttons: \"Start from the stage's own (a new mod)\" drops the sections shown and opens one plain section in the stage's own look, and \"Copy into a new mod\" puts the sections being edited into the new mod; Ctrl+S then makes the mod and saves into it (a name that is not a mod's, or is taken by an installed mod, is refused with the reason). Switch the new mod on in the options menu's mods page to race it; while another mod in force has sections for the stage, that one is read first.",
+                "When more than one mod, in force or only installed, keeps sections for a stage of the game, the window lists them with their number of sections and the one the race uses (the first in force; a later one is left out, as the mods page says).",
+            ),
+            Block::Text("Click one to load its sections for editing; Ctrl+S saves into that mod."),
+            Block::Text(
+                "The window always shows the list on a stage of the game, with a name field and two buttons: \"Start from the stage's own (a new mod)\" drops the sections shown and opens one plain section in the stage's own look, and \"Copy into a new mod\" puts the sections being edited into the new mod; Ctrl+S then makes the mod and saves into it (a name that is not a mod's, or is taken by an installed mod, is refused with the reason).",
+            ),
+            Block::Text(
+                "Switch the new mod on in the options menu's mods page to race it; while another mod in force has sections for the stage, that one is read first.",
             ),
             Block::Heading("Saving"),
             Block::Text(

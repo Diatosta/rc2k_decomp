@@ -149,6 +149,8 @@ impl Session {
 
     /// The host sends the mods `ids` to `machine`, on a thread of its own, one machine at a time
     /// and two machines at once at most (the others wait their turn).
+    /// A mod the machine asked for before on this connection is not sent again: the machine is
+    /// told the host does not send it.
     pub(super) fn send_mods(self: &Arc<Self>, machine: u32, ids: Vec<String>) {
         let Some(host) = self
             .mods_host
@@ -182,8 +184,42 @@ impl Session {
         if wanted.is_empty() {
             return;
         }
-        if !self.lock().transferring.insert(machine) {
-            // One at a time: the machine asks again when it has what it asked for.
+        let again: Vec<String> = {
+            let mut s = self.lock();
+            if !s.transferring.insert(machine) {
+                // One at a time: what a machine asks for while it is being sent to is passed over.
+                return;
+            }
+            // Each mod once to a connection: a machine cannot keep the host reading and sending
+            // the same mods for as long as it likes.
+            let asked = s.mods_asked.entry(machine).or_default();
+            let (again, new): (Vec<String>, Vec<String>) =
+                wanted.into_iter().partition(|id| asked.contains(id));
+            asked.extend(new.iter().cloned());
+            wanted = new;
+            if wanted.is_empty() {
+                s.transferring.remove(&machine);
+            }
+            again
+        };
+        if !again.is_empty() {
+            crate::program_log::log(&format!(
+                "net: machine {machine} asked again for {}: a mod is sent once to a connection",
+                again.join(", ")
+            ));
+            let link = self
+                .links
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&machine)
+                .cloned();
+            if let Some(link) = link {
+                for id in &again {
+                    link.send(&W::default().u8(MOD_UNAVAILABLE).str(id).0);
+                }
+            }
+        }
+        if wanted.is_empty() {
             return;
         }
         let session = self.clone();
@@ -206,12 +242,22 @@ impl Session {
             if !self.wait_turn(machine) {
                 return;
             }
+            /// Gives the turn back when the mod is sent or given up, a panic in the host's
+            /// bundle included (else two such panics would leave no turn for any machine).
+            struct Turn<'a>(&'a Session);
+            impl Drop for Turn<'_> {
+                fn drop(&mut self) {
+                    *self
+                        .0
+                        .transfers
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) -= 1;
+                    self.0.transfer_turn.notify_one();
+                }
+            }
+            let turn = Turn(self);
             let sent = self.send_one_mod(machine, id, host);
-            *self
-                .transfers
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) -= 1;
-            self.transfer_turn.notify_one();
+            drop(turn);
             if !sent {
                 return;
             }

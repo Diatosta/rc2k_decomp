@@ -10,7 +10,10 @@
 //!   anything else is refused naming the import, and there is no WASI, clock, random or thread;
 //! - memory and tables are bounded by the store's limiter, the stack and the depth of calls by the
 //!   engine's own limits, and the instructions of each call by fuel, which is given in slices so
-//!   the call's time and the player's cancel are looked at between them.
+//!   the call's time and the player's cancel are looked at between them;
+//! - a float result that is not a number is the canonical one (the crate's `deterministic`
+//!   feature), whatever the processor makes of it, as on the compiled engine: a program's output
+//!   is the same bytes on every machine.
 
 use super::call_clock::CallClock;
 use super::runtime::{
