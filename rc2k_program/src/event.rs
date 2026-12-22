@@ -2037,7 +2037,10 @@ pub enum Event {
     ///
     /// The game starts a new instance of the program for each call, so nothing is kept in its
     /// memory from one build to the next. The handler must give the same course for the same
-    /// input and the same files: a replay of a race on the course builds it again.
+    /// input and the same files: a replay of a race on the course builds it again, and every
+    /// machine of a network race builds it. Float arithmetic is the same on every machine (a
+    /// result that is not a number is one fixed value, whatever the processor); the course
+    /// itself must hold no number that is not a number.
     ///
     /// # Limits and failures
     ///

@@ -271,6 +271,13 @@ So a builder must be **a function of its input and the files it reads**. It has 
 numbers, and each build starts from a fresh instance: the same input gives the same course, on every
 machine.
 
+Its arithmetic is the same everywhere too. A float operation has one result on every processor, and where
+processors differ, in the sign and the payload of a result that is **not a number** (zero divided by zero, the
+root of a negative, infinity less infinity), the game gives the program one fixed value, whichever of its two
+engines runs it. So a network race's machines build the same bytes whether they are 32-bit or 64-bit, x86 or ARM.
+The rule that is left to the builder: **no number that is not a number goes into the course**. The game refuses
+a face normal that is not finite; a coordinate or a size made from one is a broken course on every machine alike.
+
 ## Replays
 
 A race on a built course is recorded as any race is, with one more section in the replay (`PROG`): the

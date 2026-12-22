@@ -46,7 +46,9 @@ smallvec = { version = "1", features = ["const_generics"] }
 
 # The interpreter that runs a mod's program (`src/programs`): pure Rust, no JIT and no machine code made at
 # run time, so it runs on every platform the game does. Without the text format (the tests have it), memory64 and SIMD.
-wasmi = { version = "=2.0.5", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
+# `deterministic`: a float result that is not a number is the one canonical value on every processor, as the
+# compiled engine gives it, so a program's output is the same bytes on every machine.
+wasmi = { version = "=2.0.5", default-features = false, features = ["std", "stable", "validate", "auto-dispatch", "deterministic"] }
 
 # A JPEG read for the editors' reference pictures (scalar code only, no unsafe).
 zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
