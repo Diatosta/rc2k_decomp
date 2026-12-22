@@ -195,6 +195,8 @@ pub struct LineTool {
     pub worked: super::worked::WorkedCache,
     /// What the editor offers for a refusal about heights.
     pub offers: super::height_offer::OfferCache,
+    /// The roads offered to the ends of the line being edited, to attach them to.
+    pub attach_offers: super::lines_attach_ui::OfferedRoads,
     /// The ground, as the course was when it was found.
     ground: Option<(u32, Arc<Ground>)>,
     /// The ground's corners and edges for a line that snaps to them: the course's revision and the
@@ -1691,12 +1693,15 @@ pub(super) fn remove_current(editor: &mut Editor) {
         .line(id)
         .is_some_and(|l| matches!(l.spec, Spec::Road(r) if r.main));
     let did = editor.session.remove_line(&mut editor.image, id);
+    let gone = did.is_some();
     let kept = did.as_ref().map_or(0, |d| d.kept.len());
     said(editor, did.map(|d| d.changed), "");
     if kept > 0 {
         editor.message = format!(
             "the line is gone with what it made, except {kept} face(s) you edited, which stay"
         );
+    } else if gone {
+        editor.message = "the line is gone with what it made".to_owned();
     }
     // A stage whose main road line is gone has the first road line left for its main road.
     if was_main && let Some(next) = road_lines(editor).first().map(|l| (l.id, l.label())) {

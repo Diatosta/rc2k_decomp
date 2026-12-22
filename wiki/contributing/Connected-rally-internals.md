@@ -774,7 +774,7 @@ editor knows the order. With no document of hand work yet the builder lays its a
 on that course and saves the document when the player does.
 
 **The documents.** A document belongs to a drive and a way, not to its stages: `programs/joins/<name>.toml` in the
-mod's files, and the player's own under `var/mods/connected/documents/`. The name is `document` of the drive's `[course]` in the
+mod's files, which is where the editor saves it for a mod in a folder; for a zipped mod the player's own is kept under `var/mods/connected/documents/`. The name is `document` of the drive's `[course]` in the
 rally file with `_fwd` or `_back` added; the six drives of the connected rally name `manx`, `scotland`, `wales`,
 `ireland`, `kielder` and `jimclark`, so a document saved as `wales_fwd` is still Wales forwards. A drive with no
 `document` gets a name made of its mod, rally and place (`my_tour__three_lands_fwd`). The game gives the list of
