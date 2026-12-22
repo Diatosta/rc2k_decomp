@@ -876,7 +876,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         fresh_blank: false,
         rebase: None,
         rebase_kept: None,
-        rebase_after_apply: false,
+        new_stage: None,
         rebase_unpacked: false,
         rebase_picks: None,
         knife: None,
@@ -885,7 +885,6 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         follow_picks: None,
         rebase_lines: None,
         lines_unread,
-        reapply_lines: Vec::new(),
         apply_history: Default::default(),
         road_work_unsaved: false,
         carry_notes: Vec::new(),
@@ -1816,7 +1815,6 @@ fn rebase_on(editor: &mut Editor, file: Vec<u8>) -> bool {
         .unwrap_or_else(|| editor.pick_names());
     let unpacked = std::mem::take(&mut editor.rebase_unpacked);
     let lines = editor.rebase_lines.take();
-    let after_apply = std::mem::take(&mut editor.rebase_after_apply);
     let opened = match &lines {
         Some(side) => {
             // The stage's lines are kept beside it: the course without what they made, with the
@@ -1890,7 +1888,7 @@ fn rebase_on(editor: &mut Editor, file: Vec<u8>) -> bool {
         return false;
     }
     let laid = lines.as_ref().and_then(|side| side.laid.clone());
-    let went_on = go_on(
+    go_on(
         editor,
         GoOn {
             image,
@@ -1903,15 +1901,47 @@ fn rebase_on(editor: &mut Editor, file: Vec<u8>) -> bool {
             listable,
             engine_file,
         },
-    );
-    if after_apply {
-        // The stage's steps before the Apply stay on the timeline, below it: they belong to the
-        // session the Apply's undo gives back. The new session starts with none.
-        editor
-            .modes
-            .timeline
-            .settle(rc2k_core::stage_edit::timeline::Owner::Stage, 0);
+    )
+}
+
+/// The editor goes on from `new`, the stage a road line's Apply made, in one step: the image, the
+/// session and what the course carries are its, and the scene is made from it once.
+fn take_new_stage(editor: &mut Editor, new: state::NewStage) -> bool {
+    let step = super::step_time::StepTime::start();
+    // What is picked is found again in the new stage, by its places.
+    let names = editor
+        .rebase_picks
+        .take()
+        .unwrap_or_else(|| editor.pick_names());
+    editor.users = new.image.point_users();
+    if !new.from_lines {
+        editor.pending = Some(Built::of_file(&new.image));
     }
+    let refused = new.refused;
+    let went_on = go_on(
+        editor,
+        GoOn {
+            image: new.image,
+            session: new.session,
+            extras: new.extras,
+            laid: new.laid,
+            names,
+            from_lines: new.from_lines,
+            unpacked: false,
+            listable: false,
+            engine_file: new.file,
+        },
+    );
+    // The stage's steps before the Apply stay on the timeline, below it: they belong to the
+    // session the Apply's undo gives back. The new session starts with none.
+    editor
+        .modes
+        .timeline
+        .settle(rc2k_core::stage_edit::timeline::Owner::Stage, 0);
+    if let Some((id, why)) = refused {
+        super::lines::note_refused(editor, id, why);
+    }
+    step.log("the editor took the new stage");
     went_on
 }
 
@@ -3204,11 +3234,15 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             {
                 return Ok(());
             }
+            if let Some(new) = editor.new_stage.take()
+                && take_new_stage(editor, *new)
+            {
+                return Ok(());
+            }
             super::lines::note_records(race, editor);
             super::picture_ui::note_mirror(race, editor);
             super::picture_ui::note_refusals(race, editor);
             super::knife_ui::apply(race, editor);
-            super::lines::reapply(editor);
             super::host_edits::resume_line(editor);
             super::program::poll(editor);
             super::browser::choose_added(editor);

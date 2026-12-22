@@ -26,6 +26,8 @@ use super::session::{Applied, Session};
 use super::stream::{RoadRef, Stream, build_stream};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+pub mod other_lines;
+
 /// Millimetres in a metre.
 const MM: f64 = 1000.0;
 /// How far above the ground a line's curve is drawn, in millimetres.

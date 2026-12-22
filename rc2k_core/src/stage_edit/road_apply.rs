@@ -30,6 +30,8 @@ use crate::race::extended_course::Extras;
 use crate::race::loading::MOD_COURSE_ROOM;
 use std::collections::HashSet;
 
+pub mod settle;
+
 /// Bytes in a megabyte, as the Apply's message tells a course's size.
 const MEGABYTE: f64 = 1024.0 * 1024.0;
 
