@@ -1271,6 +1271,11 @@ fn vertical_start(
     })
 }
 
+/// Whether the mouse holds something of a line: its points, or a handle of a line tied to a road.
+pub(super) fn dragging(editor: &Editor) -> bool {
+    editor.lines.drag.is_some() || editor.lines.tie.drag.is_some()
+}
+
 /// The mouse moved with a press on a point: the chosen points follow it.
 pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
     if editor.lines.tie.drag.is_some() {

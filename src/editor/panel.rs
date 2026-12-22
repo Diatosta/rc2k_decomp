@@ -1810,7 +1810,7 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         }
         return;
     }
-    if editor.lines.drag.is_some() {
+    if super::lines::dragging(editor) {
         if ui.is_mouse_clicked(MouseButton::Right) {
             super::lines::cancel(editor);
         } else if ui.is_mouse_down(MouseButton::Left) {
