@@ -15,6 +15,15 @@ Each entry says:
 
 ---
 
+## A damaged part broke off when a frame was drawn, not by the steps
+
+*Fixed*: 2026-12-22.
+
+- **What**: a part of the car's body breaks off when its damage figure reaches its limit (`0x462386`, in the car's physics step). The damage figure is not the physics' own: it is how far the dents have moved the part's corners, measured by the effects (`0x4D0EB4`, after the dents' reshaping `0x4D08DD`) and copied into the car (`0x45699C`), and both run only when a view is drawn (`0x456336`), not with the steps. So a dent became a broken part at the first step after a frame had measured it, and how many steps fell between two drawn frames (the frame rate, how busy the machine was, the game's speed) decided at which step the part came off.
+- **In game**: a race and its replay could break a part a few steps apart, or one of them a second later: the part flew off from another place and at another speed, and the replay check (`replay check` in `rc2k.log`) found it apart. How the car drives does not change: the parts that break this way are only drawn, and a part that has come off touches no car.
+- **Seen or read**: seen in the replay check of a connected-rally replay (a part that had come off in the race had not yet in the replay, played on a newer build); the cause read in the original (the measure and its copy are called from the view's drawing alone).
+- **Fix**: the car's step measures its dents itself, from the dent marks it has at that step, before its broken parts are looked at (`physics::measure_dents`); the drawing's own measure then finds nothing new. A part breaks by the steps alone, so a replay plays it off at the same step as its race. A replay recorded before may still show a part that came off a step or so apart from its race (the loose part's place differs a little at the next second); the race itself plays the same.
+
 ## "Get ready" showed in a replay wherever it was played from, and with the HUD off
 
 *Fixed*: 2026-12-22.
