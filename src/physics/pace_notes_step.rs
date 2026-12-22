@@ -1,6 +1,9 @@
 //! The work car's pace notes, each physics step. Only with `finish_flag`, `go_stand_timer`,
-//! `started_stand_timer`, `hold_car_revs`, `in_credits`, `false_start_count` and the car's
-//! `all_wheels_off` all 0, `driver_kind` 1 and `run_ticks` 1000 or more (unsigned). Then the
+//! `started_stand_timer`, `in_credits`, `false_start_count` and the car's `all_wheels_off` all 0,
+//! `driver_kind` 1 and `run_ticks` 1000 or more (unsigned), and not with `hold_car_revs` set
+//! outside a replay. In a replay the viewer shows (or renders) the notes are called where it plays
+//! at the normal speed and the car is in a view whose HUD is on; elsewhere they are passed over in
+//! silence (`last_pace_call` moved on as by the calls), so none comes late in a burst. Then the
 //! checkpoints ahead: the car speed x `pace_scale` / eight, rounded; the target is the car's
 //! checkpoint (`reset_checkpoint`) plus that when not negative, 0 when at or past the count. Past
 //! the last called (`last_pace_call`, unsigned): more than 16 past moves it up to the target first,
@@ -16,15 +19,16 @@ use crate::physics::car_store::Car;
 use crate::physics::figures::PACE_SCALE;
 use crate::physics::step_families::CheckpointInputs;
 use crate::race::work_store::RaceWork;
-use rc2k_core::physics::pace_calls::{CallGates, call_target, calling, calls};
+use rc2k_core::physics::pace_calls::{
+    CallGates, CallPlace, Calls, ReplayHearing, call_target, calls, calls_of,
+};
 
 /// What keeps the pace notes quiet this step.
-fn gates(work: &RaceWork, hold_car_revs: bool, car: &Car) -> CallGates {
+fn gates(work: &RaceWork, car: &Car) -> CallGates {
     CallGates {
         finish: car.finish_flag,
         go_stand_timer: car.go_stand_timer,
         started_stand_timer: car.started_stand_timer,
-        held_revs: hold_car_revs,
         in_credits: work.in_credits != 0,
         false_starts: car.false_start_count,
         all_wheels_off: car.all_wheels_off,
@@ -32,7 +36,27 @@ fn gates(work: &RaceWork, hold_car_revs: bool, car: &Car) -> CallGates {
 }
 const ONE_F32: u32 = 0x3F80_0000;
 
-// Core: `rc2k_core::physics::pace_calls::{calling, call_target, calls}`.
+/// Where this step runs: a race, a replay the viewer shows (or renders), or the revs held
+/// outside one. In a replay the work car is heard when the replay plays at the normal speed and
+/// the car is in a view whose HUD is on.
+fn place_of(c: &CheckpointInputs<'_>) -> CallPlace {
+    let replay_file = c.shared.replay_file();
+    if !replay_file.hold_car_revs {
+        return CallPlace::Race;
+    }
+    if !rc2k_core::drive::replay_frames::draws_replay(c.course.replay_mode()) {
+        return CallPlace::Held;
+    }
+    let car = c.work.borrow().current_car;
+    let view = c.shared.view();
+    CallPlace::Replay(ReplayHearing {
+        playing: !replay_file.viewer_stopped,
+        normal_speed: view.after_credits == 0,
+        shown_with_hud: car < 32 && view.cars_with_hud() & (1 << car) != 0,
+    })
+}
+
+// Core: `rc2k_core::physics::pace_calls::{calls_of, call_target, calls}`.
 pub fn pace_notes_step(
     c: &CheckpointInputs<'_>,
     sound: &crate::sound::owner::Sound,
@@ -41,13 +65,14 @@ pub fn pace_notes_step(
 ) -> Result<(), Refused> {
     let (physics, numbers, frame_work) = (c.physics, c.numbers, &c.frame_work);
     let work = c.work;
-    let hold_car_revs = c.shared.replay_file().hold_car_revs;
     let scene_clock = c.shared.run().scene_clock;
-    if !calling(
-        &gates(&work.borrow(), hold_car_revs, car),
+    let step = calls_of(
+        &gates(&work.borrow(), car),
         car.driver_kind,
         car.run_ticks,
-    ) {
+        place_of(c),
+    );
+    if step == Calls::Quiet {
         return Ok(());
     }
     // Multiply, divide, round (the extra division by 1.0 is exact).
@@ -62,26 +87,31 @@ pub fn pace_notes_step(
         ahead,
         c.vars.borrow().checkpoint_count,
     );
-    if let Some((last, _)) = calls(target, car.last_pace_call) {
-        car.last_pace_call = last;
-        let mut checkpoint = last;
-        loop {
-            checkpoint = checkpoint.wrapping_add(1);
-            crate::physics::queue_pace_note::queue_pace_note(
-                physics,
-                frame_work,
-                &work.borrow(),
-                scene_clock,
-                car,
-                checkpoint,
-                sound,
-                audio,
-            )?;
-            if checkpoint >= target {
-                break;
+    match calls(target, car.last_pace_call) {
+        Some((last, _)) if step == Calls::Called => {
+            car.last_pace_call = last;
+            let mut checkpoint = last;
+            loop {
+                checkpoint = checkpoint.wrapping_add(1);
+                crate::physics::queue_pace_note::queue_pace_note(
+                    physics,
+                    frame_work,
+                    &work.borrow(),
+                    scene_clock,
+                    car,
+                    checkpoint,
+                    sound,
+                    audio,
+                )?;
+                if checkpoint >= target {
+                    break;
+                }
             }
+            car.last_pace_call = target;
         }
-        car.last_pace_call = target;
+        // Passed over: as far as the calls would have gone, with none made.
+        Some(_) => car.last_pace_call = target,
+        None => {}
     }
     crate::physics::expire_car_events::expire_car_events(car, scene_clock)?;
     Ok(())
