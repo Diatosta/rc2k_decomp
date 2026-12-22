@@ -255,7 +255,7 @@ second start of the same rally reads it instead of running the program.
 
 | File | Holds | Named by |
 | --- | --- | --- |
-| `<inputs key>.deps` | The game files the program read: each path with the SHA-256 of what it got, or a mark for a file that was not there. | The SHA-256 of the kind, the API version, the module, the game's host revision and the input block. |
+| `<inputs key>.deps` | The mod and the route the build is of, and the game files the program read: each path with the SHA-256 of what it got, or a mark for a file that was not there. | The SHA-256 of the kind, the API version, the module, the game's host revision and the input block. |
 | `<build key>.bin` | The program's output block. | The inputs key and every file read with its hash. |
 
 - A start finds the list by the inputs key, hashes the files again, and takes the result only if each is
@@ -264,8 +264,24 @@ second start of the same rally reads it instead of running the program.
 - A kept result is checked as a fresh one is.
 - Each file ends in its own hash and names its key. A short, altered, other-version or misnamed file is a
   miss, with the reason in `rc2k.log`: never a crash, never used.
-- The folder holds at most 8 builds and 1 GB; the ones used longest ago go first. Files are written whole
-  or not at all, and nothing is written for a build that failed.
+- Files are written whole or not at all, and nothing is written for a build that failed. When a build cannot
+  be written (the disk is full), the player is told once and the race goes on; the course is built again next
+  time.
+
+What stays in the folder goes by **route**: the mod and what was asked of it (the rally's stages and their
+ways, the arguments and settings that change the build, the document's name). The builds of one route are
+versions of one course: the program, a file it reads or the join editor's entries changed between them.
+
+- The build used last of every route is kept for as long as its mod is installed, switched on or not, however
+  many routes there are. A build of the connected rally is 15 to 35 MB, so its drives, each way, take about
+  400 MB together, and up to twice that where a drive's two phases are both kept.
+- The older builds of a route are extras, for an undone step in the join editor or a replay of the course as
+  it was: the 3 used last of each route, while the whole folder stays under 2 GB. An extra never costs a
+  route its newest build, and a row of edits in the join editor leaves the last one and three before it.
+- A build whose mod is no longer installed goes when the game next starts or next keeps a build; so does a
+  file the game cannot read or that leads nowhere. Nothing goes for its mod while the mods folder cannot be
+  read, or in a run started with `--no-mods`.
+- The folder may be deleted at any time, whole or in part: the only cost is that the courses are built again.
 
 So a builder must be **a function of its input and the files it reads**. It has no clock and no random
 numbers, and each build starts from a fresh instance: the same input gives the same course, on every

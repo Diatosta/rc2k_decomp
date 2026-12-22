@@ -123,6 +123,10 @@ A rally of six `[[drive]]`s is listed as a rally of the game's is: six stages, e
 - The page asks for the course when the stage is chosen. The kept build is read; with none the course is
   built there (a panel says "the route is being built, one moment..."; Escape stops it) and kept, so the
   race starts from it.
+- The built courses are kept in `var/cache/programs`: one for every course played, for as long as its mod is
+  installed (some 400 MB for the whole connected rally, both ways). The folder may be deleted to get the room
+  back; the courses are then built again when they are next played
+  ([Course builders](Program-course-builders#the-kept-build) has the rule).
 - The arcade has a level for each drive, named "<rally> <n>" ("Connected 1" to "Connected 6"), n counting
   in the arcade's order. Each level is one stage, the whole drive, driven backwards.
 - The progress bar of a race shows a part between every two places the course times (start, splits, finish),

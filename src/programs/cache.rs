@@ -5,9 +5,14 @@
 //! and records which files a run reads.
 //!
 //! A file that cannot be used is a miss (its reason is logged), never an error: the program runs
-//! and the files are written again. Nothing is written for a run that failed.
+//! and the files are written again. Nothing is written for a run that failed. A build that cannot
+//! be written (a full disk) is not kept: the player is told once, and the game goes on.
+//!
+//! The folder is tidied when the mods have been read at the start and after each build that is
+//! kept: the build used last of every route stays while its mod is installed.
 
-use rc2k_core::programs::cache::{self, Kept};
+pub use rc2k_core::programs::cache::Route;
+use rc2k_core::programs::cache::{self, Kept, Listed};
 use rc2k_core::programs::host::{FileError, Files};
 use rc2k_core::programs::key::{self, CacheKey, Digest, InputsKey, ReadFile};
 use rc2k_core::programs::limits::MAX_FILE_BYTES;
@@ -170,36 +175,95 @@ fn mark_used(path: &Path) {
     }
 }
 
-/// Keeps a build: its result, then the list of reads that leads to it, and lets go of the files
-/// past the cache's limits. A failure to write is logged and the build is not kept.
-pub fn store(inputs: &InputsKey, reads: &[ReadFile], output: &[u8]) {
-    store_in(&folder(), inputs, reads, output);
-}
-
-fn store_in(dir: &Path, inputs: &InputsKey, reads: &[ReadFile], output: &[u8]) {
-    let key: CacheKey = key::cache_key(inputs, reads);
-    let write = |name: String, bytes: Vec<u8>| {
-        crate::files::write_file::write_whole_atomic(&dir.join(&name), &bytes)
-            .map_err(|e| format!("{name}: {e}"))
-    };
-    let kept = std::fs::create_dir_all(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))
-        .and_then(|()| write(cache::build_name(&key), cache::encode_build(&key, output)))
-        .and_then(|()| {
-            write(
-                cache::deps_name(inputs),
-                cache::encode_deps(inputs, &key, reads),
-            )
-        });
-    match kept {
-        Ok(()) => prune(dir),
-        Err(e) => crate::program_log::log(&format!(
-            "programs::cache: the build could not be kept: {e}"
-        )),
+/// The route of a build of the mod `mod_id`: `request` is the build's input block with what
+/// changes from one version of the course to the next left out (`key::route_key`).
+pub fn route(mod_id: &str, request: &[u8]) -> Route {
+    Route {
+        mod_id: mod_id.to_owned(),
+        key: key::route_key(mod_id, request),
     }
 }
 
-fn prune(dir: &Path) {
+/// One at a time writes to the folder or tidies it: a tidy between the two files of a build
+/// being kept would take the first for a result no list leads to.
+static FOLDER_LOCK: Mutex<()> = Mutex::new(());
+
+/// Keeps a build of `route`: its result, then the list of reads that leads to it, and tidies the
+/// folder. A failure to write is logged and told to the player once: the build is not kept, and
+/// the game goes on.
+pub fn store(route: &Route, inputs: &InputsKey, reads: &[ReadFile], output: &[u8]) {
+    let installed = crate::mods::installed_ids();
+    if let Err(why) = store_in(
+        &folder(),
+        route,
+        inputs,
+        reads,
+        output,
+        installed.as_deref(),
+    ) {
+        crate::notices::notice_own_later(
+            "programs::cache: not kept",
+            rc2k_core::strings::own::id::BUILD_NOT_KEPT,
+            &why,
+        );
+    }
+}
+
+/// The folder tidied by the mods installed now (`cache::to_remove`): at the start, once the mods
+/// have been read.
+pub fn tidy() {
+    let _one = FOLDER_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    tidy_in(&folder(), crate::mods::installed_ids().as_deref());
+}
+
+fn store_in(
+    dir: &Path,
+    route: &Route,
+    inputs: &InputsKey,
+    reads: &[ReadFile],
+    output: &[u8],
+    installed: Option<&[String]>,
+) -> Result<(), String> {
+    let _one = FOLDER_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let key: CacheKey = key::cache_key(inputs, reads);
+    let build_path = dir.join(cache::build_name(&key));
+    let write = |path: &Path, bytes: Vec<u8>| {
+        crate::files::write_file::write_whole_atomic(path, &bytes)
+            .map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let kept = std::fs::create_dir_all(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))
+        .and_then(|()| write(&build_path, cache::encode_build(&key, output)))
+        .and_then(|()| {
+            write(
+                &dir.join(cache::deps_name(inputs)),
+                cache::encode_deps(inputs, &key, route, reads),
+            )
+        });
+    if let Err(why) = &kept {
+        crate::program_log::log(&format!(
+            "programs::cache: the build could not be kept: {why}"
+        ));
+        // A result with no list is of no use, and the room it takes may be what is short.
+        let _ = std::fs::remove_file(&build_path);
+    }
+    tidy_in(dir, installed);
+    kept
+}
+
+/// When a file of the folder was written or last used, as the rule compares them.
+fn modified_millis(meta: &std::fs::Metadata) -> Option<u64> {
+    let since = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    Some(u64::try_from(since).unwrap_or(u64::MAX))
+}
+
+/// Removes from `dir` what `cache::to_remove` lets go of, `installed` being the mods' ids when
+/// they are known. A folder that cannot be listed is left as it is.
+fn tidy_in(dir: &Path, installed: Option<&[String]>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -207,20 +271,32 @@ fn prune(dir: &Path) {
         .flatten()
         .filter_map(|entry| {
             let meta = entry.metadata().ok()?;
-            let modified = meta
-                .modified()
-                .ok()?
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
             Some(Kept {
                 name: entry.file_name().into_string().ok()?,
                 bytes: meta.len(),
-                modified,
+                modified: modified_millis(&meta)?,
             })
         })
         .collect();
-    for name in cache::to_remove(&files) {
-        let _ = std::fs::remove_file(dir.join(name));
+    // A list that cannot be read (damaged, of another format or host revision) is no list.
+    let lists: Vec<Listed> = files
+        .iter()
+        .filter(|file| {
+            cache::is_cache_name(&file.name) && file.name.ends_with(cache::DEPS_EXTENSION)
+        })
+        .filter_map(|file| {
+            let bytes = std::fs::read(dir.join(&file.name)).ok()?;
+            let (inputs, deps) = cache::read_deps(&bytes).ok()?;
+            cache::listed(&file.name, &inputs, &deps)
+        })
+        .collect();
+    for name in cache::to_remove(&files, &lists, installed) {
+        match std::fs::remove_file(dir.join(&name)) {
+            Ok(()) => crate::program_log::log(&format!("programs::cache: {name} let go")),
+            Err(e) => crate::program_log::log(&format!(
+                "programs::cache: {name} could not be removed: {e}"
+            )),
+        }
     }
 }
 
@@ -265,7 +341,15 @@ mod tests {
         let _ = recording.load("files/a/obj0001.ro3", MAX_FILE_BYTES);
         let reads = log.reads();
         assert_eq!(reads.len(), 2);
-        store_in(&dir, &inputs(), &reads, b"the output");
+        store_in(
+            &dir,
+            &route("m", b"r"),
+            &inputs(),
+            &reads,
+            b"the output",
+            None,
+        )
+        .unwrap();
         assert_eq!(
             lookup_in(&dir, &inputs(), &mut files(b"v1"))
                 .as_ref()
@@ -280,69 +364,143 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn a_build_that_is_used_outlives_newer_ones_that_are_not() {
-        let dir = scratch("used");
-        let reads = vec![ReadFile {
+    /// The build of `input` for the route `route_of` of the mod `m`, kept in `dir`.
+    fn keep(dir: &Path, route_of: u8, input: u8, installed: Option<&[String]>) -> InputsKey {
+        let inputs = key::inputs_key(Kind::CourseBuilder, 1, &Digest::of(b"module"), &[input]);
+        store_in(
+            dir,
+            &route("m", &[route_of]),
+            &inputs,
+            &reads(),
+            b"x",
+            installed,
+        )
+        .unwrap();
+        inputs
+    }
+
+    fn reads() -> Vec<ReadFile> {
+        vec![ReadFile {
             path: "programs/data".into(),
             hash: Digest::of(b"v1"),
-        }];
-        let input_of =
-            |n: usize| key::inputs_key(Kind::CourseBuilder, 1, &Digest::of(b"module"), &[n as u8]);
-        // Each build is written an hour after the one before, the last an hour ago.
-        let builds = cache::MOST_BUILDS;
-        let age = |path: &Path, hours: usize| {
-            let then =
-                std::time::SystemTime::now() - std::time::Duration::from_secs(3600 * hours as u64);
-            let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        }]
+    }
+
+    /// Makes the files of the build of `inputs` in `dir` `hours` old.
+    fn age(dir: &Path, inputs: &InputsKey, hours: u64) {
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(3600 * hours);
+        for name in [
+            cache::deps_name(inputs),
+            cache::build_name(&key::cache_key(inputs, &reads())),
+        ] {
+            let file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(dir.join(name))
+                .unwrap();
             file.set_modified(then).unwrap();
-        };
-        for n in 0..builds {
-            store_in(&dir, &input_of(n), &reads, b"x");
-            age(&dir.join(cache::deps_name(&input_of(n))), builds - n);
-            age(
-                &dir.join(cache::build_name(&key::cache_key(&input_of(n), &reads))),
-                builds - n,
-            );
         }
-        // The oldest is used; then one more build than the folder keeps is made.
-        assert!(lookup_in(&dir, &input_of(0), &mut files(b"v1")).is_some());
-        store_in(&dir, &input_of(builds), &reads, b"x");
-        assert!(
-            lookup_in(&dir, &input_of(0), &mut files(b"v1")).is_some(),
-            "the build used last is kept"
-        );
-        assert!(
-            lookup_in(&dir, &input_of(1), &mut files(b"v1")).is_none(),
-            "the one used longest ago went"
-        );
+    }
+
+    fn is_kept(dir: &Path, inputs: &InputsKey) -> bool {
+        lookup_in(dir, inputs, &mut files(b"v1")).is_some()
+    }
+
+    #[test]
+    fn every_routes_build_is_kept_and_a_routes_older_builds_only_as_extras() {
+        let dir = scratch("routes");
+        let ids = ["m".to_owned()];
+        // Twenty routes built once each, long ago.
+        let routes: Vec<InputsKey> = (0..20u8)
+            .map(|n| {
+                let inputs = keep(&dir, n, n, Some(&ids));
+                age(&dir, &inputs, 100 + u64::from(n));
+                inputs
+            })
+            .collect();
+        // One more route built again and again (an editor's edits), each an hour after the last.
+        let edits: Vec<InputsKey> = (0..8u8)
+            .map(|n| {
+                let inputs = keep(&dir, 99, 100 + n, Some(&ids));
+                age(&dir, &inputs, u64::from(8 - n));
+                inputs
+            })
+            .collect();
+        tidy_in(&dir, Some(&ids));
+        assert!(routes.iter().all(|inputs| is_kept(&dir, inputs)));
+        let kept_edits = edits.iter().filter(|inputs| is_kept(&dir, inputs)).count();
+        assert_eq!(kept_edits, 1 + cache::MOST_EXTRAS);
+        assert!(is_kept(&dir, &edits[7]), "the last edit's build");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn a_damaged_file_is_a_miss_and_the_folder_is_kept_to_its_limit() {
+    fn an_older_build_that_is_used_again_is_its_routes_newest() {
+        let dir = scratch("used");
+        let first = keep(&dir, 1, 1, None);
+        age(&dir, &first, 50);
+        let later: Vec<InputsKey> = (0..=cache::MOST_EXTRAS as u8)
+            .map(|n| {
+                let inputs = keep(&dir, 1, 10 + n, None);
+                age(&dir, &inputs, 40 - u64::from(n));
+                inputs
+            })
+            .collect();
+        // The first was pushed out as the extra used longest ago; the rest are there.
+        assert!(!is_kept(&dir, &first));
+        // An undo asks for the oldest of them: the hit makes it the newest, and it outlives
+        // the builds that follow.
+        assert!(is_kept(&dir, &later[0]));
+        for n in 0..cache::MOST_EXTRAS as u8 + 2 {
+            let inputs = keep(&dir, 1, 50 + n, None);
+            age(&dir, &inputs, 30 - u64::from(n));
+        }
+        assert!(!is_kept(&dir, &later[1]));
+        assert!(is_kept(&dir, &later[0]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_build_goes_with_its_mod_but_not_while_the_mods_are_unknown() {
+        let dir = scratch("gone");
+        let inputs = keep(&dir, 1, 1, None);
+        tidy_in(&dir, None);
+        assert!(is_kept(&dir, &inputs));
+        tidy_in(&dir, Some(&["other".to_owned()]));
+        assert!(!is_kept(&dir, &inputs));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_build_that_cannot_be_written_is_told_and_leaves_nothing() {
+        // The folder's place is taken by a file: nothing can be written under it.
+        let parent = scratch("full");
+        std::fs::create_dir_all(&parent).unwrap();
+        let dir = parent.join("taken");
+        std::fs::write(&dir, b"").unwrap();
+        let inputs = key::inputs_key(Kind::CourseBuilder, 1, &Digest::of(b"module"), b"i");
+        let why = store_in(&dir, &route("m", b"r"), &inputs, &reads(), b"x", None).unwrap_err();
+        assert!(why.contains("taken"), "{why}");
+        assert!(!is_kept(&dir, &inputs));
+        let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn a_damaged_file_is_a_miss_and_goes_at_the_next_tidy() {
         let dir = scratch("damage");
-        let reads = vec![ReadFile {
-            path: "programs/data".into(),
-            hash: Digest::of(b"v1"),
-        }];
-        store_in(&dir, &inputs(), &reads, b"the output");
-        let build = dir.join(cache::build_name(&key::cache_key(&inputs(), &reads)));
+        let inputs = keep(&dir, 1, 1, None);
+        let build = dir.join(cache::build_name(&key::cache_key(&inputs, &reads())));
         let mut bytes = std::fs::read(&build).unwrap();
         bytes[30] ^= 0xFF;
         std::fs::write(&build, bytes).unwrap();
-        assert!(lookup_in(&dir, &inputs(), &mut files(b"v1")).is_none());
-        // More builds than the cache keeps: the folder holds no more than its limit.
-        for n in 0..cache::MOST_BUILDS + 3 {
-            let other = key::inputs_key(Kind::CourseBuilder, 1, &Digest::of(b"module"), &[n as u8]);
-            store_in(&dir, &other, &reads, b"x");
-        }
-        let builds = std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().ends_with(".bin"))
-            .count();
-        assert!(builds <= cache::MOST_BUILDS);
+        assert!(!is_kept(&dir, &inputs));
+        // A list that is damaged is no list: it and its result go.
+        let list = dir.join(cache::deps_name(&inputs));
+        let mut bytes = std::fs::read(&list).unwrap();
+        bytes[30] ^= 0xFF;
+        std::fs::write(&list, bytes).unwrap();
+        tidy_in(&dir, None);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

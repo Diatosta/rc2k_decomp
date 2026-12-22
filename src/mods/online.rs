@@ -23,10 +23,35 @@ pub(super) struct Aside {
 }
 
 /// The mods folder as a path on disk.
-fn mods_root() -> Result<PathBuf, String> {
+pub(super) fn mods_root() -> Result<PathBuf, String> {
     crate::files::resolve_path::resolve_unmodded(FOLDER.as_bytes())
         .map(|root| crate::files::host_path(&root))
         .map_err(|e| format!("the mods folder is not known: {}", e.0))
+}
+
+/// The ids of every mod installed under `root`, the mods folder: the player's own, switched on
+/// or not, checked or refused, and the ones hosts sent that are still kept. Why not, when a
+/// folder cannot be listed: what is installed is then not known.
+pub(super) fn installed_ids_at(root: &Path) -> Result<Vec<String>, String> {
+    let mut ids = super::scan::names(root)?;
+    let received = root.join(mod_sync::RECEIVED_ROOT);
+    match std::fs::read_dir(&received) {
+        Ok(hosts) => {
+            for host in hosts.flatten().filter(|host| host.path().is_dir()) {
+                ids.extend(super::scan::names(&host.path())?);
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(format!(
+                "the folder {} cannot be listed: {e}",
+                received.display()
+            ));
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
 }
 
 /// The folder of the host `key`'s mods on disk.
@@ -833,6 +858,32 @@ mod tests {
     }
 
     /// A host joined again counts as used then, whenever its mods were written.
+    #[test]
+    fn the_mods_installed_are_the_players_and_the_ones_hosts_sent() {
+        let root = scratch("installed");
+        for folder in [
+            "own",
+            "refused",
+            ".received/h1/sent",
+            ".received/h2/other",
+            ".hidden",
+        ] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        std::fs::write(root.join("packed.zip"), b"").unwrap();
+        std::fs::write(root.join("notes.txt"), b"").unwrap();
+        std::fs::write(root.join(".received/h1/.used"), b"").unwrap();
+        assert_eq!(
+            installed_ids_at(&root).unwrap(),
+            ["other", "own", "packed", "refused", "sent"]
+        );
+        // No mods folder at all: nothing is installed, and that is known.
+        assert!(installed_ids_at(&root.join("none")).unwrap().is_empty());
+        // A folder that cannot be listed: not known.
+        assert!(installed_ids_at(&root.join("notes.txt")).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_hosts_folder_is_as_old_as_its_last_use() {
         let all = scratch("hosts_used");
