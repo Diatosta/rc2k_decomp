@@ -207,6 +207,9 @@ reports a call's cost in them the same way. That rate is the lowest measured on 
 program has at least as much room on a desktop as elsewhere, usually much more (most code runs two to four of the
 interpreter's instructions for one operator, painting with bulk memory instructions about one): test a program near
 an allowance on a build of the other kind (`RC2K_PROGRAM_ENGINE=interpreter` on a desktop build). Between a course build's slices the game looks at the clock and at the player's cancel.
+Making a program's instance copies its data into its memory, and that is counted too, as `memory.init` would be, on
+every system and either engine, against an allowance of at least 50 million: far more than any module's data takes (a
+megabyte of it takes less than 2 million).
 
 ### Reads, log, queries, input
 
