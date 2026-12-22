@@ -10,6 +10,8 @@ A point of a road line may be a **Square junction corner** in place of a bend: a
 
 The road runs **straight** to the point and turns there at a **square corner**: the outer edge of the road, its verge and its ground turn at a sharp mitre. A side road that starts at the point makes a literal **T**, with the crossing road straight across.
 
+![A road that turns at a square junction corner, seen from above: its outer edge turns sharply and a side road goes straight on from the corner](images/junction-square-corner.png)
+
 - Any turn up to about 137 degrees is laid. The bend radius rule (half width plus 1 m) does not apply.
 - The legs next to the point are made straight for as far as the corner reaches (about the road's half width, its verge, the kerb radius and a few metres). You may draw them curving: the corner straightens the centre line there and blends it into the drawn curve without a kink, and the road still passes through every point.
 - A point too near the corner for that is refused, naming it and how many metres from the junction it must be at the least.
@@ -79,6 +81,10 @@ Apply builds all the stage's road lines together. A road line with under two poi
 ### Where roads meet
 
 Where a secondary road meets or crosses another road, a **junction** is made. The roads end at lines across them a little before the place, and one middle piece is laid between those lines (see [How a junction is laid](#how-a-junction-is-laid)). The faces of the roads and of the middle share their corner points, so there is no step and no seam; the main road's route is unchanged; no place has two roads over it.
+
+![A side road ending square on another road: the two roads' faces and one middle piece join with no seam, and the kerbs go round both corners](images/junction-t.png)
+
+![A side road leaving another road at a slant: the middle piece reaches along both roads to where their edges have parted](images/junction-slanting.png)
 
 | To make a road | Draw it |
 | --- | --- |

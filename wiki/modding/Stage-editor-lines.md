@@ -32,6 +32,8 @@ A point is a **corner** or a **curve**. The line curves through a curve point (a
 
 The line being edited is yellow and its points are numbered. The other lines are light blue with a dark edge, so they show over a pale reference picture too.
 
+![The Lines tool over a junction: the road line being edited drawn in yellow with its points, another road line in light blue with a dark edge](images/lines-tool-roads.png)
+
 ### Grabbing points with G
 
 With one point or several chosen, **G** grabs them as it grabs faces in the Move tool. They follow the mouse over the level plane through the first point.
