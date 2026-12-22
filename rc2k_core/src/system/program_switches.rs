@@ -122,11 +122,15 @@ pub(crate) fn parse_size(text: &str) -> Option<(u32, u32)> {
     (SIZE_RANGE.contains(&w) && SIZE_RANGE.contains(&h)).then_some((w, h))
 }
 
+/// The latest time `--from` and `--to` take, in seconds: the end of the longest replay the
+/// program holds (its blocks are a second each).
+pub(crate) const LATEST_SECONDS: u32 = crate::race::replay_v2::MOST_BLOCKS;
+
 /// A time as `--from` and `--to` give it, in seconds with up to two decimals, as hundredths of a
-/// second; a replay holds at most 90 minutes, so a time is under 600 seconds.
+/// second; from 0 to `LATEST_SECONDS` (whose hundredths a `u32` holds).
 pub(crate) fn parse_seconds(text: &str) -> Option<u32> {
     let seconds: f64 = text.trim().parse().ok()?;
-    (seconds.is_finite() && (0.0..600.0).contains(&seconds))
+    (seconds.is_finite() && (0.0..=f64::from(LATEST_SECONDS)).contains(&seconds))
         .then(|| (seconds * 100.0).round() as u32)
 }
 
@@ -226,7 +230,9 @@ impl Switches {
                 );
             } else if key == "from" || key == "to" {
                 let cs = parse_seconds(&value).ok_or_else(|| {
-                    format!("--{key} {value}: a time in seconds, like 90 or 12.5, is wanted")
+                    format!(
+                        "--{key} {value}: a time in seconds from 0 to {LATEST_SECONDS}, like 90 or 12.5, is wanted"
+                    )
                 })?;
                 if key == "from" {
                     found.from_cs = Some(cs);
@@ -442,6 +448,14 @@ mod tests {
         assert_eq!((s.from_cs, s.to_cs), (Some(1250), Some(9000)));
         assert!(Switches::from_args(&["--from", "-1"]).is_err());
         assert!(Switches::from_args(&["--to", "soon"]).is_err());
+        // A long course's replay: a part half an hour in, and the last second a replay can hold.
+        let s = Switches::from_args(&["--from", "1706.00", "--to", "1712"]).unwrap();
+        assert_eq!((s.from_cs, s.to_cs), (Some(170_600), Some(171_200)));
+        let last = LATEST_SECONDS.to_string();
+        let s = Switches::from_args(&["--to", last.as_str()]).unwrap();
+        assert_eq!(s.to_cs, Some(LATEST_SECONDS * 100));
+        let past = (LATEST_SECONDS + 1).to_string();
+        assert!(Switches::from_args(&["--to", past.as_str()]).is_err());
         let s = Switches::from_args(&["--hud", "31,0"]).unwrap();
         assert_eq!(s.hud_bits, Some([31, 0]));
         assert!(Switches::from_args(&["--hud", "31"]).is_err());

@@ -56,7 +56,10 @@ description, length, surfaces, temperature and start time too unless its `stage.
   (a forward stage backwards, a reverse one forwards), as the game's arcade drives its own stages the other way
   round. The cheat that turns the arcade's stages round turns them back.
 - Winning or losing it ends the event, as the game's last level does. A lost one can be retried first.
-- Its rivals and start shares are those of the game's arcade level of the rally its first stage is in, and its clock the game's, unless the rally's file sets the number of rivals, their pace or a share of the clock (`[arcade]`, see [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)).
+- It is won in first place at the end of its last stage, as the game's levels are. A won level plays the winning
+  tune and ends on the game's words for a completed level (it has no ending scene); a lost one plays the losing
+  tune and ends on the words for a lost level.
+- Its rivals and start shares are those of the game's arcade level of the rally its first stage is in, and its clock the game's, unless the rally's file sets the number of rivals (3 to 89), their pace or a share of the clock (`[arcade]`, see [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)).
 
 ### A rally of one to six stages
 

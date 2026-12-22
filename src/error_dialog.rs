@@ -133,6 +133,8 @@ pub(super) fn show_pending() {
 /// An error that ends the program: shown with "Quit" when the dialog can be, and returns after
 /// the player has answered. The caller ends the program as it did before.
 pub fn fatal(text: &str) {
+    // A render for another program: that program tells it.
+    crate::video::note_refusal(text);
     if let Some(o) = ready()
         && show(o, DIALOG_ERROR, text, &[Way::Quit], 0, 0).is_none()
         && !text.is_empty()

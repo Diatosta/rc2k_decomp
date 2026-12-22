@@ -147,7 +147,7 @@ pub fn run(o: Owners<'static>, render: &Render) {
         Ended::Failed(why) => {
             match &problems.encoder {
                 Some(first) => say(id::RENDER_ENCODER_FAILED, first),
-                None => say(id::RENDER_FAILED, &why),
+                None => say(id::RENDER_FAILED, &problems.failure(&why)),
             }
             if redone {
                 say(id::RENDER_ENCODER_REDONE, "");
@@ -168,11 +168,31 @@ struct Problems {
     encoder: Option<String>,
     /// The sound could not be joined.
     sound: bool,
+    /// The child ended at once, refusing what it was asked or with a fatal error: its words.
+    refused: Option<String>,
+    /// The notices the child posted, in order (no dialog shows them there).
+    notices: Vec<String>,
 }
 
 impl Problems {
     fn read(render: &Render) -> Self {
         Self::parse(&std::fs::read_to_string(render.problems_file()).unwrap_or_default())
+    }
+
+    /// Why a render failed, in the child's own words where it gave them (its notices, then its
+    /// refusal), else `ended` (how it ended).
+    fn failure(&self, ended: &str) -> String {
+        let words: Vec<&str> = self
+            .notices
+            .iter()
+            .chain(&self.refused)
+            .map(String::as_str)
+            .collect();
+        if words.is_empty() {
+            ended.to_owned()
+        } else {
+            words.join("\n")
+        }
     }
 
     fn parse(text: &str) -> Self {
@@ -183,6 +203,8 @@ impl Problems {
                 "no_ffmpeg" => problems.no_ffmpeg = Some(detail.to_owned()),
                 "encoder" => problems.encoder = Some(detail.to_owned()),
                 "sound" => problems.sound = true,
+                crate::video::REFUSED => problems.refused = Some(detail.to_owned()),
+                crate::video::NOTICE => problems.notices.push(detail.to_owned()),
                 _ => {}
             }
         }
@@ -522,6 +544,30 @@ mod tests {
         assert_eq!(read.encoder.as_deref(), Some("No such device"));
         assert!(read.sound);
         assert_eq!(Problems::parse(""), Problems::default());
+        let refused = Problems::parse("refused\t--to 9e9: a time in seconds is wanted\n");
+        assert_eq!(
+            refused.refused.as_deref(),
+            Some("--to 9e9: a time in seconds is wanted")
+        );
+    }
+
+    #[test]
+    fn a_failed_render_says_the_childs_own_words() {
+        // Only an exit status: that is what is said.
+        assert_eq!(
+            Problems::default().failure("the render ended with exit status: 2"),
+            "the render ended with exit status: 2"
+        );
+        // A replay the child could not play: its notice first, then its refusal.
+        let read = Problems::parse(
+            "notice\tThis replay cannot be played here: the mod differs.\n\
+             refused\tWhat the command line asked for cannot start: replay r: it could not be read through\n",
+        );
+        assert_eq!(
+            read.failure("the render ended with exit status: 1"),
+            "This replay cannot be played here: the mod differs.\n\
+             What the command line asked for cannot start: replay r: it could not be read through"
+        );
     }
 
     use super::*;
@@ -572,6 +618,22 @@ mod tests {
         let parsed = rc2k_core::system::program_switches::Switches::from_args(&args).unwrap();
         assert_eq!(parsed.from_cs, Some(1250));
         assert_eq!(parsed.size, Some((2560, 1440)));
+    }
+
+    #[test]
+    fn a_part_past_ten_minutes_is_taken_by_the_child() {
+        // A long course's replay: the part half an hour in is passed and read back whole.
+        let args = Render {
+            from: Some(170_600),
+            to: Some(171_200),
+            ..render()
+        }
+        .arguments();
+        let parsed = rc2k_core::system::program_switches::Switches::from_args(&args).unwrap();
+        assert_eq!(
+            (parsed.from_cs, parsed.to_cs),
+            (Some(170_600), Some(171_200))
+        );
     }
 
     #[test]
