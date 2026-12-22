@@ -760,6 +760,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     let spare = crate::race::program_course::spare_points().min(image.points.len());
     let own = image.points.len() - spare;
     image.points.truncate(own);
+    // The stage's per-place times are those of the course as it is saved.
+    let opened_places = rc2k_core::stage_edit::check::timing(&image);
     // A stage of a mod saved with lines opens as it was: the course without what its lines made,
     // and the list that adds it (and takes away what they cut) over it.
     let mut kept_lines = None;
@@ -860,7 +862,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         stage,
         target: target.clone(),
         form: NewStageForm::default(),
-        details: super::details_ui::State::of(&opening.details),
+        details: super::details_ui::State::of(&opening.details).made_for(opened_places.as_deref()),
         details_save: false,
         pictures: Default::default(),
         measure: Default::default(),
@@ -1748,18 +1750,25 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
     }
 }
 
-/// The stage's details written into its manifest.
+/// The stage's details written into its manifest, fitted to the course it has on the disk.
 fn save_details(editor: &Editor) -> Result<String, String> {
     let Target::Stage(stage) = &editor.target else {
         return Err("only a stage of a mod has details to save".to_owned());
     };
-    super::save::save_details(
+    let course = super::save::saved_course(&editor.mod_id, &stage.name)?;
+    let (details, left_out) = super::details_ui::details_to_save(editor, &course)?;
+    let done = super::save::save_details(
         &editor.mod_id,
         &stage.name,
         &stage.display,
         editor.stage,
-        &super::details_ui::details_of(editor)?,
-    )
+        &details,
+        &course,
+    )?;
+    Ok(match left_out {
+        Some(left) => format!("{done}; {}", left.text()),
+        None => done,
+    })
 }
 
 /// The editor made to work on `file`, the course of the stage of a mod it has just saved: the

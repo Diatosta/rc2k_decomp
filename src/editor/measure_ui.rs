@@ -396,6 +396,11 @@ fn finish(editor: &mut Editor, done: Vec<ClassRun>) {
         Err(why) => editor.measure.failed = Some(why),
         Ok(m) => match editor.details.fill_from_measure(&m, editor.stage) {
             Ok(()) => {
+                // The times are made for the course's timed places as they are now.
+                editor.details.times_places = None;
+                editor
+                    .details
+                    .follow_places(rc2k_core::stage_edit::check::timing(&editor.image).as_deref());
                 // Kept at once: the measure is of the saved stage, and the details are saved
                 // with it.
                 editor.details_save = true;

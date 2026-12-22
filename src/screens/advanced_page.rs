@@ -321,6 +321,8 @@ const DESCRIPTION_LINES: usize = 3;
 
 /// The most characters of a note under the rows (the page is 800 pixels wide).
 const NOTE_CHARS: usize = 78;
+/// The most lines a mod's page gives what was left out of its files.
+const LEFT_OUT_LINES: usize = 3;
 
 /// The mods' part `n`: each mod's place, name and version with its state in the names' column;
 /// under the rows the reasons of the refused ones, then what the keys do.
@@ -1046,6 +1048,12 @@ fn draw_mod_settings(
     if let crate::mods::Status::Refused(why) = &row.status {
         let note = format!("{}: {why}", row.id);
         notes.push(crate::files::ansi_bytes(&shorten(&note, NOTE_CHARS)));
+    }
+    // What was left out of the mod's files, the first of them in full.
+    if let Some(why) = row.left_out.first() {
+        for line in wrap_note(why, NOTE_CHARS, LEFT_OUT_LINES) {
+            notes.push(crate::files::ansi_bytes(&line));
+        }
     }
     notes.push(own(if pieces.is_empty() {
         id::MODS_SETTINGS_HELP

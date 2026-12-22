@@ -415,6 +415,7 @@ delete = "Delete all saved games, replays, best times and settings? This cannot 
 mods_defaults_title = "Back to the defaults"
 course_no_map = "A course a mod built has no map of its own: its stage page shows the first stage's picture and its race the first stage's map ({})."
 mod_picture_lost = "A picture of a mod cannot be used and the game's own is shown instead: {}. Switch that mod off in the mods menu."
+mod_parts_left_out = "The mod {} is on with parts of its files left out, which no longer fit what they go with: its page in the mods menu says which and why."
 mods_defaults_ask = "Set every setting and HUD choice of this mod back to its default?"
 delete_title = "Delete all saved data"
 yes = "Yes"

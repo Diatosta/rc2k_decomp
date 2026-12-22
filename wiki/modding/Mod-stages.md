@@ -174,7 +174,18 @@ at = [1700, 3500, 5200]
 - `gap` without `fastest`: `` `[times]`: `gap` is the step after `fastest`, which is not there ``
 - A rival past the 90, or set twice, or a row of another length than the others.
 - A rival whose finish is before the one above it: `` `[times]`: rival 3's finish (4787) is before rival 2's (6000): ... ``
-- A table that does not fit the stage's course (read with the mod, not when the stage is raced): `` `[times]`: `fastest` has 4 times and the stage has 3 timed places (its splits and its finish) ``. A course whose timed places lie at one point (a leg of no length) is refused too.
+- A course whose timed places lie at one point (a leg of no length) is refused.
+
+**Times made for other splits are left out, not refused.** The rows by timed place (`fastest` with `gap` and the
+`[[times.rival]]` rows), the arcade clock (`[arcade]`) and the measured runs (`[measured]`) are each made for the
+splits the course had then. When the mod is read and one of them is for another number of timed places than the course
+has now (the splits were changed after the stage was timed), that one is left out: the stage is raced with its fitted
+times there, as a stage that sets none, the mod stays on, and the player is told by a notice naming the mod; the mod's
+page in the mods menu and the log give the file and the reason:
+`` track_mod left out: stages/mod-track/stage.toml: the rivals' times (`fastest`, `gap`, `[[times.rival]]`), the measured runs (`[measured]`) left out: they are for 14 timed places and the stage has 6 (the splits changed); the stage has its fitted times instead: time the stage again (Stage details) ``.
+The class times stay (they are for the whole stage). The stage editor does not write such a stage: its save leaves
+them out itself ([Stage details](Stage-editor-stages#stage-details)). A table that is wrong whatever the splits (times
+that do not rise, a rival's finish before the one above it) still refuses the mod.
 
 ### What the stage editor timed (`[measured]`)
 
@@ -225,7 +236,7 @@ start = 70
 extensions = [45, 60]
 ```
 
-This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the arcade race starts, against the splits the stage's course really has: a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. A rally's arcade level may scale whatever clock its stages have (`clock` in the rally's `[arcade]`, [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)). The stage editor's Stage details window shows and sets it ([Stage editor](Stage-editor-stages#stage-details)).
+This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the mod is read, against the splits the stage's course has: a clock made for other splits is left out, as the rows by timed place are (above), and the stage has its base's pace over its own legs; when the arcade race starts the count is checked again, and a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. A rally's arcade level may scale whatever clock its stages have (`clock` in the rally's `[arcade]`, [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)). The stage editor's Stage details window shows and sets it ([Stage editor](Stage-editor-stages#stage-details)).
 
 - A number out of range: `` `[arcade]`: `start` is 0: a time is 1 to 999 seconds ``
 - More than 14 extensions: `` `[arcade]`: `extensions` has 15 numbers: a stage has at most 14 splits ``
@@ -449,8 +460,11 @@ next checkpoints' slots when they are many.
   its `to`.
 - A note says at most 12 words; a direction has at most 4094 notes (the game's tables).
 
-The file is checked against the course when the mod is read: a file that is not right, or a note the route cannot take,
-refuses the whole mod with the note's direction and number ([Why a mod is refused](Mod-refusals#stages)).
+The file is checked against the course when the mod is read: a file that is not right refuses the whole mod
+([Why a mod is refused](Mod-refusals#stages)). A direction whose notes the route cannot take (notes written for the road
+before it was changed) is left out, the mod staying on: the stage is driven with its course's own calls that way, and the
+notice, the mod's page and the log say which direction and why (`` stages/<id>/pacenotes.toml: the forward notes left out
+(the stage is driven with the course's own): note 3: `at` 1900 m is past the route's end, 1800 m from the start line ``).
 
 ## The edit list
 

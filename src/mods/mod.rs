@@ -92,6 +92,8 @@ pub struct Row {
     /// The language code the mod's texts are shown in when the game's language is not among the
     /// mod's (`rc2k_core::mods::texts`); none when they are the player's or the mod has none.
     pub texts_in: Option<String>,
+    /// What of the mod's files was left out, each with its file and why (`Accepted::left_out`).
+    pub left_out: Vec<String>,
 }
 
 /// The values the settings of the accepted mods have, by the mod's id (a mod with no settings
@@ -696,6 +698,7 @@ pub fn start() {
     let chosen = chosen_by(&folders, &in_play, &values);
     for row in rows_of(&folders, &in_play, &chosen.ids, &chosen.left_out) {
         log(&describe(&row));
+        tell_left_out(&row);
     }
     if !chosen.overlay.is_empty() {
         log(&format!(
@@ -861,6 +864,22 @@ fn log_programs(folders: &[Folder]) {
     }
 }
 
+/// The parts of the mod of `row` that were left out, each in the log, and the player told once
+/// for the run (for what is left out) when the mod is on.
+fn tell_left_out(row: &Row) {
+    for why in &row.left_out {
+        log(&format!("{} left out: {why}", row.id));
+    }
+    if !row.left_out.is_empty() && row.status == Status::On {
+        crate::notices::notice_with_once(
+            // Told again when what is left out changes (an edit of the mod since).
+            &format!("mod parts left out {} {}", row.id, row.left_out.join("\n")),
+            rc2k_core::strings::own::id::MOD_PARTS_LEFT_OUT,
+            &row.id,
+        );
+    }
+}
+
 /// The log line of a mod's result.
 fn describe(row: &Row) -> String {
     let version = row.version.map_or(String::new(), |v| format!(" {v}"));
@@ -947,11 +966,16 @@ fn rows_of(
                     .map(|shown| shown.code.clone()),
                 _ => None,
             };
+            let left_out = match folder {
+                Some(Folder { result: Ok(m), .. }) => m.left_out.clone(),
+                _ => Vec::new(),
+            };
             Row {
                 settings,
                 hud_pieces,
                 programs,
                 texts_in,
+                left_out,
                 id: entry.id.clone(),
                 name,
                 version,
@@ -2604,6 +2628,10 @@ pub fn rescan_switching_on(o: Owners<'static>, on: &[String]) -> Result<(), Refu
         (chosen_by(&s.folders, &s.list, &values), content)
     };
     let put = put_in_force(Reach::Menus(o), chosen, content);
+    // A mod the editor saved into may have parts left out now (its stage's splits changed).
+    for row in rows() {
+        tell_left_out(&row);
+    }
     // Reading the mods again is the player's way to try a stopped program once more.
     crate::programs::session::retry_stopped();
     put
