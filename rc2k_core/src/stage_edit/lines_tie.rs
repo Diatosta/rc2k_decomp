@@ -5,14 +5,20 @@
 //! it when it is applied (`retie`). On both sides the line is two runs: the right side's, then the
 //! left side's, each walked the way the road runs.
 //!
-//! The rule at the places a line may not run: where a road that meets this one takes its mouth,
-//! and where the road makes a ford, the line is cut (the line stops short of the place and goes on
-//! beyond it), so that a wall never stands across a junction or in the water. A stretch left
-//! between two such places that is shorter than `LEAST_PIECE` is left out too.
+//! The rule at the places a line may not run: where a road that meets this one on the line's side
+//! takes its mouth, and where the road makes a ford, the line is cut (it stops short of the place
+//! and goes on beyond it), so that a wall never stands across a road or in the water. On the side
+//! no road leaves the line goes on along the road's edge. At a junction the line stops where the
+//! corner begins to turn, at the line's own way out (`tie_corner`); a line that goes round the
+//! corners (`Tie::round`) follows each corner round to the road that leaves there, and ends in the
+//! corner's middle where a line of its kind tied to that road goes round the corner too (its mate),
+//! else where the corner ends on that road. A stretch left between two such places that is shorter
+//! than `LEAST_PIECE` is left out too.
 
 use super::EditError;
-use super::lines::{LinePoint, MOST_POINTS};
-use super::road_line::{RoadSide, TieRoad};
+use super::lines::{Line, LinePoint, MOST_POINTS};
+use super::road_line::{RoadSide, TieRoad, V2};
+use super::tie_corner::{Corner, CornerPath};
 use serde::{Deserialize, Serialize};
 
 /// Millimetres in a metre.
@@ -112,10 +118,15 @@ pub struct Tie {
     pub from: i32,
     pub to: i32,
     pub distance: i32,
+    /// Whether the line goes round the corners of the junctions on its side (`retie`); else it
+    /// stops where each corner begins to turn. A file that does not name it does not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub round: bool,
 }
 
 impl Tie {
-    /// A tie along the whole of a road of `length` metres, `distance` millimetres from its edge.
+    /// A tie along the whole of a road of `length` metres, `distance` millimetres from its edge,
+    /// going round the junctions' corners.
     pub fn along_all(road: u32, side: impl Into<TieSide>, length: f64, distance: i32) -> Self {
         Self {
             road,
@@ -123,7 +134,13 @@ impl Tie {
             from: 0,
             to: (length * MM).floor() as i32,
             distance,
+            round: true,
         }
+    }
+
+    /// Whether the tie's stretch holds the way `way` (metres) of its road.
+    fn holds(&self, way: f64) -> bool {
+        (f64::from(self.from) / MM..=f64::from(self.to) / MM).contains(&way)
     }
 
     /// Why the tie cannot be worked out, if it cannot.
@@ -153,10 +170,93 @@ pub struct Tied {
     pub notes: Vec<String>,
 }
 
-/// The points of a line tied by `tie` to `road` (the line's name `label`): a point every
-/// `STEP` metres along each piece of the stretch the cuts leave, the first point of a piece after the
-/// first marked as the start of a new run. The stretch must lie on the road.
-pub fn retie(tie: &Tie, road: &TieRoad, label: &str) -> Result<Tied, EditError> {
+/// The ties of the lines that may meet `line`'s at a junction's corner: the other lines of its kind
+/// (walls with walls, poles with poles) tied to a road and going round the corners.
+pub fn mates(lines: &[Line], line: &Line) -> Vec<Tie> {
+    let kind = std::mem::discriminant(&line.spec);
+    lines
+        .iter()
+        .filter(|l| l.id != line.id && std::mem::discriminant(&l.spec) == kind)
+        .filter_map(|l| l.tie)
+        .filter(|t| t.round)
+        .collect()
+}
+
+/// The lines of `lines` that may meet line `id` at a corner (`mates`, its own kind going round the
+/// corners), laid again for the ties as they are now: a tie changed or a line taken away changes
+/// where its mates end. `road_of` gives a road line's worked road. The numbers of the lines whose
+/// points changed are answered, and what could not be laid again (the line keeps its points).
+pub fn retie_mates<'a>(
+    lines: &mut [Line],
+    kind: &super::lines::Spec,
+    road_of: impl Fn(u32) -> Option<&'a TieRoad>,
+) -> (Vec<u32>, Vec<String>) {
+    let kind = std::mem::discriminant(kind);
+    let all = lines.to_vec();
+    let (mut changed, mut told) = (Vec::new(), Vec::new());
+    for line in lines.iter_mut() {
+        let Some(tie) = line.tie.filter(|t| t.round) else {
+            continue;
+        };
+        if std::mem::discriminant(&line.spec) != kind {
+            continue;
+        }
+        let Some(road) = road_of(tie.road) else {
+            continue;
+        };
+        match retie(&tie, road, &line.label(), &mates(&all, line)) {
+            Ok(tied) if tied.points != line.points => {
+                line.points = tied.points;
+                changed.push(line.id);
+            }
+            Ok(_) => {}
+            Err(why) => told.push(why.0),
+        }
+    }
+    (changed, told)
+}
+
+/// How a piece of a line along the road ends at a junction's corner: the corner, the line's arm of
+/// it, and the way round it.
+struct AtCorner {
+    path: CornerPath,
+    /// The line's own arm of the corner (0 the first round the junction).
+    own: usize,
+    /// Whether a mate goes round the corner from the other arm (the line ends in the middle), or
+    /// the other arm is the line's own road on its own side (a square corner of its own: it goes on
+    /// round).
+    mate: bool,
+    through: bool,
+}
+
+impl AtCorner {
+    /// The places the line turns by, leaving its road (`leaving`) or coming onto it, in the order
+    /// the line runs.
+    fn turn(&self, leaving: bool) -> Vec<V2> {
+        let turn = &self.path.turn;
+        let middle = self.path.middle();
+        // The corner's places from the line's own arm outwards.
+        let mut own: Vec<V2> = if self.own == 0 {
+            turn.clone()
+        } else {
+            turn.iter().rev().copied().collect()
+        };
+        if self.mate {
+            own.truncate(middle + 1);
+        }
+        if !leaving {
+            own.reverse();
+        }
+        own
+    }
+}
+
+/// The points of a line tied by `tie` to `road` (the line's name `label`), `mates` the ties of
+/// the lines of its kind that go round the corners (`mates`): a point every `STEP` metres along
+/// each piece of the stretch the cuts leave, the corners as `Tie::round` says, the first point of
+/// a piece that does not run on from the one before marked as the start of a new run. The stretch
+/// must lie on the road.
+pub fn retie(tie: &Tie, road: &TieRoad, label: &str, mates: &[Tie]) -> Result<Tied, EditError> {
     if let Some(why) = tie.problem(label) {
         return Err(EditError::new(why));
     }
@@ -168,10 +268,145 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str) -> Result<Tied, EditError> 
         )));
     }
     let to = to.min(road.length());
+    let distance = f64::from(tie.distance) / MM;
+    let (mut cut, mut short) = (0, 0);
+    let mut points: Vec<LinePoint> = Vec::new();
+    let place = |at: V2, gap: bool, points: &mut Vec<LinePoint>| {
+        let mut point = LinePoint::new((at[0] * MM).round() as i32, (at[1] * MM).round() as i32);
+        // A run after the line's first starts with a gap.
+        point.gap = gap && !points.is_empty();
+        if points
+            .last()
+            .is_none_or(|p| (p.x, p.z) != (point.x, point.z))
+        {
+            points.push(point);
+        }
+    };
+    for &side in tie.side.sides() {
+        let cuts = road.cuts(side);
+        let corners = road.corners_on(side);
+        // The corner a cut ends a piece at (the line arrives along its road) or starts one at.
+        let corner_at = |a: f64, b: f64, arriving: bool| -> Option<AtCorner> {
+            let wanted = if arriving { -1.0 } else { 1.0 };
+            corners
+                .iter()
+                .filter(|(c, k)| {
+                    let (_, _, outward) = c.arm(*k);
+                    outward == wanted && (a - 1.0e-6..=b + 1.0e-6).contains(&c.meets(*k))
+                })
+                .find_map(|&(c, k)| at_corner(c, k, tie, mates, distance))
+        };
+        let (pieces, cuts_here) = pieces_between(cuts.clone(), from, to);
+        cut += cuts_here;
+        // Each piece with how it ends at either end: (from, to, the corner it starts at, the
+        // corner it ends at).
+        let mut laid: Vec<(f64, f64, Option<AtCorner>, Option<AtCorner>)> = Vec::new();
+        for (p, q) in pieces {
+            let before = cuts.iter().find(|c| (c.1 - p).abs() < 1.0e-9);
+            let after = cuts.iter().find(|c| (c.0 - q).abs() < 1.0e-9);
+            let start = before.and_then(|&(a, b)| corner_at(a, b, false));
+            let end = after.and_then(|&(a, b)| corner_at(a, b, true));
+            let own_way = |c: &AtCorner| c.path.ends[c.own];
+            let p = start.as_ref().map_or(p, |c| own_way(c).max(from));
+            let q = end.as_ref().map_or(q, |c| own_way(c).min(to));
+            if q - p < LEAST_PIECE {
+                short += 1;
+                continue;
+            }
+            laid.push((p, q, start, end));
+        }
+        if laid.is_empty() {
+            return Err(EditError::new(format!(
+                "{label}: nothing of the stretch from {from:.1} m to {to:.1} m on the road's {} is left outside the mouths of the roads that meet its road and its fords: tie it along another stretch",
+                side.label()
+            )));
+        }
+        let mut runs_on = false;
+        for (p, q, start, end) in &laid {
+            let mut gap = !runs_on;
+            if let Some(c) = start.as_ref().filter(|_| tie.round && !runs_on) {
+                for at in c.turn(false) {
+                    place(at, gap, &mut points);
+                    gap = false;
+                }
+            }
+            let count = ((q - p) / STEP).ceil().max(1.0) as usize;
+            for k in 0..=count {
+                let way = p + (q - p) * k as f64 / count as f64;
+                place(road.place(side, way, distance), gap, &mut points);
+                gap = false;
+            }
+            runs_on = false;
+            if let Some(c) = end.as_ref().filter(|_| tie.round) {
+                for at in c.turn(true) {
+                    place(at, false, &mut points);
+                }
+                runs_on = c.through;
+            }
+        }
+    }
+    // A line holds so many points and no more: a tie that would make more is refused, for the
+    // line could be saved and then not be read again.
+    if points.len() > MOST_POINTS {
+        return Err(EditError::new(format!(
+            "{label}: tied from {from:.1} m to {to:.1} m along its road it would have {} points, a line holds {MOST_POINTS}: tie it along a shorter stretch (two lines can share the road)",
+            points.len()
+        )));
+    }
+    let mut notes = Vec::new();
+    if cut > 0 {
+        notes.push(format!(
+            "{label}: cut at {cut} junction mouth(s) or ford(s) on its side(s) of its road, it stands on both sides and not in them"
+        ));
+    }
+    if short > 0 {
+        notes.push(format!(
+            "{label}: {short} piece(s) shorter than {LEAST_PIECE} m left out between the cuts"
+        ));
+    }
+    Ok(Tied { points, notes })
+}
+
+/// How the line tied by `tie` (`distance` metres out) meets corner `corner` at its arm `own`, with
+/// `mates` the ties that may go round it from the other arm. `None` where the corner's lines do not
+/// cross near the junction (the line is cut at the mouth as it is).
+fn at_corner(
+    corner: &Corner,
+    own: usize,
+    tie: &Tie,
+    mates: &[Tie],
+    distance: f64,
+) -> Option<AtCorner> {
+    let other = 1 - own;
+    let (road, side, _) = corner.arm(other);
+    let through = road == tie.road && tie.side.takes(side) && tie.holds(corner.meets(other));
+    // (Only a line that goes round the corners meets another there.)
+    let mate = (!through && tie.round)
+        .then(|| {
+            mates
+                .iter()
+                .find(|m| m.road == road && m.side.takes(side) && m.holds(corner.meets(other)))
+        })
+        .flatten();
+    let mut distances = [distance; 2];
+    if let Some(m) = mate {
+        distances[other] = f64::from(m.distance) / MM;
+    }
+    let path = corner.path(distances)?;
+    Some(AtCorner {
+        path,
+        own,
+        mate: mate.is_some(),
+        through,
+    })
+}
+
+/// The pieces of the stretch `from` .. `to` that `cuts` (ascending, apart) leave, and how many of
+/// the cuts fall on it.
+fn pieces_between(cuts: Vec<(f64, f64)>, from: f64, to: f64) -> (Vec<(f64, f64)>, usize) {
     let mut pieces: Vec<(f64, f64)> = Vec::new();
-    let mut s = from;
-    let mut cut = 0;
-    for (a, b) in road.cuts() {
+    let (mut s, mut cut) = (from, 0);
+    for (a, b) in cuts {
         if b <= s || a >= to {
             continue;
         }
@@ -184,52 +419,7 @@ pub fn retie(tie: &Tie, road: &TieRoad, label: &str) -> Result<Tied, EditError> 
     if s < to {
         pieces.push((s, to));
     }
-    let (kept, short): (Vec<_>, Vec<_>) =
-        pieces.into_iter().partition(|p| p.1 - p.0 >= LEAST_PIECE);
-    if kept.is_empty() {
-        return Err(EditError::new(format!(
-            "{label}: nothing of the stretch from {from:.1} m to {to:.1} m is left outside the mouths of the roads that meet its road and its fords: tie it along another stretch"
-        )));
-    }
-    // A line holds so many points and no more: a tie that would make more is refused here, for the
-    // line could be saved and then not be read again.
-    let sides = tie.side.sides();
-    let steps = |&(p, q): &(f64, f64)| ((q - p) / STEP).ceil().max(1.0) as usize;
-    let wanted: usize = sides.len() * kept.iter().map(|piece| steps(piece) + 1).sum::<usize>();
-    if wanted > MOST_POINTS {
-        return Err(EditError::new(format!(
-            "{label}: tied from {from:.1} m to {to:.1} m along its road it would have {wanted} points, a line holds {MOST_POINTS}: tie it along a shorter stretch (two lines can share the road)"
-        )));
-    }
-    let mut points: Vec<LinePoint> = Vec::with_capacity(wanted);
-    for &side in sides {
-        for piece in &kept {
-            let (p, q) = *piece;
-            let count = steps(piece);
-            for k in 0..=count {
-                let way = p + (q - p) * k as f64 / count as f64;
-                let at = road.place(side, way, f64::from(tie.distance) / MM);
-                let mut point =
-                    LinePoint::new((at[0] * MM).round() as i32, (at[1] * MM).round() as i32);
-                // Each piece after the line's first starts a run of its own.
-                point.gap = !points.is_empty() && k == 0;
-                points.push(point);
-            }
-        }
-    }
-    let mut notes = Vec::new();
-    if cut > 0 {
-        notes.push(format!(
-            "{label}: cut at {cut} junction mouth(s) or ford(s) of its road, it stands on both sides and not in them"
-        ));
-    }
-    if !short.is_empty() {
-        notes.push(format!(
-            "{label}: {} piece(s) shorter than {LEAST_PIECE} m left out between the cuts",
-            short.len()
-        ));
-    }
-    Ok(Tied { points, notes })
+    (pieces, cut)
 }
 
 #[cfg(test)]
@@ -250,6 +440,7 @@ mod tests {
             from: i32::MAX,
             to: i32::MIN,
             distance: 0,
+            round: false,
         };
         assert!(tie.problem("line 1").unwrap().contains("1 m long at least"));
     }
@@ -304,16 +495,17 @@ mod tests {
             from: 0,
             to: (most * MM) as i32,
             distance: 2000,
+            round: false,
         };
         assert_eq!(
-            retie(&fits, &tied[0], "wall").unwrap().points.len(),
+            retie(&fits, &tied[0], "wall", &[]).unwrap().points.len(),
             MOST_POINTS
         );
         let long = Tie {
             to: fits.to + 1000,
             ..fits
         };
-        let why = retie(&long, &tied[0], "wall").unwrap_err().0;
+        let why = retie(&long, &tied[0], "wall", &[]).unwrap_err().0;
         assert!(
             why.contains("4097 points") && why.contains("shorter"),
             "{why}"
@@ -345,7 +537,7 @@ mod tests {
         let tied = worked(&roads);
         let half = f64::from(road(true).first.half_width) / MM;
         let tie = Tie::along_all(1, RoadSide::Right, tied[0].length(), 5000);
-        let made = retie(&tie, &tied[0], "wall").unwrap();
+        let made = retie(&tie, &tied[0], "wall", &[]).unwrap();
         assert!(made.points.len() > 100);
         assert!(made.points.iter().all(|p| !p.gap));
         let first = made.points[0].metres();
@@ -360,6 +552,7 @@ mod tests {
             },
             &tied[0],
             "wall",
+            &[],
         )
         .unwrap();
         assert!(((left.points[0].metres()[1] - 100.0) - side).abs() < 0.01);
@@ -374,7 +567,7 @@ mod tests {
             side: TieSide::Both,
             ..right
         };
-        let one = retie(&right, &tied[0], "wall").unwrap().points;
+        let one = retie(&right, &tied[0], "wall", &[]).unwrap().points;
         let left = retie(
             &Tie {
                 side: TieSide::Left,
@@ -382,10 +575,11 @@ mod tests {
             },
             &tied[0],
             "wall",
+            &[],
         )
         .unwrap()
         .points;
-        let made = retie(&both, &tied[0], "wall").unwrap().points;
+        let made = retie(&both, &tied[0], "wall", &[]).unwrap().points;
         assert_eq!(made.len(), one.len() + left.len());
         assert_eq!(made[..one.len()], one[..]);
         // The left run starts with a gap: no wall across the road from the right's end.
@@ -422,8 +616,8 @@ mod tests {
             to: 500_000,
             ..Tie::along_all(1, RoadSide::Right, 600.0, 3000)
         };
-        let before = retie(&tie, &worked(&[along_x(1, 100, 600, true)])[0], "wall").unwrap();
-        let after = retie(&tie, &worked(&[along_x(1, 110, 600, true)])[0], "wall").unwrap();
+        let before = retie(&tie, &worked(&[along_x(1, 100, 600, true)])[0], "wall", &[]).unwrap();
+        let after = retie(&tie, &worked(&[along_x(1, 110, 600, true)])[0], "wall", &[]).unwrap();
         assert_eq!(before.points.len(), after.points.len());
         for (a, b) in before.points.iter().zip(&after.points) {
             assert_eq!(a.x, b.x);
@@ -441,45 +635,284 @@ mod tests {
             to: 220_000,
             ..Tie::along_all(1, RoadSide::Right, 600.0, 3000)
         };
-        let made = retie(&tie, &worked(&roads)[0], "wall").unwrap();
+        let made = retie(&tie, &worked(&roads)[0], "wall", &[]).unwrap();
         let (first, last) = (
             made.points[0].metres(),
             made.points[made.points.len() - 1].metres(),
         );
         assert!((first[0] - 100.0).abs() < 0.01 && (last[0] - 220.0).abs() < 0.01);
         let beyond = Tie { to: 700_000, ..tie };
-        assert!(retie(&beyond, &worked(&roads)[0], "wall").is_err());
+        assert!(retie(&beyond, &worked(&roads)[0], "wall", &[]).is_err());
+    }
+
+    /// A road line through the places `at` (metres), not the main road.
+    fn side_road(id: u32, at: &[(i32, i32)]) -> (Line, Road) {
+        let mut line = Line::new(id, Spec::Road(road(false)));
+        line.points = at
+            .iter()
+            .map(|&(x, z)| LinePoint::new(x * 1000, z * 1000))
+            .collect();
+        (line, road(false))
+    }
+
+    /// The main road along x at z 100, 600 m, and side roads.
+    fn stage_of(sides: &[&[(i32, i32)]]) -> Vec<TieRoad> {
+        let mut roads = vec![along_x(1, 100, 600, true)];
+        for (k, at) in sides.iter().enumerate() {
+            roads.push(side_road(2 + k as u32, at));
+        }
+        worked(&roads)
+    }
+
+    fn tie_on(side: TieSide, round: bool, road: &TieRoad, distance: i32) -> Tie {
+        Tie {
+            side,
+            round,
+            ..Tie::along_all(road.id(), RoadSide::Right, road.length(), distance)
+        }
+    }
+
+    /// The runs of a line: the points between gaps, in metres.
+    fn runs(points: &[LinePoint]) -> Vec<Vec<[f64; 2]>> {
+        let mut out: Vec<Vec<[f64; 2]>> = Vec::new();
+        for p in points {
+            if p.gap || out.is_empty() {
+                out.push(Vec::new());
+            }
+            out.last_mut().unwrap().push(p.metres());
+        }
+        out
+    }
+
+    /// Nothing of the line stands on a road (its surface or sidewalk): every place along each run,
+    /// every 0.25 m, is beyond the edge of every road (a hair's give), or beyond all a road builds.
+    fn off_the_roads(points: &[LinePoint], roads: &[TieRoad]) {
+        for run in runs(points) {
+            for pair in run.windows(2) {
+                let length =
+                    ((pair[1][0] - pair[0][0]).powi(2) + (pair[1][1] - pair[0][1]).powi(2)).sqrt();
+                let steps = (length / 0.25).ceil().max(1.0) as usize;
+                for k in 0..=steps {
+                    let t = k as f64 / steps as f64;
+                    let at = [
+                        pair[0][0] + (pair[1][0] - pair[0][0]) * t,
+                        pair[0][1] + (pair[1][1] - pair[0][1]) * t,
+                    ];
+                    for road in roads {
+                        // (Beyond what is built, past the road's laid end too, is off it.)
+                        if road.nearest_built(at).2 > 0.0 {
+                            continue;
+                        }
+                        let (_, _, away) = road.nearest(at);
+                        assert!(
+                            away > -0.02,
+                            "{at:?} is {away} m over the edge of road {}",
+                            road.id()
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
-    fn a_line_is_cut_where_a_road_meets_its_road() {
-        let roads = [along_x(1, 100, 600, true), {
-            let mut side = Line::new(2, Spec::Road(road(false)));
-            side.points = vec![
-                LinePoint::new(300_000, 100_000),
-                LinePoint::new(300_000, 200_000),
-                LinePoint::new(300_000, 300_000),
-            ];
-            (side, road(false))
-        }];
-        let tied = worked(&roads);
-        let cuts = tied[0].cuts();
-        assert_eq!(cuts.len(), 1);
-        assert!(cuts[0].0 < 300.0 && cuts[0].1 > 300.0);
-        let tie = Tie::along_all(1, RoadSide::Left, tied[0].length(), 3000);
-        let made = retie(&tie, &tied[0], "wall").unwrap();
-        let starts: Vec<usize> = (0..made.points.len())
-            .filter(|&k| made.points[k].gap)
-            .collect();
-        assert_eq!(starts.len(), 1);
-        let (before, after) = (
-            made.points[starts[0] - 1].metres()[0],
-            made.points[starts[0]].metres()[0],
+    fn a_line_is_cut_only_on_the_side_a_road_leaves_on() {
+        // A side road leaving on the left (+z of a road along +x), and one on the right.
+        for (z, open) in [(300, RoadSide::Left), (-100, RoadSide::Right)] {
+            let tied = stage_of(&[&[(300, 100), (300, (100 + z) / 2), (300, z)]]);
+            assert_eq!(tied[0].cuts(open).len(), 1);
+            assert_eq!(tied[0].cuts(open.other()), Vec::new());
+            for round in [false, true] {
+                let closed = retie(
+                    &tie_on(open.other().into(), round, &tied[0], 3000),
+                    &tied[0],
+                    "wall",
+                    &[],
+                )
+                .unwrap();
+                // The closed side runs on whole, along the road's edge.
+                assert_eq!(runs(&closed.points).len(), 1);
+                assert!(closed.notes.is_empty(), "{:?}", closed.notes);
+                let half = f64::from(road(true).first.half_width) / MM;
+                for p in &closed.points {
+                    assert!(((p.metres()[1] - 100.0).abs() - (half + 3.0)).abs() < 0.01);
+                }
+                let cut = retie(
+                    &tie_on(open.into(), round, &tied[0], 3000),
+                    &tied[0],
+                    "wall",
+                    &[],
+                )
+                .unwrap();
+                assert_eq!(runs(&cut.points).len(), 2);
+                assert!(
+                    cut.notes.iter().any(|n| n.contains("cut at 1")),
+                    "{:?}",
+                    cut.notes
+                );
+                off_the_roads(&cut.points, &tied);
+                off_the_roads(&closed.points, &tied);
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_stops_where_the_corner_begins_to_turn() {
+        let tied = stage_of(&[&[(300, 100), (300, 200), (300, 300)]]);
+        let (mouth_from, mouth_to) = tied[0].cuts(RoadSide::Left)[0];
+        let made = retie(
+            &tie_on(TieSide::Left, false, &tied[0], 2000),
+            &tied[0],
+            "wall",
+            &[],
+        )
+        .unwrap();
+        let runs = runs(&made.points);
+        let (before, after) = (runs[0][runs[0].len() - 1], runs[1][0]);
+        // Tighter than the junction's end lines, the opening's corners left free: the side road's
+        // half width beyond its edges, and some of each corner's arc.
+        let half = f64::from(road(false).first.half_width) / MM;
+        assert!(
+            before[0] > mouth_from + 0.5 && after[0] < mouth_to - 0.5,
+            "{before:?} {after:?} {mouth_from} {mouth_to}"
         );
-        assert!((before - cuts[0].0).abs() < 0.01 && (after - cuts[0].1).abs() < 0.01);
-        assert!(made.notes.iter().any(|n| n.contains("cut at 1")));
-        // The side road itself has its own mouth where it meets the main road.
-        assert_eq!(tied[1].cuts().len(), 1);
+        assert!(before[0] < 300.0 - half - 2.0 && after[0] > 300.0 + half + 2.0);
+        assert!(
+            (300.0 - before[0] - (after[0] - 300.0)).abs() < 0.01,
+            "the two corners alike"
+        );
+        off_the_roads(&made.points, &tied);
+    }
+
+    #[test]
+    fn a_line_that_goes_round_follows_the_corners_to_the_side_road() {
+        let tied = stage_of(&[&[(300, 100), (300, 200), (300, 300)]]);
+        let made = retie(
+            &tie_on(TieSide::Left, true, &tied[0], 2000),
+            &tied[0],
+            "wall",
+            &[],
+        )
+        .unwrap();
+        let runs = runs(&made.points);
+        assert_eq!(runs.len(), 2);
+        // Each run turns up the side road, beyond its edge: the run before ends on the side road's
+        // right of x 300 (its left as it is laid, from the main road out), the one after starts on
+        // its other side.
+        let half = f64::from(road(false).first.half_width) / MM;
+        let (end, start) = (runs[0][runs[0].len() - 1], runs[1][0]);
+        assert!((300.0 - end[0] - (half + 2.0)).abs() < 0.05, "{end:?}");
+        assert!((start[0] - 300.0 - (half + 2.0)).abs() < 0.05, "{start:?}");
+        assert!(end[1] > 100.0 + half + 2.0 && start[1] > 100.0 + half + 2.0);
+        off_the_roads(&made.points, &tied);
+    }
+
+    #[test]
+    fn lines_that_go_round_meet_at_the_corners_middle_and_enclose_the_junction() {
+        let tied = stage_of(&[&[(300, 100), (300, 200), (300, 300)]]);
+        let main = tie_on(TieSide::Both, true, &tied[0], 2000);
+        let side = tie_on(TieSide::Both, true, &tied[1], 3000);
+        let main_made = retie(&main, &tied[0], "wall", &[side]).unwrap();
+        let side_made = retie(&side, &tied[1], "wall", &[main]).unwrap();
+        off_the_roads(&main_made.points, &tied);
+        off_the_roads(&side_made.points, &tied);
+        // Every end of a run at the junction is an end of a run of the other line, place on place.
+        let ends = |points: &[LinePoint]| -> Vec<[i32; 2]> {
+            let mut out = Vec::new();
+            for k in 0..points.len() {
+                let first = k == 0 || points[k].gap;
+                let last = k + 1 == points.len() || points[k + 1].gap;
+                if first || last {
+                    out.push([points[k].x, points[k].z]);
+                }
+            }
+            out
+        };
+        let (a, b) = (ends(&main_made.points), ends(&side_made.points));
+        let near_junction =
+            |p: &[i32; 2]| (p[0] / 1000 - 300).abs() < 40 && (p[1] / 1000 - 100).abs() < 40;
+        let met: Vec<&[i32; 2]> = a.iter().filter(|p| near_junction(p)).collect();
+        assert_eq!(met.len(), 2, "{a:?}");
+        for p in met {
+            assert!(
+                b.contains(p),
+                "{p:?} not an end of the side road's line {b:?}"
+            );
+        }
+        // A mate is judged from the ties: the same however the two are taken.
+        assert_eq!(retie(&main, &tied[0], "wall", &[side]).unwrap(), main_made);
+    }
+
+    #[test]
+    fn crossroads_a_fork_a_slant_and_two_near_junctions() {
+        let cases: [(&str, Vec<&[(i32, i32)]>, [usize; 2]); 4] = [
+            (
+                "crossroads",
+                vec![
+                    &[(300, 100), (300, 200), (300, 300)],
+                    &[(300, 100), (300, 0), (300, -100)],
+                ],
+                [1, 1],
+            ),
+            ("fork", vec![&[(300, 100), (400, 127), (500, 154)]], [0, 1]),
+            ("slant", vec![&[(300, 100), (370, 170), (440, 240)]], [0, 1]),
+            (
+                "two near",
+                vec![
+                    &[(300, 100), (300, 200), (300, 300)],
+                    &[(340, 100), (340, 200), (340, 300)],
+                ],
+                [0, 2],
+            ),
+        ];
+        for (name, sides, [right, left]) in cases {
+            let tied = stage_of(&sides);
+            for (side, cuts) in [(RoadSide::Right, right), (RoadSide::Left, left)] {
+                assert_eq!(tied[0].cuts(side).len(), cuts, "{name} {side:?}");
+                for round in [false, true] {
+                    let made = retie(
+                        &tie_on(side.into(), round, &tied[0], 2000),
+                        &tied[0],
+                        "wall",
+                        &[],
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        runs(&made.points).len(),
+                        cuts + 1,
+                        "{name} {side:?} {round}"
+                    );
+                    off_the_roads(&made.points, &tied);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_along_a_bend_runs_on_past_a_road_on_the_other_side() {
+        let mut main = along_x(1, 100, 600, true);
+        main.0.points[1] = LinePoint::new(300_000, 160_000);
+        let side = side_road(2, &[(300, 160), (300, 60), (300, -40)]);
+        let tied = worked(&[main, side]);
+        let open = if tied[0].cuts(RoadSide::Right).is_empty() {
+            RoadSide::Left
+        } else {
+            RoadSide::Right
+        };
+        assert_eq!(tied[0].cuts(open.other()), Vec::new());
+        let closed = retie(
+            &tie_on(open.other().into(), true, &tied[0], 2000),
+            &tied[0],
+            "wall",
+            &[],
+        )
+        .unwrap();
+        assert_eq!(runs(&closed.points).len(), 1);
+        for p in &closed.points {
+            let (way, _, away) = tied[0].nearest(p.metres());
+            assert!((away - 2.0).abs() < 0.05, "{p:?} at {way} is {away} m out");
+        }
+        off_the_roads(&closed.points, &tied);
     }
 
     #[test]
@@ -490,9 +923,10 @@ mod tests {
             ..super::super::road_ford::Ford::default()
         });
         let tied = worked(&roads);
-        assert_eq!(tied[0].cuts().len(), 1);
+        assert_eq!(tied[0].cuts(RoadSide::Left).len(), 1);
+        assert_eq!(tied[0].cuts(RoadSide::Right).len(), 1);
         let tie = Tie::along_all(1, RoadSide::Right, tied[0].length(), 3000);
-        let made = retie(&tie, &tied[0], "wall").unwrap();
+        let made = retie(&tie, &tied[0], "wall", &[]).unwrap();
         assert_eq!(made.points.iter().filter(|p| p.gap).count(), 1);
     }
 

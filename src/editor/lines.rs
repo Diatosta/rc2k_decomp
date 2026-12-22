@@ -1778,6 +1778,12 @@ pub(super) fn remove_current(editor: &mut Editor) {
         .session
         .line(id)
         .is_some_and(|l| matches!(l.spec, Spec::Road(r) if r.main));
+    // A line that went round the corners leaves its mates to go round them whole.
+    let mated = editor
+        .session
+        .line(id)
+        .filter(|l| l.tie.is_some_and(|t| t.round))
+        .map(|l| l.spec);
     let did = editor.session.remove_line(&mut editor.image, id);
     let gone = did.is_some();
     let kept = did.as_ref().map_or(0, |d| d.kept.len());
@@ -1788,6 +1794,12 @@ pub(super) fn remove_current(editor: &mut Editor) {
         );
     } else if gone {
         editor.message = "the line is gone with what it made".to_owned();
+    }
+    if gone
+        && let Some(spec) = mated
+        && let Some(told) = super::lines_tie_ui::mates_follow(editor, &spec)
+    {
+        editor.message = format!("{}; {told}", editor.message);
     }
     // A stage whose main road line is gone has the first road line left for its main road.
     if was_main && let Some(next) = road_lines(editor).first().map(|l| (l.id, l.label())) {

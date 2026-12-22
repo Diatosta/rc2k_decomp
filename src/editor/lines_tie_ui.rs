@@ -7,7 +7,9 @@ use super::panel::Screen;
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
 use rc2k_core::stage_edit::lines::{Line, LinePoint, Spec};
-use rc2k_core::stage_edit::lines_tie::{MOST_DISTANCE, Tie, TieSide, lies_along, retie};
+use rc2k_core::stage_edit::lines_tie::{
+    MOST_DISTANCE, Tie, TieSide, lies_along, mates, retie, retie_mates,
+};
 use rc2k_core::stage_edit::new_stage;
 use rc2k_core::stage_edit::road_line::{Road, RoadSide, TieRoad, tie_roads};
 use std::sync::Arc;
@@ -171,6 +173,7 @@ fn first_tie(line: &Line, road_id: u32, road: &TieRoad) -> Tie {
         from: (from * 1000.0).round() as i32,
         to: (to * 1000.0).round() as i32,
         distance: ((away * 1000.0).round() as i32).clamp(0, MOST_DISTANCE),
+        round: true,
     };
     if tie.problem("").is_some() {
         whole
@@ -201,7 +204,12 @@ pub(super) fn wall_along(editor: &mut Editor, road_id: u32, place: Option<[i32; 
     let (wall, took) = super::lines::new_wall(editor);
     let mut line = Line::new(id, Spec::Wall(wall));
     let tie = Tie::along_all(road_id, side, road.length(), FIRST_DISTANCE);
-    let tied = match retie(&tie, road, &line.label()) {
+    let tied = match retie(
+        &tie,
+        road,
+        &line.label(),
+        &mates(editor.session.lines(), &line),
+    ) {
         Ok(tied) => tied,
         Err(why) => {
             editor.refuse(format!("no wall made: {}", why.0));
@@ -244,28 +252,69 @@ pub(super) fn set_tie(editor: &mut Editor, line_id: u32, tie: Tie) {
     let Some(line) = editor.session.line(line_id).cloned() else {
         return;
     };
-    match retie(&tie, road, &line.label()) {
+    match retie(
+        &tie,
+        road,
+        &line.label(),
+        &mates(editor.session.lines(), &line),
+    ) {
         Ok(tied) => {
             let mut lines = editor.session.lines().to_vec();
             if let Some(l) = lines.iter_mut().find(|l| l.id == line_id) {
                 l.tie = Some(tie);
                 l.points = tied.points;
             }
+            // The lines that meet this one at the junctions' corners end where it now has them.
+            let (moved, failed) = retie_mates(&mut lines, &line.spec, |id| {
+                roads.iter().find(|r| r.0 == id).map(|r| &r.1)
+            });
             editor.lines.selected.clear();
             set_lines(editor, lines);
             editor.refusal = None;
-            editor.message = if tied.notes.is_empty() {
-                format!("{} tied to the road (Apply builds it)", line.label())
-            } else {
-                format!(
-                    "{} tied to the road (Apply builds it); {}",
-                    line.label(),
-                    tied.notes.join("; ")
-                )
-            };
+            let mut said = vec![format!(
+                "{} tied to the road (Apply builds it)",
+                line.label()
+            )];
+            said.extend(tied.notes);
+            let others: Vec<String> = moved
+                .iter()
+                .filter(|&&id| id != line_id)
+                .map(|id| format!("line {id}"))
+                .collect();
+            if !others.is_empty() {
+                said.push(format!(
+                    "{} now meet(s) it at the corners (Apply builds them)",
+                    others.join(", ")
+                ));
+            }
+            said.extend(failed);
+            editor.message = said.join("; ");
         }
         Err(why) => editor.refuse(format!("not tied: {}", why.0)),
     }
+}
+
+/// The lines of kind `spec` that go round the corners laid again for the ties as they are (after a
+/// line of theirs was taken away), as one step when any changed: what is to be told, if anything.
+pub(super) fn mates_follow(editor: &mut Editor, spec: &Spec) -> Option<String> {
+    let roads = roads(editor).ok()?;
+    let mut lines = editor.session.lines().to_vec();
+    let (moved, failed) = retie_mates(&mut lines, spec, |id| {
+        roads.iter().find(|r| r.0 == id).map(|r| &r.1)
+    });
+    if !moved.is_empty() {
+        set_lines(editor, lines);
+    }
+    let mut said: Vec<String> = Vec::new();
+    if !moved.is_empty() {
+        let names: Vec<String> = moved.iter().map(|id| format!("line {id}")).collect();
+        said.push(format!(
+            "{} now go(es) round the corners it met (Apply builds them)",
+            names.join(", ")
+        ));
+    }
+    said.extend(failed);
+    (!said.is_empty()).then(|| said.join("; "))
 }
 
 /// Where the three handles of a tied line are, as ground places in metres: the start, the end and
@@ -610,7 +659,10 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if let Some(mm) = super::lines::metres_field(ui, "To (m along the road)##tieto", tie.to) {
         set_tie(editor, line.id, Tie { to: mm, ..tie }.clamped());
     }
-    let whole = Tie::along_all(tie.road, tie.side, road.length(), tie.distance);
+    let whole = Tie {
+        round: tie.round,
+        ..Tie::along_all(tie.road, tie.side, road.length(), tie.distance)
+    };
     if ui.button("Whole road##tiewhole") && (tie.from, tie.to) != (whole.from, whole.to) {
         set_tie(editor, line.id, whole);
     }
@@ -637,6 +689,16 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
         super::hint::tip(
             ui,
             "How far the line is from the edge of the road, or from the outer edge of its sidewalk where it has one.",
+        );
+    }
+    let mut round = tie.round;
+    if ui.checkbox("Go round the corners##tieround", &mut round) {
+        set_tie(editor, line.id, Tie { round, ..tie });
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "At a junction on its side the line follows each corner round to the road that leaves there, and meets a line of its kind tied to that road in the corner's middle. Off: it stops where each corner begins to turn.",
         );
     }
     ui.text_disabled(format!(
