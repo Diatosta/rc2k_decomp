@@ -316,6 +316,31 @@ impl PaceDoc {
         })
     }
 
+    /// How many notes, of both directions, are before the start line (metres below 0): what a
+    /// start line moved along the road leaves behind it, which no route can take.
+    pub fn before_start(&self) -> usize {
+        Direction::ALL
+            .into_iter()
+            .filter_map(|direction| self.lists.get(direction))
+            .flatten()
+            .filter(|n| n.note.at < 0.0)
+            .count()
+    }
+
+    /// Every note before the start line deleted, in both directions (one step); how many.
+    pub fn remove_before_start(&mut self) -> Result<usize, String> {
+        let count = self.before_start();
+        self.change(|doc| {
+            for direction in Direction::ALL {
+                if let Some(list) = doc.lists.get_mut(direction) {
+                    list.retain(|n| n.note.at >= 0.0);
+                }
+            }
+            Ok(())
+        })?;
+        Ok(count)
+    }
+
     /// `direction` listed (its notes replace the course's own; none: it is silent) or not (the
     /// course's own calls, its notes gone), one step.
     pub fn set_listed(&mut self, direction: Direction, listed: bool) -> Result<(), String> {

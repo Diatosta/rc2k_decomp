@@ -232,7 +232,7 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
         .map_err(|e| format!("{}: {e}", file.display()))?;
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!(
-        "saved the edits of stage {} in mods/{id}: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed{}",
+        "saved the edits of stage {} in mods/{id}: {} face(s) deleted, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed{}",
         super::words::stage(list.stage),
         list.removed.len(),
         list.moved.len(),

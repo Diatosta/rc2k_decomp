@@ -133,6 +133,76 @@ pub fn class_refusal(class: usize, why: &str) -> String {
     )
 }
 
+/// A class whose run took longer than the next, slower class's: the driver lost time somewhere in
+/// its car that it did not lose in the slower one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slower {
+    /// The class (0: A8), slower than class `class + 1`.
+    pub class: usize,
+    /// How much longer its run took, in hundredths of a second.
+    pub by: u32,
+    /// The stretch it lost the most in against the slower class (0: the start to the first
+    /// split), and how much it lost there.
+    pub stretch: usize,
+    pub lost: u32,
+}
+
+impl Slower {
+    /// What the player is told, on a stage of `places` timed places.
+    pub fn text(&self, places: usize) -> String {
+        let seconds = |hundredths: u32| f64::from(hundredths) / 100.0;
+        format!(
+            "the {} run is {:.1} s slower than the {} run: the computer driver lost {:.1} s {} (it left the road or slowed there)",
+            CLASS_NAMES[self.class],
+            seconds(self.by),
+            CLASS_NAMES[self.class + 1],
+            seconds(self.lost),
+            stretch_name(self.stretch, places)
+        )
+    }
+}
+
+/// The classes of `class` (each class's times at the places, the fastest class first) whose run
+/// took longer than the next class's, each with the stretch it lost the most in.
+pub fn slower_than_next(class: &[Vec<u32>]) -> Vec<Slower> {
+    let legs = |times: &[u32]| -> Vec<u32> {
+        let mut before = 0;
+        times
+            .iter()
+            .map(|&t| {
+                let leg = t.saturating_sub(before);
+                before = t;
+                leg
+            })
+            .collect()
+    };
+    let mut slower = Vec::new();
+    for (k, pair) in class.windows(2).enumerate() {
+        let (Some(&this), Some(&next)) = (pair[0].last(), pair[1].last()) else {
+            continue;
+        };
+        if this <= next {
+            continue;
+        }
+        let lost = legs(&pair[0])
+            .into_iter()
+            .zip(legs(&pair[1]))
+            .map(|(a, b)| a.saturating_sub(b))
+            .enumerate()
+            // The first of the stretches it lost the most in.
+            .max_by_key(|&(stretch, lost)| (lost, std::cmp::Reverse(stretch)));
+        if let Some((stretch, lost)) = lost {
+            slower.push(Slower {
+                class: k,
+                by: this - next,
+                stretch,
+                lost,
+            });
+        }
+    }
+    slower
+}
+
 /// The most cars a class's runs are made in (`CLASS_CARS`).
 pub const MOST_CARS: usize = 3;
 
@@ -628,6 +698,40 @@ pub fn fits(measured: &Measured, places: usize) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_class_slower_than_the_next_is_told_with_the_stretch_it_lost_the_time_in() {
+        // Classes in order: none is told.
+        assert!(slower_than_next(&measured().class).is_empty());
+        // The A8 run loses 16 s between split 2 and split 3 and ends behind the A7 run.
+        let class = vec![
+            vec![3515, 7587, 13936, 17532, 21360, 22107],
+            vec![3818, 8114, 12399, 16248, 20240, 21035],
+            vec![4267, 8850, 13508, 17762, 22065, 22944],
+            vec![4445, 9193, 13932, 18357, 22789, 23704],
+        ];
+        let slower = slower_than_next(&class);
+        assert_eq!(
+            slower,
+            vec![Slower {
+                class: 0,
+                by: 1072,
+                stretch: 2,
+                lost: 2064
+            }]
+        );
+        assert_eq!(
+            slower[0].text(6),
+            "the A8 run is 10.7 s slower than the A7 run: the computer driver lost 20.6 s between split 2 and split 3 (it left the road or slowed there)"
+        );
+        // Equal times are in order; a stage of one place names the start and the finish.
+        assert!(slower_than_next(&[vec![500], vec![500]]).is_empty());
+        let one = slower_than_next(&[vec![600], vec![500]]);
+        assert_eq!(
+            one[0].text(1),
+            "the A8 run is 1.0 s slower than the A7 run: the computer driver lost 1.0 s between the start and the finish (it left the road or slowed there)"
+        );
+    }
 
     fn measured() -> Measured {
         Measured {

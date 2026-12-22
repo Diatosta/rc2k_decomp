@@ -2070,21 +2070,38 @@ impl Here {
     }
 }
 
-/// The place an entry is made at: the middle of the face picked first, or where the camera is.
-fn place_here() -> Result<[f64; 3], String> {
+/// The place an entry is made at, and whether it is a picked face's: the middle of the face
+/// picked first, or where the camera is.
+fn place_here() -> Result<([f64; 3], bool), String> {
     let picked = selection()?;
     if let Some(&number) = picked.faces.first() {
         let records = drawn(faces(&[number])?);
         if let Some(face) = records.first() {
             let mut points = Points::default();
             points.fetch(&corners_of(face))?;
-            return centre_of(face, &points);
+            return Ok((centre_of(face, &points)?, true));
         }
     }
     let answer: EditorAnswer<CameraRecord> =
         ask(&EditorQuery::Camera).map_err(|e| format!("the camera: {e}"))?;
     let camera = answer.items.first().ok_or("the game told no camera")?;
-    Ok(metres_of(camera.place))
+    Ok((metres_of(camera.place), false))
+}
+
+/// What is told of an entry just made: what it is, where it went (the stage whose end it is at,
+/// the side, the metres from that end, and whether that is about the picked face or the camera),
+/// what to do next and how to take it back.
+fn entry_said(what: &str, stage: u32, side: &str, metres: (f64, f64), picked: bool) -> String {
+    format!(
+        "{what} at stage {stage}'s end, {side}, {:.0} to {:.0} m ({}): set it in the Entries list, then build the course again; Ctrl+Z takes it back",
+        metres.0,
+        metres.1,
+        if picked {
+            "about the picked face"
+        } else {
+            "nothing picked: where the camera is"
+        }
+    )
 }
 
 /// An entry of the kind `kind` made for the stretch of road about the picked face (or the camera):
@@ -2092,7 +2109,7 @@ fn place_here() -> Result<[f64; 3], String> {
 /// begin from, changed in the entry's fields; the course shows it once it is built again.
 fn entry_here(kind: Here) -> Result<Vec<Op>, String> {
     let course = course()?;
-    let at = place_here()?;
+    let (at, picked) = place_here()?;
     let place = route_frame(&course)?
         .locate((at[0], at[2]))
         .ok_or("no join of the course is near")?;
@@ -2157,9 +2174,7 @@ fn entry_here(kind: Here) -> Result<Vec<Op>, String> {
             ops: vec![filed_op(entry, filed_at(&course, stretch.join)?)?],
         },
         status(
-            format!(
-                "{what}, {side_name}, {from:.0} to {to:.0} m: set it in the Entries list, then build the course again"
-            ),
+            entry_said(what, stage, side_name, (from, to), picked),
             false,
         ),
     ])
@@ -2851,6 +2866,18 @@ fn answer(input: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_entry_made_says_where_it_went_and_how_to_take_it_back() {
+        assert_eq!(
+            entry_said("the wall of trees dropped", 3, "left", (0.0, 20.0), false),
+            "the wall of trees dropped at stage 3's end, left, 0 to 20 m (nothing picked: where the camera is): set it in the Entries list, then build the course again; Ctrl+Z takes it back"
+        );
+        assert!(
+            entry_said("a barrier run", 1, "right", (40.0, 60.0), true)
+                .contains("right, 40 to 60 m (about the picked face)")
+        );
+    }
 
     #[test]
     fn a_join_the_course_takes_again_is_named_with_its_time() {

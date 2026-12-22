@@ -87,7 +87,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.course_changed();
             editor.message = format!(
                 "face {face} {}",
-                if removed { "taken away" } else { "put back" }
+                if removed { "deleted" } else { "put back" }
             );
         }
         Some(Changed::Faces { faces, removed }) => {
@@ -96,7 +96,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.message = format!(
                 "{} {}",
                 super::words::count(faces.len(), "face"),
-                if removed { "taken away" } else { "put back" }
+                if removed { "deleted" } else { "put back" }
             );
         }
         Some(Changed::Points(points)) => {
@@ -135,7 +135,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.course_changed();
             editor.keep_corner_picks();
             editor.message = format!(
-                "{} moved, faces taken away or put back",
+                "{} moved, faces deleted or put back",
                 super::words::count(points.len(), "point")
             );
         }
@@ -168,7 +168,7 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         let mut drawn = faces.clone();
         if super::host_edits::takes_objects(editor) {
             // Too many objects refuse the whole step, the faces with them.
-            if super::host_edits::objects_refused(editor, &faces, "taken away") {
+            if super::host_edits::objects_refused(editor, &faces, "deleted") {
                 return;
             }
             super::host_edits::take_away_objects(editor, &faces);
@@ -179,7 +179,7 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         }
         // The program's own reply replaces this when it comes.
         editor.message = format!(
-            "{} taken away, told to the mode",
+            "{} deleted, told to the mode",
             super::words::count(faces.len(), "face")
         );
         return;
@@ -198,7 +198,7 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
     let nothing = if all_away {
         "nothing to put back"
     } else {
-        "only drawn faces and objects are taken away"
+        "only drawn faces and objects are deleted"
     };
     said(editor, did, nothing);
 }
@@ -213,7 +213,7 @@ pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
     if listed.is_empty() {
         return;
     }
-    if ui.button(format!("Taken away ({}) (F4)", listed.len())) {
+    if ui.button(format!("Deleted ({}) (F4)", listed.len())) {
         editor
             .outliner
             .show(rc2k_core::stage_edit::outline::GroupId::TakenAway);
@@ -397,12 +397,24 @@ fn step_stage(editor: &mut Editor, redo: bool) -> bool {
     // What is picked, named before the step: faces the step takes off are found again by their
     // places (a cut taken back picks the face it was cut from, a cut done again its pieces).
     let names = editor.pick_names().made_from(editor.image.faces.len());
+    let lines_before = editor.session.lines().to_vec();
     let did = if redo {
         editor.session.redo(&mut editor.image)
     } else {
         editor.session.undo(&mut editor.image)
     };
     let did_any = did.is_some();
+    // A step of the lines is named by what it changed (the change done, also when it is undone).
+    let lines_step = (did == Some(Changed::Lines))
+        .then(|| {
+            let (from, to) = if redo {
+                (lines_before.as_slice(), editor.session.lines())
+            } else {
+                (editor.session.lines(), lines_before.as_slice())
+            };
+            rc2k_core::stage_edit::lines_said::changed(from, to)
+        })
+        .flatten();
     let renumbered = matches!(did, Some(Changed::Structure | Changed::Reshaped(_)));
     said(editor, did, "nothing to undo");
     if renumbered {
@@ -417,6 +429,9 @@ fn step_stage(editor: &mut Editor, redo: bool) -> bool {
         if let Some(note) = editor.refind_picks(&names, &|face| kept.get(&face).copied()) {
             editor.message = format!("{}; {note}", editor.message);
         }
+    }
+    if let Some(what) = lines_step {
+        editor.message = format!("{what} (Apply builds the line)");
     }
     if did_any {
         editor.message = format!(
@@ -1607,7 +1622,7 @@ fn merged_rungs(editor: &mut Editor, what: &str, at: Place, rungs: Vec<[Point; 2
             editor.keep_corner_picks();
             editor.refusal = None;
             editor.message = format!(
-                "{what}: {pairs} place(s), {away} face(s) taken away ({})",
+                "{what}: {pairs} place(s), {away} face(s) deleted ({})",
                 at.name()
             );
         }

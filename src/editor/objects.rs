@@ -747,9 +747,7 @@ pub fn entries_of(stage: u32, kinds: &[u32]) -> Result<Vec<Entry>, String> {
 /// The stage's settings as the editor has them (as the scene was made, with the tables its edits
 /// add).
 pub fn stage_prefs(editor: &Editor) -> Option<StagePrefsFile> {
-    let mut prefs = StagePrefsFile::from_held(&editor.prefs_bytes).ok()?;
-    prefs.add_objects(&editor.extras_with_numbers()).ok()?;
-    Some(prefs)
+    editor.tables().prefs_file(editor.session.list())
 }
 
 /// The kind of the objects a slot of the stage holds, for the markers of the course the editor has.

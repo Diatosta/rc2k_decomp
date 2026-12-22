@@ -120,7 +120,7 @@ fn init(_game: InitIn) -> Result<Handlers, Failure> {
     let mut rename = CommandSpec::new("rename", "Rename the chosen marker");
     rename.key = Some(Key::with(KeyCode::Char(b'K'), CTRL));
     rename.enabled_when = SelectionRule::Entry;
-    let clear = CommandSpec::new("clear", "Take every marker away");
+    let clear = CommandSpec::new("clear", "Delete every marker");
     place_mode.commands = vec![at_corner, rename, clear];
     // The section of the editor's panel, shown whatever is picked.
     let mut list_section = PanelSpec::new("list", "Markers", PanelWhen::Always);
@@ -368,7 +368,7 @@ fn panel_section(_asked: PanelIn) -> Result<Page, Failure> {
         },
         Widget::Button {
             token: T_CLEAR,
-            label: "Take every marker away".into(),
+            label: "Delete every marker".into(),
         },
     ];
     // A row for each marker: its name, its colour's name beside it, and a token that says
@@ -603,11 +603,11 @@ fn remove_all_markers() -> Result<Vec<Op>, Failure> {
     }
     Ok(vec![
         Op::Group {
-            label: "take the markers away".into(),
+            label: "delete the markers".into(),
             ops: removes,
         },
         Op::Status {
-            text: format!("{} marker(s) taken away", markers.len()),
+            text: format!("{} marker(s) deleted", markers.len()),
             refused: false,
         },
     ])

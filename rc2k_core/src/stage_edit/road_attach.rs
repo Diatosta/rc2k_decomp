@@ -319,7 +319,7 @@ pub fn refusal(before: &[Line], after: &[Line]) -> Option<String> {
             };
             if !held {
                 return Some(format!(
-                    "{}: its end is attached to Road line {}, so it is that road's: press Detach first to move, lift or take away the point",
+                    "{}: its end is attached to Road line {}, so it is that road's: press Detach first to move, lift or delete the point",
                     b.label(),
                     a.road
                 ));

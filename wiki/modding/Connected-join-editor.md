@@ -164,8 +164,8 @@ value = 200
 **Faces cut by the knife** (`[[join.knife]]`: `at`, a place on the cut, x, y, z in metres of the finished course;
 `across`, a direction square to the cut; `exact_look = true` when the editor's option *Knife: keep the exact look*
 was on, else left out; the faces as `[[join.knife.face]]` tables or `runs`, as *Delete faces* names them; the
-editor's **Shift+K**). Not the hand fixes' `[[join.cut]]`, which takes a stage's faces away beyond a
-line. Each named face the plane crosses is taken away and laid again at the end of the course as its pieces, cut
+editor's **Shift+K**). Not the hand fixes' `[[join.cut]]`, which deletes a stage's faces beyond a
+line. Each named face the plane crosses is deleted and laid again at the end of the course as its pieces, cut
 edge to edge (`rc2k_program::knife`): into the simplest pieces (a quad cut across is two quads) where the face is flat
 and its pictures lie evenly on it (`knife::evenly_laid`), else, and always with `exact_look`, each of the two
 triangles the game draws it as on its own, so the pieces look exactly as the face did; a face of the course that shares an edge the cut crosses (welded or not, its corners at the same
@@ -180,7 +180,7 @@ line crosses none of its faces, a face is crossed twice (bent in) or its texture
 centres by later entries.
 
 **Faces split off** (`[[join.split]]`: the faces as `[[join.split.face]]` tables or `runs`; the editor's **Y**):
-each corner a named face shares with a face that is not named (and not taken away), as the same point or at the
+each corner a named face shares with a face that is not named (and not deleted), as the same point or at the
 same place, gets a point of its own that the named faces use (they keep their numbers). The copy stands the least
 step the course holds (a 65536th of a metre on each axis) toward the middle of the faces using it: the editor joins
 corners by their places when it moves them, so the faces split off then move alone and the others stay; no gap
@@ -227,17 +227,17 @@ tool makes is said to the mode (`editor.translate`) and its program writes it as
 document stays the one source of the course and a rebuilt first phase keeps the edits. Besides the bits above
 (`TEXTURE`, `SWITCHES`, `LIGHT`, `OVER`, `HIDE`, `MOVE_CORNERS`) the mode asks for `ADD_FACES` (any tool that adds
 faces, whatever it is: New face, the Lines tool (its walls too); the call `Laid` carries each face's corners (course
-units), its record and the kinds of its two pictures, and the faces of the course the tool took away (the ground a
+units), its record and the kinds of its two pictures, and the faces of the course the tool deleted (the ground a
 fence cuts), the objects it put (the poles of a line) and the switches the tool changed on faces beside them; the game
 tells a long plan in calls of 64 and joins their steps into one undo step) and `OBJECTS` (the calls `PutObject`,
 `ObjectsMoved`, `ObjectsPosed` and `ObjectsAway`: an object put with its kind, place, turn, record (its lean and size
-in it), pictures and skins; objects moved and turned; objects leant or sized; objects taken away). A face a tool lays is a *Face laid by a tool* entry (`[[join.lay]]`: `corner` x, y, z
+in it), pictures and skins; objects moved and turned; objects leant or sized; objects deleted). A face a tool lays is a *Face laid by a tool* entry (`[[join.lay]]`: `corner` x, y, z
 in metres in the engine's corner order, three or four; `record`, the 64 bytes of the face's record (128 hexadecimal
 digits) of which the corners and pictures are the builder's to set; `texture` and `over`, the kinds of the table's
 entries for its two pictures, 0 for none); each corner is a point of the face's own, as a *Lay a face* entry's are. An
 object is named in the document by where it stands (`centre 3008.577 121.838 1137.978 kind 65534`: the kind 65534 says
 an object, found within a centimetre of the place, the nearest first), whoever made it (a stage, the builder or an
-earlier entry): *Delete a face* with such a name takes the object away, and *Move a corner* (corner 0; its optional
+earlier entry): *Delete a face* with such a name deletes the object, and *Move a corner* (corner 0; its optional
 `turn`, the way the object turns to in degrees) moves and turns it, and *An object's stance* (`[[join.stance]]`) leans
 and sizes it (below). The object keeps its face number: its record is
 set on a point of its own, standing on the ground under its new place, so the editor shows the move in the scene as it
@@ -285,7 +285,7 @@ the entries after it bring the other corners, of different faces in each entry, 
 (`connected_editor::merge::merge_steps`); up to 12 places at once, since the places all meet at one and an entry
 brings a corner of a face from each, 12 at most (fields `corner1` .. `corner12`; documents written when it held four
 read as they were); more picks are refused with that reason, and rows of places merge in pairs instead), **Ctrl+T** (the editor's own key: the face picked last gives its picture to the other selected faces) and the
-editor's own **Del** (take away: the picked faces are deleted from the built course, a *Delete a face* entry), the
+editor's own **Del** (delete: the picked faces are deleted from the built course, a *Delete a face* entry), the
 Item panel's coordinates, G and the handle (move the picked places by a *Move a corner* entry) are the stage editor's
 own and the mode takes them over (host edit bits `HIDE` and `MOVE_CORNERS`, calls `Hide`, `Merge`, `MergePairs`,
 `Collapse` and `Move` of `editor.translate`; `MOVE_CORNERS` also takes the merge, Ctrl+J, with the menu's choice as
@@ -307,7 +307,8 @@ The mode's own commands are in the editor's menus, the command palette and the J
   as *Merge corners* entries, with a *Delete a face* entry for a face between them that is left with no area. One step
   of undo.
 - **Barrier run here**, **Drop the wall of trees here**, **Widen the road's land here**, **Light of the land here**:
-  the entries the course is built from, above. The place is measured against the route (`join_frame::RouteFrame`),
+  the entries the course is built from, above, made about the picked face or, with nothing picked, where the camera
+  is; the message says which, the stage's end, the side and the metres, and that Ctrl+Z takes the entry back. The place is measured against the route (`join_frame::RouteFrame`),
   which the program asks the game for (`EditorQuery::Route`; the stage of each checkpoint is its marker face's source).
 - **Changes not built yet** (an overlay of the mode, on by default; the shelf's Mod overlays): until the course is built
   again, each such entry the game marks as waiting (`EntryRecord::waiting`; the newest 12) is drawn where it will be,
@@ -443,7 +444,7 @@ The second phase (`rc2k_joined::program::second`) is the old editor's way of app
 course the first phase made: it opens the course again from its
 own numbers (the origins part names each face's stage and number, the sections the route's stages), applies the
 entries and, in a race, packs the course for the loader
-(hidden faces taken away, faces and points grouped by cell); in the editor it keeps the numbers (hidden faces marked,
+(hidden faces deleted, faces and points grouped by cell); in the editor it keeps the numbers (hidden faces marked,
 new faces and points after the last). A race builds both phases
 in one call from the rally's document, and a build with the entries equals, byte for byte, a build of the same entries
 as tables of the joins file (the golden test
@@ -470,7 +471,7 @@ fail the build: it is left out, the rest apply, the result lists it (`OUT_SKIPPE
 red in the outliner
 (F4: the entries grouped by their kind) with the reason on hover and in the entry's fields, and says in the status line how many entries did not apply;
 the player can
-delete or edit them, or press **Remove the entries that did not apply** in the Entries section, which deletes them
+delete or edit them, or press **Delete the entries that did not apply** in the Entries section, which deletes them
 all from the document in one step of undo (nothing is removed without it: an entry left out today may apply again
 when the builder's rules change back). A merge whose face (named by its centre) is no longer made, or finds a face another corner
 already named, takes
