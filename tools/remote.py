@@ -24,7 +24,7 @@
     remote.py window W H / wshot name    the window's size set / the window's own pixels (side space of the menus) to shots/name.png
     remote.py time n                     the arcade's countdown set to n
     remote.py clock n                    the race clock set to n hundredths of a second
-    remote.py state                      frames, race flag, menu, item, speed, time, place, cars, the surface kind under the car's five ground points (5 is water)
+    remote.py state                      frames, race flag, menu, item, speed, time, place, cars, the surface kind under the car's five ground points (5 is water), and the arcade figures: countdown, place, the stand counters of a failed drive train and of no time, the drive train failed, the outcome word
     remote.py carplace                   the first car's place in the race (metres: x, height, z)
     remote.py damage                     the player's car's damage words as the race has them (the parts a service repairs; the engine first, the tyres last)
     remote.py setup                      the player's car's setups as the race has them (tyre, brake balance, ride height, stiffness, steering, gear ratio)
