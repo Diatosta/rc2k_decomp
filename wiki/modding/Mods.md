@@ -15,6 +15,10 @@ This page is the player's side: the mods page of the options, switching, order, 
 
 The **mods** page is the last item of the options menu, before "back".
 
+![The mods page: a numbered list of ten mods, each with its version and whether it is on, and a line of help under the list](images/mods-page.png)
+
+*Each row ends in the mod's version and "sim" (yes: on) or "não" (no: off). The picture is of the game in Portuguese; the pages look the same in every language.*
+
 - Its button goes through the parts of the list, ten mods to a part, then to a last part with the actions
   (add, look again, remove), then back to the first part.
 - There is no "apply" button: a change counts at once.

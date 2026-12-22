@@ -289,6 +289,8 @@ its top, bottom or middle) make a *Delete a face* entry for each face left with 
 entries of the faces beyond them, one step of undo; the stage editor's own pairing rule is `rc2k_program::pairing`.
 The mode's own commands are in the editor's menus, the command palette and the Joins section's buttons:
 
+![The Tools panel with the join editor open: under Mod modes, Connected rally joins and Close the mode, then the commands Foot to the ground, Join the ends, Barrier run here, Drop the wall of trees here, Widen the road's land here and Light of the land here](images/join-editor-commands.png)
+
 - **Foot to the ground** (Ctrl+G, one picked face): the two lowest corners of the picked wall or fence go straight
   down to the ground under them (the highest lying face not above the corner, within 14 m of the face), as *Move a
   corner* entries for them and for the corners of the faces that meet the wall there. The ground is looked for among

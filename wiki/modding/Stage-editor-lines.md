@@ -72,6 +72,8 @@ Nothing is built while a line is edited. **Apply** (the button, or Enter) builds
 
 ### Walls
 
+![A stone wall on one side of a road and a wooden fence on the other, each made by a wall line](images/walls.png)
+
 The four buttons at the top of a wall's panel choose what the wall is. Each sets the height, the thickness, where the block stands and the layers; the picture, "Solid" and the snapping stay. Every setting can be changed after.
 
 | Button | What it makes |

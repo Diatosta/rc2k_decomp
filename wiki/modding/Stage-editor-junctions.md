@@ -27,6 +27,8 @@ The road runs **straight** to the point and turns there at a **square corner**: 
 
 A corner's arc is laid in chords that keep it within 12 cm of the circle (twelve at the most).
 
+![A crossroads: a road crossed by another, the four corners rounded and one middle piece joining the four roads](images/junction-crossroads.png)
+
 What makes a T or a crossroads:
 
 | Drawn | Result |
@@ -240,6 +242,8 @@ What only the builder can tell (a point too near the junction for the road to be
 
 The palette only sets the point's corner and the side roads' first points. **Start a side road here** and the **Square junction corner** checkbox in the Item panel do the same one at a time. The palette places with a click; nothing is dragged onto the point.
 ## Forks
+
+![A fork seen from above: a side road leaving the road at a shallow angle, the kerb going round the sharp tip between them](images/junction-fork.png)
 
 A fork is a side road that starts on (or ends on) another road at a shallow angle, from **5 degrees** up. It is laid as every junction is:
 

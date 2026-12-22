@@ -140,6 +140,8 @@ let drawing = vec![
 
 ## HUD pieces
 
+![Three HUD pieces of a sample mod in a race: a rev counter with a needle, the gear in a frame beside it, and a round map with the road and the car's arrow](images/hud-pieces-sample.png)
+
 A mod lists its pieces in `mod.toml` and gives one `hud_frame` function for each, naming the parts of the race the
 function draws from. A piece without a handler, or a handler for a piece the manifest does not list, stops the program
 at its start.

@@ -278,6 +278,10 @@ re-encoding the picture (AAC sound, Opus in a `.webm`) and the two parts are rem
 fails the video is kept without sound and the log says so. A render never changes the replay:
 the sound is only read from the mixer.
 
+![The stopped replay viewer's two rows of buttons under the time bar, with the two cars' view lines between the bar and the buttons](images/replay-viewer-controls.png)
+
+*The picture is of the game in Portuguese; the pages look the same in every language.*
+
 **The viewer's labels.** While the replay viewer is stopped, moving the highlight to another button shows that
 button's name for a second under the render button (and the render button's, when it has the highlight); see
 [Differences from the original](Differences-from-the-original#replays).
@@ -312,6 +316,8 @@ The choices but the part are kept in `var/rc2k.toml` (`[display.video]`: `size`,
 | `--stage-id <id>` | With `--measure-stage` and `--only-mod`: the stage of that mod to drive (its folder's name in `stages/`). The run lists it as the first stage of a rally of its own, so `--stage 7-1` chooses it. |
 | `--instance <1 .. 8>` | Run as that numbered instance of the folder, beside the others, with nothing written by two at once: its own lock (`rc2k.lock`, `rc2k.lock.<n>`; a taken one stops the start), log (`rc2k-<n>.log`) and, from 2 up, its own `var` and `savedata` folders in `instances/<n>/` (the options, best times, saved games, replays, snapshots, the game's log and the debug window's layout). The first start of an instance copies the folder's `var` files (not the game's log) so it begins with the same options; its `savedata` begins empty. Shared and read only: the game's `files`, films and languages. Shared and to be told apart by the player: the network port (give each hosting instance its own with `--port`), the controllers and the sound device. `--instance 1` is the folder's own folders. |
 | `--game-data <folder \| zip>` | Where to take the game's data from when the program's folder has none. Without it, the first-run page opens (see below). |
+
+![The first-run page: "This folder has no game data", two buttons, Pick a folder and Pick a zip file, and Esc: quit](images/first-run-page.png)
 
 **First run.** A program started in a folder with no game data (no `files/d/gfx/jade.bun`) opens a
 page that asks for the game: pick a folder or a zip file on disk, or drop one on the window
@@ -382,6 +388,10 @@ the cars) is not changed there.
 | `var/ral.cfg` | Switches as `name=value` lines, read at start and never written by the game: the log level, skipping the films, physics tuning. |
 
 The layouts are on [Options files](Options-files) and [Settings files](Settings-files).
+
+![The options menu: nine items, the last three being the ones this game adds](images/options-page.png)
+
+*The last three items are this game's own: "avançado" (advanced), "código de gravação" (save code) and "mods". The picture is of the game in Portuguese; the pages look the same in every language.*
 
 The options menu's **Save code** page shows the player's saved games, car set-ups and best times as text and as QR codes, copies it,
 and takes one in from the clipboard or a camera: [Save code](Save-code).
