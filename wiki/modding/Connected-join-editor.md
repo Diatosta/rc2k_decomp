@@ -63,10 +63,10 @@ What an entry says it belongs to is in its `join` fields:
 | `join_to_id` | the second stage's id, for a stage of a mod (instead of `join_to`) |
 | `join_ends` | the ends: `finish_start`, `start_finish`, `finish_finish` or `start_start` (the end the first stage is left at, then the end the second is entered at) |
 
-An entry with only `join` (every entry the documents had before a course could go both ways or come again) is the join
+An entry with only `join` is the join
 after that stage in the document's way: in a document driven forwards (`_fwd`) `join = 41` is `41 finish -> 42 start`,
 in a document driven backwards (`_back`, each stage turned) it is `41 start -> 42 finish`, the join after the stage's
-first place in the course. Every saved document reads as it did. The editor writes `join` alone for a course of each stage
+first place in the course. The editor writes `join` alone for a course of each stage
 once going one way, and the three fields for any other, so that its entries hold wherever the course has the join. An
 entry whose `join_ends` the course does not have (a join with other ends) is not done anywhere. In a joins file
 (`programs/joins.toml`, the editor's block) a `[[join]]` has the same: `stages = [41, 42]` with `ends = "start_start"`,

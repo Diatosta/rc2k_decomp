@@ -395,8 +395,7 @@ store in a file of its own, `var/mods/<mod id>/store.rc2m`, one for each mod id;
 sees no other mod's store. The file names the mod (its name in `mod.toml`) that wrote it. A mod keeps its data when it
 is updated, so a store belongs to the id, not to one copy of the mod; but if a mod of another name but the same id
 opens a store, the game uses it and tells the player in a notice (naming both mods) once, and writes the new name, so
-two mods that clash show it and one of them can take another id. A file written by an older game has no name and
-belongs to the first mod that opens it. The file stays when the mod's files are taken out of `mods` by hand; "remove a mod" on the mods page deletes it with the rest of what the game keeps for the mod ([Mods](Mods#what-the-game-keeps-for-a-mod)).
+two mods that clash show it and one of them can take another id. The file stays when the mod's files are taken out of `mods` by hand; "remove a mod" on the mods page deletes it with the rest of what the game keeps for the mod ([Mods](Mods#what-the-game-keeps-for-a-mod)).
 
 | Rule | Value |
 | --- | --- |
