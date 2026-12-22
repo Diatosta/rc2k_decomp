@@ -72,6 +72,7 @@ pub fn text_with(id: u32, with: &str) -> String {
 /// waiting ones are taken (`take_waiting`).
 pub fn notice(text: &str) {
     crate::program_log::log(&format!("notice: {text}"));
+    crate::video::note_notice(text);
     #[cfg(test)]
     RAISED
         .lock()
@@ -106,7 +107,9 @@ pub fn notice_once(key: &str, text: &str) {
 /// use when the notice is shown, not here.
 pub fn notice_own_later(key: &str, id: u32, with: &str) {
     if first_time(key) {
-        crate::program_log::log(&format!("notice: {}", text_with(id, with)));
+        let text = text_with(id, with);
+        crate::program_log::log(&format!("notice: {text}"));
+        crate::video::note_notice(&text);
         queue_item(Queued::Own {
             id,
             with: with.to_string(),
@@ -116,7 +119,9 @@ pub fn notice_own_later(key: &str, id: u32, with: &str) {
 
 /// `notice_own_later` for a notice that is wanted every time it happens (not once for the run).
 pub fn notice_own_each_time(id: u32, with: &str) {
-    crate::program_log::log(&format!("notice: {}", text_with(id, with)));
+    let text = text_with(id, with);
+    crate::program_log::log(&format!("notice: {text}"));
+    crate::video::note_notice(&text);
     queue_item(Queued::Own {
         id,
         with: with.to_string(),
