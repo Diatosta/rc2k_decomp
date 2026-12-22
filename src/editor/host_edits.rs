@@ -80,7 +80,7 @@ pub(super) fn take_away_objects(editor: &mut Editor, faces: &[u32]) -> bool {
     if at.is_empty() {
         return false;
     }
-    if objects_refused(editor, faces, "taken away") {
+    if objects_refused(editor, faces, "deleted") {
         return true;
     }
     editor.ask_mode(HostEditIn::ObjectsAway { at });
@@ -368,7 +368,7 @@ fn send(editor: &mut Editor, edit: HostEditIn) {
         } = &call
         {
             crate::program_log::log(&format!(
-                "editor: a tool's edit is told to the mode: {} face(s), {} object(s), {} switch change(s), {} face(s) taken away",
+                "editor: a tool's edit is told to the mode: {} face(s), {} object(s), {} switch change(s), {} face(s) deleted",
                 faces.len(),
                 objects.len(),
                 switches.len(),
@@ -501,7 +501,7 @@ pub(super) fn apply_line(editor: &mut Editor, id: u32) {
         super::mod_ui::carry_out(
             editor,
             vec![Op::Group {
-                label: "take a line's entries away".into(),
+                label: "delete a line's entries".into(),
                 ops,
             }],
         );
@@ -510,7 +510,7 @@ pub(super) fn apply_line(editor: &mut Editor, id: u32) {
         job.waiting = true;
     }
     editor.message = format!(
-        "{}: its earlier {} entr(ies) are taken away, the line is built on the course without them",
+        "{}: its earlier {} entr(ies) are deleted, the line is built on the course without them",
         line.label(),
         earlier.len()
     );

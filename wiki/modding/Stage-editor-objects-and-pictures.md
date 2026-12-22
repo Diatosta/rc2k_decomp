@@ -18,7 +18,7 @@ Choose an object, set the turn and click the ground: the object stands where the
 ground it stands on), turned as set, and is picked. **The turn** is the slider (degrees), or **R**: the object is turned by the mouse
 as Blender's rotate does (half a degree a pixel; type degrees and the typed number takes over; **Enter** or a click keeps it, **Escape**
 or the right button gives back what it was), or **Shift and the wheel**, 15 degrees a notch. (The bracket keys the tool had are gone:
-they are not on every keyboard.) One undo takes the object away, and it is shown in the scene when the course is made again.
+they are not on every keyboard.) One undo deletes the object, and it is shown in the scene when the course is made again.
 
 **Lean and size.** While R is on, an axis key chooses what the mouse (and a typed number, and Shift and the wheel) changes, as
 Blender's R and S with an axis do: **X** or **Z** tips the object about that level axis of the course (the mouse half a degree a
@@ -50,7 +50,7 @@ up then stays level. Typing 0 stands it up again. The turn stays what it was.
 **Its size and stance.** A stage's record of an object gives its size (in sixteenths of the model as it is modelled: the game draws the same model at different sizes, a pipe at 16 in most stages and at 36 in one) and may lean it. An object put stands upright (no lean, whatever the stage it is from does) at the size the game's stages draw its kind at most often (of sizes as common, the one nearest the model's own); a model a mod adds is put at its own size. The size in the cell's tooltip and the tool's line is that size.
 
 **Objects already there.** The objects the stage has and those just put are edited like any other part of the course: with the Move tool a click picks an object where its model is drawn: the model as it stands (turned, leant, sized), every face of it whole, the see-through parts of its pictures too, so a long object (a row of spectators) is picked anywhere along it; a face only from the side the race draws (a row of spectators seen from behind is not there, and a click goes through it); an object the race turns to the eye (a spectator drawn as one picture) is met turned to the view, as it is seen; the nearest of what the click meets wins, an object before the ground behind it (an object whose model the editor cannot read is met within a small sphere about its foot, as before). The object a click would pick is outlined in yellow under the cursor. Alt+click, or "Next face under cursor", picks the next one under the cursor, and then
-**G** (the mouse, or a typed distance along a locked axis) and the handle move it, **Delete** takes it away, and the Item panel shows "*n* object(s) selected" with a **turn** slider (the turn is made when the slider is let go), -15 and +15 buttons, "Turn with the mouse (R)" and the **Lean**, **Lean heading** and **Size** sliders (each sets all the selected objects to the value when let go); **R** and **Shift and the wheel** turn the selected objects as they turn the tool's, all to the first one's turn; **R then X or Z** tips each about the course's axis from its own pose, **R then S** gives them all the size shown. A blue ghost of each shows the change while R is on. Each is one step of undo. A stage's own object that is turned, leant or sized is taken away and put again, so, at the end of the course (the edit list holds the usual `remove` and `add_face` entries, the marker carrying the record's turn, lean and size).
+**G** (the mouse, or a typed distance along a locked axis) and the handle move it, **Delete** deletes it, and the Item panel shows "*n* object(s) selected" with a **turn** slider (the turn is made when the slider is let go), -15 and +15 buttons, "Turn with the mouse (R)" and the **Lean**, **Lean heading** and **Size** sliders (each sets all the selected objects to the value when let go); **R** and **Shift and the wheel** turn the selected objects as they turn the tool's, all to the first one's turn; **R then X or Z** tips each about the course's axis from its own pose, **R then S** gives them all the size shown. A blue ghost of each shows the change while R is on. Each is one step of undo. A stage's own object that is turned, leant or sized is deleted and put again, so, at the end of the course (the edit list holds the usual `remove` and `add_face` entries, the marker carrying the record's turn, lean and size).
 
 **In the race.** The race draws an object and hits it as it stands: its test of a car against an object turns the model's points by the record's turn, lean and lean heading and sizes them by its size, as the drawing does (and the reach within which the points are tried grows with the size), so a leant or enlarged object is hit where it is seen.
 
@@ -90,7 +90,7 @@ of corner 0, and so on). The picture over is laid in the taken face's corner ord
 both faces and its opacity follows the picture: a fade across a strip (clear by the road, whole at the verge) carries on along faces that
 lie the same way; a face laid the other way round gets it the other way round, as its picture is. It goes to the faces that have a
 picture over after the gift (the taken one, or their own when the picture is not given) and to no other. With the picture and the lay
-both given, a face's own picture corners become the taken face's (or are taken away when it has none, so that the picture is laid by
+both given, a face's own picture corners become the taken face's (or are deleted when it has none, so that the picture is laid by
 its entry as on the taken face); a game stage's edit list keeps no picture corners for the stage's own faces, so such a gift to one of
 them is refused with the reason. In a mod's mode the lay is given with the picture only, the light and the opacity are given as taken
 (the opacities as corner-opacity entries, beside the corner-light ones), and a mod's own texture entry (one with a record of its own:
@@ -132,7 +132,7 @@ again or another tool gives the picking up. A texture the stage's table lacks is
   the stages of the enabled mods bring. "Show" narrows it to everything, the favourites, a collection, this stage, a
   rally, a stage of the game or a mod; "Filter" takes words that must all be in a texture's name, its place of origin or its number; "Size"
   makes the thumbnails larger or smaller. Hovering a thumbnail names it and says where it comes from (the stages of the game
-  that have it, or the mod and its stage). **A click puts the texture on the selected faces** as one step (undo takes it away
+  that have it, or the mod and its stage). **A click puts the texture on the selected faces** as one step (undo deletes it
   again) and makes it the texture new faces get. A texture the stage's table does not have is added to the table first, as the
   [more than 256 textures](#more-than-256-textures) section says; a picture of another mod's stage is copied into this stage of a mod
   as a texture of its own, like the first selected face's (a mod in an archive cannot be copied from). With no faces selected a click only chooses the texture.
@@ -144,7 +144,7 @@ again or another tool gives the picking up. A texture the stage's table lacks is
   favourite) makes it a favourite. A collection is a named list of textures: type a name and press "Make collection", then
   right-click a thumbnail to add it to a collection or take it out (in "Show", a collection is a list of its own, with "Rename" and "Delete"
   under it). The favourites and the collections are kept in `var/rc2k_texture_sets.toml` (the join editor will share it). A texture a list names that the
-  game and the enabled mods no longer have (a mod taken away) stays in the list, shown red with the word "missing". A file the program
+  game and the enabled mods no longer have (a mod deleted) stays in the list, shown red with the word "missing". A file the program
   cannot read is left as it is and said in the panel, with the reason, and nothing is written over it.
 
 Wherever the editor names a stage of the game by its number (the browser's "This stage" and per-stage sources, the pickers' "in stage ...", the Rallies window, Stage details, messages), the stage's menu name follows the number: `21 Port Soderick`.
@@ -161,7 +161,7 @@ picked corner (Tab picks corners; with faces selected, every corner of them) tha
 **Fade along the picked corners**, which makes the opacity go from 0 at the first corner picked to full (255) at the last,
 each picked corner taking how far along the way from the first to the last it stands (a corner beyond an end takes that
 end's), so a fade over a stretch of road is made by picking a corner at its start first and one at its end last, or boxing
-the corners; and **Remove picture over it**, which takes the second picture and its opacities off the selected faces. The
+the corners; and **Delete picture over it**, which takes the second picture and its opacities off the selected faces. The
 opacity of the fourth corner shares its byte with the face's direction flags, so it can be a few below what is asked (249 at
 most). Each is one undo step. They are saved as `[[change]]` entries (`second_texture`, and `second_kind`, the face's own turn) and `[[opacity]]` entries of the
 [edit list](Stage-editor-stages#the-edit-list); in a course a mod's program builds they are made by the program's mode (the connected rally's join
@@ -248,7 +248,7 @@ table's kinds up to the highest used go with it, and the frames of the animation
 tints), lines naming such a texture, and the carried textures' own traits (a place, a mirrored repeat, an info record of their
 own, a picture of the stage's own, an animation, a tint), the object slots and picture skins the stage sets, and faces that carry
 **picture corners of their own** (a face a builder cut out of a tile, which shows its part of the tile's picture with no texture of
-its own for the cut: the reason says how many faces and *Show it* selects them; taking the corners away, which the editor has no
+its own for the cut: the reason says how many faces and *Show it* selects them; deleting the corners, which the editor has no
 button for yet, shows the faces with their texture's whole picture again). Textures added
 to the table but not used by any face are not kept in the original format. The edit list of a game stage carries such a texture
 as a `[[texture]]` entry (a kind and a record) and the stage the game loads from it is in the original format when none of the

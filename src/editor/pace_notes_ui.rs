@@ -664,6 +664,7 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
         return;
     }
     problems(ui, editor);
+    before_start(ui, editor);
     let [notes, offered] = list_heights(ui, editor, true);
     let top = ui.cursor_pos()[1];
     let used = list(ui, editor, notes) + suggestions(ui, editor, offered);
@@ -781,13 +782,43 @@ fn problems(ui: &Ui, editor: &Editor) {
     }
 }
 
+/// The notes a moved start line left before it, deleted together: the save waits for them.
+fn before_start(ui: &Ui, editor: &mut Editor) {
+    let count = editor.pace.doc.before_start();
+    if count == 0 {
+        return;
+    }
+    ui.text_colored(
+        RED,
+        format!(
+            "{} before the start line (the start was moved along the road).",
+            super::words::count(count, "note")
+        ),
+    );
+    if ui.button("Delete the notes before the start##pace_before_start") {
+        delete_before_start(editor);
+    }
+}
+
+/// Every note before the start line deleted, as one step of undo.
+pub(super) fn delete_before_start(editor: &mut Editor) -> String {
+    let count = editor.pace.doc.before_start();
+    let what = format!(
+        "{} before the start deleted (Ctrl+Z takes it back)",
+        super::words::count(count, "note")
+    );
+    let line = super::pace_notes::change(editor, &what, |doc| doc.remove_before_start().map(drop));
+    editor.pace.window.selected = None;
+    line
+}
+
 /// The note's red: lost (its road point is gone), outside the route on its own, or the one the load
 /// would refuse.
 fn wrong_note(editor: &Editor, direction: Direction, n: usize) -> Option<String> {
     let held = editor.pace.doc.notes(direction)?.get(n)?;
     if held.lost {
         return Some(
-            "its road point was taken away: it stays at its metres until it is moved".to_owned(),
+            "its road point was deleted: it stays at its metres until it is moved".to_owned(),
         );
     }
     let view = editor.pace.window.view.as_ref();
@@ -1339,7 +1370,7 @@ fn selected_note(ui: &Ui, editor: &mut Editor) {
     }
     ui.same_line();
     if ui.button("Delete##pace_delete") {
-        super::pace_notes::change(editor, &format!("note {} taken away", n + 1), |doc| {
+        super::pace_notes::change(editor, &format!("note {} deleted", n + 1), |doc| {
             doc.remove(direction, n)
         });
         editor.pace.window.selected = None;
@@ -1412,7 +1443,7 @@ fn words_editor(ui: &Ui, editor: &mut Editor, direction: Direction, n: usize, no
             raised = Some(k);
         }
         ui.same_line();
-        if ui.small_button("Take away") {
+        if ui.small_button("Delete") {
             taken = Some(k);
         }
     }
@@ -1435,7 +1466,7 @@ fn words_editor(ui: &Ui, editor: &mut Editor, direction: Direction, n: usize, no
             direction,
             n,
             changed,
-            &format!("note {} word taken away", n + 1),
+            &format!("note {} word deleted", n + 1),
         );
     }
     let after: Vec<Phrase> = all

@@ -274,7 +274,7 @@ stage's loading and writes the reason in the log (see the end of this section).
 | `the file <key>: the edit list has too many lines` | Over 256 `[[line]]`. |
 | `its edit list of stage <n> and the mod <other>'s <overlap>: two mods cannot change the same thing, so the later one is refused` | See the clash rows below. |
 
-The `<overlap>` part reads `both take away face <n>`, `both move point <n>`, `both change the look of face <n>`,
+The `<overlap>` part reads `both delete face <n>`, `both move point <n>`, `both change the look of face <n>`,
 `both change the corner lights of face <n>`, `both change the opacity of face <n>'s second picture`,
 `both make object slot <n> hold a kind, different ones`,
 `both put different pictures in the picture lists' place of kind <n>` or `both add faces, points or textures`. The later

@@ -785,7 +785,7 @@ pub fn plan(
         None => {
             let slot = free_slot(image, prefs).ok_or_else(|| {
                 EditError::new(format!(
-                    "the stage's table of objects has {} slots and objects stand on the course as all of them: take away the objects of one kind first",
+                    "the stage's table of objects has {} slots and objects stand on the course as all of them: delete the objects of one kind first",
                     OBJECT_SLOTS.end() - OBJECT_SLOTS.start() + 1
                 ))
             })?;

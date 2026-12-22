@@ -199,7 +199,7 @@ impl Stream {
         ] {
             if look.texture == 0 && !run.is_empty() {
                 return Some(format!(
-                    "{label}: the {name} have a run of pictures but no first picture (choose one, or take the run away)"
+                    "{label}: the {name} have a run of pictures but no first picture (choose one, or delete the run)"
                 ));
             }
         }

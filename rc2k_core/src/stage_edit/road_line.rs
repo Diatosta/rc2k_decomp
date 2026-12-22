@@ -1735,7 +1735,7 @@ fn timed_places(
     places.push(finish);
     if places.len() > MOST_TIMED {
         return Err(EditError::new(format!(
-            "the splits {:.0} m apart and the {} placed make {} timed places of the road's {:.0} m, a stage has at most {MOST_TIMED} (the start, the splits and the finish): space them at least {:.0} m apart or take placed splits away",
+            "the splits {:.0} m apart and the {} placed make {} timed places of the road's {:.0} m, a stage has at most {MOST_TIMED} (the start, the splits and the finish): space them at least {:.0} m apart or delete placed splits",
             split_every,
             ways.len(),
             places.len(),
@@ -1979,7 +1979,7 @@ fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditE
         cuts += least_cuts(prep.length);
         if cuts * LEAST_FACES_PER_CUT > MOST_FACES {
             return Err(EditError::new(format!(
-                "the stage's roads are too long together: up to {} of them ({:.1} km) need at least {cuts} cuts across them, which is {} faces at the least, and the game holds {MOST_FACES} (shorten the roads or take some away)",
+                "the stage's roads are too long together: up to {} of them ({:.1} km) need at least {cuts} cuts across them, which is {} faces at the least, and the game holds {MOST_FACES} (shorten the roads or delete some)",
                 k + 1,
                 preps.iter().chain([&prep]).map(|p| p.length).sum::<f64>() / 1000.0,
                 cuts * LEAST_FACES_PER_CUT

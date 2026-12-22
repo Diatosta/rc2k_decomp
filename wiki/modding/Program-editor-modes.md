@@ -223,10 +223,10 @@ does not take is refused with "not changed: this course is built by a mod's prog
 | Constant | The edit |
 | --- | --- |
 | `MOVE_CORNERS` | Moving and merging corners, and the Sculpt tool's strokes |
-| `HIDE` | Taking faces away (Del) |
+| `HIDE` | Deleting faces (Del) |
 | `TEXTURE` | Changing a face's texture |
 | `ADD_FACES` | The faces the editor's tools lay (New face, New wall, the line tools) with the switches beside them |
-| `OBJECTS` | Objects put, moved, turned and taken away |
+| `OBJECTS` | Objects put, moved, turned and deleted |
 | `SWITCHES` | The switches of faces (solid wall, no driving, wet surface) |
 | `LIGHT` | The light of corners |
 | `LAMP` | The lamp light of corners (the Light section's Set lamp light and Clear lamp light, `HostEditIn::LampTo`: 1 to 255 sets, 0 clears): how much of a night stage's lamp colours a lamp-lit face adds to its corners' light. The section shows the lamp controls only to a mode that takes this |
@@ -465,7 +465,7 @@ game reads the text back and compares it with the entries.
 - The old file is kept as `<name>.bak`; the new one is written beside it and moved into place, so a failed save never
   leaves half a file.
 - "Revert to the mod's file" (a button in the Entries section) asks, then drops the unsaved changes (for a mod in a
-  folder) or takes the store copy away (for an archive), and reads the documents again.
+  folder) or deletes the store copy (for an archive), and reads the documents again.
 - A file the mod does not have is a document with no entries.
 
 A document, as the game writes it. The kind's number is first, its name after the `#`; then a key for each field the
@@ -541,7 +541,7 @@ The first phase:
   `Document` query has `waiting` set for an entry of the phase the course shown was built before it was made or
   last changed, so that an overlay can draw what it will do (the join editor's *Changes not built yet*). The count compares the document's entries of the phase with those the course
   was built with, by kind and values (an entry's id does not count): an entry changed is one change, one added or
-  taken away one, and a new order of the same entries one. The Entries section's (and the banner's) **Build the course again** button runs the
+  deleted one, and a new order of the same entries one. The Entries section's (and the banner's) **Build the course again** button runs the
   first phase on the worker for the document as it is (**Stop the build** leaves the course as it was), then the
   second phase on its result, and makes the scene from that at the same camera; what was picked is found again by its
   place. A mode with no `BeforeBuild` kind has no such button. A build that fails leaves the course shown and says
@@ -557,7 +557,7 @@ The second phase:
   result;
 - runs again at every change of such an entry, on the worker, 150 ms after the last change; a newer change cancels the
   build that is running;
-- must keep the first phase's numbers. A face it takes away keeps its place and is given a type byte nothing draws; a
+- must keep the first phase's numbers. A face it deletes keeps its place and is given a type byte nothing draws; a
   texture or a lift changes the face or its points in place; new faces and points stand after the last;
 - is told, when it is a race's second phase (`pack`), that the numbers need not be kept;
 - is run once when the editor opens, with the document's entries, before the stage loads, so the first frame shows the
@@ -584,7 +584,7 @@ What the game does with the second phase's result:
   leaves it out, applies the rest and lists it in a `Skipped` part: up to 64 entries, each the entry's number and a
   reason of one printable line of at most 240 bytes, an entry once. The editor shows such an entry in red in the
   outliner (F4) and Entries section, with the reason beside it, and its status line says how many did not apply.
-  The Entries section's **Remove the entries that did not apply** deletes the listed ones from the document in one
+  The Entries section's **Delete the entries that did not apply** deletes the listed ones from the document in one
   step of undo; the editor never removes them by itself.
 - The course is shown again at once after each change. Undo and redo take the document's steps and the stage editor's
   own, in the order they were made.
@@ -833,7 +833,7 @@ document `edits` (`edits/{target}.toml`) and four kinds, all of phase `AfterBuil
 
 | Kind | Number | Command | Does |
 | --- | --- | --- | --- |
-| Hide | 10 | key 6 | Takes the picked faces away |
+| Hide | 10 | key 6 | Deletes the picked faces |
 | Texture | 11 | key 7 | Gives them a texture |
 | Lift | 12 | key 8 | Lifts them by 1.5 m |
 | Quad | 13 | key 9 | Adds a quad at the picked corner |

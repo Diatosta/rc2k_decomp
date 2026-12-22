@@ -503,7 +503,7 @@ pub(super) fn part_rows(ui: &Ui, editor: &mut Editor, stream: Stream, part: Stre
                     )),
                 }
             }
-            if ui.small_button("Remove") {
+            if ui.small_button("Delete") {
                 next.remove(n);
                 changed = true;
             }

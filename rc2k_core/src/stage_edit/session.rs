@@ -1514,7 +1514,7 @@ impl Session {
                 || f >= self.base.faces
         }) {
             return Err(EditError::new(format!(
-                "{} cuts face {bad}, which cannot be taken away",
+                "{} cuts face {bad}, which cannot be deleted",
                 line.label()
             )));
         }
@@ -2111,7 +2111,7 @@ mod tests {
         assert!(s.list().changed.is_empty() && s.list().opacity.is_empty());
         assert!(
             s.remove_over(&mut image, &[2]).is_err(),
-            "nothing to take away"
+            "nothing to delete"
         );
         assert!(s.set_over(&mut image, &[999], 9).is_err());
         let marker = image.faces.iter().position(|f| !is_drawn(f)).unwrap() as u32;

@@ -11,7 +11,7 @@ The **Lines** tool (key 4, in the Tools window) lays a line of points on the gro
 
 The tool works in any stage. While a mod's mode is open (a course a mod's program builds), it works the same, with these differences:
 
-- Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document. Building again takes the line's earlier entries away first, and one Ctrl+Z takes it all back.
+- Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document. Building again deletes the line's earlier entries first, and one Ctrl+Z takes it all back.
 - The line is kept with the document, in the mod's `programs/lines/<target>.toml`, with a mark of each entry it made. After a restart it can be edited and applied again, replacing its own entries.
 - A fence that snaps to the ground's corners lays only the faces beside the edges it runs along and cuts nothing.
 
@@ -25,7 +25,7 @@ The tool works in any stage. While a mod's mode is open (a course a mod's progra
 | Move a point | Drag it; the other chosen points move with it. |
 | Choose several points | Shift+click, or drag a box over empty ground. |
 | Grab the chosen points | **G** (below). |
-| Take the chosen points away | **Delete**. |
+| Delete the chosen points | **Delete**. |
 | Let go | **Escape**: a drag first, then the points, the line, the tool. |
 
 A point is a **corner** or a **curve**. The line curves through a curve point (a centripetal Catmull-Rom curve, worked out the same on every machine). A point's height follows the ground unless a **fixed height** is typed for it; between two fixed heights the line slopes.
@@ -61,7 +61,7 @@ A right click that does not move the mouse opens the tool's own menu. Its first 
 | Clicked on | Commands |
 | --- | --- |
 | A point (it is chosen as a click chooses it; the chosen points stay when it is among them) | **Split here**, **Start line here**, **Finish line here** (the main road; on a point that has one, they take it off). **T junction**, **Fork** and **Square corner**, each **left** or **right**, and **Crossroads**. **Start a side road here**. **Start a section here**. **Bend radius of the point** (opens the point's box with the cursor in its bend radius). **Delete the point**. The point's box (F2). |
-| A line's curve (that line is chosen) | **Join these lines**, **Reverse the race direction**, **Apply the line**, **Take the line away**, **Select the whole line**. On a road line also **Wall along this road**: a new wall line tied along the whole road on the side you clicked, 4 m from its edge, with the look the next wall would have (see [Along the road](#along-the-road)). |
+| A line's curve (that line is chosen) | **Join these lines**, **Reverse the race direction**, **Apply the line**, **Delete the line**, **Select the whole line**. On a road line also **Wall along this road**: a new wall line tied along the whole road on the side you clicked, 4 m from its edge, with the look the next wall would have (see [Along the road](#along-the-road)). |
 | The ground | **Start a road line here**, **Start a wall line here**, **Start a pole line here**, **Start a stream line here**. The new line's first point is where you clicked. |
 
 A command that cannot be done is greyed, with the reason in its hover: a split on a secondary road, a start line on a road whose ends are not at its points, a junction the palette refuses there, a bend radius on a line's end.
@@ -93,7 +93,7 @@ The settings of a wall:
 | Solid | Cars are stopped by it. |
 | Thickness | 0 makes one thin face seen from both sides. Above 0 the wall is a block that thick, with a top and closed ends, and its pieces meet cleanly at a bend. A bend too sharp for the thickness, or a path that turns back on itself, is refused with the reason. |
 | Stands | Where a block is beside the line as it was clicked, first to last: centred on it, to its left or to its right. A small picture shows it (the arrow is the line walked, the grey block beside it). To one side, the block's inner face is on the line. |
-| Sides and Top | A block's two pictures, each with a thumbnail, a "Pick..." button and a number field. The top is "like the sides" until one is chosen; **Top like the sides** takes the top's own picture away again. A texture clicked in the list does not change a block: use the "Pick..." buttons. |
+| Sides and Top | A block's two pictures, each with a thumbnail, a "Pick..." button and a number field. The top is "like the sides" until one is chosen; **Top like the sides** deletes the top's own picture again. A texture clicked in the list does not change a block: use the "Pick..." buttons. |
 | Layers | "Add a layer" puts a layer with its own height and picture above the first (four layers at most). |
 
 **Take the layers from the picked wall** copies a wall of the stage: select one of its faces with the Move tool first. The line takes the height, picture and flags of that face's layer and of the layers standing on it or under it, and its Thickness goes to 0 (a wall of the game is thin). A canopy that leans over is not copied.
@@ -238,7 +238,7 @@ The wall line's own settings in `lines.toml` hold the stage's texture numbers, a
 
 ### A wall line from faces
 
-"Wall line from the picked faces' corners" (above the list of lines) starts a wall line through the corners, at the foot, of the faces selected with the Move tool. The points are then yours to move, add or take away.
+"Wall line from the picked faces' corners" (above the list of lines) starts a wall line through the corners, at the foot, of the faces selected with the Move tool. The points are then yours to move, add or delete.
 
 - **Picked ground faces**: the corners are strung from the one farthest from their middle to the nearest one not taken yet, so a row of faces comes out in order.
 - **Picked wall faces** (upright faces): the line follows the wall's foot, its points on the foot's corners in order along the wall. Stacked layers count once. End caps and fins (faces square across the wall with a foot of at most 5 m) are left out, so picking a wall with its caps gives the same line. A wall that forks, or whose pieces are apart, falls back to the strung corners.
@@ -274,7 +274,7 @@ Three green circles on the road in the view drag the start, the end and the dist
 - **Cuts.** The line is cut only on a side that is open: where another road leaves its road on that side (a crossroads opens both sides), where its road ends at another road or turns at a square corner, and where the road has a ford (its ramps and bottom, both sides), so no wall stands across a road or in the water. On the side no road leaves (the other side of a T, a fork or a Y) it goes on along the road's edge as if there were no junction. At an open side it stops where the corner begins to turn at the line's own distance, so the gap is only the opening and its corners; with **Go round the corners** it follows each corner round instead (an arc about the corner's middle, as the bands beside the road go round it, or one sharp turn where the corner is too tight for an arc at that distance). Where a line of the same kind (a wall with a wall, poles with poles) tied to the other road also goes round that corner, the two end in the corner's middle at one point; else the line goes round the whole corner and ends where the other road's straight edge begins. So walls tied to every road of a junction, on both sides, enclose it with only the roads' openings left. Which lines meet is judged from their ties, so the order they are applied in does not matter; changing a tie or taking a line away lays its mates again (Apply builds them). The panel and the status line say how many places the line was cut at on its side(s). A piece between two cuts shorter than a metre is left out.
 - **Lines laid before.** A tied line already built stays as it is until its road or the line is applied again; then it is cut only on the open side and goes round the corners if its tie says so (a line tied before this setting existed does not go round them: tick it to).
 - **Editing.** A tied line is not edited point by point: clicks and Delete are refused with the reason. **Untie** lets it go; its points stay where they are as a line of its own, and a cut stays a cut.
-- **Taking the road away** leaves the tied line with a message to untie it.
+- **Deleting the road** leaves the tied line with a message to untie it.
 
 ### Solid walls and the ground under them
 
@@ -305,11 +305,11 @@ The way between two points is searched in a corridor as wide as the reach on eac
 **With Snap off, the line cuts the ground faces it crosses.**
 
 - Each face crossed is taken apart into its two triangles, and those are cut into pieces along the line. The pieces on one side carry one wall bit, those on the other side the other. A straight stretch is one cut; a curve is followed to within 3 cm.
-- The faces cut are taken away and the pieces are the line's.
-- **Taking the line away** (or Apply again, or joining it to another line) puts the faces it cut back as they were, in whatever order lines are taken away, and Ctrl+Z takes that back too. Where you edited a piece of a cut face by hand (its picture, its corners), that face stays away and all its pieces stay as plain faces, so your work stays and the ground has no hole.
+- The faces cut are deleted and the pieces are the line's.
+- **Deleting the line** (or Apply again, or joining it to another line) puts the faces it cut back as they were, in whatever order lines are deleted, and Ctrl+Z takes that back too. Where you edited a piece of a cut face by hand (its picture, its corners), that face stays away and all its pieces stay as plain faces, so your work stays and the ground has no hole.
 - Only faces of the stage's own file are cut, not faces that other lines or hand edits added. A line that crosses no face it may cut is not solid, and the message says so.
 - Where the line runs along an edge the ground already has (a corner within 0.3 m of the line is taken as a place of the line), nothing is cut: the two faces beside the edge are made again with the bits, as with Snap on.
-- A face that a route marker names as its ground is named as face 0 afterwards, as for any face taken away (only the computer driver's choice of surface reads it). The message says how many.
+- A face that a route marker names as its ground is named as face 0 afterwards, as for any face deleted (only the computer driver's choice of surface reads it). The message says how many.
 
 **The picture of a cut face.** A face lays its picture on its four corners in one of eight orders; it has no texture coordinates of its own. So a piece cannot always show the part of the picture it covered:
 
@@ -376,7 +376,7 @@ The bed's sides slope at 45 degrees, so the water must be at least twice the dep
 | Banks | As the bed. Banks with no picture of their own are laid with the bed's: "Banks of their own picture" gives them one, "Banks as the bed" goes back. |
 
 - A picture chosen for the bed or the banks is laid **along the stream**, its right the way the line goes and its top up the bank, so a bed of pebbles or a bank of turf does not run across the channel.
-- Each part takes a **run of 1 to 8 pictures** laid one after another along the stream, every two metres, and round again, as a road section's run is. The first picture is the part's own; the rest are added under it with "Add the chosen texture to the run" or typed; "Remove" takes one out.
+- Each part takes a **run of 1 to 8 pictures** laid one after another along the stream, every two metres, and round again, as a road section's run is. The first picture is the part's own; the rest are added under it with "Add the chosen texture to the run" or typed; "Delete" takes one out.
 - Under each part, *Ready-made and saved looks* lays a road look as that part's pictures (the same lists as the road's: see [Road presets](Stage-editor-roads#road-presets)), adding the stage's missing textures as a road look does.
 
 #### Stream looks
@@ -409,11 +409,11 @@ banks = [{ texture = "game:5824" }, { texture = "added:sample_mod/turf" }]   # a
 
 #### The ground a stream takes
 
-- The ground faces under the channel are cut along its outer edge and the part under the channel is taken away. What lies outside is made again as pieces that keep the face's picture, so there is no gap and nothing lies twice.
+- The ground faces under the channel are cut along its outer edge and the part under the channel is deleted. What lies outside is made again as pieces that keep the face's picture, so there is no gap and nothing lies twice.
 - Only faces of the stage's own file are cut, not faces another line made. A stream laid over a wall's cut ground lies over the pieces; the overlaps view shows them.
 - A marker standing on a face that was cut stands on the course's first face afterwards (the message says how many).
 - A line with no ground under a place of its channel is refused, naming the place.
-- Taking the line away, or Apply again, puts the ground back first.
+- Deleting the line, or Apply again, puts the ground back first.
 
 #### A stream and a road
 
