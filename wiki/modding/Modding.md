@@ -17,7 +17,7 @@ as it did.
 | Change one of the game's stages: take faces and objects away, move points, change textures, add faces, walls, objects | an edit list, `srclvls/levelNN/cdat00c.edit.toml` | the stage editor | [Stage editor](Stage-editor), [Stages of a mod](Mod-stages#the-edit-list) |
 | Add a stage | a folder `stages/<id>/` | the stage editor | [Stage editor](Stage-editor-stages#new-stages), [Stages of a mod](Mod-stages) |
 | Give a stage sections, each with its sky, light, fog and weather | `sections.toml` and look files | the stage editor, or a text editor | [Course sections](Course-sections) |
-| Add a rally of six stages | `rallies/<id>.toml` | a text editor | [Rallies and cars](Mod-rallies-and-cars) |
+| Add a rally of one to six stages | `rallies/<id>.toml` | a text editor | [Rallies and cars](Mod-rallies-and-cars) |
 | Add a car, or change the figures of one of the game's | `cars/<id>.toml`, `cars/<NN>.toml` | a text editor | [Car files](Car-files) |
 | Add a car with a model of its own | `cars/<id>.toml` with `[model]`, `models/`, `pictures/` | Blender and the add-on | [Making a car](Making-a-car) |
 | Add models and pictures for stages to use | `assets.toml`, `models/`, `pictures/` | Blender and the add-on | [Asset packs](Adding-models-and-pictures) |
@@ -34,8 +34,9 @@ as it did.
   language file of the game's name and cannot add one.
 - Run code outside the sandbox. A program is WebAssembly with fifteen functions of the game's and nothing else:
   no files of the system, no network, no clock ([Mod programs](Mod-programs#the-sandbox)).
-- Change the championship's list of rallies. A mod's rallies are in the single rally, the time trial and the
-  arcade.
+- Change the game's own championships' lists of rallies. A mod's rallies are in the single rally, the time trial
+  and the arcade; a championship of a mod's rallies is run by a program
+  ([Interface programs](Program-interface#a-series-of-rallies)).
 - Hold a file the game does not know without a cost: a file that is not known to be a look counts as one
   that changes play ([What goes in a mod folder](Mod-folder#looks-and-behaviour)).
 
@@ -56,42 +57,15 @@ as it did.
 
 ## The sample mods
 
-The repository's `mods/` folder holds mods to read and to copy from. A build of the game brings them in its
-own `mods` folder (`./build.sh <target>`: `dist/<target>/mods/`), all switched off. None holds anything of
-the original game.
+The repository's `mods/` folder holds fifteen mods to read and to copy from: a track, a rally and a car made with
+the stage editor and a text editor, a replacement picture, an asset pack and a car made in Blender, and mods with
+programs (HUD pieces, pages, races, a championship, course builders, editor modes). A build of the game brings
+them in its own `mods` folder (`./build.sh <target>`: `dist/<target>/mods/`), all switched off. None holds anything
+of the original game.
 
-| Folder | What it is | Made with |
-| --- | --- | --- |
-| `sample_track` | a stage with a texture of its own, and a switch for a second picture | the stage editor |
-| `sample_rally` | a rally of that stage and five of the game's; `depends` | a text editor |
-| `sample_car` | a new car, and more power for one of the game's | a text editor |
-| `hires_sample` | one 2048 x 2048 picture in place of a texture | `tools/hires_sample/make_picture.py` |
-| `rc2k_test_pack` | an asset pack: three models a car hits, three pictures | Blender: `tools/blender/samples/rc2k_test_pack.blend` |
-| `damage_hud` | a piece of HUD drawn by an interface program | `tools/programs/damage_hud` |
-| `dash_hud` | pieces that replace the game's rev counter, gear and map, with pictures and a font | `tools/programs/dash_hud` |
-| `connected` | a course builder that joins a rally's stages, and an editor mode | `tools/programs/connected_builder`, `tools/programs/connected_editor` |
-| `widgets_gallery` | one page of every widget a program's page can draw | `tools/programs/widgets_gallery` |
-| `career_test` | a small career: a store, pages, races with upgrades and prizes | `tools/programs/career_test` |
-| `markers` | a small editor mode with a document of marks, and a rally whose course it opens on | `tools/programs/markers` |
-| `rebuild_test` | a course builder in two phases, its rally, and the editor mode whose entries it applies | `tools/programs/rebuild_test` |
-| `rc2k_test_car` | a car with a model, pictures and sounds of its own | Blender: `tools/blender/samples/rc2k_test_car.blend` |
-
-Each has a `README.md` in its folder: what the mod does and how to try it. A mod with a program has a second one beside the program's source (`tools/programs/<name>/README.md`), which walks through the code and says how to make one like it. [Sample mods](Sample-mods) lists them with the READMEs' paths.
-
-The source of the programs, and of smaller ones made to be read, is in `tools/programs/`:
-
-| Folder | What it is |
-| --- | --- |
-| `damage_hud` | a HUD piece |
-| `dash_hud` | HUD pieces that replace the game's, with pictures |
-| `markers` | a small editor mode with a document of marks, and a course builder that stands a pole at each |
-| `rebuild_test` | a course builder in two phases and the editor mode whose entries it applies |
-| `race_probe` | an entry that starts a race and shows how it ended |
-| `widgets_gallery`, `career_test` | pages; a store, races and the service between stages |
-| `connected_builder`, `connected_editor` | the connected rally |
-| `flat_report` | the game's test program: a course builder in the raw form that reads a file, logs and answers a report |
-
-[Making a mod](Making-a-mod) walks through the first three samples.
+[Sample mods](Sample-mods) lists them, says which to read for what you want to make, and gives the path of each
+one's `README.md` and of the programs' source in `tools/programs/`. [Making a mod](Making-a-mod) walks through the
+first three.
 
 ## Every page
 
