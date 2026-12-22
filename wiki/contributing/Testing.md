@@ -112,6 +112,14 @@ parts (those that came off) and the look. The first four are the race itself; a 
 (see [Fixed bugs](Fixed-bugs#a-damaged-part-broke-off-when-a-frame-was-drawn-not-by-the-steps))
 may differ in the loose parts' places only.
 
+The same line names the cars apart and by how many values (`by car: car 0 42, car 1 (states) 76`),
+and the first differing values are given for each car (up to 40 lines a car). A car marked
+`(states)` is one a network race recorded by its states: driven on another machine (another
+player, or a computer car), it is put where the replay keeps it at each step, not driven, and the
+replay keeps its floats to 13 bits of their mantissa. Such a car differs from the state stored at
+each second's start in the bits the states drop, in every frame; that is the format, not the race
+going apart.
+
 ## Driving the game from a script: `tools/remote.py`
 
 A build made with the cargo feature `remote` can be driven from outside: key presses, gamepad

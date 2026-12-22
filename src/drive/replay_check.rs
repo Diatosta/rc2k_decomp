@@ -10,8 +10,9 @@
 //! car's lights, a look (`LOOKS`), are counted apart. Each differing dword falls in a `Group`
 //! (the players' cars, the computers' cars, the computer driver's state, the parts on a car, the
 //! cars' messages, the loose parts, the look), so a run says which of them went apart. Logged:
-//! the first differing dwords (at most `DETAILS` lines a run), a line for each frame that differs
-//! (its groups) and a count every `SUMMARY_EVERY` frames.
+//! the first differing dwords (at most `DETAILS` lines a run for each car, and as many for the
+//! rest), a line for each frame that differs (its groups, and the dwords apart on each car, a car
+//! recorded by its states marked) and a count every `SUMMARY_EVERY` frames.
 
 use crate::drive::replay_state::{
     FRAME_HEAD_AT, GEAR_CHANGE_PENDING_AT, LAST_PACE_CALL_AT, LIGHT_COLOUR_AT, LIGHTS_ON_AT,
@@ -27,6 +28,7 @@ use rc2k_core::race::cars::DriverKind;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 const EVERY: u32 = 1000;
+/// The detail lines a run gives each car compared, and the pieces that are no car's.
 const DETAILS: u32 = 40;
 const SUMMARY_EVERY: u32 = 20;
 /// A car's fields the viewer or the sound sets, not the physics, left out (file offsets): +0x0
@@ -153,7 +155,8 @@ fn not_compared(at: usize) -> bool {
 static COMPARED: AtomicU32 = AtomicU32::new(0);
 static EQUAL: AtomicU32 = AtomicU32::new(0);
 static SKIPPED: AtomicU32 = AtomicU32::new(0);
-static DETAILED: AtomicU32 = AtomicU32::new(0);
+/// The detail lines given: for cars 0 .. 3, then for the pieces that are no car's.
+static DETAILED: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
 static LOOKS_ONLY: AtomicU32 = AtomicU32::new(0);
 
 /// FNV-1a over the dwords' bytes.
@@ -236,6 +239,8 @@ pub(super) fn compare_frame(race: &Race) -> Result<(), BadInput> {
     let mut differing = 0;
     let mut looks = 0;
     let mut groups = [0u32; GROUPS.len()];
+    // The dwords apart on each of the cars compared (not the look's).
+    let mut by_car = [0u32; 4];
     // The frame at clock 0 is the start state before any step of ours: it is counted but not
     // detailed, so the budget is for frames that went through our physics.
     let detailed = clock > 0;
@@ -261,7 +266,14 @@ pub(super) fn compare_frame(race: &Race) -> Result<(), BadInput> {
                 continue;
             }
             differing += 1;
-            if detailed && DETAILED.fetch_add(1, Relaxed) < DETAILS {
+            if let StartPiece::Car(c) = piece {
+                by_car[c as usize] += 1;
+            }
+            let budget = match piece {
+                StartPiece::Car(c) => c as usize,
+                _ => 4,
+            };
+            if detailed && DETAILED[budget].fetch_add(1, Relaxed) < DETAILS {
                 crate::program_log::log(&format!(
                     "replay check: clock {clock}: {} +{:#x}: ours {now:08x} ({}), recorded {kept:08x} ({})",
                     piece_name(piece),
@@ -284,9 +296,26 @@ pub(super) fn compare_frame(race: &Race) -> Result<(), BadInput> {
             .filter(|g| groups[g.index()] != 0)
             .map(|g| format!("{} {}", g.name(), groups[g.index()]))
             .collect();
+        // A car recorded by its states (a network race's car driven on another machine) is put
+        // from them as the replay keeps them, not stepped.
+        let states = race.replay.v2().lock().state_mask();
+        let cars: Vec<String> = by_car
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| **n != 0)
+            .map(|(c, n)| {
+                let how = if states >> c & 1 == 1 {
+                    " (states)"
+                } else {
+                    ""
+                };
+                format!("car {c}{how} {n}")
+            })
+            .collect();
         crate::program_log::log(&format!(
-            "replay check: clock {clock}: apart (dwords): {}",
-            apart.join(", ")
+            "replay check: clock {clock}: apart (dwords): {}; by car: {}",
+            apart.join(", "),
+            cars.join(", ")
         ));
     }
     let compared = COMPARED.fetch_add(1, Relaxed) + 1;
