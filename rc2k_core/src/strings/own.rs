@@ -543,6 +543,20 @@ pub mod id {
     pub const MODS_DEFAULTS_ASK: u32 = FIRST + 0x1FE;
     /// The notice of a mod's picture the game cannot hold ("{}" the mod, the picture and why).
     pub const MOD_PICTURE_LOST: u32 = FIRST + 0x1FF;
+    /// The notice of a mod that is on with parts of its files left out, which no longer fit what
+    /// they go with ("{}" the mod).
+    pub const MOD_PARTS_LEFT_OUT: u32 = FIRST + 0x1BC;
+    /// The question before an older replay is watched whose mods that change play are not
+    /// installed, so not known to be unused by its race ("{}" the mods).
+    pub const REPLAY_MODS_UNCHECKED: u32 = FIRST + 0x1BD;
+    /// In that question, a mod the race had that is installed with other files ("{}" the mod's
+    /// name, the version the replay names, the version here).
+    pub const REPLAY_MOD_CHANGED: u32 = FIRST + 0x1B2;
+    /// In that question, a mod the race had that is not here ("{}" its name, its version).
+    pub const REPLAY_MOD_NOT_HERE: u32 = FIRST + 0x1B3;
+    /// In that question, a course a mod's program builds that is not the one the race was
+    /// driven on ("{}" the mod's name).
+    pub const REPLAY_COURSE_DIFFERS: u32 = FIRST + 0x1B4;
     /// The notice of a course a mod's program built with no map of its own though it should have
     /// one ("{}" the mod, the course and the program's reason).
     pub const COURSE_NO_MAP: u32 = FIRST + 0x1B1;
@@ -810,6 +824,11 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.mods_defaults_title", id::MODS_DEFAULTS_TITLE),
     ("dialog.mods_defaults_ask", id::MODS_DEFAULTS_ASK),
     ("dialog.mod_picture_lost", id::MOD_PICTURE_LOST),
+    ("dialog.mod_parts_left_out", id::MOD_PARTS_LEFT_OUT),
+    ("dialog.replay_mods_unchecked", id::REPLAY_MODS_UNCHECKED),
+    ("dialog.replay_mod_changed", id::REPLAY_MOD_CHANGED),
+    ("dialog.replay_mod_not_here", id::REPLAY_MOD_NOT_HERE),
+    ("dialog.replay_course_differs", id::REPLAY_COURSE_DIFFERS),
     ("dialog.course_no_map", id::COURSE_NO_MAP),
     ("car_picker.refused", id::PICKER_REFUSED),
     ("stage_page.built_edits", id::BUILT_EDITS),

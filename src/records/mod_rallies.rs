@@ -730,6 +730,7 @@ impl StageTables {
             stages,
             document,
             expect: None,
+            may_differ: false,
             rules,
             editor: None,
         }))

@@ -660,7 +660,7 @@ pub(super) fn put_stage(
     // The sections and the pace notes are checked before anything is written.
     let sections = super::sections_ui::plan(editor)?;
     let pace = super::pace_notes::plan(editor, name, &file)?;
-    let details = super::details_ui::details_of(editor)?;
+    let (details, left_out) = super::details_ui::details_to_save(editor, &file)?;
     let done = save::save_stage(
         &editor.mod_id,
         name,
@@ -685,6 +685,14 @@ pub(super) fn put_stage(
     editor.rebase_lines = lines;
     editor.keep_message = true;
     let mut done = done;
+    if let Some(left) = left_out {
+        done = format!("{done}; the splits changed: {}", left.text());
+    }
+    if editor.details.times_left_out.take().is_some() {
+        done = format!(
+            "{done}; saved without the per-place times left out when the mod was read (made for other splits): time the stage again"
+        );
+    }
     for line in [
         super::sections_ui::commit(editor, Some(name), sections)?,
         super::pace_notes::commit(editor, name, pace)?,

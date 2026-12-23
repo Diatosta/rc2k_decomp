@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 /// The files' format number: bumped when a layout here changes.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// The extension of a list of reads.
 pub const DEPS_EXTENSION: &str = "deps";
@@ -175,11 +175,13 @@ pub struct Route {
 }
 
 /// The list of reads of a build, as a file: it names the inputs key it is for, the build key of
-/// the result it goes with, and the mod and the route the build is of.
+/// the result it goes with, the mod and the route the build is of, and the hash of the result
+/// (`Digest::of` the output block: the course a replay names).
 pub fn encode_deps(
     inputs: &InputsKey,
     build: &CacheKey,
     route: &Route,
+    course: &Digest,
     reads: &[ReadFile],
 ) -> Vec<u8> {
     let mut body = DEPS_MAGIC.to_vec();
@@ -191,6 +193,7 @@ pub fn encode_deps(
     let id = route.mod_id.as_bytes();
     body.extend((id.len() as u16).to_le_bytes());
     body.extend(id);
+    body.extend(course.0);
     body.extend((reads.len() as u32).to_le_bytes());
     for read in reads {
         let path = read.path.as_bytes();
@@ -209,6 +212,9 @@ pub struct Deps {
     pub kept: CacheKey,
     /// What the build is of.
     pub route: Route,
+    /// The hash of the kept result (`Digest::of` the output block): a replay's course is found
+    /// by it whatever the build was made from.
+    pub course: Digest,
     pub reads: Vec<ReadFile>,
 }
 
@@ -232,6 +238,7 @@ pub fn read_deps(bytes: &[u8]) -> Result<(InputsKey, Deps), CacheError> {
     }
     let mod_id = String::from_utf8(at.take(id_len)?.to_vec())
         .map_err(|_| CacheError::new("names a mod id that is not text"))?;
+    let course = at.digest()?;
     let count = at.u32()? as usize;
     if count > MOST_READS {
         return Err(CacheError::new(format!("names {count} reads, too many")));
@@ -256,7 +263,15 @@ pub fn read_deps(bytes: &[u8]) -> Result<(InputsKey, Deps), CacheError> {
         mod_id,
         key: route_key,
     };
-    Ok((inputs, Deps { kept, route, reads }))
+    Ok((
+        inputs,
+        Deps {
+            kept,
+            route,
+            course,
+            reads,
+        },
+    ))
 }
 
 /// The list of reads in `bytes`, when it is a list made for `inputs`.
@@ -309,12 +324,13 @@ pub struct Kept {
 }
 
 /// A list of reads of the folder that could be read: its file's name, the name of the result it
-/// leads to and what the build is of.
+/// leads to, what the build is of and the hash of its result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
     pub name: String,
     pub build: String,
     pub route: Route,
+    pub course: Digest,
 }
 
 /// What `read_deps` gave for the list of reads in the file `name`, as the folder's `Listed`:
@@ -324,6 +340,7 @@ pub fn listed(name: &str, inputs: &InputsKey, deps: &Deps) -> Option<Listed> {
         name: name.to_owned(),
         build: build_name(&deps.kept),
         route: deps.route.clone(),
+        course: deps.course,
     })
 }
 
@@ -403,6 +420,9 @@ mod tests {
         inputs_key(Kind::CourseBuilder, 1, &Digest::of(b"m"), b"input")
     }
 
+    /// The hash of a kept result, as the lists name it.
+    const COURSE: Digest = Digest([7; 32]);
+
     fn route(mod_id: &str, n: u8) -> Route {
         Route {
             mod_id: mod_id.into(),
@@ -426,10 +446,11 @@ mod tests {
     #[test]
     fn a_list_of_reads_round_trips() {
         let key = cache_key(&inputs(), &reads());
-        let bytes = encode_deps(&inputs(), &key, &route("night", 1), &reads());
+        let bytes = encode_deps(&inputs(), &key, &route("night", 1), &COURSE, &reads());
         let deps = decode_deps(&bytes, &inputs()).unwrap();
         assert_eq!(deps.kept, key);
         assert_eq!(deps.route, route("night", 1));
+        assert_eq!(deps.course, COURSE);
         assert_eq!(deps.reads, reads());
         assert_eq!(read_deps(&bytes).unwrap(), (inputs(), deps));
     }
@@ -437,7 +458,7 @@ mod tests {
     #[test]
     fn a_list_made_by_another_revision_of_the_host_is_refused() {
         let key = cache_key(&inputs(), &reads());
-        let bytes = encode_deps(&inputs(), &key, &route("night", 1), &reads());
+        let bytes = encode_deps(&inputs(), &key, &route("night", 1), &COURSE, &reads());
         let mut body = bytes[..bytes.len() - 32].to_vec();
         body[12..16].copy_from_slice(&(HOST_REVISION + 1).to_le_bytes());
         let why = read_deps(&sealed(body)).unwrap_err().0;
@@ -447,7 +468,7 @@ mod tests {
     #[test]
     fn a_list_for_other_inputs_is_refused() {
         let key = cache_key(&inputs(), &reads());
-        let bytes = encode_deps(&inputs(), &key, &route("night", 1), &reads());
+        let bytes = encode_deps(&inputs(), &key, &route("night", 1), &COURSE, &reads());
         let other = inputs_key(Kind::CourseBuilder, 1, &Digest::of(b"m"), b"other");
         assert!(
             decode_deps(&bytes, &other)
@@ -502,6 +523,7 @@ mod tests {
         body.extend(inputs().0.0);
         body.extend([0; 64]);
         body.extend(0u16.to_le_bytes());
+        body.extend(COURSE.0);
         body.extend(u32::MAX.to_le_bytes());
         assert!(
             decode_deps(&sealed(body), &inputs())
@@ -542,6 +564,7 @@ mod tests {
                 name: name(n, DEPS_EXTENSION),
                 build: name(n, BUILD_EXTENSION),
                 route: route(mod_id, r),
+                course: COURSE,
             });
         }
         (files, lists)
@@ -670,11 +693,12 @@ mod tests {
     #[test]
     fn a_list_is_the_folders_only_under_the_name_its_inputs_make() {
         let key = cache_key(&inputs(), &reads());
-        let bytes = encode_deps(&inputs(), &key, &route("night", 1), &reads());
+        let bytes = encode_deps(&inputs(), &key, &route("night", 1), &COURSE, &reads());
         let (made_for, deps) = read_deps(&bytes).unwrap();
         let found = listed(&deps_name(&inputs()), &made_for, &deps).unwrap();
         assert_eq!(found.build, build_name(&key));
         assert_eq!(found.route, route("night", 1));
+        assert_eq!(found.course, COURSE);
         assert!(listed(&name(1, DEPS_EXTENSION), &made_for, &deps).is_none());
     }
 }

@@ -169,6 +169,11 @@ impl ProgramRecord {
                 installed.prefix(8)
             ));
         }
+        self.check_host()
+    }
+
+    /// Whether the game builds courses as it did when the record was made: `Err` is the reason.
+    pub fn check_host(&self) -> Result<(), String> {
         if self.host_revision != HOST_REVISION {
             return Err(format!(
                 "was made with another revision of the game's program host ({}, this game has {HOST_REVISION})",

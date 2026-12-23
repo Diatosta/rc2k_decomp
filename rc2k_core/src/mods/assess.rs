@@ -56,6 +56,73 @@ pub struct Accepted {
     pub texts: Texts,
     /// The language the mod's texts are shown in for this player (none: the mod has no texts).
     pub shown_language: Option<texts::Shown>,
+    /// What of the mod's files was left out, each with its file and the reason: things an edit
+    /// left behind that no longer fit (a stage's times made for splits it no longer has). The
+    /// mod is on without them, and the player is told.
+    pub left_out: Vec<String>,
+}
+
+impl Accepted {
+    /// The pieces of the mod's files (`race_uses`): what part of the game each decides, so a
+    /// race that used none of them does not need the mod.
+    pub fn pieces(&self) -> Vec<super::race_uses::Piece> {
+        let interface: Vec<&str> = self
+            .programs
+            .iter()
+            .filter(|p| p.kind == Kind::Interface)
+            .map(|p| p.file.as_str())
+            .collect();
+        let patch_keys: Vec<String> = self
+            .cars
+            .iter()
+            .map(|p| {
+                format!(
+                    "{}{:02}{}",
+                    crate::race::car_def::FOLDER,
+                    p.car,
+                    crate::race::car_def::ENDING
+                )
+            })
+            .collect();
+        let patches: Vec<(&str, u32)> = patch_keys
+            .iter()
+            .zip(&self.cars)
+            .map(|(key, p)| (key.as_str(), p.car as u32))
+            .collect();
+        let car_keys: Vec<String> = self
+            .new_cars
+            .iter()
+            .map(|c| {
+                format!(
+                    "{}{}{}",
+                    crate::race::car_def::FOLDER,
+                    c.id,
+                    crate::race::car_def::ENDING
+                )
+            })
+            .collect();
+        let added_cars: Vec<(&str, &str, Vec<&str>)> = car_keys
+            .iter()
+            .zip(&self.new_cars)
+            .map(|(key, c)| {
+                let media = c.media.files().iter().map(|(_, k)| k.as_str()).collect();
+                (key.as_str(), c.id.as_str(), media)
+            })
+            .collect();
+        let keys: Vec<&str> = self
+            .keys
+            .iter()
+            .map(String::as_str)
+            .chain(self.variant_files.iter().map(|f| f.key.as_str()))
+            .collect();
+        super::race_uses::pieces_of(&super::race_uses::Holding {
+            keys: &keys,
+            interface_files: &interface,
+            builds_courses: self.programs.iter().any(|p| p.kind == Kind::CourseBuilder),
+            patches: &patches,
+            added_cars: &added_cars,
+        })
+    }
 }
 
 /// A program of a mod, found in its files.
@@ -385,7 +452,8 @@ pub fn assess_in(
         return Err(why);
     }
     let own_keyed: Vec<(&String, String)> = own.iter().map(|(p, k)| (*p, (*k).clone())).collect();
-    let stages = stages_of(&manifest.id, &behaviour, &own_keyed)?;
+    let mut left_out = Vec::new();
+    let stages = stages_of(&manifest.id, &behaviour, &own_keyed, &mut left_out)?;
     edit_sections_problem(&behaviour)?;
     let base_race = race_fingerprint(
         behaviour
@@ -457,6 +525,7 @@ pub fn assess_in(
         added,
         shown_language: texts.shown(game_language),
         texts,
+        left_out,
     })
 }
 
@@ -587,11 +656,13 @@ fn with_variants(
 }
 
 /// The stages among the mod's data files, each with its course checked; the first reason one is
-/// not a stage the game can run.
+/// not a stage the game can run. A stage's clocks made for other splits than its course has are
+/// left out, each told in `left` (`stage_timing::fitted`).
 fn stages_of(
     mod_id: &super::id::ModId,
     behaviour: &[(String, Vec<u8>)],
     keyed: &[(&String, String)],
+    left: &mut Vec<String>,
 ) -> Result<Vec<StageDef>, String> {
     let mut found: Vec<(&str, &[u8])> = behaviour
         .iter()
@@ -604,7 +675,7 @@ fn stages_of(
             let manifest = stage::key(id, stage::MANIFEST);
             let text =
                 std::str::from_utf8(bytes).map_err(|_| format!("{manifest} is not UTF-8 text"))?;
-            let def = StageDef::parse(mod_id, id, text)?;
+            let mut def = StageDef::parse(mod_id, id, text)?;
             let course_key = stage::key(id, stage::COURSE);
             let course = behaviour
                 .iter()
@@ -614,42 +685,57 @@ fn stages_of(
             if let Some(why) = crate::stage_edit::check::course_problem(course) {
                 return Err(format!("{course_key}: {why}"));
             }
-            if let Some(why) = super::stage_timing::problem(&def.details, course) {
-                return Err(format!("{}: {why}", stage::key(id, stage::MANIFEST)));
+            let (details, left_out) = super::stage_timing::fitted(&def.details, course)
+                .map_err(|why| format!("{manifest}: {why}"))?;
+            def.details = details;
+            if let Some(left_out) = left_out {
+                let why = left_out.text();
+                left.push(format!("{manifest}: {why}"));
+                def.times_left_out = Some(why);
             }
             if let Some(why) = own_picture_problem(id, course, keyed) {
                 return Err(format!("{course_key}: {why}"));
             }
             sections_problem(id, behaviour)?;
-            pace_notes_problem(id, behaviour, course)?;
+            for (direction, why) in pace_notes_left_out(id, behaviour, course)? {
+                left.push(format!(
+                    "{}: the {} notes left out (the stage is driven with the course's own): {why}",
+                    stage::key(id, crate::race::pace_file::FILE),
+                    direction.key()
+                ));
+                def.pace_notes_left_out.push(direction.key().to_owned());
+            }
             Ok(def)
         })
         .collect()
 }
 
-/// The first reason the stage's pace notes (`stages/<id>/pacenotes.toml`) are not right: the file
-/// itself, or a direction's notes that its route cannot take.
-fn pace_notes_problem(
+/// The directions of the stage's pace notes (`stages/<id>/pacenotes.toml`) whose route cannot take
+/// them, each with the reason: notes written for the road before it was changed, which the stage
+/// is driven without. The reason when the file itself is not right.
+fn pace_notes_left_out(
     id: &str,
     behaviour: &[(String, Vec<u8>)],
     course: &[u8],
-) -> Result<(), String> {
+) -> Result<Vec<(crate::race::pace_file::Direction, String)>, String> {
     use crate::race::pace_file::{Direction, FILE, PaceFile, Route, place};
     let key = stage::key(id, FILE);
     let Some((_, bytes)) = behaviour.iter().find(|(k, _)| *k == key) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let text = std::str::from_utf8(bytes).map_err(|_| format!("{key} is not UTF-8 text"))?;
     let file = PaceFile::parse(id, text)?;
     // The course passed its own check: it parses.
     let (image, _) = CourseImage::parse_file(course).map_err(|e| format!("{key}: {e}"))?;
-    for direction in Direction::ALL {
-        if let Some(notes) = file.notes(direction) {
+    Ok(Direction::ALL
+        .into_iter()
+        .filter_map(|direction| {
+            let notes = file.notes(direction)?;
             place(notes, &Route::of_course(&image, direction))
-                .map_err(|why| format!("{key}: {} {why}", direction.key()))?;
-        }
-    }
-    Ok(())
+                .err()
+                .map(|why| (direction, why.to_string()))
+        })
+        .collect())
 }
 
 /// The first reason the stage's sections (`stages/<id>/sections.toml`) are not right: the file
@@ -1040,6 +1126,20 @@ mod tests {
         );
         assert_eq!(holds_text(&m.holds), "1 course files, 2 pictures");
         assert_eq!(m.manifest.name, "Night");
+    }
+
+    #[test]
+    fn the_pieces_of_a_mod_are_what_its_files_decide() {
+        use crate::mods::race_uses::Piece;
+        let m = run(
+            "night",
+            MANIFEST,
+            &["files/a/tx0001.pcx", "srclvls/level05/cdat00c"],
+        )
+        .unwrap();
+        assert_eq!(m.pieces(), [Piece::Every, Piece::GameStage(5)]);
+        let m = run("night", MANIFEST, &["srclvls/level05/cdat00c"]).unwrap();
+        assert_eq!(m.pieces(), [Piece::GameStage(5)]);
     }
 
     /// A mono or stereo 16 bit PCM WAVE head with `frames` frames of 22050 Hz.

@@ -50,9 +50,13 @@ pub struct Chosen {
     /// The document of the drive's hand work the program reads for a race (its key, the way
     /// included), when the drive has one.
     pub document: Option<String>,
-    /// The program and course a replay (or a host) names: the build is refused unless it is the
-    /// same program and gives the same course.
+    /// The program and course a replay (or a host) names: a kept build of that course is played
+    /// when one is here; otherwise the build is refused unless it is the same program and gives
+    /// the same course (or `may_differ`).
     pub expect: Option<ProgramRecord>,
+    /// The player chose to watch the replay though what built its course is not here as it was:
+    /// another program, or a course that is not the recorded one, is told in the log and played.
+    pub may_differ: bool,
     /// The rules of play on the course, with the settings they read as the player chose them.
     pub rules: rc2k_core::mods::rally::ResolvedRules,
     /// The build is the editor's: a mode of the mod opened on a target.
@@ -435,6 +439,20 @@ fn wait_out(
 type Waiter<'a> =
     &'a mut dyn FnMut(course_build::Building) -> Result<course_build::Building, Refused>;
 
+/// Whether the player watches a replay whose course, built by the program of the mod `mod_id`, is
+/// not the recorded one: asked in the player's language (the reason is the log's), No to begin
+/// with.
+fn ask_watch_anyway(mod_id: &str) -> bool {
+    use rc2k_core::strings::own::id;
+    let differs =
+        crate::notices::text_with(id::REPLAY_COURSE_DIFFERS, &crate::mods::shown_name(mod_id));
+    crate::error_dialog::ask_yes_text(
+        id::DIALOG_NOTICE,
+        &crate::notices::text_with(id::REPLAY_MODS_UNCHECKED, &differs),
+        0,
+    )
+}
+
 /// Builds the chosen course, if one is chosen and not built, while the loading bar shows how far
 /// the program is. Refused: the program could not be run or what it built is not a course the game
 /// takes (the player is told the reason, and it is in the log).
@@ -456,12 +474,45 @@ pub fn build(
         let text = format!("The course of {} could not be built: {why}", chosen.rally);
         Refused::from(Recover(Box::leak(text.into_boxed_str())))
     };
+    // What differs from a replay's recorded build is told and played where the player chose to
+    // watch anyway, before (`may_differ`) or when asked now (a course built otherwise from the
+    // same files, the hand work of a document changed since); a No refuses.
+    let watch_anyway = std::cell::Cell::new(chosen.may_differ);
+    let differs = |why: String| -> Result<(), Refused> {
+        let why = format!("the race {why}");
+        if !watch_anyway.get() && chosen.expect.is_some() && ask_watch_anyway(&chosen.mod_id) {
+            watch_anyway.set(true);
+        }
+        if watch_anyway.get() {
+            crate::program_log::log(&format!(
+                "race::program_course: {}: {why}; played as the player chose",
+                chosen.rally
+            ));
+            Ok(())
+        } else {
+            Err(refuse(why))
+        }
+    };
     let program = crate::mods::course_builder(&chosen.mod_id).map_err(&refuse)?;
     let module = Digest::of(&program.module);
-    if let Some(expect) = &chosen.expect {
-        expect
-            .check_program(&module)
-            .map_err(|why| refuse(format!("the race {why}")))?;
+    // A replay's course, kept from any build of it: what made it no longer matters.
+    let recorded = chosen
+        .expect
+        .as_ref()
+        .and_then(|e| crate::programs::cache::kept_course(&e.course))
+        .and_then(|output| course_build::from_output(&chosen.mod_id, output).ok());
+    // Another program, or another revision of the host, may still build the very course: the
+    // hash of what is built decides (below), not this.
+    if let Some(Err(why)) = chosen
+        .expect
+        .as_ref()
+        .filter(|_| recorded.is_none())
+        .map(|expect| expect.check_program(&module))
+    {
+        crate::program_log::log(&format!(
+            "race::program_course: {}: the race {why}; the course built decides",
+            chosen.rally
+        ));
     }
     let settings = settings_of(&chosen);
     // The editor's course is the first phase alone: asked as the race's first phase is, so that
@@ -485,12 +536,16 @@ pub fn build(
     };
     let api = program.api;
     let mut files = BuilderFiles { own: program.own };
-    let kept = cache::lookup(&inputs_key, &mut files)
-        .and_then(|output| course_build::from_output(&chosen.mod_id, output).ok());
+    let kept = match recorded {
+        Some(built) => Some((built, "read from the kept build of the recorded course")),
+        None => cache::lookup(&inputs_key, &mut files)
+            .and_then(|output| course_build::from_output(&chosen.mod_id, output).ok())
+            .map(|built| (built, "read from the kept build")),
+    };
     let (result, output, how) = match kept {
-        Some(Built { result, output, .. }) => {
+        Some((Built { result, output, .. }, how)) => {
             progress.mark(100)?;
-            (result, output, "read from the kept build".to_owned())
+            (result, output, how.to_owned())
         }
         None => match plan_of(&chosen, &modes_started(o), &mut |plan| {
             wait_out(o, &chosen.rally, plan, &mut |share| progress.mark(share))
@@ -569,10 +624,8 @@ pub fn build(
         _ => (result, None),
     };
     let course = Digest::of(&output);
-    if let Some(expect) = &chosen.expect {
-        expect
-            .check_course(&course)
-            .map_err(|why| refuse(format!("the race {why}")))?;
+    if let Some(Err(why)) = chosen.expect.as_ref().map(|e| e.check_course(&course)) {
+        differs(why)?;
     }
     crate::program_log::log(&format!(
         "race::program_course: {}{} {how} (course {}, {}): {} faces, {} checkpoints, {} sheets, {} textures, reaching {:.0} m from the centre",
