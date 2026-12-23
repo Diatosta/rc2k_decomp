@@ -335,6 +335,10 @@ pub(crate) fn pace_notes_work(image: &CourseImage) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::race::extended_course::{ExtraTexture, Extras};
+    use crate::race::faces::HIGH_TEXTURES_AT;
+    use crate::stage_edit::image::tests::straight;
+    use crate::stage_edit::image::{HEADER, RECORD};
 
     #[test]
     fn the_split_to_take_off_is_neither_the_start_nor_the_finish() {
@@ -393,10 +397,6 @@ mod tests {
         assert_eq!((texture_of(face), second_texture_of(face)), (0, 2));
         assert_eq!(image.faces[drawn[1]], sound[drawn[1]]);
     }
-    use crate::race::extended_course::{ExtraTexture, Extras};
-    use crate::race::faces::HIGH_TEXTURES_AT;
-    use crate::stage_edit::image::tests::straight;
-    use crate::stage_edit::image::{HEADER, RECORD};
 
     /// A course whose forward chain starts at the first marker and runs to the last, with a timed
     /// place, and the same chain backwards.

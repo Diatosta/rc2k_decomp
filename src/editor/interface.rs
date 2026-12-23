@@ -179,8 +179,11 @@ pub(super) fn remember(editor: &super::state::Editor) {
     }
 }
 
-/// The movable windows' floats by the names of `window_places::NAMES`.
-fn floats(editor: &mut super::state::Editor) -> [(&'static str, &mut super::float::Float); 13] {
+/// The movable windows' floats by the names of `window_places::NAMES` (one each: a window not named
+/// there would not be remembered).
+fn floats(
+    editor: &mut super::state::Editor,
+) -> [(&'static str, &mut super::float::Float); rc2k_core::stage_edit::window_places::NAMES.len()] {
     let p = &mut editor.panels;
     [
         ("shelf", &mut p.shelf_at),
