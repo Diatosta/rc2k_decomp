@@ -216,7 +216,7 @@ mod tests {
                 refused: false,
             },
             Op::Status {
-                text: "x".repeat(129),
+                text: "x".repeat(MAX_EDITOR_STATUS_CHARS + 1),
                 refused: false,
             },
             Op::Status {

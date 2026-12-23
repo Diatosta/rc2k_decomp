@@ -535,9 +535,9 @@ pub const MAX_EDITOR_OPS: usize = 2048;
 /// The most bytes of one group of ops (1 MiB). An editor call over it fails
 /// ([`EDITOR_FAILURES_TO_STOP`]).
 pub const MAX_EDITOR_GROUP_BYTES: usize = 1 << 20;
-/// The most characters of a status line an editor call sets. An editor call over it fails
-/// ([`EDITOR_FAILURES_TO_STOP`]).
-pub const MAX_EDITOR_STATUS_CHARS: usize = 128;
+/// The most characters of a status line an editor call sets: room for a refusal with its reason and
+/// what to do about it. An editor call over it fails ([`EDITOR_FAILURES_TO_STOP`]).
+pub const MAX_EDITOR_STATUS_CHARS: usize = 256;
 /// The most faces, places or entries one select op names, and the most a selection query answers.
 /// An editor call over it fails ([`EDITOR_FAILURES_TO_STOP`]).
 pub const MAX_EDITOR_SELECTION: usize = 8192;
