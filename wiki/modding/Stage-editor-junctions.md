@@ -56,7 +56,7 @@ The new line is a secondary road. Its first point is **attached** to the point y
 
 ### A new road started beside another
 
-**New line: Road** starts a new road at the next click wherever it lands, on another road's curve too. When that first point is within 30 m of a point of another road line, the top of the Item panel offers that point's junction: **T**, **Fork** and **Crossroads** (greyed, with the reason, where the junction palette would refuse it).
+**New line: Road** starts a new road at the next click wherever it lands, on another road's curve too. When that first point is within 30 m of a point of another road line, the foot of the Item panel offers that point's junction: **T**, **Fork** and **Crossroads** (greyed, with the reason, where the junction palette would refuse it).
 
 - Press one: the junction is placed on that point as the Point tab's Junctions row does, its side road leaving on the side you clicked, and the one-point road is deleted in the same undo step.
 - Ignore it: the next clicks lay the new road as drawn.

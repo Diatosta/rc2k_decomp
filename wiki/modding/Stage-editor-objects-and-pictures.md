@@ -112,7 +112,8 @@ spec refuses them as it does the other keys the editor keeps).
 
 ## The texture browser
 
-The browser is **a window of its own** (K shows and hides it, as does the button in the Item panel's "Textures" section),
+The browser is **a window of its own** (K shows and hides it, as does the button in the Item panel's "Textures" section and
+the shelf's; it is closed the first time the editor opens, so the view's lower part is free, and then stays as it was left),
 docked by default under the view, between the shelf and the Item panel and above the status bar: a wide strip of
 thumbnails, so there is one scroll (the grid's own) and no wheeling through the Item panel to find a texture. It can be moved and
 resized like the other windows and stays where it is put. Its controls are in rows above the grid (Show, Filter, Size, how many are shown, what a click puts the

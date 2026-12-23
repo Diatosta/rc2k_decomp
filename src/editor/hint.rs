@@ -33,3 +33,14 @@ pub(super) fn note(ui: &Ui, short: impl AsRef<str>, more: impl AsRef<str>) {
         tip(ui, more);
     }
 }
+
+/// A dim note `short` of one line, marked "(?)" and cut with dots to the room it has, whose hover
+/// holds `short` whole and the explanation `more`: for the fixed rows of a panel, which never grow.
+pub(super) fn note_line(ui: &Ui, short: impl AsRef<str>, more: impl AsRef<str>) {
+    let marked = format!("{} (?)", short.as_ref());
+    let room = ui.content_region_avail()[0];
+    ui.text_disabled(super::layout::fitted(ui, &marked, room));
+    if ui.is_item_hovered() {
+        tip(ui, format!("{}\n{}", short.as_ref(), more.as_ref()));
+    }
+}

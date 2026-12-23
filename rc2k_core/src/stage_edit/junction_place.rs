@@ -865,11 +865,20 @@ mod tests {
     /// What is wrong with the junction of `placed` at `centre` once built: a refusal, a gap within
     /// `reach` metres (when given), a crack, an overlap, a kerb standing across a side road's mouth.
     fn faults(placed: &Placed, walks: bool, centre: V2, reach: Option<f64>) -> Option<String> {
+        faults_of(&roads_of(placed, walks), &placed.sides, centre, reach)
+    }
+
+    /// `faults` of the roads `roads`, whose side roads are `sides`.
+    fn faults_of(
+        roads: &[(Line, Road)],
+        sides: &[Line],
+        centre: V2,
+        reach: Option<f64>,
+    ) -> Option<String> {
         use crate::stage_edit::road_junction::tests::{
             all_overlaps, band_faces, cracks_above_ground,
         };
         use crate::stage_edit::road_line::Band;
-        let roads = roads_of(placed, walks);
         let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
         let b = match build_stage(&refs) {
             Ok(b) => b,
@@ -899,9 +908,20 @@ mod tests {
         if overlaps > 0 {
             return Some(format!("{overlaps} overlaps"));
         }
-        // The kerbs come down at the mouths: none lies across a side road's carriageway from the
-        // edge of the road it leaves (4 m from its middle) on.
-        for side in &placed.sides {
+        // The kerbs come down at the mouths: none lies across a side road's carriageway (within
+        // `ACROSS` of its half width of its middle: a kerb along its edge lies at the half width)
+        // from a metre short of the edge of the road it leaves on.
+        const ACROSS: f64 = 0.6;
+        let half = |id: u32| {
+            roads
+                .iter()
+                .find(|(l, _)| l.id == id)
+                .map(|(l, r)| f64::from(l.points[0].section.unwrap_or(r.first).half_width) / 1000.0)
+                .unwrap()
+        };
+        let main_half = half(roads[0].0.id);
+        for side in sides {
+            let side_half = half(side.id);
             let (from, to) = (side.points[0].metres(), side.points[1].metres());
             let dir = unit(from, to).unwrap();
             for kerb in band_faces(&b, Band::Kerb) {
@@ -913,7 +933,7 @@ mod tests {
                 let d = [c[0] - from[0], c[1] - from[1]];
                 let along = d[0] * dir[0] + d[1] * dir[1];
                 let off = (d[0] * dir[1] - d[1] * dir[0]).abs();
-                if (3.0..25.0).contains(&along) && off < 2.5 {
+                if (main_half - 1.0..25.0).contains(&along) && off < side_half * ACROSS {
                     return Some(format!("a kerb across a mouth at {c:?}"));
                 }
             }
@@ -1322,5 +1342,197 @@ mod tests {
         }
         let why = place(&[kinked(90.0)], 1, KINK, Junction::Fork, Side::Left, 0, 2).unwrap_err();
         assert!(why.contains("at most 8"), "{why}");
+    }
+
+    /// Every kind of junction with side roads `side` metres wide on a road `main` metres wide,
+    /// with and without sidewalks, with the verges and sidewalks at their least or as they come:
+    /// what goes wrong with each (`faults`), as lines "kind main side walks least: fault".
+    fn narrow_faults(mains: &[f64], sides: &[f64]) -> Vec<String> {
+        use crate::stage_edit::road_line::VERGES;
+        use crate::stage_edit::road_sections::SIDEWALKS;
+        let mut out = Vec::new();
+        for (kind, line, k) in [
+            (Junction::T, straight(), 4),
+            (Junction::Fork, straight(), 4),
+            (Junction::Crossroads, straight(), 4),
+            (Junction::SquareCorner, turning(90.0), 4),
+        ] {
+            let Ok(placed) = place(&[line], 1, k, kind, Side::Left, KERB_RADIUS, 2) else {
+                out.push(format!("{kind:?}: not placed"));
+                continue;
+            };
+            for &main in mains {
+                for &side in sides {
+                    for walks in [false, true] {
+                        for least in [false, true] {
+                            let roads: Vec<(Line, Road)> = roads_of(&placed, walks)
+                                .into_iter()
+                                .enumerate()
+                                .map(|(n, (mut l, r))| {
+                                    let mut s = l.points[0].section.unwrap_or(r.first);
+                                    let width = if n == 0 { main } else { side };
+                                    s.half_width = (width * 500.0).round() as i32;
+                                    if least {
+                                        s.verge_width = *VERGES.start();
+                                        s.sidewalks.width = *SIDEWALKS.start();
+                                    }
+                                    l.points[0].section = Some(s);
+                                    (l, r)
+                                })
+                                .collect();
+                            let case = format!(
+                                "{kind:?} main {main} m side {side} m sidewalks {walks} least {least}"
+                            );
+                            // (Within 25 m: the land's outer rim, open by its nature, lies 36.5 m
+                            // from a narrow road's middle with the least verge.)
+                            if let Some(why) =
+                                faults_of(&roads, &placed.sides, [160.0, 0.0], Some(25.0))
+                            {
+                                out.push(format!("{case}: {why}"));
+                            }
+                            let slivers = slivers_near(&roads, [160.0, 0.0], 25.0);
+                            if slivers > 0 {
+                                out.push(format!("{case}: {slivers} slivers"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The faces of the built roads `roads` within `reach` metres of `centre` that are slivers: a
+    /// face of more than `SLIVER_AREA` square metres whose height over its longest side is less
+    /// than `SLIVER_SHAPE` of that side.
+    fn slivers_near(roads: &[(Line, Road)], centre: V2, reach: f64) -> usize {
+        const SLIVER_AREA: f64 = 0.01;
+        const SLIVER_SHAPE: f64 = 0.02;
+        let refs: Vec<(&Line, Road)> = roads.iter().map(|(l, r)| (l, *r)).collect();
+        let Ok(b) = build_stage(&refs) else { return 0 };
+        let unit = f64::from(crate::stage_edit::image::UNIT);
+        let mut count = 0;
+        for k in 0..b.bands.len() {
+            let ring: Vec<V2> = b
+                .image
+                .corners(&b.image.faces[k])
+                .iter()
+                .map(|p| [f64::from(p[0]) / unit, f64::from(p[2]) / unit])
+                .collect();
+            if ring.iter().any(|p| {
+                let d = [p[0] - centre[0], p[1] - centre[1]];
+                (d[0] * d[0] + d[1] * d[1]).sqrt() > reach
+            }) {
+                continue;
+            }
+            // A quad's corners go round as 0, 1, 3, 2.
+            let ring = if ring.len() == 4 {
+                vec![ring[0], ring[1], ring[3], ring[2]]
+            } else {
+                ring
+            };
+            let n = ring.len();
+            let twice = (0..n)
+                .map(|i| ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1])
+                .sum::<f64>()
+                .abs();
+            let longest = (0..n)
+                .flat_map(|i| (0..n).map(move |j| (i, j)))
+                .map(|(i, j)| {
+                    let d = [ring[i][0] - ring[j][0], ring[i][1] - ring[j][1]];
+                    (d[0] * d[0] + d[1] * d[1]).sqrt()
+                })
+                .fold(0.0, f64::max);
+            if twice / 2.0 > SLIVER_AREA && twice / (longest * longest) < SLIVER_SHAPE {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    #[test]
+    fn every_junction_kind_on_a_path_one_metre_wide_builds_clean() {
+        let faults = narrow_faults(&[1.0], &[1.0, 3.0]);
+        assert!(faults.is_empty(), "{faults:#?}");
+    }
+
+    #[test]
+    #[ignore = "survey: every junction kind with narrow roads"]
+    fn survey_narrow_junctions() {
+        // The widths (metres) from RC2K_NARROW_MAINS and RC2K_NARROW_SIDES, as lists with commas.
+        let widths = |name: &str, usual: &[f64]| {
+            std::env::var(name).map_or(usual.to_vec(), |list| {
+                list.split(',').map(|w| w.parse().unwrap()).collect()
+            })
+        };
+        let mains = widths("RC2K_NARROW_MAINS", &[8.0, 2.0, 1.0]);
+        let sides = widths("RC2K_NARROW_SIDES", &[8.0, 3.0, 2.0, 1.0]);
+        for line in narrow_faults(&mains, &sides) {
+            println!("NARROW {line}");
+        }
+    }
+
+    /// Writes the course and the map of the roads of the lines file `RC2K_NARROW_LINES` into the
+    /// folder `RC2K_NARROW_OUT` (as `cdat00c` and `map.sq`): with `RC2K_NARROW_MAIN` every
+    /// section of the main road that many millimetres half wide, and with `RC2K_NARROW_PATH` (a
+    /// point number, from 1) a junction (`RC2K_NARROW_KIND`: t or fork) at that point of the main
+    /// road whose side road is `RC2K_NARROW_SIDE` millimetres half wide (500 unless given), for a
+    /// look at a narrow road in the game and a drive of the computer along it.
+    #[test]
+    #[ignore = "writes a narrow copy of the stage of the lines file RC2K_NARROW_LINES"]
+    fn a_narrow_copy_of_a_lines_file() {
+        use crate::stage_edit::edits::EditList;
+        let var = |name: &str| std::env::var(name).ok();
+        let need = |name: &str| var(name).unwrap_or_else(|| panic!("{name}"));
+        let list =
+            EditList::parse(&std::fs::read_to_string(need("RC2K_NARROW_LINES")).unwrap()).unwrap();
+        let widen = |l: &mut Line, half: i32| {
+            let Spec::Road(mut r) = l.spec else { return };
+            r.first.half_width = half;
+            for p in &mut l.points {
+                if let Some(s) = &mut p.section {
+                    s.half_width = half;
+                }
+            }
+            l.spec = Spec::Road(r);
+        };
+        let mut lines = list.lines.clone();
+        let main = lines
+            .iter()
+            .position(|l| matches!(l.spec, Spec::Road(r) if r.main))
+            .expect("a main road");
+        if let Some(half) = var("RC2K_NARROW_MAIN") {
+            widen(&mut lines[main], half.parse().unwrap());
+        }
+        if let Some(at) = var("RC2K_NARROW_PATH") {
+            let kind = match var("RC2K_NARROW_KIND").as_deref() {
+                Some("fork") => Junction::Fork,
+                _ => Junction::T,
+            };
+            let id = lines[main].id;
+            let first_new = lines.iter().map(|l| l.id).max().unwrap() + 1;
+            let k = at.parse::<usize>().unwrap() - 1;
+            let placed = place(&lines, id, k, kind, Side::Left, KERB_RADIUS, first_new).unwrap();
+            lines[main] = placed.line;
+            let side_half = var("RC2K_NARROW_SIDE").map_or(500, |h| h.parse().unwrap());
+            for mut side in placed.sides {
+                widen(&mut side, side_half);
+                if let Some(s) = &mut side.points[0].section {
+                    s.half_width = side_half;
+                }
+                lines.push(side);
+            }
+        }
+        let roads: Vec<(&Line, Road)> = lines
+            .iter()
+            .filter_map(|l| match l.spec {
+                Spec::Road(r) => Some((l, r)),
+                _ => None,
+            })
+            .collect();
+        let built = build_stage(&roads).unwrap();
+        let out = std::path::PathBuf::from(need("RC2K_NARROW_OUT"));
+        std::fs::write(out.join("cdat00c"), built.image.pack()).unwrap();
+        std::fs::write(out.join("map.sq"), &built.map).unwrap();
     }
 }

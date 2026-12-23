@@ -748,13 +748,19 @@ pub struct Panels {
     pub pace_at: super::float::Float,
     pub objects_at: super::float::Float,
     pub messages_at: super::float::Float,
+    /// The height the foot of the Item panel (what comes and goes under its fixed rows) took the
+    /// frame before: the room kept for it under the panel's body.
+    pub item_foot: f32,
+    /// The bottom of the steps strip over the view this frame (0 while it is not drawn): windows
+    /// that open at the top of the view start under it.
+    pub strip_bottom: f32,
 }
 
 impl Default for Panels {
     fn default() -> Self {
         Self {
             item: true,
-            browser: true,
+            browser: false,
             shelf: true,
             help: false,
             help_topic: 0,
@@ -772,6 +778,8 @@ impl Default for Panels {
             pace_at: Default::default(),
             objects_at: Default::default(),
             messages_at: Default::default(),
+            item_foot: 0.0,
+            strip_bottom: 0.0,
         }
     }
 }

@@ -12,7 +12,9 @@ use super::panel::{Screen, along, game_place, outline, said, units_text};
 use super::state::{Editor, Tool};
 use super::texture_pick::PickTarget;
 use super::value_field::{Field, Format, Scale};
-use crate::platform::ffi::imgui::ui::{MouseButton, StyleColor, TabItemFlags, TreeNodeFlags, Ui};
+use crate::platform::ffi::imgui::ui::{
+    ItemHoveredFlags, MouseButton, StyleColor, TabItemFlags, TreeNodeFlags, Ui,
+};
 use rc2k_core::race::extended_course::Extras;
 use rc2k_core::stage_edit::EditError;
 use rc2k_core::stage_edit::build::TWO_SIDED;
@@ -1820,8 +1822,8 @@ pub(super) fn escape(editor: &mut Editor) {
     }
 }
 
-/// The tool's own part of the Item panel: the kind the next click starts and the buttons that make a
-/// line from faces or list the lines.
+/// The tool's own part of the Item panel's body: the buttons that make a line from faces or list the
+/// lines.
 fn options_head(ui: &Ui, editor: &mut Editor) {
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
@@ -1831,44 +1833,6 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
             "Click the ground to add a point (the first click starts a line), or the curve to put a point into it. Drag a point to move it; Shift+click chooses several. Nothing is built until Apply (Enter). Click a line in the view or its row in the outliner (F4) to choose it.",
         );
     }
-    let road_off = road_unavailable(editor);
-    if road_off.is_some() && editor.lines.next == NewLine::Road {
-        // A kind that cannot be started is not the one the next click starts.
-        editor.lines.next = NewLine::Walls;
-    }
-    // The kinds a click can start break onto lines where the panel is narrow.
-    let mut flow = super::flow::Flow::of_window(ui);
-    flow.next_label(ui, "New line:");
-    ui.text("New line:");
-    for kind in [
-        NewLine::Road,
-        NewLine::Walls,
-        NewLine::Poles,
-        NewLine::Stream,
-    ] {
-        let (name, purpose) = new_line_button(kind);
-        let held = editor.lines.starting && editor.lines.next == kind;
-        let off = if kind == NewLine::Road {
-            road_off
-        } else {
-            None
-        };
-        flow.next_label(ui, name);
-        let pressed = super::greyed::unless(ui, off, || {
-            let _lit = held.then(|| ui.push_style_color(StyleColor::Button, super::layout::LIT));
-            ui.button(format!("{name}##new_line"))
-        });
-        if off.is_none() && ui.is_item_hovered() {
-            super::hint::tip(ui, purpose);
-        }
-        if pressed && held {
-            editor.lines.starting = false;
-            editor.message = "the new line is let go".to_owned();
-        } else if pressed {
-            hold_new(editor, kind);
-        }
-    }
-    junction_offer(ui, editor);
     if ui.button("Wall line from the picked faces") {
         wall_from_faces(editor);
     }
@@ -1895,6 +1859,51 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
                 ui,
                 "Lists every line: click one to choose it and fly to it; the eye hides what it made.",
             );
+        }
+    }
+}
+
+/// The Item panel's fixed row of the Lines tool: "New line:" and a button for each kind a new line
+/// can be. The one pressed is held (lit) until the first point is placed; pressed again it is let
+/// go. The buttons share the row's width, so the row is one row high at any width.
+pub(super) fn new_line_row(ui: &Ui, editor: &mut Editor) {
+    let road_off = road_unavailable(editor);
+    if road_off.is_some() && editor.lines.next == NewLine::Road {
+        // A kind that cannot be started is not the one the next click starts.
+        editor.lines.next = NewLine::Walls;
+    }
+    let label = "New line:";
+    ui.text(label);
+    let kinds = [
+        NewLine::Road,
+        NewLine::Walls,
+        NewLine::Poles,
+        NewLine::Stream,
+    ];
+    let spacing = ui.clone_style().item_spacing()[0];
+    let room = ui.content_region_avail()[0] - ui.calc_text_size(label)[0] - spacing;
+    let each = (room - spacing * (kinds.len() as f32 - 1.0)) / kinds.len() as f32;
+    for kind in kinds {
+        let (name, purpose) = new_line_button(kind);
+        let held = editor.lines.starting && editor.lines.next == kind;
+        let off = if kind == NewLine::Road {
+            road_off
+        } else {
+            None
+        };
+        ui.same_line();
+        let pressed = super::greyed::unless(ui, off, || {
+            let _lit = held.then(|| ui.push_style_color(StyleColor::Button, super::layout::LIT));
+            ui.button_with_size(format!("{name}##new_line"), [each, 0.0])
+        });
+        if off.is_none() && ui.is_item_hovered() {
+            super::hint::tip(ui, purpose);
+        }
+        if pressed && held {
+            editor.lines.starting = false;
+            editor.message = "the new line is let go".to_owned();
+        } else if pressed {
+            hold_new(editor, kind);
         }
     }
 }
@@ -1939,8 +1948,14 @@ fn tab_kind(spec: &Spec) -> TabKind {
 /// points (Point), the sections with every look (Section), what is the whole line's (Line) and the
 /// ford at the point for a road; Point, Look, Wall and Along the road for a wall. The tab chosen is kept
 /// for the kind of line. `tail` is the rest of the panel (a mod's sections, the stage), drawn at the
-/// end of the line's own settings tab. False when no line is being edited (nothing is drawn).
-pub(super) fn tabs(ui: &Ui, editor: &mut Editor, tail: &mut dyn FnMut(&Ui, &mut Editor)) -> bool {
+/// end of the line's own settings tab; `foot` is the room kept under the tabs for the panel's foot.
+/// False when no line is being edited (nothing is drawn).
+pub(super) fn tabs(
+    ui: &Ui,
+    editor: &mut Editor,
+    tail: &mut dyn FnMut(&Ui, &mut Editor),
+    foot: f32,
+) -> bool {
     let Some(line) = current(editor).cloned() else {
         editor.lines.tabs.forget_drawn();
         return false;
@@ -1977,7 +1992,7 @@ pub(super) fn tabs(ui: &Ui, editor: &mut Editor, tail: &mut dyn FnMut(&Ui, &mut 
                     clicked = Some(tab);
                 }
                 ui.child_window("item body")
-                    .size([0.0, 0.0])
+                    .size([0.0, -foot])
                     .build(ui, || tab_body(ui, editor, &line, kind, tab, tail));
             }
         }
@@ -2070,6 +2085,7 @@ pub(super) fn build_status(editor: &Editor) -> Option<BuildStatus> {
         current: preview.is_current(),
     });
     Some(build_status::line_status(LineFacts {
+        begun: line.begun(),
         problem: problem.as_deref(),
         built: line.is_built(),
         applying: jobs.apply_progress().zip(jobs.apply_step()),
@@ -2078,31 +2094,42 @@ pub(super) fn build_status(editor: &Editor) -> Option<BuildStatus> {
     }))
 }
 
-/// The Lines tool's action row, pinned at the top of the Item panel: Apply and taking the line away,
-/// with the build warnings under them.
+/// The Lines tool's action row, under the Item panel's header: Apply and Delete the line, greyed
+/// while no line is chosen (the row is always there, so nothing under it moves).
 pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
+    let line = current(editor).map(|l| l.id);
+    let _id = ui.push_id("line actions");
+    let _off = ui.begin_disabled_with_cond(line.is_none());
+    let labels = ["Apply (Enter)", "Delete the line"];
+    let widths = super::layout::row_widths(ui, &labels);
+    if super::layout::row_button(ui, 0, widths[0], labels[0])
+        && let Some(id) = line
+    {
+        apply(editor, id);
+    }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, "Builds the chosen line (one undo step).");
+    }
+    if super::layout::row_button(ui, 1, widths[1], labels[1]) {
+        remove_current(editor);
+    }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, "Deletes the chosen line with what it made.");
+    }
+}
+
+/// The Lines tool's part of the Item panel's foot, what comes and goes: the offer of a junction for
+/// a road just started, the chosen line's attachments and joins, and the build warnings.
+pub(super) fn foot(ui: &Ui, editor: &mut Editor) {
+    junction_offer(ui, editor);
     let Some(line) = current(editor).cloned() else {
         return;
     };
-    let _id = ui.push_id("line actions");
-    let mut flow = super::flow::Flow::of_window(ui);
-    flow.next_button(ui, "Apply (Enter)");
-    if ui.button("Apply (Enter)") {
-        apply(editor, line.id);
-    }
-    flow.next_button(ui, "Delete the line");
-    if ui.button("Delete the line") {
-        remove_current(editor);
-    }
+    let _id = ui.push_id("line foot");
     super::lines_attach_ui::buttons(ui, editor, &line);
     super::lines_join_ui::buttons(ui, editor, &line);
     warnings_list(ui, editor);
 }
-
-/// How many warnings are listed in the panel's top as they are; more scroll in a box.
-const WARNINGS_UNBOXED: usize = 2;
-/// The share of the panel's height below it that the warnings' box takes.
-const WARNINGS_BOX_SHARE: f32 = 0.35;
 
 /// The warnings of the last build, each with a button that puts the camera at its place (they are
 /// ringed in the view in amber).
@@ -2134,17 +2161,8 @@ fn warnings_list(ui: &Ui, editor: &mut Editor) {
                 }
             }
         };
-        // The list is in the panel's pinned top, which does not scroll: past a few warnings it
-        // scrolls in a box of its own, so the sections under it stay in reach.
-        if editor.build_warnings.len() > WARNINGS_UNBOXED {
-            let height = ui.content_region_avail()[1] * WARNINGS_BOX_SHARE;
-            ui.child_window("build warnings")
-                .size([0.0, height])
-                .border(true)
-                .build(ui, || list(ui));
-        } else {
-            list(ui);
-        }
+        // The panel's foot scrolls when the list is longer than its share of the panel.
+        list(ui);
     }
     if let Some(place) = show {
         super::problem_spot::look_at(editor, place);
