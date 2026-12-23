@@ -45,6 +45,103 @@ pub fn take_devices_changed() -> bool {
     DEVICES_CHANGED.swap(false, std::sync::atomic::Ordering::AcqRel)
 }
 
+/// When the Steam library started, once it has.
+static STEAM_STARTED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// Set when a device change soon after Steam started looks like Steam taking the controller.
+static STEAM_TOOK_PAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Steam library has started: device changes in the moments after are noted as Steam's.
+pub fn note_steam_started() {
+    *STEAM_STARTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
+    #[cfg(windows)]
+    std::thread::spawn(watch_xinput_after_steam);
+}
+
+/// Seconds the XInput slots are written to the log after Steam started.
+#[cfg(windows)]
+const XINPUT_LOG_SECONDS: u32 = 10;
+
+/// Once a second for the time Steam takes to switch the controllers over: every XInput slot
+/// (connected, packet number, USB ids) and every joystick SDL lists, written to the log for the
+/// first `XINPUT_LOG_SECONDS`; and a slot whose USB ids are Steam's virtual gamepad means Steam
+/// has taken the controller (said to the player once).
+#[cfg(windows)]
+fn watch_xinput_after_steam() {
+    use rc2k_core::input::steam_pad;
+    let Some(xinput) = crate::ffi::xinput::XInput::load() else {
+        log("platform: XInput is not available to read the pad slots");
+        return;
+    };
+    let seconds = (steam_pad::WINDOW_MS / 1000) as u32;
+    let mut told = false;
+    for second in 0..=seconds {
+        let slots: Vec<_> = (0..crate::ffi::xinput::SLOTS)
+            .map(|i| xinput.slot(i))
+            .collect();
+        if second <= XINPUT_LOG_SECONDS {
+            let text: Vec<String> = slots
+                .iter()
+                .enumerate()
+                .map(|(i, s)| match (s.connected, s.ids) {
+                    (false, _) => format!("slot {i}: none"),
+                    (true, Some((v, p))) => {
+                        format!(
+                            "slot {i}: connected, packet {}, ids {v:04X}:{p:04X}",
+                            s.packet
+                        )
+                    }
+                    (true, None) => format!("slot {i}: connected, packet {}", s.packet),
+                })
+                .collect();
+            let sticks: Vec<String> = sdl_input::joystick_ids()
+                .unwrap_or_default()
+                .iter()
+                .map(|&id| format!("\"{}\"", sdl_input::joystick_name_for_id(id, "a joystick")))
+                .collect();
+            log(&format!(
+                "platform: Steam started +{second} s: XInput {}; SDL joysticks: {}",
+                text.join("; "),
+                sticks.join(", ")
+            ));
+        }
+        let virtual_pad = slots.iter().any(|s| {
+            s.connected
+                && s.ids
+                    .is_some_and(|(v, p)| steam_pad::is_steam_virtual_pad(v, p))
+        });
+        if virtual_pad && !told {
+            told = true;
+            log(
+                "platform: an XInput slot is Steam's virtual gamepad: Steam has taken the controller (Steam Input)",
+            );
+            STEAM_TOOK_PAD.store(true, std::sync::atomic::Ordering::Release);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+/// Notes a device change when it is Steam taking the controller (`rc2k_core::input::steam_pad`).
+fn note_change(change: rc2k_core::input::steam_pad::PadChange) {
+    let since = STEAM_STARTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .map(|at| at.elapsed().as_millis() as u64);
+    if rc2k_core::input::steam_pad::steam_took_pad(since, change) {
+        log(
+            "platform: a controller change just after Steam started: Steam has taken the controller (Steam Input)",
+        );
+        STEAM_TOOK_PAD.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Whether Steam took the controller since the last call (once for each time).
+pub fn take_steam_took_pad() -> bool {
+    STEAM_TOOK_PAD.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
 /// The gamepads `pad_added` opened for the menus, by SDL's id.
 static MENU_PADS: Mutex<Vec<(SDL_JoystickID, Gamepad)>> = Mutex::new(Vec::new());
 
@@ -75,11 +172,64 @@ pub(super) fn pad_added(id: SDL_JoystickID) {
     log(&format!(
         "platform: {name} appeared; a gamepad for the menus: {opened}"
     ));
+    note_change(rc2k_core::input::steam_pad::PadChange::Added(&name));
     DEVICES_CHANGED.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// The first connected menu gamepad's state as the stage editor reads it: the sticks (y up),
+/// the triggers, the buttons. `None` with no gamepad connected.
+#[cfg(debug_ui)]
+pub fn editor_pad() -> Option<rc2k_core::stage_edit::pad::PadState> {
+    use rc2k_core::stage_edit::pad::{PadState, button};
+    let pads = MENU_PADS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_, pad) = pads.iter().find(|(_, pad)| pad.connected())?;
+    let stick = |axis| (f32::from(pad.axis(axis)) / 32767.0).clamp(-1.0, 1.0);
+    let trigger = |axis| (f32::from(pad.axis(axis)) / 32767.0).clamp(0.0, 1.0);
+    let mut buttons = 0;
+    for (sdl, bit) in [
+        (SDL_GAMEPAD_BUTTON_SOUTH, button::A),
+        (SDL_GAMEPAD_BUTTON_EAST, button::B),
+        (SDL_GAMEPAD_BUTTON_WEST, button::X),
+        (SDL_GAMEPAD_BUTTON_NORTH, button::Y),
+        (SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, button::LEFT_SHOULDER),
+        (SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, button::RIGHT_SHOULDER),
+        (SDL_GAMEPAD_BUTTON_LEFT_STICK, button::LEFT_STICK),
+        (SDL_GAMEPAD_BUTTON_RIGHT_STICK, button::RIGHT_STICK),
+        (SDL_GAMEPAD_BUTTON_DPAD_UP, button::UP),
+        (SDL_GAMEPAD_BUTTON_DPAD_DOWN, button::DOWN),
+        (SDL_GAMEPAD_BUTTON_DPAD_LEFT, button::LEFT),
+        (SDL_GAMEPAD_BUTTON_DPAD_RIGHT, button::RIGHT),
+        (SDL_GAMEPAD_BUTTON_BACK, button::BACK),
+        (SDL_GAMEPAD_BUTTON_START, button::START),
+    ] {
+        if pad.button(sdl) {
+            buttons |= bit;
+        }
+    }
+    Some(PadState {
+        left: [
+            stick(SDL_GAMEPAD_AXIS_LEFTX),
+            -stick(SDL_GAMEPAD_AXIS_LEFTY),
+        ],
+        right: [
+            stick(SDL_GAMEPAD_AXIS_RIGHTX),
+            -stick(SDL_GAMEPAD_AXIS_RIGHTY),
+        ],
+        left_trigger: trigger(SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
+        right_trigger: trigger(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER),
+        buttons,
+    })
 }
 
 /// A joystick has gone (SDL's event): the menus' gamepad of it closed.
 pub(super) fn pad_removed(id: SDL_JoystickID) {
+    note_change(rc2k_core::input::steam_pad::PadChange::Removed);
+    log(&format!(
+        "platform: {} was removed",
+        sdl_input::joystick_name_for_id(id, "a joystick")
+    ));
     let mut pads = MENU_PADS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

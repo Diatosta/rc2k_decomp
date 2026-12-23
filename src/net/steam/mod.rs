@@ -11,6 +11,21 @@
 //! no Steam) nor the web, where `absent` answers that Steam is not there. (`steam_support` is
 //! the build script's name for the targets that have it.)
 
+/// Why Steam is not there, as the connection list tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(steam_support),
+    allow(dead_code, reason = "only a build with Steam finds it missing")
+)]
+pub enum Missing {
+    /// No Steam client runs.
+    NotRunning,
+    /// Valve's library (this file name) is not beside the program.
+    NoLibrary(String),
+    /// The client did not start for another reason (the library's words).
+    Failed(String),
+}
+
 /// The Steam entry's provider GUID in the connection list (ours: DirectPlay has none for Steam).
 pub const PROVIDER: [u8; 16] = *b"RC2K-STEAM-PROV\0";
 /// The entry's name in the connection list.
@@ -36,3 +51,9 @@ pub use real::*;
 mod absent;
 #[cfg(not(steam_support))]
 pub use absent::*;
+
+/// The lobby a session's instance stands for (none: not a Steam session's).
+#[cfg(debug_ui)]
+pub fn lobby_of(instance: &[u8; 16]) -> Option<u64> {
+    lobby_data::instance_lobby(instance)
+}

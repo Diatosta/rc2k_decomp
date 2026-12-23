@@ -85,6 +85,9 @@ pub enum ItemFn {
     /// The graphics page's HUD box and window mode one choice back / on.
     PreviousHudBox,
     NextHudBox,
+    /// The graphics page's video card one choice back / on (`render::gpu_choice`).
+    PreviousGpu,
+    NextGpu,
     PreviousWindowMode,
     NextWindowMode,
     NextAudioQuality,
@@ -212,6 +215,8 @@ pub enum ItemFn {
     AdvancedLoop,
     /// The options menu's item that opens the save code page.
     SaveCodeLoop,
+    /// The options menu's item that opens the mods page.
+    ModsLoop,
     /// The advanced page's row `row` (index into `options::advanced::ROWS`) one step.
     AdvancedStep {
         row: u8,
@@ -221,8 +226,22 @@ pub enum ItemFn {
     ApplyAdvanced,
     /// The advanced page's button between its two parts.
     AdvancedTurnPage,
-    /// Enter on the advanced page's last row: the deletion of all saved data (asked first).
-    DeleteSavedData,
+    /// The left or right key (`up`) on the page selector of a mod's page of several screens (the
+    /// "apply" item's place): the screen back or on. Nothing on the other pages.
+    AdvancedScreen {
+        up: bool,
+    },
+    /// The left or right key (`up`) on the turn button, which is the mods' list's page selector
+    /// there: the list one part on or back. Nothing on the other pages.
+    AdvancedPart {
+        up: bool,
+    },
+    /// Enter on the advanced page's row `row` of the part shown: on the settings' second part
+    /// the deletion row asks to delete all saved data; on the mods' part it switches the mod
+    /// on or off (from the next start).
+    AdvancedChoose {
+        row: u8,
+    },
     /// The axis page's highlighted row one step: the axis, or one of its settings.
     AxisPageStep {
         up: bool,
@@ -231,6 +250,19 @@ pub enum ItemFn {
     PlayerCarSpecs(u8),
     /// The arcade level 1 .. 5 chosen.
     ArcadeLevel(u8),
+    /// The arcade levels of the mods, all on the level choice's item 7: the item stands for the
+    /// level in front on the carousel, and Left and Right step from level to level on it before
+    /// they leave it (`mode_ring`). With no mod level the item is left out of the menu
+    /// (`menu::web_limits`).
+    ModArcade,
+    /// The entries of the mods' programs in the rally modes menu, all on the menu's item 6: the
+    /// item stands for the entry in front on the ring, and Left and Right step from entry to entry
+    /// on it before they leave it (`menu::rally_modes`). With no entry the item is left out of the
+    /// menu (`menu::web_limits`).
+    ModRallyMode,
+    /// The car choice's first button, Enter on it: the car shown is taken (as `GoBack`), unless a
+    /// mod's program opened the screen to pick a car and this one may not be chosen.
+    ChooseCar,
     /// An event started for the seats (one player, split screen, two to four in turn).
     StartEvent(EventStart, Seats),
 }
@@ -401,9 +433,25 @@ impl ItemFn {
         ItemFn::TurnControlsPage,
         ItemFn::AdvancedLoop,
         ItemFn::SaveCodeLoop,
+        ItemFn::ModsLoop,
         ItemFn::ApplyAdvanced,
         ItemFn::AdvancedTurnPage,
-        ItemFn::DeleteSavedData,
+        ItemFn::AdvancedScreen { up: false },
+        ItemFn::AdvancedScreen { up: true },
+        ItemFn::AdvancedPart { up: false },
+        ItemFn::AdvancedPart { up: true },
+        ItemFn::AdvancedChoose { row: 0 },
+        ItemFn::AdvancedChoose { row: 1 },
+        ItemFn::AdvancedChoose { row: 2 },
+        ItemFn::AdvancedChoose { row: 3 },
+        ItemFn::AdvancedChoose { row: 4 },
+        ItemFn::AdvancedChoose { row: 5 },
+        ItemFn::AdvancedChoose { row: 6 },
+        ItemFn::AdvancedChoose { row: 7 },
+        ItemFn::AdvancedChoose { row: 8 },
+        ItemFn::AdvancedChoose { row: 9 },
+        ItemFn::AdvancedChoose { row: 10 },
+        ItemFn::AdvancedChoose { row: 11 },
         ItemFn::AdvancedStep { row: 0, up: false },
         ItemFn::AdvancedStep { row: 0, up: true },
         ItemFn::AdvancedStep { row: 1, up: false },
@@ -518,6 +566,8 @@ impl ItemFn {
         ItemFn::ToggleSharpScaling,
         ItemFn::PreviousHudBox,
         ItemFn::NextHudBox,
+        ItemFn::PreviousGpu,
+        ItemFn::NextGpu,
         ItemFn::PreviousWindowMode,
         ItemFn::NextWindowMode,
         ItemFn::OptionSwitch(OptionSwitch::Headlights),
@@ -554,6 +604,7 @@ impl ItemFn {
         ItemFn::PreviousColourB,
         ItemFn::Nothing,
         ItemFn::GoBack,
+        ItemFn::ChooseCar,
         ItemFn::LeaveWithCarry,
         ItemFn::NextStageLoop,
         ItemFn::StartRallyLoop,
@@ -609,6 +660,8 @@ impl ItemFn {
         ItemFn::ArcadeLevel(3),
         ItemFn::ArcadeLevel(4),
         ItemFn::ArcadeLevel(5),
+        ItemFn::ModArcade,
+        ItemFn::ModRallyMode,
         ItemFn::StartEvent(EventStart::TimeTrial, Seats::One),
         ItemFn::StartEvent(EventStart::TimeTrial, Seats::Split),
         ItemFn::StartEvent(EventStart::TimeTrial, Seats::Two),
@@ -738,6 +791,15 @@ pub enum ScreenFn {
     /// A function that does nothing.
     Nothing,
     NoteLockedItem3,
+    /// The car choice's note beside the car shown, when a mod's program opened the screen to pick
+    /// a car (nothing otherwise).
+    DrawCarNote,
+    /// The carousel of a mod's program page turning on the game's ring (nothing unless the
+    /// advanced screen shows such a page).
+    DrawPageRing,
+    /// The title, the words and the mod's line of a game screen a mod's program shows
+    /// (`ShowScreen`; nothing unless such a screen is open).
+    DrawProgramScreen,
 }
 
 impl ScreenFn {
@@ -833,6 +895,9 @@ impl ScreenFn {
         ScreenFn::DrawOverallBestScores,
         ScreenFn::Nothing,
         ScreenFn::NoteLockedItem3,
+        ScreenFn::DrawCarNote,
+        ScreenFn::DrawPageRing,
+        ScreenFn::DrawProgramScreen,
     ];
 }
 
@@ -1803,7 +1868,7 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::List(7),
-                links: [Link::None, Link::None, Link::To(0x7), Link::To(0x2)],
+                links: [Link::None, Link::None, Link::To(0x8), Link::To(0x2)],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
@@ -1939,15 +2004,39 @@ pub static MENUS: [Menu; 99] = [
             },
             MenuItem {
                 x: 747,
-                y: 551,
+                y: 293,
                 width_or_text_x: 747,
-                alignment_or_text_y: 549,
+                alignment_or_text_y: 291,
                 id: 0x7,
                 string: 0x0,
                 font: MenuFont::StageTitle,
                 behind: Behind::Nothing,
+                sprites: ItemSprite::List(7),
+                links: [Link::None, Link::None, Link::To(0x6), Link::To(0x8)],
+                on_key: [
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                ],
+                action: ItemFn::ModArcade,
+                passed_over: false,
+                measuring_font: MenuFont::Measure,
+                highlight_font: MenuFont::StageItemB,
+                action_value: 0x1,
+                spaced: 0x0,
+            },
+            MenuItem {
+                x: 747,
+                y: 551,
+                width_or_text_x: 747,
+                alignment_or_text_y: 549,
+                id: 0x8,
+                string: 0x0,
+                font: MenuFont::StageTitle,
+                behind: Behind::Nothing,
                 sprites: ItemSprite::List(5),
-                links: [Link::None, Link::None, Link::To(0x6), Link::To(0x1)],
+                links: [Link::None, Link::None, Link::To(0x7), Link::To(0x1)],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
@@ -4810,7 +4899,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::PreviousChoiceCar,
                     ItemFn::NextChoiceCar,
                 ],
-                action: ItemFn::GoBack,
+                action: ItemFn::ChooseCar,
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::CaptionB,
@@ -7946,7 +8035,7 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::CaptionA,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::Sprite(0x0),
-                links: [Link::None, Link::None, Link::To(0x6), Link::To(0x2)],
+                links: [Link::None, Link::None, Link::To(0x7), Link::To(0x2)],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
@@ -8057,16 +8146,40 @@ pub static MENUS: [Menu; 99] = [
                 spaced: 0x0,
             },
             MenuItem {
+                x: 437,
+                y: 400,
+                width_or_text_x: 404,
+                alignment_or_text_y: 405,
+                id: 0x6,
+                string: 0x0,
+                font: MenuFont::CaptionA,
+                behind: Behind::Nothing,
+                sprites: ItemSprite::Sprite(0x2),
+                links: [Link::None, Link::None, Link::To(0x5), Link::To(0x7)],
+                on_key: [
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                ],
+                action: ItemFn::ModRallyMode,
+                passed_over: false,
+                measuring_font: MenuFont::Measure,
+                highlight_font: MenuFont::CaptionB,
+                action_value: 0x1,
+                spaced: 0x0,
+            },
+            MenuItem {
                 x: 747,
                 y: 551,
                 width_or_text_x: 747,
                 alignment_or_text_y: 549,
-                id: 0x6,
+                id: 0x7,
                 string: 0x0,
                 font: MenuFont::StageTitle,
                 behind: Behind::Nothing,
                 sprites: ItemSprite::List(5),
-                links: [Link::None, Link::None, Link::To(0x5), Link::To(0x1)],
+                links: [Link::None, Link::None, Link::To(0x6), Link::To(0x1)],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
@@ -8102,7 +8215,7 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::RightButton,
                 sprites: ItemSprite::List(7),
-                links: [Link::To(0x9), Link::To(0x2), Link::None, Link::None],
+                links: [Link::To(0xA), Link::To(0x2), Link::None, Link::None],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
@@ -8286,15 +8399,39 @@ pub static MENUS: [Menu; 99] = [
             },
             MenuItem {
                 x: 747,
+                y: 351,
+                width_or_text_x: 747,
+                alignment_or_text_y: 349,
+                id: 0x9,
+                string: 0x21C0,
+                font: MenuFont::StageTitle,
+                behind: Behind::RightButton,
+                sprites: ItemSprite::List(7),
+                links: [Link::To(0x8), Link::To(0xA), Link::None, Link::None],
+                on_key: [
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                    ItemFn::Nothing,
+                ],
+                action: ItemFn::ModsLoop,
+                passed_over: false,
+                measuring_font: MenuFont::Measure,
+                highlight_font: MenuFont::StageItemB,
+                action_value: 0x1,
+                spaced: 0x0,
+            },
+            MenuItem {
+                x: 747,
                 y: 551,
                 width_or_text_x: 747,
                 alignment_or_text_y: 549,
-                id: 0x9,
+                id: 0xA,
                 string: 0x138,
                 font: MenuFont::StageTitle,
                 behind: Behind::RightButton,
                 sprites: ItemSprite::List(6),
-                links: [Link::To(0x8), Link::To(0x1), Link::None, Link::None],
+                links: [Link::To(0x9), Link::To(0x1), Link::None, Link::None],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
@@ -15176,8 +15313,8 @@ pub static MENUS: [Menu; 99] = [
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
-                    ItemFn::OptionSwitch(OptionSwitch::ScreenModeCard),
-                    ItemFn::OptionSwitch(OptionSwitch::ScreenModeCard),
+                    ItemFn::PreviousGpu,
+                    ItemFn::NextGpu,
                 ],
                 action: ItemFn::Nothing,
                 passed_over: false,
@@ -16615,7 +16752,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 0, up: false },
                     ItemFn::AdvancedStep { row: 0, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 0 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16639,7 +16776,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 1, up: false },
                     ItemFn::AdvancedStep { row: 1, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 1 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16663,7 +16800,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 2, up: false },
                     ItemFn::AdvancedStep { row: 2, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 2 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16687,7 +16824,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 3, up: false },
                     ItemFn::AdvancedStep { row: 3, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 3 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16711,7 +16848,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 4, up: false },
                     ItemFn::AdvancedStep { row: 4, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 4 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16735,7 +16872,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 5, up: false },
                     ItemFn::AdvancedStep { row: 5, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 5 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16759,7 +16896,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 6, up: false },
                     ItemFn::AdvancedStep { row: 6, up: true },
                 ],
-                action: ItemFn::DeleteSavedData,
+                action: ItemFn::AdvancedChoose { row: 6 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16783,7 +16920,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 7, up: false },
                     ItemFn::AdvancedStep { row: 7, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 7 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16807,7 +16944,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 8, up: false },
                     ItemFn::AdvancedStep { row: 8, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 8 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16831,7 +16968,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 9, up: false },
                     ItemFn::AdvancedStep { row: 9, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 9 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16855,7 +16992,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 10, up: false },
                     ItemFn::AdvancedStep { row: 10, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 10 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16879,7 +17016,7 @@ pub static MENUS: [Menu; 99] = [
                     ItemFn::AdvancedStep { row: 11, up: false },
                     ItemFn::AdvancedStep { row: 11, up: true },
                 ],
-                action: ItemFn::Nothing,
+                action: ItemFn::AdvancedChoose { row: 11 },
                 passed_over: false,
                 measuring_font: MenuFont::Measure,
                 highlight_font: MenuFont::StageItemB,
@@ -16896,12 +17033,12 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::RightButton,
                 sprites: ItemSprite::List(7),
-                links: [Link::To(0xf), Link::To(0x1), Link::None, Link::None],
+                links: [Link::To(0xf), Link::To(0x1), Link::Ask, Link::Ask],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
+                    ItemFn::AdvancedScreen { up: false },
+                    ItemFn::AdvancedScreen { up: true },
                 ],
                 action: ItemFn::ApplyAdvanced,
                 passed_over: false,
@@ -16920,12 +17057,12 @@ pub static MENUS: [Menu; 99] = [
                 font: MenuFont::StageTitle,
                 behind: Behind::RightButton,
                 sprites: ItemSprite::List(7),
-                links: [Link::To(0xd), Link::To(0xe), Link::None, Link::None],
+                links: [Link::To(0xd), Link::To(0xe), Link::Ask, Link::Ask],
                 on_key: [
                     ItemFn::Nothing,
                     ItemFn::Nothing,
-                    ItemFn::Nothing,
-                    ItemFn::Nothing,
+                    ItemFn::AdvancedPart { up: false },
+                    ItemFn::AdvancedPart { up: true },
                 ],
                 action: ItemFn::AdvancedTurnPage,
                 passed_over: false,
@@ -16938,7 +17075,7 @@ pub static MENUS: [Menu; 99] = [
     },
 ];
 
-pub static LISTS: [DrawList; 304] = [
+pub static LISTS: [DrawList; 305] = [
     DrawList {
         referenced: true,
         functions: &[],
@@ -16949,11 +17086,19 @@ pub static LISTS: [DrawList; 304] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::StepCarousel, ScreenFn::DrawHighlightedCaption],
+        functions: &[
+            ScreenFn::StepCarousel,
+            ScreenFn::DrawHighlightedCaption,
+            ScreenFn::DrawProgramScreen,
+        ],
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::StepCarousel, ScreenFn::DrawHighlightedCaption],
+        functions: &[
+            ScreenFn::StepCarousel,
+            ScreenFn::DrawHighlightedCaption,
+            ScreenFn::DrawProgramScreen,
+        ],
     },
     DrawList {
         referenced: true,
@@ -17025,6 +17170,7 @@ pub static LISTS: [DrawList; 304] = [
             ScreenFn::StepCarousel,
             ScreenFn::CarCaption2,
             ScreenFn::PlayerNumberText,
+            ScreenFn::DrawCarNote,
         ],
     },
     DrawList {
@@ -17073,7 +17219,11 @@ pub static LISTS: [DrawList; 304] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::YesNoCaption, ScreenFn::DrawLeaveQuestion],
+        functions: &[
+            ScreenFn::YesNoCaption,
+            ScreenFn::DrawLeaveQuestion,
+            ScreenFn::DrawProgramScreen,
+        ],
     },
     DrawList {
         referenced: true,
@@ -17137,7 +17287,7 @@ pub static LISTS: [DrawList; 304] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawStageTimes],
+        functions: &[ScreenFn::DrawStageTimes, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
@@ -17149,15 +17299,15 @@ pub static LISTS: [DrawList; 304] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawOverallBestScores],
+        functions: &[ScreenFn::DrawOverallBestScores, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
-        functions: &[],
+        functions: &[ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawItinerary],
+        functions: &[ScreenFn::DrawItinerary, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
@@ -17181,11 +17331,11 @@ pub static LISTS: [DrawList; 304] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawStageInfo],
+        functions: &[ScreenFn::DrawStageInfo, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawServiceStageInfo],
+        functions: &[ScreenFn::DrawServiceStageInfo, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
@@ -17259,6 +17409,7 @@ pub static LISTS: [DrawList; 304] = [
         functions: &[
             ScreenFn::DrawOverallRallyResults,
             ScreenFn::StageRangeCaption,
+            ScreenFn::DrawProgramScreen,
         ],
     },
     DrawList {
@@ -17279,7 +17430,7 @@ pub static LISTS: [DrawList; 304] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawArcadeStageTitle],
+        functions: &[ScreenFn::DrawArcadeStageTitle, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: false,
@@ -17291,7 +17442,7 @@ pub static LISTS: [DrawList; 304] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawPlayerStageResult],
+        functions: &[ScreenFn::DrawPlayerStageResult, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
@@ -17299,15 +17450,18 @@ pub static LISTS: [DrawList; 304] = [
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawPlayersResultsPoints],
+        functions: &[
+            ScreenFn::DrawPlayersResultsPoints,
+            ScreenFn::DrawProgramScreen,
+        ],
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawPlayersResults],
+        functions: &[ScreenFn::DrawPlayersResults, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
-        functions: &[ScreenFn::DrawSelectedStageMenu],
+        functions: &[ScreenFn::DrawSelectedStageMenu, ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
@@ -17323,7 +17477,7 @@ pub static LISTS: [DrawList; 304] = [
     },
     DrawList {
         referenced: true,
-        functions: &[],
+        functions: &[ScreenFn::DrawProgramScreen],
     },
     DrawList {
         referenced: true,
@@ -18188,5 +18342,9 @@ pub static LISTS: [DrawList; 304] = [
     DrawList {
         referenced: true,
         functions: &[ScreenFn::DrawAdvanced],
+    },
+    DrawList {
+        referenced: true,
+        functions: &[ScreenFn::DrawPageRing],
     },
 ];

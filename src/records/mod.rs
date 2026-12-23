@@ -5,6 +5,7 @@
 pub(crate) mod default_stage_records;
 pub(crate) mod find_record;
 pub(crate) mod find_stage_record;
+pub(crate) mod mod_rallies;
 pub(crate) mod seal_time;
 mod stages_data;
 pub(crate) mod stages_store;

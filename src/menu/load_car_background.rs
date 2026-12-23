@@ -11,10 +11,12 @@ use crate::menu::load_background::load_background_in;
 use crate::menu::owner::Menus;
 use crate::text::draw_text::GameCanvas;
 
-/// The car of the entry shown, 0x21 counting as 0x17.
+/// The car of the entry shown, 0x21 counting as 0x17; a car a mod adds shows its model's pictures.
 pub fn shown_car(menus: &Menus, data: &crate::game_data::owner::GameData) -> Result<u32, Refused> {
     let car = read(shown_description(menus, data)?, data)?.car;
-    Ok(rc2k_core::menu::slides::picture_car(car))
+    Ok(rc2k_core::menu::slides::picture_car(
+        crate::race::active_cars::model_of(car),
+    ))
 }
 
 pub fn load_car_background(
@@ -25,6 +27,15 @@ pub fn load_car_background(
 ) -> Result<(), Refused> {
     let page = rc2k_core::menu::slides::background_page(menus.screens.event.read().shown.car_page)?;
     let car = shown_car(menus, data)?;
+    // A car a mod gave a picture of its own for the page shows it.
+    let own = crate::race::active_cars::media_path(
+        read(shown_description(menus, data)?, data)?.car,
+        rc2k_core::race::car_media::Slot::Page(page as u8),
+    );
+    if let Some(path) = own {
+        let path = crate::menu::load_slideshow_picture::MirroredPath::new(path);
+        return load_background_in(&path, &mut GameCanvas::new(gfx), menus, gfx, system);
+    }
     let path = crate::menu::texts_store::text_at(
         &menus.texts,
         menus.lists.page_picture(page, car as usize)?,

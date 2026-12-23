@@ -82,44 +82,56 @@ pub(crate) fn dead_zone_room(a: u32, b: u32) -> (u32, bool) {
     (room, room as i32 > 10)
 }
 
-/// The first row shown ten back (at 10 or below, signed: `last`) or on (at `last` or past,
-/// signed: 1); `last` is the rows' count less 9.
+/// Rows a results page shows.
+pub const PAGE_ROWS: u32 = 10;
+
+/// The first row shown after the page arrows: ten back (at 10 or below: the last window, from
+/// `count` less 9) or on (at that window or past it: 1). `count` is the rows the page's table
+/// has; a table that fits one page keeps the first row, so the arrows do nothing there.
 pub fn rows(row: u32, count: u32, on: bool) -> u32 {
-    let last = count.wrapping_sub(9);
+    if count <= PAGE_ROWS {
+        return 1;
+    }
+    let last = count - (PAGE_ROWS - 1);
     if on {
-        if row as i32 >= last as i32 {
-            1
-        } else {
-            row.wrapping_add(10)
-        }
-    } else if row as i32 <= 10 {
+        if row >= last { 1 } else { row + PAGE_ROWS }
+    } else if row <= PAGE_ROWS {
         last
     } else {
-        row - 10
+        row - PAGE_ROWS
     }
 }
 
-/// The stage choice's sub-table on (5 or more, unsigned, to 0) or back (below 1, signed,
-/// to 5).
-pub fn stage_sub(s: u32, up: bool) -> u32 {
+/// The stage choice's sub-table on (the last of the `rallies`, or past it, unsigned, to 0) or
+/// back (below 1, signed, to the last). A group has the game's six rallies and the mods' after
+/// them.
+pub fn stage_sub(s: u32, up: bool, rallies: u32) -> u32 {
+    let last = rallies.wrapping_sub(1);
     if up {
-        if s >= 5 { 0 } else { s + 1 }
+        if s >= last { 0 } else { s + 1 }
     } else if (s as i32) < 1 {
-        5
+        last
     } else {
         s - 1
     }
 }
 
-/// The stage choice's number on (6 or more, unsigned, to 1) or back (below 2, signed, to 6).
-pub fn stage_number(n: u32, up: bool) -> u32 {
+/// The stage choice's number on (`stages` or more, unsigned, to 1) or back (below 2, signed, to
+/// `stages`): a rally has six stages, a mod's rally of one drive has one.
+pub fn stage_number(n: u32, up: bool, stages: u32) -> u32 {
     if up {
-        if n >= 6 { 1 } else { n + 1 }
+        if n >= stages { 1 } else { n + 1 }
     } else if (n as i32) >= 2 {
         n - 1
     } else {
-        6
+        stages
     }
+}
+
+/// The stage choice's number kept within the rally's `stages`: a rally of fewer stages than the
+/// one the choice was on takes the first.
+pub fn stage_number_within(n: u32, stages: u32) -> u32 {
+    if (1..=stages).contains(&n) { n } else { 1 }
 }
 
 /// The stage's page on (past `pages`, signed: 0) or back (from 0: `pages`).
@@ -170,14 +182,79 @@ pub fn previous_mode(mode: i32, count: i32) -> i32 {
     if n < 0 { count.wrapping_sub(1) } else { n }
 }
 
-/// The best scores' page on (11 back to 0) or back (below 0 to 10), signed.
-pub fn scores_page(page: u32, up: bool) -> u32 {
+/// The best scores screen's pages the game has: five of best scores, then six levels' scores.
+pub const GAME_SCORES_PAGES: u32 = 11;
+
+/// The best scores' page on (past the last back to 0) or back (below 0 to the last), signed, with
+/// `mod_pages` pages after the game's (the mods' rallies', then their series' best scores).
+pub fn scores_page_among(page: u32, up: bool, mod_pages: usize) -> u32 {
+    let pages = GAME_SCORES_PAGES + mod_pages as u32;
     if up {
         let v = page.wrapping_add(1);
-        if (v as i32) < 11 { v } else { 0 }
+        if (v as i32) < pages as i32 { v } else { 0 }
     } else {
         let v = page.wrapping_sub(1);
-        if (v as i32) < 0 { 10 } else { v }
+        if (v as i32) < 0 { pages - 1 } else { v }
+    }
+}
+
+/// The rally of the mods a best scores page shows (its place among them), when it is one of the
+/// pages after the game's.
+pub fn mod_rally_of_scores_page(page: u32, mod_rallies: usize) -> Option<usize> {
+    let k = page.checked_sub(GAME_SCORES_PAGES)? as usize;
+    (k < mod_rallies).then_some(k)
+}
+
+/// The page of the mods' series' best scores a best scores page shows (its place among them),
+/// when it is one of the pages after the game's and the mods' rallies'.
+pub fn series_of_scores_page(page: u32, mod_rallies: usize, series_pages: usize) -> Option<usize> {
+    let k = page.checked_sub(GAME_SCORES_PAGES + mod_rallies as u32)? as usize;
+    (k < series_pages).then_some(k)
+}
+
+/// A best scores page kept to the pages there are (`mod_pages` after the game's): a page of the
+/// mods that are no longer in force is the first page.
+pub fn kept_scores_page(page: u32, mod_pages: usize) -> u32 {
+    if page < GAME_SCORES_PAGES + mod_pages as u32 {
+        page
+    } else {
+        0
+    }
+}
+
+/// The game's rallies a stage group counter of the best times screen counts (0 .. 5).
+pub const GAME_RALLIES: u32 = 6;
+
+/// The highest rally the best times screen shows: the game's six, then the mods' (from 0).
+pub fn highest_rally(mod_rallies: usize) -> u32 {
+    GAME_RALLIES - 1 + mod_rallies as u32
+}
+
+/// The best times screen's rally kept to the rallies there are: past the last is the first.
+pub fn kept_rally(rally: u32, mod_rallies: usize) -> u32 {
+    if rally > highest_rally(mod_rallies) {
+        0
+    } else {
+        rally
+    }
+}
+
+/// The best times screen's stage (from 1) kept to its rally's `stages` (at least one): past the
+/// last is the last.
+pub fn kept_stage(stage: u32, stages: u32) -> u32 {
+    stage.clamp(1, stages.max(1))
+}
+
+/// A list's pages (0 .. `pages`) on (past the last to 0) or back (below 0 to the last): a list
+/// that ends at its last entry on the replays' screen.
+pub fn list_page(page: u32, up: bool, pages: u32) -> u32 {
+    let last = pages.saturating_sub(1);
+    if up {
+        if page >= last { 0 } else { page + 1 }
+    } else if page == 0 || page > last {
+        last
+    } else {
+        page - 1
     }
 }
 
@@ -226,6 +303,28 @@ mod tests {
     }
 
     #[test]
+    fn the_mods_rallies_follow_the_games_six() {
+        assert_eq!(stage_sub(5, true, 8), 6);
+        assert_eq!(stage_sub(7, true, 8), 0);
+        assert_eq!(stage_sub(0, false, 8), 7);
+        assert_eq!(stage_sub(6, false, 8), 5);
+    }
+
+    #[test]
+    fn a_rally_of_one_drive_has_one_stage_number() {
+        assert_eq!(
+            (stage_number(1, true, 1), stage_number(1, false, 1)),
+            (1, 1)
+        );
+        assert_eq!(stage_number(3, true, 6), 4);
+        assert_eq!(
+            [4, 1, 0, 7].map(|n| stage_number_within(n, 1)),
+            [1, 1, 1, 1]
+        );
+        assert_eq!([4, 6, 7].map(|n| stage_number_within(n, 6)), [4, 6, 1]);
+    }
+
+    #[test]
     fn controllers_and_rows() {
         assert_eq!(
             (
@@ -237,15 +336,18 @@ mod tests {
         );
         assert_eq!(
             (
-                stage_sub(5, true),
-                stage_sub(0, false),
-                stage_number(6, true),
-                stage_number(1, false)
+                stage_sub(5, true, 6),
+                stage_sub(0, false, 6),
+                stage_number(6, true, 6),
+                stage_number(1, false, 6)
             ),
             (0, 5, 1, 6)
         );
         assert_eq!(
-            (stage_sub(u32::MAX, true), stage_number(u32::MAX, false)),
+            (
+                stage_sub(u32::MAX, true, 6),
+                stage_number(u32::MAX, false, 6)
+            ),
             (0, 6)
         );
         assert_eq!(
@@ -267,6 +369,27 @@ mod tests {
             ),
             (1, 81, 81, 11)
         );
+    }
+
+    #[test]
+    fn a_table_of_one_page_keeps_its_first_row() {
+        for count in 0..=PAGE_ROWS {
+            assert_eq!(rows(1, count, false), 1, "back, {count} rows");
+            assert_eq!(rows(1, count, true), 1, "on, {count} rows");
+        }
+        // More: the first row stays within 1 and the count, never below 1.
+        assert_eq!(rows(1, 11, false), 2);
+        assert_eq!(rows(2, 11, true), 1);
+        assert_eq!(rows(1, 11, true), 11);
+        for count in 11..=171 {
+            let mut row = 1;
+            for _ in 0..40 {
+                row = rows(row, count, true);
+                assert!((1..=count).contains(&row));
+                row = rows(rows(row, count, false), count, false);
+                assert!((1..=count).contains(&row));
+            }
+        }
     }
 
     #[test]
@@ -326,16 +449,61 @@ mod tests {
     }
 
     #[test]
+    fn a_list_wraps_at_its_last_page() {
+        assert_eq!(list_page(0, true, 3), 1);
+        assert_eq!(list_page(2, true, 3), 0);
+        assert_eq!(list_page(0, false, 3), 2);
+        assert_eq!(list_page(1, false, 3), 0);
+        assert_eq!(list_page(0, true, 1), 0);
+        assert_eq!(list_page(0, false, 1), 0);
+    }
+
+    #[test]
     fn pages_and_ranges() {
         assert_eq!(
             (
-                scores_page(10, true),
-                scores_page(0, false),
-                scores_page(3, true)
+                scores_page_among(10, true, 0),
+                scores_page_among(0, false, 0),
+                scores_page_among(3, true, 0)
             ),
             (0, 10, 4)
         );
-        assert_eq!(scores_page(0x8000_0000, false), 0x7FFF_FFFF);
+        assert_eq!(scores_page_among(0x8000_0000, false, 0), 0x7FFF_FFFF);
+    }
+
+    #[test]
+    fn the_mods_rallies_add_scores_pages() {
+        assert_eq!(scores_page_among(10, true, 2), 11);
+        assert_eq!(scores_page_among(12, true, 2), 0);
+        assert_eq!(scores_page_among(0, false, 2), 12);
+        assert_eq!(scores_page_among(11, false, 2), 10);
+        assert_eq!(scores_page_among(10, true, 0), 0);
+        assert_eq!(mod_rally_of_scores_page(10, 2), None);
+        assert_eq!(mod_rally_of_scores_page(11, 2), Some(0));
+        assert_eq!(mod_rally_of_scores_page(12, 2), Some(1));
+        assert_eq!(mod_rally_of_scores_page(13, 2), None);
+        assert_eq!(kept_scores_page(12, 2), 12);
+        assert_eq!(kept_scores_page(12, 1), 0);
+        assert_eq!(kept_scores_page(10, 0), 10);
+        // The series' pages follow the rallies'.
+        assert_eq!(series_of_scores_page(12, 2, 3), None);
+        assert_eq!(series_of_scores_page(13, 2, 3), Some(0));
+        assert_eq!(series_of_scores_page(15, 2, 3), Some(2));
+        assert_eq!(series_of_scores_page(16, 2, 3), None);
+        assert_eq!(series_of_scores_page(11, 0, 1), Some(0));
+    }
+
+    #[test]
+    fn the_best_times_screen_keeps_to_what_there_is() {
+        assert_eq!(highest_rally(0), 5);
+        assert_eq!(highest_rally(3), 8);
+        assert_eq!(kept_rally(8, 3), 8);
+        assert_eq!(kept_rally(8, 2), 0);
+        assert_eq!(kept_rally(5, 0), 5);
+        assert_eq!(kept_stage(4, 6), 4);
+        assert_eq!(kept_stage(5, 2), 2);
+        assert_eq!(kept_stage(0, 1), 1);
+        assert_eq!(kept_stage(3, 0), 1);
     }
 
     #[test]

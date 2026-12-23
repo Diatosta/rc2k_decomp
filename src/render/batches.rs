@@ -125,8 +125,13 @@ pub struct Batches {
     /// Layered (`of_layered`): each vertex's first and second pass's texture, by number in
     /// `textures` (`NO_TEXTURE` for none).
     pub vertex_textures: Vec<[u16; 2]>,
-    /// Layered: whether two textures can be read in one draw.
-    layered: Option<fn(&TextureNote, &TextureNote) -> bool>,
+    /// Layered: textures are read from arrays by their `ArrayClass`, and only those of one class
+    /// are read in one draw.
+    layered: bool,
+    /// Layered: the class of each of `textures`.
+    pub texture_classes: Vec<ArrayClass>,
+    /// Layered: the class of every texture the commands name, by id (given to `of_layered`).
+    class_by_texture: super::TextureMap<ArrayClass>,
     /// Fans are given their `fan_fast_path` (`Layering::fast_path`).
     fast_path: bool,
     /// Second passes join first passes with an alpha (`Layering::reads_target`).
@@ -155,6 +160,24 @@ pub struct Batches {
     last_texture: Option<(TextureId, u32)>,
 }
 
+/// Which arrays a texture is read from, for a GPU that holds its textures as layers of arrays
+/// (`Batches::of_layered`): the textures of one class are read in one draw.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ArrayClass {
+    /// The two sizes most textures are (128 x 128 and 256 x 256), whose arrays are bound together.
+    Main,
+    /// Any other size: an array of its own.
+    Sized(usize, usize),
+    /// A texture with a big picture (`render::hires`) that this renderer draws: the big picture
+    /// is read from an array of its own, the game's copy (of size `copy`) from the array of its
+    /// size until the big picture is up. `painted`: what the game paints into it is drawn over.
+    Big {
+        texture: TextureId,
+        copy: (usize, usize),
+        painted: bool,
+    },
+}
+
 /// A pass without a texture, in `Batches::vertex_textures`.
 pub const NO_TEXTURE: u16 = u16::MAX;
 
@@ -168,6 +191,8 @@ impl Batches {
             seconds,
             vertex_textures,
             layered,
+            texture_classes,
+            class_by_texture,
             fast_path,
             reads_target,
             size,
@@ -186,7 +211,9 @@ impl Batches {
         textures.clear();
         seconds.clear();
         vertex_textures.clear();
-        *layered = None;
+        *layered = false;
+        texture_classes.clear();
+        class_by_texture.clear();
         *fast_path = false;
         *reads_target = false;
         *size = (0.0, 0.0);

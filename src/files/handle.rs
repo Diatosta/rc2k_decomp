@@ -27,7 +27,79 @@ const OPEN_ALWAYS: u32 = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FileId(NonZeroU32);
 
-type OpenFiles = HashMap<FileId, Arc<Mutex<std::fs::File>>>;
+/// An open file: on the disk, or the bytes of a file read out of a mod's archive (which is
+/// only read).
+enum Open {
+    Disk(std::fs::File),
+    Archived(std::io::Cursor<Vec<u8>>),
+}
+
+fn not_on_disk() -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "a file inside a mod's archive is only read",
+    )
+}
+
+impl Read for Open {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Open::Disk(f) => f.read(into),
+            Open::Archived(c) => c.read(into),
+        }
+    }
+}
+
+impl Write for Open {
+    fn write(&mut self, from: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Open::Disk(f) => f.write(from),
+            Open::Archived(_) => Err(not_on_disk()),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Open::Disk(f) => f.flush(),
+            Open::Archived(_) => Ok(()),
+        }
+    }
+}
+
+impl Seek for Open {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        match self {
+            Open::Disk(f) => f.seek(to),
+            Open::Archived(c) => c.seek(to),
+        }
+    }
+}
+
+impl Open {
+    fn len(&self) -> std::io::Result<u64> {
+        match self {
+            Open::Disk(f) => Ok(f.metadata()?.len()),
+            Open::Archived(c) => Ok(c.get_ref().len() as u64),
+        }
+    }
+
+    /// The time of the file's last write; an archived file has none the game could use.
+    fn modified(&self) -> std::io::Result<SystemTime> {
+        match self {
+            Open::Disk(f) => f.metadata()?.modified(),
+            Open::Archived(_) => Err(not_on_disk()),
+        }
+    }
+
+    fn set_times(&self, times: std::fs::FileTimes) -> std::io::Result<()> {
+        match self {
+            Open::Disk(f) => f.set_times(times),
+            Open::Archived(_) => Err(not_on_disk()),
+        }
+    }
+}
+
+type OpenFiles = HashMap<FileId, Arc<Mutex<Open>>>;
 
 /// The open files by id, each under its own lock, so threads' files do not wait on each other.
 static FILES: Mutex<Option<OpenFiles>> = Mutex::new(None);
@@ -52,6 +124,8 @@ const MODES: [[u32; 4]; MODE_COUNT as usize] = [
 /// 0 read an existing file, 1 create or replace, 2 create only, 3 read and write an existing
 /// file, 4 open or create for writing.
 pub const MODE_COUNT: u32 = 5;
+/// The mode that reads an existing file.
+const READ_EXISTING: u32 = 0;
 
 /// The file's id, or None if the file could not be opened. The last file path is the resolved
 /// path afterwards, either way. Refuses what `resolve_path` refuses and a mode the table does
@@ -72,7 +146,12 @@ fn open_with_reason(path: &[u8], mode: u32) -> Result<std::io::Result<FileId>, B
     if mode >= MODE_COUNT {
         return Err(BadInput("a file mode past the table"));
     }
-    let resolved = resolve(path)?;
+    // Only a file opened to read is a mod's to replace.
+    let resolved = if mode == READ_EXISTING {
+        resolve(path)?
+    } else {
+        crate::files::resolve_path::resolve_unmodded(path)?
+    };
     set_last_file_path(Some(&resolved));
     let [access, disposition, share, _] = MODES[mode as usize];
     let mut options = std::fs::OpenOptions::new();
@@ -87,9 +166,22 @@ fn open_with_reason(path: &[u8], mode: u32) -> Result<std::io::Result<FileId>, B
         _ => &mut options, // OPEN_EXISTING
     };
     crate::remote::note_open(&resolved);
-    let file = match options.open(crate::files::host_path(&resolved)) {
-        Ok(file) => file,
-        Err(error) => return Ok(Err(error)),
+    let file = if mode == READ_EXISTING
+        && let Some(archived) = crate::mods::read_archived(&resolved)
+    {
+        // A file the game reads out of a mod's archive: the bytes, unpacked now.
+        match archived {
+            Ok(bytes) => Open::Archived(std::io::Cursor::new(bytes)),
+            Err(why) => {
+                crate::program_log::log(&format!("mods: {why}"));
+                return Ok(Err(std::io::Error::other(why)));
+            }
+        }
+    } else {
+        match options.open(crate::files::host_path(&resolved)) {
+            Ok(file) => Open::Disk(file),
+            Err(error) => return Ok(Err(error)),
+        }
     };
     let number = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let id = NonZeroU32::new(number)
@@ -104,7 +196,7 @@ fn open_with_reason(path: &[u8], mode: u32) -> Result<std::io::Result<FileId>, B
 /// The file `file` names as its `File` for one call; an id that is not open fails the call.
 fn with_file<R>(
     file: FileId,
-    f: impl FnOnce(&mut std::fs::File) -> std::io::Result<R>,
+    f: impl FnOnce(&mut Open) -> std::io::Result<R>,
 ) -> std::io::Result<R> {
     let open = files().get_or_insert_default().get(&file).cloned();
     let Some(open) = open else {
@@ -157,13 +249,13 @@ pub fn seek(file: FileId, distance: i32, method: u32) -> Option<u32> {
 
 /// The file's size (its low dword), or None if it could not be read or is 0xFFFFFFFF.
 pub fn open_file_size(file: FileId) -> Option<u32> {
-    let size = with_file(file, |f| f.metadata()).ok()?.len() as u32;
+    let size = with_file(file, |f| f.len()).ok()? as u32;
     (size != u32::MAX).then_some(size)
 }
 
 /// The file's last write time as DOS date << 16 | time; an error for a time DOS cannot hold.
 fn file_time(file: FileId) -> std::io::Result<u32> {
-    let modified = with_file(file, |f| f.metadata().and_then(|m| m.modified()))?;
+    let modified = with_file(file, |f| f.modified())?;
     ticks_of(modified)
         .and_then(rc2k_core::files::dos_time::from_ticks)
         .ok_or_else(|| std::io::Error::other("a time a DOS date cannot hold"))

@@ -8,6 +8,17 @@ use crate::scene::polygon_mode::PolygonMode;
 
 /// A face record's size.
 pub const FACE_BYTES: usize = 0x40;
+/// How many textures a stage can have: a face's texture number is a byte, and the four high bits of
+/// each of a drawn face's two numbers go in `HIGH_TEXTURES_AT`, so the numbers run to 0xFFF; the
+/// texture tables take `MOST_TEXTURES` (the game's texture slots).
+pub const MOST_TEXTURES: usize = 1024;
+/// How many textures a stage without the extended format has (the numbers that fit a byte).
+pub const BYTE_TEXTURES: usize = 256;
+/// Where a drawn face keeps the high four bits of its texture number (low nibble) and of its
+/// second texture's (high nibble). None of the 1.03 million drawn faces of the game's stages uses
+/// the byte; a marker face keeps its check there, so only drawn faces are read that way.
+pub const HIGH_TEXTURES_AT: usize = 0x26;
+
 /// A corner that is not there (a triangle's fourth).
 pub const NO_CORNER: u32 = u32::MAX;
 /// The kind byte of the faces whose lights `reset_lights` clears (and of the lit ones).
@@ -15,6 +26,12 @@ pub const LIT_KIND: u8 = 0xFF;
 
 /// The faces the course memory's count may give.
 pub const MOST_FACES: u32 = 0x10_0000;
+
+/// The faces a course held in memory has room for (0x40 bytes each, 32 MB): a course file's room is
+/// smaller (`loading::FIRST_PART`).
+pub const ROOM_FACES: usize = 0x8_0000;
+
+pub use crate::stage_edit::image::is_drawn_kind;
 
 /// Refuses a face count of none (a loop over it would count round) or 0x100000 or more.
 pub fn check_face_count(count: u32) -> Result<(), Invalid> {
@@ -65,6 +82,60 @@ impl CourseLayout {
             self.after,
             self.after_offset,
         ]
+    }
+}
+
+/// A drawn face's texture number: its byte and the high bits. A face that is not drawn (its
+/// "texture" is the scene object it shows) has the byte alone.
+pub fn texture_of(face: &[u8; FACE_BYTES]) -> u16 {
+    if takes_normals(face[0]) {
+        u16::from(face[1]) | u16::from(face[HIGH_TEXTURES_AT] & 0xF) << 8
+    } else {
+        u16::from(face[1])
+    }
+}
+
+/// A drawn face's second texture number (as `texture_of`).
+pub fn second_texture_of(face: &[u8; FACE_BYTES]) -> u16 {
+    if takes_normals(face[0]) {
+        u16::from(face[0x21]) | u16::from(face[HIGH_TEXTURES_AT] >> 4) << 8
+    } else {
+        u16::from(face[0x21])
+    }
+}
+
+/// A drawn face's two texture numbers put in its bytes. Refused: a number of `MOST_TEXTURES` or
+/// more.
+pub fn set_textures(face: &mut [u8; FACE_BYTES], first: u16, second: u16) -> Result<(), Invalid> {
+    if usize::from(first) >= MOST_TEXTURES || usize::from(second) >= MOST_TEXTURES {
+        return Err(Invalid("a texture number past the most a stage can have"));
+    }
+    store_textures(face, first, second);
+    Ok(())
+}
+
+/// The byte that holds the high four bits of two texture numbers (below 0x1000).
+pub fn high_textures_byte(first: u16, second: u16) -> u8 {
+    ((first >> 8) & 0xF) as u8 | (((second >> 8) & 0xF) as u8) << 4
+}
+
+/// The two texture numbers (below 0x1000) put in a face's bytes; a face that is not drawn keeps
+/// the high bits' byte as it is.
+pub fn store_textures(face: &mut [u8; FACE_BYTES], first: u16, second: u16) {
+    face[1] = first as u8;
+    face[0x21] = second as u8;
+    if takes_normals(face[0]) {
+        face[HIGH_TEXTURES_AT] = high_textures_byte(first, second);
+    }
+}
+
+/// Every drawn face's high texture bits cleared: a course file of the plain format has none, and
+/// what such a file keeps in the byte is not read as them.
+pub fn clear_high_textures(faces: &mut [u8]) {
+    for face in faces.as_chunks_mut::<FACE_BYTES>().0 {
+        if takes_normals(face[0]) {
+            face[HIGH_TEXTURES_AT] = 0;
+        }
     }
 }
 
@@ -133,7 +204,20 @@ pub struct TextureInfo {
     pub size: u32,
     /// Signed: 0 plain, above 0 mapped from the scene's x and z.
     pub mapping: i8,
+    /// The picture's own place: the two dwords of the record that hold the least and the most of u
+    /// (u16 each), then of v; 0 for a picture that repeats its whole page.
+    pub place: [u32; 2],
+    /// The record's dword at byte `0x38`: which axes the picture repeats mirrored on
+    /// (`MIRROR_ACROSS`, `MIRROR_UP_DOWN`).
+    pub mirror: u32,
 }
+
+/// The bit of a record's dword at byte `0x38` that asks for the mirrored repeat along the
+/// picture's u (across: each copy flipped sideways against its neighbour).
+pub const MIRROR_ACROSS: u32 = 1;
+
+/// The bit that asks for the mirrored repeat along the picture's v (up and down).
+pub const MIRROR_UP_DOWN: u32 = 2;
 
 /// What `texture_coordinates` works out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +230,46 @@ pub struct Coordinates {
     pub plain: bool,
     /// The four corners' u, v.
     pub uv: [u32; 8],
+    /// The place the coordinates wrap in, when the picture has one of its own.
+    pub window: Option<Window>,
+}
+
+/// The part of a texture page a picture wraps in, as the vertices' coordinates (a page is 0 to 1):
+/// the least u, the least v, then the first u and v past the place (`draw_calls::texture_window`),
+/// each as the bits of its float (the draw's states hold them so).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window(pub [u32; 4]);
+
+impl Window {
+    /// The window from a record's two place dwords (the least and the most of u as a u16 each, then
+    /// of v, 8.8 pixels), for a texture whose size word is `size`: the coordinates of a picture of
+    /// the sizes 0x190 .. 0x31F run twice as far, unless they come from the world
+    /// (`from_world`); `mirror` (the record's dword at `0x38`) marks the window for the mirrored
+    /// repeat on the axes it names (`draw_calls::texture_window::MIRROR_U_BIT`, `MIRROR_V_BIT`).
+    /// `None` for a record with no place of its own: the most is not above the least
+    /// on both axes.
+    pub fn of_place(place: [u32; 2], size: u32, from_world: bool, mirror: u32) -> Option<Window> {
+        let half = |word: u32, n: u32| (word >> (16 * n)) & 0xFFFF;
+        let (u0, v0) = (half(place[0], 0), half(place[0], 1));
+        let (u1, v1) = (half(place[1], 0), half(place[1], 1));
+        if u1 <= u0 || v1 <= v0 {
+            return None;
+        }
+        let scale = if (0x190..0x320).contains(&size) && !from_world {
+            2.0 / 65536.0
+        } else {
+            1.0 / 65536.0
+        };
+        let at = |n: u32| n as f32 * scale;
+        let mut bits = [at(u0), at(v0), at(u1 + 1), at(v1 + 1)].map(f32::to_bits);
+        if mirror & MIRROR_ACROSS != 0 {
+            bits[2] |= crate::draw_calls::texture_window::MIRROR_U_BIT;
+        }
+        if mirror & MIRROR_UP_DOWN != 0 {
+            bits[3] |= crate::draw_calls::texture_window::MIRROR_V_BIT;
+        }
+        Some(Window(bits))
+    }
 }
 
 /// The four corners' u, v from the texture's corner pairs (`pairs`, u16 << 8, doubled for sizes
@@ -184,6 +308,7 @@ pub fn texture_coordinates(
         mapping: info.mapping as i32 as u32,
         plain: info.mapping == 0,
         uv,
+        window: Window::of_place(info.place, info.size, info.mapping > 0, info.mirror),
     }
 }
 
@@ -237,9 +362,9 @@ pub fn gathered(kind: u8) -> Gathered {
     }
 }
 
-/// A gathered face's object: its first object, for a plain face the second triangle's when the
-/// first is 0.
-pub fn face_object(how: Gathered, first: u8, second: impl FnOnce() -> u8) -> u32 {
+/// A gathered face's object: its first object (the texture, for a plain face), for a plain face
+/// the second triangle's when the first is 0.
+pub fn face_object(how: Gathered, first: u16, second: impl FnOnce() -> u16) -> u32 {
     if how == Gathered::Plain && first == 0 {
         second() as u32
     } else {
@@ -266,7 +391,7 @@ pub fn depth_test_off(animation: u32, mode: u32) -> bool {
 }
 
 /// Whether depth writing goes back on after a face: when it was turned off (a fixed bug: see
-/// "Course faces drawn with the last face's depth setting" in `wiki/Fixed-bugs.md`).
+/// "Course faces drawn with the last face's depth setting" in `wiki/playing/Fixed-bugs.md`).
 pub fn depth_test_on(turned_off: bool) -> bool {
     turned_off
 }
@@ -343,13 +468,16 @@ pub fn depth_key(depth: u32) -> u32 {
     depth.wrapping_add(0x200_0000) >> 10
 }
 
-/// The depth entries' room.
-pub(crate) const MOST_DEPTH_ENTRIES: u32 = 0x1000;
+/// The most entries a view's depth list or sort list holds. The original's lists held 0x1000; a
+/// stage built in the editor can put more faces in view (a free camera over a junction sees far),
+/// so the room is the 16-bit face number's span. Entries of the original's stages stay far below
+/// either, and the lists' order does not depend on the room.
+pub const MOST_VIEW_ENTRIES: u32 = 0x1_0000;
 
 /// Refused past the room.
 pub fn depth_entry_room(count: u32) -> Result<(), Invalid> {
-    if count >= MOST_DEPTH_ENTRIES {
-        return Err(Invalid("a depth entry past the 0x1000"));
+    if count >= MOST_VIEW_ENTRIES {
+        return Err(Invalid("a depth entry past the view's room"));
     }
     Ok(())
 }
@@ -402,6 +530,16 @@ impl Face {
     /// The object.
     pub fn object(&self) -> u8 {
         self.0[1]
+    }
+
+    /// A drawn face's texture (`texture_of`).
+    pub fn texture(&self) -> u16 {
+        texture_of(&self.0)
+    }
+
+    /// A drawn face's second texture (`second_texture_of`).
+    pub fn second_texture(&self) -> u16 {
+        second_texture_of(&self.0)
     }
 
     /// The switches word (`REPEATED`, `EXTRA_LIGHTS`, 0x1000 for a wheel's surface 5).
@@ -580,6 +718,8 @@ mod tests {
             TextureInfo {
                 size: 0x200,
                 mapping: 0,
+                place: [0; 2],
+                mirror: 0,
             },
             pairs,
             |_| unreachable!(),
@@ -593,6 +733,8 @@ mod tests {
             TextureInfo {
                 size: 0x100,
                 mapping: -1,
+                place: [0; 2],
+                mirror: 0,
             },
             pairs,
             |_| unreachable!(),
@@ -602,6 +744,8 @@ mod tests {
             TextureInfo {
                 size: 0x100,
                 mapping: 5,
+                place: [0; 2],
+                mirror: 0,
             },
             pairs,
             |k| (0x0100_0000 * k as u32 + 0x0080_0001, 0x10 + k as u32),
@@ -610,6 +754,60 @@ mod tests {
         assert_eq!(c.uv[0], 0x0000_0008);
         assert_eq!(c.uv[2], 0x0800_0008);
         assert_eq!((c.uv[1], c.uv[7]), (0x80, 0x98));
+    }
+
+    #[test]
+    fn a_picture_with_a_place_of_its_own_wraps_in_it() {
+        // u from 0x4000 to 0x7FFF, v from 0x2000 to 0x3FFF (8.8 pixels): the record's two dwords hold least u, least v, then most u, most v.
+        let place = [0x4000 | 0x2000 << 16, 0x7FFF | 0x3FFF << 16];
+        let info = |size, mapping| TextureInfo {
+            size,
+            mapping,
+            place,
+            mirror: 0,
+        };
+        let c = texture_coordinates(info(0x100, 0), [(0, 0); 4], |_| unreachable!());
+        assert_eq!(
+            c.window,
+            Some(Window([0.25, 0.125, 0.5, 0.25].map(f32::to_bits)))
+        );
+        // A picture of the doubled sizes doubles its window as it does its corners; one laid from
+        // the world takes its window as it is.
+        let c = texture_coordinates(info(0x200, 0), [(0, 0); 4], |_| unreachable!());
+        assert_eq!(
+            c.window,
+            Some(Window([0.5, 0.25, 1.0, 0.5].map(f32::to_bits)))
+        );
+        let c = texture_coordinates(info(0x200, 2), [(0, 0); 4], |_| (0, 0));
+        assert_eq!(
+            c.window,
+            Some(Window([0.25, 0.125, 0.5, 0.25].map(f32::to_bits)))
+        );
+        // No place, or one that is none.
+        let plain = TextureInfo {
+            size: 0x100,
+            mapping: 0,
+            place: [0; 2],
+            mirror: 0,
+        };
+        assert_eq!(
+            texture_coordinates(plain, [(0, 0); 4], |_| unreachable!()).window,
+            None
+        );
+        // The mirror bits of the record ride on the signs of the window's last two words.
+        let bits = |mirror| {
+            let info = TextureInfo {
+                mirror,
+                ..info(0x100, 0)
+            };
+            texture_coordinates(info, [(0, 0); 4], |_| unreachable!())
+                .window
+                .map(|w| w.0.map(|word| word >> 31))
+        };
+        assert_eq!(bits(0), Some([0, 0, 0, 0]));
+        assert_eq!(bits(MIRROR_ACROSS), Some([0, 0, 1, 0]));
+        assert_eq!(bits(MIRROR_UP_DOWN), Some([0, 0, 0, 1]));
+        assert_eq!(bits(MIRROR_ACROSS | MIRROR_UP_DOWN), Some([0, 0, 1, 1]));
     }
 
     #[test]
@@ -674,8 +872,47 @@ mod tests {
         assert_eq!(average_key(-8), (-2i32) as u32);
         assert_eq!(depth_key(0x400), 0x8001);
         assert_eq!(depth_key(0xFE00_0000), 0);
-        assert!(depth_entry_room(0xFFF).is_ok() && depth_entry_room(0x1000).is_err());
+        assert!(
+            depth_entry_room(0x1000).is_ok()
+                && depth_entry_room(MOST_VIEW_ENTRIES - 1).is_ok()
+                && depth_entry_room(MOST_VIEW_ENTRIES).is_err()
+        );
         assert_eq!(material_bits(0x1F), (7, 8));
         assert_eq!(frame_place(3, 0x1D), (5, 29));
+    }
+
+    #[test]
+    fn texture_numbers_carry_their_high_bits_in_drawn_faces_only() {
+        let mut face = [0u8; FACE_BYTES];
+        set_textures(&mut face, 0x2A5, 0x3FF).unwrap();
+        assert_eq!(
+            (face[1], face[0x21], face[HIGH_TEXTURES_AT]),
+            (0xA5, 0xFF, 0x32)
+        );
+        assert_eq!(texture_of(&face), 0x2A5);
+        assert_eq!(second_texture_of(&face), 0x3FF);
+        assert_eq!(
+            (Face(face).texture(), Face(face).second_texture()),
+            (0x2A5, 0x3FF)
+        );
+        // A byte's numbers set no high bits.
+        set_textures(&mut face, 7, 0).unwrap();
+        assert_eq!(face[HIGH_TEXTURES_AT], 0);
+        assert!(set_textures(&mut face, 1024, 0).is_err());
+        assert!(set_textures(&mut face, 0, 0xFFF).is_err());
+        // A marker's byte is its check, not texture bits.
+        let mut marker = [0u8; FACE_BYTES];
+        marker[0] = 0xFF;
+        marker[1] = 0x3E;
+        marker[HIGH_TEXTURES_AT] = 2;
+        assert_eq!((texture_of(&marker), second_texture_of(&marker)), (0x3E, 0));
+        // A plain file's bytes are cleared in drawn faces and kept in the others.
+        let mut both = [face, marker].concat();
+        both[HIGH_TEXTURES_AT] = 0x11;
+        clear_high_textures(&mut both);
+        assert_eq!(
+            (both[HIGH_TEXTURES_AT], both[FACE_BYTES + HIGH_TEXTURES_AT]),
+            (0, 2)
+        );
     }
 }

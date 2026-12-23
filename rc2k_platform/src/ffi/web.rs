@@ -23,6 +23,12 @@ unsafe extern "C" {
     fn rc2k_web_refresh() -> f64;
     fn rc2k_web_set_full_screen(on: i32) -> i32;
     fn rc2k_web_is_full_screen() -> i32;
+    fn rc2k_web_pick_start();
+    fn rc2k_web_pick_state() -> i32;
+    fn rc2k_web_pick_len() -> i32;
+    fn rc2k_web_pick_name(out: *mut core::ffi::c_char, cap: i32);
+    fn rc2k_web_pick_read(dst: *mut u8);
+    fn rc2k_web_pick_clear();
     fn rc2k_web_download(
         name: *const core::ffi::c_char,
         data: *const u8,
@@ -154,4 +160,49 @@ pub fn download(name: &str, bytes: &[u8], mime: &str) {
 pub fn run_queued_calls() {
     // SAFETY: Emscripten's documented call, made on this thread's own queue; it takes nothing.
     unsafe { emscripten_current_thread_process_queued_calls() };
+}
+
+/// How the browser's file dialog stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickState {
+    Waiting,
+    Ready,
+    /// The dialog was closed with no file.
+    Nothing,
+}
+
+/// The browser's dialog for a zip file opened (or, when a zip was dropped on the page, that one
+/// taken at once).
+pub fn pick_start() {
+    // SAFETY: the page's function takes nothing.
+    unsafe { rc2k_web_pick_start() };
+}
+
+/// Whether the file has come.
+pub fn pick_state() -> PickState {
+    // SAFETY: the page's function takes nothing.
+    match unsafe { rc2k_web_pick_state() } {
+        1 => PickState::Ready,
+        2 => PickState::Nothing,
+        _ => PickState::Waiting,
+    }
+}
+
+/// The picked file's name and bytes, taken (the page forgets them); none when there is none.
+pub fn pick_take() -> Option<(String, Vec<u8>)> {
+    /// Room for a file name.
+    const NAME_ROOM: usize = 512;
+    // SAFETY: the page's function takes nothing.
+    let len = usize::try_from(unsafe { rc2k_web_pick_len() }).ok()?;
+    let mut name = vec![0u8; NAME_ROOM];
+    let mut bytes = vec![0u8; len];
+    // SAFETY: the page writes at most `NAME_ROOM` bytes (a NUL-ended text) to `name` and exactly
+    // `len` bytes to `bytes`, the length it reported; both buffers have that room.
+    unsafe {
+        rc2k_web_pick_name(name.as_mut_ptr().cast(), NAME_ROOM as i32);
+        rc2k_web_pick_read(bytes.as_mut_ptr());
+        rc2k_web_pick_clear();
+    }
+    let end = name.iter().position(|&b| b == 0).unwrap_or(NAME_ROOM);
+    Some((String::from_utf8_lossy(&name[..end]).into_owned(), bytes))
 }

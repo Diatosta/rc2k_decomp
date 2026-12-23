@@ -1,0 +1,27 @@
+name = "Sample Mix"
+
+[[stage]]
+stage = "sample_track:flat"
+
+# Rain all along the stage, over its own grey daylight: 0 (none) to 255 (the heaviest).
+[[stage]]
+course = 63
+rain = 150
+
+# Night: the look of the game's stage 31, a dark stage where the cars drive with their lights on.
+[[stage]]
+course = 22
+direction = "reverse"
+look = 31
+
+# Heavy snow on the game's stage 44, a Welsh stage whose roads are white with snow already.
+[[stage]]
+course = 44
+snow = 180
+
+[[stage]]
+course = 51
+
+[[stage]]
+stage = "sample_track:flat"
+direction = "reverse"

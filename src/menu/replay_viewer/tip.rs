@@ -19,6 +19,8 @@ fn highlight(race: &Race, choice: u32) -> Highlight {
     let editing = race.viewer_buffers().camera_edit;
     if editing != 0 {
         Highlight::Editing(editing)
+    } else if render_row::mods_selected(race) {
+        Highlight::Mods
     } else if render_row::selected(race) {
         Highlight::Render
     } else {
@@ -40,6 +42,7 @@ fn text_of(o: Owners<'static>, highlight: Highlight) -> String {
     };
     let (text, with) = match highlight {
         Highlight::Render => (id::VIEWER_TIP_RENDER, None),
+        Highlight::Mods => (id::VIEWER_TIP_MODS, None),
         Highlight::Editing(camera) => (
             id::VIEWER_TIP_EDITING,
             icon_number((camera as usize).wrapping_sub(1)),

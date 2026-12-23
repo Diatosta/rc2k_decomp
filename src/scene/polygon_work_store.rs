@@ -102,6 +102,10 @@ pub struct PolygonScalars {
     pub polygon_next_record: u32,
     /// The polygon's two texture words (`scene::draw_polygon`).
     pub polygon_textures: [u32; 2],
+    /// The place each texture's picture wraps in, when it has one of its own: put where the face's
+    /// coordinates are made, with the texture word it belongs to (`race::course_faces`), read by
+    /// the draw only while that word is still the texture's.
+    pub texture_windows: [Option<(u32, rc2k_core::race::faces::Window)>; 2],
     /// The texture page ("tpage"; `scene::look_up_texture`; the loading bar's switch).
     pub texture_page: u32,
     /// The polygon's colour.
@@ -151,6 +155,7 @@ impl PolygonScalars {
         Self {
             polygon_next_record: 0,
             polygon_textures: [0; 2],
+            texture_windows: [None; 2],
             texture_page: 0,
             polygon_colour: 0,
             polygon_texture: 0,
@@ -198,6 +203,11 @@ impl Merge for PolygonScalars {
             &mut self.polygon_textures,
             &now.polygon_textures,
             &start.polygon_textures,
+        );
+        merge_run(
+            &mut self.texture_windows,
+            &now.texture_windows,
+            &start.texture_windows,
         );
         merge_value(
             &mut self.texture_page,

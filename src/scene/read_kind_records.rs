@@ -41,6 +41,19 @@ pub fn read_kind_records(
         )?;
         records.overlay(range, &file[..read]);
     }
+    // The models mods add take the record of the game's object kind they behave like (what a car
+    // hits), with the properties they name laid over it.
+    for model in &crate::mods::assets().models {
+        if let Some(like) = model.behaves_like {
+            records.copy_record(like as usize, model.kind as usize)?;
+        }
+        let record = records.record_mut(model.kind as usize)?;
+        // The list was checked when the mod was read: a refusal here is a record that does not fit.
+        model.lay_over(record).map_err(|why| {
+            crate::program_log::log(&format!("the model {}: {why}", model.id));
+            BadInput("a model's named properties do not fit its kind's record")
+        })?;
+    }
     Ok(records)
 }
 

@@ -275,17 +275,13 @@ impl Gpu {
                 size.1,
                 TextureUsage::SAMPLER | TextureUsage::COLOUR_TARGET,
             )?;
-            let made = CachedTexture {
-                texture,
-                levels,
-                blit_target: true,
-            };
+            let made = CachedTexture::of_copy(texture, levels, true, self.flushes);
             if let Some(old) = self
                 .flusher
                 .textures
                 .insert(video, Held::fresh(size_held, made))
             {
-                self.device.release_texture(old.gpu.texture);
+                old.gpu.release(self.device);
             }
         }
         let Some(target) = self.flusher.textures.get(&video).map(|t| t.gpu.texture) else {

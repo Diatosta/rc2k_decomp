@@ -73,11 +73,19 @@ const COLUMN_WIDTH: f32 = 460.0;
 static PROBES: AtomicBool = AtomicBool::new(false);
 
 /// The view matrix, the scale, the centre.
-type NotedView = ([f32; 16], f32, [f32; 2]);
+type NotedView = ([f32; 16], f32, [f32; 2], f32);
 
 /// The first view as its scene was drawn: the view matrix, the scale, the centre. Later
 /// drawing (the mirror) changes them, so they are noted here (`note_view`).
 static VIEW: std::sync::Mutex<Option<NotedView>> = std::sync::Mutex::new(None);
+
+/// The view of the first view as it was drawn, for the stage editor's picking and outlines.
+pub(crate) fn projection() -> Option<rc2k_core::stage_edit::view::Projection> {
+    let (matrix, scale, centre, divisor) = (*VIEW
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner))?;
+    Some(rc2k_core::stage_edit::view::Projection::new(matrix, scale, centre).with_divisor(divisor))
+}
 
 pub(super) fn note_view(frame: &Frame, scene: &crate::scene::owner::Scene) {
     let view = (
@@ -105,6 +113,13 @@ pub(super) fn note_view(frame: &Frame, scene: &crate::scene::owner::Scene) {
                 .borrow()
                 .view_centre[1],
         ],
+        scene
+            .scratch
+            .main_view(0)
+            .polygon
+            .window
+            .borrow()
+            .ortho_divisor,
     );
     *VIEW
         .lock()
@@ -120,7 +135,7 @@ pub(super) fn note_view(frame: &Frame, scene: &crate::scene::owner::Scene) {
 fn draw_probes(race: &Race, system: &crate::system::owner::System, ui: &Ui) {
     let physics = &race.physics;
     let wk = physics.probes().borrow();
-    let Some((m, scale, centre)) = *VIEW
+    let Some((m, scale, centre, _)) = *VIEW
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
     else {
@@ -193,6 +208,11 @@ fn body(ui: &Ui, f: impl FnOnce()) {
 }
 
 pub fn build(o: &Owners<'static>, ui: &Ui) {
+    // The stage editor open: its panel only (the debug window comes back with it closed).
+    if crate::editor::active() {
+        crate::editor::build_panel(o, ui);
+        return;
+    }
     let race = o.race;
     crate::debug::frame_figures::take();
     if PROBES.load(Relaxed) {
@@ -270,6 +290,12 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
                 if let Some(_tab) = ui.tab_item("Switches") {
                     body(ui, || crate::debug::switches::tab(race, ui));
                 }
+                if let Some(_tab) = ui.tab_item("Driving") {
+                    body(ui, || crate::debug::driving::tab(ui));
+                }
+                if let Some(_tab) = ui.tab_item("Teleport") {
+                    body(ui, || crate::debug::teleport_page::tab(o, race, ui));
+                }
                 if let Some(_tab) = ui.tab_item("Rivals") {
                     body(ui, || rivals((*o).string_owners(), &race.physics, ui));
                 }
@@ -282,8 +308,18 @@ pub fn build(o: &Owners<'static>, ui: &Ui) {
                 if let Some(_tab) = ui.tab_item("Players") {
                     body(ui, || crate::debug::players::tab(race, ui, o.data));
                 }
+                if let Some(_tab) = ui.tab_item_with_flags(
+                    "Network",
+                    None,
+                    crate::debug::network::flags(),
+                ) {
+                    body(ui, || crate::debug::network::tab(o, ui));
+                }
                 if let Some(_tab) = ui.tab_item("Screens") {
                     body(ui, || screens(o.saves, ui));
+                }
+                if let Some(_tab) = ui.tab_item("Console") {
+                    body(ui, || crate::debug::console::tab(ui));
                 }
                 if let Some(_tab) = ui.tab_item("Developers") {
                     body(ui, || crate::debug::dev_front_end::tab(race, o.scene, ui));

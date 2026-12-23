@@ -1,7 +1,7 @@
 //! Ten rows of a section's best times (six sections): name, time, number, the nationality's
 //! flag and the car's sprite, with a player's own row in the highlight fonts. The second, wrong
 //! sprite once drawn over each car is gone (fixed: "The section best times drew a second, wrong
-//! sprite" in `wiki/Fixed-bugs.md`). Refuses a section past the six or with no table and a line
+//! sprite" in `wiki/playing/Fixed-bugs.md`). Refuses a section past the six or with no table and a line
 //! past the line buffer. Only in the draw list of `menu::unused_section_times_loop_1` / `_2`,
 //! which nothing reaches.
 
@@ -40,7 +40,7 @@ pub fn draw_section_best_times(
             name: names[n],
             time: e.head.rally_time,
             nation: e.head.nation,
-            car: e.head.car,
+            car: crate::gfx::results_glyphs::row_car(e.head.car),
             player: e.head.mark == 1,
         }
     });

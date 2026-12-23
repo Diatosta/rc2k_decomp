@@ -2,7 +2,7 @@
 //! - the current player's settings: keep the key copy (the bindings), lower the dead
 //!   zones (`end_zone_pct`, `centre_dead_zone_pct`), step the `strength` (by ten, 0 .. 100), turn
 //!   the `controller_mode`'s bit 0;
-//! - the best scores' page (`pages.scores_page`, 0 .. 10) and the replays' range
+//! - the best scores' page (`pages.scores_page`, 0 .. 10 and the mods' rallies' pages after) and the replays' range
 //!   (`pages.replay_page`, 0 .. 5; 0 .. 4 on a saving screen) one more or less, wrapping, then the
 //!   replays' caption;
 //! - `menu::player_N_car_specs`: `menu::show_car_specs` for player N (0 .. 3);
@@ -19,7 +19,7 @@ use crate::menu::owner::Tables;
 use crate::menu::screen_loop::Entry;
 use rc2k_core::menu::player::Player;
 use rc2k_core::menu::steps;
-use rc2k_core::saves::auto_slots::{Kind, ListUse};
+use rc2k_core::saves::auto_slots::ListUse;
 
 /// The current player's record.
 fn player<'a>(
@@ -74,13 +74,16 @@ pub fn lower_strength(
     with_player(menus, |p| p.step_strength(false), data)
 }
 
-pub fn next_scores_page(tables: &Tables) {
-    let value = steps::scores_page(tables.pages.read().scores_page, true);
+/// The best scores' page after this one: the game's, then the `mod_pages` of the mods in force
+/// (a page for each of their rallies, then for each group of their series' best scores).
+pub fn next_scores_page(tables: &Tables, mod_pages: usize) {
+    let value = steps::scores_page_among(tables.pages.read().scores_page, true, mod_pages);
     tables.pages.write().scores_page = value;
 }
 
-pub fn previous_scores_page(tables: &Tables) {
-    let value = steps::scores_page(tables.pages.read().scores_page, false);
+/// The best scores' page before this one.
+pub fn previous_scores_page(tables: &Tables, mod_pages: usize) {
+    let value = steps::scores_page_among(tables.pages.read().scores_page, false, mod_pages);
     tables.pages.write().scores_page = value;
 }
 
@@ -94,7 +97,8 @@ pub(super) fn step_replay_range(
     using: ListUse,
 ) -> Result<(), BadInput> {
     let page = tables.pages.read().replay_page;
-    tables.pages.write().replay_page = Kind::Replay.step_page(page, up, using);
+    tables.pages.write().replay_page =
+        crate::screens::best_scores::step_replay_page(page, up, using);
     crate::screens::best_scores::replay_range_caption(&menus.tables.pages, text, strings)
 }
 

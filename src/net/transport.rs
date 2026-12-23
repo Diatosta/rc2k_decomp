@@ -148,6 +148,11 @@ impl Transport {
         self.lock().session.clone().ok_or(NetError::Uninitialized)
     }
 
+    /// The session, for what goes beside the transport's own calls (the host's mods).
+    pub(crate) fn open_session(&self) -> Option<Arc<Session>> {
+        self.session().ok()
+    }
+
     // ---- the connection ----
 
     /// The connection set from the compound `address` that names it (empty: none was built).
@@ -336,6 +341,36 @@ impl Transport {
         self.session().ok()?.ping_of(player)
     }
 
+    /// The latest round trip to the host, and the average of them, in ms, of the machine
+    /// `player` is on (`Session::round_trip_of`).
+    pub(crate) fn round_trip_of(&self, player: PlayerId) -> Option<(u32, u32)> {
+        self.session().ok()?.round_trip_of(player)
+    }
+
+    /// What the connection is, for the debug window: its kind, the lobby when Steam's, and
+    /// whether this machine hosts or joined.
+    #[cfg(debug_ui)]
+    pub(crate) fn describe(&self) -> String {
+        let connection = match &self.lock().connection {
+            Some(Connection::TcpIp { host, port }) => {
+                format!("TCP/IP, host \"{host}\", port {port}")
+            }
+            Some(Connection::Steam) => "Steam".to_string(),
+            None => "none".to_string(),
+        };
+        let Ok(session) = self.session() else {
+            return format!("{connection}, no session");
+        };
+        let role = if session.is_host() {
+            "hosting"
+        } else {
+            "joined"
+        };
+        let lobby = crate::net::steam::lobby_of(&session.world().desc.instance)
+            .map_or(String::new(), |lobby| format!(", lobby {lobby}"));
+        format!("{connection}{lobby}, {role}")
+    }
+
     // ---- messages ----
 
     pub(crate) fn send(&self, from: PlayerId, to: Target, data: &[u8]) -> Result<(), NetError> {
@@ -365,7 +400,12 @@ fn host_tcp(desc: &Desc, port: u16, password: &[u8]) -> Result<Arc<Session>, Net
         instance: fresh_guid(),
         ..desc.clone()
     };
-    Session::host_locked(desc, port, password).map_err(|e| {
+    Session::host_locked(desc, port, password)
+        .inspect(|session| {
+            session.set_mods_host(crate::net::mods_online::host());
+            crate::net::mods_online::tell_stage(session);
+        })
+        .map_err(|e| {
         // The usual cause is another program (often a second copy of this game) already
         // listening on the port.
         crate::program_log::log(&format!(
@@ -385,8 +425,9 @@ fn join_tcp(desc: &Desc, password: &[u8]) -> Result<Arc<Session>, NetError> {
         return Err(NetError::NoSessions);
     };
     let joined = Session::join_with(at, password);
-    if joined.is_ok() {
+    if let Ok(session) = &joined {
         crate::net::last_host::remember(at.ip());
+        session.set_host_key(&at.to_string());
     }
     joined
 }
@@ -401,6 +442,8 @@ fn open_steam(how: Open, desc: &Desc, password: &[u8]) -> Result<Arc<Session>, N
                 ..desc.clone()
             };
             let session = Session::host_over(desc.clone(), 0, password);
+            session.set_mods_host(crate::net::mods_online::host());
+            crate::net::mods_online::tell_stage(&session);
             crate::net::steam::host(&session, &desc, !password.is_empty()).map_err(|e| {
                 crate::program_log::log(&format!(
                     "net: the Steam session could not be hosted: {e}"
@@ -412,7 +455,10 @@ fn open_steam(how: Open, desc: &Desc, password: &[u8]) -> Result<Arc<Session>, N
         }
         Open::Join => {
             let wire = crate::net::steam::join(&desc.instance)?;
-            Session::join_over(wire, 0, password)
+            let joined = Session::join_over(wire, 0, password)?;
+            let key: String = desc.instance.iter().map(|b| format!("{b:02x}")).collect();
+            joined.set_host_key(&format!("steam-{key}"));
+            Ok(joined)
         }
     }
 }

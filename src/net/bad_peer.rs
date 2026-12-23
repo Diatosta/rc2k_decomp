@@ -37,7 +37,7 @@ pub(super) fn dropped_message(player: Option<u32>, why: &str) {
             "net: a message of player {who} cannot be used and is dropped: {why}{more}"
         ));
     }
-    crate::error_dialog::notice_own_later(
+    crate::notices::notice_own_later(
         &format!("net:{who}:{why}"),
         rc2k_core::strings::own::id::BAD_PEER,
         &who,

@@ -122,6 +122,7 @@ fn cut(
         made: CutPoint::from_out_words(out_1, out_2),
         plane: poly.scalars.borrow().clip_plane as i32,
         scratch: 0,
+        linear: poly.window.borrow().ortho_divisor > 0.0,
     };
     match edge {
         Edge::X(at) => {

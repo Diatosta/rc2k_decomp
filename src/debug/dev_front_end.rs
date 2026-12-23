@@ -56,10 +56,22 @@ static WANTED: AtomicU32 = AtomicU32::new(0);
 /// no splits: the third is the game's own fatal error 0x80601843.
 const FIRST_RACED: usize = 0x15;
 
+/// The settings' mode of a time trial (single, simulation, arcade, time trial, editor free play).
+const TIME_TRIAL_MODE: u32 = 3;
+
 const TEST: u32 = 1;
 const FINISH: u32 = 2;
 const CREDITS: u32 = 3;
 const REPLAY: u32 = 4;
+const ARCADE_FINALE: u32 = 5;
+const DEMONSTRATION: u32 = 6;
+
+/// Asks for an ending scene as the game runs it from the menus (not round a race set up here):
+/// the arcade finale or the credits' demonstration. Tests only (`tools/remote.py ending`).
+#[cfg(feature = "remote")]
+pub fn ask_ending(finale: bool) {
+    WANTED.store(if finale { ARCADE_FINALE } else { DEMONSTRATION }, Relaxed);
+}
 
 /// The race's variables from the settings.
 fn set_up_race(race: &Race) -> Result<(), Refused> {
@@ -135,7 +147,15 @@ fn round_a_race(
     race_end::release_textures(o.scene, o.gfx);
     shared.switches.borrow_mut().mask_kind = 0;
     race_shell::clear_player_absences(race);
-    f()?;
+    if let Err(trouble) = f() {
+        // A race that stopped half way (a course that could not be built): the menus' screen mode,
+        // sounds and scene are put back before the trouble goes on up to the main menu.
+        race_end::tear_down_after_trouble(o);
+        for ((word, _), v) in menus.into_iter().zip(kept) {
+            shared.state.set_word(word, v);
+        }
+        return Err(trouble);
+    }
     step(o, Call::StopMusic)?;
     step(o, Call::SetMenuScreenMode)?;
     step(o, Call::ShowLoadingPicture)?;
@@ -152,8 +172,21 @@ fn round_a_race(
 }
 
 fn test_course(o: Owners<'static>) -> Result<(), Refused> {
+    run_stage(o, SETTINGS.course.load(Relaxed), &|race, o| {
+        crate::drive::play_race::play_race(race, o)
+    })
+}
+
+/// A race on `course` as the test race is made, with `play` in the place of the race's play.
+/// The stage editor's way in.
+pub(crate) fn run_stage(
+    o: Owners<'static>,
+    course: u32,
+    play: &dyn Fn(&'static Race, Owners<'static>) -> Result<(), Refused>,
+) -> Result<(), Refused> {
     use crate::race::{race_end, race_shell, replay, stage_loading};
     let race = o.race;
+    SETTINGS.course.store(course, Relaxed);
     round_a_race(o, || {
         race.course.set_replay_mode(1);
         race.shared.tables_mut().noise_seed = 0x1234_5678;
@@ -171,14 +204,29 @@ fn test_course(o: Owners<'static>) -> Result<(), Refused> {
         set_up_race(race)?;
         crate::race::race_cars::set_up_arcade_cars(race)?;
         race_shell::set_start_states(race, &o.net.race_slot)?;
+        // The course may be this one loaded again with edits: its faces are numbered anew.
+        crate::race::course_data::forget_ground(race);
         stage_loading::load_stage(race, o)?;
         race_end::record_replay_header(race);
         replay::open_replay(race, o)?;
         race.shared.view_mut().after_credits = 0;
-        crate::drive::play_race::play_race(race, o)?;
+        play(race, o)?;
         replay::close_replay(race, o.system)?;
         race_end::tidy_everything(race, o)
     })
+}
+
+/// `run_stage` as a time trial: the car is the player's alone on the stage, the clock runs from
+/// the start (the stage editor's test drive).
+pub(crate) fn run_time_trial(
+    o: Owners<'static>,
+    course: u32,
+    play: &dyn Fn(&'static Race, Owners<'static>) -> Result<(), Refused>,
+) -> Result<(), Refused> {
+    let kept = SETTINGS.mode.swap(TIME_TRIAL_MODE, Relaxed);
+    let result = run_stage(o, course, play);
+    SETTINGS.mode.store(kept, Relaxed);
+    result
 }
 
 /// The finish sequence, for the course's index (0 .. 5) and the car.
@@ -239,8 +287,13 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         FINISH => finish_sequence,
         CREDITS => credits,
         REPLAY => last_replay,
+        ARCADE_FINALE => crate::menu::arcade_finale::arcade_finale,
+        DEMONSTRATION => crate::menu::play_films::demonstration_once,
         _ => return Ok(false),
     };
+    // A test race is on the game's own stage, whatever the menus last showed.
+    crate::mods::stage_redirect::clear();
+    crate::race::program_course::finish();
     run(o)?;
     Ok(true)
 }

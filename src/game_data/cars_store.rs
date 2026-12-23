@@ -390,8 +390,13 @@ const FIGURES: [[u32; 44]; 24] = [
 /// `CAR_TAG | n` for description `n`; 0 (none) and -1 (a list's end) stay as they are.
 pub const CAR_TAG: u32 = 0xCA00_0000;
 
-/// How many descriptions there are.
+/// How many descriptions the car table holds: the game's cars'.
 const DESCRIPTION_COUNT: u32 = 34;
+
+/// How many descriptions there are now: the game's and the cars the mods in the menus add.
+fn descriptions_now() -> u32 {
+    DESCRIPTION_COUNT + crate::mods::menu_new_car_count() as u32
+}
 
 /// Description `n`'s handle (one past the descriptions fails to compile).
 pub const fn listed_car_handle(n: usize) -> u32 {
@@ -407,36 +412,57 @@ pub const fn car_handle(n: usize) -> u32 {
 /// The description a handle names. Refused: 0, -1 and what is no handle.
 pub fn car_of(handle: u32) -> Result<usize, BadInput> {
     let n = handle ^ CAR_TAG;
-    if n < DESCRIPTION_COUNT {
+    if n < descriptions_now() {
         Ok(n as usize)
     } else {
         Err(BadInput("a car description's handle that names none"))
     }
 }
 
-/// The description a handle names (`car_of`).
+/// The description a handle names (`car_of`). A car a mod adds has its model's description with
+/// its own number, name and, when its file has them, lines.
 pub fn description(table: &CarTable, handle: u32) -> Result<CarDescription, BadInput> {
-    Ok(table.read().descriptions[car_of(handle)?])
+    let n = car_of(handle)?;
+    let held = table.read();
+    let Some(added) = n.checked_sub(DESCRIPTION_COUNT as usize) else {
+        return Ok(held.descriptions[n]);
+    };
+    let car = crate::mods::menu_new_car(added)
+        .ok_or(BadInput("a new car's description that is not there"))?;
+    let mut description = held.descriptions[car.car.model];
+    description.car = n as u32;
+    description.name = crate::mods::car_name_id(n as u32);
+    // Its own lines when the car has them; else the model's.
+    if !car.car.description.is_empty() {
+        description.description = rc2k_core::strings::own::MOD_CAR_DESCRIPTION
+            + (added * rc2k_core::race::car_def::DESCRIPTION_LINES) as u32;
+    }
+    Ok(description)
 }
 
-/// `description` set to `value`.
+/// `description` set to `value`; only the game's own cars' descriptions are written.
 pub fn set_description(
     table: &CarTable,
     handle: u32,
     value: CarDescription,
 ) -> Result<(), BadInput> {
-    table.write().descriptions[car_of(handle)?] = value;
+    let n = car_of(handle)?;
+    if n >= DESCRIPTION_COUNT as usize {
+        return Err(BadInput("a description of a car a mod adds is not written"));
+    }
+    table.write().descriptions[n] = value;
     Ok(())
 }
 
-/// The table's entry for car `number` (refused past the 34).
+/// The table's entry for car `number` (refused past the cars there are).
 pub fn car_entry(table: &CarTable, number: u32) -> Result<u32, BadInput> {
-    table
-        .read()
-        .cars
-        .get(number as usize)
-        .copied()
-        .ok_or(BadInput("a car number past the car table"))
+    if number < DESCRIPTION_COUNT {
+        return Ok(table.read().cars[number as usize]);
+    }
+    if number < descriptions_now() {
+        return Ok(car_handle(number as usize));
+    }
+    Err(BadInput("a car number past the car table"))
 }
 
 /// Where the figures of the description `entry` names are: a name in

@@ -19,8 +19,10 @@ pub fn arcade_finale(o: Owners<'static>) -> Result<(), Refused> {
     let play = &menus.play;
     let first = data.slots.records[0].get();
     race.shared.state.data_mut().results.finish_player = first.race_number;
-    race.shared.state.data_mut().results.finish_kind = first.car_number;
-    race.shared.state.data_mut().settings.car_kind_current = first.car_number;
+    // The finale shows the car as its model: a mod's car may not be there later.
+    let car = crate::race::active_cars::model_of(first.car_number);
+    race.shared.state.data_mut().results.finish_kind = car;
+    race.shared.state.data_mut().settings.car_kind_current = car;
     race.shared.state.data_mut().settings.kept = 0;
     let level = play.arcade.read().level;
     race.shared.state.data_mut().results.stage_index = rc2k_core::menu::arcade::levels_left(level);

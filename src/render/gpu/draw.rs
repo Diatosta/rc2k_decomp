@@ -1,6 +1,14 @@
 //! A frame's draw: the canvas and the batches over the target, and the frame's end.
 
 use super::*;
+use crate::render::hires::{Decoded, Replacement};
+use rc2k_core::gfx::paint_layer::{self, PaintKind};
+use rc2k_core::gfx::picture_loss;
+use std::sync::Arc;
+
+/// The most replacement pictures a flush sends (in bytes on the GPU), the first of a flush always
+/// excepted: a stage's many large pictures come up over several frames instead of one long one.
+const FLUSH_BIG_BYTES: u64 = 48 << 20;
 
 /// The lists one flush fills, kept in the `Gpu` and cleared (not made again) for the next.
 #[derive(Default)]
@@ -96,7 +104,7 @@ impl Gpu {
             // they are drawn.
             self.mip_levels = true;
             for old in self.flusher.textures.drain() {
-                self.device.release_texture(old.gpu.texture);
+                old.gpu.release(self.device);
             }
         }
         let plan = self.flusher.plan(&FlushRequest {
@@ -188,8 +196,10 @@ impl Gpu {
     }
 
     /// The smaller levels of the textures to send put after their pictures when textures are
-    /// made with levels, and the room for the bytes; a texture of another size is made.
+    /// made with levels, and the room for the bytes; a texture of another size is made. The
+    /// textures with a replacement picture are dealt with first (`stage_big_pictures`).
     fn stage_textures(&mut self, flush: &mut Flush) -> Result<(), String> {
+        self.stage_big_pictures(flush);
         if self.mip_levels {
             for (note, bytes) in &mut flush.uploads {
                 // The smaller levels follow the full picture, largest first.
@@ -207,28 +217,395 @@ impl Gpu {
         )?;
         for (note, _) in &flush.uploads {
             let size = (note.width, note.height);
-            if !self.flusher.textures.holds_size(note.pixels, size) {
+            // A texture that holds a big picture does not hold the game's copy.
+            let fits = self
+                .flusher
+                .textures
+                .get(&note.pixels)
+                .is_some_and(|held| held.size == size && held.gpu.big.is_none());
+            if !fits {
                 let texture = self.make_picture_texture(note.width as u32, note.height as u32)?;
                 let levels = if self.mip_levels {
                     texture_levels::level_count(note.width, note.height) as u32
                 } else {
                     1
                 };
-                let made = CachedTexture {
-                    texture,
-                    levels,
-                    blit_target: false,
-                };
+                let made = CachedTexture::of_copy(texture, levels, false, self.flushes);
                 if let Some(old) = self
                     .flusher
                     .textures
                     .insert(note.pixels, Held::fresh(size, made))
                 {
-                    self.device.release_texture(old.gpu.texture);
+                    old.gpu.release(self.device);
                 }
             }
         }
         Ok(())
+    }
+
+    /// The batches' textures that have a replacement picture (`render::hires`) wanted, or hold
+    /// one that is not wanted now, dealt with before the game's copies are sent: a texture holding
+    /// the picture wanted is current whatever was written to the game's copy since (what was
+    /// painted into the copy is drawn over it), so its upload is taken out of `flush.uploads`; one
+    /// whose picture is not up yet is brought up if it can be; one that holds a picture and is to
+    /// draw the game's copy is given an upload of it.
+    fn stage_big_pictures(&mut self, flush: &mut Flush) {
+        self.flushes += 1;
+        // Every texture of this flush is noted as drawn before any picture is brought up: room
+        // made for one picture must never take a picture a later batch of the same flush draws.
+        for note in &flush.batches.textures {
+            if let Some(held) = self.flusher.textures.get_mut(&note.pixels) {
+                held.gpu.used = self.flushes;
+            }
+        }
+        let mut big_sent = 0u64;
+        for note in &flush.batches.textures {
+            let wanted = if crate::render::hires::wanted() {
+                crate::render::hires::of(note.pixels)
+                    .filter(|big| self.fallen.get(&note.pixels) != Some(&big.serial))
+            } else {
+                None
+            };
+            let held_big = self
+                .flusher
+                .textures
+                .get(&note.pixels)
+                .map(|held| held.gpu.big);
+            let upload_at = |uploads: &[(TextureNote, Vec<u8>)]| {
+                uploads.iter().position(|(n, _)| n.pixels == note.pixels)
+            };
+            if let Some(wanted) = &wanted {
+                if held_big == Some(Some(wanted.serial)) {
+                    if let Some(at) = upload_at(&flush.uploads) {
+                        let (_, copy) = flush.uploads.remove(at);
+                        self.refresh_paint(note, wanted, &copy);
+                    }
+                    continue;
+                }
+                if self.bring_up_big(note, wanted, &mut big_sent) {
+                    let copy = match upload_at(&flush.uploads) {
+                        Some(at) => flush.uploads.remove(at).1,
+                        None => crate::render::texture_as_bgra(note),
+                    };
+                    self.refresh_paint(note, wanted, &copy);
+                    continue;
+                }
+            }
+            // The game's copy is drawn: a texture holding a picture is made again from it.
+            if held_big.flatten().is_some() && upload_at(&flush.uploads).is_none() {
+                flush
+                    .uploads
+                    .push((*note, crate::render::texture_as_bgra(note)));
+            }
+        }
+    }
+
+    /// The replacement picture `big` of the texture `note` names, decoded (by a worker thread) and
+    /// sent to a texture of its own size, with its smaller levels made on the GPU. False (the game's
+    /// copy is drawn) when the picture is not decoded yet or this flush has sent as much as it may
+    /// already (`big_sent`; the picture is tried again in a later flush), or when the picture
+    /// cannot be had for good: it does not decode, it does not fit the memory budget after the
+    /// pictures not drawn lately are let go, or the GPU refuses it.
+    fn bring_up_big(
+        &mut self,
+        note: &TextureNote,
+        big: &Arc<Replacement>,
+        big_sent: &mut u64,
+    ) -> bool {
+        let cost = if self.mip_levels {
+            big.gpu_bytes()
+        } else {
+            u64::from(big.width) * u64::from(big.height) * 4
+        };
+        let fell = |gpu: &mut Self, why: &str| {
+            log(&format!(
+                "render: the replacement picture of texture {:#x}.{} is not drawn: {why}",
+                note.pixels.surface, note.pixels.serial
+            ));
+            big.report_lost(&picture_loss::failure(big.width, big.height, why));
+            gpu.fallen.insert(note.pixels, big.serial);
+            big.release_decoded();
+            false
+        };
+        // Decoded on a worker thread: the game's copy is drawn until it is ready.
+        let bytes = match big.decoded() {
+            Decoded::NotYet => return false,
+            Decoded::Ready(bytes) => bytes,
+            Decoded::Failed(why) => return fell(self, &why),
+        };
+        if *big_sent != 0 && *big_sent + cost > FLUSH_BIG_BYTES {
+            return false;
+        }
+        if !self.make_room_for(cost, note.pixels) {
+            return fell(self, "the memory the game may use for big pictures is full");
+        }
+        let sent = self.send_big(&bytes, big.width, big.height);
+        big.release_decoded();
+        let texture = match sent {
+            Ok(texture) => texture,
+            Err(why) => {
+                return fell(
+                    self,
+                    &format!("the graphics card refused the texture ({why})"),
+                );
+            }
+        };
+        *big_sent += cost;
+        let levels = if self.mip_levels {
+            texture_levels::level_count(big.width as usize, big.height as usize) as u32
+        } else {
+            1
+        };
+        let mut cached = CachedTexture::of_copy(texture, levels, false, self.flushes);
+        cached.big = Some(big.serial);
+        cached.big_bytes = cost;
+        let held = Held::fresh((note.width, note.height), cached);
+        if let Some(old) = self.flusher.textures.insert(note.pixels, held) {
+            old.gpu.release(self.device);
+        }
+        let counters = &crate::render::COUNTERS;
+        counters
+            .uploads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        counters
+            .upload_bytes
+            .fetch_add(cost, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+
+    /// Room in the budget for `cost` more bytes of replacement pictures: the ones not drawn in
+    /// this flush are let go, the least recently drawn first (they are drawn from the game's
+    /// copy from then on). False when that would not make room.
+    fn make_room_for(&mut self, cost: u64, keep: crate::render::TextureId) -> bool {
+        let budget = crate::render::hires::budget_bytes();
+        let mut total: u64 = self
+            .flusher
+            .textures
+            .iter()
+            .map(|(_, held)| held.gpu.big_bytes)
+            .sum();
+        if total + cost <= budget {
+            return true;
+        }
+        let mut idle: Vec<(u64, crate::render::TextureId)> = self
+            .flusher
+            .textures
+            .iter()
+            .filter(|(id, held)| {
+                held.gpu.big.is_some() && held.gpu.used != self.flushes && **id != keep
+            })
+            .map(|(id, held)| (held.gpu.used, *id))
+            .collect();
+        idle.sort_unstable();
+        for (_, id) in idle {
+            if total + cost <= budget {
+                break;
+            }
+            if let Some(gone) = self.flusher.textures.remove(&id) {
+                total -= gone.gpu.big_bytes;
+                let serial = gone.gpu.big;
+                gone.gpu.release(self.device);
+                if let Some(serial) = serial {
+                    self.fallen.insert(id, serial);
+                }
+            }
+        }
+        total + cost <= budget
+    }
+
+    /// A texture of `width` x `height` holding `bytes` (0xAARRGGBB), sent in a command buffer of
+    /// its own with a transfer buffer made for it and let go after, and its smaller levels made
+    /// on the GPU.
+    fn send_big(&self, bytes: &[u8], width: u32, height: u32) -> Result<Texture, String> {
+        let levels = if self.mip_levels {
+            texture_levels::level_count(width as usize, height as usize) as u32
+        } else {
+            1
+        };
+        let texture = self.device.create_texture_levels(
+            COLOUR_FORMAT,
+            width,
+            height,
+            // Both usages: the smaller levels are made by drawing into them.
+            TextureUsage::SAMPLER | TextureUsage::COLOUR_TARGET,
+            levels,
+        )?;
+        let sent = (|| {
+            let transfer = self.make_transfer(TransferUsage::Upload, bytes.len() as u32)?;
+            let filled = self.fill_transfer(transfer, 0, bytes);
+            let submitted = filled.and_then(|()| {
+                // The command buffer is submitted at once; the transfer buffer is let go after.
+                let commands = self.device.acquire_command_buffer()?;
+                let copy = commands.begin_copy_pass();
+                copy.upload_texture(transfer, 0, texture, width, height);
+                copy.end();
+                if levels > 1 {
+                    commands.generate_mipmaps(texture);
+                }
+                commands.submit()
+            });
+            self.device.release_transfer(transfer);
+            submitted
+        })();
+        match sent {
+            Ok(()) => Ok(texture),
+            Err(why) => {
+                self.device.release_texture(texture);
+                Err(why)
+            }
+        }
+    }
+
+    /// What the game has painted into the texture `note` names, whose big picture `big` is drawn
+    /// and whose game's copy is now `copy` (0xAARRGGBB), made into the layer drawn over it: only
+    /// the rows that changed since the last time are sent. The layer is what differs between the
+    /// copy now and the copy as it was loaded (`render::hires`); a texture the game never wrote
+    /// into has none.
+    fn refresh_paint(&mut self, note: &TextureNote, big: &Arc<Replacement>, copy: &[u8]) {
+        let Some(baseline) = big.baseline() else {
+            return;
+        };
+        if baseline.len() != note.len {
+            static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                log(&format!(
+                    "render: texture {:#x}.{}'s pixels are not the size of the copy it was loaded \
+                     as: what the game paints into it is not drawn over its big picture",
+                    note.pixels.surface, note.pixels.serial
+                ));
+            }
+            return;
+        }
+        let kind = big.paint_kind();
+        let now = paint_layer::layer(copy, &crate::render::pixels_as_bgra(&baseline, note), kind);
+        let cover: Vec<u8> = now.cover.iter().flat_map(|&c| [c; 4]).collect();
+        let (width, height) = (note.width, note.height);
+        let tint = kind == PaintKind::Speckled;
+        let Some(held) = self.flusher.textures.get_mut(&note.pixels) else {
+            return;
+        };
+        let fits = held
+            .gpu
+            .layer
+            .as_ref()
+            .is_some_and(|layer| (layer.width, layer.height) == (width, height));
+        if !fits && now.is_empty() {
+            return;
+        }
+        if !fits && let Some(old) = held.gpu.layer.take() {
+            self.device.release_texture(old.colour);
+            self.device.release_texture(old.cover);
+        }
+        if held.gpu.layer.is_none() {
+            match self.make_paint_textures(note, tint) {
+                Ok(layer) => {
+                    if let Some(held) = self.flusher.textures.get_mut(&note.pixels) {
+                        held.gpu.layer = Some(layer);
+                    }
+                }
+                Err(why) => {
+                    log(&format!(
+                        "render: what the game paints into texture {:#x}.{} is not drawn over its \
+                         big picture: {why}",
+                        note.pixels.surface, note.pixels.serial
+                    ));
+                    return;
+                }
+            }
+        }
+        let Some(layer) = self
+            .flusher
+            .textures
+            .get_mut(&note.pixels)
+            .and_then(|held| held.gpu.layer.as_mut())
+        else {
+            return;
+        };
+        layer.tint = tint;
+        let row = width * 4;
+        let rows = [
+            paint_layer::changed_rows(&layer.sent_colour, &now.colour, row),
+            paint_layer::changed_rows(&layer.sent_cover, &cover, row),
+        ];
+        let Some((first, last)) = rows
+            .into_iter()
+            .flatten()
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        else {
+            return;
+        };
+        let (colour_texture, cover_texture) = (layer.colour, layer.cover);
+        layer.sent_colour = now.colour;
+        layer.sent_cover = cover;
+        let part = |bytes: &[u8]| bytes[first * row..(last + 1) * row].to_vec();
+        let (colour_rows, cover_rows) = (part(&layer.sent_colour), part(&layer.sent_cover));
+        let count = (last + 1 - first) as u32;
+        let (first, width) = (first as u32, width as u32);
+        let sent = self
+            .send_rows(colour_texture, &colour_rows, first, width, count)
+            .and_then(|()| self.send_rows(cover_texture, &cover_rows, first, width, count));
+        if let Err(why) = sent {
+            log(&format!(
+                "render: what the game paints into texture {:#x}.{} could not be sent: {why}",
+                note.pixels.surface, note.pixels.serial
+            ));
+        }
+    }
+
+    /// The two textures of a paint layer for the texture `note` names, made empty at the game's
+    /// copy's size.
+    fn make_paint_textures(&self, note: &TextureNote, tint: bool) -> Result<PaintTextures, String> {
+        let (width, height) = (note.width, note.height);
+        let usage = TextureUsage::SAMPLER;
+        let colour = self.make_texture(width as u32, height as u32, usage)?;
+        let cover = match self.make_texture(width as u32, height as u32, usage) {
+            Ok(cover) => cover,
+            Err(why) => {
+                self.device.release_texture(colour);
+                return Err(why);
+            }
+        };
+        log(&format!(
+            "render: what the game paints into texture {:#x}.{} is drawn over its big picture ({})",
+            note.pixels.surface,
+            note.pixels.serial,
+            if tint {
+                "a tint, as specks"
+            } else {
+                "as painted"
+            }
+        ));
+        Ok(PaintTextures {
+            colour,
+            cover,
+            width,
+            height,
+            tint,
+            sent_colour: Vec::new(),
+            sent_cover: Vec::new(),
+        })
+    }
+
+    /// `rows` rows of `bytes` (0xAARRGGBB) into `texture` from row `first`, in a command buffer
+    /// of their own, submitted at once.
+    fn send_rows(
+        &self,
+        texture: Texture,
+        bytes: &[u8],
+        first: u32,
+        width: u32,
+        rows: u32,
+    ) -> Result<(), String> {
+        let transfer = self.make_transfer(TransferUsage::Upload, bytes.len() as u32)?;
+        let sent = self.fill_transfer(transfer, 0, bytes).and_then(|()| {
+            let commands = self.device.acquire_command_buffer()?;
+            let copy = commands.begin_copy_pass();
+            copy.upload_texture_rows(transfer, 0, texture, first, width, rows);
+            copy.end();
+            commands.submit()
+        });
+        self.device.release_transfer(transfer);
+        sent
     }
 
     /// The pipelines the batches need, and the vertices, the textures' bytes and the canvas's
@@ -389,6 +766,7 @@ impl Gpu {
         pass.bind_vertex_buffer(self.vertices);
         let mut last_pipeline = None;
         let mut last_values = None;
+        let mut last_paint = 0;
         let mut last_sampling = None;
         let mut scissored = false;
         for (batch, &pipeline) in batches.batches.iter().zip(pipelines) {
@@ -396,23 +774,32 @@ impl Gpu {
                 pass.bind_pipeline(pipeline);
                 last_pipeline = Some(pipeline);
             }
-            if last_values != Some(batch.values) {
+            let held = batch.texture.map(|n| {
+                &self
+                    .flusher
+                    .textures
+                    .get(&batches.textures[n as usize].pixels)
+                    .expect("a texture a batch reads was made before the passes")
+                    .gpu
+            });
+            let paint = held.and_then(|held| held.layer.as_ref());
+            let paint_flags = paint.map_or(0, PaintTextures::shader_flags);
+            if last_values != Some(batch.values) || last_paint != paint_flags {
                 let mut words = batch.values.to_words();
-                words[7] |= cuts.flag_bits();
+                words[7] |= cuts.flag_bits() | paint_flags;
                 buffer.push_fragment_uniform(0, &words);
                 last_values = Some(batch.values);
+                last_paint = paint_flags;
             }
             let sampling = (batch.texture, batch.linear, batch.clamp, batch.mips);
             if last_sampling != Some(sampling) {
-                let texture = batch.texture.map_or(self.white, |n| {
-                    self.flusher
-                        .textures
-                        .get(&batches.textures[n as usize].pixels)
-                        .expect("a texture a batch reads was made before the passes")
-                        .gpu
-                        .texture
-                });
-                pass.bind_fragment_sampler(texture, self.samplers[sampler_number(batch)]);
+                let sampler = self.samplers[sampler_number(batch)];
+                // The paint's textures are bound whatever the batch, white ones when it has none.
+                pass.bind_fragment_samplers3([
+                    (held.map_or(self.white, |held| held.texture), sampler),
+                    (paint.map_or(self.white, |layer| layer.colour), sampler),
+                    (paint.map_or(self.white, |layer| layer.cover), sampler),
+                ]);
                 last_sampling = Some(sampling);
             }
             if let Some([left, top, right, bottom]) = batch.scissor {

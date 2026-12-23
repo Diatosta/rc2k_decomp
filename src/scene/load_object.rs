@@ -7,7 +7,8 @@
 //! from the file (`rc2k_core::scene::object_shape`) and put into the tables one after another
 //! (`scene::add_object_shape`):
 //!
-//! - a slot under 0x50: the whole file;
+//! - a slot under 0x50, or one of the slots a car's own model or a mod's model on the menu's ring
+//!   stands in (`FRONT_END_OWN_SLOTS`, `rc2k_core::scene::ring_models::SLOTS`): the whole file;
 //! - a car's slot (0x50 on, 0x14 slots a car: `loading_car` holds the car, the part and the
 //!   car's first slot). The kind's place among the known kinds picks a light record whose
 //!   eleven group numbers become the parts' masks.
@@ -45,6 +46,9 @@ const GROUPS: [u32; PARTS] = [
 ];
 /// The first slot a car's object is loaded into is 0x50; a car has 0x14 slots.
 const FIRST_CAR_SLOT: u32 = 0x50;
+/// The slots the menus hold the cars with a model of their own in, whole: past the eight race cars'
+/// slots (the last is 0xF3), which no race uses.
+pub const FRONT_END_OWN_SLOTS: std::ops::Range<u32> = 0xF4..0xFA;
 /// The parts of a car (its slots from the first): the first loads the whole car, 0xA takes the
 /// rest again and 0xB the whole file.
 const FIRST_PART: u32 = 0;
@@ -72,7 +76,58 @@ fn find_object_kind(race: &crate::race::owner::Race, kind: u32) -> u32 {
             let known: u32 = race.kind_tables().known_object_kinds[n as usize];
             kind == known || kind == known.wrapping_add(1)
         })
+        // A car's own model: its body or its dented twin is read as its own record's.
+        .or_else(|| {
+            crate::race::active_cars::active()
+                .own_cars()
+                .find(|(_, own)| own.kinds[..2].contains(&kind))
+                .map(|(_, own)| own.record)
+        })
         .unwrap_or(KNOWN_KINDS)
+}
+
+/// The object file read, with the places an added model's faces name its pictures by turned into the
+/// pictures' numbers (nothing for a game's model).
+fn patch_added_model(race: &crate::race::owner::Race, kind: u32) -> Result<(), Refused> {
+    let assets = crate::mods::assets();
+    if assets.model(kind).is_none() {
+        return Ok(());
+    }
+    let own = crate::race::active_cars::active()
+        .own_cars()
+        .find(|(_, own)| own.has_kind(kind))
+        .map(|(_, own)| own);
+    let room = crate::scene::objects::file(race);
+    let mut bytes = room.read_at(0, FILE_ROOM, "an object's file")?;
+    // A car's model names its pictures by place among the car's eight; the other added models by the
+    // place in their own lists. A car's hull gets the wheels' contact points the game needs.
+    let patched = match own {
+        Some(own) => rc2k_core::race::car_model::patch_pictures(&mut bytes, &own.pictures)
+            .and_then(|()| {
+                if own.kinds[2] != kind {
+                    return Ok(());
+                }
+                // The file is read into the whole room: the made file's end is the room's empty tail.
+                let mut made =
+                    rc2k_core::race::car_model::add_contact_points(&bytes, own.wheels_mm)?;
+                if made[bytes.len()..].iter().any(|&b| b != 0) {
+                    return Err("the hull file has no room for the added points".to_owned());
+                }
+                made.truncate(bytes.len());
+                bytes = made;
+                Ok(())
+            }),
+        None => assets.patch_model(kind, &mut bytes),
+    };
+    patched.map_err(|why| {
+        crate::files::damaged_data::damaged_data(
+            "An added model of a mod is damaged (see rc2k.log).",
+            "an added model",
+            &why,
+        )
+    })?;
+    room.write_at(0, &bytes, "an object's file")?;
+    Ok(())
 }
 
 /// A shape worked out from the file, ready to be stored as `slot`.
@@ -115,6 +170,8 @@ pub fn load_object(
     scene
         .path_text(name as usize + 7)
         .write_text_at(0, b"3", "an object's file name")?;
+    // An added model names its pictures by place in its own list: their numbers go in.
+    patch_added_model(race, kind)?;
     if slot <= 0x40 {
         list_object_textures(race, scene)?;
     }
@@ -122,10 +179,14 @@ pub fn load_object(
     let request = |group_mask: u32, all_points: bool| ShapeRequest {
         group_mask,
         all_points,
-        turned: (0x190..0x258).contains(&kind),
+        turned: (0x190..0x258).contains(&kind)
+            || crate::race::active_cars::active().is_own_kind(kind),
         ground_drop: GROUND_DROP,
     };
-    if slot < FIRST_CAR_SLOT {
+    if slot < FIRST_CAR_SLOT
+        || FRONT_END_OWN_SLOTS.contains(&slot)
+        || rc2k_core::scene::ring_models::SLOTS.contains(&slot)
+    {
         let planned = plan(&file, slot, request(ALL_GROUPS, true), false)?;
         store(race, scene, &planned)?;
         return check(race, scene);

@@ -83,6 +83,24 @@ pub fn names<S: Screen<Font = Font, Work = Work>>(
     Ok(too_wide)
 }
 
+/// A page of a list whose rows are texts of their own, not the table's slots (the saved games'
+/// Mods pages): `texts`, a page's at most, drawn in the places of the page's names in their
+/// order; the rows past them are left empty. Returns the last text's `too_wide`.
+pub fn texts<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    layout: &Layout,
+    texts: &[Vec<u8>],
+) -> Result<bool, S::Error> {
+    let places = layout.columns.into_iter().flat_map(|x| {
+        (0..layout.rows).map(move |row| (x, layout.first_y + layout.step * row as i32))
+    });
+    let mut too_wide = false;
+    for (text, (x, y)) in texts.iter().zip(places) {
+        too_wide = s.line(layout.font, text, x, y)?.too_wide;
+    }
+    Ok(too_wide)
+}
+
 /// The save setup page's title.
 pub const SAVE_SETUP_TITLE: u32 = 0x4DC;
 /// The load setup page's title.
@@ -123,11 +141,15 @@ mod tests {
                 ..Drawn::default()
             })
         }
-        fn store(&mut self, _: Buffer, _: &[u8]) -> Result<(), Invalid> {
-            unreachable!()
+        fn store(&mut self, _: Buffer, b: &[u8]) -> Result<(), Invalid> {
+            self.0
+                .push(String::from_utf8_lossy(b.strip_suffix(&[0]).unwrap_or(b)).into());
+            Ok(())
         }
-        fn draw(&mut self, _: Font, _: Buffer, _: i32, _: i32) -> Result<Drawn, Invalid> {
-            unreachable!()
+        fn draw(&mut self, f: Font, _: Buffer, x: i32, y: i32) -> Result<Drawn, Invalid> {
+            let text = self.0.pop().unwrap_or_default();
+            self.0.push(format!("{f:?} {text} {x:#x} {y:#x}"));
+            Ok(Drawn::default())
         }
         fn draw_time(&mut self, _: Font, _: Buffer, _: i32, _: i32) -> Result<(), Invalid> {
             unreachable!()
@@ -184,5 +206,17 @@ mod tests {
         names(&mut s, &REPLAYS, 5, |n| n).unwrap();
         assert_eq!((s.0[0].as_str(), s.0.len()), ("Names n100 0xc6 0xb5", 20));
         assert!(names(&mut Record::default(), &REPLAYS, 6, |n| n).is_err());
+    }
+
+    #[test]
+    fn a_page_of_texts_fills_the_names_places_in_order() {
+        let mut s = Record::default();
+        let rows: Vec<Vec<u8>> = (0..7).map(|n| format!("t{n}").into_bytes()).collect();
+        texts(&mut s, &SAVED_GAMES, &rows).unwrap();
+        assert_eq!(s.0.len(), 7);
+        assert_eq!(s.0[0], "Names t0 0xcf 0xb5");
+        assert_eq!(s.0[4], "Names t4 0xcf 0x129");
+        assert_eq!(s.0[5], "Names t5 0x21c 0xb5");
+        assert_eq!(s.0[6], "Names t6 0x21c 0xd2");
     }
 }

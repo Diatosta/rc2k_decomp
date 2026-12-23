@@ -1,0 +1,22 @@
+# The manifest of the mod: what the game's Mods page shows of it, and the program it runs.
+# Every key is described on the wiki's "mod.toml" page.
+id = "{{id}}"
+name = "{{name}}"
+version = "0.1.0"
+author = "{{author}}"
+description = "{{description}}"
+
+# The mod's program. The file is built from the mod's project (see README.md here).
+[[programs]]
+file = "programs/{{program}}.wasm"
+api = {{api}}
+kind = "interface"
+
+# A piece of HUD the program draws. The player can switch it off on the mod's page.
+# The program registers a handler for the piece by this id, and says there what the piece
+# is told of the race (its speed, here).
+[[hud_pieces]]
+id = "speed_line"
+name = "Speed line"
+per_player = true
+default_on = true

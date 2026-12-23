@@ -15,6 +15,9 @@
 //! A file that is not a saved game (a corrupt one, a short one) is not a reason to end the
 //! game: the player is told (`error_dialog`) and is back at the menu.
 //!
+//! On a page of the mods' saved states (after the Auto page) the row's entry is picked instead: its
+//! program goes on with it (`programs::saved_games`).
+//!
 //! Refuses, before anything is done: a slot past the list (the 100 and the Auto page's ten), a
 //! missing player or a car without its name pointer; later, what its callees refuse.
 
@@ -43,14 +46,60 @@ fn highlighted_slot(pages: &MenuPages, loop_flags: &LoopFlags) -> u32 {
 /// The players' own records and names come back when the loaded championship is over or left
 /// (`menu::own_settings`).
 pub fn load_savegame(o: Owners<'static>) -> Result<(), Refused> {
-    let data = o.data;
-    crate::menu::own_settings::around_championship(|| load_and_run(o), data)
+    let menus = o.menus;
+    let page = menus.tables.pages.read().save_page;
+    if let Some(k) = rc2k_core::saves::mods_pages::mods_page(page) {
+        return pick_mods_entry(o, page, k);
+    }
+    load_slot(
+        o,
+        highlighted_slot(&menus.tables.pages, &menus.screens.loop_flags),
+    )
 }
 
-fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
+/// A row of a page of the mods' saved states picked: its entry's program goes on with it. When a
+/// race ran the load screen is left, as after a saved game of the game's; when none did (the
+/// program or the game said why) the player stays on it. A row with no entry is an empty slot's:
+/// its sound, and the screen is left.
+fn pick_mods_entry(o: Owners<'static>, page: u32, k: u32) -> Result<(), Refused> {
+    use crate::programs::saved_games::{Resumed, count, pick_entry};
+    let item = o.menus.screens.loop_flags.read().item;
+    let resumed = match rc2k_core::saves::mods_pages::entry_of(page, item, count()) {
+        Some(at) => pick_entry(o, at, k)?,
+        None => Resumed::NoEntry,
+    };
+    match resumed {
+        Resumed::Stayed => {}
+        Resumed::Ran => go_back::go_back(o.menus),
+        Resumed::NoEntry => {
+            crate::sound::play_menu_sound::play_menu_sound(
+                o.sound,
+                o.audio,
+                o.menus,
+                &o.system.session.picture_clock,
+                UNREADABLE_SOUND,
+            );
+            go_back::go_back(o.menus);
+        }
+    }
+    Ok(())
+}
+
+/// The saved game in listed slot `slot` loaded and played on, as the load screen's item does it
+/// for the slot (a program's `LoadSlot` runs this).
+pub fn load_slot(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
+    let data = o.data;
+    let played = crate::mods::around_event(o, || {
+        crate::menu::own_settings::around_championship(|| load_and_run(o, slot), data)
+    });
+    // Whether the game was played or not, the player's own mods are in force again.
+    let back = crate::mods::leave_menus(o);
+    played.and(back)
+}
+
+fn load_and_run(o: Owners<'static>, slot: u32) -> Result<(), Refused> {
     let data = o.data;
     let (menus, saves) = (o.menus, o.saves);
-    let slot = highlighted_slot(&menus.tables.pages, &menus.screens.loop_flags);
     if slot >= LISTED {
         return Err(BadInput("slot past the name list").into());
     }
@@ -72,32 +121,27 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
         return Ok(());
     }
 
-    let restored = restore(o);
-    match restored {
-        Ok(Resume::NextSection) => {
-            menus.screens.event.write().section =
-                menus.screens.event.read().section.wrapping_add(1);
-            menus.screens.event.write().stage_in_section = 0u32;
-        }
-        Ok(Resume::NextStage) => {
-            menus.screens.event.write().stage_in_section =
-                menus.screens.event.read().stage_in_section.wrapping_add(1);
-        }
-        Ok(Resume::Over) => {
+    // A game played with mods plays with exactly those, whatever is switched on: they are put in
+    // force for it (`load_savegame` puts the player's back).
+    let made_with = crate::saves::read_savegame_slot::last_read_mods();
+    // A saved game's later races are not known: every mod it keeps counts.
+    let every = rc2k_core::mods::record::Weigh::Every;
+    if let Some(why) = crate::mods::refusal(&made_with, every) {
+        crate::program_log::log(&format!("saves::load_savegame: slot {slot} refused: {why}"));
+        crate::notices::notice(&format!("This saved game cannot be loaded here: {why}."));
+        go_back::go_back(menus);
+        return Ok(());
+    }
+
+    crate::mods::enter_menus(o, &made_with)?;
+    match put_back(o)? {
+        PutBack::Runs => {}
+        PutBack::Over => {
             go_back::go_back(menus);
             return Ok(());
         }
-        // A file that is not a saved game's: the player is told and is back at the menu; the
-        // game ends only for what is not the file's doing.
-        Ok(Resume::Corrupt) => return damaged(menus, slot, "the saved game is corrupt"),
-        Err(Refused::BadInput(why)) => return damaged(menus, slot, why.0),
-        Err(Refused::Fatal(error)) if error.code == CORRUPT => {
-            return damaged(menus, slot, error.message);
-        }
-        Err(other) => return Err(other),
+        PutBack::Damaged(why) => return damaged(menus, slot, why),
     }
-    menus.screens.event.write().continuing_save = true;
-    crate::menu::link_player_names::link_player_names(data)?;
     if menus.play.champ_view.read().event_mode == EventMode::A8 {
         crate::menu::run_a8_championship::run_a8_championship_in(o)?;
     } else {
@@ -107,12 +151,83 @@ fn load_and_run(o: Owners<'static>) -> Result<(), Refused> {
     Ok(())
 }
 
+/// What putting a saved game back came to.
+pub(crate) enum PutBack {
+    /// The event goes on from where the game was saved.
+    Runs,
+    /// The game was saved at the event's end: nothing more happens.
+    Over,
+    /// The file does not hold what a saved game does, for this reason.
+    Damaged(&'static str),
+}
+
+/// The saved game in the save-games buffer put back into the game, and the event made ready to go
+/// on from where it was saved: the next section's start, or the stage after the one saved at.
+pub(crate) fn put_back(o: Owners<'static>) -> Result<PutBack, Refused> {
+    let menus = o.menus;
+    match restore(o) {
+        Ok(Resume::NextSection) => {
+            menus.screens.event.write().section =
+                menus.screens.event.read().section.wrapping_add(1);
+            menus.screens.event.write().stage_in_section = 0u32;
+        }
+        Ok(Resume::NextStage) => {
+            menus.screens.event.write().stage_in_section =
+                menus.screens.event.read().stage_in_section.wrapping_add(1);
+        }
+        Ok(Resume::Over) => return Ok(PutBack::Over),
+        // A file that is not a saved game's: the player is told and is back at the menu; the
+        // game ends only for what is not the file's doing.
+        Ok(Resume::Corrupt) => return Ok(PutBack::Damaged("the saved game is corrupt")),
+        Err(Refused::BadInput(why)) => return Ok(PutBack::Damaged(why.0)),
+        Err(Refused::Fatal(error)) if error.code == CORRUPT => {
+            return Ok(PutBack::Damaged(error.message));
+        }
+        Err(other) => return Err(other),
+    }
+    menus.screens.event.write().continuing_save = true;
+    crate::menu::link_player_names::link_player_names(o.data)?;
+    Ok(PutBack::Runs)
+}
+
+/// The section a saved game in the save-games buffer was saved in (its head's fourth word).
+pub(crate) fn saved_section(o: Owners<'static>) -> Result<u32, Refused> {
+    saved_head_word(o, crate::saves::gather_savegame::Head::Section)
+}
+
+/// The number of players of the saved game in the slot's file, as its head has it.
+pub(crate) fn saved_player_count(o: Owners<'static>) -> Result<u32, Refused> {
+    saved_head_word(o, crate::saves::gather_savegame::Head::PlayerCount)
+}
+
+/// The kind of event of the saved game in the slot's file, as its head has it.
+pub(crate) fn saved_event_kind(
+    o: Owners<'static>,
+) -> Result<rc2k_core::menu::event::EventKind, Refused> {
+    saved_head_word(o, crate::saves::gather_savegame::Head::EventKind)
+        .map(rc2k_core::menu::event::EventKind::from_word)
+}
+
+fn saved_head_word(
+    o: Owners<'static>,
+    which: crate::saves::gather_savegame::Head,
+) -> Result<u32, Refused> {
+    let at = PAYLOAD_OFFSET + 4 * which.index();
+    let word = o
+        .saves
+        .save_games
+        .file
+        .read_at(at, 4, "the savegame's head")?;
+    Ok(u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
+}
+
 /// The saved game in the slot's file put back into the game, and where the event stands. A
 /// file that does not hold what a saved game does is refused here, before the event runs.
 fn restore(o: Owners<'static>) -> Result<Resume, Refused> {
     let data = o.data;
     let (menus, saves) = (o.menus, o.saves);
     let cars = cars(&data.slots)?;
+    let made_with = crate::saves::read_savegame_slot::last_read_mods();
     let file = &saves.save_games.file;
     let mut cursor = PAYLOAD_OFFSET;
     for at in head(menus) {
@@ -132,6 +247,14 @@ fn restore(o: Owners<'static>) -> Result<Resume, Refused> {
             .try_into()
             .map_err(|_| BadInput("a saved car of another length"))?;
         car.set(rc2k_core::menu::player::Player::from_file_bytes(saved));
+        // A game made with mods names the cars they add by their place among the cars in force,
+        // which the mods put in force are exactly those it was made with: a car that is not there
+        // is a damaged file's, as a replay's car that is not in force is.
+        if !made_with.is_empty()
+            && car.get().car_number as usize >= crate::race::active_cars::count()
+        {
+            return Err(BadInput("a saved game's car is not among the cars in force").into());
+        }
         // The file's own pointer is not to be trusted: the game's stays (a save's holds the
         // same place, unless the file was damaged).
         car.update(|p| p.name_number = name);
@@ -157,7 +280,7 @@ fn damaged(menus: &crate::menu::owner::Menus, slot: u32, why: &str) -> Result<()
     crate::program_log::log(&format!(
         "saves::load_savegame: slot {slot} is damaged: {why}"
     ));
-    crate::error_dialog::notice(&crate::error_dialog::text_with(
+    crate::notices::notice(&crate::notices::text_with(
         rc2k_core::strings::own::id::DAMAGED_SAVEGAME,
         &rc2k_core::saves::auto_slots::label(rc2k_core::saves::auto_slots::Kind::Savegame, slot),
     ));

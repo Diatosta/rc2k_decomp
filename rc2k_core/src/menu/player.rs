@@ -610,6 +610,15 @@ impl Player {
         }
     }
 
+    /// A race the computer drove for the player does not count: no time, no seconds figure
+    /// (the stage record's) and no times at the splits (the best time's line) are kept from it.
+    /// The player stays in the event, with no time as a player who did not finish has.
+    pub fn drop_uncounted_result(&mut self) {
+        self.time = NO_TIME;
+        self.figure = 0;
+        self.best_line = [0; 64];
+    }
+
     /// `menu::clear_result_slots`: the stage and overall points emptied
     /// (`event::empty_result_slot`).
     pub fn clear_results(&mut self) {
@@ -927,6 +936,10 @@ mod tests {
         p.set_participation(Participation::FailedInspection);
         p.add_time();
         assert_eq!((p.time, p.total), (NO_TIME, NO_TIME));
+        p.figure = 77;
+        p.best_line = [9; 64];
+        p.drop_uncounted_result();
+        assert_eq!((p.time, p.figure, p.best_line), (NO_TIME, 0, [0; 64]));
         p.clear_results();
         let b = p.to_le_bytes();
         let at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());

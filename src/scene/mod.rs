@@ -162,4 +162,5 @@ pub mod vertex_light;
 pub mod view_matrices;
 pub mod view_matrix;
 pub mod view_window;
+pub mod work_light;
 pub mod workers;

@@ -1,0 +1,31 @@
+[car]
+name = "Box Racer"
+model = 3
+icon = "box_icon"
+icon_mask = "box_icon_mask"
+
+[sounds]
+revs = "media/box_revs.wav"
+throttle = "media/box_throttle.wav"
+announcer = "media/box_name.wav"
+
+[pictures]
+service = "media/box_service.png"
+pages = ["media/box_page1.png", "media/box_page2.png", "media/box_page3.png", "media/box_page4.png"]
+results = "media/box_small.pcx"
+
+[model]
+body = "rc2k_test_car_body"
+dented = "rc2k_test_car_dent"
+hull = "rc2k_test_car_hull"
+pictures = ["rc2k_test_car_paint", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre", "rc2k_test_car_tyre"]
+
+[model.wheels]
+track = 0.8
+front = 1.3
+rear = 1.3
+height = 0.3
+
+[model.views]
+driver_eye = [0.0, 1.1, 0.0]
+interior_eye = [0.0, 1.1, 0.0]

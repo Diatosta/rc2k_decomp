@@ -18,7 +18,8 @@
 //! count down, the wheel angles, the mean drive speed and the height change
 //! (`vertical_speed_change`), the motion length, the damage model with its parts and notices,
 //! neutral, `contact_flag`, the camera (`physics::camera_frame`, when the current car is in
-//! `listed_car_sounds`), the spin on the ground, broken parts, lights, the forces' sum, the wheel
+//! `listed_car_sounds`), the spin on the ground, the dents measured (`physics::measure_dents`),
+//! broken parts, lights, the forces' sum, the wheel
 //! load, the engine sound's share, the time mark, a false start and the value notice. The holds
 //! are in `physics/flow.rs`.
 //!
@@ -66,6 +67,12 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &mut race.shared.car_mut(),
         &mut race.gear_mut(),
     )?;
+    // A race a program started may change the car's figures (`programs::race_setup`); a race
+    // with no change leaves them as the spec's.
+    crate::programs::race_setup::boost_car(
+        race.shared.work().current_car as usize,
+        &mut race.shared.physics_tables_mut(),
+    );
     ph::make_gear_ratios::make_gear_ratios(
         &race.shared.car(),
         &mut race.shared.physics_tables_mut(),
@@ -263,8 +270,16 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         );
         ph::limit_motion::limit_motion(&mut race.shared.car_mut(), &race.shared.physics_tables());
     }
+    // A network race's computer driver's car counts its stuck steps as a player's does and more
+    // (`rc2k_core::physics::start::bot_stuck_tick`): the count it had, before the ground holds
+    // it at 0.
+    let network_bot = o
+        .net
+        .race_slot
+        .is_bot(race.shared.work().current_car)
+        .then(|| race.shared.car().stuck_count);
     ph::feel_ground::feel_ground(&inputs.ground(), &mut race.shared.car_mut())?;
-    ph::reset_when_stuck::reset_when_stuck(&inputs.reset())?;
+    ph::reset_when_stuck::reset_when_stuck(&inputs.reset(), network_bot)?;
     let view_turn = race.frame.view_kept.borrow().view_turn_matrix;
     ph::engine_sound::engine_sound(&race.course.numbers, &view_turn, &race.shared, sound)?;
     ph::spin_wheels::spin_wheels(&mut race.shared.car_mut(), &race.course.numbers);
@@ -322,6 +337,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &mut race.shared.car_mut(),
         &mut race.shared.physics_tables_mut(),
     );
+    ph::measure_dents::measure_dents(race, o.scene)?;
     ph::drop_broken_parts::drop_broken_parts(
         &race.course.numbers,
         &mut race.shared.work_mut(),
@@ -344,6 +360,15 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
 pub fn car_physics_step(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refused> {
     if race.shared.work().current_car > 7 {
         return Err(BadInput("a current car past 7 (the per-car table's room)").into());
+    }
+    // A course with no drawn face has no ground and no edge to cross: the cars stand where they
+    // were put.
+    if !race
+        .shared
+        .ground_present
+        .load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return Ok(());
     }
     steps(o, race)
 }

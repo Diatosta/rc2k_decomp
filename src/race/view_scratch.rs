@@ -25,8 +25,8 @@ use crate::errors::BadInput;
 use crate::race::plain_slot::PlainSlot;
 use crate::scene::polygon_work_store::FilterSwitches;
 
-/// The most entries in either list.
-pub const ENTRIES: usize = 0x1000;
+/// The most entries in either list (`rc2k_core::race::faces::MOST_VIEW_ENTRIES`).
+pub const ENTRIES: usize = rc2k_core::race::faces::MOST_VIEW_ENTRIES as usize;
 
 /// The lists' cells: the depth entries, the sort entries, then the overrun.
 const CELLS: usize = 4 * ENTRIES + 0x10;
@@ -60,7 +60,7 @@ impl SortLists {
         &self.cells[2 * ENTRIES..4 * ENTRIES]
     }
 
-    /// Depth entry `n` (the key, the second word). One past the 0x1000 refused.
+    /// Depth entry `n` (the key, the second word). One past the room refused.
     pub(super) fn depth_entry(&self, n: u32) -> Result<&[std::cell::Cell<u32>], BadInput> {
         let n = n as usize;
         self.depth_entries()
@@ -68,7 +68,7 @@ impl SortLists {
             .ok_or(BadInput("a depth entry past the table"))
     }
 
-    /// Sort entry `n`. One past the 0x1000 refused.
+    /// Sort entry `n`. One past the room refused.
     pub fn sort_entry(&self, n: u32) -> Result<&[std::cell::Cell<u32>], BadInput> {
         let n = n as usize;
         self.sort_entries()
@@ -195,6 +195,12 @@ impl ViewScratch {
             &now,
             &start,
         );
+    }
+
+    /// What the view's drawing changed in its view variables forgotten: handed on, it would change
+    /// nothing (a pass that is only a picture, `race::draw_inset_view`).
+    pub(super) fn forget_var_changes(&self) {
+        self.vars.reset(*self.vars_taken.borrow());
     }
 
     /// Every part but the lamps and the sort lists set back to its first values: a race view's
@@ -380,51 +386,66 @@ pub fn filter_input(
 mod tests {
     use super::*;
 
+    /// Runs `body` on a thread with room for a few views' scratch (each holds the sort lists'
+    /// 1 MB, more than a test thread's stack takes by value).
+    fn with_room(body: impl FnOnce() + Send + 'static) {
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(body)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
     /// A view's course grid outlives its frame, and a fresh one is not taken for made: at a
     /// corner of (0, 0) a grid of record 0 everywhere would be drawn (the course vanished
     /// where a stage's camera sat at that corner).
     #[test]
     fn the_course_grid_is_kept_between_frames_and_starts_unmade() {
-        let view = ViewScratch::new(0);
-        let unknown = crate::race::view_grid::UNKNOWN_CORNER;
-        assert_eq!(
-            (view.grid.borrow().x, view.grid.borrow().z),
-            (unknown, unknown)
-        );
-        {
-            let mut grid = view.grid.borrow_mut();
-            grid.x = 0;
-            grid.z = 0;
-            grid.cells[3] = 42;
-        }
-        view.begin();
-        assert_eq!((view.grid.borrow().x, view.grid.borrow().z), (0, 0));
-        assert_eq!(view.grid.borrow().cells[3], 42);
+        with_room(|| {
+            let view = ViewScratch::new(0);
+            let unknown = crate::race::view_grid::UNKNOWN_CORNER;
+            assert_eq!(
+                (view.grid.borrow().x, view.grid.borrow().z),
+                (unknown, unknown)
+            );
+            {
+                let mut grid = view.grid.borrow_mut();
+                grid.x = 0;
+                grid.z = 0;
+                grid.cells[3] = 42;
+            }
+            view.begin();
+            assert_eq!((view.grid.borrow().x, view.grid.borrow().z), (0, 0));
+            assert_eq!(view.grid.borrow().cells[3], 42);
+        });
     }
 
     /// A copy answers with its source's slot; merging it back puts what it changed since it
     /// was taken over what the view changed meanwhile, and leaves the rest as the view has it.
     #[test]
     fn a_copy_is_merged_over_the_view() {
-        let (view, copy, taken) = (
-            ViewScratch::new(1),
-            ViewScratch::new(0),
-            ViewScratch::new(0),
-        );
-        view.cars.borrow_mut().car_depth = 5;
-        view.light.borrow_mut().view_kind = 7;
-        copy.copy_drawing_from(&view);
-        taken.copy_drawing_from(&view);
-        assert_eq!(copy.number(), 1);
-        // The view draws on; the copy changes the depth and the object number.
-        view.light.borrow_mut().view_kind = 2;
-        view.cars.borrow_mut().object_number = 3;
-        copy.cars.borrow_mut().car_depth = 9;
-        copy.cars.borrow_mut().object_number = 4;
-        view.merge_drawing(&copy, &taken);
-        assert_eq!(view.cars.borrow().car_depth, 9);
-        assert_eq!(view.cars.borrow().object_number, 4);
-        assert_eq!(view.light.borrow().view_kind, 2);
-        assert_eq!(view.number(), 1);
+        with_room(|| {
+            let (view, copy, taken) = (
+                ViewScratch::new(1),
+                ViewScratch::new(0),
+                ViewScratch::new(0),
+            );
+            view.cars.borrow_mut().car_depth = 5;
+            view.light.borrow_mut().view_kind = 7;
+            copy.copy_drawing_from(&view);
+            taken.copy_drawing_from(&view);
+            assert_eq!(copy.number(), 1);
+            // The view draws on; the copy changes the depth and the object number.
+            view.light.borrow_mut().view_kind = 2;
+            view.cars.borrow_mut().object_number = 3;
+            copy.cars.borrow_mut().car_depth = 9;
+            copy.cars.borrow_mut().object_number = 4;
+            view.merge_drawing(&copy, &taken);
+            assert_eq!(view.cars.borrow().car_depth, 9);
+            assert_eq!(view.cars.borrow().object_number, 4);
+            assert_eq!(view.light.borrow().view_kind, 2);
+            assert_eq!(view.number(), 1);
+        });
     }
 }

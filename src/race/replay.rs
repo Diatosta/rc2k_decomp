@@ -17,10 +17,6 @@ use crate::system::owner::System;
 /// `race::seal_stage_time` turns the first car's time by it). It is what makes a stage time in the
 /// saved results depend on the replay it came from, so a time cannot be edited alone. Kept apart
 /// from the sound dwords around it.
-// The index (`crate::test_support::own::race().shared.replay_file().index.dwords()`) is 0x3850 bytes.
-const _: () = assert!(
-    crate::race::replay_file_store::INDEX_DWORDS * 4 == rc2k_core::race::replay_v2::OWN_INDEX_LEN
-);
 pub const MOST_BLOCKS: u32 = rc2k_core::race::replay_v2::MOST_BLOCKS;
 pub const BLOCK_LEN: u32 = 0x2810;
 pub const HEADER_LEN: u32 = 0x430;
@@ -110,6 +106,17 @@ pub(super) fn seal_replay_header(
     }
     w.key = key;
     Ok(())
+}
+
+/// The front end's choice of stage and way the viewed replay's sealed header keeps (as read from
+/// the file); none when it does not open to a part the game sealed.
+pub(crate) fn sealed_choice(race: &Race) -> Option<rc2k_core::race::replay::SealedChoice> {
+    // Logic in `rc2k_core::race::replay::{opened, sealed_choice}`.
+    use rc2k_core::race::replay::{SEAL_KEY, opened, sealed_choice};
+    let sealed = race.replay_work().sealed_header;
+    sealed_choice(&opened(&sealed, |block| {
+        crate::race::save_seal::open_block(SEAL_KEY, block)
+    }))
 }
 
 /// Where the version byte and the player's name stand in the sealed header.
@@ -250,9 +257,8 @@ pub(super) fn write_chunk_of(file: FileId, block: &[u8]) -> Result<(u32, bool), 
     )
 }
 
-/// The replay index's dword `k` (offset and size a block). A block count past
-/// the index's 1800 (a broken file) reads on past it: the index ends the file block's record, so
-/// there is nothing to read and it is refused.
+/// The replay index's dword `k` (offset and size a block). A block past the index's room (a broken
+/// file) has nothing to read and is refused.
 pub fn block_place(race: &Race, k: usize) -> Result<u32, BadInput> {
     race.shared
         .replay_file()
@@ -260,7 +266,7 @@ pub fn block_place(race: &Race, k: usize) -> Result<u32, BadInput> {
         .block_places
         .get(k)
         .copied()
-        .ok_or(BadInput("the replay index: a block past the 1800"))
+        .ok_or(BadInput("the replay index: a block past its room"))
 }
 
 /// Writes the block (`block`, 0x2810 bytes) as a chunk; its offset and size (negative when packed)
@@ -272,6 +278,9 @@ pub fn write_replay_block(race: &Race, system: &System, replay: &Replay) -> Resu
     if n >= MOST_BLOCKS {
         return Err(BadInput("the replay's index is full already").into());
     }
+    // The tables have room for the block and the next one's marks.
+    shared.replay_file_mut().index.ensure_blocks(n + 1);
+    race.viewer_buffers_mut().ensure_blocks(n + 1);
     shared.replay_file_mut().index.block_places[2 * n as usize] =
         replay.replay_view().file_offset.get();
     let Some(file) = shared.replay_file_id() else {
@@ -282,12 +291,12 @@ pub fn write_replay_block(race: &Race, system: &System, replay: &Replay) -> Resu
         shared.replay_file_mut().index.block_places[2 * n as usize + 1] = written;
         // Logic in `rc2k_core::race::replay::block_written`.
         let (size, full) = rc2k_core::race::replay::block_written(written, n, MOST_BLOCKS);
-        replay
-            .replay_view()
-            .file_offset
-            .set(replay.replay_view().file_offset.get().wrapping_add(size));
+        let next = replay.replay_view().file_offset.get().wrapping_add(size);
+        replay.replay_view().file_offset.set(next);
         shared.replay_file_mut().index.block_count = n + 1;
-        full
+        // The blocks' places are 31 bits (the viewer seeks to them signed): a file that has
+        // reached them, or could with its index, is full.
+        full || !rc2k_core::race::replay_v2::room_after(next, n + 1)
     };
     if failed {
         // The block is done with (written, or lost with the file): closing must not pad it out
@@ -367,7 +376,66 @@ pub fn close_replay(race: &Race, system: &System) -> Result<(), Refused> {
         }
         block.replay_closed = 1;
     }
+    keep_teleports(race)?;
     Ok(())
+}
+
+/// The last race's file given the extension its race ended with, when a car was teleported in it
+/// (`drive::teleport` adds to the extension, which the file got at the race's start): its blocks
+/// move after the longer extension, and the index in memory with them. A file that cannot be
+/// read or written is told in the log (one not read keeps its blocks: its viewer plays without the
+/// teleports, the frames putting the car; one not written whole does not open). Refuses an index
+/// in memory that does not follow the file's.
+fn keep_teleports(race: &Race) -> Result<(), BadInput> {
+    let Some(extension) = race
+        .replay
+        .v2()
+        .lock()
+        .ext
+        .as_ref()
+        .filter(|ext| !ext.teleports.is_empty())
+        .map(rc2k_core::race::replay_v2::Extension::to_bytes)
+    else {
+        return Ok(());
+    };
+    let path = crate::race::replay_path::last_race(&race.replay);
+    let Some(old_len) = rewrite_extension(&path, &extension) else {
+        crate::program_log::log(
+            "replay: the last race's file could not be read or written again with its teleports",
+        );
+        return Ok(());
+    };
+    let mut file = race.shared.replay_file_mut();
+    let blocks = file.index.block_count as usize;
+    let by = extension.len() as i64 - old_len as i64;
+    // The file's index (the same places) moved so: the table in memory, which saving reads the
+    // blocks by, moves alike.
+    rc2k_core::race::replay_v2::move_places(&mut file.index.block_places, blocks, by).ok_or(
+        BadInput("the replay's index in memory is not the last race's file's"),
+    )
+}
+
+/// The own format's file at `path` rewritten with `extension` (`replay_v2::with_extension`): the
+/// length of the extension it had, or none when it could not be read or written.
+fn rewrite_extension(path: &[u8], extension: &[u8]) -> Option<usize> {
+    use crate::files::handle;
+    use rc2k_core::race::replay_v2::{EXT_LEN_AT, with_extension};
+    let from = handle::open_by_mode(path, 0).ok()??;
+    let size = handle::open_file_size(from);
+    let mut data = vec![0u8; size.unwrap_or(0) as usize];
+    let (n, ok) = handle::read_slice(from, &mut data);
+    handle::close(from);
+    if size.is_none() || !ok || n as usize != data.len() {
+        return None;
+    }
+    let old_len =
+        u32::from_le_bytes(data.get(EXT_LEN_AT..EXT_LEN_AT + 4)?.try_into().ok()?) as usize;
+    let spliced = with_extension(&data, extension)?;
+    // Written whole or not at all: a rewrite that is cut leaves the race's replay as it was.
+    crate::files::write_file::write_file_or_why(path, &spliced)
+        .ok()?
+        .ok()
+        .map(|()| old_len)
 }
 
 /// Opens the replay: `replay_closed` 0; with replays on (`no_replay_switch` off,
@@ -384,7 +452,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     // index's words.
     use rc2k_core::race::replay::{HEADER_NAME, INDEX_MAGIC, replays_on, room_for_replay};
     use rc2k_core::race::replay_v2::{
-        CARS_AT, DATE_AT, EXT_LEN_AT, MAGIC, MAGIC_AT, NAME_AT, VERSION, VERSION_AT,
+        CARS_AT, DATE_AT, EXT_LEN_AT, MAGIC, MAGIC_AT, NAME_AT, VERSION_AT,
     };
     shared.replay_file_mut().replay_closed = 0;
     // Every race is recorded in the own format (`rc2k_core::race::replay_v2`): the old format's
@@ -392,7 +460,14 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     race.viewer_buffers_mut().extra_tape = true;
     race.viewer_buffers_mut().v2 = true;
     replay.staging_mut().clear_extra_tape();
-    let extension = crate::race::replay_v2_cars::cars_of_race(race, o.net, o.saves, data);
+    let extension = crate::race::replay_v2_cars::cars_of_race(
+        race,
+        o.net,
+        o.saves,
+        data,
+        o.menus,
+        &o.system.records().stage_tables(),
+    );
     {
         let mut v2 = replay.v2().lock();
         v2.tail = rc2k_core::race::replay_v2::Tail::new();
@@ -412,7 +487,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
         header.set_u32(4 * k, 0);
     }
     header.set_u32(MAGIC_AT, MAGIC);
-    header.set_u32(VERSION_AT, VERSION);
+    header.set_u32(VERSION_AT, extension.version());
     header.set_u32(
         DATE_AT,
         crate::clock::packed_local_time::packed_local_time(),
@@ -447,6 +522,7 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
     let extension_bytes = extension.to_bytes();
     header.set_u32(EXT_LEN_AT, extension_bytes.len() as u32);
     shared.replay_file_mut().index.clear();
+    race.viewer_buffers_mut().ensure_blocks(0);
     shared.replay_file_mut().index.magic = INDEX_MAGIC;
     race.viewer_buffers_mut().block_used = 0;
     replay.replay_view().frames_in_block.set(0);
@@ -477,11 +553,55 @@ pub fn open_replay(race: &Race, o: crate::owners::Owners<'static>) -> Result<(),
 
 #[cfg(test)]
 mod seal_key_tests {
+    use super::{PLAYER_NAME_AT, VERSION_AT, put_header, sealed_choice};
     use crate::test_support::own::race;
 
     #[test]
     fn seal_key_starts_at_zero() {
         assert_eq!(race().replay.seal_key(), 0);
+    }
+
+    /// A sealed part as the game seals it (the chained blocks through the game's cipher), the
+    /// version, the stage and the way set and the checksum made.
+    fn sealed_part(stage: u8, direction: u8) -> [u32; 64] {
+        use rc2k_core::race::replay::{
+            SEAL_KEY, SEAL_VERSION, SEALED_DIRECTION_AT, SEALED_STAGE_AT, chained, seal_checksum,
+        };
+        let mut plain = [0u32; 64];
+        put_header(&mut plain, VERSION_AT, &[SEAL_VERSION]).unwrap();
+        put_header(&mut plain, PLAYER_NAME_AT, b"Ann").unwrap();
+        put_header(&mut plain, SEALED_STAGE_AT, &[stage]).unwrap();
+        put_header(&mut plain, SEALED_DIRECTION_AT, &[direction]).unwrap();
+        plain[0] = seal_checksum(&plain[1..]);
+        let mut w = crate::race::seal_store::SealWork::new();
+        w.key = SEAL_KEY;
+        let mut before = [0u32; 2];
+        for n in 0..32 {
+            w.block = chained([plain[2 * n], plain[2 * n + 1]], before);
+            crate::race::save_seal::seal_block(&mut w);
+            before = w.sealed;
+            plain[2 * n..2 * n + 2].copy_from_slice(&w.sealed);
+        }
+        plain
+    }
+
+    /// The viewer reads the stage and the way back out of a replay's sealed part; a part that is
+    /// damaged gives none.
+    #[test]
+    fn the_viewer_opens_the_sealed_choice() {
+        use rc2k_core::race::replay::SealedChoice;
+        let _g = crate::test_support::test_lock();
+        let kept = race().replay_work().sealed_header;
+        for (stage, direction) in [(22u8, 1u8), (41, 0)] {
+            race().replay_work_mut().sealed_header = sealed_part(stage, direction);
+            assert_eq!(
+                sealed_choice(race()),
+                Some(SealedChoice { stage, direction })
+            );
+        }
+        race().replay_work_mut().sealed_header[9] ^= 0x100;
+        assert_eq!(sealed_choice(race()), None);
+        race().replay_work_mut().sealed_header = kept;
     }
 }
 

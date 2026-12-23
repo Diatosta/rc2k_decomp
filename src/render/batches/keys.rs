@@ -24,6 +24,9 @@ pub struct PixelValues {
     pub alpha_function: i32,
     pub mixing: i32,
     pub flags: i32,
+    /// The place of its page the pass's picture repeats in (least u and v, then the first u and v
+    /// past it; `rc2k_core::draw_calls::texture_window`); all 0: the whole page.
+    pub window: [f32; 4],
 }
 
 impl PixelValues {
@@ -36,8 +39,9 @@ impl PixelValues {
 
     /// The values' dwords as the shader's uniform block holds them.
     #[cfg(not(handheld))]
-    pub fn to_words(self) -> [u32; 8] {
+    pub fn to_words(self) -> [u32; 12] {
         let [red, green, blue, alpha] = self.fog_colour;
+        let [window_u, window_v, past_u, past_v] = self.window;
         [
             red.to_bits(),
             green.to_bits(),
@@ -47,6 +51,10 @@ impl PixelValues {
             self.alpha_function as u32,
             self.shader_mixing() as u32,
             self.flags as u32,
+            window_u.to_bits(),
+            window_v.to_bits(),
+            past_u.to_bits(),
+            past_v.to_bits(),
         ]
     }
 }

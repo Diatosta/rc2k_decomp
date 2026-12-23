@@ -30,7 +30,7 @@ pub const SCREEN: Screen = Screen {
             run: false,
         },
     ],
-    background: &[Step::Call(Callee::LoadBackground(|m| {
+    background: &[Step::Call(Callee::LoadSeasonBackground(|m| {
         &m.texts.championship_standings_picture
     }))],
     leave_at_once: Some(ScreenFlag::StandingsShown),

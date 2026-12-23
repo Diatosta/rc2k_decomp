@@ -14,7 +14,18 @@ pub fn copy_standings_summary(screens: &Screens, tables: &BestTables) -> Result<
         return Err(BadInput("no standings summary").into());
     }
     let grouped = screens.state.read().menus.class_mode == ClassMode::Championship;
-    let Some(rows) = rc2k_core::saves::rankings::summary_rows(&walked_entries_a(tables)?, grouped)
+    // A program's rally has fewer drivers than the summary has rows: the rows past them are
+    // nobody's, with a time no player's can rank behind.
+    let absent = crate::programs::race_setup::rally_field()
+        .is_some()
+        .then_some((
+            rc2k_core::saves::name_id::NameId::from_file(0),
+            0,
+            0,
+            rc2k_core::programs::race_setup::ABSENT_RIVAL_TIME,
+        ));
+    let Some(rows) =
+        rc2k_core::saves::rankings::summary_rows(&walked_entries_a(tables)?, grouped, absent)
     else {
         return Err(BadInput("standings table A runs out").into());
     };

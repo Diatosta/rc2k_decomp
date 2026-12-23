@@ -21,7 +21,12 @@ pub fn race_tick(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), R
     ) {
         return Ok(());
     }
+    // A course made of sections: the look for the first player's place, before the tick that
+    // reads it, and the ends of sections the cars crossed after it.
+    crate::race::sections::apply_look(race, o.scene)?;
     crate::drive::replay_step::replay_step(o, race)?;
+    crate::race::sections::after_tick(race)?;
+    crate::race::course_rules::after_tick(race)?;
     // Only a tick that moved the cars (a credits race's skipped ticks did not) is a state to
     // blend from.
     crate::race::blend::note_tick(race);

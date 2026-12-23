@@ -1,0 +1,6 @@
+id = "rc2k_test_car"
+name = "Test car"
+version = "1.0.0"
+author = "rc2k"
+description = "A made-up boxy car with a model of its own (Blender script tools/test_assets/make_car.py): try it in the car choice."
+game = ">= 0.1"

@@ -62,7 +62,8 @@ pub fn car_lighting(
     for k in 0..4u32 {
         corner_lights[k as usize] = face_byte(0x14 + k)?;
     }
-    if crate::scene::polygon::texture_info_byte(c.polygon_tables, face_byte(0x21)?, 0x2C)? == 1 {
+    let (_, second) = crate::race::course_places::face_textures(c.course.reads(), face)?;
+    if crate::scene::polygon::texture_info_byte(c.polygon_tables, second, 0x2C)? == 1 {
         for k in 0..4u32 {
             let (v, _) = lighting::shaded(corner_lights[k as usize], face_byte(0x22 + k)? as u8);
             corner_lights[k as usize] = v;

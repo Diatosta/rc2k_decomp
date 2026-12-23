@@ -1,0 +1,44 @@
+id = "connected"
+name = "text:name"
+version = "1.3.0"
+author = "Sample"
+description = "text:description"
+default_language = "en"
+game = ">= 0.1"
+
+# How the car wears over the six stages: a sixth of a stage's wear at each step (as much as one stage's
+# race wears), a third, a half, or in full. Records and replays are kept apart for each value.
+[[settings]]
+id = "damage"
+label = "text:damage.label"
+kind = "choice"
+choices = [
+  { id = "stage", label = "text:damage.stage" },
+  { id = "third", label = "text:damage.third" },
+  { id = "half", label = "text:damage.half" },
+  { id = "full", label = "text:damage.full" },
+]
+default = "third"
+
+[[programs]]
+file = "programs/connected_builder.wasm"
+api = 1
+kind = "course_builder"
+
+[[programs]]
+file = "programs/connected_editor.wasm"
+api = 1
+kind = "interface"
+
+# The connected rally's progress bar replaces the game's on the courses of this mod and of the mods
+# that depend on it: a window of the course with the car a third in, and a thin bar of the whole.
+[[hud_pieces]]
+id = "route_bar"
+name = "text:route_bar"
+per_player = true
+default_on = true
+replaces = "progress_bar"
+# Only in races on a course this mod's builder made (or a mod's that needs this one).
+races = "own"
+# It sits where the game's bar sits: only who sees it can be chosen.
+options = ["players"]

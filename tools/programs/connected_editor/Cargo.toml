@@ -1,0 +1,19 @@
+[package]
+name = "connected_editor"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# The interface program of the mod `mods/connected`: the join editor, a mode of the stage editor
+# (`connected:joins`) for the course `connected_builder` makes, and the mod's pages and HUD piece.
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rc2k_program.workspace = true
+rc2k_joined.workspace = true
+
+[dev-dependencies]
+# The tests make the places a course is told of, which the game alone makes outside them.
+rc2k_program = { workspace = true, features = ["host"] }

@@ -1,7 +1,7 @@
 # The game's logic, platform-free (Linux and Windows tests): `rc2k_core/`.
 [workspace]
-members = ["rc2k_base", "rc2k_core", "rc2k_derive", "rc2k_platform", "android", "tools/web/codes"]
-exclude = ["fuzz"]
+members = ["rc2k_base", "rc2k_core", "rc2k_roadkit", "rc2k_joined", "rc2k_derive", "rc2k_platform", "rc2k_program", "android", "tools/web/codes"]
+exclude = ["fuzz", "tools/programs"]
 
 [workspace.lints.clippy]
 borrow_as_ptr = "warn"
@@ -37,16 +37,41 @@ rc2k_derive = { path = "rc2k_derive" }
 rc2k_base = { path = "rc2k_base" }
 rc2k_platform = { path = "rc2k_platform" }
 rc2k_core = { path = "rc2k_core" }
+rc2k_program = { path = "rc2k_program", default-features = false, features = ["host"] }
 miniz_oxide = "0.8"
 # The standalone's rasteriser: a big triangle's rows over the processor's threads.
 rayon = "1.10"
 # Short lists of a polygon's vertices kept off the heap: these are made for every polygon.
 smallvec = { version = "1", features = ["const_generics"] }
 
+# The interpreter that runs a mod's program (`src/programs`): pure Rust, no JIT and no machine code made at
+# run time, so it runs on every platform the game does. Without the text format (the tests have it), memory64 and SIMD.
+# `deterministic`: a float result that is not a number is the one canonical value on every processor, as the
+# compiled engine gives it, so a program's output is the same bytes on every machine.
+wasmi = { version = "=2.0.5", default-features = false, features = ["std", "stable", "validate", "auto-dispatch", "deterministic"] }
+
+# A JPEG read for the editors' reference pictures (scalar code only, no unsafe).
+zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
+
+# The compiling engine for mods' programs (`src/programs/compiled.rs`), the engine of the 64-bit
+# desktop machines (Linux, Windows and macOS on x86-64; macOS on Arm): Cranelift turns the module
+# into the machine's code. Only the compiler and the runtime, no component model, GC, WASI or cache.
+# The other systems run programs in the interpreter alone. `build.rs` gives the same systems the
+# cfg `compiled_programs` (`rc2k_platform/system_cfgs.rs`): the two conditions must stay alike.
+# Its compiler is optimised for size (the `profile.release.package` entries below).
+[target.'cfg(any(all(target_arch = "x86_64", any(target_os = "linux", target_os = "windows", target_os = "macos")), all(target_arch = "aarch64", target_os = "macos")))'.dependencies]
+wasmtime = { version = "=51.0.2", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"] }
+# The bounds a module is held to before it is compiled (`rc2k_core::programs::module_check`).
+rc2k_core = { path = "rc2k_core", features = ["module-check"] }
+
 # The foundation's shared test parts (the lock, the frozen results, the recorded vectors).
 [dev-dependencies]
 rc2k_base = { path = "rc2k_base", features = ["test-support"] }
 rc2k_platform = { path = "rc2k_platform", features = ["test-support"] }
+# The connected rally's builder, run natively beside its program by the golden test (`src/programs/connected_golden.rs`).
+rc2k_joined = { path = "rc2k_joined" }
+# The text format of WebAssembly, for the tests' hand-written modules (`src/programs/tests.rs`).
+wat = "1.264"
 
 [lints]
 workspace = true
@@ -58,6 +83,16 @@ workspace = true
 [profile.release]
 lto = "fat"
 codegen-units = 1
+
+# The release's code built quickly, for running tests on it: the release profile without the
+# whole-program link (no LTO, 16 units), so every core compiles and a change to one crate does not
+# link the program again on one core. The code is optimised as the release's and checks what it
+# checks (no overflow checks, no debug assertions); only inlining across crates differs, which no
+# result depends on. `cargo test --profile release-tests -p rc2k_core`.
+[profile.release-tests]
+inherits = "release"
+lto = "off"
+codegen-units = 16
 
 # The tests at opt-level 1: about six times faster than unoptimised. Safe since play makes no NaN
 # and the tests compare NaN results by class, not payload (LLVM folds NaN payloads freely).
@@ -75,6 +110,39 @@ opt-level = 3
 opt-level = 3
 [profile.test.package.miniz_oxide]
 opt-level = 3
+
+# The compiled engine's compiler (Cranelift, its register allocator, the WebAssembly reader and the
+# object writer) optimised for size: it runs once for each program of a mod, and the code it makes is
+# the same at any level. The Linux program is 3.1 MB smaller for about a fifth more work compiling a
+# module (the connected builder's 0.9 s).
+[profile.release.package.cranelift-codegen]
+opt-level = "s"
+[profile.release.package.cranelift-frontend]
+opt-level = "s"
+[profile.release.package.cranelift-bforest]
+opt-level = "s"
+[profile.release.package.cranelift-control]
+opt-level = "s"
+[profile.release.package.cranelift-entity]
+opt-level = "s"
+[profile.release.package.cranelift-bitset]
+opt-level = "s"
+[profile.release.package.cranelift-native]
+opt-level = "s"
+[profile.release.package.cranelift-assembler-x64]
+opt-level = "s"
+[profile.release.package.regalloc2]
+opt-level = "s"
+[profile.release.package.wasmtime-internal-cranelift]
+opt-level = "s"
+[profile.release.package."wasmparser@0.263.0"]
+opt-level = "s"
+[profile.release.package.object]
+opt-level = "s"
+[profile.release.package.gimli]
+opt-level = "s"
+[profile.release.package.pulley-interpreter]
+opt-level = "s"
 
 # Cold libraries optimised for size: network discovery (a few packets a second at most), the
 # options file (read and written a few times per run), the debug window (drawn only when open)

@@ -1,0 +1,11 @@
+name = "Mod Track"
+base = 21
+description = "Amazing track to try the stage editor."
+surfaces = [82, 18, 0, 0]
+
+[times]
+fastest = [2461, 5013, 7411, 9654, 12292, 12795]
+
+[arcade]
+start = 22
+extensions = [22, 22, 22, 22, 5]

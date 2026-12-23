@@ -43,9 +43,20 @@ pub fn keeps_frame(frame: u32, kept: u32) -> bool {
     (frame.wrapping_sub(kept) as i32) >= 0
 }
 
-/// The question's notice: 0xC2 with the third answer offered, else 0xC1.
+/// The notice of a paused race.
+pub const PAUSE_NOTICE: u32 = 0xCB;
+/// The question's notice with the third answer offered.
+pub const QUIT_NOTICE_THIRD: u32 = 0xC2;
+/// The question's notice.
+pub const QUIT_NOTICE: u32 = 0xC1;
+
+/// The question's notice: `QUIT_NOTICE_THIRD` with the third answer offered, else `QUIT_NOTICE`.
 pub fn quit_notice(third: bool) -> u32 {
-    if third { 0xC2 } else { 0xC1 }
+    if third {
+        QUIT_NOTICE_THIRD
+    } else {
+        QUIT_NOTICE
+    }
 }
 
 /// Where the key letters are in the question's text: the last "(a/b" group's `a` and `b`, and a

@@ -66,7 +66,7 @@ pub fn draw_menu_items(
                 };
             }
             Item {
-                x: i.fixed().x as u32,
+                x: state.sprite_x.unwrap_or(i.fixed().x as u32),
                 y: i.y(),
                 text_x: i.fixed().width_or_text_x as u32,
                 text_y: i.text_y(),

@@ -24,7 +24,9 @@ use std::time::{Duration, Instant};
 mod discovery;
 mod host;
 mod link;
+mod mods;
 mod peer;
+mod stage;
 #[cfg(test)]
 mod tests;
 pub(crate) mod wire;
@@ -61,6 +63,31 @@ pub const DPSESSION_NEWPLAYERSDISABLED: u32 = 0x1;
 pub const DPSESSION_JOINDISABLED: u32 = 0x20;
 /// The session is locked by a password (DirectPlay's own flag), shown in the session list.
 pub const DPSESSION_PASSWORDREQUIRED: u32 = 0x400;
+
+/// What a host tells and gives the machines about its mods (`rc2k_core::net::mod_sync`); the
+/// session only carries the bytes.
+pub trait ModsHost: Send + Sync {
+    /// The host's offer, as `mod_sync::Offer::encode` makes it.
+    fn offer(&self) -> Vec<u8>;
+    /// The bundle (`mod_sync::encode_bundle`) of the mod `id`, when it is one the host offers.
+    fn bundle(&self, id: &str) -> Option<Vec<u8>>;
+}
+
+/// Mods' transfers the host makes at once: the others wait for their turn (for as long as their
+/// machine stays: a transfer over a slow line can take many minutes, and a machine that takes
+/// nothing more is cut by its writer, which frees its place).
+const TRANSFERS_MOST: usize = 2;
+
+/// A mod this machine asked the host for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModArrival {
+    /// Not all of it has come.
+    Waiting,
+    /// All of its bundle.
+    Arrived(Vec<u8>),
+    /// The host does not send it.
+    Unavailable,
+}
 
 /// A message for this machine's players, as the wire numbers it: from a player or 0 (a system
 /// message), to the player it is for.
@@ -103,14 +130,32 @@ struct Shared {
     next_id: Id,
     next_machine: u32,
     lost: bool,
+    /// Why the host's connection ended, when its transport tells.
+    lost_why: Option<String>,
     /// A message has been dropped (told once in the log).
     dropped: bool,
     /// Each machine's round trip to the host in ms, a moving average: measured by the host,
     /// told by it to every machine.
     pings: HashMap<u32, u32>,
+    /// Each machine's latest round trip in ms, as told with the averages.
+    trips: HashMap<u32, u32>,
     /// The host's pings each machine has not answered yet (their stamps, oldest first, at most
     /// `PINGS_OUTSTANDING_MOST`): a `PONG` counts only for one of these.
     pings_outstanding: HashMap<u32, Vec<u32>>,
+    /// A joined machine: the host's offer of mods, when it has come.
+    host_offer: Option<Vec<u8>>,
+    /// A joined machine: the mods asked for and the pieces that have come.
+    receiving: rc2k_core::net::mod_sync::Receiving,
+    /// A joined machine: the mods that have come whole, and those the host does not send.
+    arrived: HashMap<String, Vec<u8>>,
+    unavailable: Vec<String>,
+    /// A joined machine: why the mods being sent were given up.
+    mods_failure: Option<String>,
+    /// The host: the machines a mod is being sent to.
+    transferring: std::collections::HashSet<u32>,
+    /// The host: the mods each machine has asked for since it joined (at most the offer's). A mod
+    /// is sent once to a connection; a machine that needs it again joins again.
+    mods_asked: HashMap<u32, Vec<String>>,
 }
 
 impl Shared {
@@ -141,7 +186,7 @@ pub struct Session {
     /// wake the thread blocked accepting.
     listener_at: Mutex<Option<std::net::SocketAddr>>,
     /// The host: each joined machine's connection. A joined machine: the host's (as 1).
-    links: Mutex<HashMap<u32, Link>>,
+    links: Mutex<HashMap<u32, Arc<Link>>>,
     port: u16,
     /// When the session began: the clock the host's pings are stamped with.
     started: Instant,
@@ -152,6 +197,17 @@ pub struct Session {
     /// What the connection's kind keeps while the session is open (the Steam lobby and its
     /// listening socket); dropped when the session closes.
     held: Mutex<Option<Box<dyn std::any::Any + Send>>>,
+    /// The host: what it tells of its mods and sends of them (none: no mods).
+    mods_host: Mutex<Option<Arc<dyn ModsHost>>>,
+    /// A joined machine: a text that names the host (its address), which the mods it sent are
+    /// kept under.
+    host_key: Mutex<String>,
+    /// What the session races on (a stage of a mod, a course a program builds): the host's choice,
+    /// or what the host last told a joined machine.
+    stage: Mutex<stage::Told>,
+    /// The host: the mods being sent now.
+    transfers: Mutex<usize>,
+    transfer_turn: Condvar,
 }
 
 /// The host's own waits, which the tests shorten.
@@ -244,9 +300,18 @@ impl Session {
                 next_id: 0x0010_0001,
                 next_machine: 2,
                 lost: false,
+                lost_why: None,
                 dropped: false,
                 pings: HashMap::new(),
+                trips: HashMap::new(),
                 pings_outstanding: HashMap::new(),
+                host_offer: None,
+                receiving: Default::default(),
+                arrived: HashMap::new(),
+                unavailable: Vec::new(),
+                mods_failure: None,
+                transferring: Default::default(),
+                mods_asked: HashMap::new(),
             }),
             answered: Condvar::new(),
             stop: Arc::new(Closing::default()),
@@ -255,6 +320,11 @@ impl Session {
             connections: AtomicUsize::new(0),
             lock,
             held: Mutex::new(None),
+            mods_host: Mutex::new(None),
+            host_key: Mutex::new(String::new()),
+            stage: Mutex::new(stage::Told::default()),
+            transfers: Mutex::new(0),
+            transfer_turn: Condvar::new(),
             started: Instant::now(),
             port,
         })
@@ -329,6 +399,17 @@ impl Session {
             return None;
         }
         s.pings.get(&machine).copied()
+    }
+
+    /// The latest round trip to the host and the average of them, in ms, of the machine that
+    /// `player` is on (none as for `ping_of`).
+    pub fn round_trip_of(&self, player: PlayerId) -> Option<(u32, u32)> {
+        let s = self.lock();
+        let machine = s.world.players.get(&player.get())?.machine;
+        if machine == 1 {
+            return None;
+        }
+        Some((*s.trips.get(&machine)?, *s.pings.get(&machine)?))
     }
 
     pub fn world(&self) -> World {

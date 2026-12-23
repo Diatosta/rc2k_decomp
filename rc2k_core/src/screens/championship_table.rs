@@ -40,6 +40,28 @@ pub struct Row<T> {
 
 const ROUNDS_X: [i32; 6] = [0x19A, 0x1D0, 0x206, 0x23C, 0x272, 0x2A8];
 
+/// What heads a round's column of points: the game's own sprite of the rally, or a picture laid
+/// in the screen's background in its box (`round_head_box`), or nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoundHead {
+    Sprite(u32),
+    /// A picture of the background, or no head: nothing is drawn.
+    Laid,
+}
+
+/// The heads of the game's own championships: the six rallies' sprites, 0x90 .. 0x95 in event
+/// mode 0x13, else 0x8A .. 0x8F.
+pub fn game_heads(event_mode_13: bool) -> [RoundHead; 6] {
+    let first = if event_mode_13 { 0x90 } else { 0x8A };
+    std::array::from_fn(|n| RoundHead::Sprite(first + n as u32))
+}
+
+/// The box a head of round `n` (0 to 5) takes on the 800 by 600 screen: x, y, width and height,
+/// where the game's sprites stand.
+pub fn round_head_box(n: u32) -> (u32, u32, u32, u32) {
+    (0x196 + 0x36 * n, 0x8C, 0x30, 0x60)
+}
+
 /// The first history entry, from entry 0 on, whose class and position match
 /// (`fields(n)`); entry 0 is looked at before any end test, the others only if `first(n)` is not
 /// -1. `None`: the end met first (fatal error 0x8070A7FA).
@@ -61,14 +83,13 @@ pub fn find_history(
     }
 }
 
-/// The table: the heads (strings 0x484, 0x485, 0x4F9 at y 0xDC), the rounds' flags (sprites
-/// 0x90 .. 0x95 in event mode 0x13, else 0x8A .. 0x8F), then the rows from `first`, 0x19 apart
-/// from y 0xF0.
+/// The table: the heads (strings 0x484, 0x485, 0x4F9 at y 0xDC), the rounds' heads (`heads`: the
+/// game's are `game_heads`), then the rows from `first`, 0x19 apart from y 0xF0.
 pub fn championship_table<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     first: u32,
-    event_mode_13: bool,
-    rows: &[Row<S::Text>; 10],
+    heads: &[RoundHead; 6],
+    rows: &[Row<S::Text>],
 ) -> Result<(), S::Error> {
     for (id, x, font) in [
         (0x484u32, 0x73, Font::Position),
@@ -77,9 +98,10 @@ pub fn championship_table<S: Screen<Font = Font, Work = Work>>(
     ] {
         s.string(font, id, x, 0xDC)?;
     }
-    let flags = if event_mode_13 { 0x90 } else { 0x8A };
-    for n in 0..6u32 {
-        s.sprite(flags + n, 0x196 + 0x36 * n as i32, 0x8C)?;
+    for (n, head) in (0..6i32).zip(heads) {
+        if let RoundHead::Sprite(sprite) = *head {
+            s.sprite(sprite, 0x196 + 0x36 * n, 0x8C)?;
+        }
     }
     s.keep(Work::Position, first);
     s.keep(Work::End, first.wrapping_add(10));

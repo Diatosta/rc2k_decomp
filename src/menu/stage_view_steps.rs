@@ -58,6 +58,11 @@ fn small_section(menus: &Menus) -> Result<u32, Refused> {
 }
 
 pub fn count_stage_pages(screens: &Screens, system: &System) -> Result<(), Refused> {
+    // A program's stage page turns through its own stages.
+    if let Some(count) = crate::menu::program_screen::stage_page_count() {
+        screens.event.write().stage.pages = count.saturating_sub(1);
+        return Ok(());
+    }
     let stages = &system.records().stage_tables();
     let record = stage_record(screens, system)?;
     let fault = Fault::default();
@@ -72,6 +77,10 @@ pub fn count_stage_pages(screens: &Screens, system: &System) -> Result<(), Refus
 
 /// `menu::play_stage_speech`.
 pub fn play_stage_speech(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    // A program's screen has none of the game's speech: the game's names its own stages.
+    if crate::menu::program_screen::is_open() {
+        return Ok(());
+    }
     let (menus, sound, audio, system) = (o.menus, o.sound, o.audio, o.system);
     let record = stage_record(&menus.screens, system)?;
     if championship(&menus.play.champ_view) {
@@ -111,11 +120,21 @@ pub fn play_rally_speech(o: crate::owners::Owners<'static>) -> Result<(), Refuse
     })?
     .unwrap_or(0);
     crate::input::take_key::take_key(input);
-    if championship(&menus.play.champ_view) {
+    let volume = menus.options.snapshot().menu_voices_volume;
+    if !championship(&menus.play.champ_view) {
+        return Ok(());
+    }
+    // A rally of a program's series plays the program's speech, if any: the game's names its
+    // own rallies.
+    if crate::programs::series::runs() {
+        if let Some(key) = crate::programs::series::rally_speech(section) {
+            crate::programs::speech::play(o, key, volume);
+        }
+    } else {
         crate::sound::start_stream::start_stream(
             o,
             menus.lists.rally_speech(section as usize)?,
-            menus.options.snapshot().menu_voices_volume,
+            volume,
         );
     }
     Ok(())
@@ -136,9 +155,11 @@ pub fn load_welcome_picture(o: Owners<'static>) -> Result<(), Refused> {
             .lists
             .welcome_picture(championship, section as usize)?,
     )?;
-    if crate::gfx::load_picture_with_overlay::load_picture_with_overlay_in(
+    if crate::gfx::load_picture_with_overlay::load_picture_under_overlay_in(
         &path,
         &menus.texts.titlebar_png,
+        // A rally of a program's series lays its own picture over the game's.
+        &|gfx| crate::programs::series::lay_rally_picture(gfx, section),
         o.gfx,
         o.system,
         o.strings,

@@ -151,6 +151,37 @@ pub struct StagePrefs {
     pub padding_after_surface_floor: u32,
     /// The second noise's scale pair (`physics::surface_noise`).
     pub surface_scale: [u32; 2],
+    /// How the textures past the first 256 are drawn (the extended course file's; not in the
+    /// `localdat`): tint and animation, a place for each texture from 256 on.
+    pub extra_traits: Vec<rc2k_core::race::extended_course::Traits>,
+    /// The faces that carry picture corners of their own (the extended course file's), by face
+    /// number, rising (`face_picture`).
+    pub face_pictures: Vec<rc2k_core::race::extended_course::FacePicture>,
+}
+
+impl StagePrefs {
+    /// The picture corners the course face `face` carries of its own, if it does.
+    pub fn face_picture(
+        &self,
+        face: u32,
+    ) -> Option<rc2k_core::race::extended_course::PictureCorners> {
+        let at = self
+            .face_pictures
+            .binary_search_by_key(&face, |p| p.face)
+            .ok()?;
+        Some(self.face_pictures[at].corners)
+    }
+
+    /// The picture corners of the picture over the course face `face`'s own: its own corners for
+    /// that picture, else the face's own picture corners.
+    pub fn face_over_picture(
+        &self,
+        face: u32,
+    ) -> Option<rc2k_core::race::extended_course::PictureCorners> {
+        use rc2k_core::race::extended_course::OVER_PICTURE;
+        self.face_picture(face | OVER_PICTURE)
+            .or_else(|| self.face_picture(face))
+    }
 }
 
 /// The prefs as the stage's `localdat` file lays them out: the fields in order, each dword
@@ -333,7 +364,7 @@ impl StagePrefs {
     /// # Errors
     /// When `bytes` is not exactly the record's size; nothing is written then.
     pub fn set_from_le_bytes(&mut self, bytes: &[u8]) -> Result<(), crate::errors::BadInput> {
-        if bytes.len() != size_of::<Self>() {
+        if bytes.len() != rc2k_core::race::stage_files::PREFS_SIZE {
             return Err(crate::errors::BadInput(
                 "stage preferences of the wrong size",
             ));
@@ -428,6 +459,8 @@ impl StagePrefs {
             surface_floor: 0,
             padding_after_surface_floor: 0,
             surface_scale: [0; 2],
+            extra_traits: Vec::new(),
+            face_pictures: Vec::new(),
         }
     }
 }
@@ -461,10 +494,14 @@ mod tests {
     use super::*;
     use rc2k_core::race::stage_files as files;
 
+    /// What the `localdat` fills: the fields before `extra_traits` (a few bytes of padding apart).
+    const FILE_SIZE: usize = files::PREFS_SIZE;
+
     /// The offsets the core parses the file by are the fields'.
     #[test]
     fn the_cores_offsets_are_the_fields() {
-        assert_eq!(size_of::<StagePrefs>(), files::PREFS_SIZE);
+        assert!(std::mem::offset_of!(StagePrefs, extra_traits) >= files::PREFS_SIZE);
+        assert_eq!(FILE_SIZE, files::PREFS_SIZE);
         assert_eq!(
             std::mem::offset_of!(StagePrefs, texture_kinds),
             files::TEXTURE_KINDS_AT
@@ -481,6 +518,10 @@ mod tests {
             std::mem::offset_of!(StagePrefs, picture_lists_b),
             files::PICTURE_LISTS_B_AT
         );
+        assert_eq!(
+            std::mem::offset_of!(StagePrefs, reach_by_level),
+            files::REACH_BY_LEVEL_AT
+        );
     }
 
     /// The fields in order are the whole piece, dword for dword, and the file's bytes put them
@@ -496,7 +537,7 @@ mod tests {
             }
         }
         let flat = prefs.to_le_bytes();
-        assert_eq!(flat.len(), size_of::<StagePrefs>());
+        assert_eq!(flat.len(), FILE_SIZE);
         assert_eq!(k as usize * 4, flat.len());
         for (k, b) in flat.as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(u32::from_le_bytes(*b), 0x1000 + k as u32);
@@ -518,6 +559,6 @@ mod tests {
             assert_eq!(words.as_ptr().addr() - base, at, "{path}");
             at += 4 * words.len();
         }
-        assert_eq!(at, size_of::<StagePrefs>());
+        assert_eq!(at, FILE_SIZE);
     }
 }

@@ -1,0 +1,22 @@
+name = "Wales joined forward"
+
+[course]
+program = "dep_test:course_builder"
+
+[[stage]]
+course = 41
+
+[[stage]]
+course = 42
+
+[[stage]]
+course = 43
+
+[[stage]]
+course = 44
+
+[[stage]]
+course = 45
+
+[[stage]]
+course = 46

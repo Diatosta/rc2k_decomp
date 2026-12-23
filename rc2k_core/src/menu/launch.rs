@@ -14,8 +14,8 @@
 //! - `--stage <name>` or `--stage <rally>-<stage>` (1-based, the stage screen's order): the
 //!   stage; a single rally and a time trial need it, the arcade's and the championships' stages
 //!   come with the event.
-//! - `--level <1 .. 6>`: the arcade's level as the level screen shows them (1 unless given: its
-//!   start item; a level not yet opened by winning the one before it is refused unless the
+//! - `--level <1 .. 102>`: the arcade's level as the level screen shows them (1 unless given: its
+//!   start item; 7 on are the mods' levels in the order the level screen turns through them, open from the start; a level not yet opened by winning the one before it is refused unless the
 //!   Unlock Arcade cheat is on).
 //! - `--stage-set <name or number>`: the stage screen's set (its group switch: the simulation's
 //!   or the arcade's, by the game's name for it or 1 / 2); the first unless given.
@@ -25,8 +25,8 @@
 //!   that list (1-based); a car by name not in it is taken from every car's list, as the
 //!   "Unlock Cars" cheat shows it. The player's own car unless given.
 //! - `--gearbox <name or number>`: one of the game's three gearbox choices (1-based).
-//! - `--players 1 .. 4`: one player, or two on a split screen, or (the single rally only) three
-//!   or four racing together (the arcade has one player; the time trial and the championships up
+//! - `--players 1 .. 4`: one player, or two on a split screen, or (the single rally and the
+//!   championships) three or four racing together (the arcade has one player; the time trial up
 //!   to two).
 //! - `--seed <n>` (decimal or `0x` hex): the random numbers start from it.
 //! - `--replay <slot or file>`: a replay instead of a race, played in the replay viewer as one
@@ -74,6 +74,12 @@ impl Choice {
             .filter(u8::is_ascii_alphanumeric)
             .map(|b| b.to_ascii_lowercase())
             .collect()
+    }
+
+    /// Whether two names are one to a choice by name (the same letters and digits, whatever the
+    /// case and the marks between them).
+    pub fn names_alike(a: &str, b: &str) -> bool {
+        Self::fold(a.bytes()) == Self::fold(b.bytes())
     }
 
     /// Which of `shown` (names as the game draws them; `None` where there is none) this choice
@@ -351,6 +357,10 @@ impl Tune {
 /// start item, then its five level items).
 pub const ARCADE_LEVELS: u32 = 6;
 
+/// The levels a launch can name: those, then the mods' levels (7 on, in the order the level screen
+/// turns through them).
+pub const LAUNCH_LEVELS: u32 = ARCADE_LEVELS + super::arcade::MOST_MOD_LEVELS as u32;
+
 /// The stage: by name, or by its rally and stage (1-based).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -366,6 +376,9 @@ pub enum Then {
     Menus,
     /// The program ends.
     Quit,
+    /// A mod's page started the race: its own result screens, then the player is back on the
+    /// page, not in the single-stage menus' next round (no switch asks for it).
+    Page,
 }
 
 /// The most players one race has (the single rally's split screen).
@@ -385,8 +398,13 @@ pub struct Launch {
     pub stage_set: Option<Choice>,
     /// Per player.
     pub cars: [Option<Choice>; MOST_PLAYERS as usize],
-    pub gearbox: Option<Choice>,
+    /// Each player's gearbox (`--gearbox` gives every player the one).
+    pub gearboxes: [Option<Choice>; MOST_PLAYERS as usize],
     pub players: u32,
+    /// The players of a championship drive each stage in turn, each alone on the screen, as its
+    /// "two / three / four players" items run it; `false`: two or more players share a split
+    /// screen. One player is alone either way.
+    pub in_turn: bool,
     pub seed: Option<u32>,
     pub then: Then,
 }
@@ -590,7 +608,8 @@ pub struct NetLaunch {
 /// What the command line and the launch file asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
-    Race(Launch),
+    /// Boxed: a launch is several times the size of the others.
+    Race(Box<Launch>),
     Replay(ReplayLaunch),
     Net(NetLaunch),
 }
@@ -785,7 +804,7 @@ impl Asked {
             ));
         }
         let Some(named) = rendering.or(all.last("replay")) else {
-            return Launch::from_given(&all).map(|l| Some(Asked::Race(l)));
+            return Launch::from_given(&all).map(|l| Some(Asked::Race(Box::new(l))));
         };
         if let Some(other) = RACE_ONLY.iter().find(|key| all.last(key).is_some()) {
             return Err(LaunchError(format!(
@@ -828,12 +847,13 @@ impl Launch {
             None => 1,
         };
         let level = match all.last("level") {
-            Some(v) if mode == Mode::Arcade => Some(one_of("level", v, 1, ARCADE_LEVELS)?),
+            Some(v) if mode == Mode::Arcade => Some(one_of("level", v, 1, LAUNCH_LEVELS)?),
             _ => None,
         };
         let car = all.last("car").map(Choice::read);
         let other = |key| all.last(key).map(Choice::read).or_else(|| car.clone());
         let cars = [car.clone(), other("car2"), other("car3"), other("car4")];
+        let gearbox = all.last("gearbox").map(Choice::read);
         let launch = Launch {
             mode,
             stage,
@@ -841,8 +861,9 @@ impl Launch {
             tune: Tune::read(all)?,
             stage_set: all.last("stage-set").map(Choice::read),
             cars,
-            gearbox: all.last("gearbox").map(Choice::read),
+            gearboxes: std::array::from_fn(|_| gearbox.clone()),
             players,
+            in_turn: false,
             seed: all.last("seed").map(|v| number("seed", v)).transpose()?,
             then: then(all)?,
         };
@@ -891,9 +912,9 @@ impl Launch {
                 self.players
             )));
         }
-        if self.mode != Mode::Single && self.players > 2 {
+        if !matches!(self.mode, Mode::Single | Mode::Championship | Mode::A8) && self.players > 2 {
             return Err(LaunchError(format!(
-                "--players {} does not go with --mode {name}: only the single rally has a split screen for more than two",
+                "--players {} does not go with --mode {name}: only the single rally and the championships have a split screen for more than two",
                 self.players
             )));
         }
@@ -954,6 +975,8 @@ pub struct Launched<'g, G, A> {
     stage_left: bool,
     serviced: bool,
     raced: bool,
+    /// The event ends at the stage choice after the race (the race was a page's).
+    ends_after_race: bool,
 }
 
 impl<'g, G: Game, A: Answers<G>> Launched<'g, G, A> {
@@ -965,7 +988,16 @@ impl<'g, G: Game, A: Answers<G>> Launched<'g, G, A> {
             stage_left: true,
             serviced: false,
             raced: false,
+            ends_after_race: false,
         }
+    }
+
+    /// The race's end `then`: after a race a page started, the stage choice the single rally and
+    /// the time trial come back to is answered "the event ends" instead of shown, so the player is
+    /// back on the page once the race's own result screens are done.
+    pub fn ending(mut self, then: Then) -> Self {
+        self.ends_after_race = then == Then::Page;
+        self
     }
 }
 
@@ -1005,6 +1037,12 @@ impl<G: Game, A: Answers<G>> Game for Launched<'_, G, A> {
                 self.game.set(Var::Answer, 0);
                 self.game.set_flag(Switch::EventLeft, false);
                 self.answers.stage(self.game)
+            }
+            Call::SelectStageLoop | Call::TimeTrialSelectStage
+                if self.raced && self.ends_after_race =>
+            {
+                self.game.set(Var::Answer, 1);
+                Ok(())
             }
             Call::TimeTrialService if !self.serviced => {
                 self.serviced = true;
@@ -1054,7 +1092,7 @@ mod tests {
     fn race(asked: Result<Option<Asked>, LaunchError>) -> Result<Option<Launch>, LaunchError> {
         asked.map(|a| {
             a.map(|a| match a {
-                Asked::Race(launch) => launch,
+                Asked::Race(launch) => *launch,
                 Asked::Replay(replay) => panic!("a replay: {replay:?}"),
                 Asked::Net(net) => panic!("a lobby: {net:?}"),
             })
@@ -1289,11 +1327,16 @@ mod tests {
         };
         assert_eq!(arcade(&[]).unwrap().unwrap().level, None);
         assert_eq!(arcade(&["--level", "6"]).unwrap().unwrap().level, Some(6));
+        assert_eq!(arcade(&["--level", "7"]).unwrap().unwrap().level, Some(7));
+        assert_eq!(
+            arcade(&["--level", "102"]).unwrap().unwrap().level,
+            Some(102)
+        );
         assert!(
-            arcade(&["--level", "7"])
+            arcade(&["--level", "103"])
                 .unwrap_err()
                 .0
-                .contains("between 1 and 6")
+                .contains("between 1 and 102")
         );
         assert!(arcade(&["--level", "0"]).is_err());
         assert!(
@@ -1326,6 +1369,13 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!((two.players, two.mode), (2, Mode::A8));
+        // Three and four players on a championship's split screen.
+        for (players, mode) in [("3", "championship"), ("4", "a8")] {
+            let many = read(&["--mode", mode, "--players", players])
+                .unwrap()
+                .unwrap();
+            assert_eq!(many.players.to_string(), players);
+        }
         // A replay holds none of it.
         for key in ["--mode", "--level"] {
             let said = read(&["--replay", "3", key, "1"]).unwrap_err().0;
@@ -1599,6 +1649,24 @@ mod tests {
             .unwrap();
         assert!(at("Round=300") < race && race < at("Round=400"));
         assert!(at("Round=400") < at("SelectStageLoop"));
+    }
+
+    #[test]
+    fn a_race_a_page_started_ends_at_the_stage_choice_after_it() {
+        for (then, screens) in [(Then::Menus, 1), (Then::Page, 0)] {
+            let mut log = Log::default().on("SelectStageLoop", vec![vec![(Var::Answer, 1)]]);
+            super::super::rounds::single_rally(&mut Launched::new(&mut log, Noted, 1).ending(then))
+                .unwrap();
+            assert_eq!(log.count("SelectStageLoop"), screens, "{then:?}");
+            assert_eq!(log.count("Round=400"), 1, "{then:?}");
+        }
+        let mut log = Log::default();
+        super::super::rounds::time_trial_one(
+            &mut Launched::new(&mut log, Noted, 1).ending(Then::Page),
+        )
+        .unwrap();
+        assert_eq!(log.count("TimeTrialSelectStage"), 0);
+        assert_eq!(log.count("Round=300"), 1);
     }
 
     #[test]

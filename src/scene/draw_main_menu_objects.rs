@@ -17,6 +17,15 @@ use crate::scene::map_texture_places::map_texture_places;
 /// Its seven calls in order. The slots-in-use count the textures' loading gives back is the
 /// row place of a lone entry.
 pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refused> {
+    let count = prepare(o)?;
+    draw(o, |menus, ctx| draw_main_menu_carousel(menus, ctx, count))?;
+    // The entries of the mods' programs that are flat pictures stand over the objects.
+    crate::menu::rally_mode_ring::draw_pictures(o)
+}
+
+/// The first six calls: the depth buffer cleared and the textures of the entries seen made ready.
+/// Gives the slots in use (the row place of a lone entry).
+pub fn prepare(o: crate::owners::Owners<'static>) -> Result<u32, crate::errors::Refused> {
     let data = o.data;
     let (scene, race, menus, system) = (o.scene, o.race, o.menus, o.system);
     let scratch = o.scene.scratch.front_end();
@@ -28,10 +37,19 @@ pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refus
     );
     assign_kind_textures(scene)?;
     choose_carousel_pictures(menus, scene, data)?;
+    crate::menu::rally_mode_ring::choose_car_pictures(menus, scene)?;
     assign_menu_textures(&menus.screens.carousel, scene)?;
     map_texture_places(scene);
-    let count = load_slot_textures(&race.frame, scene)?;
-    // The front end's 3D draws on a slot of its own.
+    Ok(load_slot_textures(&race.frame, scene)?)
+}
+
+/// What the front end's 3D draws with: `f` draws on its context, on a slot of its own.
+pub fn draw<R>(
+    o: crate::owners::Owners<'static>,
+    f: impl FnOnce(&crate::menu::owner::Menus, &crate::race::view_scratch::DrawCtx<'_>) -> R,
+) -> R {
+    let (scene, race, menus) = (o.scene, o.race, o.menus);
+    let scratch = o.scene.scratch.front_end();
     let ctx = crate::race::view_scratch::DrawCtx::new(
         race,
         scene,
@@ -41,5 +59,5 @@ pub fn run(o: crate::owners::Owners<'static>) -> Result<(), crate::errors::Refus
         crate::scene::workers::DrawReads::on_game_thread(crate::scene::workers::LentOwners::of(o)),
     );
     let _held = crate::scene::view_matrices::hold(&ctx.view.matrices, ctx.reads.matrices, ctx.part);
-    draw_main_menu_carousel(menus, &ctx, count)
+    f(menus, &ctx)
 }

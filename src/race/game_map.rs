@@ -58,6 +58,39 @@ fn store_pixel(
     }
 }
 
+/// The map a course program built (`rc2k_program::built::Map`), in the pixel format of the pixel
+/// kind 3 as a loaded map is. Refused: a table the format cannot hold.
+pub(super) fn loaded_from_built(
+    built: &rc2k_program::built::Map,
+    gfx: &crate::gfx::owner::Gfx,
+) -> Result<LoadedMap, Refused> {
+    use rc2k_program::built::{PIXEL_BYTES, TILE_PIXELS};
+    let (bytes, format) = take_format(gfx)?;
+    let mut loaded = LoadedMap::empty(bytes);
+    loaded.black = Some(crate::gfx::components_to_pixel::components_to_pixel(
+        &format, OPAQUE, gfx,
+    ));
+    let mut pixels = Vec::with_capacity(built.pixels.len() / PIXEL_BYTES * bytes as usize);
+    for p in built.pixels.as_chunks::<PIXEL_BYTES>().0 {
+        let components = u32::from(p[2]) | u32::from(p[1]) << 8 | u32::from(p[0]) << 16;
+        store_pixel(&mut pixels, bytes, &format, components, gfx);
+    }
+    // A word is 0 for no tile, else the tile's place among the kept ones from 1; the tile's
+    // pixels begin at that place in the block.
+    loaded.map.tiles = built
+        .words
+        .iter()
+        .map(|&word| match word {
+            0 => Tile::None,
+            n => Tile::At((n as usize - 1) * TILE_PIXELS * bytes as usize),
+        })
+        .collect();
+    loaded.map.side = (built.width, built.height);
+    loaded.tile_count = (built.pixels.len() / (TILE_PIXELS * PIXEL_BYTES)) as u32;
+    loaded.map.pixels = pixels;
+    Ok(loaded)
+}
+
 /// The dword at `at` in bytes read from the game's memory (its 4th byte may be the next pixel's).
 fn dword_in(data: &[u8], at: usize) -> Result<u32, BadInput> {
     data.get(at..at + 4)
@@ -76,15 +109,22 @@ pub(super) fn store_game_map(race: &Race, loaded: LoadedMap) -> Result<(), Refus
         }
     }
     let LoadedMap {
-        map: GameMap { tiles, pixels },
+        map: GameMap {
+            tiles,
+            pixels,
+            side,
+        },
         ..
     } = loaded;
+    // A table's tiles counted as the game's 4-byte entries (0x10000 bytes for its own 128 x 128).
+    let table_bytes = (tiles.len() as u32).wrapping_mul(4);
     race.course.stage.game_map.take(
         race.frame.map_list(),
-        0x1_0000,
+        table_bytes,
         GameMap {
             tiles,
             pixels: Vec::new(),
+            side,
         },
     )?;
     crate::memory::owned::count_on(race.frame.map_list(), pixels.len() as u32)?;

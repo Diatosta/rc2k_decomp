@@ -1,5 +1,8 @@
 //! The arcade event: from the car choice on, a level after another, six stages a level; a failed
-//! race retries the level from its first stage. Its steps, on `Arcade`.
+//! race retries the level from its first stage. No level follows the game's last one or a level past
+//! it (a mod's rally, played alone): won or lost, it ends on the menu of a retry (drive it again,
+//! watch its replay, leave). The original left the event at once when its last level was won. Its
+//! steps, on `Arcade`.
 
 use super::event::EventKind;
 use super::leaving::Switch;
@@ -21,7 +24,7 @@ pub enum Var {
     Figure758,
     /// The number of players.
     PlayerCount,
-    /// The stage (1 .. 6) and the level (1 .. 5).
+    /// The stage (1 .. 6) and the level (0 .. 5; a mod's past them).
     Stage,
     Level,
     /// The current player.
@@ -92,6 +95,11 @@ pub trait Arcade {
     /// What the race left for the first player's car.
     fn race_outcome(&mut self) -> RaceOutcome;
     fn step(&mut self, s: Step) -> Result<(), Self::Error>;
+    /// How many stages the level being played has: six, or the one drive of a mod's rally whose
+    /// course a program builds.
+    fn stages(&mut self) -> i32 {
+        STAGES
+    }
 
     fn yes(&mut self) -> bool {
         self.get(Var::Answer) == 1
@@ -100,9 +108,17 @@ pub trait Arcade {
 
 /// The cheat that keeps the race's switch off: bit 0x12.
 pub const CHEAT: u32 = 1 << 0x12;
-/// The last level, and the stages of a level.
+/// The last level (they count from 0), and the stages of a level.
 pub(crate) const LAST_LEVEL: u32 = 5;
 pub const STAGES: i32 = 6;
+
+/// How far past a stage's number the race's arcade tables (the best place the player can reach)
+/// are read for a level of `stages` stages: none for a level of six, which is the game's own; a
+/// shorter level's stages count back from the last of six, so that its last stage can climb the
+/// whole field to the first place as the sixth of a level does.
+pub fn table_shift(stages: u32) -> u32 {
+    (STAGES as u32).saturating_sub(stages)
+}
 
 enum At {
     Level,
@@ -173,7 +189,8 @@ fn stage<A: Arcade>(e: &mut A) -> Result<At, A::Error> {
     }
     let next = e.get(Var::Stage).wrapping_add(1);
     e.set(Var::Stage, next);
-    if e.get(Var::Stage) as i32 <= STAGES {
+    let stages = e.stages();
+    if e.get(Var::Stage) as i32 <= stages {
         if e.get(Var::Failed) == 1 {
             return Ok(At::Retry);
         }
@@ -225,10 +242,10 @@ pub fn arcade_event<A: Arcade>(e: &mut A) -> Result<(), A::Error> {
             At::Stage => stage(e)?,
             At::LevelDone => {
                 e.step(Step::LevelEnd)?;
-                if e.get(Var::Failed) == 1 {
+                let level = e.get(Var::Level);
+                if e.get(Var::Failed) == 1 || level >= LAST_LEVEL {
                     At::Retry
-                } else if e.get(Var::Level) == LAST_LEVEL || review_ends(e, Step::NextLevelReview)?
-                {
+                } else if review_ends(e, Step::NextLevelReview)? {
                     At::End
                 } else {
                     let next = e.get(Var::Level).wrapping_add(1);
@@ -267,6 +284,16 @@ pub fn arcade_event<A: Arcade>(e: &mut A) -> Result<(), A::Error> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_level_of_fewer_stages_reads_its_tables_back_from_the_last_of_six() {
+        // A level of six is the game's own: each stage is read as itself.
+        assert_eq!(super::table_shift(6), 0);
+        // The last stage of a shorter level is read as the sixth.
+        for stages in 1..=6 {
+            assert_eq!(stages + super::table_shift(stages), 6);
+        }
+    }
+
     use super::*;
     use std::collections::HashMap;
 
@@ -281,6 +308,8 @@ mod tests {
         outcome: Option<RaceOutcome>,
         switch_script: HashMap<String, Vec<Vec<(Switch, bool)>>>,
         calls: HashMap<String, usize>,
+        /// The level's stages when it is not six.
+        stages: Option<i32>,
     }
 
     impl Arcade for Log {
@@ -305,6 +334,9 @@ mod tests {
         }
         fn race_outcome(&mut self) -> RaceOutcome {
             self.outcome.unwrap_or(RaceOutcome::Finished(0))
+        }
+        fn stages(&mut self) -> i32 {
+            self.stages.unwrap_or(STAGES)
         }
         fn step(&mut self, s: Step) -> Result<(), Invalid> {
             let name = format!("{s:?}");
@@ -353,8 +385,66 @@ mod tests {
         assert_eq!(count(&log, "Race"), 6);
         assert_eq!(count(&log, "StageReview"), 5);
         assert_eq!(count(&log, "LevelEnd"), 1);
+        // No level follows: the menu with the replay and the retry, not the one of a next level.
+        assert_eq!(count(&log, "NextLevelReview"), 0);
+        assert_eq!(count(&log, "RetryReview"), 1);
         assert!(log.flag(Switch::EventOver));
         assert_eq!(log.steps.last().unwrap(), "ShowInGameOptions");
+    }
+
+    #[test]
+    fn a_mods_level_is_six_stages_and_ends_the_event() {
+        let mut log = Log::default();
+        log.set(Var::Level, 6);
+        arcade_event(&mut log).unwrap();
+        assert_eq!(count(&log, "Race"), 6);
+        assert_eq!(count(&log, "LevelEnd"), 1);
+        // No level after it is offered.
+        assert_eq!(count(&log, "NextLevelReview"), 0);
+        // The menu with the replay and the retry is, once; left, the event is over.
+        assert_eq!(count(&log, "RetryReview"), 1);
+        assert!(log.flag(Switch::EventOver));
+    }
+
+    #[test]
+    fn a_mods_level_won_can_be_driven_again() {
+        let mut log = Log {
+            stages: Some(1),
+            ..Log::default()
+        };
+        log.set(Var::Level, 6);
+        log.switch_script.insert(
+            "RetryReview".into(),
+            vec![
+                vec![(Switch::LeftWithCarry, true)],
+                vec![(Switch::LeftWithCarry, false)],
+            ],
+        );
+        log.script
+            .insert("ScoreStage".into(), vec![vec![(Var::TotalA8, 40)]]);
+        arcade_event(&mut log).unwrap();
+        assert_eq!(count(&log, "Race"), 2);
+        assert_eq!(count(&log, "LevelEnd"), 2);
+        assert_eq!(count(&log, "RetryReview"), 2);
+        // The same level from its first stage, its totals begun again.
+        assert_eq!(log.get(Var::Level), 6);
+        assert_eq!(log.get(Var::TotalA8), 0);
+        assert!(log.flag(Switch::EventOver));
+    }
+
+    #[test]
+    fn a_level_of_one_drive_is_one_race() {
+        let mut log = Log {
+            stages: Some(1),
+            ..Log::default()
+        };
+        log.set(Var::Level, 6);
+        arcade_event(&mut log).unwrap();
+        assert_eq!(count(&log, "Race"), 1);
+        assert_eq!(count(&log, "StageReview"), 0);
+        assert_eq!(count(&log, "CheckLevelScore"), 1);
+        assert_eq!(count(&log, "LevelEnd"), 1);
+        assert!(log.flag(Switch::EventOver));
     }
 
     #[test]

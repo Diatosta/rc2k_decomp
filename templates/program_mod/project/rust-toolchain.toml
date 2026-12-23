@@ -1,0 +1,5 @@
+# The Rust version the game's programs are built and tested with, and the WebAssembly target.
+# rustup installs both the first time cargo runs in this folder.
+[toolchain]
+channel = "1.100.0"
+targets = ["wasm32-unknown-unknown"]

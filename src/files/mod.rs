@@ -3,6 +3,7 @@
 //! system it runs on (`resolve_path`) and offers the ways the game reads a file: whole, packed
 //! (`read_packed_file`), or through a small buffered stream.
 
+pub(crate) mod capped_read;
 pub(crate) mod close_stream;
 pub(crate) mod copy_file;
 pub(crate) mod damaged_data;
@@ -13,6 +14,7 @@ pub(crate) mod file_exists;
 pub(crate) mod file_size;
 pub(crate) mod handle;
 pub(crate) mod instance;
+pub(crate) mod mod_overlay;
 pub(crate) mod numbered_path;
 pub(crate) mod open_stream;
 pub(crate) mod read_file;
@@ -58,6 +60,34 @@ pub fn host_path(path: &[u8]) -> std::path::PathBuf {
     match instance::path(path) {
         Some(own) => host_path_of(&own),
         None => host_path_of(path),
+    }
+}
+
+/// The whole file the game opens as `resolved` (a path from `resolve_path`, without its NUL):
+/// out of the mod's archive when a mod in force holds it there, else from the disk.
+pub fn read_game_file(resolved: &[u8]) -> Result<Vec<u8>, String> {
+    match crate::mods::read_archived(resolved) {
+        Some(inside) => inside,
+        None => std::fs::read(host_path(resolved)).map_err(|e| e.to_string()),
+    }
+}
+
+/// Whether `e` says that no file answers to the path (none of that name, or a part of the path
+/// that is no folder), as against a file that is there and could not be opened or read.
+pub fn is_no_such_file(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
+/// Where `resolved` is, for a log line or a message: the disk path, or the archive's path
+/// inside it for a file in a mod's archive.
+pub fn shown_path(resolved: &[u8]) -> String {
+    if crate::mods::read_archived_is(resolved) {
+        ansi_text(resolved)
+    } else {
+        host_path(resolved).to_string_lossy().into_owned()
     }
 }
 

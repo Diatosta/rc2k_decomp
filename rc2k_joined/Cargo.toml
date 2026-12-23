@@ -1,0 +1,22 @@
+[package]
+name = "rc2k_joined"
+version = "0.1.0"
+edition = "2024"
+description = "The connected rally's road builder: the stages' files in, one joined course out. Pure (no platform, no I/O); built for the host and for wasm32."
+
+[dependencies]
+# The road kit: the stage's look, the cross-sections, the course file's reading.
+rc2k_roadkit = { path = "../rc2k_roadkit" }
+# The records a course builder's result is made of (`program`).
+rc2k_program = { path = "../rc2k_program", default-features = false }
+# The joins file (TOML text).
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1.1", features = ["preserve_order"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rc2k_roadkit = { path = "../rc2k_roadkit", features = ["test-support"] }
+# The packed files the probes read (`rc2k_core::files::packed`).
+rc2k_core = { path = "../rc2k_core" }

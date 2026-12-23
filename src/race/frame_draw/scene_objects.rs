@@ -11,6 +11,7 @@ use crate::race::work_store::RaceWorkReads;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::polygon_work_store::FilterSwitches;
 use crate::scene::polygon_work_store::Sides;
+use rc2k_core::race::car_def::MAX_CARS;
 use rc2k_core::scene::lamps::LightKind;
 use rc2k_core::scene::polygon_mode::PolygonMode;
 use rc2k_core::words::optional_from_word;
@@ -345,7 +346,7 @@ pub(super) fn light_pair(
     let lights = ctx
         .reads
         .light_records
-        .read(|l| l.records.get(record).map(|r| r.lights))
+        .read(|l| l.record(record as u32).map(|r| r.lights))
         .ok_or(BadInput("a light record past the 34 models'"))?;
     // `at` counts from the record's start; the lights lie from byte 0xA4 and every pair is inside.
     let first = (at as usize).wrapping_sub(0xA4) / 4;
@@ -389,7 +390,8 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
         return Ok(());
     }
     let kind = ctx.reads.frame_cars.car(car)?.car_kind;
-    let valid = kind < 0x22 && race.kind_tables().kind_shows_parts[kind as usize] != 0;
+    let valid =
+        (kind as usize) < MAX_CARS && race.kind_tables().kind_shows_parts[kind as usize] != 0;
     if valid {
         if !crate::math::x87::below_or_unordered(
             ctx.reads.frame_cars.car(car)?.electrics_damage,
@@ -401,9 +403,13 @@ pub fn car_light_flares(ctx: &DrawCtx, car: usize) -> Result<(), Refused> {
         ctx.view.cars.borrow_mut().parts_present = present;
         // A second test of the same kind follows; it can never fail here.
     }
-    // The kind held to 0 ..= 0x21 (by sign), through the kind tables' `kind_light_records`.
-    let index = race.kind_tables().kind_light_records[(kind as i32).clamp(0, 0x21) as usize];
-    // The table is the image's and nothing writes it: its entries are 0 .. 33, the 34 records'.
+    // The kind held to the cars of the tables (by sign), through the kind tables'
+    // `kind_light_records`.
+    let index =
+        race.kind_tables().kind_light_records[(kind as i32).clamp(0, MAX_CARS as i32 - 1) as usize];
+    // The entries are 0 .. 33, the 34 records' (a car's own, or its model's).
+    // The cars with special lights are the game's: a new car has its model's.
+    let kind = crate::race::active_cars::model_of(kind);
     let record = index as usize;
     ctx.view.light.borrow_mut().view_kind = 1u32;
     ctx.view.light.borrow_mut().light_kind = LightKind::Car;

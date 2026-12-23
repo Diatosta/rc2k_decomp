@@ -1,0 +1,12 @@
+id = "dep_test"
+name = "Dependent test"
+version = "1.0.0"
+author = "Sample"
+description = "A test mod that depends on the connected rally and has its own course builder (a copy of the connected builder): its rally gets the connected rolling progress bar and debug section, the game's stages do not."
+game = ">= 0.1"
+depends = { connected = ">= 1.0" }
+
+[[programs]]
+file = "programs/connected_builder.wasm"
+api = 1
+kind = "course_builder"

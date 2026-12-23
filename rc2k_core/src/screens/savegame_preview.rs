@@ -33,6 +33,8 @@ const CAR_X: i32 = 0x18B;
 /// Where "nothing" is written in place of the two sprites.
 const NO_FLAG_X: i32 = 0xB8;
 const NO_CAR_X: i32 = 0x1A1;
+/// The widest the title line may be, from its start to past the last column of numbers.
+pub const TITLE_WIDEST: i32 = 0x2E6 - LEFT_X;
 /// "-": where there is no value.
 const NOTHING: u32 = 0x57A;
 /// "n/d": where there is no name.
@@ -163,6 +165,89 @@ pub fn details<S: Screen<Font = Font, Work = Work>>(
     Ok(last.too_wide)
 }
 
+/// A player's row of a program's saved state (the load screen's Mods pages), as the panel shows
+/// it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedRow {
+    /// The name, in the game's characters.
+    pub name: Vec<u8>,
+    /// The flag's nationality; none draws "-" in its place.
+    pub nation: Option<u32>,
+    /// The car's sprite number (`car_glyph`'s); none draws "-" in its place.
+    pub car: Option<u32>,
+    /// The places under the rally heading (class, overall) and the championship's (class,
+    /// overall); 0 draws "-".
+    pub places: [u32; 4],
+}
+
+/// The panel of a program's saved state: the frame, the title line `title` (made to fit, in the
+/// game's characters), then a row for each player as `details` draws a saved car's (flag, name,
+/// car, the four places, "-" where there is none); the rows past the players are an empty slot's
+/// ("n/d" and "-"). Returns the last text's `too_wide`.
+pub fn saved_state<S: Screen<Font = Font, Work = Work>>(
+    s: &mut S,
+    title: &[u8],
+    players: &[SavedRow],
+) -> Result<bool, S::Error> {
+    frame(s)?;
+    s.line(Font::Title, title, LEFT_X, TITLE_Y)?;
+    let mut last = Drawn::default();
+    for (row, y) in ROWS.into_iter().enumerate() {
+        let Some(player) = players.get(row) else {
+            s.string(Font::Rows, NO_ENTRY, NAME_X, y)?;
+            for x in [NO_FLAG_X, NO_CAR_X].into_iter().chain(NUMBER_COLUMNS) {
+                last = s.string(Font::Rows, NOTHING, x, y)?;
+            }
+            continue;
+        };
+        match player.nation {
+            Some(nation) => s.sprite(flag_glyph(nation), FLAG_X, y)?,
+            None => {
+                s.string(Font::Rows, NOTHING, NO_FLAG_X, y)?;
+            }
+        }
+        s.line(Font::Rows, &player.name, NAME_X, y)?;
+        match player.car {
+            Some(car) => s.sprite(car_glyph(car), CAR_X, y)?,
+            None => {
+                s.string(Font::Rows, NOTHING, NO_CAR_X, y)?;
+            }
+        }
+        for (place, x) in player.places.into_iter().zip(NUMBER_COLUMNS) {
+            last = if place == 0 {
+                s.string(Font::Rows, NOTHING, x, y)?
+            } else {
+                s.line(Font::Rows, &decimal(place, Pad::None), x, y)?
+            };
+        }
+    }
+    Ok(last.too_wide)
+}
+
+/// A text cut to fit: the whole of `text` when `fits` says it fits, else as much of its start as
+/// fits with "..." after it (at least its first character). `fits` measures in the screen's
+/// font; it says why it cannot when it cannot.
+pub fn fitted<E>(
+    text: &[u8],
+    mut fits: impl FnMut(&[u8]) -> Result<bool, E>,
+) -> Result<Vec<u8>, E> {
+    if text.is_empty() || fits(text)? {
+        return Ok(text.to_vec());
+    }
+    let mut keep = text.len();
+    loop {
+        keep -= 1;
+        while keep > 1 && text[keep - 1] == b' ' {
+            keep -= 1;
+        }
+        let mut cut = text[..keep].to_vec();
+        cut.extend_from_slice(b"...");
+        if keep <= 1 || fits(&cut)? {
+            return Ok(cut);
+        }
+    }
+}
+
 /// What the load page's preview shows for the highlighted item: above 10 no slot (the empty
 /// panel; none remembered), else slot page x 10 + item - 1, read when it is not the
 /// one remembered.
@@ -244,6 +329,54 @@ mod tests {
         fn fatal(&mut self, _: u32, m: &'static str) -> Invalid {
             Invalid(m)
         }
+    }
+
+    #[test]
+    fn a_saved_state_shows_its_players_and_empty_rows_past_them() {
+        let mut s = Record::default();
+        let players = [
+            SavedRow {
+                name: b"Ana".to_vec(),
+                nation: Some(4),
+                car: Some(0x18),
+                places: [2, 0, 1, 7],
+            },
+            SavedRow {
+                name: b"Rui".to_vec(),
+                nation: None,
+                car: None,
+                places: [0; 4],
+            },
+        ];
+        assert!(saved_state(&mut s, b"Moor Rally 2/3", &players).unwrap());
+        assert_eq!(s.0[7], "Title \"Moor Rally 2/3\\0\" 0x8f 0x161");
+        for drawn in [
+            "sprite 0x20 0xaf 0x193",
+            "Rows \"Ana\\0\" 0xd6 0x193",
+            "sprite 0x5d 0x18b 0x193",
+            "Rows \"2\\0\" 0x1d0 0x193",
+            "Rows s57a 0x215 0x193",
+            "Rows \"7\\0\" 0x2b6 0x193",
+            "Rows s57a 0xb8 0x1ac",
+            "Rows s57a 0x1a1 0x1ac",
+            "Rows s57a 0x2b6 0x1ac",
+            "Rows s578 0xd6 0x1c5",
+            "Rows s57a 0x2b6 0x1de",
+        ] {
+            assert!(s.0.contains(&drawn.to_string()), "{drawn}: {:?}", s.0);
+        }
+        // The frame, the title, then seven texts a row.
+        assert_eq!(s.0.len(), 7 + 1 + 4 * 7);
+    }
+
+    #[test]
+    fn a_text_too_wide_is_cut_with_dots() {
+        let narrow = |most: usize| move |t: &[u8]| Ok::<_, ()>(t.len() <= most);
+        assert_eq!(fitted(b"Moor Rally", narrow(20)).unwrap(), b"Moor Rally");
+        assert_eq!(fitted(b"Moor Rally", narrow(8)).unwrap(), b"Moor...");
+        // A space before the cut is no letter worth keeping.
+        assert_eq!(fitted(b"Moor Rally", narrow(7)).unwrap(), b"Moor...");
+        assert_eq!(fitted(b"Moor Rally", narrow(0)).unwrap(), b"M...");
     }
 
     #[test]

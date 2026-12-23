@@ -13,7 +13,7 @@
 //!   refused.
 //!
 //! The lock goes through `Surfaces`, which the platform answers with
-//! textures of its own. Refuses a texture of 0x140 or more, a record without its format, more than
+//! textures of its own. Refuses a texture past the pool, a record without its format, more than
 //! nine levels, a picture that halves to nothing, and what `ready_picture` refuses; a refusal after
 //! the picture was changed leaves it changed.
 
@@ -59,6 +59,7 @@ pub fn upload_texture_picture(
     pixels: u32,
     width: u32,
     height: u32,
+    ready: bool,
     surfaces: &mut dyn Surfaces,
     gfx: &crate::gfx::owner::Gfx,
 ) -> Result<(), Refused> {
@@ -72,7 +73,9 @@ pub fn upload_texture_picture(
     {
         let _preparing =
             crate::logfile::load_times::scope(crate::logfile::load_times::Category::TexturePrepare);
-        ready_picture(&record, pixels, width, height, gfx)?;
+        if !ready {
+            ready_picture(&record, pixels, width, height, gfx)?;
+        }
     }
     let apart = halvings_apart(
         gfx,

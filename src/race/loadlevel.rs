@@ -156,6 +156,11 @@ fn begin_level(
     if [0x1F, 0x22, 0x51].contains(&race.shared.vars().stage_number) {
         direction ^= 1;
     }
+    // A built course is built already running the way it is driven, so the engine runs it as a
+    // forwards stage.
+    if crate::race::program_course::is_active() {
+        direction = 0;
+    }
     race.shared.work_mut().stage_direction = direction;
     race.course.set_in_race(true);
     crate::scene::workers::set_game_part_racing(&scene.scratch, true);
@@ -269,13 +274,21 @@ fn load_objects_and_map(
     // loadgamemap.
     s.log(Word::LoadGameMap);
     s.indent(3);
-    let game_map = crate::race::game_map::load_game_map(
-        &race.frame,
-        &scene.path_text(texts::MAP_PATH),
-        &scene.path_text(texts::MAP_KEY),
-        system,
-        gfx,
-    )?;
+    // A course a program built has the map of its own, for the whole course; one that should have
+    // one and has none is told, and raced with the first stage's.
+    crate::race::program_course::tell_race_map();
+    let built_map = crate::race::program_course::built().and_then(|b| b.result.parts.map.clone());
+    let game_map = if let Some(map) = built_map {
+        crate::race::game_map::loaded_from_built(&map, gfx)?
+    } else {
+        crate::race::game_map::load_game_map(
+            &race.frame,
+            &scene.path_text(texts::MAP_PATH),
+            &scene.path_text(texts::MAP_KEY),
+            system,
+            gfx,
+        )?
+    };
     crate::race::game_map::store_game_map(race, game_map)?;
     s.mark(0x5A)?;
     s.indent(-3);
@@ -400,12 +413,22 @@ fn finish_level(
         )?;
         s.step(
             Word::InitPaceNotes,
-            &mut || crate::race::init_pace_notes::init_pace_notes(race),
+            &mut || {
+                // A mod stage's own notes go into the route's slots the tables are made from.
+                crate::race::pace_file::apply(race)?;
+                crate::race::init_pace_notes::init_pace_notes(race)?;
+                crate::remote::pace_groups(&race.physics.pace());
+                Ok(())
+            },
             None,
         )?;
+        // The course's sections, if it has them: the overlay's parts follow them.
+        crate::race::sections::set_up(race)?;
         s.log(Word::InitOverlay);
         s.indent(3);
         crate::race::init_overlay::init_overlay(race, scene)?;
+    } else {
+        crate::race::sections::clear();
     }
     use crate::scene::find_object_of_kind::find_object_of_kind;
     let mut marker = find_object_of_kind(0x7A, scene);

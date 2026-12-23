@@ -59,6 +59,7 @@ pub fn set_up_device(
         &car.bindings[10],
         &car.bindings[11],
     ];
+    input.forget_in_use(number);
     // The reading flag and the bindings.
     device.record.reading = false;
     device.record.keys = [0; rc2k_core::input::profile::ACTIONS];

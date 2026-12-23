@@ -15,8 +15,8 @@ use crate::scene::matrix::{
 fn axles(race: &Race, model: u32) -> Result<Option<[u32; 5]>, BadInput> {
     let axles = race
         .light_records()
-        .read(|l| l.records.get(model as usize).map(|record| record.axles))
-        .ok_or(BadInput("a car model past the 34 records"))?;
+        .read(|l| l.record(model).map(|record| record.axles))
+        .ok_or(BadInput("a car model past the light records"))?;
     let record: [u32; 5] = std::array::from_fn(|k| axles[k]);
     Ok(rc2k_core::race::car_parts::axles(record, GROUND_DROP))
 }
@@ -45,7 +45,7 @@ fn car_part_matrices(
     let mut c = race.shared.race_car_mut(car)?;
     let block_number = race.shared.work().block_number(car)?;
     let p = race.frame.cars.car(block_number)?;
-    let Some(ax) = axles(race, p.car_kind)? else {
+    let Some(ax) = axles(race, crate::race::active_cars::shape_of(p.car_kind))? else {
         return Err(BadInput("a car model whose axle scaling would fault").into());
     };
     let mut shown = loaded(p.engine_speed);

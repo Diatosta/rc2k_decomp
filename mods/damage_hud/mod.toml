@@ -1,0 +1,18 @@
+id = "damage_hud"
+name = "Damage HUD"
+version = "1.1.0"
+author = "Sample"
+description = "A small top-down car above the rev dial: its parts go from green to yellow to red as they are damaged."
+default_language = "en"
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/damage_hud.wasm"
+api = 1
+kind = "interface"
+
+[[hud_pieces]]
+id = "damage"
+name = "Car damage"
+per_player = true
+default_on = true

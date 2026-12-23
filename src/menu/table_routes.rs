@@ -151,7 +151,7 @@ use crate::service::load_setup_values;
 use crate::service::next_setup_page;
 use crate::service::toggle_repair_choice;
 use crate::text::draw_text::GameCanvas;
-use rc2k_core::menu::tables::{ItemFn, ScreenFn};
+use rc2k_core::menu::tables::{EventStart, ItemFn, ScreenFn};
 
 /// Runs item function `f` with what the item hands it (`c`).
 pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
@@ -175,11 +175,20 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::DefaultControls => axes_items::reset_to_default_controls(o),
         ItemFn::AxesLoop => player_axes_loop::run(o),
         ItemFn::AdvancedLoop => crate::menu::advanced_loop::run(o),
+        ItemFn::ModsLoop => crate::menu::advanced_loop::run_mods(o),
         ItemFn::SaveCodeLoop => crate::save_code::page::run(o),
         ItemFn::AdvancedStep { row, up } => crate::menu::advanced_items::step(o, row, up),
         ItemFn::ApplyAdvanced => crate::menu::advanced_items::apply(o),
-        ItemFn::AdvancedTurnPage => crate::menu::advanced_items::turn_page(),
-        ItemFn::DeleteSavedData => crate::menu::advanced_items::delete_saved_data(o),
+        ItemFn::AdvancedTurnPage => crate::menu::advanced_items::turn_page(o),
+        ItemFn::AdvancedScreen { up } => {
+            crate::menu::program_page::step_screen(up);
+            Ok(())
+        }
+        ItemFn::AdvancedPart { up } => {
+            crate::menu::advanced_items::step_mods_part(o, up);
+            Ok(())
+        }
+        ItemFn::AdvancedChoose { row } => crate::menu::advanced_items::choose(o, row),
         ItemFn::TurnControlsPage => {
             axes_items::turn_controls_page(
                 &menus.screens.controls,
@@ -197,6 +206,14 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             player_actions::player_car_specs(menus, u32::from(n), &Entry::new(o))
         }
         ItemFn::ArcadeLevel(level) => arcade_levels::arcade_level(o, u32::from(level)),
+        ItemFn::ModArcade => arcade_levels::mod_arcade(o),
+        ItemFn::ModRallyMode => crate::menu::rally_modes::pick_entry(o),
+        // A program's choice of players takes the number instead of starting the game's rally.
+        ItemFn::StartEvent(EventStart::SingleRally, seats)
+            if crate::menu::program_screen::players_taken(o, seats) =>
+        {
+            Ok(())
+        }
         ItemFn::StartEvent(event, seats) => start_events::start_event_item(o, event, seats),
         ItemFn::FlipCodriver => flip_codriver::flip_codriver(menus, data).map(|_| ()),
         ItemFn::BeginPlayerName => begin_player_name::begin_player_name(menus, data).map(|_| ()),
@@ -255,11 +272,19 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             toggle_repair_choice::toggle_repair_choice(menus, data).map(|_| ())
         }
         ItemFn::NextScoresPage => {
-            player_actions::next_scores_page(&menus.tables);
+            player_actions::next_scores_page(
+                &menus.tables,
+                o.system.records().stage_tables().mod_rally_count()
+                    + crate::programs::series_scores::count(),
+            );
             Ok(())
         }
         ItemFn::PreviousScoresPage => {
-            player_actions::previous_scores_page(&menus.tables);
+            player_actions::previous_scores_page(
+                &menus.tables,
+                o.system.records().stage_tables().mod_rally_count()
+                    + crate::programs::series_scores::count(),
+            );
             Ok(())
         }
         ItemFn::SavegamePage { up, using } => {
@@ -355,6 +380,10 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             crate::hud::box_ratio::step(matches!(f, ItemFn::NextHudBox));
             Ok(())
         }
+        ItemFn::PreviousGpu | ItemFn::NextGpu => {
+            crate::render::gpu_choice::step(matches!(f, ItemFn::NextGpu));
+            Ok(())
+        }
         ItemFn::PreviousWindowMode | ItemFn::NextWindowMode => {
             use crate::platform::window_mode as wm;
             wm::set(wm::get().step(matches!(f, ItemFn::NextWindowMode)));
@@ -373,6 +402,12 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::ToggleEngineVibration => axes_items::toggle_engine_vibration(o),
         ItemFn::ToggleRainAndSnow => crate::menu::advanced_items::toggle_rain_and_snow(o),
         ItemFn::ReplayItemC => replay_items::replay_item_c(race, o),
+        // A program's review offers the replay only of a race the program ran.
+        ItemFn::ReplayItemA | ItemFn::ReplayItemB
+            if crate::menu::program_screen::review_replay_refused(o) =>
+        {
+            Ok(())
+        }
         ItemFn::ReplayItemB => replay_items::replay_item_b(race, o),
         ItemFn::ReplayItemA => replay_items::replay_item_a(race, o),
         ItemFn::ToggleCaptionChoice => player_actions::toggle_caption_choice(
@@ -398,9 +433,18 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         }
         ItemFn::Nothing => Ok(()),
         ItemFn::GoBack => {
+            // A page of a mod's pages goes one page back, as Escape does; any other screen leaves.
+            if crate::menu::advanced_items::escape_goes_back(o)? {
+                return Ok(());
+            }
+            // A program's stage choice takes the stage shown.
+            if crate::menu::program_screen::stage_taken(o) {
+                return Ok(());
+            }
             go_back::go_back(menus);
             Ok(())
         }
+        ItemFn::ChooseCar => crate::menu::car_picker::choose(o),
         ItemFn::LeaveWithCarry => {
             player_actions::leave_with_carry(menus);
             Ok(())
@@ -450,6 +494,8 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
             Ok(())
         }
         ItemFn::InGameOptionsLoop => in_game_options_loop::run(o),
+        // A program's review leaves where the program goes on, without the game's question.
+        ItemFn::AskToLeave if crate::menu::program_screen::review_left(o) => Ok(()),
         ItemFn::AskToLeave => {
             ask_to_leave::ask_to_leave(menus);
             Ok(())
@@ -459,19 +505,38 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::VisualOptionsLoop => visual_options_loop::run(o),
         ItemFn::AdvancedAudioLoop => advanced_audio_loop::run(o),
         ItemFn::SimpleSelectPlayersLoop => simple_select_players_loop::run(o),
+        // A program's stage choice turns through its own rallies.
+        ItemFn::SwitchStageGroup if crate::menu::program_screen::stage_choice_open() => {
+            crate::menu::program_screen::switch_choice_set(o)
+        }
+        ItemFn::NextStageSub | ItemFn::PreviousStageSub
+            if crate::menu::program_screen::stage_choice_open() =>
+        {
+            crate::menu::program_screen::step_choice_rally(o, f == ItemFn::NextStageSub)
+        }
         ItemFn::SwitchStageGroup => switch_stage_group::run(o),
         ItemFn::NextStageSub => {
-            stage_choice::next_stage_sub(menus, &mut || stage_choice::draw_stage_map(o))
+            stage_choice::next_stage_sub(menus, stage_choice::rallies_in_group(o), &mut || {
+                stage_choice::keep_number_within(o);
+                stage_choice::draw_stage_map(o)
+            })
         }
         ItemFn::PreviousStageSub => {
-            stage_choice::previous_stage_sub(menus, &mut || stage_choice::draw_stage_map(o))
+            stage_choice::previous_stage_sub(menus, stage_choice::rallies_in_group(o), &mut || {
+                stage_choice::keep_number_within(o);
+                stage_choice::draw_stage_map(o)
+            })
         }
         ItemFn::NextStageNumber => {
-            stage_choice::next_stage_number(menus, &mut || stage_choice::draw_stage_map(o))
+            stage_choice::next_stage_number(menus, stage_choice::stages_of_choice(o), &mut || {
+                stage_choice::draw_stage_map(o)
+            })
         }
-        ItemFn::PreviousStageNumber => {
-            stage_choice::previous_stage_number(menus, &mut || stage_choice::draw_stage_map(o))
-        }
+        ItemFn::PreviousStageNumber => stage_choice::previous_stage_number(
+            menus,
+            stage_choice::stages_of_choice(o),
+            &mut || stage_choice::draw_stage_map(o),
+        ),
         ItemFn::ArcadeSelectLevelLoop => arcade_select_level_loop::run(o),
         ItemFn::StartArcade => item_actions::start_arcade(o),
         ItemFn::TimeTrialSelectPlayersLoop => time_trial_select_players_loop::run(o),
@@ -479,34 +544,12 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ItemFn::ViewBestTimesLoop => view_best_times_loop::run(o),
         ItemFn::ViewCoursesLoop => view_courses_loop::run(o),
         ItemFn::ViewBestScoresLoop => view_best_scores_loop::run(o),
-        ItemFn::PreviousStageRows => stage_rows::step_rows(
-            &menus.play.champ_view,
-            &menus.screens.event,
-            &menus.text_buffers,
-            false,
-            false,
-        ),
-        ItemFn::NextStageRows => stage_rows::step_rows(
-            &menus.play.champ_view,
-            &menus.screens.event,
-            &menus.text_buffers,
-            false,
-            true,
-        ),
-        ItemFn::PreviousStageRowsOf90 => stage_rows::step_rows(
-            &menus.play.champ_view,
-            &menus.screens.event,
-            &menus.text_buffers,
-            true,
-            false,
-        ),
-        ItemFn::NextStageRowsOf90 => stage_rows::step_rows(
-            &menus.play.champ_view,
-            &menus.screens.event,
-            &menus.text_buffers,
-            true,
-            true,
-        ),
+        ItemFn::PreviousStageRows | ItemFn::PreviousStageRowsOf90 => {
+            stage_rows::step_rows(&menus.play.champ_view, &menus.text_buffers, false)
+        }
+        ItemFn::NextStageRows | ItemFn::NextStageRowsOf90 => {
+            stage_rows::step_rows(&menus.play.champ_view, &menus.text_buffers, true)
+        }
         ItemFn::RallyResults => rally_results::rally_results(
             &data.cars,
             &menus.screens,
@@ -523,14 +566,38 @@ pub(super) fn item_fn(o: Owners<'static>, f: ItemFn) -> Result<(), Refused> {
         ),
         ItemFn::NewSimulationIfUnlocked => item_actions::new_simulation_if_unlocked(o),
         ItemFn::NewSimulationLoop => new_simulation_loop::run(o),
-        ItemFn::NetworkSettingsItem => settings_loop::settings_loop(o),
-        ItemFn::JoinNetworkGame => {
+        ItemFn::NetworkSettingsItem => network_screen(o, "configure", settings_loop::settings_loop),
+        ItemFn::JoinNetworkGame => network_screen(o, "join", |o| {
             start_link::start_link(o, rc2k_core::net::screens::LinkMode::Join)
-        }
-        ItemFn::HostNetworkGame => {
+        }),
+        ItemFn::HostNetworkGame => network_screen(o, "host", |o| {
             start_link::start_link(o, rc2k_core::net::screens::LinkMode::Host)
-        }
+        }),
     }
+}
+
+/// A network screen the menu's item opens: it acts on a new press, not on the Enter that opened
+/// it, and the menu does not take that Enter (or its repeats) as one that opens the screen again
+/// when the screen ends (a failed join ends at once). Entry and exit go in the log.
+fn network_screen(
+    o: Owners<'static>,
+    name: &str,
+    run: impl FnOnce(Owners<'static>) -> Result<(), Refused>,
+) -> Result<(), Refused> {
+    crate::program_log::log(&format!(
+        "menu: the network {name} screen opens ({})",
+        crate::shell::events::pad_report()
+    ));
+    crate::system::pause::release_confirm(o);
+    let result = run(o);
+    // The screens ran loops of their own, through a race maybe: no button is left held.
+    crate::shell::events::reset_menu_pad();
+    crate::program_log::log(&format!(
+        "menu: the network {name} screen ends ({})",
+        crate::shell::events::pad_report()
+    ));
+    crate::system::pause::release_confirm(o);
+    result
 }
 
 /// Runs screen function `f` (the draw lists' and the frames'; it takes nothing).
@@ -622,6 +689,7 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             o.string_owners(),
             &menus.lists,
             &menus.tables.pages,
+            &o.system.records().stage_tables(),
             &menus.text_buffers,
         )
         .map(|_| ()),
@@ -702,6 +770,11 @@ pub(super) fn screen_fn(o: Owners<'static>, f: ScreenFn) -> Result<(), Refused> 
             &o.saves.best_tables,
         )
         .map(|_| ()),
+        ScreenFn::DrawPageRing => crate::menu::page_ring::draw(o),
+        ScreenFn::DrawProgramScreen => {
+            crate::screens::program_screen::draw(o, &mut GameCanvas::new(o.gfx))
+        }
+        ScreenFn::DrawCarNote => crate::menu::car_picker::draw(o, &mut GameCanvas::new(o.gfx)),
         ScreenFn::DrawCarFigures => {
             draw_car_figures::draw_car_figures(o, &mut GameCanvas::new(o.gfx)).map(|_| ())
         }

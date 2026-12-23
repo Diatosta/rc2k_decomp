@@ -1,0 +1,23 @@
+[package]
+name = "{{program}}"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The program of the mod `{{id}}`: a WebAssembly module the game runs in a sandbox.
+
+[lib]
+crate-type = ["cdylib"]
+
+# The one dependency: the game's API for programs. Anything added here must build for
+# wasm32-unknown-unknown.
+[dependencies]
+rc2k_program = "{{crate_version}}"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+
+# The project is its own workspace, wherever its folder is put.
+[workspace]

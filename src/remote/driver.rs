@@ -12,10 +12,12 @@
 //! <id> joy axis <n> <value>          its axis n set (-32768 .. 32767)
 //! <id> joy button <n> <0|1>          its button n let go or pressed
 //! <id> joy detach                    the stick unplugged
+//! <id> gamepad attach|axis|button|detach   a stand-in gamepad in SDL's standard layout, set the same way
 //! <id> shot <name>                   the next frame to <name>.raw, BGRA; answers its size
 //! <id> window <w> <h>                the window's size set (its frames are shown scaled in it)
 //! <id> wshot <name>                  the window's own pixels (what the player sees) to <name>.raw, BGRA
 //! <id> state                         frames, race flag, menu, highlighted item
+//! <id> follow ...                    the car driven along a path (`follow.rs`)
 //! <id> quit                          as closing the window
 //! ```
 //!
@@ -31,6 +33,7 @@
 //! picture is the same from run to run (the picture check, `scratchpad/shots.sh`).
 
 use crate::gfx::owner::Gfx;
+use crate::memory::plain_floats::FloatRow;
 use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use crate::platform::ffi::sdl_input;
@@ -268,6 +271,43 @@ pub fn stick_at_start() {
     }
 }
 
+/// The stand-in gamepad (`gamepad attach`): its id and its handle, open for setting its values.
+static GAMEPAD: Mutex<Option<(sdl_input::JoystickId, sdl_input::Joystick)>> = Mutex::new(None);
+
+/// The stand-in gamepad's commands: `attach`, `axis n v`, `button n 0|1`, `detach` (SDL's gamepad
+/// axis and button numbers; a trigger rests at -32768).
+fn gamepad(words: &[&str]) -> Option<String> {
+    let mut held = GAMEPAD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match words {
+        ["attach"] if held.is_none() => {
+            let id = sdl_input::attach_virtual_gamepad(0x1209, 0x5254, c"Stand-in gamepad")?;
+            let joystick = sdl_input::Joystick::open(id)?;
+            *held = Some((id, joystick));
+            Some("ok".to_string())
+        }
+        ["axis", n, value] => {
+            let (_, joystick) = held.as_ref()?;
+            joystick
+                .set_virtual_axis(n.parse().ok()?, value.parse().ok()?)
+                .then(|| "ok".to_string())
+        }
+        ["button", n, down @ ("0" | "1")] => {
+            let (_, joystick) = held.as_ref()?;
+            joystick
+                .set_virtual_button(n.parse().ok()?, *down == "1")
+                .then(|| "ok".to_string())
+        }
+        ["detach"] => {
+            let (id, joystick) = held.take()?;
+            drop(joystick);
+            sdl_input::detach_virtual_stick(id).then(|| "ok".to_string())
+        }
+        _ => None,
+    }
+}
+
 fn stick(words: &[&str]) -> Option<String> {
     let mut held = STICK
         .lock()
@@ -346,6 +386,53 @@ fn set_driven_time_left(race: &Race, course: &Course, value: u32) {
     }
 }
 
+/// Sets the driven car's stage time (hundredths of a second, the race clock the HUD shows).
+fn set_driven_stage_time(race: &Race, course: &Course, value: u32) {
+    let viewed = crate::race::blocks_store::CarBlocks::index_of(race.shared.view().view_blocks[0]);
+    match viewed {
+        Some(n) if course.in_race() => race.car_blocks_mut().cars[n].stage_time = value,
+        _ => race.shared.car_mut().stage_time = value,
+    }
+}
+
+/// The course faces the car has touched (the lit list), one per `;`: the face (and how often it is
+/// listed), its object slot,
+/// the object's kind and that kind's contact kind, the moving bytes (turn 9, 0x11 count, 0x12 way,
+/// 0x13 tilt) and the offset the face has been moved by (x, z, whole units); for the checks of what
+/// a touch does to each kind of object.
+fn lit_faces(o: &Owners<'static>, course: &Course) -> String {
+    use crate::race::course_places::face_field;
+    let race = o.race;
+    let count = race.physics.lit_faces.borrow().count.min(0x100);
+    let listed: Vec<u32> = race.physics.lit_faces.borrow().faces[..count as usize].to_vec();
+    let mut lines = Vec::new();
+    // A face a car stays in is listed again every step: each is told once, with how often.
+    let mut told: Vec<u32> = Vec::new();
+    for &face in &listed {
+        if told.contains(&face) {
+            continue;
+        }
+        told.push(face);
+        let times = listed.iter().filter(|&&f| f == face).count();
+        let byte = |at: u32| face_field::<u8>(course.reads(), face, at).unwrap_or(0xFF);
+        let word = |at: u32| face_field::<u32>(course.reads(), face, at).unwrap_or(0) as i32;
+        let slot = u32::from(byte(1));
+        let kind: u32 = o.scene.objects.tables.borrow().object_kind(slot);
+        let contact = crate::scene::polygon::material_run_byte(race.polygon_tables(), kind, 0x1C)
+            .unwrap_or(0xFF);
+        lines.push(format!(
+            "face {face} x{times} slot {slot} kind {kind} contact {contact} turn {} count {} way {} tilt {} moved {:.2},{:.2}",
+            byte(9),
+            byte(0x11),
+            byte(0x12),
+            byte(0x13),
+            f64::from(word(0x30)) / 65536.0,
+            f64::from(word(0x38)) / 65536.0,
+        ));
+    }
+    format!("lit={count} {}", lines.join("; "))
+}
+
 fn state(o: &Owners<'static>, course: &Course) -> String {
     let race = o.race;
     let screens = &o.menus.screens;
@@ -362,7 +449,7 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
         )
     });
     format!(
-        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={}",
+        "renderer={:?} frames={} screen_frames={} race={} menu={:?} item={} focused={} speed={:.0} time={} splits={} finished={} stuck={} checkpoints={} checkpoint={} map={},{} target={},{} near={},{} channels={} mix={} heading={} gear={} box={} driver={} controls={},{},{},{},{},{} matrix={} cars={} shown={} throttle={} wear={:.8},{:.8},{} pos={:.2},{:.2},{:.2} camera={:.2},{:.2},{:.2},{:.2},{:.2} velocity={:.2},{:.2},{:.2} off={},{},{},{} surface={},{},{},{},{} arcade={},{},{},{},{},{}",
         crate::render::running_wish(),
         o.gfx.drawing.draw_surface.frames.get(),
         screen_frames(o.gfx),
@@ -411,6 +498,47 @@ fn state(o: &Owners<'static>, course: &Course) -> String {
             .collect::<Vec<_>>()
             .join(","),
         screens.event.read().shown.car,
+        CAR.input_throttle,
+        // The engine's and the first tyre's wear, and the tyre kind (for the checks of a course's
+        // wear and tyre rules).
+        CAR.engine_damage,
+        CAR.tyre_wears[0],
+        CAR.tyre_kind.map_or(-1, |kind| kind as i32),
+        // The car's place (metres) and velocity, and whether the front, rear, driven and all
+        // wheels are off the ground (for the checks of how a road is driven).
+        f64::from(CAR.position.bits_at(0) as i32) / 65536.0,
+        f64::from(CAR.position.bits_at(1) as i32) / 65536.0,
+        f64::from(CAR.position.bits_at(2) as i32) / 65536.0,
+        // The camera's place (metres), heading and pitch (degrees): what a test puts the editor's
+        // camera at to compare the race's view with the editor's.
+        f64::from(CAR.camera_position[0].to_bits() as i32) / 65536.0,
+        f64::from(CAR.camera_position[1].to_bits() as i32) / 65536.0,
+        f64::from(CAR.camera_position[2].to_bits() as i32) / 65536.0,
+        f64::from(CAR.camera_heading) / 4_294_967_296.0 * 360.0,
+        f64::from(CAR.camera_pitch) / 4_294_967_296.0 * 360.0,
+        CAR.velocity[0],
+        CAR.velocity[1],
+        CAR.velocity[2],
+        u32::from(CAR.front_wheels_off),
+        u32::from(CAR.rear_wheels_off),
+        u32::from(CAR.driven_wheels_off),
+        u32::from(CAR.all_wheels_off),
+        // The surface kind under each of the car's five ground points (the four wheels, then the
+        // centre): 5 is water (for the checks of a ford).
+        CAR.wheel_surface_a[0],
+        CAR.wheel_surface_a[1],
+        CAR.wheel_surface_a[2],
+        CAR.wheel_surface_a[3],
+        CAR.wheel_surface_a[4],
+        // The arcade's figures (for the checks of a level's end): the countdown, the place, the
+        // counters of a car that stands with a failed drive train or out of time, the drive train
+        // failed, and the car's outcome word.
+        CAR.time_left,
+        CAR.mode2_place,
+        CAR.started_stand_timer,
+        CAR.go_stand_timer,
+        u32::from(CAR.damage_failed),
+        CAR.stop_state.word() as i32
     )
 }
 
@@ -429,60 +557,6 @@ fn chat_lines(o: &Owners<'static>) -> String {
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>()
         .join("|")
-}
-
-/// Whether the computer drives the players' cars (`drive on`).
-static AUTODRIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether the computer drives the players' cars, as it drives its own
-/// (`drive::read_car_controls`).
-pub fn autodrive() -> bool {
-    AUTODRIVE.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// The steps without a new checkpoint after which the computer at a player's wheel asks
-/// for the reset (about 10 s), and how long it holds the reset key (the game resets after
-/// 100 steps held while slow, `drive::reset_request`).
-const STALLED_STEPS: u32 = 1000;
-const RESET_HELD_STEPS: u32 = 150;
-
-/// The computer's progress at a player's wheel: the furthest checkpoint, the steps since
-/// it, the steps the reset key is still held.
-static PROGRESS: std::sync::Mutex<(u32, u32, u32)> = std::sync::Mutex::new((0, 0, 0));
-
-/// The keys the computer at a player's wheel adds this step, the car at `checkpoint`: the
-/// reset key (`RESET_KEY`) while it holds it, after `STALLED_STEPS` without progress (the
-/// computer's own reversing does not always free a car, and its fourth switch, which
-/// would ask for more, is read by nothing).
-pub fn autodrive_keys(race: &Race, checkpoint: u32) -> u32 {
-    let mut p = PROGRESS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (best, since, held) = &mut *p;
-    if checkpoint > *best || checkpoint + 50 < *best {
-        // On, or a new stage (the checkpoint far behind).
-        (*best, *since) = (checkpoint, 0);
-    } else {
-        *since += 1;
-    }
-    if *held > 0 {
-        *held -= 1;
-        if *held == 0 {
-            crate::program_log::log(&format!(
-                "remote: the reset key let go at checkpoint {checkpoint} (stage time {})",
-                race.shared.car().stage_time
-            ));
-        }
-        return rc2k_core::drive::controls::RESET_KEY;
-    }
-    if *since >= STALLED_STEPS {
-        crate::program_log::log(&format!(
-            "remote: stalled at checkpoint {checkpoint}: the reset key held"
-        ));
-        (*since, *held) = (0, RESET_HELD_STEPS);
-        return rc2k_core::drive::controls::RESET_KEY;
-    }
-    0
 }
 
 /// How many checkpoints ahead `state`'s target is.
@@ -509,6 +583,46 @@ fn run(o: &Owners<'static>, line: &str) {
             set_driven_time_left(o.race, course, n);
             "ok".to_string()
         }),
+        // The race clock put at a time (in hundredths), so a test can see times past an hour.
+        ("clock", [n]) => n.parse().ok().map(|n: u32| {
+            set_driven_stage_time(o.race, course, n);
+            "ok".to_string()
+        }),
+        // The viewed car hurt, so a test can see its parts come off and its body crumple: the four
+        // parts that fall when hit come off at the coming steps, and the eight octant marks are put
+        // at the given share (0 to 1, default 0.8), `tools/remote.py hurt`.
+        ("hurt", args) if args.len() <= 1 => {
+            let share = args.first().map_or(Some(0.8), |w| w.parse::<f32>().ok());
+            share.filter(|s| (0.0..=1.0).contains(s)).map(|share| {
+                let viewed = crate::race::blocks_store::CarBlocks::index_of(
+                    o.race.shared.view().view_blocks[0],
+                );
+                match viewed {
+                    Some(n) if course.in_race() => {
+                        let mut blocks = o.race.car_blocks_mut();
+                        let car = &mut blocks.cars[n];
+                        crate::physics::drop_hit_parts::force_drops(4);
+                        car.impact_octant_marks = [share; 8];
+                        format!("ok car {} parts {:#x}", car.car_kind, car.parts_present)
+                    }
+                    _ => "error: no race".to_string(),
+                }
+            })
+        }
+        // `ctrl+S`: the key with Ctrl held, as a keyboard's chord.
+        ("key", [chord, tail @ ..]) if chord.to_ascii_lowercase().starts_with("ctrl+") => {
+            let name = &chord["ctrl+".len()..];
+            scancode(name)
+                .zip(scancode("Left_Ctrl"))
+                .map(|(code, ctrl)| {
+                    key(ctrl, true);
+                    key(code, true);
+                    let due = due(tail.first());
+                    pending().releases.push((due, Release::Key(code)));
+                    pending().releases.push((due, Release::Key(ctrl)));
+                    "ok".to_string()
+                })
+        }
         ("key", [name, tail @ ..]) => scancode(name).map(|code| {
             key(code, true);
             // A real keyboard's key also gives SDL's text event, which a pushed key does not: a
@@ -527,6 +641,34 @@ fn run(o: &Owners<'static>, line: &str) {
             crate::input::typed_text::typed_by_keyboard(&words.join(" "));
             Some("ok".to_string())
         }
+        // Text typed at the window as SDL's text event gives it: taken by a field of the debug
+        // window (the stage editor's panel) that is being edited.
+        ("uitext", words) if !words.is_empty() => {
+            sdl_input::push_text_event(&words.join(" "));
+            Some("ok".to_string())
+        }
+        // The mouse at a place of the window, with a button (1 left, 3 right) down or up there.
+        ("mouse", [x, y, tail @ ..]) => {
+            x.parse::<f32>()
+                .ok()
+                .zip(y.parse::<f32>().ok())
+                .and_then(|(x, y)| {
+                    sdl_input::push_mouse_motion_event(x, y);
+                    match tail {
+                        [] => Some("ok".to_string()),
+                        [button, state @ ("down" | "up")] => button.parse::<u8>().ok().map(|b| {
+                            sdl_input::push_mouse_button_event(b, *state == "down", x, y);
+                            "ok".to_string()
+                        }),
+                        _ => None,
+                    }
+                })
+        }
+        // The mouse wheel turned by so many notches (negative: toward the user).
+        ("wheel", [notches]) => notches.parse::<f32>().ok().map(|n| {
+            sdl_input::push_mouse_wheel_event(n);
+            "ok".to_string()
+        }),
         ("down" | "up", [name]) => scancode(name).map(|code| {
             key(code, *command == "down");
             "ok".to_string()
@@ -544,6 +686,7 @@ fn run(o: &Owners<'static>, line: &str) {
             "ok".to_string()
         }),
         ("joy", words) => stick(words),
+        ("gamepad", words) => gamepad(words),
         // The save code page's camera, clipboard: a frame for the stand-in camera (a PGM file),
         // and the clipboard's text set from, or written to, a file.
         ("camframe", [path]) => load_pgm(path).map(|frame| {
@@ -584,6 +727,7 @@ fn run(o: &Owners<'static>, line: &str) {
             return;
         }
         ("state", []) => Some(state(o, course)),
+        ("lit", []) => Some(lit_faces(o, course)),
         // Each race car's checkpoint and place (x, z), for the network bots' checks.
         ("cars", []) => Some(
             race_cars(o.race)
@@ -600,12 +744,152 @@ fn run(o: &Owners<'static>, line: &str) {
                 .collect::<Vec<_>>()
                 .join(" "),
         ),
+        // The player's car's damage words as the race started with them (the 13 the race keeps of
+        // the record's 14: the parts a service repairs, the tyres' last), `tools/remote.py damage`.
+        // The first car's place (metres) in the race, its height too: what the car stands on
+        // (`tools/remote.py carplace`).
+        ("carplace", []) => {
+            let blocks = o.race.car_blocks();
+            let car = &blocks.cars[0];
+            let metres = |k: usize| {
+                f64::from(car.position[k].to_bits() as i32)
+                    / f64::from(rc2k_core::stage_edit::image::UNIT)
+            };
+            Some(format!(
+                "car place {:.3} {:.3} {:.3}",
+                metres(0),
+                metres(1),
+                metres(2)
+            ))
+        }
+        ("damage", []) => Some(format!(
+            "{:?}",
+            o.race.shared.state.data().settings.cars[0].damage
+        )),
+        // The player's car's setups as the race has them: tyre, brake balance, ride height,
+        // suspension stiffness, steering sensitivity, gear ratio, `tools/remote.py setup`.
+        ("setup", []) => {
+            let data = o.race.shared.state.data();
+            let car = &data.settings.cars[0];
+            Some(format!(
+                "tyre={} brake_balance={} ride_height={} stiffness={} steering={} gear_ratio={}",
+                car.tyre,
+                car.brake_balance,
+                car.ride_height,
+                car.suspension_stiffness,
+                car.steering_sensitivity,
+                car.gear_ratio
+            ))
+        }
         // The lobby chat box's lines, top to bottom, joined by `|` (for the network chat check).
         ("chat", []) => Some(chat_lines(o)),
         // The game's own computer driver at the player's car's wheel (`tools/remote.py pilot`).
         ("drive", [switch @ ("on" | "off")]) => {
-            AUTODRIVE.store(*switch == "on", std::sync::atomic::Ordering::Relaxed);
+            crate::drive::pilot::set_on(*switch == "on");
             Some("ok".to_string())
+        }
+        // Whether a race the computer drove counts for the records (`counting on`): a test of the
+        // records' own paths (what a finished stage writes) cannot be driven by hand headless.
+        ("counting", [switch @ ("on" | "off")]) => {
+            RECORDS_COUNT_ANYWAY.store(*switch == "on", std::sync::atomic::Ordering::Relaxed);
+            Some("ok".to_string())
+        }
+        // The computer driver's steering word forced (-512 .. 511), or given back with `off`.
+        ("steer", [word]) => {
+            let word = if *word == "off" {
+                Some(None)
+            } else {
+                word.parse::<i32>()
+                    .ok()
+                    .filter(|w| (-512..512).contains(w))
+                    .map(Some)
+            };
+            word.map(|w| {
+                crate::drive::pilot::force_steering(w);
+                "ok".to_string()
+            })
+        }
+        // The car driven along a path at a steady speed, and what it felt (`follow.rs`).
+        ("follow", words) => super::follow::command(words),
+        // The debug window shown or hidden (Ctrl+F11), for tests of its pages.
+        ("debugui", []) => {
+            crate::debug::overlay::toggle_ui();
+            Some("ok".to_string())
+        }
+        // The debug window's Network tab selected (the window itself is shown by `debugui`).
+        #[cfg(debug_ui)]
+        ("nettab", []) => {
+            crate::debug::network::ask_tab();
+            Some("ok".to_string())
+        }
+        // This machine's race messages held back for the given ms (the Network tab's switch).
+        ("netdrop", [ms]) => ms.parse::<u64>().ok().map(|ms| {
+            crate::net::health::stop_sends_for(ms);
+            "ok".to_string()
+        }),
+        // The next race message with a limited field sent with an impossible value there.
+        ("netbad", []) => {
+            crate::net::health::send_bad_next();
+            Some("ok".to_string())
+        }
+        // The Network tab's figures as one line a player (for the checks of two copies).
+        ("nethealth", []) => Some(crate::net::health::with(|h| h.summary().join(" | "))),
+        // The stage editor's list of stages opened, from whatever menu is up (a key then chooses),
+        // as the advanced page's row does (`tools/remote.py editorlist`).
+        ("editorlist", []) => Some(
+            crate::editor::open_stage_list()
+                .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string()),
+        ),
+        // The stage editor opened on a mode of a mod and a target its program builds the course of,
+        // from whatever menu is up (`tools/remote.py editor MOD MODE TARGET`).
+        ("editor", [mod_id, mode, target]) => Some(
+            crate::editor::open_program_mode(mod_id, mode, target)
+                .map_or_else(|why| format!("error: {why}"), |()| "ok".to_string()),
+        ),
+        // The open stage editor asked: the camera put somewhere, where a place or a point is on
+        // the window, what is picked (`tools/remote.py editorcam | editorat | editorpoint | editorinfo`).
+        (
+            "editorcam" | "editorat" | "editorray" | "editorpick" | "editorbelow" | "editornear"
+            | "editorgaps" | "editoroverlaps" | "editorpoint" | "editorface" | "editorfades"
+            | "editorcar" | "editorsound" | "editorinfo" | "editorcheckpoint" | "editorsections"
+            | "editorpace" | "editorobject" | "editorline" | "editorobjects" | "editorslot"
+            | "editorscene" | "editornewscene" | "editorput" | "editortarget" | "editorpicture"
+            | "editoraddpicture" | "editoraddasset" | "editorchoose" | "editormap"
+            | "editormakepicture" | "editormeasure" | "editorbumps" | "editordetails"
+            | "editornewstage" | "editorrepair",
+            words,
+        ) => {
+            let mut question = vec![&command["editor".len()..]];
+            question.extend(words.iter().copied());
+            match crate::editor::probe(id, &question) {
+                Ok(()) => return,
+                Err(why) => Some(format!("error: {why}")),
+            }
+        }
+        // The game's clock speed at any moment (the debug window's game speed, 1 to 16).
+        ("speed", [n]) => n
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..=16).contains(n))
+            .map(|n| {
+                crate::clock::game_speed::set_speed(n);
+                "ok".to_string()
+            }),
+        // The first player's car put on a checkpoint (the debug window's teleport).
+        ("teleport", [n]) => n.parse::<u32>().ok().map(|n| {
+            crate::drive::teleport::request(n);
+            "ok".to_string()
+        }),
+        // The first player's car put at a place: x y z (metres) and the heading (degrees).
+        ("teleportat", [x, y, z, heading]) => {
+            let v: Vec<Option<f64>> = [x, y, z, heading].iter().map(|s| s.parse().ok()).collect();
+            match (v[0], v[1], v[2], v[3]) {
+                (Some(x), Some(y), Some(z), Some(h)) => {
+                    crate::drive::teleport::request_at([x, y, z, h]);
+                    Some("ok".to_string())
+                }
+                _ => None,
+            }
         }
         // The 3D's renderer swapped in game: `gpu`, `gl` or `software`.
         ("renderer", [name]) => crate::render::choice::parse(name).map(|wish| {
@@ -631,6 +915,39 @@ fn run(o: &Owners<'static>, line: &str) {
                 provider: rc2k_core::net::address::SP_TCPIP,
                 instance: None,
             });
+            Some("ok".to_string())
+        }
+        // An ending scene run as the menus run it: the arcade finale, or the demonstration (the
+        // development front end that runs it is built only with the debug window).
+        #[cfg(debug_ui)]
+        ("ending", [which @ ("finale" | "demo")]) => {
+            crate::debug::dev_front_end::ask_ending(*which == "finale");
+            Some("ok".to_string())
+        }
+        // The viewed car's four tyres lost, as after punctures: a car that then stands in neutral
+        // for three seconds has its tyres changed at the roadside, `tools/remote.py puncture`.
+        ("puncture", []) => {
+            let viewed =
+                crate::race::blocks_store::CarBlocks::index_of(o.race.shared.view().view_blocks[0]);
+            match viewed {
+                Some(n) if course.in_race() => {
+                    let mut blocks = o.race.car_blocks_mut();
+                    let car = &mut blocks.cars[n];
+                    car.parts_present &= !0x1E;
+                    drop(blocks);
+                    // The roadside change is a championship rule: the race runs as an event's.
+                    o.race.shared.vars_mut().run_kind = 1;
+                    let blocks = o.race.car_blocks();
+                    let car = &blocks.cars[n];
+                    Some(format!("ok parts {:#x}", car.parts_present))
+                }
+                _ => Some("error: no race".to_string()),
+            }
+        }
+        // The race paused as when the window loses its focus: it waits for a key (`key Return`),
+        // `tools/remote.py pause`.
+        ("pause", []) => {
+            o.system.window_loop().paused.set(1);
             Some("ok".to_string())
         }
         ("quit", []) => {
@@ -695,6 +1012,7 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
     note_screen(o.menus, o.gfx, course);
     let now = Instant::now();
     note_slow_frame(o.race, o.gfx, course, now);
+    super::follow::pump(&driven_car(o.race, course), course.in_race());
     let clock = crate::clock::tick_count::tick_count(&o.system.session.picture_clock);
     pending().releases.retain(|(when, release)| {
         if !clock.has_reached(rc2k_core::system::time::Millis::new(*when)) {
@@ -717,6 +1035,9 @@ pub fn poll(o: &Owners<'static>, course: &Course) {
         String::from_utf8_lossy(&bytes)
             .lines()
             .for_each(|line| run(o, line));
+    }
+    if let Some((id, answer)) = crate::editor::probe_answer() {
+        reply(&id, &answer);
     }
 }
 
@@ -795,25 +1116,17 @@ pub fn shots_loading(
     race.frame.counter_mut().show = 0;
 }
 
-/// The speed asked for with `RC2K_SPEED=N` (1 when unset or not a number from 2 to 100000):
-/// the game's clock runs N times the wall clock and its sleeps and frame waits are N times
-/// shorter, so scripted runs take a fraction of the wall time. Races that must be exactly
-/// repeatable are also held (`RC2K_HELD_RACE`): the simulation then reads the held clock
-/// and does not see the speed.
-pub fn speed() -> u32 {
-    static SPEED: OnceLock<u32> = OnceLock::new();
-    *SPEED.get_or_init(|| {
-        std::env::var("RC2K_SPEED")
-            .ok()
-            .and_then(|s| s.parse::<u32>().ok())
-            .filter(|n| (2..=100_000).contains(n))
-            .unwrap_or(1)
-    })
-}
-
-/// A wait of `milliseconds` of the game's time, in wall microseconds at the asked speed.
-pub fn wall_micros(milliseconds: u32) -> u64 {
-    u64::from(milliseconds) * 1000 / u64::from(speed())
+/// The speed a run starts at, asked for with `RC2K_SPEED=N` (1 when unset or not a number from 2 to
+/// 100000): the game's clock runs N times the wall clock and its sleeps and frame waits are N
+/// times shorter (`clock::game_speed`), so scripted runs take a fraction of the wall time. Races
+/// that must be exactly repeatable are also held (`RC2K_HELD_RACE`): the simulation then reads
+/// the held clock and does not see the speed.
+pub fn starting_speed() -> u32 {
+    std::env::var("RC2K_SPEED")
+        .ok()
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|n| (2..=100_000).contains(n))
+        .unwrap_or(1)
 }
 
 /// With `RC2K_HELD_RACE` (a check: two runs of a driven race the same tick for tick,
@@ -839,6 +1152,18 @@ fn held_step() -> u32 {
     })
 }
 
+/// Set by the `counting on` command: the computer's race counts for the records all the same.
+/// A test-only switch of the remote build (the shipped build has none: `remote::off`), off by
+/// default, so that the paths that keep a finished stage's records can be tried with the
+/// computer at the wheel.
+static RECORDS_COUNT_ANYWAY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a race the computer drove counts for the records all the same (`counting on`).
+pub fn records_count_anyway() -> bool {
+    RECORDS_COUNT_ANYWAY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// A held race was asked for (`RC2K_HELD_RACE`, remote builds).
 pub fn held_race() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -854,7 +1179,7 @@ pub fn race_loading(race: &Race, effects: &crate::effects::owner::Effects) {
         return;
     }
     reseed(&race.shared.random, effects);
-    AUTODRIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::drive::pilot::set_on(true);
     HELD_CLOCK.store(0, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -1047,12 +1372,53 @@ pub fn sound_loaded(voices: u32, limit: impl std::fmt::Display, list: &impl std:
     }
 }
 
+/// With `RC2K_SOUND_LOG`: the pace note groups a stage's load made, each as "pace group: <n> at
+/// checkpoint <k>: <codes>" (the codes in hex, up to the group's end), and their count.
+pub fn pace_groups(pace: &crate::physics::pace_store::PaceNotes) {
+    if std::env::var_os("RC2K_SOUND_LOG").is_none() {
+        return;
+    }
+    /// The most codes of a group logged.
+    const MOST_LOGGED: usize = 64;
+    let groups = (pace.group_count as usize).min(pace.group_checkpoints.len());
+    crate::program_log::log(&format!(
+        "pace groups: {groups} of {} notes",
+        pace.note_count.saturating_sub(1)
+    ));
+    for g in 0..groups {
+        let from = pace.group_texts[g] as usize;
+        let codes: Vec<String> = pace
+            .text
+            .get(from..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|&&b| b != 0)
+            .take(MOST_LOGGED)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        crate::program_log::log(&format!(
+            "pace group: {g} at checkpoint {}: {}",
+            pace.group_checkpoints[g],
+            codes.join(" ")
+        ));
+    }
+}
+
 /// With `RC2K_SOUND_LOG`: a pace note's call for `car` at `checkpoint`, the note group `group`.
 pub fn pace_call(car: u32, checkpoint: u32, group: u32) {
     if std::env::var_os("RC2K_SOUND_LOG").is_some() {
         crate::program_log::log(&format!(
             "pace call: car {car} checkpoint {checkpoint} group {group}"
         ));
+    }
+}
+
+/// With `RC2K_SOUND_LOG`: what the stage editor's pace notes window plays of the co-driver's
+/// recordings ("editor speech: <what>").
+#[cfg(debug_ui)]
+pub fn editor_speech(what: &str) {
+    if std::env::var_os("RC2K_SOUND_LOG").is_some() {
+        crate::program_log::log(&format!("editor speech: {what}"));
     }
 }
 
@@ -1143,11 +1509,6 @@ pub fn refresh_rate(real: Option<f64>) -> Option<f64> {
         .ok()
         .and_then(|s| s.parse::<f64>().ok())
         .or(real)
-}
-
-/// `duration` of the wall clock as milliseconds of the game's clock at the asked speed.
-pub fn scaled_millis(duration: std::time::Duration) -> u128 {
-    duration.as_micros() * u128::from(speed()) / 1000
 }
 
 /// The window's picture, when a `wshot` asked for it and this frame is the one to take it from:

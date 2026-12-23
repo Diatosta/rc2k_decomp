@@ -13,6 +13,7 @@
 use crate::errors::Refused;
 use crate::menu::item_at::item_at;
 use crate::owners::Owners;
+use rc2k_core::menu::tables_data::ItemFn;
 
 /// The four moves. Which is up and which is down is a reading: the keys are the up and down arrows.
 /// Left and right are the left and right arrows, the ones that step a value down and up in the
@@ -55,10 +56,19 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
             turn(t, direction == Direction::Right)
         });
         let next = item.fixed().links[way];
+        let right = direction == Direction::Right;
+        // The rally modes menu's entries of the mods' programs, and the arcade level choice's
+        // levels of the mods, share one item: a sideways move from one entry to the next turns
+        // the ring and stays on it.
+        let action = item.fixed().action;
+        let stays = sideways.then(|| step_on_item(action, right)).flatten();
         let to = match next {
+            _ if stays.is_some() => Some(highlighted),
+            // An item left out of its menu (`web_limits::hidden`) is passed over as well.
             Link::To(n) if !sideways => Some(walk(n, |n| {
                 let it = item_at(menus, n).map_err(|e| rc2k_core::Invalid(e.0))?;
-                Ok((it.fixed().links[way], it.state().passed_over))
+                let passed = it.state().passed_over || crate::menu::web_limits::hidden(it.fixed());
+                Ok((it.fixed().links[way], passed))
             })?),
             Link::To(n) => passing_hidden(menus, n, way)?,
             _ => None,
@@ -79,31 +89,68 @@ pub(super) fn move_highlight(o: Owners<'static>, direction: Direction) -> Result
             );
         }
         match to {
-            Some(n) => screens.loop_flags.write().item = n,
+            Some(n) => {
+                screens.loop_flags.write().item = n;
+                match stays {
+                    Some(entry) => stand_for(action, entry),
+                    None if sideways => arrived(item_at(menus, n)?.fixed().action, right),
+                    None => {}
+                }
+            }
             None => crate::menu::table_calls::call_key(o, item.fixed().on_key[way])?,
         }
     }
     Ok(())
 }
 
-/// The item a sideways move lands on: the one its link names, but an item hidden in this build
-/// (the network item without network play) is passed by along the same link (`None`: nothing
-/// beyond it).
+/// A sideways move (`right`) from an item of action `action`: the entry the item that entries
+/// share stands for after it, when the move stays on the item; none when it leaves the item, or
+/// the item is not one that entries share.
+fn step_on_item(action: ItemFn, right: bool) -> Option<usize> {
+    match action {
+        ItemFn::ModRallyMode => crate::menu::rally_modes::step_on_item(action, right),
+        ItemFn::ModArcade => crate::menu::arcade_levels::step_on_item(action, right),
+        _ => None,
+    }
+}
+
+/// The move stayed on the item of action `action` that entries share, which stands for `entry` now.
+fn stand_for(action: ItemFn, entry: usize) {
+    match action {
+        ItemFn::ModRallyMode => crate::menu::rally_modes::stand_for(entry),
+        ItemFn::ModArcade => crate::mods::set_arcade_front(entry),
+        _ => {}
+    }
+}
+
+/// A sideways move (`right`) landed on an item of action `action`: on an item that entries share,
+/// it stands for the first entry (from the left) or the last (from the right).
+fn arrived(action: ItemFn, right: bool) {
+    crate::menu::rally_modes::arrived(action, right);
+    crate::menu::arcade_levels::arrived(action, right);
+}
+
+/// The item a sideways move lands on: the one its link names, but an item left out of its menu
+/// (`web_limits::hidden`: the network item without network play, the arcade's mods' item with no
+/// mod level) is passed by along the same link (`None`: nothing beyond it).
 fn passing_hidden(
     menus: &crate::menu::owner::Menus,
     n: u32,
     way: usize,
 ) -> Result<Option<u32>, Refused> {
     use rc2k_core::menu::navigation::Link;
-    if crate::platform::caps::NETWORK {
-        return Ok(Some(n));
+    /// More items than a menu has in a row: a ring of items left out ends here.
+    const MOST_PASSED: usize = 16;
+    let mut at = n;
+    for _ in 0..MOST_PASSED {
+        let it = item_at(menus, at)?;
+        if !crate::menu::web_limits::hidden(it.fixed()) {
+            return Ok(Some(at));
+        }
+        match it.fixed().links[way] {
+            Link::To(over) => at = over,
+            _ => return Ok(None),
+        }
     }
-    let it = item_at(menus, n)?;
-    if !crate::menu::web_limits::hidden(it.fixed()) {
-        return Ok(Some(n));
-    }
-    Ok(match it.fixed().links[way] {
-        Link::To(over) => Some(over),
-        _ => None,
-    })
+    Ok(None)
 }

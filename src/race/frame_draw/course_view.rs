@@ -16,11 +16,11 @@ pub(super) const SORT_MAX: u32 = crate::race::view_scratch::ENTRIES as u32;
 
 /// Adds entry `sort_entry_count` of the view's sort entries for `face`: the entry's face, and its
 /// key 0, or with the face number (without its top bit) below 0x1000000 the object `kind` << 16 |
-/// the face's low 16 bits; the count + 1. Refused (before anything): an entry past the 0x1000.
+/// the face's low 16 bits; the count + 1. Refused (before anything): an entry past the room.
 fn add_sort_entry(lists: &SortLists, kind: u32, face: u32) -> Result<(), Refused> {
     let n: u32 = lists.sort_entry_count.get();
     if n >= SORT_MAX {
-        return Err(BadInput("a sort entry past the 0x1000").into());
+        return Err(BadInput("a sort entry past the view's room").into());
     }
     let entry = rc2k_core::race::frame::sort_entry(kind, face);
     let at = lists.sort_entry(n)?;
@@ -29,6 +29,11 @@ fn add_sort_entry(lists: &SortLists, kind: u32, face: u32) -> Result<(), Refused
     lists.sort_entry_count.set(n.wrapping_add(1));
     Ok(())
 }
+
+/// Whether the view is an editor's free camera, not a car's: the course is drawn as far as the
+/// car's checkpoint allows in either direction (not only the way the car faces), and no face is
+/// hidden for what the car stands on (a car on a face of a tunnel hides what such a face hides).
+pub static FREE_VIEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Colours for the current checkpoint's (`CAR.checkpoint`) face (`checkpoint_faces`, records of
 /// 0x40 at `course_faces`): its colour byte's low and high nibbles (0 read as 0x10) and
@@ -46,6 +51,11 @@ pub fn checkpoint_colours(
         let byte: u8 = face_field(course, face, 0x10)?;
         let along = crate::race::checkpoints_store::angle_run_on(checkpoints, n as usize);
         let c = rc2k_core::race::frame::checkpoint_colours(byte, along, car.car_heading);
+        // A camera that is not a car's (the editors') sees as far as the checkpoint allows in
+        // either direction.
+        if FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(c.near.max(c.far));
+        }
         Ok(c.level)
     }
 }
@@ -175,11 +185,23 @@ pub fn face_depth(ctx: &crate::race::view_scratch::DrawCtx<'_>, face: u32) -> Re
     let kind: u8 = face_field(ctx.reads.course(), face, 0)?;
     let trap = Trap::new();
     let by = depth_by(kind, || {
-        let object = trap.keep_read(face_field::<u8>(ctx.reads.course(), face, 1)) as u32;
-        // A byte of the object's 0x40-byte texture info (`object` a byte: inside the 0x100).
+        let texture = trap.keep_read(crate::race::course_places::drawn_face_texture(
+            ctx.reads.course(),
+            face,
+        ));
+        // A byte of the texture's 0x40-byte info (a texture the stage has: `level_init` makes
+        // the records of all it can name).
         ctx.reads
             .polygon_tables
-            .read(|tables| tables.texture_infos[object as usize].words[11])
+            .read(|tables| {
+                tables
+                    .texture_info(texture as usize)
+                    .map(|info| info.words[11])
+            })
+            .unwrap_or_else(|| {
+                trap.keep(BadInput("a texture past the stage's texture records"));
+                0
+            })
             .to_le_bytes()[2]
     });
     trap.finish()?;
@@ -273,17 +295,14 @@ pub fn course_grid(
     Ok(())
 }
 
-/// Byte `n` of a face table (an object number: one past the 0x100 is refused, where the tables
-/// would otherwise read on into the next table).
-pub(super) fn byte_at(
-    mine: &crate::race::view_course::ViewCourse,
-    which: usize,
-    n: u32,
-) -> Result<u32, BadInput> {
+/// Byte `which` of face table entry `n`, an object or texture number: the tables hold the first
+/// 0x100; a texture of the extended course format has its bytes worked out from its record.
+pub(super) fn byte_at(ctx: &DrawCtx, which: usize, n: u32) -> Result<u32, BadInput> {
     if n >= 0x100 {
-        return Err(BadInput("an object number past the face tables"));
+        // A texture of the extended course format: its four bytes are worked out from its record.
+        return Ok(u32::from(super::panel::texture_bytes(ctx.reads, n)?[which]));
     }
-    Ok(mine.borrow().face_tables[which][n as usize] as u32)
+    Ok(ctx.view.course.borrow().face_tables[which][n as usize] as u32)
 }
 
 /// A course record's faces (its first and last face; -1 none), or None.
@@ -322,12 +341,12 @@ pub fn gather_record_faces(ctx: &DrawCtx, record: u32) -> Result<(), Refused> {
         use rc2k_core::race::faces::{Gathered, face_object, gathered};
         let how = gathered(kind);
         if how != Gathered::No && !face_hidden(ctx, &read)? {
-            let object = face_object(how, read.object(), || read.second_object());
+            let object = face_object(how, read.texture(), || read.second_texture());
             let (depth, kind) = if how == Gathered::Lit { (1, 3) } else { (0, 2) };
-            if byte_at(&view.course, depth, object)? != 0 {
+            if byte_at(ctx, depth, object)? != 0 {
                 add_depth_entry(ctx, face)?;
             } else {
-                add_sort_entry(&view.lists, byte_at(&view.course, kind, object)?, face)?;
+                add_sort_entry(&view.lists, byte_at(ctx, kind, object)?, face)?;
             }
         }
         face = face.wrapping_add(1);
@@ -368,6 +387,10 @@ pub fn face_hide_mask(
         &mut view.car.borrow_mut(),
         &part.points,
     )?;
+    if FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
+        view.face.borrow_mut().face_hide_mask = 0;
+        return Ok(());
+    }
     let ground: u32 = view.car.borrow().probe_point_face[4];
     if ground == u32::MAX {
         return Ok(());
@@ -426,7 +449,10 @@ fn mark_far_cells_with<R: crate::math::x87_float::Rounds>(
         half => half,
     };
     let mut out = [0u32; 8];
-    let cone_cut = rc2k_core::race::view::cuts_cells_to_cone(widening);
+    let cone_cut = rc2k_core::race::view::cuts_cells_to_cone(
+        widening,
+        FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed),
+    );
     for cell in 0..0x400u32 {
         let x = (cell & 0x1F).wrapping_sub(half);
         let z = (cell >> 5).wrapping_sub(half);

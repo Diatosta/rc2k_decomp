@@ -298,10 +298,12 @@ pub fn headlight_index(spread: u32, side: u32, marks: u32) -> u32 {
 }
 
 /// The grey of a lamp at the place: ((0x200000 - distance) x strength) >> 17, held to
-/// 0 ..= 0xFF, in the three colour bytes.
+/// 0 ..= 0xFF, in the three colour bytes. The product is not cut to 32 bits: a lamp far off (past
+/// the lamp's reach) gives no light, where the product's wrap once made it full white for the
+/// strengths and distances that overflow.
 pub fn lamp_grey(distance: u32, strength: u32) -> (u32, u32) {
     let product = (0x20_0000u32.wrapping_sub(distance) as i32 as i64) * (strength as i32 as i64);
-    let grey = clamp_byte(((product as u32) as i32 >> 0x11) as u32);
+    let grey = (product >> 0x11).clamp(0, 0xFF) as u32;
     (
         (grey << 16 | grey << 8 | grey) & 0xFF_FFFF,
         (product >> 32) as u32,
@@ -369,7 +371,28 @@ mod tests {
         assert_eq!(lamp_grey(0x20_0000, 5), (0, 0));
         assert_eq!(lamp_grey(0, 0x100), (0xFF_FFFF, 0));
         assert_eq!(lamp_grey(0x10_0000, 0x2), (0x10_1010, 0));
-        assert_eq!(lamp_grey(0x40_0000, 0x7FFF_FFFF), (0x10_1010, 0xFFF0_0000));
+        assert_eq!(lamp_grey(0x40_0000, 0x7FFF_FFFF), (0, 0xFFF0_0000));
+    }
+
+    /// A lamp 2.6 km off (a distance of 0xA047301) with the strength 13 made a 32-bit product that
+    /// wrapped to a large positive one and lit the whole view white for a few frames; far lamps
+    /// give no light at any strength.
+    #[test]
+    fn a_far_lamp_gives_no_light() {
+        for strength in 1..=0xFF {
+            for distance in [0x20_0001, 0xA04_7301, 0xAD8_5435, 0x1000_0000, u32::MAX / 2] {
+                assert_eq!(
+                    lamp_grey(distance, strength).0,
+                    0,
+                    "{distance:#x} x {strength}"
+                );
+            }
+        }
+        assert_eq!(lamp_grey(0xA04_7301, 13).0, 0);
+    }
+
+    #[test]
+    fn light_colour_checks() {
         assert!(check_light_colour(0, |_| 1, || 0).is_err());
         assert!(check_light_colour(1, |_| 0, || 0).is_err());
         assert!(check_light_colour(1, |_| 1, || 17).is_err());

@@ -12,6 +12,9 @@ use rc2k_core::hud::quads::marker_x;
 const RECT: u32 = 0x5C;
 
 pub fn draw_marker(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
+    if crate::hud::replaced::progress_bar() {
+        return Ok(());
+    }
     // A part of a split screen: the part's player's own colour.
     let own = pen
         .scope
@@ -35,6 +38,9 @@ pub fn draw_marker(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused
 /// after the first), the own car's marker is drawn after them; in a split screen of three or four
 /// each part's bar shows the other players, each in their own colour. Nothing in other races.
 pub(super) fn draw_other_markers(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
+    if crate::hud::replaced::progress_bar() {
+        return Ok(());
+    }
     let panel = *frame.panel.borrow();
     let split = panel.split_players.min(4) as usize;
     let count = if split > 0 {

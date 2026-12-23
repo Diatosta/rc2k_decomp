@@ -3,6 +3,7 @@
 
 use crate::Invalid;
 use crate::math::random::Random;
+use crate::physics::notices::{GET_READY_NOTICE, GET_READY_TIME};
 
 /// Who drives a car's block (the block's "grades' mode"): nobody, a player, or the computer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,10 +43,11 @@ impl DriverKind {
     }
 }
 
-/// The cars the per-car tables hold (file numbers, kinds, car records).
-pub(crate) const TABLE_CARS: u32 = 0x22;
+/// The cars the per-car tables hold (file numbers, kinds, car records): the game's and the most
+/// cars mods add.
+pub const TABLE_CARS: u32 = crate::race::car_def::MAX_CARS as u32;
 
-/// A car's entry in the per-car tables: the car held to 0 ..= 0x21 (signed).
+/// A car's entry in the per-car tables: the car held to 0 ..= `TABLE_CARS - 1` (signed).
 pub fn table_entry(car: u32) -> usize {
     (car as i32).clamp(0, TABLE_CARS as i32 - 1) as usize
 }
@@ -191,7 +193,7 @@ impl Message {
 /// A car record's limit past which its start value is 0.
 pub(crate) const START_LIMIT: u32 = 0x1B58;
 
-/// The car record a kind's start value comes from: the kind held to 0x21.
+/// The car record a kind's start value comes from: the kind held to the last car.
 pub fn start_record(kind: u32) -> u32 {
     kind.min(TABLE_CARS - 1)
 }
@@ -276,9 +278,10 @@ pub fn set_up_pick(stage: u32) -> Result<Option<SetUpPick>, Invalid> {
     }))
 }
 
-/// A kind drawn from a random number (x 0x22, the high half).
+/// A kind drawn from a random number (x 0x22, the high half): one of the game's cars, never a
+/// car a mod adds.
 pub fn drawn_kind(random: u32) -> u32 {
-    ((random as u64 * TABLE_CARS as u64) >> 32) as u32
+    ((random as u64 * crate::race::car_def::CARS as u64) >> 32) as u32
 }
 
 /// How far apart in the kinds' order an opponent may be from the first car (below).
@@ -314,9 +317,9 @@ pub enum BlockWord {
 /// The car block's race-state reset: (field, value) pairs, in order.
 pub const RACE_STATE: [(BlockWord, u32); 11] = [
     (BlockWord::NoticeTimeB, 0),
-    (BlockWord::NoticeTime, 0x12C),
+    (BlockWord::NoticeTime, GET_READY_TIME),
     (BlockWord::NoticeLast, 0),
-    (BlockWord::NoticeId, 0xCA),
+    (BlockWord::NoticeId, GET_READY_NOTICE),
     (BlockWord::NoticeCounter, 0),
     (BlockWord::NoticeShown, 0),
     (BlockWord::SplitGap(0), u32::MAX),
@@ -460,7 +463,7 @@ mod tests {
     fn tables_and_kinds() {
         assert_eq!(table_entry(u32::MAX), 0);
         assert_eq!(table_entry(5), 5);
-        assert_eq!(table_entry(0x30), 0x21);
+        assert_eq!(table_entry(0x30), 0x2F);
         assert_eq!(table_entry(0x8000_0000), 0);
         let f = |carry, zero| KindCheckFlags { carry, zero };
         assert_eq!(kind_past_table(0x16), f(false, false));
@@ -533,7 +536,7 @@ mod tests {
                 age: 0
             }
         );
-        assert_eq!(start_record(0x40), 0x21);
+        assert_eq!(start_record(0x40), TABLE_CARS - 1);
         assert_eq!(start_state_value(0x1B59, || unreachable!()), 0);
         assert_eq!(start_state_value(0x1B58, || 9), 9);
         assert_eq!(held_split(false, 5), 0);

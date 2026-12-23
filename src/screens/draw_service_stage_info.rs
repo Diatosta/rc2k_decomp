@@ -15,13 +15,19 @@ use rc2k_core::menu::modes::EventMode;
 
 // ---- game data ----
 
-/// Returns whether `draw_stage_records`' last text was too wide for its box.
+/// Returns whether `draw_stage_records`' last text was too wide for its box. A program's stage
+/// page of several stages, while one is open, is drawn in its place.
 pub fn draw_service_stage_info(
     o: crate::owners::Owners<'static>,
     system: &crate::system::owner::System,
     gfx: &crate::gfx::owner::Gfx,
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
+    if let Some(too_wide) =
+        crate::screens::draw_stage_info::draw_program_page(o, system, gfx, true, canvas)?
+    {
+        return Ok(too_wide);
+    }
     let menus = o.menus;
     let screens = &menus.screens;
     label(
@@ -44,6 +50,14 @@ pub fn draw_service_stage_info(
         draw_stage_heading(o, record, canvas)?;
     }
     build_second_heading(o, record)?;
-    draw_stage_body(o, gfx, record, false, canvas)?;
-    draw_records_from(o, system, &o.saves.best_tables.stage_times, record, canvas)
+    let group = o.menus.screens.event.read().stage.group;
+    draw_stage_body(o, gfx, record, group, false, canvas)?;
+    draw_records_from(
+        o,
+        system,
+        &o.saves.best_tables.stage_times,
+        0,
+        record,
+        canvas,
+    )
 }

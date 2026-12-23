@@ -5,12 +5,14 @@
 //! the replay, quality, sound); "render" there has a program of its own render the part chosen into
 //! a video file in `savedata/videos`, named by the date and time
 //! (`menu::replay_viewer::render_progress` shows how far it has come), and "cancel" leaves the
-//! viewer as it was. The row's state is `race::render_row`.
+//! viewer as it was. The row's state is `race::render_row`. Beside the render button is the
+//! "mods" button, a text: Enter on it opens the window of `menu::replay_viewer::mods_window` that
+//! says which mods the replay was made with.
 
 use crate::errors::Refused;
 use crate::owners::Owners;
 use crate::race::owner::Race;
-use crate::race::render_row::selected;
+use crate::race::render_row::{mods_selected, render_selected};
 use rc2k_core::race::render_dialog::Part;
 
 /// The lower row's buttons (the third row is as far below it as it is below the upper).
@@ -44,6 +46,52 @@ pub const OFFERED: bool = cfg!(not(any(
 /// The lower row's snapshot button, whose camera picture the render button shows.
 const CAMERA_ITEM: u32 = 23;
 
+/// Where the row is, in the panel's 800 x 600 units: the picture's `uv` (the snapshot button's),
+/// its width, and the row's top and height (as far below the lower row as the lower row is
+/// below the upper).
+struct Place {
+    uv: [u32; 4],
+    width: u32,
+    top: u32,
+    height: u32,
+}
+
+/// Viewer item `index`'s place on the panel: left, top, width, height.
+fn item_place_of(race: &Race, index: u32) -> Result<[u32; 4], Refused> {
+    use crate::race::viewer_state_store::ReplayViewBlock;
+    let bytes = ReplayViewBlock::item_place(race.replay.replay_view(), index)?
+        .read_array::<16>("a viewer item's place")?;
+    Ok(std::array::from_fn(|k| {
+        u32::from_le_bytes([
+            bytes[4 * k],
+            bytes[4 * k + 1],
+            bytes[4 * k + 2],
+            bytes[4 * k + 3],
+        ])
+    }))
+}
+
+fn row_place(race: &Race) -> Result<Option<Place>, Refused> {
+    use crate::race::viewer_state_store::{ReplayViewBlock, ViewerPicture};
+    let replay = &race.replay;
+    let ViewerPicture::Rectangle(offset) =
+        ReplayViewBlock::item_picture(replay.replay_view(), CAMERA_ITEM)?
+    else {
+        return Ok(None);
+    };
+    let uv = race.viewer_panel().rectangle_at(offset)?;
+    let (upper, lower) = (
+        item_place_of(race, 0)?,
+        item_place_of(race, *LOWER_ROW.start())?,
+    );
+    Ok(Some(Place {
+        uv,
+        width: (uv[2] as i32).unsigned_abs(),
+        top: lower[1].wrapping_add(lower[1].wrapping_sub(upper[1])),
+        height: lower[3],
+    }))
+}
+
 /// The render button drawn on the viewer's frame, after the list's items: the snapshot button's
 /// picture, centred under the lower row as far below it as the lower row is below the upper,
 /// lit as a highlighted button is when it has the highlight.
@@ -53,37 +101,22 @@ pub fn draw_button(
     system: &crate::system::owner::System,
     scene: &crate::scene::owner::Scene,
 ) -> Result<(), Refused> {
-    use crate::race::viewer_state_store::{ReplayViewBlock, ViewerPicture};
     if !OFFERED {
         return Ok(());
     }
-    let replay = &race.replay;
-    let ViewerPicture::Rectangle(offset) =
-        ReplayViewBlock::item_picture(replay.replay_view(), CAMERA_ITEM)?
-    else {
+    let Some(place) = row_place(race)? else {
         return Ok(());
     };
-    let uv = race.viewer_panel().rectangle_at(offset)?;
-    let place = |index: u32| -> Result<[u32; 4], Refused> {
-        let bytes = ReplayViewBlock::item_place(replay.replay_view(), index)?
-            .read_array::<16>("a viewer item's place")?;
-        Ok(std::array::from_fn(|k| {
-            u32::from_le_bytes([
-                bytes[4 * k],
-                bytes[4 * k + 1],
-                bytes[4 * k + 2],
-                bytes[4 * k + 3],
-            ])
-        }))
-    };
-    let (upper, lower) = (place(0)?, place(*LOWER_ROW.start())?);
-    let width = (uv[2] as i32).unsigned_abs();
-    let y = lower[1].wrapping_add(lower[1].wrapping_sub(upper[1]));
-    let item_place = [400u32.wrapping_sub(width / 2), y, width, lower[3]];
+    let item_place = [
+        400u32.wrapping_sub(place.width / 2),
+        place.top,
+        place.width,
+        place.height,
+    ];
     race.viewer_panel_mut().item_place = item_place;
     let colour = rc2k_core::race::viewer::item_colour(
         0,
-        selected(race),
+        render_selected(race),
         || false,
         || {
             list_state
@@ -93,7 +126,7 @@ pub fn draw_button(
         },
     );
     crate::drive::tyre_quad::quad_of(
-        uv,
+        place.uv,
         item_place,
         colour,
         race.viewer_panel().quad_scales(),
@@ -101,6 +134,75 @@ pub fn draw_button(
         scene.scratch.game_scratch(),
         rc2k_core::hud::anchor::Spread::Centred,
     )
+}
+
+/// Layout units between the render row's last button and the "mods" label.
+const LABEL_GAP: u32 = 24;
+/// The label's strength: dim at rest, flashing between full and half while it has the highlight.
+const LABEL_REST: u8 = 170;
+const LABEL_FLASH: u8 = 110;
+
+/// The "mods" button, as a text in the race's notice style to the right of the render button (centred
+/// where the render button is not offered), drawn over the finished frame.
+pub fn draw_mods_label(o: Owners<'static>) -> Result<(), Refused> {
+    let race = o.race;
+    if race.shared.replay_file().index.block_count == 0 {
+        return Ok(());
+    }
+    let Some(place) = row_place(race)? else {
+        return Ok(());
+    };
+    let text = rc2k_core::files::ansi::ansi_text(&crate::strings::append_string_by_id::own_text(
+        o.strings,
+        rc2k_core::strings::own::id::VIEWER_MODS,
+    ));
+    let screen = o.system.session.screen.copied();
+    let (w, h) = (screen.width as i32, screen.height as i32);
+    // Layout units to pixels: the height over 600, the 4:3 panel centred.
+    let unit = h as f32 / 600.0;
+    let centre = w / 2;
+    // Beside the render button, or past the camera button of the fourth part when the layout has
+    // one there.
+    let past_camera = {
+        let item = BESIDE_RENDER[1];
+        let first = race.replay.replay_view().viewer_list.item(item).first.get();
+        if rc2k_core::menu::list_menu::unusable(first) {
+            None
+        } else {
+            let at = item_place_of(race, item)?;
+            Some(at[0].wrapping_add(at[2]))
+        }
+    };
+    let left = if let (true, Some(edge)) = (OFFERED, past_camera) {
+        ((edge + LABEL_GAP) as f32 * unit) as i32 + (w - (800.0 * unit) as i32) / 2
+    } else if OFFERED {
+        centre + ((place.width / 2 + LABEL_GAP) as f32 * unit) as i32
+    } else {
+        centre - (100.0 * unit) as i32
+    };
+    let area = [left, 0, (200.0 * unit) as i32, h];
+    let strength = if mods_selected(race) {
+        let clock = o
+            .menus
+            .list
+            .read()
+            .frame_clock
+            .wrapping_sub(o.menus.list.read().move_clock);
+        if clock & 8 == 0 { 255 } else { LABEL_FLASH }
+    } else {
+        LABEL_REST
+    };
+    let Some(_locked) = crate::gfx::with_locked_surface::lock_or_join(o.gfx, o.system) else {
+        return Ok(());
+    };
+    crate::gfx::notice_text::draw_in(
+        o,
+        &rc2k_core::files::ansi::ansi_bytes(&text),
+        area,
+        place.top as i32 + 4,
+        strength,
+    );
+    Ok(())
 }
 
 /// The render dialog's answer: the part of the replay chosen is rendered by a program of its own
@@ -168,6 +270,7 @@ pub fn render(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
         sound: chosen.sound,
         from,
         to,
+        pictures: !crate::video::encoder_found(),
         hud_bits: crate::drive::replay_cameras::shown_hud().unwrap_or([
             race.shared.view().player_options[0],
             race.shared.view().player_options[1],

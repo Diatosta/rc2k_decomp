@@ -66,12 +66,17 @@ fn byte(
     length: u32,
     fixed: Option<u32>,
 ) -> u8 {
-    let depth = x87::to_int(crate::scene::point_records::vertex(
-        part,
-        &view.polygon.quads,
-        record,
-        0x18,
-    ));
+    // An orthographic view has no distance to fade by: every point is at the fog's first place.
+    let depth = if view.polygon.window.borrow().ortho_divisor > 0.0 {
+        0
+    } else {
+        x87::to_int(crate::scene::point_records::vertex(
+            part,
+            &view.polygon.quads,
+            record,
+            0x18,
+        ))
+    };
     // A place past the length is the last one; with no length (the menus) that is the byte
     // before the table, which is 0.
     let place = depth.max(0) as u32 >> 13;

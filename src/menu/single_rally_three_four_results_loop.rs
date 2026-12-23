@@ -3,7 +3,9 @@
 //! left without the question, the highlight is not saved; its own 3D scene list is set before the
 //! first frame only; around an action the highlight is kept in the saved highlight; the action run
 //! is that of the item of another menu; on leaving the highlight is saved in the saved highlight,
-//! not in the variable it is taken from (1999 slips kept as is).
+//! not in the variable it is taken from (1999 slips kept as is). A program's players' results
+//! with points (`menu::program_screen`) run on this screen, ranking and scoring nothing, and are
+//! left by Escape without the question.
 use crate::menu::draw_lists_store::DRAW_LISTS;
 use crate::menu::screen_items_store::slot;
 use crate::menu::screen_loop::{
@@ -40,6 +42,8 @@ pub const SCREEN: Screen = Screen {
     leave_saved_item: Some(slot::STAGE_RESULT),
     asking: Some(Asking {
         unasked_skips_save: true,
+        // A program's players' results are left by Escape without the question.
+        unless: Some(|_| u32::from(crate::menu::program_screen::is_open())),
         ..Asking::DEFAULT
     }),
     keys: Keys {

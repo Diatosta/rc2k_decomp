@@ -63,7 +63,9 @@ pub fn load_car_specs(
     car: &mut Car,
     gear_figures: &mut GearFigures,
 ) -> Result<(), Refused> {
-    let kind = car.car_kind;
+    // The constants a model below `OWN_FIGURES_FROM` takes are its own: a new car takes its
+    // model's.
+    let kind = crate::race::active_cars::model_of(car.car_kind);
     let spec = record(car_specs, car);
     let drive = check_drive(spec.drive_kind)?;
     car.drive_kind = drive;

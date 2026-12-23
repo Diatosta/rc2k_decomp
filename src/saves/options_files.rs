@@ -38,7 +38,10 @@ struct Disk;
 
 impl Store for Disk {
     fn read(&self, path: &Path) -> std::io::Result<Option<Vec<u8>>> {
-        match std::fs::read(path) {
+        match crate::files::capped_read::read_capped(
+            path,
+            crate::files::capped_read::MOST_SETTINGS_BYTES,
+        ) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
@@ -125,7 +128,7 @@ pub fn load(o: Owners<'static>) -> Result<Option<files::Source>, Refused> {
     if let Some(loaded) = &got
         && !loaded.skipped.is_empty()
     {
-        crate::error_dialog::notice_with(
+        crate::notices::notice_with(
             rc2k_core::strings::own::id::SETTINGS_RESET,
             &loaded.skipped.join(", "),
         );
@@ -140,7 +143,8 @@ pub fn load(o: Owners<'static>) -> Result<Option<files::Source>, Refused> {
     Ok(Some(loaded.source))
 }
 
-/// The save: the new file always, the old one too when asked for.
+/// The save: the new file always, the old one too when asked for. A file that cannot be
+/// written is told to the player (`saves::not_saved`) and is no refusal.
 pub fn save(o: Owners<'static>) -> Result<(), Refused> {
     let paths = paths();
     let options = capture(o)?;
@@ -155,7 +159,15 @@ pub fn save(o: Owners<'static>) -> Result<(), Refused> {
     if let Some(e) = trouble {
         return Err(e);
     }
-    done.map_err(|e| refusal(&e))
+    match done {
+        // A file that cannot be read or written is told, and the game goes on: what else is
+        // kept is still saved, and the next save tries this one again.
+        Err(OptionsError::Io(why)) => {
+            crate::saves::not_saved::tell("rc2k.toml", &why);
+            Ok(())
+        }
+        other => other.map_err(|e| refusal(&e)),
+    }
 }
 
 #[cfg(test)]
@@ -229,6 +241,27 @@ mod tests {
         apply(o, &before).unwrap();
         o.menus.screens.loop_flags.write().options_loaded = loaded;
         result
+    }
+
+    /// A new options file that cannot be written (a folder has its name) is told to the player
+    /// and is no refusal: the save goes on to what else is kept.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_written_is_told_and_the_save_goes_on() {
+        use rc2k_core::options::old_file;
+        let options = old_file::read(&varied_old_file()).unwrap().unwrap();
+        let dir = std::env::temp_dir().join(format!("rc2k_options_told_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("rc2k.toml")).unwrap();
+        let saved = with_options_in_stores(&options, |o| {
+            crate::files::redirect::add("var", &dir.to_string_lossy());
+            let saved = save(o);
+            crate::files::redirect::clear();
+            saved
+        });
+        assert!(saved.is_ok());
+        assert!(!crate::notices::raised_with("rc2k.toml").is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Options read from an old file of varied bytes, put into the game's stores and taken out

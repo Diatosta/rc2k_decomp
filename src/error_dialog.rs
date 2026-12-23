@@ -4,9 +4,11 @@
 //! (Up / Down choose, Enter confirms, Escape takes the last way).
 //!
 //! - `fatal` ends the program through it: the message, "Quit", the log kept.
-//! - `notice` tells the player of a trouble the game has recovered from, and goes on after
-//!   Enter. A notice raised before the window exists (the options file's) waits in a queue for
-//!   `show_pending`, which the main loop runs once the screen is there.
+//! - `working` tells the player of something that takes a moment, in the same panel with no way on.
+//! - a notice (posted through `notices`, from any layer) tells the player of a trouble the game
+//!   has recovered from, and goes on after Enter. A notice raised before the window exists (the
+//!   options file's) waits in the service's queue for `show_pending`, which the main loop runs
+//!   once the screen is there.
 //!
 //! The dialog runs on the game's thread only, once the owners are published (`publish`); on any
 //! other thread, before that, with `RC2K_NO_ERROR_DIALOG` set (the unattended checks; a `remote` test build needs
@@ -21,7 +23,6 @@ use crate::platform::pointer;
 use crate::text::draw_text::{GameCanvas, draw_text_at};
 use rc2k_core::input::scan_codes;
 use std::cell::Cell;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What the player chose.
@@ -46,23 +47,45 @@ thread_local! {
     static OWNERS: Cell<Option<Owners<'static>>> = const { Cell::new(None) };
 }
 
-/// Notices raised before there was a window to show them in.
-static PENDING: Mutex<Vec<Queued>> = Mutex::new(Vec::new());
-
-/// A notice waiting for a screen: its text, or (from a thread that has no language to hand)
-/// an own text and what goes in it, put together when it is shown.
-enum Queued {
-    Text(String),
-    Own { id: u32, with: String },
-}
-/// Whether `PENDING` holds something (read each menu frame).
-static WAITING: AtomicBool = AtomicBool::new(false);
 /// A dialog is up: an error inside it must not open another.
 static SHOWING: AtomicBool = AtomicBool::new(false);
+
+/// Whether a dialog is up.
+#[cfg(not(handheld))]
+pub(crate) fn is_up() -> bool {
+    SHOWING.load(Ordering::SeqCst)
+}
 
 /// Called once on the game's thread: the dialog may be drawn from here on.
 pub(super) fn publish(o: Owners<'static>) {
     OWNERS.with(|owners| owners.set(Some(o)));
+    crate::notices::attach(crate::notices::Sink {
+        show: show_notice,
+        own_text: own_text_in_use,
+    });
+}
+
+/// Shows `text` as a notice and waits for Enter; false where no dialog can be shown now.
+fn show_notice(text: &str) -> bool {
+    ready().is_some_and(|o| show(o, DIALOG_NOTICE, text, &[Way::Continue], 0, 0).is_some())
+}
+
+/// The own text `id` in the language in use (the dialog is published when this is asked).
+fn own_text_in_use(id: u32) -> String {
+    OWNERS
+        .with(Cell::get)
+        .map(|o| own(o, id))
+        .unwrap_or_default()
+}
+
+/// The own texts chosen from the language files that are there, for an error that comes before
+/// the language is loaded (nothing where the dialog is not published yet).
+pub(crate) fn choose_language() {
+    if let Some(o) = OWNERS.with(Cell::get)
+        && let Err(why) = crate::language::own_texts::load(o.strings)
+    {
+        crate::program_log::log(&format!("error_dialog: the own texts: {}", why.0));
+    }
 }
 
 /// Whether the environment asks for no dialogs (unattended runs wait for no key).
@@ -89,134 +112,36 @@ fn own(o: Owners<'static>, id: u32) -> String {
     ))
 }
 
-/// The notice text for `id` with its "{}" replaced by `with`, in the language in use.
-pub(super) fn text_with(id: u32, with: &str) -> String {
-    let template = match OWNERS.with(Cell::get) {
-        Some(o) => own(o, id),
-        None => rc2k_core::files::ansi::ansi_text(
-            rc2k_core::strings::own::text(id, None).unwrap_or_default(),
-        ),
-    };
-    template.replace("{}", with)
-}
-
-/// A notice for the player: logged now; shown at once when a window is there, else when
-/// `show_pending` runs.
-pub fn notice(text: &str) {
-    crate::program_log::log(&format!("notice: {text}"));
-    let shown =
-        ready().is_some_and(|o| show(o, DIALOG_NOTICE, text, &[Way::Continue], 0, 0).is_some());
-    if !shown {
-        queue(text);
+/// The panel with the own text `id` in the language in use and no way on, drawn once, for work
+/// that takes a moment (the page the player was on is drawn again afterwards), with `more` (a line
+/// that names the mods whose edits the work includes, or none) under the text. Nothing is drawn
+/// where no dialog can be (`ready`) or another is up; the work goes on all the same.
+pub fn working_with(id: u32, more: &str) {
+    let Some(o) = ready() else { return };
+    if SHOWING.swap(true, Ordering::SeqCst) {
+        return;
     }
-}
-
-/// `notice` of the own text `id` in the language in use, its "{}" replaced by `with`.
-pub fn notice_with(id: u32, with: &str) {
-    notice(&text_with(id, with));
-}
-
-/// `notice_with`, once for each `key` in the run.
-pub fn notice_with_once(key: &str, id: u32, with: &str) {
-    notice_once(key, &text_with(id, with));
-}
-
-/// A notice that waits for the next menu frame, where a panel over a running race would stall
-/// it (a network race's), from a thread that is not the game's: the text is made in the language in
-/// use when the notice is shown, not here.
-pub(super) fn notice_own_later(key: &str, id: u32, with: &str) {
-    if first_time(key) {
-        crate::program_log::log(&format!("notice: {}", text_with(id, with)));
-        queue_item(Queued::Own {
-            id,
-            with: with.to_string(),
-        });
+    crate::shell::frame::pump_messages_now(o);
+    crate::gfx::surface::unlock_surface(o.gfx);
+    if let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) {
+        let title = own(o, DIALOG_NOTICE);
+        draw(o, &title, &own(o, id), more, "", &[], 0);
+        drop(locked);
+        crate::shell::frame::show_frame_now(o);
     }
-}
-
-/// `notice_own_later` for a notice that is wanted every time it happens (not once for the run).
-pub(super) fn notice_own_each_time(id: u32, with: &str) {
-    crate::program_log::log(&format!("notice: {}", text_with(id, with)));
-    queue_item(Queued::Own {
-        id,
-        with: with.to_string(),
-    });
-}
-
-/// `notice_once` for a thread that is not the game's (the audio thread's): the notice waits for
-/// the game's thread to show it, in the language in use.
-pub(super) fn notice_own_once(key: &str, id: u32, with: &str) {
-    if OWNERS.with(Cell::get).is_some() {
-        notice_once(key, &text_with(id, with));
-    } else {
-        notice_own_later(key, id, with);
-    }
-}
-
-fn queue(text: &str) {
-    queue_item(Queued::Text(text.to_string()));
-}
-
-fn queue_item(item: Queued) {
-    if !cfg!(test) {
-        PENDING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(item);
-        WAITING.store(true, Ordering::SeqCst);
-    }
-}
-
-/// Whether `key` is new in this run.
-fn first_time(key: &str) -> bool {
-    static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let mut told = TOLD
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if told.iter().any(|k| k == key) {
-        return false;
-    }
-    told.push(key.to_string());
-    true
-}
-
-/// `notice`, once for each `key` in the run: a file that fails every time it is asked for (a
-/// picture of the menus) tells the player once.
-pub(super) fn notice_once(key: &str, text: &str) {
-    if first_time(key) {
-        notice(text);
-    }
-}
-
-/// The last part of a path (either kind of slash), as text.
-pub fn file_name(path: &[u8]) -> String {
-    let name = path
-        .rsplit(|&b| b == b'\\' || b == b'/')
-        .next()
-        .unwrap_or(path);
-    rc2k_core::files::ansi::ansi_text(name)
+    SHOWING.store(false, Ordering::SeqCst);
 }
 
 /// The notices that waited for a window, shown now.
 pub(super) fn show_pending() {
-    if !WAITING.load(Ordering::SeqCst) {
+    if !crate::notices::waiting() {
         return;
     }
     // Only the game's thread shows them, once the screen is there.
     let Some(o) = ready() else {
         return;
     };
-    WAITING.store(false, Ordering::SeqCst);
-    let waiting = std::mem::take(
-        &mut *PENDING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
-    for item in waiting {
-        let text = match item {
-            Queued::Text(text) => text,
-            Queued::Own { id, with } => text_with(id, &with),
-        };
+    for text in crate::notices::take_waiting() {
         let _ = show(o, DIALOG_NOTICE, &text, &[Way::Continue], 0, 0);
     }
 }
@@ -224,11 +149,15 @@ pub(super) fn show_pending() {
 /// An error that ends the program: shown with "Quit" when the dialog can be, and returns after
 /// the player has answered. The caller ends the program as it did before.
 pub fn fatal(text: &str) {
+    // A render for another program: that program tells it.
+    crate::video::note_refusal(text);
     if let Some(o) = ready()
-        && show(o, DIALOG_ERROR, text, &[Way::Quit], 0, 0).is_none()
+        && (crate::render::device_lost()
+            || show(o, DIALOG_ERROR, text, &[Way::Quit], 0, 0).is_none())
         && !text.is_empty()
     {
-        // Too early for the game's fonts or the screen: the system's own box says it.
+        // Too early for the game's fonts or the screen, or nothing draws any more: the system's
+        // own box says it.
         crate::platform::os::message_box(
             crate::platform::os::Icon::Warning,
             b"Rally Championship",
@@ -242,14 +171,23 @@ pub fn fatal(text: &str) {
 /// the question's appearing: it is shown dimmed with the seconds left, and the keys pass it
 /// over. True only for a Yes. No for a screen that cannot
 /// show the dialog (nothing is asked, so nothing is done).
-pub(super) fn ask_yes(title_id: u32, question_id: u32, hold_secs: u32) -> bool {
+pub(crate) fn ask_yes(title_id: u32, question_id: u32, hold_secs: u32) -> bool {
     let Some(o) = ready() else {
         crate::program_log::log("error_dialog: a question could not be shown: no");
         return false;
     };
-    let text = own(o, question_id);
+    ask_yes_text(title_id, &own(o, question_id), hold_secs)
+}
+
+/// `ask_yes` with the question's text made by the caller.
+pub fn ask_yes_text(title_id: u32, text: &str, hold_secs: u32) -> bool {
+    let Some(o) = ready() else {
+        crate::program_log::log(&format!("question: {text}"));
+        crate::program_log::log("error_dialog: a question could not be shown: no");
+        return false;
+    };
     crate::program_log::log(&format!("question: {text}"));
-    let answer = show(o, title_id, &text, &[Way::Yes, Way::No], 1, hold_secs) == Some(Way::Yes);
+    let answer = show(o, title_id, text, &[Way::Yes, Way::No], 1, hold_secs) == Some(Way::Yes);
     crate::program_log::log(&format!(
         "question: answered {}",
         if answer { "yes" } else { "no" }
@@ -263,7 +201,7 @@ pub(super) fn ask_yes(title_id: u32, question_id: u32, hold_secs: u32) -> bool {
 pub(super) fn ask_back(text: &str) -> bool {
     crate::program_log::log(&format!("error: {text}"));
     // The trouble's own words are the program's (English); the lead-in is in the language in use.
-    let shown = text_with(rc2k_core::strings::own::id::BACK_TO_MENU, text);
+    let shown = crate::notices::text_with(rc2k_core::strings::own::id::BACK_TO_MENU, text);
     ready().and_then(|o| show(o, DIALOG_NOTICE, &shown, &[Way::MainMenu, Way::Quit], 0, 0))
         != Some(Way::Quit)
 }
@@ -367,11 +305,11 @@ fn run(
     crate::input::take_key::take_key(o.input);
     crate::input::menu_pad::take_answer(o.input);
     crate::input::typed_text::osk_close();
-    // A tap on the dialog is for its ways (`shell::touch_menu`).
+    // A tap on the dialog is for its ways (`input::touch_pages`).
     #[cfg(touch_screen)]
-    let _taps = crate::shell::touch_menu::InstallerPage::begin();
+    let _taps = crate::input::touch_pages::InstallerPage::begin();
     #[cfg(touch_screen)]
-    let _ = crate::shell::touch_menu::take_installer_tap();
+    let _ = crate::input::touch_pages::take_installer_tap();
     let mut chosen = first;
     let mut drawn = false;
     // What the player is given when the window closes or the screen goes: the last way.
@@ -381,7 +319,7 @@ fn run(
         if o.system.session.flags.quitting.is_set() {
             return gone(drawn);
         }
-        crate::shell::screen::unlock_surface(o.gfx);
+        crate::gfx::surface::unlock_surface(o.gfx);
         let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
             return gone(drawn);
         };
@@ -416,12 +354,12 @@ fn run(
         crate::input::menu_pad::take_answer(o.input);
         let key = crate::input::take_key::take_key(o.input);
         #[cfg(touch_screen)]
-        if let Some((x, y)) = crate::shell::touch_menu::take_installer_tap()
+        if let Some((x, y)) = crate::input::touch_pages::take_installer_tap()
             // The tap, like the mouse, where the panel was laid out.
             && let (x, y) = panel.point(x as i32, y as i32)
             && let Some(way) = tapped_way(&drawn_rects, &held, ways, x as f32, y as f32)
         {
-            crate::shell::touch_menu::tap_used();
+            crate::input::touch_pages::tap_used();
             return Some(way);
         }
         #[cfg(not(touch_screen))]
@@ -587,8 +525,9 @@ mod tests {
 
     #[test]
     fn nothing_is_shown_without_a_window() {
-        notice("a notice in a test");
+        crate::notices::notice("a notice in a test");
+        working_with(rc2k_core::strings::own::id::STAGE_PAGE_BUILDING, "");
         fatal("an error in a test");
-        assert!(PENDING.lock().unwrap().is_empty());
+        assert!(!crate::notices::waiting());
     }
 }

@@ -5,7 +5,7 @@
 //! The network's `NetRaceSlot` (`Net::race_slot`) says whether a link is open, this machine's player (its car's number) and the players' count. Each race step
 //! of the player's own car (`net::race_step`) sends its inputs ('JGSM', every fourth step), its place and motion
 //! ('PGSM', step 2 of 32) and nine more dwords ('XGSM', step 1 of 256), and applies what the
-//! other players sent; a remote car's steps glide its place to the one received.
+//! other players sent; a remote car's steps correct its place toward the one received (`net::smoothing`).
 //!
 //! `net::send_message` puts a sequence byte (top bit set) before the bytes and
 //! sends them to everyone through the session layer. The receiving thread (`net::receive_thread`) keeps
@@ -21,6 +21,7 @@ pub(crate) mod apply_message;
 pub(crate) mod apply_received;
 pub(crate) mod bad_peer;
 pub(crate) mod bonjour;
+pub(crate) mod bot_authority;
 pub(crate) mod bots;
 pub(crate) mod build_address;
 pub(crate) mod car_list;
@@ -30,9 +31,11 @@ pub(crate) mod close_if_host;
 pub(crate) mod close_session;
 pub(crate) mod connection_found;
 pub(crate) mod copy_received;
+pub(crate) mod course;
 pub(crate) mod create_group;
 pub(crate) mod create_player;
 pub(crate) mod destroy_connection;
+pub(crate) mod diagnostics;
 pub(crate) mod disable_new_players;
 pub(crate) mod dp_session;
 pub(crate) mod drain_chat;
@@ -45,6 +48,7 @@ pub(crate) mod free_messages;
 #[cfg(test)]
 pub(crate) mod frozen_formats;
 pub(crate) mod group_found;
+pub(crate) mod health;
 pub(crate) mod host_session;
 pub(crate) mod init_connection;
 pub(crate) mod invite;
@@ -62,6 +66,7 @@ pub(crate) mod list_players;
 pub(crate) mod loading;
 pub(crate) mod lobby;
 pub(crate) mod make_transport;
+pub(crate) mod mods_online;
 pub(crate) mod owner;
 pub(crate) mod password;
 pub(crate) mod player_found;
@@ -91,6 +96,7 @@ pub(crate) mod shared_bytes;
 pub(crate) mod shared_event;
 pub(crate) mod shared_id;
 pub(crate) mod shut_down;
+pub(crate) mod smoothing;
 pub(crate) mod sort_players;
 pub(crate) mod steam;
 pub(crate) mod stop;

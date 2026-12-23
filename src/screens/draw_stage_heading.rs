@@ -6,11 +6,10 @@
 
 use crate::errors::Refused;
 use crate::records::stages_store::RecordRef;
-use crate::records::trakpak_entry::track_of;
 use crate::screens::stage_panel::PanelScreen;
 use crate::strings::append_string_by_id::{StringOwners, push_string};
 use crate::text::draw_text::Canvas;
-use rc2k_core::screens::stage_panel::stage_line;
+use rc2k_core::screens::stage_panel::{StageName, stage_line};
 
 // ---- game data ----
 
@@ -23,18 +22,37 @@ pub(super) fn heading_text(
 ) -> Result<Vec<u8>, Refused> {
     let fault = crate::errors::Fault::default();
     let stages = &o.system.records().stage_tables();
-    let name = || -> Result<u32, Refused> { Ok(track_of(stages, record)?.name(stages)?) };
+    let name = || -> Result<StageName, Refused> { stage_name(stages, record) };
     let number = record.record(&o.system.records().stage_tables())?.number();
     let line = stage_line(
         &mut |id| fault.ok(string_bytes(o.string_owners(), id)),
         label,
         number,
+        heading_count(stages, record),
         &name,
     );
     fault.check()?;
     let mut line = line?;
     line.push(0);
     Ok(line)
+}
+
+/// The count a heading shows the stage's number of: 0 (no number) for a drive that is a whole
+/// race, else the rally's stages.
+fn heading_count(stages: &crate::records::stages_store::StageTables, record: RecordRef) -> u32 {
+    if stages.is_whole_drive(record) {
+        0
+    } else {
+        stages.stages_of(record)
+    }
+}
+
+/// The name a stage's heading shows (`StageTables::stage_name_of`).
+fn stage_name(
+    stages: &crate::records::stages_store::StageTables,
+    record: RecordRef,
+) -> Result<StageName, Refused> {
+    Ok(StageName::Text(stages.stage_name_of(record)?))
 }
 
 /// String `id`'s bytes.
@@ -52,10 +70,11 @@ pub(super) fn draw_stage_heading(
     canvas: &mut dyn Canvas,
 ) -> Result<bool, Refused> {
     let stages = &o.system.records().stage_tables();
-    let name = || -> Result<u32, Refused> { Ok(track_of(stages, record)?.name(stages)?) };
+    let name = || -> Result<StageName, Refused> { stage_name(stages, record) };
     rc2k_core::screens::stage_panel::heading(
         &mut PanelScreen::new(canvas, o),
         record.record(&o.system.records().stage_tables())?.number(),
+        heading_count(stages, record),
         &name,
     )
 }

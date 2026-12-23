@@ -25,19 +25,33 @@ fn records(
     ))
 }
 
-/// The times table: `ChampView.switches.records_set` (+ 2 when `ChampView.switches.records_alt`
-/// is 1) names which of the four holds it (the stage, course, time trial and alternate best
-/// times; see
-/// `saves::best_times::BestTables`), or None. Refuses a list entry that names none of them.
+/// The times table of the page's switches: `ChampView.switches.records_set` and
+/// `ChampView.switches.records_alt` (`times_table_of`).
 fn times_table<'t>(
     champ: &ChampView,
     stages: &crate::records::stages_store::StageTables,
     tables: &'t crate::saves::best_times::BestTables,
 ) -> Result<Option<&'t StageTable>, BadInput> {
-    let mut n = champ.read().switches.records_set;
-    if champ.read().switches.records_alt == 1 {
-        n += 2;
-    }
+    let switches = champ.read().switches;
+    times_table_of(
+        stages,
+        tables,
+        switches.records_set,
+        switches.records_alt == 1,
+    )
+}
+
+/// The times table of the stage set `set` (+ 2 with `alt`, the time trial's): which of the four
+/// holds it (the stage, course, time trial and alternate best times; see
+/// `saves::best_times::BestTables`), or None when it is not read. Refuses a list entry that names
+/// none of them.
+pub(crate) fn times_table_of<'t>(
+    stages: &crate::records::stages_store::StageTables,
+    tables: &'t crate::saves::best_times::BestTables,
+    set: u32,
+    alt: bool,
+) -> Result<Option<&'t StageTable>, BadInput> {
+    let n = if alt { set + 2 } else { set };
     use crate::menu::champ_store::TimesVariable;
     let table = match stages.result_table(n)? {
         TimesVariable::StageTimes => &tables.stage_times,
@@ -51,7 +65,7 @@ fn times_table<'t>(
 /// How many rows the stage's list has: up to the first entry (1 .. 10 on: the tenth is the next
 /// stage's first, or the block's zeros past the table) that is the end mark, at most ten.
 /// Refuses one past the block.
-fn rows_of(table: &StageTable, stage: usize) -> Result<usize, BadInput> {
+pub(crate) fn rows_of(table: &StageTable, stage: usize) -> Result<usize, BadInput> {
     table.with(|t| {
         for n in 1..=10 {
             let first = t.first_at(stage * 10 + n).ok_or(BadInput(
@@ -89,7 +103,13 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
     };
     let both_off =
         (champ.read().switches.records_set ^ 1) & (champ.read().switches.records_alt ^ 1);
-    let fastest = if both_off == 1 {
+    // The rallies of the mods have their holders in their own tables, which the game's search of
+    // the championship's table would not find: the holders of a mod's rally run whole are in the
+    // stage's row of its run.
+    let game_rally = champ.read().shown_stage.group < rc2k_core::menu::steps::GAME_RALLIES;
+    let fastest = if both_off != 1 {
+        record
+    } else if game_rally {
         crate::records::find_stage_record::find_stage_record(
             &o.system.records().stage_tables(),
             stages.championship(),
@@ -97,7 +117,9 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
             champ.read().shown_stage.number,
         )?
     } else {
-        record
+        stages.mod_run_row(record).ok_or(BadInput(
+            "a stage of a mod's rally without its row in the rally run whole",
+        ))?
     };
     let holder = if both_off != 1 && champ.read().switches.records_alt == 1 {
         Holder::TimeTrial
@@ -122,7 +144,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
         .record(&o.system.records().stage_tables())?
         .event_slot() as usize;
     let ten = table
-        .with(|t| t.stages.get(slot).copied())?
+        .with(|t| t.at(slot).copied())?
         .ok_or(BadInput("a stage past its best times table"))?;
     let count = rows_of(table, slot)?;
     let names = ten[..count]
@@ -171,7 +193,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
             Entry {
                 name: HeldText::Held(names[n]),
                 nation: e.head.nation,
-                car: e.head.car,
+                car: crate::gfx::results_glyphs::row_car(e.head.car),
                 time: e.head.key,
                 seal: (e.sealed[0], e.sealed[1]),
             }
@@ -184,7 +206,7 @@ pub fn draw_stage_results(o: Owners<'static>, canvas: &mut dyn Canvas) -> Result
     let fastest = Fastest {
         nation: held.nation,
         name: HeldText::Held(fastest.holder_text(&o.system.records().stage_tables(), holder)?),
-        car: held.car,
+        car: crate::gfx::results_glyphs::row_car(held.car),
         speed,
     };
     let seal_fault = crate::errors::Fault::default();

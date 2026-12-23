@@ -1,0 +1,250 @@
+# A mod track (a 36 degree fork of line 5 off line 1 with a square corner further on,
+# both with sidewalks that end at the corner): lines 1 and 5 of its lines file, trimmed.
+format = 1
+stage = 21
+
+[[line]]
+id = 1
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+
+gates = true
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+
+[[line.points]]
+x = -239978
+z = 552598
+smooth = true
+
+[line.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.points]]
+x = -306032
+z = 518309
+smooth = true
+
+[[line.points]]
+x = -429416
+z = 455463
+smooth = true
+
+[[line.points]]
+x = -608705
+z = 360937
+smooth = true
+
+[[line.points]]
+x = -642340
+z = 341993
+smooth = true
+
+[[line]]
+id = 5
+kind = "road"
+half_width = 4000
+verge_width = 4000
+split_every = 240000
+main = false
+gates = true
+
+[line.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.ground]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+
+[[line.points]]
+x = -306032
+z = 518309
+smooth = true
+corner = 3000
+
+[line.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.sidewalks]
+sides = "both"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.points]]
+x = -256890
+z = 510963
+smooth = true
+corner = 3000
+
+[line.points.section]
+half_width = 4000
+verge_width = 4000
+ground_right = 32000
+ground_left = 32000
+
+[line.points.section.road]
+kind = 4
+texture = 161
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.verge]
+kind = 6
+texture = 39
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.sidewalks]
+sides = "none"
+kerb = 150
+kerb_angle = 127
+width = 2000
+
+[line.points.section.sidewalks.look]
+kind = 4
+texture = 82
+switches = 0
+second_kind = 0
+second_texture = 39
+
+[line.points.section.sidewalks.kerb_look]
+kind = 4
+texture = 81
+switches = 0
+second_kind = 0
+second_texture = 0
+
+[line.points.section.fades.sidewalk]
+inner = 0
+outer = 144
+
+[[line.points]]
+x = -256665
+z = 496297
+smooth = true
+
+[[line.points]]
+x = -218027
+z = 445941
+smooth = true
+
+[[line.points]]
+x = -203933
+z = 432797
+smooth = true

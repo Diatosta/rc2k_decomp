@@ -12,6 +12,7 @@
 
 use crate::errors::{BadInput, Refused};
 use rc2k_core::scene::lamps::LightKind;
+use rc2k_core::stage_edit::look::{LAST_DESCRIBED_SLOT, is_borrowed_slot};
 use std::cell::Cell;
 
 /// What `scene::draw_scene_object` would refuse for `object`: in a race (`in_race`) a car
@@ -22,7 +23,11 @@ fn check_object(
     object: u32,
 ) -> Result<(), Refused> {
     let car = object.wrapping_sub(0x50);
-    if numbers.in_race() && car < 0xA0 && !work.has_car_block((car / 0x14) as usize) {
+    if numbers.in_race()
+        && !is_borrowed_slot(object)
+        && car < 0xA0
+        && !work.has_car_block((car / 0x14) as usize)
+    {
         return Err(BadInput("a car without its block").into());
     }
     Ok(())
@@ -141,7 +146,9 @@ fn draw_description(
     let head = read(8)?;
     let object = head[1] as u32;
     let place = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
-    let shown = object <= 0x64
+    // The slots past the game's own that a built course's objects borrow are drawn like the rest.
+    let drawn_slot = object <= LAST_DESCRIBED_SLOT || is_borrowed_slot(object);
+    let shown = drawn_slot
         && place < ctx.reads.course_work.get().scene_point_count
         && !(ctx.reads.switches.scene_set_up() && object == 0x3F);
     if shown {
@@ -152,7 +159,7 @@ fn draw_description(
         ctx.view.object.borrow_mut().only_object = 0u32;
         ctx.view.object.borrow_mut().object_place = None;
     };
-    if object > 0x64 {
+    if !drawn_slot {
         end();
         return Ok(());
     }

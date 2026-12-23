@@ -117,3 +117,16 @@ fn counters() {
     assert_eq!(count_down(&mut c, &StepFacts { mode: 2, ..f }), None);
     assert_eq!(c.standing, 0);
 }
+
+#[test]
+fn standing_still_in_a_row_starts_counting_again_when_the_car_moves() {
+    let mut counters = [250, 0, 7];
+    restart_stand_timers(&mut counters[..2]);
+    // A timer that was counting goes back to its first step, one that was not stays off, the
+    // finish flag (not given) is left.
+    assert_eq!(counters, [1, 0, 7]);
+    // A timer that has reached its limit is the stop, not to be undone.
+    let mut done = [STAND_STILL_STEPS, 299];
+    restart_stand_timers(&mut done);
+    assert_eq!(done, [STAND_STILL_STEPS, 1]);
+}

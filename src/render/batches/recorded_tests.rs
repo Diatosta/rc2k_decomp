@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::render::dev::dump::Recorded;
-use crate::render::gles::same_array;
+use crate::render::gl_batching::array_class;
 
 fn recorded_flushes() -> Vec<(String, Recorded)> {
     let Some(folder) = std::env::var_os("RC2K_BATCH_DUMPS") else {
@@ -37,7 +37,7 @@ fn time_recorded_flushes() {
                 flush.width,
                 flush.height,
                 &opaque,
-                same_array,
+                &|note| array_class(note, None),
                 Layering::with_fast_path(true),
             );
             batches = made.batches.len();
@@ -78,7 +78,7 @@ fn print_recorded_fingerprints() {
                 width,
                 height,
                 &opaque,
-                same_array,
+                &|note| array_class(note, None),
                 Layering::with_fast_path(fast_path),
             )
         };
@@ -114,7 +114,7 @@ fn recorded_flushes_batch_the_same_with_the_short_path() {
                 super::tests::batched(
                     &flush.list,
                     (flush.width, flush.height),
-                    Some(same_array),
+                    Some(|note| array_class(note, None)),
                     layering,
                     Some(&opaque),
                     repeats,

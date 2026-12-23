@@ -75,6 +75,9 @@ pub struct Cut {
     /// The cut's fraction along the segment: as a whole number after a screen cut, as float
     /// bits after a depth cut.
     pub scratch: u32,
+    /// The cut is of an orthographic view: the fraction along the segment is the segment's
+    /// fraction on the screen, whatever the depths are.
+    pub linear: bool,
 }
 
 /// The screen axis a cut is made on.
@@ -128,7 +131,11 @@ impl Cut {
         let second_term = depth_second * along_second;
         let denominator = second_term + sum;
         let numerator = depth_second * (along_second - edge);
-        let fraction = numerator / denominator;
+        let fraction = if self.linear {
+            (along_second - edge) / (along_second - along_first)
+        } else {
+            numerator / denominator
+        };
         self.interpolate_from_second_to_first(fraction);
         let span = along_second - along_first;
         let from_edge = along_first - edge;
@@ -240,6 +247,7 @@ mod reference_vectors {
             made: CutPoint::from_out_words(out_1, out_2),
             plane: w[PLANE / 4] as i32,
             scratch: w[SCRATCH / 4],
+            linear: false,
         }
     }
 
@@ -293,6 +301,32 @@ mod reference_vectors {
             plain: &|c| run(c, Cut::cut_at_y),
         };
         differential(test);
+    }
+
+    #[test]
+    fn a_linear_cut_takes_the_screens_fraction_whatever_the_depths_are() {
+        let point = |screen_x: f32, depth: f32| CutPoint {
+            screen_x,
+            view: [0.0, 0.0, depth],
+            ..CutPoint::default()
+        };
+        let mut cut = Cut {
+            first: point(0.0, 10.0),
+            second: point(100.0, 1000.0),
+            made: CutPoint {
+                screen_x: 50.0,
+                ..CutPoint::default()
+            },
+            linear: true,
+            ..Cut::default()
+        };
+        cut.cut_at_x();
+        // Half way across the screen is half way along the segment: half way between the depths.
+        assert_eq!(cut.made.view[2], 505.0);
+        // The perspective's cut is nearer the near end (the picture is crowded far away).
+        cut.linear = false;
+        cut.cut_at_x();
+        assert!((cut.made.view[2] - 505.0).abs() > 100.0);
     }
 
     #[test]

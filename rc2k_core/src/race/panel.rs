@@ -21,6 +21,18 @@ pub fn distance_shown(travelled: i32, unit: f32, miles: f32) -> f32 {
     (v + v) as f32
 }
 
+/// The distance along the line from `start` to `car`, each the distance without the table's 32-bit
+/// wrap (none when below), halved: `travelled` for a line longer than the 32-bit distances reach.
+pub fn travelled_wide(car: u64, start: u64) -> u64 {
+    car.saturating_sub(start) >> 1
+}
+
+/// `distance_shown` of a wide `travelled_wide`: the same figure while it fits 31 bits.
+pub fn distance_shown_wide(travelled: u64, unit: f32, miles: f32) -> f32 {
+    let v = travelled as f64 / unit as f64 / miles as f64;
+    (v + v) as f32
+}
+
 /// 64-bit extended-precision pi, rounded to nearest: pi = this x 2^-62.
 const FLDPI: u64 = 0xC90F_DAA2_2168_C235;
 
@@ -64,7 +76,7 @@ pub fn shown_for(clock: u32, since: u32) -> u32 {
 }
 
 /// Room for the overlay's parts.
-pub(crate) const MOST_OVERLAY_PARTS: u32 = 0x40;
+pub const MOST_OVERLAY_PARTS: u32 = 0x40;
 
 /// The overlay's six list sizes.
 pub const OVERLAY_SIZES: [u32; 6] = [0x40, 0x80, 0x50, 0x40, 0x80, 0x50];
@@ -116,6 +128,20 @@ pub fn half_length(end: u32, start: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_distances_agree_inside_the_32_bit_range_and_go_on_past_it() {
+        let (unit, miles) = (65536.0f32, 1609.344f32);
+        for (car, start) in [(0u32, 0u32), (65536 * 1000, 0), (65536 * 60_000, 65536 * 5)] {
+            let narrow = distance_shown(travelled(car, start) as i32, unit, miles);
+            let wide = distance_shown_wide(travelled_wide(car.into(), start.into()), unit, miles);
+            assert_eq!(narrow.to_bits(), wide.to_bits());
+        }
+        // 100 km along the line (the table has wrapped, the wide figure has not).
+        let far = distance_shown_wide(travelled_wide(100_000 * 65536, 0), unit, miles);
+        assert!(far > 62.0 && far < 62.2);
+        assert_eq!(travelled_wide(5, 9), 0);
+    }
 
     #[test]
     fn values() {

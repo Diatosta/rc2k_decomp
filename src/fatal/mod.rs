@@ -1,5 +1,6 @@
 //! The fatal-error reporter.
 
+pub(crate) mod missing;
 pub(crate) mod raise;
 mod report;
 pub(crate) mod show_report_at_exit;

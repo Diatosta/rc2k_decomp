@@ -124,7 +124,7 @@ pub fn turned_order(order: u32, turned: impl FnOnce(u32) -> u8) -> u32 {
 }
 
 /// In a race a face is drawn only with an object on either triangle.
-pub fn has_objects(first: u8, second: u8) -> bool {
+pub fn has_objects(first: u16, second: u16) -> bool {
     first | second != 0
 }
 
@@ -141,6 +141,19 @@ pub fn side_drawn(first_away: u32, second_away: u32) -> bool {
 /// The facings flipped for the back.
 pub fn flipped(away: u32) -> u32 {
     away ^ 1
+}
+
+/// The facings of a two-sided face's back: both flipped, but a triangle's missing second
+/// (`fourth` is `NO_CORNER`) stays facing away. Flipped too, it let the back of a triangle seen
+/// from behind be drawn as a quad whose fourth corner is no point (the record it read was another
+/// thing's, often the car's), a needle from the face to the car.
+pub fn back_facings(turned: [u32; 2], fourth: u32) -> [u32; 2] {
+    let second = if fourth == crate::race::faces::NO_CORNER {
+        turned[1]
+    } else {
+        flipped(turned[1])
+    };
+    [flipped(turned[0]), second]
 }
 
 /// A projected corner: its depth in the view and its place on the screen (floats' bits).
@@ -266,6 +279,21 @@ mod tests {
         assert!(side_drawn(1, 0) && !side_drawn(1, 1) && side_drawn(2, 1));
         assert_eq!(flipped(1), 0);
         assert_eq!(flipped(2), 3);
+    }
+
+    #[test]
+    fn a_triangle_back_has_no_second_to_draw() {
+        use crate::race::faces::NO_CORNER;
+        // Seen from behind: the front's triangle faces away, the missing second counts as away.
+        let back = back_facings([1, 1], NO_CORNER);
+        assert_eq!(back, [0, 1]);
+        assert!(!tries_quad(back[0], back[1]));
+        assert!(!draws_second(NO_CORNER, back[1]));
+        // Seen from the front, its back is not drawn.
+        assert!(!side_drawn(back_facings([0, 1], NO_CORNER)[0], 1));
+        // A quad's two flip as before.
+        assert_eq!(back_facings([1, 0], 7), [0, 1]);
+        assert_eq!(back_facings([1, 1], 7), [0, 0]);
     }
 
     #[test]

@@ -105,6 +105,16 @@ impl arcade::Arcade for Game<'_> {
             Var::Qualifies => EventWord::TrialQualifies.set(&menus.screens.event, value),
             Var::Current => EventWord::CurrentPlayer.set(&menus.screens.event, value),
             Var::PlayerCount => EventWord::PlayerCount.set(&menus.screens.event, value),
+            // A mod's level races against the rivals of the game's level of its rally.
+            Var::RaceLevel => {
+                let level = crate::menu::arcade_levels::race_level(self.owners, value);
+                self.owners.race.shared.state.data_mut().results.race_level = level;
+            }
+            // A level of one drive races as the last stage of its level.
+            Var::RaceStage => {
+                let stage = crate::menu::arcade_levels::race_stage(self.owners, value);
+                self.owners.race.shared.state.data_mut().results.race_stage = stage;
+            }
             _ => match word(v) {
                 Some(word) => self.owners.race.shared.state.set_word(word, value),
                 None => *figure(&mut menus.play.results.write(), v) = value,
@@ -122,6 +132,15 @@ impl arcade::Arcade for Game<'_> {
 
     fn race_outcome(&mut self) -> RaceOutcome {
         self.owners.race.shared.state.data().outcome(0)
+    }
+
+    fn stages(&mut self) -> i32 {
+        let level = self.menus.play.arcade.read().level;
+        self.owners
+            .system
+            .records()
+            .stage_tables()
+            .stages_in_level(level) as i32
     }
 
     fn step(&mut self, s: Step) -> Result<(), Refused> {
@@ -167,11 +186,20 @@ impl arcade::Arcade for Game<'_> {
                 crate::service::repair_parts::repair_car_in(menus, self.owners.data)?;
             }
             // The repair's result is not used: the race starts from 0.
-            Step::Race => crate::race::single_rally_race::single_rally_race(
-                self.owners,
-                0,
-                rc2k_core::menu::flow::RaceKind::Arcade.word(),
-            )?,
+            Step::Race => {
+                crate::mods::stage_redirect::clear();
+                crate::race::program_course::finish();
+                crate::menu::arcade_levels::set_mod_direction(self.owners)?;
+                crate::menu::arcade_levels::choose_course(self.owners)?;
+                crate::race::single_rally_race::single_rally_race(
+                    self.owners,
+                    0,
+                    rc2k_core::menu::flow::RaceKind::Arcade.word(),
+                )?;
+                // The level's rivals, clock and table shift are for this race only.
+                crate::race::arcade_shift::clear();
+                crate::race::arcade_level::clear();
+            }
             Step::ScoreStage => a::score_arcade_stage(menus, self.owners.data)?,
             Step::ResultsLoop => self.screen(ScreenId::ArcadeResults)?,
             Step::KeepStageBest => {
@@ -196,7 +224,10 @@ impl arcade::Arcade for Game<'_> {
                     self.owners.data,
                 )?;
             }
-            Step::BestTimesLoop => self.screen(ScreenId::ArcadeBestTimes)?,
+            Step::BestTimesLoop => {
+                self.screen(ScreenId::ArcadeBestTimes)?;
+                crate::saves::save_game_data::save_records_now(self.owners)?;
+            }
             Step::CheckLevelScore => a::check_arcade_level_score(menus, tables)?,
             Step::ClearScoreMarks => a::clear_arcade_score_marks(play, tables)?,
             Step::EnterLevelScore => a::enter_arcade_level_score(menus, tables, self.owners.data)?,

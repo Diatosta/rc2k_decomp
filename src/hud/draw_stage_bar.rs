@@ -92,6 +92,9 @@ pub fn bars(
 }
 
 pub fn draw_stage_bar(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
+    if crate::hud::replaced::progress_bar() {
+        return Ok(());
+    }
     let kinds = frame.overlay().overlay_part_kinds_a;
     bars(frame, hud, pen, &[&kinds[..]], 0)
 }

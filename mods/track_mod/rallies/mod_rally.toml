@@ -1,0 +1,7 @@
+name = "Mod Rally"
+
+[[stage]]
+stage = "mod-track"
+
+[arcade]
+rivals = 5

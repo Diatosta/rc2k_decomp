@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 rc2k_core = { path = "../rc2k_core" }
+rc2k_program = { path = "../rc2k_program", default-features = false, features = ["host"] }
 
 [workspace]
 
@@ -100,6 +101,160 @@ bench = false
 [[bin]]
 name = "tailscale"
 path = "fuzz_targets/tailscale.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_block"
+path = "fuzz_targets/program_block.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_course"
+path = "fuzz_targets/program_course.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_result"
+path = "fuzz_targets/program_result.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_host"
+path = "fuzz_targets/program_host.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_registration"
+path = "fuzz_targets/program_registration.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_entries"
+path = "fuzz_targets/program_entries.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_action"
+path = "fuzz_targets/program_action.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_page"
+path = "fuzz_targets/program_page.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_draw"
+path = "fuzz_targets/program_draw.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_query"
+path = "fuzz_targets/program_query.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_conditions"
+path = "fuzz_targets/program_conditions.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_mode"
+path = "fuzz_targets/program_editor_mode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_ops"
+path = "fuzz_targets/program_editor_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_payload"
+path = "fuzz_targets/program_editor_payload.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_document"
+path = "fuzz_targets/program_editor_document.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_overlay"
+path = "fuzz_targets/program_editor_overlay.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program_editor_query"
+path = "fuzz_targets/program_editor_query.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mod_zip"
+path = "fuzz_targets/mod_zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mod_text"
+path = "fuzz_targets/mod_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mod_files"
+path = "fuzz_targets/mod_files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mod_sync"
+path = "fuzz_targets/mod_sync.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mod_picture"
+path = "fuzz_targets/mod_picture.rs"
 test = false
 doc = false
 bench = false

@@ -3,6 +3,8 @@
 //! A code with bit 31 is fatal (the game quits); one without is a breakpoint (the game goes
 //! on); bit 28 makes a report of the message alone.
 
+pub mod missing_file;
+
 use crate::strings::format::{binary, hex};
 
 /// Bit 31 of a code: the game quits.

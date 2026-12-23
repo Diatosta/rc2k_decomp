@@ -48,6 +48,11 @@ pub(crate) fn take_level_changes() -> Vec<TextureId> {
 }
 
 fn note_texture_change(pixels: TextureId, gone: bool) {
+    if gone {
+        super::hires::forget(pixels);
+    } else {
+        super::hires::painted(pixels);
+    }
     if LEVELS_KEPT.load(Relaxed) {
         LEVEL_CHANGES.lock().unwrap().push(pixels);
     }
@@ -166,10 +171,7 @@ impl<T> TextureStore<T> {
     }
 
     /// Whether a texture of `size` is held under `pixels` (stale or not).
-    #[cfg_attr(
-        handheld,
-        allow(dead_code, reason = "only the Vulkan backend reads its textures back")
-    )]
+    #[cfg(test)]
     pub fn holds_size(&self, pixels: TextureId, size: (usize, usize)) -> bool {
         self.held.get(&pixels).is_some_and(|held| held.size == size)
     }
@@ -188,6 +190,30 @@ impl<T> TextureStore<T> {
     )]
     pub fn get_mut(&mut self, pixels: &TextureId) -> Option<&mut Held<T>> {
         self.held.get_mut(pixels)
+    }
+
+    /// Every texture held, with its id.
+    #[cfg_attr(
+        handheld,
+        allow(
+            dead_code,
+            reason = "only the Vulkan backend lets big pictures go for room"
+        )
+    )]
+    pub fn iter(&self) -> impl Iterator<Item = (&TextureId, &Held<T>)> {
+        self.held.iter()
+    }
+
+    /// The texture held under `pixels`, taken out of the store.
+    #[cfg_attr(
+        handheld,
+        allow(
+            dead_code,
+            reason = "only the Vulkan backend lets big pictures go for room"
+        )
+    )]
+    pub fn remove(&mut self, pixels: &TextureId) -> Option<Held<T>> {
+        self.held.remove(pixels)
     }
 
     /// `held` taken in under `pixels`; what it replaces is handed back.
@@ -233,7 +259,7 @@ pub(crate) fn texture_as_bgra(note: &TextureNote) -> Vec<u8> {
 
 /// `pixels`, laid out as `note` says, as bytes of 0xAARRGGBB, its rows without gaps. A pixel
 /// past the end of `pixels` counts as zero bits.
-fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
+pub(crate) fn pixels_as_bgra(pixels: &[u8], note: &TextureNote) -> Vec<u8> {
     let mut out = Vec::with_capacity(note.width * note.height * 4);
     // How a pixel's raw bits become 0xAARRGGBB (`rasteriser::to_argb`), worked out once.
     enum Convert {

@@ -176,6 +176,9 @@ pub struct PolygonTables {
     /// `physics::wheel_surfaces`, `race::level_init`); word 8 of a record is the kind of the
     /// object whose record it is.
     pub texture_infos: [TextureInfo; 256],
+    /// The records of textures 256 and on, which only a stage in the extended course format has
+    /// (`race::level_init`): record 256 + n is `wide_infos[n]`.
+    pub wide_infos: Vec<TextureInfo>,
     /// By object kind, 0x80 bytes each, 1200 of them (`scene::set_object_material`,
     /// `scene::draw_described_object`, `physics::face_contact`, `drive::animate_lit_faces`).
     pub object_materials: [ObjectMaterial; 1200],
@@ -214,6 +217,7 @@ impl PolygonTables {
     pub const fn new() -> Self {
         Self {
             texture_infos: [const { TextureInfo::new() }; 256],
+            wide_infos: Vec::new(),
             object_materials: [const { ObjectMaterial::new() }; 1200],
         }
     }
@@ -226,6 +230,14 @@ pub type PolygonTablesRef<'a> = crate::memory::drawn_table::DrawnTable<'a, Polyg
 const INFO_WORDS: usize = 256 * 16;
 
 impl PolygonTables {
+    /// Texture `n`'s record, if the stage has one.
+    pub fn texture_info(&self, n: usize) -> Option<&TextureInfo> {
+        match n.checked_sub(self.texture_infos.len()) {
+            None => Some(&self.texture_infos[n]),
+            Some(wide) => self.wide_infos.get(wide),
+        }
+    }
+
     /// Dword `n` of the texture records followed by the material records, if there is one.
     fn word(&self, n: usize) -> Option<u32> {
         match n.checked_sub(INFO_WORDS) {
@@ -263,8 +275,9 @@ impl PolygonTables {
             let byte = at
                 .checked_add(k)
                 .ok_or(BadInput("a byte past the fields of its record"))?;
-            let Some(word) = (byte / 4 < INFO_WORDS)
-                .then(|| self.texture_infos[byte / 64].words[(byte / 4) % 16])
+            let Some(word) = self
+                .texture_info(byte / 64)
+                .map(|info| info.words[(byte / 4) % 16])
             else {
                 crate::memory::host_hooks::log(&format!(
                     "pointers: {what}: dword {}, past the {INFO_WORDS} dwords listed",

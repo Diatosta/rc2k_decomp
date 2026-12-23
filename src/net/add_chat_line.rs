@@ -24,7 +24,7 @@ fn at(text: &[u8], i: usize) -> Result<u8, BadInput> {
 }
 
 /// "name> text" and its NUL, cut to the room of a line said (fixed: "A long chat message
-/// overruns the chat line" in `wiki/Fixed-bugs.md`).
+/// overruns the chat line" in `wiki/playing/Fixed-bugs.md`).
 fn said_text(name: &[u8], message: &[u8]) -> Vec<u8> {
     let mut text = [name, b"> ", message].concat();
     text.truncate(SAID_ROOM - 1);

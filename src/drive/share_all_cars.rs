@@ -61,9 +61,10 @@ pub fn share_all_cars(
     let first_record = race.car_record_index(race.shared.own_car_number(net_race.get()))?;
     race.effects_settings_mut().sound_objects_shown = 0;
     let reading = crate::scene::reading::Reading::new();
-    let (shown, _) = sharing::cars_shown(race.shared.own_car(net_race.get()).car_kind, || {
-        reading.keep(Ok(race.effects_settings().cars[first_record].face_sums[0]))
-    });
+    let (shown, _) = sharing::cars_shown(
+        crate::race::active_cars::model_of(race.shared.own_car(net_race.get()).car_kind),
+        || reading.keep(Ok(race.effects_settings().cars[first_record].face_sums[0])),
+    );
     reading.finish()?;
     if shown {
         race.effects_settings_mut().sound_objects_shown = 1;

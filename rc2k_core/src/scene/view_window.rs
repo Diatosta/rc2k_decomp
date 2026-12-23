@@ -116,7 +116,7 @@ pub fn nearer_share(nearer: u32) -> u32 {
 /// The settings worked out from the inputs.
 pub fn window_settings(i: &WindowInputs) -> WindowSettings {
     let int = |v: u32| v as i32 as f64;
-    let depth = i.reach.wrapping_mul(0x20);
+    let depth = i.reach.wrapping_mul(crate::race::view::DEPTH_PER_REACH);
     let [width, height] = i.size;
     let middle = [width >> 1, height >> 1];
     let o = i.offsets;

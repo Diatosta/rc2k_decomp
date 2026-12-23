@@ -30,7 +30,17 @@ pub fn is_open() -> bool {
 static TEXT_INPUT: AtomicBool = AtomicBool::new(false);
 
 pub fn toggle() -> bool {
-    !OPEN.fetch_xor(true, Ordering::Relaxed)
+    let open = !OPEN.fetch_xor(true, Ordering::Relaxed);
+    if open {
+        // The UI is given no event while it is hidden: a key let go meanwhile (the Escape that
+        // closed the stage editor) would still be down for it.
+        with_gui(|gui| {
+            let io = gui.context.io_mut();
+            io.clear_input_keys();
+            io.clear_input_mouse();
+        });
+    }
+    open
 }
 
 pub fn view_drawn(frame: &Frame, scene: &crate::scene::owner::Scene) {
@@ -49,8 +59,8 @@ struct Gui {
     consumer: crate::platform::ffi::imgui::ui::render::SynchronousRendererConsumer,
     textures: HashMap<SnapshotTextureId, Texture>,
     last: std::time::Instant,
-    /// The height the style is scaled for.
-    scaled_for: i32,
+    /// The font scale the style has.
+    scaled_for: f32,
 }
 
 thread_local! {
@@ -90,7 +100,7 @@ fn with_gui<T>(f: impl FnOnce(&mut Gui) -> T) -> Option<T> {
                 consumer,
                 textures: HashMap::new(),
                 last: std::time::Instant::now(),
-                scaled_for: 0,
+                scaled_for: 0.0,
             });
         }
         gui.as_mut().map(f)
@@ -151,10 +161,11 @@ pub fn event(event: &PolledEvent) -> bool {
 
 /// The window's renderer is about to be destroyed (the 3D's renderer is swapped): the UI's
 /// textures are destroyed with it and the UI is made again, on the new one, when it is next
-/// drawn.
+/// drawn. The stage editor's thumbnails lived in the UI's context and are made again.
 pub fn renderer_going() {
     GUI.with(|gui| {
         if let Some(gui) = gui.borrow_mut().take() {
+            crate::editor::forget_thumbnail_pages();
             for (_, texture) in gui.textures {
                 texture.sdl.destroy();
             }
@@ -183,12 +194,13 @@ pub fn draw(owners: &crate::owners::Owners<'static>, renderer: Renderer, window:
         if w <= 0 || h <= 0 {
             return;
         }
-        if gui.scaled_for != h {
-            // Sizes with the screen, so that the menus' 480 lines are not filled.
-            let scale = (h as f32 / 720.0).max(0.7);
-            let style = gui.context.style_mut();
-            style.set_font_scale_main(scale);
-            gui.scaled_for = h;
+        // Sizes with the screen, so that the menus' 480 lines are not filled; while the stage
+        // editor is open its own interface settings decide.
+        let scale =
+            crate::editor::font_scale(h as f32).unwrap_or_else(|| (h as f32 / 720.0).max(0.7));
+        if gui.scaled_for != scale {
+            gui.context.style_mut().set_font_scale_main(scale);
+            gui.scaled_for = scale;
         }
         let now = std::time::Instant::now();
         let delta = now.duration_since(gui.last).as_secs_f32().max(1e-4);
@@ -197,6 +209,8 @@ pub fn draw(owners: &crate::owners::Owners<'static>, renderer: Renderer, window:
         io.set_display_size([w as f32, h as f32]);
         io.set_display_framebuffer_scale([pw as f32 / w as f32, ph as f32 / h as f32]);
         io.set_delta_time(delta);
+        // The stage editor's texture browser has its thumbnails made between frames.
+        crate::editor::feed_thumbnails(&mut gui.context);
         let frame = gui.context.begin_frame();
         crate::debug::ui::build(owners, frame.ui());
         let pending = frame.render(&gui.consumer);

@@ -1,0 +1,417 @@
+[[forward]]
+at = 39.964
+to = 175.814
+call = "auto"
+then = ["past junction"]
+anchor = { point = 1, from = 39968 }
+
+[[forward]]
+at = 431.611
+call = "past junction"
+anchor = { point = 3, from = 132825 }
+
+[[forward]]
+at = 807.318
+to = 883.031
+call = "hairpin left"
+then = ["past junction"]
+anchor = { point = 6, from = 11993 }
+
+[[forward]]
+at = 891.024
+to = 970.95
+call = "auto"
+anchor = { point = 8, from = 22682 }
+
+[[forward]]
+at = 1082.863
+call = "past junction"
+anchor = { point = 9, from = 149879 }
+
+[[forward]]
+at = 1098.85
+call = "over bridge"
+anchor = { point = 10, from = 13991 }
+
+[[forward]]
+at = 1306.687
+to = 1370.632
+call = "auto"
+anchor = { point = 12, from = 60401 }
+
+[[forward]]
+at = 1394.614
+to = 1477.629
+call = "auto"
+then = ["past junction"]
+anchor = { point = 13, from = 58236 }
+
+[[forward]]
+at = 1477.629
+to = 1541.547
+call = "auto"
+anchor = { point = 15, from = 24596 }
+
+[[forward]]
+at = 1549.541
+to = 1597.477
+call = "auto"
+anchor = { point = 16, from = 37267 }
+
+[[forward]]
+at = 1597.477
+to = 1637.257
+call = "square left"
+then = ["over crest", "junction"]
+anchor = { point = 17, from = 25727 }
+
+[[forward]]
+at = 1637.257
+to = 1701.179
+call = "auto"
+anchor = { point = 18, from = 16317 }
+
+[[forward]]
+at = 1829.078
+to = 1956.949
+call = "auto"
+anchor = { point = 20, from = 88572 }
+
+[[forward]]
+at = 1996.976
+call = "past junction"
+anchor = { point = 23, from = 0 }
+
+[[forward]]
+at = 2140.806
+to = 2178.261
+call = "square left"
+then = ["junction"]
+anchor = { point = 23, from = 143831 }
+
+[[forward]]
+at = 2258.199
+call = "past junction"
+anchor = { point = 26, from = 11773 }
+
+[[forward]]
+at = 2306.162
+to = 2330.11
+call = "auto"
+anchor = { point = 28, from = 11069 }
+
+[[forward]]
+at = 2330.11
+to = 2362.04
+call = "auto"
+then = ["past junction"]
+anchor = { point = 29, from = 4005 }
+
+[[forward]]
+at = 2481.945
+to = 2625.822
+call = "auto"
+then = ["past junction"]
+anchor = { point = 31, from = 107894 }
+
+[[forward]]
+at = 2801.682
+to = 2857.621
+call = "auto"
+then = ["past junction"]
+anchor = { point = 36, from = 12709 }
+
+[[forward]]
+at = 2857.621
+to = 2886.906
+call = "square left"
+then = ["junction"]
+anchor = { point = 37, from = 29125 }
+
+[[forward]]
+at = 3070.76
+to = 3102.029
+call = "auto"
+then = ["past junction"]
+anchor = { point = 40, from = 39681 }
+
+[[forward]]
+at = 3102.029
+to = 3165.966
+call = "auto"
+anchor = { point = 41, from = 15060 }
+
+[[forward]]
+at = 3221.921
+to = 3285.848
+call = "auto"
+anchor = { point = 43, from = 19172 }
+
+[[forward]]
+at = 3285.848
+to = 3405.693
+call = "auto"
+then = ["past junction"]
+anchor = { point = 44, from = 27220 }
+
+[[forward]]
+at = 3405.693
+to = 3493.587
+call = "auto"
+anchor = { point = 47, from = 22172 }
+
+[[forward]]
+at = 3533.555
+to = 3659.791
+call = "auto"
+then = ["past junction"]
+anchor = { point = 50, from = 29512 }
+
+[[forward]]
+at = 3667.785
+to = 3698.331
+call = "auto"
+then = ["past junction"]
+anchor = { point = 53, from = 31350 }
+
+[[forward]]
+at = 3698.331
+to = 3730.297
+call = "auto"
+anchor = { point = 54, from = 13201 }
+
+[[forward]]
+at = 3850.203
+to = 3884.909
+call = "square left"
+then = ["junction"]
+anchor = { point = 56, from = 121623 }
+
+[[forward]]
+at = 3884.909
+to = 4036.759
+call = "auto"
+anchor = { point = 57, from = 21458 }
+
+[[forward]]
+at = 4076.725
+to = 4140.637
+call = "auto"
+anchor = { point = 60, from = 18207 }
+
+[[forward]]
+at = 4148.631
+call = "finish"
+anchor = { point = 62, from = 0 }
+
+[[backward]]
+at = 15.986
+to = 71.905
+call = "auto"
+anchor = { point = 61, from = 30569 }
+
+[[backward]]
+at = 111.871
+to = 263.721
+call = "auto"
+anchor = { point = 59, from = 39234 }
+
+[[backward]]
+at = 263.721
+to = 298.427
+call = "square right"
+then = ["junction"]
+anchor = { point = 57, from = 21459 }
+
+[[backward]]
+at = 418.334
+to = 450.299
+call = "auto"
+anchor = { point = 56, from = 1717 }
+
+[[backward]]
+at = 450.299
+to = 480.845
+call = "auto"
+then = ["past junction"]
+anchor = { point = 54, from = 13202 }
+
+[[backward]]
+at = 488.839
+to = 615.075
+call = "auto"
+then = ["tightens", "past junction"]
+anchor = { point = 53, from = 23358 }
+
+[[backward]]
+at = 655.044
+to = 734.943
+call = "auto"
+anchor = { point = 49, from = 31980 }
+
+[[backward]]
+at = 734.943
+to = 862.782
+call = "auto"
+then = ["past junction"]
+anchor = { point = 47, from = 30167 }
+
+[[backward]]
+at = 862.782
+to = 926.709
+call = "auto"
+anchor = { point = 44, from = 27221 }
+
+[[backward]]
+at = 982.664
+to = 1046.601
+call = "auto"
+anchor = { point = 42, from = 30376 }
+
+[[backward]]
+at = 1046.601
+to = 1077.87
+call = "auto"
+then = ["past junction"]
+anchor = { point = 41, from = 15061 }
+
+[[backward]]
+at = 1261.724
+to = 1291.009
+call = "square right"
+then = ["junction"]
+anchor = { point = 38, from = 12832 }
+
+[[backward]]
+at = 1291.009
+to = 1346.948
+call = "auto"
+anchor = { point = 37, from = 29127 }
+
+[[backward]]
+at = 1354.941
+call = "past junction"
+anchor = { point = 36, from = 4716 }
+
+[[backward]]
+at = 1522.808
+to = 1666.685
+call = "auto"
+then = ["past junction"]
+anchor = { point = 33, from = 41197 }
+
+[[backward]]
+at = 1786.59
+to = 1810.532
+call = "auto"
+then = ["past junction"]
+anchor = { point = 30, from = 15086 }
+
+[[backward]]
+at = 1810.532
+to = 1842.469
+call = "auto"
+anchor = { point = 29, from = 12000 }
+
+[[backward]]
+at = 1882.437
+call = "past junction"
+anchor = { point = 27, from = 4656 }
+
+[[backward]]
+at = 1970.369
+to = 2007.824
+call = "square right"
+then = ["junction"]
+anchor = { point = 24, from = 20435 }
+
+[[backward]]
+at = 2151.655
+call = "past junction"
+anchor = { point = 23, from = 0 }
+
+[[backward]]
+at = 2191.681
+to = 2319.552
+call = "auto"
+anchor = { point = 22, from = 36726 }
+
+[[backward]]
+at = 2447.451
+to = 2503.38
+call = "auto"
+then = ["over crest"]
+anchor = { point = 19, from = 36879 }
+
+[[backward]]
+at = 2503.38
+to = 2551.154
+call = "square right"
+then = ["junction"]
+anchor = { point = 18, from = 24311 }
+
+[[backward]]
+at = 2551.155
+to = 2599.09
+call = "auto"
+anchor = { point = 17, from = 25727 }
+
+[[backward]]
+at = 2607.083
+to = 2671.0
+call = "auto"
+anchor = { point = 16, from = 29274 }
+
+[[backward]]
+at = 2671.0
+to = 2754.015
+call = "auto"
+then = ["tightens", "past junction"]
+anchor = { point = 15, from = 24598 }
+
+[[backward]]
+at = 2777.998
+to = 2841.943
+call = "auto"
+anchor = { point = 13, from = 34255 }
+
+[[backward]]
+at = 3057.774
+call = "over bridge"
+then = ["past junction"]
+anchor = { point = 10, from = 5998 }
+
+[[backward]]
+at = 3177.68
+to = 3257.606
+call = "auto"
+anchor = { point = 9, from = 37967 }
+
+[[backward]]
+at = 3265.599
+to = 3341.312
+call = "hairpin right"
+then = ["past junction"]
+anchor = { point = 8, from = 14690 }
+
+[[backward]]
+at = 3349.306
+call = "past junction"
+anchor = { point = 6, from = 4000 }
+
+[[backward]]
+at = 3701.032
+call = "past junction"
+anchor = { point = 3, from = 148814 }
+
+[[backward]]
+at = 3972.816
+to = 4108.666
+call = "auto"
+then = ["past junction"]
+anchor = { point = 2, from = 73833 }
+
+[[backward]]
+at = 4148.631
+call = "finish"
+anchor = { point = 1, from = 0 }

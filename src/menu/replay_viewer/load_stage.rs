@@ -11,7 +11,8 @@
 //! game's start or after a race. Then the race's sounds are set up
 //! (`race::set_up_race_sound_objects`, `sound::set_up_race_sounds`), the fonts built unless there
 //! are some (`gfx::build_fonts`, `viewer_fonts_built` 1), the header read in
-//! (`race::read_replay_header`), the stage loaded (`race::load_stage`), the sounds reset
+//! (`race::read_replay_header`), an arcade race's level and its settings put back as the race had
+//! them (`race::arcade_level::set_for_replay`), the stage loaded (`race::load_stage`), the sounds reset
 //! (`race::reset_race_sounds`), the page's palettes made (`palettes`) and
 //! `viewer_stage_loaded` set to 1. In every case the pending key is taken last
 //! (`input::take_key`).
@@ -39,6 +40,82 @@ fn settings(race: &Race) -> [(Word, u32); 5] {
             work.header_codriver_sex_1,
         ),
     ]
+}
+
+/// The stage of a mod the replay was made on, in force for its load, or the course of a mod's
+/// program it was made on (chosen, to be built where the race loads); the game's own stage when it
+/// was made on one. Refused, naming it, when the replay was made on a stage of a mod this
+/// install does not have switched on: its course would be another stage's.
+fn select_replays_stage(race: &Race) -> Result<(), Refused> {
+    let (named, program) = {
+        let v2 = race.replay.v2().lock();
+        let ext = v2.ext.as_ref();
+        (
+            ext.and_then(|e| e.stage.clone()),
+            ext.and_then(|e| e.program.clone()),
+        )
+    };
+    if let Some(program) = program {
+        // The course is built again (or read from the kept build) where the race loads, and
+        // refused there unless it is the program and the course the replay was made on.
+        crate::mods::stage_redirect::clear();
+        crate::race::program_course::choose(Some(crate::race::program_course::Chosen {
+            rally: program.rally.clone(),
+            // A replay plays one course, which no ledger of the rally's drives is kept from.
+            drive: 0,
+            mod_id: program.mod_id.clone(),
+            args: program.args.clone(),
+            stages: program.stages.clone(),
+            document: program.document.clone(),
+            // The rules the race was driven under, not the settings in force now.
+            rules: program.rules,
+            editor: None,
+            may_differ: race.replay.v2().lock().course_may_differ,
+            expect: Some(program),
+        }));
+        return Ok(());
+    }
+    let Some(named) = named else {
+        crate::mods::stage_redirect::clear();
+        crate::race::program_course::finish();
+        return Ok(());
+    };
+    let Some(stage) = crate::mods::stage(&named) else {
+        crate::program_log::log(&format!(
+            "replay: made on the stage {named} of a mod that is not in force"
+        ));
+        return Err(crate::errors::Recover(
+            "This replay was made on a stage of a mod that is not switched on (see rc2k.log).",
+        )
+        .into());
+    };
+    crate::race::program_course::finish();
+    crate::mods::stage_redirect::select(Some(&stage));
+    Ok(())
+}
+
+/// The way the replay's stage was driven, which the stage is loaded in (`RaceVars::direction`):
+/// the one the file records, else the one its sealed header keeps for its stage. Refused, with
+/// the reason, when neither says: the stage loaded the other way would not be the one driven.
+fn set_replays_direction(race: &Race) -> Result<(), Refused> {
+    let recorded = race
+        .replay
+        .v2()
+        .lock()
+        .ext
+        .as_ref()
+        .and_then(|e| e.direction);
+    let header_stage = race.replay_work().header_stage;
+    let sealed = crate::race::replay::sealed_choice(race);
+    let direction = rc2k_core::race::replay::replay_direction(recorded, sealed, header_stage)
+        .map_err(|reason| {
+            crate::program_log::log(&format!(
+                "replay: its stage's way is not known (recorded {recorded:?}, sealed {sealed:?}, stage {header_stage})"
+            ));
+            crate::errors::Recover(reason)
+        })?;
+    race.shared.vars_mut().direction = direction;
+    Ok(())
 }
 
 pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), Refused> {
@@ -90,7 +167,13 @@ pub fn viewer_load_stage(race: &'static Race, o: Owners<'static>) -> Result<(), 
             crate::gfx::build_fonts::build_fonts_in(gfx, o.system, o.strings)?;
             shared.replay_file_mut().viewer_fonts_built = 1;
         }
-        crate::race::read_replay_header::read_replay_header(race);
+        crate::race::read_replay_header::read_replay_header(race)?;
+        race_shell::set_replay_needle_signs(race);
+        select_replays_stage(race)?;
+        set_replays_direction(race)?;
+        // An arcade race's level, stage, rivals, pace and clock as its race had them.
+        let arcade = race.replay.v2().lock().ext.as_ref().and_then(|e| e.arcade);
+        crate::race::arcade_level::set_for_replay(&mut shared.vars_mut(), arcade);
         // A replay looks the same at every viewing: its random numbers start from its own seed.
         crate::menu::launch::seed_next_stage(rc2k_core::race::replay::viewing_seed(
             race.replay_work().header_seed,

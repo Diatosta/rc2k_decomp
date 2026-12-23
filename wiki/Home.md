@@ -9,10 +9,13 @@ iPad, and experimentally in a browser.
 Players: [what is different from the 1999 game](Differences-from-the-original) is the list of
 everything new, with the highlights at its top.
 
-This wiki is for people who want to play it, build it, find their way around its source, or
-read and write the game's files.
+| You want to | Start at | The sidebar's part |
+| --- | --- | --- |
+| Install and play the game | [Getting started](Getting-started) | Playing |
+| Make a mod: pictures, stages, rallies, cars, programs | [Modding](Modding) | Modding |
+| Build the game, change its code, read and write its files | [Building and running](Building-and-running) | Contributing |
 
-## Getting started
+## Playing
 
 [Getting started](Getting-started) is the index. Its pages:
 
@@ -24,11 +27,31 @@ read and write the game's files.
 - [Network play](Network-play): a game between machines.
 - [Discord status](Discord-status): what Discord shows while you play on a desktop.
 - [The debug window](The-debug-window): the developers' pages as a window over the game.
+- [Mods](Mods): folders of files that replace the game's, switched on and ordered on the options menu's mods page.
 - [Platforms](Platforms): what runs where.
 - [Android](Android): the phone and tablet build: installing the app, putting the game's files in, the touch controls, building it.
 - [iOS](iOS): the iPhone and iPad build: installing it with AltStore (or from Linux), the game's files through the Files app.
 
-## Building and running from source
+## Modding
+
+[Modding](Modding) is the start for anyone who wants to change the game: what a mod can do, a first mod in
+ten minutes, and every file a mod can hold with an example of each.
+
+- [Your first mod](Your-first-mod), [Making a mod](Making-a-mod): a changed picture; a track, a car, a rally.
+- [mod.toml](Mod-manifest), [What goes in a mod folder](Mod-folder),
+  [Replacing the game's files](Replacing-the-games-files), [Settings and variants](Mod-settings).
+- [Stages of a mod](Mod-stages), [Course sections](Course-sections), [Rallies and cars](Mod-rallies-and-cars),
+  [Car files](Car-files), [Asset packs](Adding-models-and-pictures), [Replacement textures](Replacement-textures).
+- [Stage editor](Stage-editor): open a stage with a free camera, change it, make new stages, save into a mod; its other pages are [windows and keys](Stage-editor-windows), [objects, painting and textures](Stage-editor-objects-and-pictures), [lines, walls and streams](Stage-editor-lines), [roads](Stage-editor-roads), [junctions](Stage-editor-junctions) and [saving, maps, new stages, sections and pace notes](Stage-editor-stages); [Editor changes](Editor-changes) lists what the editor and the connected rally's builder add.
+- [Mod programs](Mod-programs): sandboxed WebAssembly programs that build courses, draw HUD and add editor
+  modes; [the API](Program-API), [course builders](Program-course-builders),
+  [interface programs](Program-interface) ([starting races](Program-races), [pages and the game's screens](Program-pages), [drawing and HUD pieces](Program-hud), [limits](Program-limits)), [editor modes](Program-editor-modes).
+- [Packaging and sharing](Packaging-a-mod), [Testing a mod](Testing-a-mod),
+  [Why a mod is refused](Mod-refusals), [Mods in play](Mods-in-play).
+
+## Contributing
+
+### Building and running from source
 
 [Building and running](Building-and-running) is the index. Its pages:
 
@@ -37,7 +60,7 @@ read and write the game's files.
 - [Porting to a new platform](Porting-to-a-new-platform): what a new system must provide.
 - [Code conventions](Code-conventions): how the code is laid out and written.
 
-## Game flow: a guide to the code
+### Game flow: a guide to the code
 
 [Game flow](Game-flow) is the index. Start with
 [How the game runs](How-the-game-runs): from start-up through the menus to a race and back,
@@ -49,13 +72,13 @@ the threads, and where each part lives in `src/`. Then:
 - [Threads and shared state](Threads-and-shared-state), [State and memory](State-and-memory)
 - [The installer](The-installer), [Network internals](Network-internals)
 
-## Module reference
+### Module reference
 
 [Modules](Modules): one line per folder of `src/`, with a short page for each.
 
 [Code layers](Code-layers): which modules may use which, and the script that checks it.
 
-## Data formats
+### Data formats
 
 [Data formats](Data-formats) lists every file the game reads or writes, with a page for each
 format: [replays](Replay-files), [saved games](Saved-games), [options](Options-files),
@@ -63,7 +86,7 @@ format: [replays](Replay-files), [saved games](Saved-games), [options](Options-f
 [textures](Textures-PCX), [fonts](Fonts), [sounds](Sound-samples), [texts](Language-files),
 the [network messages](Network-messages) and the rest.
 
-Modding recipes that build on these pages are planned for later.
+Changing the game starts at [Modding](Modding): those pages say which of these files a mod can replace and how.
 
 ## About the project
 

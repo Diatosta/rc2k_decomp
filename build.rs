@@ -8,6 +8,9 @@
 // `assets/icon.ico` as its icon (Explorer's, the taskbar's and the window's).
 include!("rc2k_platform/system_cfgs.rs");
 
+/// The stack the Windows program's first thread reserves.
+const WINDOWS_MAIN_STACK_BYTES: u32 = 8 * 1024 * 1024;
+
 fn main() {
     println!("cargo:rerun-if-changed=rc2k_platform/system_cfgs.rs");
     let os = emit_system_cfgs();
@@ -41,6 +44,9 @@ fn main() {
     }
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
     link_windows_sdl(&dir);
+    // The program's own thread runs the whole game, and Windows gives it 1 MiB unless the file asks
+    // for more (Linux gives 8 MiB): the same room, so deep menu and drawing frames fit.
+    println!("cargo:rustc-link-arg-bins=/STACK:{WINDOWS_MAIN_STACK_BYTES}");
     icon_resource(&dir);
 }
 

@@ -1,0 +1,7 @@
+id = "sample_rally"
+name = "Sample rally"
+version = "1.0.0"
+author = "Sample"
+description = "A rally of the sample track's stage and four of the game's, some in rain, at night or in snow."
+game = ">= 0.1"
+depends = { sample_track = ">= 1.0" }

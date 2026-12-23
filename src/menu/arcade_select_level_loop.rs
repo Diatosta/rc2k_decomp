@@ -19,9 +19,11 @@ fn set_up_first(set_up: &SetUp) -> Result<(), Refused> {
     screens.flow.write().turning = true;
     screens.carousel.write().menu = CarouselMenu::ArcadeSelectLevel;
     set_up.carousel_with(None)?;
-    let item = screens.items.current(slot::ARCADE_SELECT_LEVEL);
+    // A mod's level that was the last one chosen may not be there any more.
+    let item =
+        crate::menu::arcade_levels::kept_item(screens.items.current(slot::ARCADE_SELECT_LEVEL));
     screens.loop_flags.write().item = item;
-    screens.carousel.write().front = item.wrapping_sub(1);
+    screens.carousel.write().front = crate::menu::arcade_levels::carousel_entry(item);
     Ok(())
 }
 

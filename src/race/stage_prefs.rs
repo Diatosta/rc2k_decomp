@@ -18,29 +18,66 @@ fn prefs_paths(course: &Course) -> Result<[Vec<u8>; 2], crate::errors::BadInput>
         crate::files::cstring_in(&p.localdat_src)?,
     ])
 }
+/// What the player is told when the stage's preferences are there but cannot be read.
+const NO_PREFS: crate::errors::Recover =
+    crate::errors::Recover("The settings of the stage could not be read.");
+
 /// The bytes of one model's lights' data in the lights' table.
 const LIGHT_DATA: usize = 0x90;
 
 /// Loads the stage's preferences: `files\levels\levelxx\localdat`, then `srclvls\levelxx\localdat`
 /// laid over what the preferences hold, then the stage's texture swap, tweak and the cleared
-/// noise (`StagePrefsFile`), and the result stored.
+/// noise (`StagePrefsFile`), and the result stored. A stage with neither file is not loaded: it
+/// would race with the settings of the one before.
 pub(super) fn load_prefs(race: &Race) -> Result<(), Refused> {
     use rc2k_core::race::stage_files::{PREFS_SIZE, StagePrefsFile};
     let course = &race.course;
     let mut prefs = StagePrefsFile::from_held(&course.stage_prefs.borrow().to_le_bytes())?;
-    for path in prefs_paths(course)? {
-        let mut file = vec![0u8; PREFS_SIZE];
-        let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut file)?;
-        prefs.overlay(&file[..read]);
+    if let Some(built) = crate::race::program_course::built() {
+        // A built course's preferences were made from its stages' own.
+        prefs.overlay(&built.prefs);
+    } else {
+        let paths = prefs_paths(course)?;
+        let mut any = false;
+        for path in &paths {
+            let mut file = vec![0u8; PREFS_SIZE];
+            let read = crate::files::read_whole_file::read_whole_file_len(path, &mut file)?;
+            prefs.overlay(&file[..read]);
+            any |= read != 0;
+        }
+        if !any {
+            let own = crate::files::resolve_path::resolve_for_read(&paths[0])?;
+            return Err(crate::fatal::missing::or_missing_file(&own, NO_PREFS).into());
+        }
     }
     let stage = race.shared.vars().stage_number;
     prefs.swap_stage_texture(stage);
     prefs.tweak_stage(stage);
     prefs.clear_precipitation_range(race.shared.work().no_precipitation != 0);
-    course
-        .stage_prefs
-        .borrow_mut()
-        .set_from_le_bytes(prefs.bytes())?;
+    // An extended course adds the pictures its textures need to the lists, and how its textures
+    // are drawn (its file is read ahead for them).
+    crate::race::course_data::read_ahead(race)?;
+    let extras = course.extras().clone();
+    // Each picture goes in the list whose textures are its size.
+    let sized = extras
+        .pictures
+        .iter()
+        .map(|&picture| {
+            crate::scene::load_texture_picture::picture_size(course, picture)
+                .map(|size| (picture, size))
+        })
+        .collect::<Result<Vec<_>, BadInput>>()?;
+    prefs
+        .add_pictures(&sized)
+        .map_err(|e| crate::errors::Recover(e.0))?;
+    // The objects it adds: their slots' kinds, and the pictures they are drawn with.
+    prefs
+        .add_objects(&extras)
+        .map_err(|e| crate::errors::Recover(e.0))?;
+    let mut stored = course.stage_prefs.borrow_mut();
+    stored.set_from_le_bytes(prefs.bytes())?;
+    stored.extra_traits = extras.textures.iter().map(|t| t.traits).collect();
+    stored.face_pictures = extras.face_pictures;
     Ok(())
 }
 
@@ -81,7 +118,18 @@ pub fn copy_lights_data(race: &Race) -> Result<(), BadInput> {
             *word = u32::from_le_bytes(*bytes);
         }
     }
+    lay_own_records(&mut records);
     Ok(())
+}
+
+/// The records of the cars with a model of their own, made from their base cars' (as the lights'
+/// data left them) and the model's figures.
+pub fn lay_own_records(records: &mut crate::race::light_records_store::LightRecords) {
+    for car in &crate::race::active_cars::active().cars {
+        if let Some(own) = &car.own {
+            records.lay_own(car.model, own);
+        }
+    }
 }
 
 /// `race::load_lights_data`: reads `files\s\data\ldata` (0x1320 bytes at most) into the lights'

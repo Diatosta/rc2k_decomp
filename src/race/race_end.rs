@@ -330,6 +330,15 @@ pub fn tidy_everything(race: &Race, o: crate::owners::Owners<'static>) -> Result
     tidy_everything_as(Tidy { forgiving: false }, race, o)
 }
 
+/// `tidy_everything` for a race whose set-up stopped half way: each step is tried whatever the one
+/// before did (a step that cannot be done is logged), as a race that failed early has not made all
+/// of them.
+pub fn tidy_half_set_up(race: &Race, o: crate::owners::Owners<'static>) {
+    if let Err(why) = tidy_everything_as(Tidy { forgiving: true }, race, o) {
+        crate::program_log::log(&format!("race: tidying a half set-up race: {why:?}"));
+    }
+}
+
 fn tidy_everything_as(
     s: Tidy,
     race: &Race,
@@ -429,7 +438,7 @@ pub(super) fn race_from_menu(o: crate::owners::Owners<'static>) -> Result<(), Re
 /// closed, everything tidied (the controls released, the stage and the race's sounds freed),
 /// the settings taken out, then the menus' screen mode, sounds and scene. Each step is tried
 /// whatever the one before did: a race that failed early has not made all of them.
-fn tear_down_after_trouble(o: crate::owners::Owners<'static>) {
+pub(crate) fn tear_down_after_trouble(o: crate::owners::Owners<'static>) {
     use crate::race::single_rally::{Call, step};
     let race = o.race;
     let tried = |what: &str, r: Result<(), Refused>| {

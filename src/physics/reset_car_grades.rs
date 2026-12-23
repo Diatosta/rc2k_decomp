@@ -10,10 +10,9 @@ use crate::physics::car_store::Car;
 use crate::race::numbers_store::Numbers;
 use rc2k_core::physics::grades::{Field, percentage, reset_writes};
 
-/// The block's fields written as `reset_writes` lists them.
-fn write_all(car: &mut Car, writes: Vec<(Field, u32)>) {
-    // The damage gauges in the order they lie in the block, `damage_failed` first and
-    // `tyre_wear` last.
+/// The damage gauges in the order they lie in the block, `damage_failed` first and `tyre_wear`
+/// last.
+pub(crate) fn gauge_words(car: &mut Car) -> Vec<WordMut<'_>> {
     let mut gauges: Vec<WordMut<'_>> = Vec::with_capacity(51);
     gauges.push((&mut car.damage_failed).into());
     gauges.push((&mut car.brake_fade).into());
@@ -42,6 +41,18 @@ fn write_all(car: &mut Car, writes: Vec<(Field, u32)>) {
     gauges.push((&mut car.brake_damage).into());
     gauges.extend(car.tyre_wears.iter_mut().map(WordMut::from));
     gauges.push((&mut car.tyre_wear).into());
+    gauges
+}
+
+/// The damage gauges' bits, in the order of `gauge_words`.
+pub(crate) fn gauge_bits(car: &Car) -> Vec<u32> {
+    let mut copy = car.clone();
+    gauge_words(&mut copy).iter().map(WordMut::bits).collect()
+}
+
+/// The block's fields written as `reset_writes` lists them.
+fn write_all(car: &mut Car, writes: Vec<(Field, u32)>) {
+    let mut gauges = gauge_words(car);
     for &(field, v) in &writes {
         if let Field::Gauge(k) = field {
             gauges[k as usize].set_bits(v);

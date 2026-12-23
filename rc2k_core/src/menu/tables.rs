@@ -93,9 +93,9 @@ mod tests {
     #[test]
     fn counts() {
         assert_eq!(MENUS.len(), 99);
-        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 612);
+        assert_eq!(MENUS.iter().map(|m| m.items.len()).sum::<usize>(), 615);
         assert_eq!(MENUS.iter().filter(|m| !m.referenced).count(), 8);
-        assert_eq!(LISTS.len(), 304);
+        assert_eq!(LISTS.len(), 305);
         assert_eq!(LISTS.iter().filter(|l| !l.referenced).count(), 10);
     }
 
@@ -121,9 +121,36 @@ mod tests {
     // text differs; the list screens' page steps name what the screen is for); every item's words were compared with the numbers the table had before and
     // are the same. It changed again with the graphics page's added items (anisotropic filtering,
     // anti-aliasing and sharp scaling rows, the button to the page's second part) and the buttons
-    // pages' default controls item. The lists' hash is as it was.
-    const FROZEN_MENUS: u64 = 0x6751_9b30_5b57_fdef;
-    const FROZEN_LISTS: u64 = 0xa9db_5fd8_cdce_a49a;
+    // pages' default controls item. The lists' hash did not change. Then the arcade menu got six
+    // more items, for the mods' rallies, and the options menu one, the mods' page. It changed again with
+    // the video card row's keys (previous and next card), and again with the mods' six arcade items
+    // taking Up and Down as the level choice's page steps. Then the rally modes menu got three
+    // items, for the mods' programs' entries, before its way back. Then the car choice's name
+    // button took `ChooseCar` (Enter takes the car, as `GoBack` does, unless a mod's picker is open
+    // and the car may not be chosen) and its draw list `DrawCarNote` (nothing unless a picker is open). The advanced screen got a scene list of its own
+    // (`DrawPageRing`, the ring of a mod's page carousel). Its "apply" item then became a mod page's
+    // page selector too (left and right asked of `AdvancedScreen`). The lists' hash changed with
+    // `DrawProgramScreen` at the end of the "leave?" question's draw list and as the welcome
+    // screen's (empty before): a mod's program's question and picture screens (nothing unless
+    // one is open). Then the rally modes menu's three items for the mods' entries became one
+    // (`ModRallyMode`, the entry in front on the ring), the way back item 7 again, and the lists'
+    // hash changed with `DrawProgramScreen` at the end of the rally modes', the single rally's
+    // players' and the stage choice's draw lists (a program's ring, players and stage choice).
+    // The advanced screen's turn button then became the mods' list's selector (left and right
+    // asked of `AdvancedPart`). The lists' hash changed with `DrawProgramScreen` at the end of
+    // the stage pages' (the next stage's and the service area's) and the itinerary's draw lists
+    // (a program's stage page and itinerary), and again with it at the end of the overall rally
+    // results' draw list (a program's results table), and again with it at the end of the stage
+    // result's and the arcade's level end's draw lists (a program's result page and banner), and
+    // again with it at the end of the players' results' draw lists, with points and without (a
+    // program's players' results), and again with it at the end of the time trial's best times'
+    // draw list (a program's best times), and again with it at the end of the overall best
+    // scores' draw list (a program's best scores), and again with it in the single rally review's
+    // draw list (a program's review). Then the arcade's six mod items became one (`ModArcade`,
+    // the mods' level in front on the carousel, Left and Right turning through them), the way
+    // back item 8, and its Up and Down lead nowhere.
+    const FROZEN_MENUS: u64 = 0x96ec_ab1d_f6ca_9817;
+    const FROZEN_LISTS: u64 = 0x98dc_8453_7f04_e411;
 
     /// A list screen's page steps know what the screen is for: the menus whose items name a save
     /// step by saving, the others by loading.
@@ -164,27 +191,33 @@ mod tests {
 
     /// The options menu: its items from advanced to back follow in both directions.
     #[test]
-    fn the_options_menu_runs_advanced_save_code_back() {
+    fn the_options_menu_runs_advanced_save_code_mods_back() {
         let menu = MENUS
             .iter()
             .find(|m| m.items.iter().any(|i| i.action == ItemFn::SaveCodeLoop))
             .unwrap();
         let by = |action| menu.items.iter().find(|i| i.action == action).unwrap();
-        let (advanced, save, back) = (
+        let (advanced, save, mods, back) = (
             by(ItemFn::AdvancedLoop),
             by(ItemFn::SaveCodeLoop),
+            by(ItemFn::ModsLoop),
             by(ItemFn::GoBack),
         );
         let to = |id| Link::To(id);
         assert_eq!(advanced.links[..2], [to(advanced.id - 1), to(save.id)]);
-        assert_eq!(save.links[..2], [to(advanced.id), to(back.id)]);
-        assert_eq!(back.links[..2], [to(save.id), to(1)]);
+        assert_eq!(save.links[..2], [to(advanced.id), to(mods.id)]);
+        assert_eq!(mods.links[..2], [to(save.id), to(back.id)]);
+        assert_eq!(back.links[..2], [to(mods.id), to(1)]);
         assert_eq!(menu.items[0].links[0], to(back.id));
         // Items are named by their place in the menu (item `n` is the nth).
-        assert_eq!([advanced.id, save.id, back.id], [7, 8, 9]);
+        assert_eq!([advanced.id, save.id, mods.id, back.id], [7, 8, 9, 10]);
         for (n, item) in menu.items.iter().enumerate() {
             assert_eq!(item.id as usize, n + 1);
-            assert!(item.links[..2].iter().all(|&l| (1..=9).contains(&l.word())));
+            assert!(
+                item.links[..2]
+                    .iter()
+                    .all(|&l| (1..=10).contains(&l.word()))
+            );
         }
         // Up from an item is the one above it, down the one below, with the ends joined.
         for (n, item) in menu.items.iter().enumerate() {
@@ -201,15 +234,39 @@ mod tests {
         let items = || MENUS.iter().flat_map(|m| m.items);
         let behind = |b| items().filter(|i| i.behind == b).count();
         assert_eq!(behind(Behind::NothingEither), 273);
-        assert_eq!(behind(Behind::RightButton), 176);
-        assert_eq!(behind(Behind::Nothing), 157);
+        assert_eq!(behind(Behind::RightButton), 177);
+        assert_eq!(behind(Behind::Nothing), 159);
         assert_eq!(behind(Behind::CentredButton), 6);
         assert_eq!(behind(Behind::OwnButton) + behind(Behind::Sprite), 0);
         let links = |l| items().flat_map(|i| i.links).filter(|&k| k == l).count();
-        assert_eq!(links(Link::Ask), 278);
-        assert_eq!(links(Link::None), 652);
+        // The rally modes menu's one item for the mods' entries and the arcade's one item for the
+        // mods' levels lead nowhere up or down.
+        // The advanced screen's turn button asks its left and right keys too (2 links).
+        assert_eq!(links(Link::Ask), 282);
+        assert_eq!(links(Link::None), 654);
         assert_eq!(items().filter(|i| i.passed_over).count(), 2);
         assert_eq!(items().filter(|i| i.sprites == ItemSprite::None).count(), 1);
+    }
+
+    #[test]
+    fn the_advanced_pages_apply_item_is_reached_sideways_for_the_page_selector() {
+        // The item between the turn button and "back" is a mod page's selector: its left and right
+        // keys are asked of its function, and the cursor reaches it from both buttons.
+        let page = MENUS.last().unwrap();
+        let item = |id: u32| page.items.iter().find(|i| i.id == id).unwrap();
+        let apply = item(0xe);
+        assert_eq!(apply.action, ItemFn::ApplyAdvanced);
+        assert_eq!(apply.links[2..], [Link::Ask, Link::Ask]);
+        assert_eq!(apply.on_key[2], ItemFn::AdvancedScreen { up: false });
+        assert_eq!(apply.on_key[3], ItemFn::AdvancedScreen { up: true });
+        // The turn button above it is the mods' list's selector: the same keys, its own function.
+        let turn = item(0xf);
+        assert_eq!(turn.links[2..], [Link::Ask, Link::Ask]);
+        assert_eq!(turn.on_key[2], ItemFn::AdvancedPart { up: false });
+        assert_eq!(turn.on_key[3], ItemFn::AdvancedPart { up: true });
+        assert_eq!(item(0xf).links[1], Link::To(0xe));
+        assert_eq!(apply.links[0], Link::To(0xf));
+        assert_eq!(apply.links[1], Link::To(0x1));
     }
 
     #[test]

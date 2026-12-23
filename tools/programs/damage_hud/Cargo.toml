@@ -1,0 +1,23 @@
+[package]
+name = "damage_hud"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# The program of the sample mod `mods/damage_hud`: one piece of HUD, a car coloured by its damage.
+# An interface program.
+
+[lib]
+crate-type = ["cdylib"]
+
+# Test builds only: a made-up damage pattern in place of the car's own, to see every colour.
+[features]
+demo = []
+demo_zero = []
+demo_full = []
+# A piece drawn every frame whose every call runs a little over a HUD call's allowance of
+# instructions: to see the game warn of it in the log, then switch the piece off.
+over_allowance = []
+
+[dependencies]
+rc2k_program.workspace = true

@@ -524,6 +524,9 @@ pub struct ItemState {
     /// How many pixels a page has moved the item up from its table place (0 for nearly every
     /// item; the axes list packs its rows).
     pub raised: u32,
+    /// Where the sprite is drawn instead of the table's x (a page that puts the caret at the
+    /// end of its rows).
+    pub sprite_x: Option<u32>,
 }
 
 /// One item of a menu: its place in core's table (`fixed()`, never changed) and what the game
@@ -590,6 +593,7 @@ impl MenuItem {
                 passed_over: fixed.passed_over,
                 highlight_font: font_of(fixed.highlight_font),
                 raised: 0,
+                sprite_x: None,
             })),
         }
     }
@@ -648,7 +652,7 @@ const FIRST_ITEM: [u16; MENUS.len() + 1] = {
     first
 };
 
-const _: () = assert!(ITEM_COUNT == 612 && MENUS.len() == MENU_COUNT as usize);
+const _: () = assert!(ITEM_COUNT == 615 && MENUS.len() == MENU_COUNT as usize);
 
 /// The state of every item, in `MENUS`' order.
 const fn item_states() -> [MenuItem; ITEM_COUNT] {
@@ -672,9 +676,19 @@ const fn item_states() -> [MenuItem; ITEM_COUNT] {
 pub struct MenuHandle(u16);
 
 impl MenuHandle {
+    /// The single rally's review menu (`MenuTables::single_rally_review`): named here as well, for
+    /// what reads its fixed items with no tables at hand (a program's review leaves one out).
+    pub const SINGLE_RALLY_REVIEW: MenuHandle = MenuHandle(78);
+
     /// The menu (`MenuId`).
     pub const fn id(&self) -> MenuId {
         MenuId(self.0)
+    }
+
+    /// The fixed part of item `number` (from 1); none for item 0 and past the menu's end.
+    pub fn fixed_item(self, number: u32) -> Option<&'static Fixed> {
+        let index = usize::try_from(number).ok()?.checked_sub(1)?;
+        MENUS[self.0 as usize].items.get(index)
     }
 }
 
@@ -848,7 +862,7 @@ impl MenuTables {
             single_rally_three_four_results: MenuHandle(75),
             time_trial_results: MenuHandle(76),
             single_rally_overall_results: MenuHandle(77),
-            single_rally_review: MenuHandle(78),
+            single_rally_review: MenuHandle::SINGLE_RALLY_REVIEW,
             arcade_review_options: MenuHandle(79),
             arcade_next_level_review: MenuHandle(80),
             arcade_retry_review: MenuHandle(81),
@@ -959,6 +973,18 @@ impl Default for MenuCell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The review menu's fixed items, as a program's review reads them: the game's next stage
+    /// first, leaving last; nothing at 0 or past the end.
+    #[test]
+    fn the_review_menu_is_named_by_its_handle() {
+        use rc2k_core::menu::tables_data::ItemFn;
+        let review = MenuHandle::SINGLE_RALLY_REVIEW;
+        let action = |n| review.fixed_item(n).map(|item| item.action);
+        assert_eq!(action(1), Some(ItemFn::GoBack));
+        assert_eq!(action(5), Some(ItemFn::AskToLeave));
+        assert_eq!((action(0), action(6)), (None, None));
+    }
 
     /// The lists read and written as a run of dwords, five to a list: any alignment, over the
     /// lists' borders, refused past the last list.

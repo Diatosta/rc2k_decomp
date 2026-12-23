@@ -15,7 +15,7 @@ use crate::menu::owner::Menus;
 use crate::owners::Owners;
 use crate::race::owner::Race;
 use crate::race::state_store::{PlayerControls, RaceCar, RaceData, RaceResult};
-use rc2k_core::menu::event::EventKind;
+use rc2k_core::menu::event::MIN_SPLIT_PLAYERS;
 use rc2k_core::menu::player::{Participation, Player};
 use rc2k_core::race::outcome::RaceOutcome;
 
@@ -56,7 +56,7 @@ fn set_player_count(o: Owners<'static>, value: u32) {
 }
 #[cfg(test)]
 fn set_event_mode(o: Owners<'static>, value: u32) {
-    o.menus.screens.event.write().event_kind = EventKind::from_word(value);
+    o.menus.screens.event.write().event_kind = rc2k_core::menu::event::EventKind::from_word(value);
 }
 #[cfg(test)]
 fn set_current(o: Owners<'static>, value: u32) {
@@ -211,6 +211,11 @@ fn give_player(p: &mut Player, data: &RaceData, side: &Side) {
 fn give_side(p: &mut Player, data: &RaceData, side: &Side) {
     give_player(p, data, side);
     give_outcome(p, data.result(side.k));
+    // A race the computer drove for the player (the debug window's "computer drives") leaves no
+    // time, record figure or split times.
+    if !crate::drive::pilot::counts(side.k as u32) {
+        p.drop_uncounted_result();
+    }
 }
 
 /// A car's outcome into its record: no result or a race left sets the time to `event::NO_TIME` and the entry
@@ -237,7 +242,13 @@ pub fn single_rally_race(
     start: u32,
     kind: u32,
 ) -> Result<(), Refused> {
-    guarded(o, start, kind, &mut |call| step(o, call))?;
+    let result = guarded(o, start, kind, &mut |call| step(o, call));
+    // What the race was made of by a program is not the next race's.
+    crate::programs::race_setup::race_over();
+    // The stage of a mod was for this race: the stage choice selects it again for the next.
+    crate::mods::stage_redirect::clear();
+    crate::race::program_course::finish();
+    result?;
     crate::saves::auto_save::save_replay(o)?;
     crate::menu::launch::race_over(o);
     Ok(())
@@ -292,6 +303,39 @@ pub fn player_settings_in(
     );
     take_keys(&current, &current_side.controls.keys);
     Ok(())
+}
+
+/// The race is over: the programs that registered for its end are told how each of the first
+/// `players` cars ended (`programs::race_events`). A championship's race is one stage of the
+/// rally; any other is the whole event.
+fn tell_programs(o: crate::owners::Owners<'static>, kind: u32, players: usize) {
+    use rc2k_core::programs::race_events::CarEnd;
+    use rc2k_core::race::snapshot::gauge_value;
+    let race = o.race;
+    let cars: Vec<CarEnd> = {
+        let data = race.shared.state.data();
+        let blocks = race.car_blocks();
+        (0..players)
+            .map(|k| {
+                let result = data.result(k);
+                let block = &blocks.cars[k];
+                let gauges = crate::physics::reset_car_grades::gauge_bits(block);
+                CarEnd {
+                    outcome: result.result,
+                    broken: block.damage_failed,
+                    time: result.time,
+                    splits: block.split_times[..(block.splits_passed as usize).min(16)].to_vec(),
+                    gauges: std::array::from_fn(|n| gauge_value(gauges[n])),
+                }
+            })
+            .collect()
+    };
+    let ended = if kind == rc2k_core::menu::flow::RaceKind::Championship.word() {
+        crate::programs::race_events::Ended::Stage
+    } else {
+        crate::programs::race_events::Ended::Race
+    };
+    crate::programs::race_events::race_ended(o, ended, &cars);
 }
 
 /// The whole race; `step(call)` does the call `call`.
@@ -364,18 +408,63 @@ fn single_rally(
         data.settings
             .set_visual_options(&menus.options.snapshot().visual());
     }
+    // The look and the rain or snow the stage's rally gives it, if it gives any (read now, as a
+    // program's race's are when it is asked for).
+    let rally_stage = crate::mods::stage_redirect::rally_conditions()
+        .map(|given| crate::race::given_look::read_rally_stage(&given))
+        .transpose()
+        .map_err(|why| {
+            crate::program_log::log(&format!(
+                "race::single_rally: the look of the rally's stage cannot be read: {why}"
+            ));
+            BadInput("a stage of a mod's rally is given a look that cannot be read")
+        })?;
+    // The race a program asked for, if this is it: the field's table from this stage, and what
+    // the cars start with, below.
+    let started = crate::programs::race_setup::race_starting(
+        |field| {
+            let stage = menus.screens.event.read().stage;
+            let classes = crate::records::stages_store::event_stage_row(
+                &system.records().stage_tables(),
+                stage.group,
+                stage.sub,
+                stage.number,
+            )
+            .and_then(|record| {
+                Ok(record
+                    .record(&system.records().stage_tables())?
+                    .class_times())
+            })
+            .map_err(|e| e.0.to_owned())?;
+            Ok(crate::programs::race_setup::rival_rows(field, classes))
+        },
+        rally_stage,
+        menus.screens.event.read().current_player,
+    )
+    .map_err(|why| {
+        crate::program_log::log(&format!(
+            "race::single_rally: the field cannot be made: {why}"
+        ));
+        BadInput("a program's opponents asked for a stage whose times the game does not have")
+    })?;
+    let start_gauges = |k: usize, data: &mut RaceData| {
+        let car = started.as_ref().and_then(|s| s.setup.cars.get(k));
+        if let Some(car) = car.filter(|c| !c.start.is_empty()) {
+            crate::race::settings_copy::set_start_gauges(data.car_mut(k), &car.start);
+        }
+    };
     let first = player(&data.slots, 1)?.get();
     first_side.controls.take_settings(&first);
     take_keys(&first, &first_side.controls.keys);
 
-    let one_car = event.read().event_kind.splits_screen();
     // The players of the one-car events' split screen: two, or three or four in the single
-    // rally's larger one (mode 5 with that many players).
-    let split_players = if event.read().event_kind == EventKind::SingleRallySplit {
-        event.read().player_count.clamp(2, 4)
-    } else {
-        2
+    // rally's larger one and a program's series (modes 5 and 0xA with that many players).
+    let split = {
+        let event = event.read();
+        event.event_kind.split_players(event.player_count)
     };
+    let one_car = split.is_some();
+    let split_players = split.unwrap_or(MIN_SPLIT_PLAYERS);
     if one_car {
         {
             let mut data = state.data_mut();
@@ -386,6 +475,7 @@ fn single_rally(
             }
             take_player(&first, &mut data, &first_side, true);
             take_block(&first, &mut data, &first_side);
+            start_gauges(first_side.k, &mut data);
             data.car_mut(first_side.k).view = first.second_view;
         }
         event.write().current_player = 0;
@@ -400,6 +490,7 @@ fn single_rally(
                 }
                 take_player(&p, &mut data, &extra, true);
                 take_block(&p, &mut data, &extra);
+                start_gauges(k, &mut data);
                 data.car_mut(k).view = p.second_view;
             }
             take_keys(&p, &extra.controls.keys);
@@ -426,6 +517,7 @@ fn single_rally(
         }
         take_player(&rec, &mut data, &current_side, true);
         take_block(&rec, &mut data, &current_side);
+        start_gauges(current_side.k, &mut data);
         if data.settings.race_mode >= 2 {
             data.settings.cars[0].view = rec.second_view;
         }
@@ -454,6 +546,7 @@ fn single_rally(
     }
     step(Call::SetUpRaceSoundObjects)?;
     step(Call::SetUpRaceSounds)?;
+    crate::programs::race_events::race_started(o);
     step(Call::RaceFromMenu)?;
     step(Call::StopMusic)?;
     step(Call::SetMenuScreenMode)?;
@@ -474,6 +567,7 @@ fn single_rally(
     }
     player(&data.slots, event.read().current_player)?
         .update(|p| give_side(p, &state.data(), &current_side));
+    tell_programs(o, kind, if one_car { split_players as usize } else { 1 });
 
     if arcade.read().scene_let_go != 1 {
         step(Call::SetUpEngine)?;
@@ -627,7 +721,8 @@ mod vector_tests {
             (EVENT, ".sparks_mode") => menus.screens.event.write().sparks_mode = word,
             (EVENT, ".player_count") => menus.screens.event.write().player_count = word,
             (EVENT, ".event_kind") => {
-                menus.screens.event.write().event_kind = EventKind::from_word(word);
+                menus.screens.event.write().event_kind =
+                    rc2k_core::menu::event::EventKind::from_word(word);
             }
             (EVENT, ".current_player") => menus.screens.event.write().current_player = word,
             _ => unreachable!("{name}{path} is not a plain store"),

@@ -17,6 +17,11 @@ pub fn sin_cos(x: f64) -> (f64, f64) {
     libm::sincos(x)
 }
 
+/// The tangent.
+pub fn tan(x: f64) -> f64 {
+    libm::tan(x)
+}
+
 /// The angle of (`x`, `y`).
 pub fn atan2(y: f64, x: f64) -> f64 {
     libm::atan2(y, x)

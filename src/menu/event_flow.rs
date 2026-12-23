@@ -71,9 +71,6 @@ pub fn current_player<'a>(
     Ok(crate::menu::standings::player(&data.slots, n))
 }
 
-/// The stage chosen: the stage table of `EventState.stage.group` and `EventState.stage.sub`, then
-/// `EventState.stage.number` x 0xA4 into it.
-const KINDS: u32 = 4;
 /// The stages' best times: the second stage best times (kind 1) or
 /// `ChampView.time_trial_best_times`, ten for each stage (by the record's `event_slot`).
 pub type StageTable = crate::memory::owned::Owned<rc2k_core::saves::entries::StageTimes>;
@@ -81,19 +78,12 @@ pub type StageTable = crate::memory::owned::Owned<rc2k_core::saves::entries::Sta
 /// The chosen stage's record; refused for a kind past the table's four or a null pointer
 /// on the way.
 pub fn stage_record(menus: &Menus, system: &System) -> Result<RecordRef, BadInput> {
-    let event = &menus.screens.event;
-    let kind = event.read().stage.group;
-    if kind >= KINDS {
-        return Err(BadInput("a stage kind past the event stage tables' four"));
-    }
-    let stages = system
-        .records()
-        .stage_tables()
-        .group_event_table(kind, event.read().stage.sub)?;
-    crate::records::stages_store::row(
+    let stage = menus.screens.event.read().stage;
+    crate::records::stages_store::event_stage_row(
         &system.records().stage_tables(),
-        stages,
-        event.read().stage.number,
+        stage.group,
+        stage.sub,
+        stage.number,
     )
 }
 
@@ -113,7 +103,7 @@ pub fn stage_times<'t>(
     let stage = record
         .record(&system.records().stage_tables())?
         .event_slot() as usize;
-    if !table.with(|t| stage < t.stages.len())? {
+    if !table.with(|t| t.at(stage).is_some())? {
         return Err(BadInput("a stage past its best times table"));
     }
     Ok((table, stage))
@@ -127,5 +117,7 @@ pub(super) fn with_stage_times<R>(
     f: impl FnOnce(&mut rc2k_core::saves::entries::Times) -> R,
 ) -> Result<R, BadInput> {
     let (table, stage) = stage_times(menus, system, tables)?;
-    table.with(|t| f(&mut t.stages[stage]))
+    table
+        .with(|t| t.at_mut(stage).map(f))?
+        .ok_or(BadInput("a stage past its best times table"))
 }

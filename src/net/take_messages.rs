@@ -89,13 +89,23 @@ pub(super) fn take_messages(
             crate::net::bad_peer::dropped_message(Some(player), "a message only the host sends");
             continue;
         }
+        crate::net::health::received(
+            player,
+            match &parsed {
+                Message::Race { payload, .. } | Message::BotRace { payload, .. } => {
+                    crate::net::health::counted(payload)
+                }
+                _ => rc2k_core::net::health::Counted::Other,
+            },
+            bytes.len(),
+        );
         match parsed {
             // A joiner's line goes to the host, which orders it; a machine that is not the host
             // takes no such line.
             Message::Chat(_) if !own_state.is_host() => {}
             Message::Chat(mut text) => {
                 // A message that fills the buffer gives up its last byte to the NUL (fixed: "A
-                // full-length chat message writes past its buffer" in `wiki/Fixed-bugs.md`).
+                // full-length chat message writes past its buffer" in `wiki/playing/Fixed-bugs.md`).
                 text.truncate((ROOM as usize - 2).min(CHAT_TEXT_MOST));
                 text.push(0);
                 // Added to the chat by the game's thread (`net::drain_chat`), which owns the fonts.
@@ -122,6 +132,8 @@ pub(super) fn take_messages(
             }
             Message::Loading { share } => crate::net::loading::note(sender, share),
             Message::Progress { share } => crate::net::progress::note(sender, share),
+            Message::CourseBuilt { course } => crate::net::course::note_built(sender, course),
+            Message::CourseRefused(refusal) => crate::net::course::note_refused(refusal),
             Message::Call { ready, round } => {
                 if !own_state.is_host() && take_flag(&net.vars.receiver.round_unknown) {
                     net.vars.receiver.round.set(round);
@@ -164,8 +176,11 @@ pub(super) fn take_messages(
                     &payload.encode(),
                 )?;
             }
-            // The host's message for a computer driver's car: filed in that car's inbox. Only the
-            // host sends them, and only for the race's bot cars.
+            // The bots' authority's message for a computer driver's car (the host's, or, once it
+            // has finished, the player's who took over: `net::bot_authority`). Only for the
+            // race's bot cars, and from a player other than the host only in a race being
+            // played. It waits for the game thread, which knows the authority and applies it.
+            Message::BotRace { .. } if !from_host && !crate::net::left::racing() => {}
             Message::BotRace {
                 car,
                 sequence,
@@ -175,13 +190,7 @@ pub(super) fn take_messages(
                     continue;
                 }
                 let time = crate::clock::tick_count::tick_count(clock).get();
-                let mut inboxes = net.lock_received();
-                store_received(
-                    sequence,
-                    inbox_of(&mut inboxes, u32::from(car))?,
-                    time,
-                    &payload.encode(),
-                )?;
+                crate::net::bot_authority::stage(car, player, sequence, time, payload.encode());
             }
             Message::Malformed(_) | Message::Unknown(_) => {}
         }

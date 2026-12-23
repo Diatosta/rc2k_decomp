@@ -8,14 +8,18 @@ use rc2k_core::net::screens;
 
 const LIT: crate::gfx::typefaces::FontId = crate::gfx::typefaces::fonts::BUTTON_LIT;
 
+/// The longest reason of the library's that the line on a missing Steam shows (in characters).
+const STEAM_REASON_MOST: usize = 60;
+
 /// A list screen's frame: the title, then up to sixteen names from the list's top, each the
-/// name (`name`) of an item below the count, the highlighted one blinking. Shared with
-/// `menu::net_screens::sessions_frame`.
+/// name (`name`) of an item below the count, the highlighted one blinking, and `note` (a NUL-ended
+/// line) under the rows. Shared with `menu::net_screens::sessions_frame`.
 pub(super) fn list_frame(
     o: crate::owners::Owners<'static>,
     title: u32,
     count: &crate::net::link::ListedCount,
     name: impl Fn(u32) -> Result<[u8; 0x40], Refused>,
+    note: Option<&[u8]>,
 ) -> Result<(), Refused> {
     let (gfx, system) = (o.gfx, o.system);
     let list_state = &o.menus.list;
@@ -49,13 +53,48 @@ pub(super) fn list_frame(
             &mut crate::text::draw_text::GameCanvas::new(gfx),
         )?;
     }
+    if let Some(note) = note {
+        let below =
+            0x6F + 0x2C + screens::LIST_ROWS * FONT.object(&gfx.fonts.typefaces).line_height();
+        crate::text::draw_text::draw_text_at(
+            FONT,
+            note,
+            0x190,
+            below as i32,
+            &mut crate::text::draw_text::GameCanvas::new(gfx),
+        )?;
+    }
     drop(locked);
     crate::shell::frame::show_frame_now(o);
     Ok(())
 }
 pub(super) fn connections_frame(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let net = o.net;
-    list_frame(o, screens::CONNECTIONS_TITLE, net.link.connections(), |n| {
-        crate::net::tables::with_connection(&net.link, n, |c| c.name)
-    })
+    let note = steam_note();
+    list_frame(
+        o,
+        screens::CONNECTIONS_TITLE,
+        net.link.connections(),
+        |n| crate::net::tables::with_connection(&net.link, n, |c| c.name),
+        note.as_deref(),
+    )
+}
+
+/// The line under the connection list that says why Steam is not listed: none once it is, or in
+/// a build without Steam.
+fn steam_note() -> Option<Vec<u8>> {
+    use crate::net::steam::Missing;
+    use crate::notices::text_with;
+    use rc2k_core::strings::own::id;
+    let text = match crate::net::steam::missing()? {
+        Missing::NotRunning => text_with(id::STEAM_NOT_RUNNING, ""),
+        Missing::NoLibrary(file) => text_with(id::STEAM_NO_LIBRARY, &file),
+        Missing::Failed(why) => text_with(
+            id::STEAM_FAILED,
+            &why.chars().take(STEAM_REASON_MOST).collect::<String>(),
+        ),
+    };
+    let mut line = rc2k_core::files::ansi::ansi_bytes(&text);
+    line.push(0);
+    Some(line)
 }

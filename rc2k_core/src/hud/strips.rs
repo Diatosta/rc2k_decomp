@@ -60,6 +60,13 @@ pub fn strip(covered: bool, shown: bool, clock: u32, period: u32) -> Strip {
     })
 }
 
+/// Whether a view's notice strip may be drawn. In a race it always may (the notices raised are the
+/// race's own); a replay's frame shows it only where the view's HUD has the message display on
+/// (`hud_flags` are 0 while the view's HUD switch is off).
+pub fn notice_allowed(replayed: bool, hud_flags: u32) -> bool {
+    !replayed || super::pieces::has(hud_flags, super::pieces::MESSAGE_DISPLAY)
+}
+
 /// The views (`Strips.tops[0]`: twelve tops, the second six when the flat-layout switch is 0;
 /// six lefts).
 pub const VIEWS: u32 = 6;
@@ -197,6 +204,18 @@ pub const TAIL_TEXTURE: u32 = 0xC4;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replay_shows_notices_only_with_the_message_display_on() {
+        use crate::hud::pieces::{MESSAGE_DISPLAY, REV_COUNTER};
+        // A race's notices are not the HUD options' to hide.
+        assert!(notice_allowed(false, 0));
+        assert!(notice_allowed(false, MESSAGE_DISPLAY));
+        // A replay's view with its HUD off has no flags at all.
+        assert!(!notice_allowed(true, 0));
+        assert!(!notice_allowed(true, REV_COUNTER));
+        assert!(notice_allowed(true, MESSAGE_DISPLAY | REV_COUNTER));
+    }
 
     #[test]
     fn strips() {

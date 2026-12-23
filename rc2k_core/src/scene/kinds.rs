@@ -10,9 +10,10 @@ pub const OBJECTS: u32 = 0x100;
 /// The object kinds a hiding setting hides.
 pub const HIDDEN_KINDS: [u32; 2] = [0x30, 0x4E];
 
-/// The entry of a known kind's tables a number asks for: held to 0 .. 0x21, signed.
+/// The entry of a known kind's tables a number asks for: held to the cars of the tables (the
+/// game's and the new ones; a new car's row is its model's), signed.
 pub fn known_place(which: u32) -> usize {
-    (which as i32).clamp(0, KNOWN_KINDS as i32 - 1) as usize
+    (which as i32).clamp(0, crate::race::car_def::MAX_CARS as i32 - 1) as usize
 }
 
 /// The place of the first known kind whose object kind (`known(place)`), or that plus 1, is
@@ -73,8 +74,8 @@ mod tests {
     #[test]
     fn known() {
         assert_eq!(
-            [0, 5, 0x21, 0x22, 0x8000_0000, u32::MAX, 0x7FFF_FFFF].map(known_place),
-            [0, 5, 0x21, 0x21, 0, 0, 0x21]
+            [0, 5, 0x21, 0x22, 0x30, 0x8000_0000, u32::MAX, 0x7FFF_FFFF].map(known_place),
+            [0, 5, 0x21, 0x22, 0x2F, 0, 0, 0x2F]
         );
         let table = |n: usize| 10 * n as u32;
         assert_eq!(find_known(table, 30), 3);

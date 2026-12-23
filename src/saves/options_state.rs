@@ -57,11 +57,15 @@ pub fn capture(o: Owners<'static>) -> Result<Options, Refused> {
     options.display.window_mode = (window != Default::default()).then(|| window.name().to_owned());
     let hud_box = crate::hud::box_ratio::get();
     options.display.hud_box = (hud_box != Default::default()).then(|| hud_box.name().to_owned());
+    options.display.gpu = crate::render::gpu_choice::chosen();
     options.display.smooth_frames = crate::race::blend::smooth_on();
+    options.display.hires = crate::render::hires::chosen();
+    options.display.hires_memory = crate::render::hires::budget_mb();
     options.display.auto_save_replays = crate::saves::auto_save::replays_on();
     options.display.auto_save_progress = crate::saves::auto_save::progress_on();
     options.display.split_layout = crate::race::split_layout::index();
     options.display.video = crate::race::render_row::kept();
+    options.mods = crate::mods::list();
     #[cfg(discord_support)]
     {
         options.display.discord_status = crate::platform::discord::enabled();
@@ -94,6 +98,8 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
     crate::platform::pointer::set_chosen(options.display.pointer);
     crate::scene::workers::set_threads(options.display.draw_threads);
     crate::drive::quit_question::set_pictures_on(options.display.quit_pictures);
+    crate::render::hires::set_enabled(options.display.hires);
+    crate::render::hires::set_budget_mb(options.display.hires_memory);
     let d = &options.display;
     #[cfg(discord_support)]
     crate::platform::discord::configure(d.discord_status, d.discord_application_id.clone());
@@ -110,6 +116,7 @@ pub fn apply(o: Owners<'static>, options: &Options) -> Result<(), Refused> {
             .map(rc2k_core::hud::anchor::BoxRatio::of)
             .unwrap_or_default(),
     );
+    crate::render::gpu_choice::set_chosen(d.gpu.clone());
     // The size set by hand wins; else the size the file kept beyond the game's table.
     // A video's size wins over both.
     let wanted = crate::video::size()
@@ -306,7 +313,10 @@ fn records_field(system: &crate::system::owner::System, table: RecordTable) -> F
         len: rows * RECORD_LEN as usize,
         get: Box::new(move || table.rows_bytes(&system.records().stage_tables())),
         set: Box::new(move |bytes| {
-            table.set_rows_bytes(&mut system.records().stage_tables_mut(), bytes);
+            // Only the game's own tables are in the file.
+            if let Err(e) = table.set_rows_bytes(&mut system.records().stage_tables_mut(), bytes) {
+                crate::fatal::raise::end("saves::options_state", e);
+            }
         }),
     }
 }
@@ -369,11 +379,14 @@ fn pieces_of(o: Owners<'static>) -> [Field<'static>; 69] {
         len: 0x20,
         get: Box::new(move || data.slots.names.player_names.read()[0x20 * n..][..0x20].to_vec()),
         set: Box::new(move |bytes| {
-            data.slots
+            if let Err(e) = data
+                .slots
                 .names
                 .player_names
                 .write_at(0x20 * n, bytes, "a player's name")
-                .expect("the four names lie inside their area");
+            {
+                crate::fatal::raise::end("saves::options_state", e);
+            }
         }),
     };
     [

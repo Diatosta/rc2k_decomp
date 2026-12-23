@@ -191,6 +191,13 @@ pub struct Document {
     pub players: PlayersView,
     pub records: RecordsView,
     pub kept: Kept,
+    /// The mods, in the order they are looked in, and which are on (left out when there is no
+    /// list).
+    #[serde(
+        default,
+        skip_serializing_if = "crate::mods::settings::ModList::is_empty"
+    )]
+    pub mods: crate::mods::settings::ModList,
 }
 
 /// The network settings.
@@ -778,6 +785,7 @@ impl From<&Options> for Document {
                     .collect(),
             },
             kept: o.kept.clone(),
+            mods: o.mods.clone(),
         }
     }
 }
@@ -809,6 +817,7 @@ impl Document {
             display: self.display,
             sound: self.sound,
             kept: self.kept,
+            mods: self.mods,
             ..Options::default()
         };
         let n = self.network;

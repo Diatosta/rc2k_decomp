@@ -31,7 +31,7 @@ pub struct Body {
 }
 
 /// The number's text logged (`write_line::log_text`), not through the scratch buffer. The
-/// text ends where its NUL goes, never past what was written (fixed: `wiki/Fixed-bugs.md`,
+/// text ends where its NUL goes, never past what was written (fixed: `wiki/playing/Fixed-bugs.md`,
 /// "Logged floating-point numbers carry leftover digits").
 pub fn log_number(body: &Body, number: u32, second: u32, newline: bool, level: u8) {
     // A text the scratch buffer cannot hold is refused (not logged): none of the six makes one

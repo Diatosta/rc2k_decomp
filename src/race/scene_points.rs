@@ -357,7 +357,7 @@ pub fn point_word(
 
 /// Coordinate `k` (0 x, 1 y, 2 z) of point `n` set to `v`.
 #[track_caller]
-pub(super) fn put_point_word(
+pub fn put_point_word(
     course: CourseReads<'_>,
     points: &OwnPoints,
     n: u32,

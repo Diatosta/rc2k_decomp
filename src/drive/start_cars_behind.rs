@@ -5,7 +5,10 @@
 //! behind counted, their least gaps noted and the wanted gaps eased (`pace_gaps_eased`: the HUD's
 //! gaps to the neighbours, `race::panel_neighbours`, are these, not measured times); the four
 //! cars' `pace_push` cleared and the two pushed apart when within 8 checkpoints. The game lists up
-//! to 89 opponents (`arcade_cars`) but only these two are simulated at a time.
+//! to 89 opponents (`arcade_cars`) but only these two are simulated at a time. No rival is put
+//! ahead once the cars behind reach what the best place (`best_place`) leaves; on a course of
+//! several stages that place follows the joined stage the lead car is in
+//! (`race::course_best_place`).
 //!
 //! Refuses a start count above 0x58 (the start tables' room) or a start table car past the eight
 //! blocks, before anything; the calls' refusals mid-way (the cars, the starts' variables and the
@@ -124,6 +127,16 @@ pub fn start_cars_behind(race: &Race) -> Result<(), Refused> {
     race.shared.tables_mut().pace_pass_gap = pass;
     race.shared.tables_mut().pace_back_gap = back;
     race.shared.tables_mut().pace_gap_sum = sum;
+    // On a course of several stages the best place is the joined stage's the lead car is in.
+    if let Some(best) = crate::race::course_best_place::best_place_at(lead(race).checkpoint)
+        && best != race.shared.tables().best_place
+    {
+        crate::program_log::log(&format!(
+            "drive::start_cars_behind: the lead car at checkpoint {} can now climb to place {best}",
+            lead(race).checkpoint
+        ));
+        race.shared.tables_mut().best_place = best;
+    }
     'moves: {
         if lead(race).mode2_behind != 0 {
             let (c, lead_checkpoint, behind) = {

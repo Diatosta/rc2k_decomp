@@ -8,7 +8,7 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::files::numbered_path::numbered_path_bytes;
-use crate::files::write_file::write_file_from;
+use crate::files::write_file::{Written, write_file_from};
 use crate::owners::Owners;
 use crate::save_code::gather;
 use crate::saves::owner::SAVEGAME_TEMPLATE;
@@ -109,6 +109,11 @@ fn now_packed() -> u32 {
 /// Writes the plan: the options as the options pages save them, the best times' file, the
 /// set-up and saved game files, then the lists of their names read again.
 pub fn commit(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
+    // A code's records are the game's own, whatever mods are in force.
+    crate::saves::game_records::as_the_game(o, || commit_stores(o, plan))
+}
+
+fn commit_stores(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
     if let Some(options) = &plan.options {
         crate::saves::options_files::apply_and_save(o, options)?;
     }
@@ -116,7 +121,7 @@ pub fn commit(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
         for (bytes, n) in tables.iter().zip(gather::FILE_TABLES) {
             o.saves.best_tables.typed(n).set_bytes(bytes)?;
         }
-        if !crate::saves::save_best_times::in_game(o.saves)?.is_written() {
+        if !crate::saves::save_best_times::in_game(o)?.is_written() {
             return Err(BadInput("the best times file could not be written").into());
         }
     }
@@ -125,7 +130,7 @@ pub fn commit(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
         for s in setups {
             let path = numbered_path_bytes(SETUP_TEMPLATE, u32::from(s.slot))?;
             let file = kept::setup_file(time, &s.name, s.values);
-            if !write_file_from(&path[..], &file)?.ok {
+            if write_file_from(&path[..], &file)? == Written::Failed {
                 return Err(BadInput("a set-up file could not be written").into());
             }
             crate::service::read_setup_slot::read_setup_slot(&o.data.service, u32::from(s.slot))?;
@@ -142,9 +147,13 @@ pub fn commit(o: Owners<'static>, plan: Plan) -> Result<(), Refused> {
                 &g.name,
             ));
             file[0x30..0x30 + g.state.len()].copy_from_slice(&g.state);
-            if !write_file_from(&path[..], &file)?.ok {
+            if write_file_from(&path[..], &file)? == Written::Failed {
                 return Err(BadInput("a saved game file could not be written").into());
             }
+            // The slot's own-format file would be read in its place.
+            crate::files::directories::delete_file(&crate::files::host_path(
+                &crate::saves::read_savegame_slot::own_path(&path),
+            ));
             crate::saves::read_savegame_slot::read_savegame_slot_in(o.saves, u32::from(g.slot))?;
         }
     }

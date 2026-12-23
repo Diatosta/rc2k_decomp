@@ -5,9 +5,9 @@
 //! to the next one's start, and the groups (the distance word, then each note's calls, ')' between
 //! joined notes, a NUL after each group but the last) with their count.
 //!
+//! A course with no checkpoint face of kind 2, or with no note, has no notes (a stage the editor made).
 //! Refuses what `race/pace_notes.rs` refuses: places outside the tables or the course, and a search
-//! that would run on past the count (no face of kind 2 before the last checkpoint but one). Nothing
-//! is written then.
+//! that would run on past the count. Nothing is written then.
 
 use crate::errors::Refused;
 use crate::race::owner::Race;

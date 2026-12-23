@@ -136,6 +136,56 @@ pub fn race_over(o: Owners<'static>) {
     }
 }
 
+/// The race a mod's program asked for (`programs::menus`), started as a launch is: the menus' own
+/// event with the choices answered, after the game has checked every part of it.
+pub(crate) fn run_asked(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
+    // The page that asked is open under the race's screens, whose keys are their own.
+    let _handed_over = crate::menu::advanced_items::HandedOver::begin();
+    run(o, launch)
+}
+
+/// The replay in the viewer's slot `slot` played by the game's viewer, for a mod's program: the
+/// page that asked is open under the viewer, whose keys are its own. Refused, in words: a file the
+/// viewer cannot open (its head or index is not a replay's).
+pub(crate) fn play_asked_replay(o: Owners<'static>, slot: u32) -> Result<(), String> {
+    let named = crate::race::replay_path::replay_path(o.race, slot)
+        .map_err(|e| format!("plays a replay slot the game cannot name: {e:?}"))?;
+    let path = crate::race::replay_path::file_to_load(slot, named.path);
+    if let Err(why) = replay_name(&path) {
+        return Err(format!("plays a replay that cannot be opened: {why}"));
+    }
+    let _handed_over = crate::menu::advanced_items::HandedOver::begin();
+    crate::menu::replay_viewer::launched_replay(o.race, o, slot, false)
+        .map(|_| ())
+        .map_err(|e| format!("could not play the replay: {e:?}"))
+}
+
+/// Why the race `launch` asks for could not make its field at its start, if it could not: the
+/// stage's record and its class times are read here, as the race reads them, so a program that
+/// asks for a stage whose record is not there is refused at its pick. The record is the one of
+/// the stage set the launch names by number (the first unless it names one).
+pub(crate) fn stage_record_problem(o: Owners<'static>, launch: &Launch) -> Option<String> {
+    let Some(Stage::Place { rally, stage }) = &launch.stage else {
+        return None;
+    };
+    let group = match &launch.stage_set {
+        Some(Choice::Number(set)) if (1..=SETS).contains(set) => set - 1,
+        _ => 0,
+    };
+    let stages = o.system.records().stage_tables();
+    let read = || -> Result<[u32; 4], BadInput> {
+        let table = stages.group_event_table(group, rally.saturating_sub(1))?;
+        let record = crate::records::stages_store::row(&stages, table, *stage)?;
+        Ok(record.record(&stages)?.class_times())
+    };
+    read().err().map(|e| {
+        format!(
+            "the stage {rally}-{stage} has no record the game can read its times from ({})",
+            e.0
+        )
+    })
+}
+
 /// The event the launch asks for, with the launch's choices, run from the main menu's set-up;
 /// after it the main menu goes on.
 fn run(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
@@ -158,7 +208,7 @@ fn run_rounds(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
     };
     let players = launch.players;
     Game::new(o).run(|game| {
-        let mut launched = Launched::new(game, answers, players);
+        let mut launched = Launched::new(game, answers, players).ending(launch.then);
         match (launch.mode, players) {
             (Mode::TimeTrial, 1) => rc2k_core::menu::rounds::time_trial_one(&mut launched),
             (Mode::TimeTrial, _) => rc2k_core::menu::rounds::time_trial_split(&mut launched),
@@ -282,39 +332,66 @@ fn car_answers<'a>(
     }
 }
 
+/// Why the arcade level `launch` asks for cannot start, if it cannot: a level of a mod that the
+/// mods in force do not make, or a level not yet open (the level before it not won, the unlock
+/// cheat off).
+pub(crate) fn arcade_problem(o: Owners<'static>, launch: &Launch) -> Option<String> {
+    if launch.mode != Mode::Arcade {
+        return None;
+    }
+    arcade_level_problem(o, launch.level.unwrap_or(1))
+}
+
+/// Why the arcade level `shown` (as the level choice counts, 1 for its first item) cannot start,
+/// if it cannot.
+pub(crate) fn arcade_level_problem(o: Owners<'static>, shown: u32) -> Option<String> {
+    use rc2k_core::menu::arcade::level_open;
+    if shown == 1 {
+        return None;
+    }
+    let level = shown - 1;
+    if level >= rc2k_core::menu::arcade::FIRST_MOD_LEVEL {
+        // A mod's rally: open from the start, if the mods in force have it.
+        return (!crate::menu::arcade_levels::mod_level_exists(level)).then(|| {
+            format!(
+                "arcade level {shown} is a level of a mod, and the mods in force make no such level"
+            )
+        });
+    }
+    let play = &o.menus.play;
+    if level_open(o.data.cheats.read().cheats, || {
+        play.arcade.opened(level as usize - 1)
+    }) {
+        return None;
+    }
+    let marks: Vec<String> = (0..ARCADE_LEVELS as usize - 1)
+        .map(|i| play.arcade.opened(i).to_string())
+        .collect();
+    Some(format!(
+        "arcade level {shown} is not open (the opened marks of levels 2 .. {ARCADE_LEVELS}: {}): win the level before it, or turn on the Unlock Arcade cheat",
+        marks.join(" ")
+    ))
+}
+
 /// The arcade's level, as its item on the level screen starts it: the screen's first item
 /// starts the first level (the game's level 0) and is always open; each of the five after it
 /// starts a level (1 .. 5) that its opened mark, set by winning the level before, opens. A level
 /// not open is refused here (the item plays its closed sound).
 fn run_arcade(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> {
     let data = o.data;
-    use rc2k_core::menu::arcade::level_open;
-    let (_menus, play) = (o.menus, &o.menus.play);
+    let play = &o.menus.play;
     // The level as the screen counts it: 1 is its start item, 2 .. 6 its level items 1 .. 5.
     let shown = launch.level.unwrap_or(1);
+    if let Some(why) = arcade_problem(o, launch) {
+        refuse(&why);
+    }
     let answers = GameAnswers {
         o,
         launch,
         stage: None,
     };
     let mut answer = car_answers(&answers, 1, data);
-    if shown == 1 {
-        play.arcade.start_level(0);
-    } else {
-        let level = shown - 1;
-        if !level_open(o.data.cheats.read().cheats, || {
-            play.arcade.opened(level as usize - 1)
-        }) {
-            let marks: Vec<String> = (0..ARCADE_LEVELS as usize - 1)
-                .map(|i| play.arcade.opened(i).to_string())
-                .collect();
-            refuse(&format!(
-                "arcade level {shown} is not open (the opened marks of levels 2 .. {ARCADE_LEVELS}: {}): win the level before it, or turn on the Unlock Arcade cheat",
-                marks.join(" ")
-            ));
-        }
-        play.arcade.start_level(level);
-    }
+    play.arcade.start_level(shown - 1);
     prepare_unwrapped(launch);
     crate::menu::take_player1_units::take_player1_units(o.strings, data)?;
     crate::menu::arcade_event::arcade_event_with(o, Some(&mut answer))
@@ -329,11 +406,8 @@ fn run_championship(o: Owners<'static>, launch: &Launch) -> Result<(), Refused> 
         } else {
             Championship::First
         },
-        if launch.players == 1 {
-            Seats::One
-        } else {
-            Seats::Split
-        },
+        Seats::of(launch.players, launch.in_turn)
+            .ok_or(BadInput("a championship of other than one to four players"))?,
     );
     let answers = GameAnswers {
         o,
@@ -406,15 +480,26 @@ fn replay_name(path: &[u8]) -> Result<Vec<u8>, String> {
     file.read_exact(&mut head)
         .map_err(|_| not_one.to_string())?;
     let name = kept::replay_name(&head).ok_or(not_one)?;
-    // The own format's index is longer than the 1999 format's.
-    let index_len = if head[..4] == rc2k_core::race::replay_v2::MAGIC.to_le_bytes() {
+    let own = head[..4] == rc2k_core::race::replay_v2::MAGIC.to_le_bytes();
+    let cut_short = "a replay cut short (no index at its end)";
+    let mut magic = [0u8; 4];
+    let length = file.metadata().map_err(|e| e.to_string())?.len();
+    // The own format's index is longer than the 1999 format's, and longer still for a replay
+    // of more blocks than the usual one has room for (its trailer says).
+    let mut index_len = if own {
         rc2k_core::race::replay_v2::OWN_INDEX_LEN as u32
     } else {
         INDEX_LEN
     };
-    let cut_short = "a replay cut short (no index at its end)";
-    let mut magic = [0u8; 4];
-    let length = file.metadata().map_err(|e| e.to_string())?.len();
+    if own && length >= u64::from(HEADER_LEN) + rc2k_core::race::replay_v2::TRAILER_LEN as u64 {
+        let mut last = [0u8; rc2k_core::race::replay_v2::TRAILER_LEN];
+        file.seek(SeekFrom::End(-(last.len() as i64)))
+            .and_then(|_| file.read_exact(&mut last))
+            .map_err(|e| e.to_string())?;
+        if let Some(blocks) = rc2k_core::race::replay_v2::trailer_blocks(last) {
+            index_len = rc2k_core::race::replay_v2::own_index_len(blocks) as u32;
+        }
+    }
     if length < u64::from(HEADER_LEN) + u64::from(index_len) {
         return Err(cut_short.into());
     }
@@ -480,7 +565,6 @@ const RALLIES: u32 = 6;
 /// The stage screen's two sets (its groups): the simulation's and the arcade's, which runs each
 /// stage the other way.
 const SETS: u32 = 2;
-const STAGES: u32 = 6;
 
 /// A name the launch matches: its English one by the game's text number, else the game's text,
 /// so that a launch reads the same whatever language the game runs in.
@@ -552,14 +636,16 @@ fn find_stage(o: Owners<'static>, launch: &Launch) -> Result<Place, Refused> {
     };
     let mut places = Vec::new();
     let mut names = Vec::new();
-    for sub in 0..RALLIES {
+    // The rallies a launch can name: the game's, the mods' and, after them, the rally made for a
+    // program's race while there is one (no menu lists that one).
+    let made = u32::from(stages.made_rally().is_some());
+    for sub in 0..RALLIES + stages.mod_rally_count() as u32 + made {
         let table = stages.group_event_table(group, sub)?;
-        for number in 1..=STAGES {
+        for number in 1..=stages.stages_in(group, sub) {
             // The stage's name is its track's (the record's own is the event's title).
             let name = || -> Result<Vec<u8>, Refused> {
                 let record = crate::records::stages_store::row(stages, table, number)?;
-                let track = crate::records::trakpak_entry::track_of(stages, record)?;
-                Ok(name(o, track.name(stages)?)?)
+                Ok(name(o, stages.stage_name_of(record)?)?)
             };
             places.push(Place { group, sub, number });
             names.push((format!("{}-{number}", sub + 1), name().ok()));
@@ -666,7 +752,7 @@ impl GameAnswers<'_> {
         };
         menus.screens.carousel.write().front = shown;
         menus.screens.event.write().shown.car = shown;
-        if let Some(choice) = &self.launch.gearbox {
+        if let Some(choice) = &self.launch.gearboxes[seat] {
             let gearing = self.gearbox(choice)?;
             record.update(|p| p.gearing = gearing);
         }
@@ -706,9 +792,12 @@ impl GameAnswers<'_> {
         let track = crate::records::trakpak_entry::track_of(stages, selection.record)?;
         self.o.race.shared.state.data_mut().settings.stage =
             track.get(stages, TrackField::Stage)?;
+        stages.select_race_stage(selection.record);
+        crate::race::program_course::choose(stages.mod_course_of(selection.record, place.group)?);
         // The direction: the arcade's set runs each stage the other way (the screen writes it as
         // it draws the chosen stage, as it does the stage).
-        self.o.race.shared.state.data_mut().settings.direction = place.group;
+        self.o.race.shared.state.data_mut().settings.direction =
+            stages.direction_of(selection.record, place.group);
         Ok(())
     }
 }
@@ -807,6 +896,9 @@ impl Answers<Game<'static>> for GameAnswers<'_> {
         if let Some(seed) = self.launch.seed {
             seed_next_stage(seed);
         }
+        // The event has set the cars up (and a time trial's service is done): a program's race
+        // gives its own set-up values now.
+        crate::programs::race_setup::install_race_setups(&self.o.data.slots);
         Ok(())
     }
 

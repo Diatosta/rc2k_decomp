@@ -191,6 +191,12 @@ pub(crate) fn hhmm_to_minutes(hhmm: u32) -> u32 {
     (hhmm / 100) * 60 + hhmm % 100
 }
 
+/// A length of time in minutes written as hours * 100 + minutes (the form the stage page reads a
+/// stage's total time in): 80 minutes is 120.
+pub fn minutes_to_hhmm(minutes: u32) -> u32 {
+    (minutes / 60) * 100 + minutes % 60
+}
+
 /// The largest distance `miles_to_km` takes: above it the result does not fit 32 bits.
 pub(crate) const MAX_MILES: u32 = (((1u64 << 32) * 10_000 - 1 - 5_000) / 16_093) as u32;
 

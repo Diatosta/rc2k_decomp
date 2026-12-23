@@ -34,6 +34,15 @@ pub fn own_text(strings: &crate::strings::owner::Strings, id: u32) -> Vec<u8> {
         .to_vec()
 }
 
+/// Where the text of a mod's text id comes from: the program that knows the mods sets it once
+/// (`set_mod_text`); until then a mod's id has no text.
+static MOD_TEXT: std::sync::OnceLock<fn(u32) -> Vec<u8>> = std::sync::OnceLock::new();
+
+/// Sets where the mods' texts come from (the first call counts).
+pub fn set_mod_text(text: fn(u32) -> Vec<u8>) {
+    let _ = MOD_TEXT.set(text);
+}
+
 /// `emit` receives each run of bytes to append. Returns the value described at
 /// `AFTER_VARIABLE_TEXT`.
 pub fn append_string_by_id(
@@ -51,6 +60,7 @@ pub fn append_string_by_id(
             driver_name_slot(o.strings, id)?,
         )?),
         Source::Own => Some(own_text(o.strings, id)),
+        Source::Mod => Some(MOD_TEXT.get().map_or_else(Vec::new, |text| text(id))),
         Source::Table => None,
     };
     match direct {

@@ -1,0 +1,19 @@
+id = "markers"
+name = "Markers"
+version = "1.0.0"
+author = "Sample"
+description = "The sample of a stage editor mode: named markers put on a course with a tool, commands, a panel and an overlay. A race on its rally shows a pole at each marker."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/markers.wasm"
+api = 1
+kind = "interface"
+
+# The course builder of the mod's rally (rallies/sample.toml), whose course the editor mode
+# "markers:course" opens on: the course of a stage of the game, with a pole at each marker of the
+# drive's document, in the editor and in a race.
+[[programs]]
+file = "programs/markers_builder.wasm"
+api = 1
+kind = "course_builder"

@@ -2,6 +2,7 @@
 
 pub mod command_line;
 pub mod game_data;
+pub mod game_speed;
 pub mod machine;
 pub mod pointer_style;
 pub mod processor;

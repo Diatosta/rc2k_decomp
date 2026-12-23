@@ -32,7 +32,6 @@ struct PhysicsMain {
     /// The ground search's mark: borrowed for one statement at a time; the drawing parts read the
     /// copy their scope was opened with (`scene::workers::DrawReads::ground_probe`).
     pub ground_probe: RefCell<GroundProbe>,
-    pub car_specs: CarSpecs,
 }
 
 impl PhysicsMain {
@@ -48,7 +47,6 @@ impl PhysicsMain {
             split_tables: RefCell::new(SplitTables::new()),
             damage: RefCell::new(DamageModel::new()),
             ground_probe: RefCell::new(GroundProbe::new()),
-            car_specs: CarSpecs::new(),
         }
     }
 }
@@ -158,7 +156,8 @@ impl Physics {
         &self.main.get().ground_probe
     }
 
-    pub fn car_specs(&self) -> &CarSpecs {
-        &self.main.get().car_specs
+    /// The spec records of the cars in force.
+    pub fn car_specs(&self) -> &'static CarSpecs {
+        crate::race::active_cars::specs()
     }
 }

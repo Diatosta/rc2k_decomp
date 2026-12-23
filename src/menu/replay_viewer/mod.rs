@@ -40,8 +40,10 @@ mod list_item_unusable;
 mod list_step;
 pub(crate) mod load_stage;
 mod mark_items;
+pub(crate) mod mods_window;
 mod palettes;
 mod panel;
+mod pictures_notice;
 pub(crate) mod render_dialog;
 mod render_progress;
 pub(crate) mod render_row;
@@ -293,8 +295,10 @@ fn view(race: &'static Race, o: Owners<'static>, start: Start) -> Result<Viewed,
     race.shared.replay_file_mut().viewer_stopped = true;
     let opened = open_viewed_replay::open_viewed_replay(race, o.system, slot)?;
     if opened.failed() {
-        if opened == open_viewed_replay::Opened::Damaged {
-            tell_damaged(slot);
+        match &opened {
+            open_viewed_replay::Opened::Damaged => tell_damaged(slot),
+            open_viewed_replay::Opened::Refused(why) => tell_refused(why),
+            _ => {}
         }
         return Ok(Viewed::Nothing);
     }
@@ -442,45 +446,84 @@ fn stopped_key(
             _ => Next::Sound,
         });
     }
-    // The "render to video" row under the buttons: the down arrow from the lower row reaches
-    // it, up leaves it, Enter renders; left and right lead to the camera buttons of the third
-    // and fourth part beside it (items 0x1A and 0x1B), when the layout has them, and back.
-    use crate::menu::replay_viewer::render_row::BESIDE_RENDER;
-    let render_here = crate::menu::replay_viewer::render_row::OFFERED
-        && race.shared.replay_file().index.block_count != 0;
+    // The row under the buttons ("render to video", then "mods"): the down arrow from the lower row
+    // reaches it, up leaves it, Enter does what the button does, the shortcut keys act as anywhere;
+    // left and right lead to the camera buttons of the third and fourth part beside the render
+    // button (items 0x1A and 0x1B), when the layout has them, and to the "mods" button after them.
+    use crate::menu::replay_viewer::render_row::{BESIDE_RENDER, OFFERED};
+    let row_here = race.shared.replay_file().index.block_count != 0;
+    let render_here = OFFERED && row_here;
     let beside = |key: u8| {
         let item = BESIDE_RENDER[usize::from(key == scan_codes::RIGHT)];
         let first = list.item(item).first.get();
         (!rc2k_core::menu::list_menu::unusable(first)).then_some(item)
     };
-    if crate::race::render_row::selected(race) {
+    if crate::race::render_row::render_selected(race) {
         return Ok(match key {
             scan_codes::UP => {
                 crate::race::render_row::select(race, false);
                 Next::Mark
             }
-            scan_codes::LEFT | scan_codes::RIGHT => match beside(key) {
+            scan_codes::LEFT => match beside(key) {
                 Some(item) => {
                     crate::race::render_row::select(race, false);
                     list_state.write().choice = Some(item);
                     Next::Mark
                 }
-                // Nothing beside it: left leaves it as up does, right does nothing.
-                None if key == scan_codes::LEFT => {
+                // Nothing beside it: left leaves it as up does.
+                None => {
                     crate::race::render_row::select(race, false);
                     Next::Mark
                 }
-                None => Next::Sound,
             },
+            scan_codes::RIGHT => match beside(key) {
+                Some(item) => {
+                    crate::race::render_row::select(race, false);
+                    list_state.write().choice = Some(item);
+                    Next::Mark
+                }
+                None => {
+                    crate::race::render_row::select_mods(race);
+                    Next::Mark
+                }
+            },
+            // The button stays chosen after the render: a key pressed then is not taken by the
+            // button above it (undo, which would take back the last change).
             scan_codes::ENTER => {
                 crate::race::render_row::select(race, false);
                 crate::menu::replay_viewer::render_row::render(race, o)?;
+                crate::race::render_row::select(race, true);
                 Next::Mark
             }
-            _ => Next::Sound,
+            _ => shortcut(race, key),
         });
     }
-    // From a camera button beside the render button, the way towards it.
+    if crate::race::render_row::mods_selected(race) {
+        return Ok(match key {
+            scan_codes::UP => {
+                crate::race::render_row::select(race, false);
+                Next::Mark
+            }
+            scan_codes::LEFT => {
+                match beside(scan_codes::RIGHT) {
+                    // The camera button of the fourth part is between the two.
+                    Some(item) if render_here => {
+                        crate::race::render_row::select(race, false);
+                        list_state.write().choice = Some(item);
+                    }
+                    _ => crate::race::render_row::select(race, OFFERED),
+                }
+                Next::Mark
+            }
+            scan_codes::ENTER => {
+                crate::menu::replay_viewer::mods_window::show(race);
+                Next::Mark
+            }
+            _ => shortcut(race, key),
+        });
+    }
+    // From a camera button beside the render button, the way towards it (and, from the one
+    // on the right, on to the "mods" button).
     let choice = list_state.item()?;
     if render_here
         && ((choice == BESIDE_RENDER[0] && key == scan_codes::RIGHT)
@@ -489,15 +532,23 @@ fn stopped_key(
         crate::race::render_row::select(race, true);
         return Ok(Next::Mark);
     }
+    if row_here && choice == BESIDE_RENDER[1] && key == scan_codes::RIGHT {
+        crate::race::render_row::select_mods(race);
+        return Ok(Next::Mark);
+    }
     // Down from a button of the rows whose way down is not open (the table has none, or the
-    // button under it is absent or greyed): the render button, before the list moves the
+    // button under it is absent or greyed): the row's first button, before the list moves the
     // highlight sideways to some other button.
     if key == scan_codes::DOWN
-        && render_here
+        && row_here
         && choice < rc2k_core::race::viewer::ROW_ITEMS
         && way_down_closed(list, choice)?
     {
-        crate::race::render_row::select(race, true);
+        if OFFERED {
+            crate::race::render_row::select(race, true);
+        } else {
+            crate::race::render_row::select_mods(race);
+        }
         return Ok(Next::Mark);
     }
     let stepped = crate::menu::replay_viewer::list_step::list_step(
@@ -513,22 +564,27 @@ fn stopped_key(
     {
         return Ok(Next::Mark);
     }
+    Ok(shortcut(race, key))
+}
+
+/// A key that does its action wherever the highlight is: F1 and F2, the developer's keys when
+/// they are on, and with editing the keys of `KEYS`.
+fn shortcut(race: &Race, key: u8) -> Next {
     // F1 and F2 both play from here (the original has two action numbers for it).
     if key == scan_codes::F1 || key == scan_codes::F2 {
-        return Ok(Next::Action(Action::PlayHere));
+        return Next::Action(Action::PlayHere);
     }
     if race.viewer_panel().developer_keys() == 1
         && let Some(&(_, action)) = DEVELOPER.iter().find(|&&(k, _)| k == key)
     {
-        return Ok(Next::Action(action));
+        return Next::Action(action);
     }
     if race.shared.replay_file().viewer_editing == 0 {
-        return Ok(Next::Sound);
+        return Next::Sound;
     }
-    Ok(KEYS
-        .iter()
+    KEYS.iter()
         .find(|&&(k, _)| k == key)
-        .map_or(Next::Sound, |&(_, action)| Next::Action(action)))
+        .map_or(Next::Sound, |&(_, action)| Next::Action(action))
 }
 
 /// Whether the down arrow from the item `from` of the rows leads nowhere: the key table has no
@@ -602,6 +658,11 @@ pub(super) fn tell_damaged(slot: u32) {
             &(slot + 1).to_string(),
         );
     }
+}
+
+/// Tells the player why a replay cannot be played with the mods in force.
+pub(super) fn tell_refused(why: &str) {
+    crate::notices::notice(&format!("This replay cannot be played here: {why}."));
 }
 
 #[cfg(test)]

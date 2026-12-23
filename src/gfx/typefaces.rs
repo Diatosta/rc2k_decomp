@@ -315,6 +315,9 @@ pub mod fonts {
     pub const TITLE: FontId = FontId::numbered(40);
     /// The lists (names, settings).
     pub const LIST: FontId = FontId::numbered(41);
+    /// The lists' size in the red of the marked fonts, drawn from the left (a program's marked list
+    /// row).
+    pub const LIST_MARKED: FontId = FontId::numbered(38);
     /// The plain item font (back for `enable_item`).
     pub const ITEM_PLAIN: FontId = FontId::numbered(42);
     /// The message box's and installer's text.

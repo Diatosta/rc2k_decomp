@@ -208,7 +208,7 @@ impl<'a> StepInputs<'a> {
             lights_data: self.course.lights_data(),
             step_first: self.step_first,
             checkpoints: self.shared.checkpoints(),
-            kind_tables: &crate::race::kind_store::KIND_TABLES,
+            kind_tables: crate::race::active_cars::kinds(),
             light_records: crate::race::light_records_store::LightRecordsRef::Store(
                 &self.frame.light_records,
             ),

@@ -215,6 +215,18 @@ fn key(code: u8) -> Option<u8> {
     (code != 0).then_some(code)
 }
 
+impl Game<'_> {
+    /// Whether the rally being run is a program's and not a mod's own: its times are for nobody's
+    /// records in the game. A mod's rally enters its times in the mod's own table, whatever
+    /// field and cars the program gave it; a rally made of the program's list of stages is no
+    /// mod's, and has no table that is kept.
+    fn times_stay_with_the_program(&self) -> bool {
+        use crate::programs::race_setup as setup;
+        setup::rally_section().is_some()
+            && (setup::rally_of_mod().is_none() || setup::rally_is_made())
+    }
+}
+
 impl flow::Game for Game<'_> {
     type Error = Refused;
 
@@ -285,6 +297,8 @@ impl flow::Game for Game<'_> {
         match c {
             C::BeginEvent => {
                 m::begin_event::begin_event(self.owners.data, &menus.play, &menus.screens)?;
+                // The cars are set up: a program's rally gives its own set-up values now.
+                crate::programs::race_setup::event_begun(&self.owners.data.slots);
             }
             C::ShuffleDrivers => {
                 m::shuffle_drivers::shuffle_drivers(
@@ -297,6 +311,18 @@ impl flow::Game for Game<'_> {
             C::ResetDriverCondition => {
                 m::reset_driver_condition::reset_driver_condition(self.owners.data)?;
             }
+            C::InstallField => crate::programs::rally::install(self.owners)?,
+            C::RallyOver => {
+                if crate::programs::series::runs() {
+                    crate::programs::series::over(self.owners);
+                } else {
+                    crate::programs::rally::over(self.owners);
+                }
+            }
+            C::SeriesSection => crate::programs::series::section(self.owners)?,
+            C::SeriesRallyOver => crate::programs::series::rally_over(self.owners),
+            C::SeriesBestScores => crate::programs::series_scores::enter_end(entry)?,
+            C::SeriesOverallScores => crate::programs::series_scores::overall_end(entry)?,
             C::ClearHudBits => m::clear_hud_bits::clear_hud_bits(self.owners.data)?,
             C::TakePlayer1Units => {
                 m::take_player1_units::take_player1_units(self.owners.strings, self.owners.data)?;
@@ -313,6 +339,10 @@ impl flow::Game for Game<'_> {
                     &menus.screens,
                 )?;
             }
+            // A series without a welcome picture has no welcome.
+            C::ChampionshipWelcome if crate::programs::series::has_welcome() == Some(false) => {
+                menus.tables.pages.write().said_yes = false;
+            }
             C::ChampionshipWelcome => m::championship_welcome::championship_welcome(self.owners)?,
             C::A8Welcome => m::a8_welcome::a8_welcome(self.owners)?,
             C::FindRecord { section, index } => {
@@ -325,7 +355,23 @@ impl flow::Game for Game<'_> {
                 }
                 self.record = Some(find_record_in(stages, table, index as i32, section)?);
             }
-            C::WelcomeLoop => self.screen(ScreenId::Welcome)?,
+            C::WelcomeLoop => {
+                let section = menus.screens.event.read().section;
+                if let Some(has) = crate::programs::series::rally_has_picture(section) {
+                    // A rally of a series has its welcome when the series gives it a picture.
+                    if has {
+                        self.screen(ScreenId::Welcome)?;
+                    } else {
+                        menus.tables.pages.write().said_yes = false;
+                    }
+                } else if crate::programs::race_setup::rally_of_mod().is_some() {
+                    // A mod's rally has no welcome picture, as the Single rally page shows none
+                    // for it: the rally goes straight on.
+                    menus.tables.pages.write().said_yes = false;
+                } else {
+                    self.screen(ScreenId::Welcome)?;
+                }
+            }
             C::RallyStagesLoop => self.screen(ScreenId::RallyStages)?,
             C::NextStageLoop => self.screen(ScreenId::NextStage)?,
             C::ServicePass => m::service_pass::service_pass(menus, entry)?,
@@ -444,6 +490,13 @@ impl flow::Game for Game<'_> {
                     tables,
                 )?;
             }
+            // A program's rally keeps its times out of the game's records: only a mod's own
+            // rally enters them, in the mod's own table.
+            C::KeepRecordBest | C::RecordEntriesPass if self.times_stay_with_the_program() => {
+                crate::program_log::log(
+                    "menu: a program's rally time is not entered in the game's records",
+                );
+            }
             C::KeepRecordBest => {
                 m::keep_record_best::keep_record_best(menus, self.owners.system, self.owners.data)?;
             }
@@ -454,7 +507,10 @@ impl flow::Game for Game<'_> {
                 tables,
                 self.owners.data,
             )?,
-            C::BestTimesLoop => self.screen(ScreenId::BestTimes)?,
+            C::BestTimesLoop => {
+                self.screen(ScreenId::BestTimes)?;
+                crate::saves::save_game_data::save_records_now(self.owners)?;
+            }
             C::InspectionPass => m::inspection_pass::inspection_pass(menus, entry)?,
             C::AutoSaveProgress => crate::saves::auto_save::save_progress(self.owners)?,
             C::ChampionshipServiceReview => {
@@ -496,6 +552,14 @@ impl flow::Game for Game<'_> {
             C::TimeTrialSelectStage => self.screen(ScreenId::TimeTrialSelectStage)?,
             C::TimeTrialService => m::time_trial_service::time_trial_service(menus, entry)?,
             C::Race { next, kind } => {
+                // The stage choice's course is chosen as the race starts, as an arcade level's is.
+                if matches!(
+                    kind,
+                    rc2k_core::menu::flow::RaceKind::SingleRally
+                        | rc2k_core::menu::flow::RaceKind::TimeTrial
+                ) {
+                    crate::menu::stage_choice::choose_course(self.owners)?;
+                }
                 crate::race::single_rally_race::single_rally_race(
                     self.owners,
                     u32::from(next),
@@ -511,8 +575,20 @@ impl flow::Game for Game<'_> {
             C::SingleRallyOverallResults => {
                 self.screen(ScreenId::SingleRallyOverallResults)?;
             }
+            // A race a program changed the cars or the field of is not a time for the game's
+            // best times (the program has it in the race's results).
+            C::KeepStageBest if crate::programs::race_setup::records_apart() => {
+                crate::program_log::log("menu: a changed race's time is not kept as a stage best");
+            }
             C::KeepStageBest => {
                 m::keep_stage_best::keep_stage_best(menus, self.owners.system, self.owners.data)?;
+            }
+            // Its time enters no list, so nothing qualifies and the best-times page is not shown.
+            C::TimeTrialQualifies if crate::programs::race_setup::records_apart() => {
+                menus.screens.event.write().trial.qualifies = false;
+                crate::program_log::log(
+                    "menu: a changed race's time does not qualify for the best times",
+                );
             }
             C::TimeTrialQualifies => {
                 m::time_trial_qualifies::time_trial_qualifies(
@@ -529,6 +605,11 @@ impl flow::Game for Game<'_> {
                     tables,
                 )?;
             }
+            C::EnterTimeTrialBest if crate::programs::race_setup::records_apart() => {
+                crate::program_log::log(
+                    "menu: a changed race's time is not entered in the best times",
+                );
+            }
             C::EnterTimeTrialBest => {
                 m::enter_time_trial_best::enter_time_trial_best(
                     self.owners.race,
@@ -538,8 +619,18 @@ impl flow::Game for Game<'_> {
                     self.owners.data,
                 )?;
             }
-            C::TimeTrialBestTimesLoop => self.screen(ScreenId::TimeTrialBestTimes)?,
+            C::TimeTrialBestTimesLoop => {
+                self.screen(ScreenId::TimeTrialBestTimes)?;
+                crate::saves::save_game_data::save_records_now(self.owners)?;
+            }
             C::SingleRallyReview => self.screen(ScreenId::SingleRallyReview)?,
+            // A series' welcome plays the program's speech, if any: the game's names its own
+            // championship.
+            C::StartStream { channel } if crate::programs::series::runs() => {
+                if let Some(key) = crate::programs::series::welcome_speech() {
+                    crate::programs::speech::play(self.owners, key, channel);
+                }
+            }
             C::StartStream { channel } => {
                 // ";3files\%speech\rally\rally0.wav"
                 let name = crate::audio::names_store::NameList::RallySpeech.first_key();
@@ -584,9 +675,11 @@ impl flow::Game for Game<'_> {
             Picture::Championship => &texts.mob_welc_png,
             Picture::A8 => &texts.a8_welc_png,
         };
-        let failed = crate::gfx::load_picture_with_overlay::load_picture_with_overlay_in(
+        let failed = crate::gfx::load_picture_with_overlay::load_picture_under_overlay_in(
             picture,
             &texts.titlebar_png,
+            // A series lays its own welcome picture over the game's.
+            &crate::programs::series::lay_welcome,
             self.owners.gfx,
             self.owners.system,
             self.owners.strings,

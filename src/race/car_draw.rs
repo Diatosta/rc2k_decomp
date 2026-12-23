@@ -100,7 +100,7 @@ pub fn car_number_textures(
         let side = lamp_side(block.drive_speed_b, limit);
         marks.set(2, side);
         marks.set(3, side);
-        let name = cars.car(car)?.car_kind.wrapping_mul(0x30);
+        let name = crate::race::active_cars::model_of(cars.car(car)?.car_kind).wrapping_mul(0x30);
         let n = crate::math::x87::to_int(part.shown_engine_speed);
         let (place, _) = letter_place(n);
         let letter =
@@ -130,8 +130,7 @@ pub fn car_number_textures(
 fn model_field(lights: LightRecordsRef<'_>, model: u32, offset: u32) -> Result<u32, BadInput> {
     lights
         .read(|l| {
-            l.records
-                .get(model as usize)
+            l.record(model)
                 .and_then(|record| record.groups.get((offset / 4) as usize))
                 .copied()
         })
@@ -250,7 +249,7 @@ pub fn draw_car(ctx: &crate::race::view_scratch::DrawCtx<'_>, car: usize) -> Res
     }
     ctx.view.matrices.borrow_mut().body_turn_matrix = c.body_matrix;
     ctx.view.cars.borrow_mut().groups_which = c.mode_on;
-    let model = ctx.reads.frame_cars.car(car)?.car_kind;
+    let model = crate::race::active_cars::shape_of(ctx.reads.frame_cars.car(car)?.car_kind);
     ctx.view.matrices.borrow_mut().known_object = model;
     set_group_masks(ctx.reads.light_records, &ctx.view.cars, model)?;
     let switches = ctx.reads.frame_cars.car(car)?.parts_present;

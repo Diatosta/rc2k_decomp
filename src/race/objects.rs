@@ -3,6 +3,10 @@
 //! sorted by four quicksorts (each step kept as is: the left side moves one place a pass, keys
 //! compared unsigned), turned to floats (/ 65536) into the car's block, two points put in at 4.
 
+/// Why a race of more cars than a built course allows is refused.
+const MOST_CARS_WITH_COURSE: &str =
+    "a built course's objects use the slots of the car blocks of more cars than the race holds";
+
 use crate::errors::{BadInput, Refused};
 use crate::race::owner::Race;
 
@@ -10,8 +14,8 @@ const LIFT: u32 = 0x5_0000;
 const MOST_SORTED: u32 = 0x3D;
 const MOST_CONVERTED: u32 = 0x40;
 
-/// A car's entry of one of the two kind tables (the car held to 0 .. 0x21).
-pub fn car_table(table: &[u32; 34], car: u32) -> u32 {
+/// A car's entry of one of the two kind tables (the car held to the cars in the tables).
+pub fn car_table(table: &[u32; rc2k_core::race::car_def::MAX_CARS], car: u32) -> u32 {
     // Logic in `rc2k_core::race::cars::table_entry`.
     let n = rc2k_core::race::cars::table_entry(car);
     table[n]
@@ -196,12 +200,22 @@ fn set_object_kinds(race: &Race, scene: &crate::scene::owner::Scene) -> Result<(
         scene.texture_levels_mut().slot_kinds[n as usize] = default;
     }
 
+    // A built course's slots beyond the stage table's.
+    for (slot, kind) in crate::race::program_course::extra_slots() {
+        scene.texture_levels_mut().slot_kinds[slot as usize] = kind;
+    }
     scene.texture_levels_mut().slot_kinds[64] = race.shared.switches.borrow().kept_kind;
     let cars: u32 = race.shared.view().race_cars;
     if cars == 0 {
         return Ok(());
     }
     check_object_cars(cars)?;
+    // A built course's objects borrow slots of the car blocks no race of its cars uses.
+    if let Some(most) = crate::race::program_course::built().and_then(|b| b.most_cars())
+        && cars > most
+    {
+        return Err(BadInput(MOST_CARS_WITH_COURSE).into());
+    }
     let mut slots = car_slot(0);
     for n in 0..cars {
         for (kind, slot) in CAR_KINDS {
@@ -233,6 +247,8 @@ pub(super) fn reload_objects(
 ) -> Result<(), Refused> {
     log(c"-------------------------------------", true);
     log(c"LOAD OBJECTS - START", true);
+    // The cars of a model of their own have their groups (the parts' masks) read from their records.
+    crate::race::stage_prefs::lay_own_records(&mut race.frame.light_records.borrow_mut());
     set_object_kinds(race, scene)?;
     log(c"total points", false);
     log_number(scene.objects.tables.borrow().point_count, false);

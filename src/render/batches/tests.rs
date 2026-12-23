@@ -63,6 +63,18 @@ fn a_clear_is_cut_to_the_target_and_only_touches_depth() {
     );
 }
 
+#[test]
+fn a_clear_writes_the_farthest_depth_of_the_form_the_renderers_compare() {
+    // (A menu's 3D is drawn after such a clear: written nearest, it hid every object of the pass.)
+    let b = Batches::of(&list([TestCommand::Clear([0, 0, 64, 48])]), 640, 480, None);
+    assert_eq!(b.batches[0].vertices, 3);
+    for v in &b.vertices[..3] {
+        assert_eq!(f32::from_bits(v[2]), rc2k_core::draw_calls::depth::CLEAR);
+    }
+    // Any face of the game's depths is nearer than what the clear wrote.
+    assert!(rc2k_core::draw_calls::depth::nearness(1.0) > f32::from_bits(b.vertices[0][2]));
+}
+
 /// A triangle over x `left ..= right`, y 0 ..= 10, marked by its first vertex's colour.
 fn triangle(left: f32, right: f32, mark: u32, states: [u32; STATES]) -> TestCommand {
     let corner = |x: f32, y: f32| [x.to_bits(), y.to_bits(), 0, 0, mark, 0, 0, 0];
@@ -301,7 +313,7 @@ fn joined_layered(commands: impl IntoIterator<Item = TestCommand>, reads_target:
         640,
         480,
         &|t: &TextureNote| t.pixels.surface == OPAQUE,
-        |_, _| true,
+        &|_| ArrayClass::Main,
         Layering {
             fast_path: true,
             reads_target,
@@ -453,9 +465,9 @@ fn sized(texture: u32, size: usize, x: f32, states: [u32; STATES]) -> TestComman
 #[test]
 fn layered_batches_join_across_textures_of_the_same_arrays() {
     let plain = [0; STATES];
-    let same = |a: &TextureNote, b: &TextureNote| {
-        let main = |t: &TextureNote| matches!(t.width, 128 | 256);
-        a.width == b.width || (main(a) && main(b))
+    let same = |t: &TextureNote| match t.width {
+        128 | 256 => ArrayClass::Main,
+        width => ArrayClass::Sized(width, width),
     };
     let b = Batches::of_layered(
         &list([
@@ -467,7 +479,7 @@ fn layered_batches_join_across_textures_of_the_same_arrays() {
         640,
         480,
         &|_| false,
-        same,
+        &same,
         Layering::with_fast_path(false),
     );
     // The 64 x 64 one apart (it overlaps the first two: the last one, apart from it,
@@ -598,13 +610,13 @@ fn layered_faces_drawn_twice_gather_past_neighbours_sharing_an_edge() {
         face(two, first),
         face(two, shine),
     ]);
-    let same = |_: &TextureNote, _: &TextureNote| true;
+    let same = |_: &TextureNote| ArrayClass::Main;
     let layered = Batches::of_layered(
         &commands,
         640,
         480,
         &|_| false,
-        same,
+        &same,
         Layering::with_fast_path(false),
     );
     assert_eq!(layered.batches.len(), 2);
@@ -614,8 +626,15 @@ fn layered_faces_drawn_twice_gather_past_neighbours_sharing_an_edge() {
         Some((BlendFactor::SourceAlpha, BlendFactor::One))
     );
     // In each pass's batch, the faces in their order.
-    assert_eq!(layered.vertices[..3], one);
-    assert_eq!(layered.vertices[3..6], two);
+    // (Noted with their depths as nearnesses.)
+    let noted = |corners: [Vertex; 3]| {
+        corners.map(|mut v| {
+            v[2] = rc2k_core::draw_calls::depth::nearness(f32::from_bits(v[2])).to_bits();
+            v
+        })
+    };
+    assert_eq!(layered.vertices[..3], noted(one));
+    assert_eq!(layered.vertices[3..6], noted(two));
     // Unlayered (the PC's GPU), the areas alone are looked at: they meet.
     assert_eq!(Batches::of(&commands, 640, 480, None).batches.len(), 4);
     // A second face over the first's places is not apart from it: the order stays.
@@ -631,7 +650,7 @@ fn layered_faces_drawn_twice_gather_past_neighbours_sharing_an_edge() {
         640,
         480,
         &|_| false,
-        same,
+        &same,
         Layering::with_fast_path(false),
     );
     assert_eq!(layered.batches.len(), 4);
@@ -727,7 +746,7 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
         texture: None,
         bounds: (0.0, 0.0, 0.0, 0.0),
     };
-    let same = |_: &TextureNote, _: &TextureNote| true;
+    let same = |_: &TextureNote| ArrayClass::Main;
     let commands = list([
         corners(0xFF00_0000, 0.0),
         corners(0xFF00_0000, 100.0),
@@ -739,7 +758,7 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
         640,
         480,
         &|_| false,
-        same,
+        &same,
         Layering::with_fast_path(true),
     );
     // The full alpha fans leave out the alpha test and the blend and are one batch past the
@@ -756,7 +775,7 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
         640,
         480,
         &|_| false,
-        same,
+        &same,
         Layering::with_fast_path(false),
     );
     assert!(without.batches.iter().all(|b| !b.discard_free));
@@ -775,8 +794,8 @@ fn fans_of_the_fast_path_say_so_in_their_batches_and_merge_by_it() {
     assert_eq!(places(&with), places(&without));
 }
 
-/// Whether two textures can be read in one draw (`Batches::of_layered`).
-type SameArray = fn(&TextureNote, &TextureNote) -> bool;
+/// Which arrays a texture is read from (`Batches::of_layered`).
+type ClassOf = fn(&TextureNote) -> ArrayClass;
 
 /// How many fans each run of the same draw has at most, in `scene`.
 const LONGEST_RUN: u32 = 7;
@@ -866,18 +885,23 @@ fn scene(seed: u32, count: usize) -> CommandList {
 pub(super) fn batched(
     commands: &CommandList,
     (width, height): (u32, u32),
-    layered: Option<SameArray>,
+    layered: Option<ClassOf>,
     layering: Layering,
     opaque: Option<&dyn Fn(&TextureNote) -> bool>,
     repeats: bool,
 ) -> Batches {
     let mut out = Batches {
-        layered,
+        layered: layered.is_some(),
         fast_path: layering.fast_path,
         reads_target: layering.reads_target,
         size: (f64::from(width), f64::from(height)),
         ..spare_batches()
     };
+    if let Some(class_of) = layered {
+        for note in commands.textures() {
+            out.class_by_texture.insert(note.pixels, class_of(note));
+        }
+    }
     for command in &commands.commands {
         if !repeats {
             out.repeat = None;
@@ -901,13 +925,13 @@ pub(super) fn assert_the_same_batches(a: &Batches, b: &Batches, what: &str) {
 #[test]
 fn a_fan_drawn_like_the_one_before_joins_it_as_if_found_out_afresh() {
     let opaque = |t: &TextureNote| t.pixels.surface == OPAQUE;
-    let same = |a: &TextureNote, b: &TextureNote| (a.width, a.height) == (b.width, b.height);
+    let same = |t: &TextureNote| ArrayClass::Sized(t.width, t.height);
     let ways = [
         (None, Layering::with_fast_path(false)),
-        (Some(same as SameArray), Layering::with_fast_path(false)),
-        (Some(same as SameArray), Layering::with_fast_path(true)),
+        (Some(same as ClassOf), Layering::with_fast_path(false)),
+        (Some(same as ClassOf), Layering::with_fast_path(true)),
         (
-            Some(same as SameArray),
+            Some(same as ClassOf),
             Layering {
                 fast_path: true,
                 reads_target: true,
@@ -928,7 +952,9 @@ fn a_fan_drawn_like_the_one_before_joins_it_as_if_found_out_afresh() {
                 assert_the_same_batches(&repeated, &afresh, &what);
                 // The public ways make what the same loop does.
                 let made = match layered {
-                    Some(same) => Batches::of_layered(&commands, 640, 480, &opaque, same, layering),
+                    Some(same) => {
+                        Batches::of_layered(&commands, 640, 480, &opaque, &same, layering)
+                    }
                     None => Batches::of(&commands, 640, 480, seconds),
                 };
                 if layered.is_none() || seconds.is_some() {

@@ -1,7 +1,8 @@
 //! `race::save_viewed_replay`: the viewed (and edited) replay saved as a replay slot: with blocks
 //! to save, the header made ("REPL", 0, version 0x50400 (0x50401 for a replay with the extra tape), the date `clock::packed_local_time`, the
 //! slot's name: 32 bytes of the slot-name table); the last race's file (`var\tmprpl`) opened to
-//! read (mode 0) and the slot's (`race::replay_path`) made (mode 1); the
+//! read (mode 0) and a file beside the slot's (`race::replay_path`) made (mode 1), which takes
+//! the slot's place once it is whole; the
 //! undo emptied (`undo_blocks` 0, its places zeroed: they become the new index); the header
 //! written, then each block in the viewer's order: read from its place (`files::seek`,
 //! `drive::read_packed` into `block`, neither checked), its first 8 bytes the block's cameras,
@@ -10,14 +11,12 @@
 //! the undo emptied again.
 //!
 //! Takes the slot (`race::replay_path`'s number) and the name the file carries.
-//!
-//! Saving into slot 222 would make the file it reads from anew.
 
 use crate::errors::Refused;
 use crate::files::handle;
 use crate::race::owner::Race;
 use crate::race::replay_path::{last_race, replay_path};
-use crate::race::viewer::{TABLE_LEN, move_cells};
+use crate::race::viewer::move_cells;
 use crate::race::viewer_buffers_store::ViewerBuffers;
 use crate::system::owner::System;
 
@@ -79,7 +78,7 @@ pub fn save_to_file(race: &Race, system: &System, path: &[u8]) -> Result<bool, R
                 extra_tape: buffers.extra_tape,
             }
         };
-        (buffers.undo_places, buffers.undo_blocks, format)
+        (buffers.undo_places.clone(), buffers.undo_blocks, format)
     };
     let saved = listed_name(race, 0).and_then(|name| save_file(race, system, &name, path, format));
     let mut buffers = race.viewer_buffers_mut();
@@ -98,7 +97,7 @@ enum Format {
 }
 
 /// Whether it was saved. A replay of the own format is saved in it and, when the old format can
-/// hold the race (`Extension::old_format_holds`), also in the old format beside it, each in the
+/// hold the race (`Extension::fits_old_format`: no mod either), also in the old format beside it, each in the
 /// slot's file of its kind (`race::replay_path`); the other kind of file the slot may have is
 /// taken away, so that the slot holds what was saved. A replay of the old format is saved
 /// as it was.
@@ -119,7 +118,7 @@ fn save(race: &Race, system: &System, slot: u32, name: &[u8]) -> Result<bool, Re
         .lock()
         .ext
         .as_ref()
-        .is_some_and(rc2k_core::race::replay_v2::Extension::old_format_holds);
+        .is_some_and(rc2k_core::race::replay_v2::Extension::fits_old_format);
     if !save_file(race, system, name, &own_format(&path), Format::Own)? {
         return Ok(false);
     }
@@ -131,8 +130,41 @@ fn save(race: &Race, system: &System, slot: u32, name: &[u8]) -> Result<bool, Re
     Ok(true)
 }
 
+/// What the name of the file a replay is written to has after its place's name, until it is
+/// whole and takes the place.
+const UNFINISHED_SUFFIX: &[u8] = b".new";
+
 /// Whether it was saved, to the file at `path` in `format`, carrying `name` (the slot's name).
+/// The file is written beside its place and takes it only when it is whole, so a save that
+/// fails (a block that cannot be read, a full disk) leaves the replay the place held.
 fn save_file(
+    race: &Race,
+    system: &System,
+    name: &[u8],
+    path: &[u8],
+    format: Format,
+) -> Result<bool, Refused> {
+    let mut unfinished = path.to_vec();
+    unfinished.extend_from_slice(UNFINISHED_SUFFIX);
+    let written = write_file(race, system, name, &unfinished, format);
+    if matches!(written, Ok(true)) {
+        match std::fs::rename(
+            crate::files::host_path(&unfinished),
+            crate::files::host_path(path),
+        ) {
+            Ok(()) => return Ok(true),
+            Err(why) => crate::program_log::log(&format!(
+                "replay: the saved file did not take its place {}: {why}",
+                crate::files::ansi_text(path)
+            )),
+        }
+    }
+    crate::race::replay_path::remove(&unfinished);
+    written.map(|_| false)
+}
+
+/// `save_file`'s writing: whether the file at `path` was written whole.
+fn write_file(
     race: &Race,
     system: &System,
     name: &[u8],
@@ -152,7 +184,16 @@ fn save_file(
     let header = &shared.replays().header;
     // The saved file has the version of the blocks it is made of.
     let words = match format {
-        Format::Own => [MAGIC, 0, VERSION],
+        Format::Own => [
+            MAGIC,
+            0,
+            replay
+                .v2()
+                .lock()
+                .ext
+                .as_ref()
+                .map_or(VERSION, rc2k_core::race::replay_v2::Extension::version),
+        ],
         Format::Old { extra_tape } => rc2k_core::race::viewer_flow::saved_header(extra_tape),
     };
     for (k, word) in words.into_iter().enumerate() {
@@ -185,7 +226,10 @@ fn save_file(
     {
         let mut buffers = race.viewer_buffers_mut();
         buffers.undo_blocks = 0;
-        buffers.undo_places[..TABLE_LEN / 4].fill(0);
+        // The table the new places are made in has room for every block, and starts empty.
+        let blocks = shared.replay_file().index.block_count;
+        buffers.ensure_blocks(blocks);
+        buffers.undo_places.fill(0);
     }
     // Both files closed on the way out (the new one only when it was made).
     let close = || {
@@ -206,8 +250,8 @@ fn save_file(
     // The original's index holds 1800 blocks: a longer replay is written cut there, as the
     // original's recording would have ended; the own format's holds `MOST_BLOCKS`.
     let (most, table_dwords) = match format {
-        Format::Own => (rc2k_core::race::replay_v2::MOST_BLOCKS, TABLE_LEN / 4),
-        Format::Old { .. } => (rc2k_core::race::replay::MOST_BLOCKS, 0x3840 / 4),
+        Format::Own => (rc2k_core::race::replay_v2::MOST_BLOCKS, None),
+        Format::Old { .. } => (rc2k_core::race::replay::MOST_BLOCKS, Some(0x3840 / 4)),
     };
     let blocks = shared.replay_file().index.block_count.min(most);
     for block in 0..blocks {
@@ -268,25 +312,30 @@ fn save_file(
     } else {
         index.frame_count
     };
-    let head: Vec<u8> = [index.magic, index.seal, blocks, steps]
-        .iter()
-        .flat_map(|w| w.to_le_bytes())
-        .collect();
-    debug_assert_eq!(head.len(), INDEX_HEAD_LEN as usize);
     let buffers = race.viewer_buffers();
-    let places: Vec<u8> = buffers.undo_places[..table_dwords]
-        .iter()
-        .flat_map(|place| place.to_le_bytes())
-        .collect();
-    let done = handle::write_slice(to, &head).1 && handle::write_slice(to, &places).1;
+    let head = [index.magic, index.seal, blocks, steps];
+    let bytes = match table_dwords {
+        // The own format's index: the usual one, or the long one of a replay of more blocks.
+        None => rc2k_core::race::replay_v2::own_index_bytes(head, blocks, &buffers.undo_places),
+        Some(dwords) => {
+            let mut bytes: Vec<u8> = head.iter().flat_map(|w| w.to_le_bytes()).collect();
+            debug_assert_eq!(bytes.len(), INDEX_HEAD_LEN as usize);
+            bytes.extend(
+                buffers.undo_places[..dwords]
+                    .iter()
+                    .flat_map(|place| place.to_le_bytes()),
+            );
+            bytes
+        }
+    };
+    let done = handle::write_slice(to, &bytes).1;
     close();
     Ok(done)
 }
 
-/// The undo's block place `n` (`undo_places`, 0x3840 bytes). The viewer holds a replay's
-/// block count to 0x708 (`open_viewed_replay` clamps what the file says, the recorder stops at
-/// the full index, a paste is refused past it, a cut only lowers it), so `n`, 2 a block and one
-/// more, stays inside the 0xE10 places.
+/// The undo's block place `n` (`undo_places`). The viewer's block count stays within the tables'
+/// room (a recording and a paste make room first, `open_viewed_replay` makes room for the file's
+/// count, a cut only lowers it), so `n`, 2 a block and one more, is inside them.
 fn undo_place(buffers: &mut ViewerBuffers, n: usize) -> Result<&mut u32, crate::errors::BadInput> {
     buffers
         .undo_places
@@ -298,12 +347,16 @@ fn undo_place(buffers: &mut ViewerBuffers, n: usize) -> Result<&mut u32, crate::
 mod tests {
     use super::*;
 
-    /// Every place the viewer's block counts (up to 0x708 blocks, two a block) ask for is a
-    /// cell of the table, and the first past the 0xE10 places is refused.
+    /// Every place the viewer's block counts ask for (two a block, up to the room the tables
+    /// have) is a cell of the table, and the first past the places is refused.
     #[test]
     fn places_cover_the_blocks() {
+        let _lock = crate::test_support::test_lock();
         let mut buffers = crate::test_support::own::race().viewer_buffers_mut();
-        for n in 0..2 * rc2k_core::race::replay_v2::MOST_BLOCKS as usize {
+        buffers.ensure_blocks(rc2k_core::race::replay_v2::BASE_BLOCKS);
+        let len = buffers.undo_places.len();
+        assert!(len >= 2 * rc2k_core::race::replay_v2::BASE_BLOCKS as usize);
+        for n in 0..len {
             let new = undo_place(&mut buffers, n)
                 .ok()
                 .map(|place| std::ptr::from_ref(&*place));
@@ -313,12 +366,6 @@ mod tests {
                 "{n}"
             );
         }
-        assert!(
-            undo_place(
-                &mut buffers,
-                2 * rc2k_core::race::replay_v2::MOST_BLOCKS as usize
-            )
-            .is_err()
-        );
+        assert!(undo_place(&mut buffers, len).is_err());
     }
 }

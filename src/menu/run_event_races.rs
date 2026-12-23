@@ -112,13 +112,17 @@ impl races::EventRaces for Game<'_> {
         let tables = &self.owners.saves.best_tables;
         self.fault.check()?;
         match s {
-            Step::CpuTimes => crate::menu::calc_cpu_times::calc_cpu_times(
-                self.cars,
-                screens,
-                self.owners.system,
-                self.owners.race,
-                tables,
-            )?,
+            Step::CpuTimes => {
+                crate::menu::calc_cpu_times::calc_cpu_times(
+                    self.cars,
+                    screens,
+                    self.owners.system,
+                    self.owners.race,
+                    tables,
+                )?;
+                // A program's rally: the field's own times in place of the drawn ones.
+                crate::programs::rally::set_times(self.cars, screens, self.owners.system, tables)?;
+            }
             Step::ResetPlayerTimes => {
                 crate::menu::reset_player_times::reset_player_times(
                     screens,
@@ -143,6 +147,19 @@ impl races::EventRaces for Game<'_> {
                 crate::menu::copy_standings_summary::copy_standings_summary(screens, tables)?;
             }
             Step::RaceInfo => {
+                // An event's stage is the game's own, whatever the stage choice last showed; a
+                // mod's rally run whole drives the stages the mod adds.
+                let stages = self.owners.system.records().stage_tables();
+                let record =
+                    crate::menu::calc_cpu_times::record(screens, self.owners.system, tables)?;
+                stages.select_race_stage(record);
+                // And each stage the way the rally lists it (the game's own go the one way the
+                // championship has).
+                if record.table.mod_rally().is_some() {
+                    race.shared.state.data_mut().settings.direction =
+                        stages.direction_of(record, 0);
+                }
+                crate::race::program_course::finish();
                 // The summary's block, 0 for none (the race reads it:
                 // `RACE_STATE.settings.rivals`).
                 race.shared.state.data_mut().settings.rivals =
@@ -211,16 +228,22 @@ impl races::EventRaces for Game<'_> {
 pub fn run_event_races(o: Owners<'static>) -> Result<(), Refused> {
     let (cars, screens, play) = (&o.data.cars, &o.menus.screens, &o.menus.play);
     let walked = walked(cars)?;
-    let few_running = walked < PICKED as usize
-        || cars.drivers.read().drivers[..PICKED as usize]
-            .iter()
-            .filter(|d| d.in_event == IN_EVENT)
-            .count()
-            < 4;
+    // A program's rally has its field, not the championship's drivers (nobody is shaken by lot).
+    let field = crate::programs::race_setup::rally_field().is_some();
+    let few_running = !field
+        && (walked < PICKED as usize
+            || cars.drivers.read().drivers[..PICKED as usize]
+                .iter()
+                .filter(|d| d.in_event == IN_EVENT)
+                .count()
+                < 4);
     if few_running {
         return Err(BadInput("fewer than 178 drivers, or fewer than four still running").into());
     }
-    let mode = races::RacesMode::of_event_mode(screens.event.read().event_kind);
+    let mode = {
+        let event = screens.event.read();
+        races::RacesMode::of_event_mode(event.event_kind, event.player_count)
+    };
     let reset_only = play.champ_view.read().reset_times;
     let rec = crate::menu::calc_cpu_times::record(screens, o.system, &o.saves.best_tables)?;
     crate::menu::calc_cpu_times::check(cars, screens, o.system, o.race, rec)?;
@@ -235,7 +258,7 @@ pub fn run_event_races(o: Owners<'static>) -> Result<(), Refused> {
         asked: None,
         fault: Fault::default(),
     };
-    let done = races::run_event_races(&mut game, mode, reset_only);
+    let done = races::run_event_races(&mut game, mode, reset_only, !field);
     game.fault.check()?;
     done
 }

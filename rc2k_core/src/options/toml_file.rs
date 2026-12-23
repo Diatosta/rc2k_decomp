@@ -282,6 +282,37 @@ mod tests {
         }
     }
 
+    /// The mods' list is written as `[[mods.list]]` and left out when there is none.
+    #[test]
+    fn the_mods_list_is_kept_and_left_out_when_empty() {
+        use crate::mods::settings::{Entry, ModList};
+        let mut o = sample();
+        assert!(!write(&o, None).unwrap().contains("mods"));
+        o.mods = ModList {
+            list: vec![
+                Entry {
+                    id: "b".into(),
+                    enabled: true,
+                },
+                Entry {
+                    id: "a".into(),
+                    enabled: false,
+                },
+            ],
+        };
+        let text = write(&o, None).unwrap();
+        assert!(
+            text.contains("[[mods.list]]\nid = \"b\"\nenabled = true\n"),
+            "{text}"
+        );
+        assert_eq!(read_options(&text, &Options::default()).unwrap(), Some(o));
+        // A file with no list reads as no mods, whatever the base had.
+        let none = read_options("version = 2\n", &Options::default())
+            .unwrap()
+            .unwrap();
+        assert!(none.mods.is_empty());
+    }
+
     /// Each player's profiles are kept, readable, under the player.
     #[test]
     fn profiles_are_kept_under_their_player() {

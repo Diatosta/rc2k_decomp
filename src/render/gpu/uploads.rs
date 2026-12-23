@@ -67,8 +67,9 @@ impl Gpu {
         &mut self,
         gone: Vec<(crate::render::TextureId, Held<CachedTexture>)>,
     ) {
-        for (_, held) in gone {
-            self.device.release_texture(held.gpu.texture);
+        for (pixels, held) in gone {
+            self.fallen.remove(&pixels);
+            held.gpu.release(self.device);
         }
     }
 

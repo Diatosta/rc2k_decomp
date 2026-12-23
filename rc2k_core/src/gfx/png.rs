@@ -6,7 +6,7 @@
 //! colour type 2 and one byte a pixel for every other type; a PLTE chunk is remembered. Check sums
 //! are not looked at. For the first row the "row above" of filters 2, 3 and 4 comes from the
 //! caller, which gives zeros as the PNG standard has it (fixed: "A PNG picture's first row read
-//! against stray memory" in wiki/Fixed-bugs.md).
+//! against stray memory" in wiki/playing/Fixed-bugs.md).
 
 use crate::Invalid;
 use miniz_oxide::inflate::TINFLStatus;

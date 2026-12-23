@@ -342,6 +342,7 @@ pub(super) fn values_of(state: &DrawState, texture: Option<&TextureNote>) -> Pix
         },
         mixing: i32::from(state.mixing.code()),
         flags,
+        window: state.window().unwrap_or([0.0; 4]),
     }
 }
 
@@ -363,8 +364,8 @@ impl Batches {
 
     /// `of`, for a GPU that holds its textures as layers of a few texture arrays and reads
     /// which one each vertex's passes take from `vertex_textures`: batches that differ only in
-    /// their textures are drawn as one when `same_array` says each pass's textures can be
-    /// read in one draw. The order and the gathering's rule are `of`'s, so the picture is.
+    /// their textures are drawn as one when each pass's textures are of one `ArrayClass`
+    /// (`class_of` says which). The order and the gathering's rule are `of`'s, so the picture is.
     /// `layering` says what the GPU's drawing offers: each fan's batch told what it can leave
     /// out (`fan_fast_path`), and second passes over first passes with an alpha of their own.
     pub fn of_layered(
@@ -372,19 +373,22 @@ impl Batches {
         width: u32,
         height: u32,
         opaque: &dyn Fn(&TextureNote) -> bool,
-        same_array: fn(&TextureNote, &TextureNote) -> bool,
+        class_of: &dyn Fn(&TextureNote) -> ArrayClass,
         layering: Layering,
     ) -> Batches {
         let Layering {
             fast_path,
             reads_target,
         } = layering;
-        let start = Batches {
-            layered: Some(same_array),
+        let mut start = Batches {
+            layered: true,
             fast_path,
             reads_target,
             ..spare_batches()
         };
+        for note in commands.textures() {
+            start.class_by_texture.insert(note.pixels, class_of(note));
+        }
         Batches::of_in(start, commands, width, height, Some(opaque))
     }
 
@@ -443,13 +447,13 @@ impl Batches {
     /// Whether two batches can be drawn as one: alike, or (layered) alike but for textures
     /// read from the same arrays.
     fn joinable(&self, a: &Batch, b: &Batch) -> bool {
-        let Some(same_array) = self.layered else {
+        if !self.layered {
             return alike(a, b);
-        };
+        }
         a.alike_but_textures(b, |x, y| match (x, y) {
             (None, None) => true,
             (Some(x), Some(y)) => {
-                x == y || same_array(&self.textures[x as usize], &self.textures[y as usize])
+                x == y || self.texture_classes[x as usize] == self.texture_classes[y as usize]
             }
             _ => false,
         })
@@ -570,7 +574,7 @@ impl Batches {
     /// (a scissor over a triangle bigger than the target) touches everything its area meets.
     fn may_share_pixels(&self, a: usize, b: usize) -> bool {
         let triangle_areas = &self.triangle_areas;
-        if self.layered.is_none() {
+        if !self.layered {
             return true;
         }
         let (area_a, area_b) = (self.areas[a], self.areas[b]);
@@ -709,7 +713,7 @@ impl Batches {
                 [corner[4], corner[5], corner[6], corner[7]],
             ));
         }
-        if self.layered.is_some() {
+        if self.layered {
             let number = second.texture.map_or(NO_TEXTURE, |n| n as u16);
             for v in &mut self.vertex_textures[start..start + first.vertices as usize] {
                 v[1] = number;
@@ -748,6 +752,10 @@ impl Batches {
         let number = *self.texture_numbers.entry(texture.pixels).or_insert(next);
         if number == next {
             self.textures.push(*texture);
+            if self.layered {
+                self.texture_classes
+                    .push(self.class_by_texture[&texture.pixels]);
+            }
         }
         self.last_texture = Some((texture.pixels, number));
         number
@@ -757,7 +765,7 @@ impl Batches {
     /// can touch. Layered, each triangle's area is noted too (`triangle_areas`): the vertices are
     /// at hand here, and the fan's area is those of its triangles together.
     fn append_triangles(&mut self, vertices: &[Vertex]) -> Area {
-        if self.layered.is_none() {
+        if !self.layered {
             for n in 1..vertices.len() - 1 {
                 self.vertices
                     .extend([vertices[0], vertices[n], vertices[n + 1]]);
@@ -808,7 +816,7 @@ impl Batches {
         {
             last.vertices += count;
             *last_area = last_area.with(area);
-            if self.layered.is_some() {
+            if self.layered {
                 self.vertex_textures
                     .resize(self.vertices.len(), [layer, NO_TEXTURE]);
             }
@@ -816,7 +824,7 @@ impl Batches {
         }
         let number = texture.map(|t| self.texture_number(t));
         let layer = number.map_or(NO_TEXTURE, |n| n as u16);
-        if self.layered.is_some() {
+        if self.layered {
             self.vertex_textures
                 .resize(self.vertices.len(), [layer, NO_TEXTURE]);
         }
@@ -863,11 +871,12 @@ impl Batches {
         self.repeat = None;
         let first_vertex = self.vertices.len() as u32;
         // A triangle over the whole target, at the farthest depth, cut by the scissor.
+        let far = crate::render::farthest_depth();
         let corner = |x: f32, y: f32| -> Vertex {
             [
                 x.to_bits(),
                 y.to_bits(),
-                1f32.to_bits(),
+                far.to_bits(),
                 1f32.to_bits(),
                 0,
                 0,
@@ -882,11 +891,11 @@ impl Batches {
             corner(2.0 * w, -1.0),
             corner(-1.0, 2.0 * h),
         ];
-        if self.layered.is_some() {
+        if self.layered {
             self.triangle_areas.push(Area::around(&triangle));
         }
         self.vertices.extend(triangle);
-        if self.layered.is_some() {
+        if self.layered {
             self.vertex_textures
                 .resize(self.vertices.len(), [NO_TEXTURE; 2]);
         }
@@ -907,6 +916,7 @@ impl Batches {
                     alpha_function: 0,
                     mixing: 0,
                     flags: 0,
+                    window: [0.0; 4],
                 },
                 texture: None,
                 linear: false,

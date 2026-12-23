@@ -54,6 +54,14 @@ pub(super) fn load_texture_info(
         info.lay_file(part, &file[..read])?;
     }
     info.finish_texture_info();
+    // A built course's roads fade their textures through pictures of their own: their textures'
+    // records are laid in the info beyond the files'.
+    if let Some(built) = crate::race::program_course::built() {
+        for record in &built.result.parts.info_records {
+            let at = record.texture as usize * rc2k_core::race::stage_files::KIND_RECORD;
+            info.lay_file((at, record.record.len()), &record.record)?;
+        }
+    }
     crate::race::course_places::set_info(&course.stage.course, info.bytes())?;
     Ok(())
 }
@@ -101,14 +109,61 @@ pub(super) fn load_error_list(
 /// (`rc2k_core::race::stage_files::texture_infos`). Refuses a kind whose record lies past the
 /// info, before any is written.
 pub(super) fn build_texture_infos(race: &Race) -> Result<(), Refused> {
-    use rc2k_core::race::stage_files::{INFO_SIZE, KIND_RECORD, texture_infos};
+    let kinds: [u32; TEXTURES as usize] = race.course.stage_prefs.borrow().texture_kinds;
+    let infos = made_infos(race, |record| {
+        rc2k_core::race::stage_files::texture_infos(&kinds, record)
+    })?;
+    let Some(infos) = infos else {
+        return Ok(());
+    };
+    let mut tables = race.shared.buffers.polygon_tables.borrow_mut();
+    for (n, t) in infos.iter().enumerate() {
+        fill_record(&mut tables.texture_infos[n].words, t);
+    }
+    Ok(())
+}
+
+/// Builds the records of the textures past the first 256 (the extended course format's, whose kinds
+/// the course file gave: `Course::extras`), none when the stage has none. As `build_texture_infos`;
+/// made once the course is read, before anything reads a face's texture.
+pub(super) fn build_wide_texture_infos(race: &Race) -> Result<(), Refused> {
+    let extras = race.course.extras().clone();
+    let wide = if extras.textures.is_empty() {
+        Some(Vec::new())
+    } else {
+        made_infos(race, |record| {
+            rc2k_core::race::stage_files::extra_texture_infos(&extras.textures, record)
+        })?
+    };
+    let Some(wide) = wide else {
+        return Ok(());
+    };
+    race.shared.buffers.polygon_tables.borrow_mut().wide_infos = wide
+        .iter()
+        .map(|t| {
+            let mut info = crate::scene::polygon_store::TextureInfo::new();
+            fill_record(&mut info.words, t);
+            info
+        })
+        .collect();
+    Ok(())
+}
+
+/// The texture infos `make` builds from the course info's records (it is given the reader of a
+/// kind's record); `None` without the course info.
+fn made_infos(
+    race: &Race,
+    make: impl FnOnce(
+        &mut dyn FnMut(u32) -> Option<Vec<u8>>,
+    ) -> Result<Vec<rc2k_core::race::stage::TextureInfo>, rc2k_core::Invalid>,
+) -> Result<Option<Vec<rc2k_core::race::stage::TextureInfo>>, Refused> {
+    use rc2k_core::race::stage_files::{INFO_SIZE, KIND_RECORD};
     let course = &race.course;
     if !crate::race::course_places::info_held(&course.stage.course) {
-        return Ok(());
+        return Ok(None);
     }
-    let kinds: [u32; TEXTURES as usize] = course.stage_prefs.borrow().texture_kinds;
     let trap = Trap::new();
-    let infos = texture_infos(&kinds, |kind| {
+    let mut record = |kind: u32| -> Option<Vec<u8>> {
         if kind as usize >= INFO_SIZE / KIND_RECORD {
             return None;
         }
@@ -120,29 +175,37 @@ pub(super) fn build_texture_infos(race: &Race) -> Result<(), Refused> {
             )
             .map(Some),
         )
-    });
+    };
+    let infos = make(&mut record);
     trap.finish()?;
-    let infos = infos?;
-    let mut tables = race.shared.buffers.polygon_tables.borrow_mut();
-    for (n, t) in infos.iter().enumerate() {
-        let out = &mut tables.texture_infos[n].words;
-        out[9] = t.row;
-        out[8] = t.group;
-        for (k, &value) in t.values.iter().enumerate() {
-            out[4 + k] = value;
-        }
-        // One byte of the record's seventh dword and three of its twelfth are stored inside those
-        // dwords.
-        out[7] = out[7] & !0xFF | u32::from(t.byte);
-        out[11] =
-            out[11] & !0x00FF_FFFF | u32::from_le_bytes([t.bytes[0], t.bytes[1], t.bytes[2], 0]);
-        for (k, &value) in t.first.iter().enumerate() {
-            out[k] = value;
-        }
-        out[10] = t.marked;
-    }
-    Ok(())
+    Ok(Some(infos?))
 }
+
+/// A texture's record made from what its kind's info record gives (`texture_infos`).
+fn fill_record(out: &mut [u32; 16], t: &rc2k_core::race::stage::TextureInfo) {
+    out[9] = t.row;
+    out[8] = t.group;
+    for (k, &value) in t.values.iter().enumerate() {
+        out[4 + k] = value;
+    }
+    // One byte of the record's seventh dword and three of its twelfth are stored inside those
+    // dwords.
+    out[7] = out[7] & !0xFF | u32::from(t.byte);
+    out[11] = out[11] & !0x00FF_FFFF | u32::from_le_bytes([t.bytes[0], t.bytes[1], t.bytes[2], 0]);
+    for (k, &value) in t.first.iter().enumerate() {
+        out[k] = value;
+    }
+    out[10] = t.marked;
+    out[PLACE_WORDS..PLACE_WORDS + 2].copy_from_slice(&t.place);
+    out[MIRROR_WORD] = t.mirror;
+}
+
+/// Where a texture's record keeps its own place: two dwords, the least and the most of the
+/// picture's u (u16 each), then of its v (`rc2k_core::stage_edit::placement::own_place`).
+pub(crate) const PLACE_WORDS: usize = 12;
+
+/// Where it keeps whether the picture repeats mirrored (bit 0 across, bit 1 up and down; the record's byte `0x38`).
+const MIRROR_WORD: usize = 14;
 
 /// Resets `grid_x` and `grid_z`, the course grid's corner (each view keeps its own,
 /// `race::view_grid`), so every view makes its grid again.
@@ -164,7 +227,7 @@ pub fn listed_checkpoints(race: &Race) -> Result<Option<Vec<u32>>, Refused> {
     let trap = Trap::new();
     let listed = rc2k_core::race::checkpoints::listed_checkpoints(end, |n| {
         // n < `last_checkpoint`, one less than the chain's length, which `race::best_line`
-        // wrote into the table's 5146 entries: inside the table.
+        // wrote into the table's entries: inside the table.
         let face = trap.keep_read(
             table
                 .read(|tables| tables.checkpoint_faces.get(n as usize).copied())

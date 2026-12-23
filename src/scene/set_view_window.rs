@@ -57,7 +57,7 @@ pub fn set_view_window_reaching(
     scale_factor: &crate::memory::session::ConstFloat,
     reach: u32,
 ) {
-    let depth = reach.wrapping_mul(0x20);
+    let depth = reach.wrapping_mul(rc2k_core::race::view::DEPTH_PER_REACH);
     let [width, height]: [u32; 2] = window.borrow().view_size;
     let middle = [width >> 1, height >> 1];
     let offsets: [u32; 2] = window.borrow().view_offset;

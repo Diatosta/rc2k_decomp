@@ -45,6 +45,7 @@ pub(super) fn keep_record_best(
     if any_unnamed(&players)? {
         return Err(BadInput("a player without a name").into());
     }
+    // A mod's rally run whole keeps it in its rally's own table, which the mods' records keep.
     let record = current_record(menus, system)?;
     use rc2k_core::menu::bests;
     // The end mark is no record.
@@ -60,9 +61,12 @@ pub(super) fn keep_record_best(
             break;
         }
         let (row, name) = as_holder(&data.slots, &p)?;
-        record
-            .record_mut(&mut system.records().stage_tables_mut())?
-            .set_holder(Holder::Fastest, &row, &name);
+        record.keep_holder(
+            &mut system.records().stage_tables_mut(),
+            Holder::Fastest,
+            &row,
+            &name,
+        )?;
     }
     Ok(())
 }

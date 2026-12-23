@@ -95,7 +95,7 @@ pub(super) fn walked_b(tables: &BestTables) -> Result<usize, BadInput> {
 }
 
 /// The walked entries of table A, copied out.
-pub(super) fn walked_entries_a(
+pub fn walked_entries_a(
     tables: &BestTables,
 ) -> Result<Vec<rc2k_core::saves::entries::BestTime>, BadInput> {
     let n = walked_a(tables)?;
@@ -278,7 +278,7 @@ pub(super) fn current_event(
     let event = record
         .record(&system.records().stage_tables())?
         .event_slot() as usize;
-    if !tables.stage_times.with(|t| event < t.stages.len())? {
+    if !tables.stage_times.with(|t| t.at(event).is_some())? {
         return Err(BadInput("an event past the stages' best times"));
     }
     Ok(event)
@@ -292,7 +292,7 @@ pub(super) fn with_event<R>(
 ) -> Result<R, BadInput> {
     tables
         .stage_times
-        .with(|t| t.stages.get_mut(event).map(f))?
+        .with(|t| t.at_mut(event).map(f))?
         .ok_or(BadInput("an event past the stages' best times"))
 }
 
@@ -317,7 +317,12 @@ pub(super) fn sort_table_a(
 ) -> Result<(), BadInput> {
     with_a(tables, |t| {
         with_kept_name(slots, |kept| {
-            rc2k_core::saves::rankings::sort_a(t, SORTED as usize, key, kept);
+            rc2k_core::saves::rankings::sort_a(
+                t,
+                crate::programs::rally::sorted_entries(SORTED as usize),
+                key,
+                kept,
+            );
         });
     })?;
 
@@ -383,7 +388,13 @@ pub(super) fn sort_table_b(
 ) -> Result<(), BadInput> {
     with_b(tables, |t| {
         with_kept_name(slots, |kept| {
-            rc2k_core::saves::rankings::sort_b(t, SORTED as usize, key, down, kept);
+            rc2k_core::saves::rankings::sort_b(
+                t,
+                crate::programs::rally::sorted_entries(SORTED as usize),
+                key,
+                down,
+                kept,
+            );
         });
     })?;
 
@@ -462,4 +473,34 @@ pub(super) fn number_table(
         })?,
     }
     Ok(Numbered { last_number })
+}
+
+#[cfg(test)]
+mod mod_slot_tests {
+    use super::*;
+    use rc2k_core::saves::entries::StageTimes;
+
+    /// A stage of a mod's rally keeps its times in the mod's own slots, past the game's 36: what
+    /// the championship's steps write for it never reaches the game's own best times.
+    #[test]
+    fn a_mod_stages_times_are_written_past_the_games_own() {
+        let tables = BestTables::new();
+        tables.stage_times.set(StageTimes {
+            stages: vec![Default::default(); 36],
+            made: vec![Default::default(); 6],
+        });
+        with_event(&tables, 38, |ten| ten[0].head.key = 4_321).unwrap();
+        tables
+            .stage_times
+            .with(|t| {
+                assert!(
+                    t.stages.iter().all(|s| s[0].head.key == 0),
+                    "the game's slots"
+                );
+                assert_eq!(t.made[2][0].head.key, 4_321);
+            })
+            .unwrap();
+        // A slot past the mods' made room is refused, never written elsewhere.
+        assert!(with_event(&tables, 42, |_| ()).is_err());
+    }
 }

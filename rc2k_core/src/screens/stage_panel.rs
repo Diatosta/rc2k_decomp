@@ -75,8 +75,58 @@ fn time_of_day(hhmm: u32) -> Vec<u8> {
     clock(hhmm_to_minutes(hhmm))
 }
 
+/// What the page shows in place of the entry's strings, when it has its own (no NUL).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OwnTexts<'a> {
+    /// The text in place of the entry's three description strings.
+    pub description: Option<&'a [u8]>,
+    /// The line in place of the entry's weather string, when the stage is run in a look or a
+    /// rain or snow given in place of its own (`race::look_words`).
+    pub weather: Option<&'a [u8]>,
+}
+
+/// What a stage page shows in place of its stage's own: a program's page (`GameScreen::
+/// StageDetails`) gives it; the game's own pages show the stage's own throughout
+/// (`StagePageView::STAGES_OWN`). Texts are in the game's ANSI bytes, with no NUL.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StagePageView {
+    /// The start (hours * 100 + minutes), in place of the stage record's.
+    pub start: Option<u32>,
+    /// The weather's line.
+    pub weather: Option<Vec<u8>>,
+    /// The description's text (its lines broken as the description's box wants them).
+    pub description: Option<Vec<u8>>,
+    /// The best time and top speed rows are left out.
+    pub no_records: bool,
+}
+
+impl StagePageView {
+    /// The stage's own everything, as the game's own pages show it.
+    pub const STAGES_OWN: StagePageView = StagePageView {
+        start: None,
+        weather: None,
+        description: None,
+        no_records: false,
+    };
+
+    /// The start the page shows: the view's, else the stage record's `record_start`.
+    pub fn start_or(&self, record_start: u32) -> u32 {
+        self.start.unwrap_or(record_start)
+    }
+
+    /// The texts the page shows in place of the entry's: the view's, else the stage's own
+    /// (`stage`, a mod stage's or a race's look).
+    pub fn texts<'a>(&'a self, stage: OwnTexts<'a>) -> OwnTexts<'a> {
+        OwnTexts {
+            description: self.description.as_deref().or(stage.description),
+            weather: self.weather.as_deref().or(stage.weather),
+        }
+    }
+}
+
 /// The body for a stage starting at `start` (hours * 100 + minutes): `entry` reads the stage's
-/// entry when the page needs it. `units` is the game's setting (0 imperial).
+/// entry when the page needs it. `units` is the game's setting (0 imperial). `own` are the texts
+/// the page has in place of the entry's.
 pub fn body<S: Screen<Font = Font, Work = Work>>(
     s: &mut S,
     start: u32,
@@ -84,7 +134,12 @@ pub fn body<S: Screen<Font = Font, Work = Work>>(
     units: u32,
     heading: Font,
     keep_entry_34: bool,
+    own: OwnTexts<'_>,
 ) -> Result<(), S::Error> {
+    let OwnTexts {
+        description,
+        weather,
+    } = own;
     let setting = || Units::from_setting(units).ok_or(Invalid("a unit setting with no label"));
 
     s.string(Font::Label, 0x34D, LEFT_LABEL_X, 0xD1)?;
@@ -157,10 +212,20 @@ pub fn body<S: Screen<Font = Font, Work = Work>>(
     }
     s.line(Font::Value, &line, RIGHT_VALUE_X, 0x16F)?;
     s.string(Font::Label, 0x352, RIGHT_LABEL_X, 0x16F)?;
-    s.string(Font::Value, e.weather, 0x198, 0x186)?;
+    match weather {
+        Some(line) => s.line(Font::Value, line, 0x198, 0x186)?,
+        None => s.string(Font::Value, e.weather, 0x198, 0x186)?,
+    };
 
-    // The description: three strings in the text buffer.
-    let description = s.strings(e.description, 3)?;
+    // The description: three strings in the text buffer, or the page's own text.
+    let description = match description {
+        Some(text) => {
+            let mut text = text.to_vec();
+            text.push(0);
+            text
+        }
+        None => s.strings(e.description, 3)?,
+    };
     s.store(Buffer::Text, &description)?;
     s.draw(Font::Description, Buffer::Text, 0x198, 0x1BD)?;
 
@@ -172,20 +237,41 @@ pub fn body<S: Screen<Font = Font, Work = Work>>(
     Ok(())
 }
 
-/// A stage line: string `label`, " ", the stage's number of 6, ": ", the stage's name (string
-/// `name`, looked up in the track pack after the rest), without a NUL.
+/// The name a stage line shows: a string of the game's (the track pack's), or a text of its own (a
+/// stage of a mod names itself).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StageName {
+    Text(u32),
+    Own(Vec<u8>),
+}
+
+/// A stage line: string `label`, " ", the stage's number of `of` (6, or 1 for a mod's rally of one
+/// drive), ": ", the stage's name (a string looked up in the track pack after the rest, or its own
+/// text), without a NUL. With `of` 0 (a drive that is a whole race of its own, not a stage of a count)
+/// the line is the name alone.
 pub fn stage_line<E>(
     strings: &mut dyn FnMut(u32) -> Vec<u8>,
     label: u32,
     number: u32,
-    name: &dyn Fn() -> Result<u32, E>,
+    of: u32,
+    name: &dyn Fn() -> Result<StageName, E>,
 ) -> Result<Vec<u8>, E> {
+    fn text(strings: &mut dyn FnMut(u32) -> Vec<u8>, name: StageName) -> Vec<u8> {
+        match name {
+            StageName::Text(id) => strings(id),
+            StageName::Own(bytes) => bytes,
+        }
+    }
+    if of == 0 {
+        let name = name()?;
+        return Ok(text(strings, name));
+    }
     let mut line = strings(label);
     line.push(b' ');
-    line.extend(fraction(number, 6));
+    line.extend(fraction(number, of));
     line.extend(b": ");
     let name = name()?;
-    line.extend(strings(name));
+    line.extend(text(strings, name));
     Ok(line)
 }
 
@@ -194,9 +280,10 @@ pub fn stage_line<E>(
 pub fn heading<S: Screen<Font = Font>>(
     s: &mut S,
     number: u32,
-    name: &dyn Fn() -> Result<u32, S::Error>,
+    of: u32,
+    name: &dyn Fn() -> Result<StageName, S::Error>,
 ) -> Result<bool, S::Error> {
-    let line = stage_line(&mut |id| s.string_bytes(id), 0x481, number, name)?;
+    let line = stage_line(&mut |id| s.string_bytes(id), 0x481, number, of, name)?;
     Ok(s.line(Font::Title, &line, 0x2EB, 0x91)?.too_wide)
 }
 
@@ -253,10 +340,62 @@ where
     Ok(s.line(Font::Value, &line, 0x2A8, ROW_2_Y)?.too_wide)
 }
 
+/// The two record rows of a stage nothing is recorded on: each label as `records` draws it, and
+/// `none` (no NUL) where the holder's name goes. Returns the last text's `too_wide`.
+pub fn records_none<S: Screen<Font = Font>>(s: &mut S, none: &[u8]) -> Result<bool, S::Error> {
+    let mut too_wide = false;
+    for (id, y) in [(BEST_LABEL, ROW_1_Y), (TOP_LABEL, ROW_2_Y)] {
+        let mut line = s.string_bytes(id);
+        line.extend(b":  ");
+        s.line(Font::Label, &line, 0x188, y)?;
+        too_wide = s.line(Font::Value, none, 0x1A6, y)?.too_wide;
+    }
+    Ok(too_wide)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_page_view_puts_its_own_over_the_stages() {
+        use super::{OwnTexts, StagePageView};
+        let own = StagePageView::STAGES_OWN;
+        assert_eq!(own.start_or(1300), 1300);
+        let stage = OwnTexts {
+            description: Some(b"mod's"),
+            weather: None,
+        };
+        let texts = own.texts(stage);
+        assert_eq!(texts.description, Some(&b"mod's"[..]));
+        assert_eq!(texts.weather, None);
+        let program = StagePageView {
+            start: Some(905),
+            weather: Some(b"Dry".to_vec()),
+            description: Some(b"Program's".to_vec()),
+            ..StagePageView::default()
+        };
+        assert_eq!(program.start_or(1300), 905);
+        let texts = program.texts(stage);
+        assert_eq!(texts.description, Some(&b"Program's"[..]));
+        assert_eq!(texts.weather, Some(&b"Dry"[..]));
+    }
+
     use super::*;
     use crate::screens::screen::Drawn;
+
+    #[test]
+    fn stage_lines() {
+        let mut strings = |id: u32| format!("<{id}>").into_bytes();
+        let mut line = |of| {
+            stage_line::<()>(&mut strings, 1, 2, of, &|| Ok(StageName::Text(7)))
+                .map(|l| String::from_utf8(l).unwrap())
+        };
+        assert_eq!(line(6), Ok("<1> 2/6: <7>".to_string()));
+        assert_eq!(line(0), Ok("<7>".to_string()));
+        let own = stage_line::<()>(&mut strings, 1, 2, 6, &|| {
+            Ok(StageName::Own(b"My Stage".to_vec()))
+        });
+        assert_eq!(own, Ok(b"<1> 2/6: My Stage".to_vec()));
+    }
 
     #[derive(Default)]
     struct Record(Vec<String>, Vec<u8>);
@@ -328,23 +467,137 @@ mod tests {
             ..Entry::default()
         };
         let mut s = Record::default();
-        body(&mut s, 1330, &|| Ok(entry), 0, Font::Heading, true).unwrap();
+        body(
+            &mut s,
+            1330,
+            &|| Ok(entry),
+            0,
+            Font::Heading,
+            true,
+            OwnTexts::default(),
+        )
+        .unwrap();
         assert_eq!(s.0[1], "Value \"13:30\\0\" 0x215 0xd1");
         assert!(s.0.contains(&"Value \"12.34<56f>\\0\" 0x2bc 0xe8".to_string()));
         assert!(s.0.contains(&"Value \"3%\\0\" 0x2bc 0x120".to_string()));
         assert_eq!(s.0.last().unwrap(), "Number \"<359> 7\\0\" 0xc0 0x206");
         let mut s = Record::default();
         let none = Entry { length: 0, ..entry };
-        body(&mut s, 0, &|| Ok(none), 0, Font::Heading, false).unwrap();
+        body(
+            &mut s,
+            0,
+            &|| Ok(none),
+            0,
+            Font::Heading,
+            false,
+            OwnTexts::default(),
+        )
+        .unwrap();
         assert!(s.0.contains(&"Value \"\\0\\0\" 0x2bc 0xe8".to_string()));
         let mut s = Record::default();
-        assert!(body(&mut s, 0, &|| Ok(entry), 2, Font::Heading, false).is_err());
+        assert!(
+            body(
+                &mut s,
+                0,
+                &|| Ok(entry),
+                2,
+                Font::Heading,
+                false,
+                OwnTexts::default(),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_given_looks_words_replace_the_weather_string() {
+        let entry = Entry {
+            weather: 0x123,
+            ..Entry::default()
+        };
+        let mut s = Record::default();
+        body(
+            &mut s,
+            0,
+            &|| Ok(entry),
+            0,
+            Font::Heading,
+            false,
+            OwnTexts::default(),
+        )
+        .unwrap();
+        assert!(
+            s.0.contains(&"Value s123 0x198 0x186".to_string()),
+            "{:?}",
+            s.0
+        );
+        let mut s = Record::default();
+        let words = b"Night. Rain.";
+        body(
+            &mut s,
+            0,
+            &|| Ok(entry),
+            0,
+            Font::Heading,
+            false,
+            OwnTexts {
+                description: None,
+                weather: Some(words),
+            },
+        )
+        .unwrap();
+        assert!(
+            s.0.contains(&"Value \"Night. Rain.\\0\" 0x198 0x186".to_string()),
+            "{:?}",
+            s.0
+        );
+        assert!(!s.0.iter().any(|l| l.contains("s123")));
+    }
+
+    #[test]
+    fn empty_records_say_none_where_the_holder_goes() {
+        let mut s = Record::default();
+        records_none(&mut s, b"none").unwrap();
+        assert_eq!(
+            s.0,
+            [
+                "Label \"<34b>:  \\0\" 0x188 0x1fc",
+                "Value \"none\\0\" 0x1a6 0x1fc",
+                "Label \"<34c>:  \\0\" 0x188 0x213",
+                "Value \"none\\0\" 0x1a6 0x213",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_page_s_own_description_replaces_the_strings() {
+        let entry = Entry::default();
+        let mut s = Record::default();
+        body(
+            &mut s,
+            0,
+            &|| Ok(entry),
+            0,
+            Font::Heading,
+            false,
+            OwnTexts {
+                description: Some(b"one\ntwo"),
+                weather: None,
+            },
+        )
+        .unwrap();
+        assert!(
+            s.0.iter()
+                .any(|l| l == "Description \"one\\ntwo\\0\" 0x198 0x1bd"),
+            "{:?}",
+            s.0
+        );
     }
 
     #[test]
     fn records_and_heading() {
         let mut s = Record::default();
-        heading(&mut s, 3, &|| Ok(0x99)).unwrap();
+        heading(&mut s, 3, 6, &|| Ok(StageName::Text(0x99))).unwrap();
         assert_eq!(s.0, ["Title \"<481> 3/6: <99>\\0\" 0x2eb 0x91"]);
         let best = Holder {
             nation: 1,

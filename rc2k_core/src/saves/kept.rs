@@ -104,11 +104,14 @@ pub fn replay_name(file: &[u8]) -> Option<[u8; SETUP_NAME_LEN]> {
     slot_name(file, REPLAY, REPLAY_VERSION)
         .or_else(|| slot_name(file, REPLAY, crate::race::replay::HEADER_VERSION_EXTRA_TAPE))
         .or_else(|| {
-            slot_name(
-                file,
-                crate::race::replay_v2::MAGIC.to_le_bytes(),
+            [
                 crate::race::replay_v2::VERSION,
-            )
+                crate::race::replay_v2::VERSION_MODDED,
+            ]
+            .into_iter()
+            .find_map(|version| {
+                slot_name(file, crate::race::replay_v2::MAGIC.to_le_bytes(), version)
+            })
         })
 }
 
@@ -240,6 +243,31 @@ pub fn setup_name(file: &[u8; SETUP_LEN]) -> Option<[u8; SETUP_NAME_LEN]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A replay of the own format is listed by its name whether or not a mod that changes play was
+    /// used for it.
+    #[test]
+    fn a_replay_of_either_own_version_has_its_name() {
+        for version in [
+            crate::race::replay_v2::VERSION,
+            crate::race::replay_v2::VERSION_MODDED,
+        ] {
+            let head = slot_head(
+                crate::race::replay_v2::MAGIC.to_le_bytes(),
+                version,
+                1,
+                &[b'r'; SETUP_NAME_LEN],
+            );
+            assert_eq!(replay_name(&head), Some([b'r'; SETUP_NAME_LEN]));
+        }
+        let other = slot_head(
+            crate::race::replay_v2::MAGIC.to_le_bytes(),
+            crate::race::replay_v2::VERSION + 2,
+            1,
+            &[b'r'; SETUP_NAME_LEN],
+        );
+        assert_eq!(replay_name(&other), None);
+    }
 
     #[test]
     fn files() {

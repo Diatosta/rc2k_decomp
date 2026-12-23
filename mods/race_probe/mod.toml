@@ -1,0 +1,11 @@
+id = "race_probe"
+name = "Race probe"
+version = "1.0.0"
+author = "Sample"
+description = "A sample: six entries on the mods page each start a race (rivals, upgrades; a stage by number; a fragile car; a stage list rally; dusk and rain; a built course) and show how it ended."
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/race_probe.wasm"
+api = 1
+kind = "interface"

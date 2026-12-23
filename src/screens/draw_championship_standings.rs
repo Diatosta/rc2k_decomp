@@ -25,9 +25,9 @@ pub fn draw_championship_standings(
         return Err(BadInput("a section past the record table").into());
     }
     let first_row = play.champ_view.read().rows.first_row;
-    let rows = (0..PAGE_ROWS)
-        .map(|k| find_champ_position(first_row.wrapping_add(k), tables))
-        .collect::<Result<Vec<_>, _>>()?;
+    let rows = crate::menu::ranked_lookups::page_rows(first_row, PAGE_ROWS, |row| {
+        find_champ_position(row, tables)
+    })?;
     // The logic is in `rc2k_core::screens::results_pages::championship_standings` (the rows found
     // here).
     use rc2k_core::screens::results_pages::{StandingRow, championship_standings};
@@ -40,14 +40,19 @@ pub fn draw_championship_standings(
                 name: held_name(e.name_text())?,
                 points: e.overall,
                 nation: e.nation,
-                car: e.car,
+                car: crate::gfx::results_glyphs::row_car(e.car),
             })
         })
         .collect::<Result<_, BadInput>>()?;
     championship_standings(
         &mut crate::screens::game_screen::GameScreen::<_, _, HeldText>::new(canvas, o),
         first_row,
-        play.champ_view.read().event_mode == EventMode::A8,
+        // A program's series heads the columns with its rallies' logos, laid in the background.
+        &crate::programs::series::round_heads().unwrap_or_else(|| {
+            rc2k_core::screens::championship_table::game_heads(
+                play.champ_view.read().event_mode == EventMode::A8,
+            )
+        }),
         &rows,
     )?;
     Ok(())

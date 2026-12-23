@@ -27,6 +27,12 @@ pub const PROGRESS: u8 = 0x61;
 /// A bot's race message, sent by the host for a computer driver's car: the byte, the car's number,
 /// then the sequence byte (top bit set) and the payload as a race message has them.
 pub(crate) const BOT_RACE: u8 = 0x62;
+/// A machine's course, built for a network race on a course a program builds: the byte, then the
+/// course's 32-byte hash (`net::course`). A copy that does not know the byte drops the message.
+pub const COURSE_BUILT: u8 = 0x63;
+/// The host's call that the race will not start: a machine built another course. The byte, then
+/// the reason's text (`net::course`).
+pub const COURSE_REFUSED: u8 = 0x64;
 /// A race message's bit.
 pub(crate) const RACE_BIT: u8 = 0x80;
 

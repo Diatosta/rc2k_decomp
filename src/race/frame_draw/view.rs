@@ -9,6 +9,7 @@ use crate::race::owner_course::Course;
 use crate::race::view_state::ViewState;
 use crate::scene::draw_described_object::{DescribedMatrix, Description};
 use crate::scene::view_matrices::ViewMatrices;
+use rc2k_core::race::look::{Skies, Sky};
 use rc2k_core::scene::lamps::LightKind;
 
 /// `race::draw_distance_settings`: the draw distance's level
@@ -22,13 +23,28 @@ pub fn draw_distance_settings(course: &Course) {
     let level = draw_distance_level(course.stage_prefs.borrow().draw_distance_level);
     let level = level as usize;
     let mut prefs = course.stage_prefs.borrow_mut();
-    prefs.grid_reach = grid_reach(prefs.reach_by_level[level]);
+    prefs.grid_reach = view_reach(grid_reach(prefs.reach_by_level[level]));
     prefs.fog_end = prefs.fog_end_by_level[level];
     prefs.fog_start = prefs.fog_start_by_level[level];
     prefs.fog_low = prefs.fog_low_by_level[level];
     prefs.fog_high = prefs.fog_high_by_level[level];
     prefs.nearer = prefs.nearer_by_level[level];
 }
+
+/// The grid's reach in force for a look's `reach`. A free camera (the editors') looks at the stage
+/// from any height, and the stage seen from above is cut off where a car's view ends: it sees as
+/// far as the grid and the fog table allow.
+pub fn view_reach(reach: u32) -> u32 {
+    if super::course_view::FREE_VIEW.load(std::sync::atomic::Ordering::Relaxed) {
+        reach.max(FREE_VIEW_REACH)
+    } else {
+        reach
+    }
+}
+
+/// The grid reach of a free camera: half the course grid's side, the most the grid holds (and the
+/// most the fog table has room for: its length is the view's depth, 32 to a reach, times 8).
+const FREE_VIEW_REACH: u32 = rc2k_core::race::frame::GRID_SIDE / 2;
 
 /// Samples the 64 x 64 byte map `map` bytes into `noise_bytes` at `car`'s camera place
 /// (`car.camera_position` x and z: the top byte the cell, the next two the fraction): the four
@@ -70,7 +86,8 @@ pub fn sample_noise(
 /// `race().course.stage_prefs.fog_start` + the near value held to 0 ..= 0xFF; `fog.next` the next
 /// `fog.next` the next one's value with `race().course.stage_prefs.fog_end` (held) plus the near
 /// value (held). The step (`fog_step`) and the near value (`fog_near`) are not stored: nothing
-/// reads them. Refused (before anything): a table length of 0 or past 0x1000.
+/// reads them. On a course made of sections, between two looks the two looks' own fogs are mixed
+/// (`race::sections::fog_for`). Refused (before anything): a table length of 0 or past 0x1000.
 pub fn fog_table(
     tables: crate::math::engine_tables::EngineTablesRef,
     prefs: crate::race::prefs_store::StagePrefsRef<'_>,
@@ -88,23 +105,41 @@ pub fn fog_table(
         let sun = sun.borrow();
         (sun.size, sun.view_out)
     };
-    let settings = prefs.read(|p| rc2k_core::race::view::FogSettings {
-        low: p.fog_low,
-        high: p.fog_high,
-        scale: [sun_size, sun_view_out],
-        near: p.fog_near,
-        far: p.fog_far,
-        start: p.fog_start,
-        end: p.fog_end,
-        length,
+    let (settings, level, reach) = prefs.read(|p| {
+        let settings = rc2k_core::race::view::FogSettings {
+            low: p.fog_low,
+            high: p.fog_high,
+            scale: [sun_size, sun_view_out],
+            near: p.fog_near,
+            far: p.fog_far,
+            start: p.fog_start,
+            end: p.fog_end,
+            length,
+        };
+        (settings, p.draw_distance_level, p.grid_reach)
     });
-    let set = rc2k_core::race::view::fog_table(noise, &settings);
+    // Between two looks of a course made of sections, the fog of the place of the car this view
+    // shows (as its sky is).
+    let follows_reach = length == rc2k_core::race::view::fog_length_of_reach(reach);
+    let (mut set, mut own_skies) =
+        crate::race::sections::fog_for(car.checkpoint, noise, &settings, level, follows_reach)?;
+    // An editor's work light thins the fog of what is drawn.
+    if let Some(work) = crate::scene::work_light::shown() {
+        for level in &mut set.table {
+            *level = work.fog_level(*level);
+        }
+        set.next = u32::from(work.fog_level(set.next as u8));
+        for sky in own_skies.iter_mut().flatten() {
+            sky.level = u32::from(work.fog_level(sky.level as u8));
+        }
+    }
     let mut fog = fog.borrow_mut();
     fog.far = set.far;
     fog.length = length;
     // The table's bytes (any length up to 0x1000; the rest kept).
     fog.set_levels(&set.table);
     fog.next = set.next;
+    fog.own_skies = own_skies;
     Ok(())
 }
 
@@ -228,14 +263,17 @@ pub fn place_view(
     Ok(())
 }
 
-/// `race::sky_matrix`: `made_object_matrix` for the sky: a turn about y by
-/// -(`race().course.stage_prefs.sky_turn` << 8), placed at (0,
-/// `race().course.stage_prefs.sky_height` << 8, 0) (into `place` ..), the copy with the
-/// place (`turned_matrix`) scaled by (`farthest_scaled` << 4) / 16 (`size`), times
-/// `view_turn_matrix`.
-pub fn sky_matrix(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), BadInput> {
+/// `race::sky_matrix`: `made_object_matrix` for the sky: a turn about y by -(`turn` << 8), placed
+/// at (0, `height` << 8, 0) (into `place` ..), the copy with the place (`turned_matrix`) scaled by
+/// (`farthest_scaled` << 4) / 16 (`size`), times `view_turn_matrix`. The turn and height are the
+/// stage preferences' (`sky_turn`, `sky_height`), or those of a section's sky.
+pub fn sky_matrix(
+    ctx: &crate::race::view_scratch::DrawCtx<'_>,
+    turn: u32,
+    height: u32,
+) -> Result<(), BadInput> {
     use crate::scene::matrix;
-    let angle = (ctx.reads.stage_prefs.read(|p| p.sky_turn) << 8).wrapping_neg();
+    let angle = (turn << 8).wrapping_neg();
     let mut kept = ctx.view.matrices.borrow_mut();
     let m = &mut *kept;
     matrix::set_turn_y(
@@ -244,7 +282,7 @@ pub fn sky_matrix(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Ba
         &mut m.turn_y_work,
         angle,
     );
-    let height = ctx.reads.stage_prefs.read(|p| p.sky_height) << 8;
+    let height = height << 8;
     ctx.view.object.borrow_mut().place[0] = 0u32;
     ctx.view.object.borrow_mut().place[2] = 0u32;
     ctx.view.object.borrow_mut().place[1] = height;
@@ -546,12 +584,102 @@ pub fn draw_sky(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refu
     if mode == 1 || mode == 2 {
         return Ok(());
     }
-    sky_matrix(ctx)?;
+    let (turn, height) = ctx.reads.stage_prefs.read(|p| (p.sky_turn, p.sky_height));
+    // The sky of a course made of sections is the one of the car this view shows: its section's,
+    // or between two sections' looks the old one whole and the new one drawn over it, as
+    // see-through as the change has gone.
+    let sectioned = sky_of_view(ctx)?;
+    let skies = sectioned.unwrap_or(Skies {
+        under: Sky {
+            slot: crate::race::sections::OWN_SKY_SLOT,
+            turn,
+            height,
+        },
+        over: None,
+    });
+    // Two skies drawn over one another are each drawn under their own look's sky level and fog
+    // colour (each as in its own look; the change is their cross-fade alone), the view's own fog
+    // for the rest of the view kept.
+    let own = skies
+        .over
+        .and(ctx.view.fog.borrow().own_skies)
+        .map(|[old, new]| (Some(old), Some(new)))
+        .unwrap_or_default();
+    draw_one_sky(ctx, skies.under, None, own.0)?;
+    if let Some((sky, amount)) = skies.over {
+        draw_one_sky(ctx, sky, Some(amount), own.1)?;
+    }
+    if sectioned.is_some() {
+        // The sun's glare is turned by the matrix of the sky of the preferences in force (the
+        // look's own turn and height), as it is in a stage's own race.
+        sky_matrix(ctx, turn, height)?;
+    }
+    crate::scene::depth_buffer_on::depth_buffer(ctx.part, true);
+    ctx.view.light.borrow_mut().view_kind = 0;
+    ctx.view.face.borrow_mut().no_far_clip = 0;
+    place_sun(ctx)
+}
+
+/// The skies to draw in this view of a course made of sections, for the checkpoint of the car the
+/// view shows; `None` for any other race.
+fn sky_of_view(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<Option<Skies>, Refused> {
+    if !crate::race::sections::is_active() {
+        return Ok(None);
+    }
+    let view = ctx.view.drawn_view(ctx.race) as usize;
+    let car = ctx.reads.view.view_number(view)?;
+    let checkpoint = ctx.reads.frame_cars.car(car)?.checkpoint;
+    Ok(crate::race::sections::skies_for(checkpoint))
+}
+
+/// Draws one sky: its matrix, its object, full light, `view_kind` 4 and `no_far_clip` 1; with
+/// `amount`, every face of it see-through by that much (a byte); with `own`, under that sky level
+/// of the fog (`Fog::next`) and that fog colour in place of the view's.
+fn draw_one_sky(
+    ctx: &crate::race::view_scratch::DrawCtx<'_>,
+    sky: Sky,
+    amount: Option<u32>,
+    own: Option<rc2k_core::race::look::OwnSky>,
+) -> Result<(), Refused> {
+    let Some(own) = own else {
+        return draw_one_sky_under(ctx, sky, amount);
+    };
+    let (view_level, view_colour) = {
+        let fog = ctx.view.fog.borrow();
+        (fog.next, fog.colour)
+    };
+    set_sky_fog(ctx, own.level, own.colour);
+    let drawn = draw_one_sky_under(ctx, sky, amount);
+    set_sky_fog(ctx, view_level, view_colour);
+    drawn
+}
+
+/// The view's sky level of the fog and its fog colour (kept and given to the device).
+fn set_sky_fog(ctx: &crate::race::view_scratch::DrawCtx<'_>, level: u32, colour: u32) {
+    {
+        let mut fog = ctx.view.fog.borrow_mut();
+        fog.next = level;
+        fog.colour = colour;
+    }
+    crate::scene::set_fog_colour::set_fog_colour(
+        rc2k_core::race::view::device_fog_colour(colour),
+        &ctx.view.polygon,
+        ctx.part,
+    );
+}
+
+/// `draw_one_sky` under the fog as it is.
+fn draw_one_sky_under(
+    ctx: &crate::race::view_scratch::DrawCtx<'_>,
+    sky: Sky,
+    amount: Option<u32>,
+) -> Result<(), Refused> {
+    sky_matrix(ctx, sky.turn, sky.height)?;
     {
         let mut kept = ctx.view.matrices.borrow_mut();
         kept.object_matrix_slots = kept.made_object_matrix.map(f32::to_bits);
     }
-    ctx.view.cars.borrow_mut().object_number = 1;
+    ctx.view.cars.borrow_mut().object_number = sky.slot;
     ctx.view.light.borrow_mut().view_kind = 4;
     ctx.view.light.borrow_mut().light_lowest = 0xFF;
     ctx.view.light.borrow_mut().light_highest = 0xFF;
@@ -561,18 +689,21 @@ pub fn draw_sky(ctx: &crate::race::view_scratch::DrawCtx<'_>) -> Result<(), Refu
     ctx.view.face.borrow_mut().no_far_clip = 1;
     crate::scene::glow_render_states::glow_render_states(ctx.part);
     ctx.view.light.borrow_mut().light_kind = LightKind::Off;
+    ctx.view.object.borrow_mut().all_see_through = amount.unwrap_or(0);
+    // The sky is seen from the eye, in perspective, even in an orthographic view (the stage editors'):
+    // it is the background behind the stage's faces.
+    let ortho = std::mem::take(&mut ctx.view.polygon.window.borrow_mut().ortho_divisor);
     // The matrix is taken where its copy was left: past `made_object_matrix`.
-    crate::scene::draw_scene_object::draw_scene_object_with_steps(
+    let drawn = crate::scene::draw_scene_object::draw_scene_object_with_steps(
         ctx,
         Some(Description::Floats(
             &ctx.view.matrices,
             DescribedMatrix::SkyCopy,
         )),
-    )?;
-    crate::scene::depth_buffer_on::depth_buffer(ctx.part, true);
-    ctx.view.light.borrow_mut().view_kind = 0;
-    ctx.view.face.borrow_mut().no_far_clip = 0;
-    place_sun(ctx)
+    );
+    ctx.view.polygon.window.borrow_mut().ortho_divisor = ortho;
+    ctx.view.object.borrow_mut().all_see_through = 0;
+    drawn
 }
 
 /// The sun: its direction from the stage's sun angles, turned by the sky's matrix, and when it is

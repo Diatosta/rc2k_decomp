@@ -17,8 +17,8 @@ use rc2k_core::scene::carousel::CarouselMenu;
 // ---- game data ----
 /// Where each menu's list of string numbers starts in `CAPTIONS.caption_lists`. The item is not
 /// checked against a list's length (the last list's 32 items still end inside the table).
-const LISTS: [usize; 7] = [0, 6, 29, 36, 40, 44, 52];
-const PLAYERS_LIST: usize = 88;
+const LISTS: [usize; 7] = [0, 6, 29, 36, 40, 44, 53];
+const PLAYERS_LIST: usize = 89;
 const CAPTION_LEN: usize = 0x100;
 const ITEMS: u32 = 32;
 
@@ -41,8 +41,27 @@ pub fn draw_highlighted_caption(
     if !(1..=ITEMS).contains(&item) {
         return Err(BadInput("a highlighted item outside the lists of captions").into());
     }
-    let id: u32 = menus.tables.captions.read().caption_lists[list + item as usize - 1];
-    let caption = string_text(o.string_owners(), id)?;
+    // A program's entry in the rally modes is named by its own label.
+    let entry = (menu == CarouselMenu::StartRally)
+        .then(|| crate::menu::rally_modes::entry_of(item))
+        .flatten();
+    let caption = match entry {
+        Some(row) => {
+            let mut bytes = crate::files::ansi_bytes(&crate::menu::rally_modes::caption(&row));
+            bytes.push(0);
+            bytes
+        }
+        None => {
+            // The rally modes menu's way back shows the caption it had before the programs' item.
+            let item = if menu == CarouselMenu::StartRally {
+                rc2k_core::menu::mode_ring::caption_item(item)
+            } else {
+                item
+            };
+            let id: u32 = menus.tables.captions.read().caption_lists[list + item as usize - 1];
+            string_text(o.string_owners(), id)?
+        }
+    };
     if caption.len() > CAPTION_LEN {
         return Err(BadInput("a caption longer than its place").into());
     }

@@ -1,0 +1,218 @@
+# Car files
+
+*Category: [Modding](Modding)*
+
+A mod changes how one of the game's 34 cars drives with a file `cars/<NN>.toml`, and adds a car with a file
+`cars/<id>.toml`. This page is the reference for both: every key, its range and the reason a bad file is refused. An
+overview with the rally files is on [Rallies and cars](Mod-rallies-and-cars).
+
+## Patching a game car
+
+A file `cars/<NN>.toml`, `NN` the car's two-digit number, 00 to 33 (`cars/00.toml` is the first car; the
+number is the one at the start of the car's title in its spec record). Only what the file names changes; the rest is
+the game's. A mod may have a file for each car. A file with no `[spec]` and no `[flags]` is refused, as it changes
+nothing.
+
+<!-- example: car name=07 -->
+
+```toml
+# cars/07.toml: more power for car 07
+[spec]
+engine_top = 9000
+torque_curve = [0.5, 0.55, 0.65, 0.8, 1.0, 1.0, 1.0, 0.95, 0.7]
+grip_scale = 1.1
+
+[flags]
+lights = 7          # the light record of car 7 (0 to 33)
+gets_mud = false
+```
+
+A car that drives differently is another race, so the file is one of the mod's data files: part of its fingerprint
+(see [Mod folder](Mod-folder)). A replay or a saved game made with the mod is played back only with the same file; see
+[Mods in play](Mods-in-play). If two mods in force change the same field of a car, the later one in the list wins.
+
+## `[spec]`: the car's figures
+
+A number with a fraction may be written as a whole number (`grip_scale = 1`). A whole figure written with a fraction is
+refused. A list is a TOML array with exactly the number of figures named.
+
+| Field | Values | What it is |
+| --- | --- | --- |
+| `drive_kind` | whole, 0 to 3 | the kind of drive: the game's cars have 0 or 1; no car of its own has 2 or 3, which the game reads |
+| `gear_count` | whole, 3 to 7 | the gears |
+| `grip_scale`, `side_grip_scale` | 0.1 to 4 | the factors on the driving and the sideways grip force |
+| `surface` | three, 0.1 to 4 | the figures that change the grip by surface kind |
+| `weights` | two, 0.01 to 100 | the two weight figures (times gravity) |
+| `whole_figures` | three, whole, 0 to 100000 | the three whole figures (the cars from number 23 on use them) |
+| `scratch_value`, `downforce` | 0 to 10 | the scratch figure and the downforce |
+| `gearbox_figures` | four, whole, 0 to 100000 | the four figures of the gearbox (the game holds each to at least 8) |
+| `engine_top` | whole, 1000 to 20000 | the engine's top speed in revolutions |
+| `over_top` | whole, 0 to 100000 | the figure divided by the top into the drive torque |
+| `torque_curve` | nine, 0 to 4 | the torque from idling up to the top |
+| `ride_height_handling_scale` | 0.1 to 4 | the factor on the handling the ride height gives |
+| `shift_points` | three, 0 to 4 | the shift-up point, and the two shift-down points (the game adds a tenth to each) |
+
+[Car physics](Car-physics) says where each is used. The record's other words, which the game never reads, and the car's
+title cannot be changed. A spec key that is not in the table is refused.
+
+## `[flags]`: how the car is treated
+
+| Field | Values | What it is |
+| --- | --- | --- |
+| `has_views` | true or false | the car has the camera views of a car (the game's cars 22 to 32 have none) |
+| `gets_mud` | true or false | mud gathers on it |
+| `hit_sounds` | true or false | its hits sound |
+| `shows_parts` | true or false | its parts show (and so can fall off) |
+| `lights` | a car's number, whole, 0 to 33 | the light record the car's lights are drawn with |
+
+## The cars' numbers
+
+The 34 cars of the game, by the title of their spec record. The menus show a longer name for some (07 is the
+"Mitsubishi Lancer Evo V", 22 the "Mitsubishi Lancer Evo IV"), and `--car` on the command line takes the menus'
+name ([Running and options](Running-and-options)).
+
+| `NN` | Car | `NN` | Car | `NN` | Car |
+| --- | --- | --- | --- | --- | --- |
+| 00 | Renault Maxi Megane | 12 | Honda Civic | 24 | MF Boyota |
+| 01 | Vauxhall Astra | 13 | Nissan Micra | 25 | Pug 309 |
+| 02 | Seat Cordoba | 14 | Peugeot 206 | 26 | Skip |
+| 03 | Hyundai Coupe | 15 | Ford Escort RS2000 | 27 | Potato |
+| 04 | Subaru Impreza | 16 | Skoda Octavia | 28 | Cow |
+| 05 | Peugeot 106 | 17 | Seat Ibiza | 29 | Sheep |
+| 06 | Citroen Maxo | 18 | Skoda Felicia | 30 | RC Ibiza |
+| 07 | Mitsubishi Lancer | 19 | Proton Compact | 31 | Volvo Estate |
+| 08 | VW Golf | 20 | Ford Maxi | 32 | Local Shop |
+| 09 | Nissan Almera | 21 | Ford Puma | 33 | Renault Sport Clio |
+| 10 | Proton Wira | 22 | Mitsubishi EVO 4 | | |
+| 11 | Citroen Saxo | 23 | MF Supercar | | |
+
+## New cars
+
+A file `cars/<id>.toml` whose name is an id and not two digits adds a car after the game's 34. The id is lower-case
+letters, digits, `_` and `-`, at most 32 characters, not only digits (those name the game's cars).
+
+<!-- example: car name=sunrise -->
+
+```toml
+# cars/sunrise.toml: a new car made from car 3
+[car]
+name = "Sunrise"      # 1 to 21 printable ASCII characters, no space at either end; shown after its number
+model = 3             # the game's car (0 to 33) whose model, pictures, lights and sounds it uses
+description = [       # optional: up to 7 lines of at most 48 printable ASCII characters for its spec page
+  "A clone of car 3",
+  "with a bigger engine",
+  "and no mud.",
+]
+
+[spec]                # the spec of car 3 with these figures written over (as above)
+engine_top = 9500
+
+[flags]               # likewise
+gets_mud = false
+```
+
+| Key | Values | What it is |
+| --- | --- | --- |
+| `[car]` | needed | the section that makes the file a car |
+| `name` | 1 to 21 printable ASCII characters | the car's name; the title is its number and the name |
+| `model` | whole, 0 to 33 | the game's car it is made from |
+| `description` | at most 7 lines, 48 printable ASCII characters each | its spec page's lines (one not given is blank); none given: the model's |
+| `icon`, `icon_mask` | names of pictures of the mod's `assets.toml`, both or neither | the car's icon in the race's corner and its mask (see below); none given: the model's icon |
+| `[spec]`, `[flags]` | as above | optional; a new car may have neither |
+| `[model]` | see [Making a car](Making-a-car) | optional: the car's own model, pictures and wheels; without it the car shows the model of the game's car `model` |
+
+A new car uses the model of the game's car `model` unless it has a `[model]` section: a body, a crumpled body, a hull
+and eight pictures of its own, made in Blender. [Making a car](Making-a-car) is the whole route and the reference of that
+section.
+
+A new car is its model's car, as the patches of the mods in force left it, with its own name and the figures of its file
+written over. It has no model, pictures or sounds of its own: a mod that wants them replaces the files of the model
+([Replacing the game's files](Replacing-the-games-files)). Its number is 34 and its place among the new cars of the mods
+in force (the mods' order, the files by name), so up to 14 new cars at one time. A mod whose cars do not fit after the
+mods before it is left out, with
+`its N new cars do not fit: the mods before it add M and the game has room for 14 in all`.
+**The icon** is the small picture of the car the race screen shows in its corner. `icon` names a picture of the mod's
+`assets.toml` (a bare name, the mod's own: not a pack's) that is 256 x 256 pixels as the game's icon sheets are, with the
+82 x 42 pixel icon in its top left corner (the rest of the picture is not drawn), and `icon_mask` the picture of its
+shape, as the game's masks are: black where the icon is, white where it is see-through, grey for a soft edge. A car that
+names no icon shows the icon of its `model` car, the game's own behaviour for a car that has no picture of its own.
+A name that `assets.toml` does not list, a picture that is not 256 x 256, or an `icon` without its `icon_mask` (or the
+other way round) refuses the mod with the reason, for example `cars/box.toml: car.icon: pictures/box_icon.pcx: it is
+82 x 42 pixels and an icon picture is 256 x 256 (the icon in its top left 82 x 42)`.
+
+**The car's own sounds and menu pictures** are files of the mod, named in two optional sections of the car's file by
+their place in the mod's folder (any folder but `pictures/` and `models/`, which are for `assets.toml`). What is left
+out is the model's, as before.
+
+<!-- example: car name=boxy -->
+
+```toml
+# cars/boxy.toml
+[car]
+name = "Boxy"
+model = 3
+
+[sounds]                              # each a PCM WAVE of the mod
+revs = "media/boxy_revs.wav"          # the engine's loop: its pitch follows the revs
+throttle = "media/boxy_throttle.wav"  # the loop whose volume follows the throttle
+announcer = "media/boxy_name.wav"     # said in the car choice when the car is shown
+
+[pictures]
+service = "media/boxy_service.png"    # the service area's background, 800 x 600 (PNG or PCX)
+pages = ["media/p1.png", "media/p2.png", "media/p3.png", "media/p4.png"]  # the car choice's four pages, 800 x 600
+results = "media/boxy_small.pcx"      # the small car in the results, standings and times rows
+```
+
+| Key | What it is | The game checks |
+| --- | --- | --- |
+| `sounds.revs`, `sounds.throttle` | the engine's two loops (the whole file loops: make its end meet its start) | mono, 16 bits, 8000 to 48000 Hz, at least 2000 samples, at most 1 MB |
+| `sounds.announcer` | the line the car choice plays when the car is shown | the same, any length up to 8 MB |
+| `pictures.service` | the service area's background | a PNG or PCX of exactly 800 x 600 |
+| `pictures.pages` | the car choice's pages (description, engine, transmission, vehicle) behind the game's texts: exactly 4 | each 800 x 600 |
+| `pictures.results` | the small car beside a driver in the results, the standings and the best times | a PCX of full colour (3 planes of 8 bits), at most 64 x 32 pixels; magenta (255, 0, 255) around the car is see-through; a picture of more or fewer than one shape is left out with a line in the log |
+
+A file the mod does not hold, one of the wrong kind or size, refuses the mod with the reason, for example
+`cars/boxy.toml: sounds.revs: media/boxy_revs.wav: it has 2 channel(s) of 16 bits; a car's sound is mono, 16 bits`.
+Only these sounds are a car's own: the gear change, turbo, back-fire, tyre and hit sounds are one set for all cars and
+the slideshow of the car page stays the model's. A computer's cars drive with the shared engine sound. Sound is not
+part of the race, so replays are not changed by it.
+
+A new car's name and description lines are texts of their own, apart from the rallies' 256.
+
+A replay or a saved game keeps a new car by its id with the mod's (`mod:car`) and is played with exactly those mods.
+New cars are in the car choices where the player picks a car, in the spec pages and in the carousel, after the game's
+cars. A network game offers the cars of the session's mods (see [Mods in play](Mods-in-play)). If the mod is switched
+off, a player who had a new car gets the game's first car again.
+
+Times, scores and record holders set while a car patch or a new car is in force are not the game's: see
+[Mods in play](Mods-in-play).
+
+## Checks
+
+A file is checked when the mod is assessed, and a bad one refuses the whole mod ([Mod refusals](Mod-refusals)). The
+reason names the file, the field and the range. Messages, quoted:
+
+- a file that is not UTF-8: `cars/x.toml is not UTF-8 text`
+- a patch not named by two digits below 34:
+  `cars/34.toml: the file is named by the car's number, 00 to 33, e.g. cars/07.toml`
+- a patch that changes nothing:
+  ``cars/07.toml: the file changes nothing: it has no `[spec]` or `[flags]` to set``
+- a bad id of a new car: `cars/My Car.toml: a new car's file is named by an id of lower-case letters, digits, _ and -
+  (at most 32, not only digits: those name the game's cars), e.g. cars/my_rally_car.toml`
+- a spec key that is not one: `cars/07.toml: spec.speed is not a field of a car's spec (the fields are drive_kind,
+  gear_count, ...)`; the reason lists all fifteen
+- a flag that is not one: `flags.wings: is not a flag of a car (the flags are has_views, gets_mud, hit_sounds,
+  shows_parts, lights)`
+- a figure out of its range: `spec.engine_top: 20001 is not between 1000 and 20000`
+- a list of the wrong length: `a list of 3 numbers is expected, this has 2`; a list for a single figure:
+  `one number is expected, not a list`
+- a whole figure with a fraction: `a whole number is expected`; a flag that is not `true` or `false`:
+  ``flags.gets_mud: `true` or `false` is expected``
+- a light record out of range: `flags.lights: 34 is not a car's number, 0 to 33`
+- a bad name: `car.name: 1 to 21 printable ASCII characters, none of them a space at either end`
+- a model out of range: `car.model: 34 is not an original car's number, 0 to 33`
+- a bad description: `car.description: at most 7 lines of at most 48 printable ASCII characters`
+
+A key or a section the reader does not know (a section other than `[spec]` and `[flags]` in a patch, other than `[car]`,
+`[spec]` and `[flags]` in a new car, any other key in `[car]`) is refused with the first line of the TOML reader's
+message, after the file's name. A new car without `[car]` is refused: ``missing field `car` ``.

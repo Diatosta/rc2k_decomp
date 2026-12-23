@@ -11,6 +11,8 @@ pub mod arch;
 #[cfg(target_os = "ios")]
 pub mod dns_sd;
 pub mod gl;
+#[cfg(not(any(handheld, web, apple)))]
+pub mod gpu_list;
 #[cfg(debug_ui)]
 pub mod imgui;
 #[cfg(handheld)]
@@ -26,6 +28,7 @@ pub mod process;
 pub mod sdl;
 pub mod sdl_camera;
 pub mod sdl_clipboard;
+pub mod sdl_dialog;
 #[cfg(not(handheld))]
 pub mod sdl_gpu;
 pub mod sdl_input;
@@ -39,3 +42,5 @@ mod vibrate;
 pub mod web;
 #[cfg(windows)]
 pub mod win32;
+#[cfg(windows)]
+pub mod xinput;

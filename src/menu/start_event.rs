@@ -153,18 +153,20 @@ pub(super) fn start_event_with<'a>(
     let menus = o.menus;
     // The logic is in `rc2k_core::menu::starters::start`. The players' own settings come back
     // afterwards (`menu::own_settings`).
-    crate::menu::own_settings::around_championship(
-        || {
-            starters::start(
-                s.kind,
-                &mut Game {
-                    menus,
-                    owners: o,
-                    cars: None,
-                    answer,
-                },
-            )
-        },
-        data,
-    )
+    crate::mods::around_event(o, || {
+        crate::menu::own_settings::around_championship(
+            || {
+                starters::start(
+                    s.kind,
+                    &mut Game {
+                        menus,
+                        owners: o,
+                        cars: None,
+                        answer,
+                    },
+                )
+            },
+            data,
+        )
+    })
 }

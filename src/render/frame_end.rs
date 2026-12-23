@@ -344,4 +344,7 @@ pub(crate) fn release_frame(target: Option<&Target>) {
     }
     gpu_frame::set_holds_frame(false);
     GPU_DREW_THIS_FRAME.store(false, Relaxed);
+    // The mirror's picture goes with the card's textures: the game's own copy stands until the
+    // next capture.
+    mirror::forget();
 }

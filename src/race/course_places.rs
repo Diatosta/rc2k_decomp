@@ -13,7 +13,7 @@ use crate::errors::BadInput;
 use crate::memory::shared_table::SharedTable;
 use crate::race::course_places_store::{CourseData, ROOM};
 use crate::race::owner_course::Course;
-use rc2k_core::race::faces::Face;
+use rc2k_core::race::faces::{Face, HIGH_TEXTURES_AT};
 
 /// The place of face 0 in the numbering the scene points use for their reads of the face before
 /// point 0 (see `race::scene_points`): the points' places lie `2 * ROOM` after it.
@@ -209,6 +209,26 @@ pub fn face_field<T: Whole>(
     offset: u32,
 ) -> Result<T, BadInput> {
     whole_at(&course.stage.course.faces, face_index(n, offset)?)
+}
+
+/// Drawn face `n`'s texture number: its byte and the high bits of the extended course format.
+#[inline]
+pub fn drawn_face_texture(
+    course: crate::race::owner_course::CourseReads<'_>,
+    n: u32,
+) -> Result<u32, BadInput> {
+    let low: u8 = face_field(course, n, 1)?;
+    let high: u8 = face_field(course, n, HIGH_TEXTURES_AT as u32)?;
+    Ok(u32::from(low) | u32::from(high & 0xF) << 8)
+}
+
+/// Face `n`'s first and second texture numbers (`Face::texture`, `Face::second_texture`).
+pub fn face_textures(
+    course: crate::race::owner_course::CourseReads<'_>,
+    n: u32,
+) -> Result<(u32, u32), BadInput> {
+    let face = face_number(course, n)?;
+    Ok((u32::from(face.texture()), u32::from(face.second_texture())))
 }
 
 /// Face `n` changed by `change`.

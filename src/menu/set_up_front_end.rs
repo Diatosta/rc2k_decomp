@@ -12,34 +12,15 @@
 //! Refuses what its parts refuse; such a refusal comes with the work half done.
 
 use crate::errors::Refused;
-use crate::saves::default_times::to_the_log;
-use crate::system::owner::System;
-
-/// The record tables that get made-up records: the championship's and the twelve events'.
-fn record_tables(system: &System) -> [crate::records::stages_store::RecordTable; 13] {
-    let t = &system.records().stage_tables();
-    let mut all = [t.championship(); 13];
-    for (n, k) in [5, 4, 3, 2, 1, 0, 6, 7, 8, 9, 10, 11]
-        .into_iter()
-        .enumerate()
-    {
-        all[n + 1] = t.event_table(k);
-    }
-    all
-}
 
 /// `fit_player_names` gets an x that is not looked at: it is where a measuring starts, which
 /// a width does not depend on.
 pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let data = o.data;
     let (menus, sound, system, gfx) = (o.menus, o.sound, o.system, o.gfx);
-    let (race, saves) = (o.race, o.saves);
+    let saves = o.saves;
     let best_times = &saves.best_times;
-    use crate::saves::{
-        allocate_best_times, default_best_scores, default_championship_times,
-        default_checkpoint_times, default_class_times, default_stage_times,
-        default_stage_times_alt,
-    };
+    use crate::saves::allocate_best_times;
     if o.install.vars.has_clio.get() {
         crate::menu::add_clio_car::add_clio_car(data)?;
     }
@@ -68,66 +49,13 @@ pub(super) fn set_up_front_end(o: crate::owners::Owners<'static>) -> Result<(), 
         .is_taken()
         .then_some(crate::menu::champ_store::SUMMARY_BLOCK);
     if !best_times.state().loaded {
-        default_best_scores::default_best_scores(
-            o.string_owners(),
-            o.data,
-            race,
-            &saves.best_tables,
-        )?;
-        default_championship_times::default_championship_times(
-            o.string_owners(),
-            menus,
-            race,
-            system,
-            saves,
-            &mut to_the_log,
-            data,
-        )?;
-        default_checkpoint_times::default_checkpoint_times(
-            o.string_owners(),
-            menus,
-            race,
-            &saves.best_tables,
-            system,
-            &mut to_the_log,
-            data,
-        )?;
-        default_class_times::default_class_times(
-            o.string_owners(),
-            o.data,
-            race,
-            &saves.best_tables,
-        )?;
-        default_stage_times::default_stage_times(
-            o.string_owners(),
-            menus,
-            race,
-            &saves.best_tables,
-            system,
-            &mut to_the_log,
-            data,
-        )?;
-        default_stage_times_alt::default_stage_times_alt(
-            o.string_owners(),
-            menus,
-            race,
-            &saves.best_tables,
-            system,
-            &mut to_the_log,
-            data,
-        )?;
+        crate::saves::make_up_records::make_up_best_times(o)?;
         best_times.state_mut().loaded = true;
     }
     if !menus.screens.loop_flags.read().options_loaded {
-        for table in record_tables(system) {
-            crate::records::default_stage_records::default_stage_records(
-                o.string_owners(),
-                &o.race.shared.random,
-                &mut system.records().stage_tables_mut(),
-                table,
-                data,
-            )?;
-        }
+        crate::saves::make_up_records::make_up_stage_records(o)?;
     }
+    // After the game's own, so what they draw by lot is what it always was.
+    crate::saves::mod_records::set_up(o)?;
     Ok(())
 }

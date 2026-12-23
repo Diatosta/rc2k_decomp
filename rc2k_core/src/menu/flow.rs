@@ -126,6 +126,22 @@ pub enum Call {
     ClearResultSlots,
     ResetDrivers,
     ResetDriverCondition,
+    /// A program's rally: the drivers are the program's field (`programs::race_setup`).
+    InstallField,
+    /// A program's rally is over: the programs are told, the drivers are the game's again.
+    RallyOver,
+    /// A program's series: the section about to run gets its rally's records (`Var::Section`).
+    SeriesSection,
+    /// A program's series: a rally of it is over (its last stage run, or left), and the program
+    /// is told.
+    SeriesRallyOver,
+    /// A program's series is over: its players' points go into the mod's own best scores, when
+    /// the series keeps them, and the table of each class a player got into is shown, as the
+    /// game shows its own class best scores (a yes to leaving stops them).
+    SeriesBestScores,
+    /// A program's series is over: the overall table of its mod's best scores is shown when a
+    /// player got into it, as the game shows its own overall best scores.
+    SeriesOverallScores,
     ClearHudBits,
     TakePlayer1Units,
     HideAllInGameOptions,

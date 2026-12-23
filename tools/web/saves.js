@@ -2,9 +2,11 @@
 // storage (OPFS) as one zip, and back. The folder is the one the installed game uses
 // (`home/.local/share/rally-championship`, see `rc2k_platform/src/ffi/web.rs`).
 //
-// Kept: everything under `savedata/` and the files `var/hst.dat`, `var/ral.dat`, `var/ral.cfg`
-// and `var/rc2k.toml`. Nothing else is read from or written into a zip, so a zip from elsewhere
-// cannot place a file outside them.
+// Kept: everything under `savedata/` and under `var/mods/` (what the game keeps about mods: their
+// records, and each mod's settings, HUD choices and saved data), and the files `var/hst.dat`,
+// `var/ral.dat`, `var/ral.cfg` and `var/rc2k.toml` (the own-format saved games are in `savedata`).
+// Nothing else is read from or written into a zip, so a zip from elsewhere cannot place a file
+// outside them.
 //
 // Messages in: {op: "export"} -> {exported: Uint8Array, files}; {op: "import", bytes: Uint8Array}
 // -> {imported: files, skipped}; {op: "scan"} -> {scanned: files}; {op: "codeFiles"} ->
@@ -17,6 +19,8 @@
 
 const INSTALLED = ["home", ".local", "share", "rally-championship"];
 const VAR_FILES = ["hst.dat", "ral.dat", "ral.cfg", "rc2k.toml"];
+// The folder of `var` kept whole.
+const VAR_FOLDER = "mods";
 const MAX_TOTAL = 512 * 1024 * 1024;
 const text = new TextDecoder();
 const utf8 = new TextEncoder();
@@ -57,6 +61,8 @@ async function gather() {
       const f = await find(vars.handle, name);
       if (f && f.handle.kind === "file") list.push({ path: "var/" + name, handle: f.handle });
     }
+    const mods = await find(vars.handle, VAR_FOLDER);
+    if (mods && mods.handle.kind === "directory") await walk(mods.handle, "var/" + VAR_FOLDER + "/", list);
   }
   return list;
 }
@@ -213,6 +219,7 @@ function keptPath(name) {
   const low = parts.map((s) => s.toLowerCase());
   if (low[0] === "savedata" && low.length >= 2) return low;
   if (low[0] === "var" && low.length === 2 && VAR_FILES.includes(low[1])) return low;
+  if (low[0] === "var" && low[1] === VAR_FOLDER && low.length >= 3) return low;
   return null;
 }
 
@@ -266,12 +273,14 @@ async function copyEntry(handle, to, newName) {
   }
 }
 
-// The kept places of the installed folder: `savedata` and the `var` files.
+// The kept places of the installed folder: `savedata`, the `var` files and the folder of `var`.
+const VAR_PLACES = [...VAR_FILES, VAR_FOLDER].map((name) => ({ dir: ["var"], name }));
+
 async function stagedPlaces(staging) {
   const places = [];
   if (await find(staging, "savedata")) places.push({ dir: [], name: "savedata" });
   const vars = await find(staging, "var");
-  if (vars) for (const name of VAR_FILES) if (await find(vars.handle, name)) places.push({ dir: ["var"], name });
+  if (vars) for (const p of VAR_PLACES) if (await find(vars.handle, p.name)) places.push(p);
   return places;
 }
 
@@ -310,7 +319,7 @@ async function doImport(bytes) {
     throw e;
   }
   const aside = await root.getDirectoryHandle("import.old", { create: true });
-  const places = [{ dir: [], name: "savedata" }, ...VAR_FILES.map((name) => ({ dir: ["var"], name }))];
+  const places = [{ dir: [], name: "savedata" }, ...VAR_PLACES];
   const moved = [];
   const placed = [];
   try {

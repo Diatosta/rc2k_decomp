@@ -236,12 +236,37 @@ pub fn object_bytes(
     Ok(())
 }
 
+/// The four face table bytes of texture `n` of the extended course format (the first 0x100 are
+/// `object_bytes`'s): as an object without faces has them.
+pub(super) fn texture_bytes(
+    reads: crate::scene::workers::DrawReads<'_>,
+    n: u32,
+) -> Result<[u8; 4], BadInput> {
+    let record: [u32; 8] = reads
+        .polygon_tables
+        .read(|tables| {
+            tables
+                .texture_info(n as usize)
+                .map(|info| info.words[8..].try_into().expect("eight words"))
+        })
+        .ok_or(BadInput("a texture past the stage's texture records"))?;
+    let kind = reads
+        .place_slots
+        .place_slot(record[0] as usize)
+        .ok_or(BadInput("an object kind past the kinds' table"))?;
+    Ok(rc2k_core::race::frame::object_bytes(
+        record[3].to_le_bytes()[2],
+        kind,
+        None,
+    ))
+}
+
 /// One view's half of `panel_values_plain`: the car block at `car`'s values into the panel fields
 /// (the rounded engine speed, the engine sound speed, the gear, the distance, the stage time x
 /// 10, the split gaps, and for the first view also its front and back gaps and the two last
 /// ones).
 pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), BadInput> {
-    use rc2k_core::race::panel::{distance_shown, shown_whole, travelled};
+    use rc2k_core::race::panel::shown_whole;
     let view = if first { 0 } else { 1 };
     // Each write is its own short borrow: the network helpers below borrow the panel too.
     let put = |k: usize, value: u32| put_shown(&mut race.frame.panel.borrow_mut(), first, k, value);
@@ -251,15 +276,12 @@ pub(super) fn panel_half(race: &Race, car: usize, first: bool) -> Result<(), Bad
     put(0, whole as u32);
     put(1, car.engine_sound_speed_int);
     put(2, car.gear as u32);
-    let at =
-        |n: u32| crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize);
     let from: u32 = race.physics.split_tables().checkpoints[0];
-    let d = travelled(at(car.checkpoint), at(from));
     let (unit, miles) = (
         race.course.numbers.k65536.get(),
         race.course.numbers.metres_in_mile.get(),
     );
-    let shown = distance_shown(d as i32, unit, miles).to_bits();
+    let shown = distance_bits(race, car.checkpoint, from, unit, miles);
     race.frame.panel.borrow_mut().distance[view] = shown;
     if first {
         network_car_distances(race, unit, miles, from)?;
@@ -309,7 +331,9 @@ fn network_car_distances(race: &Race, unit: f32, miles: f32, from: u32) -> Resul
     let count = race.frame.panel.borrow().network_cars.min(8) as usize;
     let own = race.shared.view().view_number(0)? as u32;
     race.frame.panel.borrow_mut().network_own = own;
-    car_distances(race, count, unit, miles, from)
+    // Marker `n` is car `n`'s: the views name only the own car (and a copy of it), which would
+    // put every other marker under the own one.
+    car_distances(race, count, unit, miles, from, Ok)
 }
 
 /// A network race's other cars that are on the course, as the map disc shows them: where each lies
@@ -425,26 +449,33 @@ fn split_disc_cars(race: &Race) -> Result<(), BadInput> {
     Ok(())
 }
 
-/// The first `count` cars' distances shown into `car_distances`.
+/// The first `count` cars' distances shown into `car_distances`, marker `n` being the car
+/// `car_of(n)`'s.
 fn car_distances(
     race: &Race,
     count: usize,
     unit: f32,
     miles: f32,
     from: u32,
+    car_of: impl Fn(usize) -> Result<usize, BadInput>,
 ) -> Result<(), BadInput> {
-    use rc2k_core::race::panel::{distance_shown, travelled};
     for n in 0..count.min(8) {
-        // Part `n` shows the car `view_number(n)`: the same car but in a group of players.
-        let car = race.frame.cars.car(race.shared.view().view_number(n)?)?;
-        let at = |n: u32| {
-            crate::race::checkpoints_store::distance_run_on(race.checkpoints(), n as usize)
-        };
-        let d = travelled(at(car.checkpoint), at(from));
+        let car = race.frame.cars.car(car_of(n)?)?;
         race.frame.panel.borrow_mut().car_distances[n] =
-            distance_shown(d as i32, unit, miles).to_bits();
+            distance_bits(race, car.checkpoint, from, unit, miles);
     }
     Ok(())
+}
+
+/// The distance shown (as float bits) for a car at checkpoint `checkpoint`, from checkpoint `from`:
+/// along the line without the 32-bit wrap of the engine's distance table, which a course past
+/// 65.5 km would overrun. The game's stages are far inside it and show the engine's figure.
+fn distance_bits(race: &Race, checkpoint: u32, from: u32, unit: f32, miles: f32) -> u32 {
+    use rc2k_core::race::panel::{distance_shown_wide, travelled_wide};
+    let at = |n: u32| {
+        crate::race::checkpoints_store::wide_distance_run_on(race.checkpoints(), n as usize)
+    };
+    distance_shown_wide(travelled_wide(at(checkpoint), at(from)), unit, miles).to_bits()
 }
 
 /// Both view blocks' values into the panel (see `panel_half`).
@@ -483,9 +514,13 @@ pub fn panel_values_plain(race: &Race) -> Result<(), BadInput> {
                 race.course.numbers.metres_in_mile.get(),
             );
             let from: u32 = race.physics.split_tables().checkpoints[0];
-            car_distances(race, players.min(4), unit, miles, from)?;
+            // Part `n` shows the car `view_number(n)`: the same car but in a group of players.
+            car_distances(race, players.min(4), unit, miles, from, |n| {
+                race.shared.view().view_number(n)
+            })?;
         }
     }
+    crate::race::snapshot::check_against_panel(race);
     Ok(())
 }
 
@@ -751,6 +786,11 @@ fn both_countdown_lights(race: &Race) -> Result<(), BadInput> {
 
 /// `split_colours`' refusal, for both views, before anything is written.
 pub fn check_split_colours(race: &Race) -> Result<(), Refused> {
+    // A course made of sections colours its own parts, not the game's splits (a course may time
+    // more places than the game's colour buffer holds).
+    if crate::race::sections::is_active() || crate::race::course_splits::places().is_some() {
+        return Ok(());
+    }
     let fill: u32 = race.physics.split_tables().split_colour_count;
     for view in 0..2 {
         let n = race
@@ -770,6 +810,26 @@ fn both_split_colours(race: &Race) -> Result<(), Refused> {
     check_split_colours(race)?;
     for view in 0..2 {
         let car = race.shared.view().view_number(view)?;
+        if let Some(bounds) = crate::race::course_splits::bar_boundaries() {
+            // A built course: a part between the places the bar keeps, coloured by the car's
+            // crossing of the place its part ends at, the rest not reached.
+            let crossed = crate::race::course_splits::crossings(car);
+            let figures: Vec<u32> = bounds
+                .iter()
+                .skip(1)
+                .map_while(|&place| crossed.get(place.checked_sub(1)?).map(|c| c.figure))
+                .collect();
+            let mut colours = rc2k_core::race::frame::split_colours(&figures);
+            colours.resize(bounds.len() - 1, rc2k_core::race::frame::SPLIT_UNREACHED);
+            let mut overlay = race.frame.overlay_mut();
+            let buffer = if view == 0 {
+                &mut overlay.overlay_part_kinds_a
+            } else {
+                &mut overlay.overlay_part_kinds_b
+            };
+            buffer[..colours.len()].copy_from_slice(&colours);
+            continue;
+        }
         let count = race.physics.split_tables().split_colour_count;
         let mut overlay = race.frame.overlay_mut();
         let buffer = if view == 0 {

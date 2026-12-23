@@ -260,6 +260,10 @@ fn save_name(o: Owners<'static>, stamp: u32) -> Result<[u8; SLOT_NAME_LEN], Refu
 /// the game offers saving. A file that cannot be written is logged and the game
 /// goes on. Refuses what the manual save refuses.
 pub fn save_progress(o: Owners<'static>) -> Result<(), Refused> {
+    // A program's series is not saved into the game's files: its state goes to the program.
+    if crate::programs::series::runs() {
+        return crate::programs::series::save_progress(o, false);
+    }
     if !progress_on() {
         return Ok(());
     }
@@ -283,20 +287,37 @@ pub fn save_progress(o: Owners<'static>) -> Result<(), Refused> {
 /// recorded a replay and its car finished; called when a race is over. A replay that cannot be
 /// written is logged and the game goes on.
 pub fn save_replay(o: Owners<'static>) -> Result<(), Refused> {
-    if !replays_on() {
+    if !replays_on() || !recorded(o) {
         return Ok(());
     }
+    if o.race.shared.state.data().results.results[0].result != RaceOutcome::CROSSED_THE_LINE {
+        return Ok(());
+    }
+    save_recorded(o)
+}
+
+/// The same for a network race, whose car's finish the caller has seen (the race's results are
+/// the single races').
+pub fn save_network_replay(o: Owners<'static>) -> Result<(), Refused> {
+    if !replays_on() || !recorded(o) {
+        return Ok(());
+    }
+    save_recorded(o)
+}
+
+/// Whether the last race recorded a replay that may be kept (a car teleported in it too: the
+/// replay keeps where it was put).
+fn recorded(o: Owners<'static>) -> bool {
     let race = o.race;
-    let recorded = !race.shared.state.data().settings.no_replay_set()
-        && race.shared.replay_file().replay_closed == 1;
-    if !recorded
-        || race.shared.state.data().results.results[0].result != RaceOutcome::CROSSED_THE_LINE
-    {
-        return Ok(());
-    }
+    !race.shared.state.data().settings.no_replay_set()
+        && race.shared.replay_file().replay_closed == 1
+}
+
+/// The last race's replay written as the next auto replay.
+fn save_recorded(o: Owners<'static>) -> Result<(), Refused> {
     let file = auto_slots::next_file(&stamps(&heads(Kind::Replay)?));
     let name = save_name(o, crate::clock::packed_local_time::packed_local_time())?;
-    if !crate::race::save_last_replay::save_last_replay_auto(race, o.system, file, &name)? {
+    if !crate::race::save_last_replay::save_last_replay_auto(o.race, o.system, file, &name)? {
         crate::program_log::log(&format!("saves: the auto replay {file} was not written"));
     }
     refresh_replays(o)

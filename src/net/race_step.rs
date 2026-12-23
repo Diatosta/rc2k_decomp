@@ -1,6 +1,6 @@
 //! A car's step in a network race (nothing without a session): the own player's car sends its
-//! messages and applies the others'; the host's computer drivers' cars send theirs for the others
-//! (`net::send_bot_turn`); any other car follows its glide. Called from each car's step after its
+//! messages and applies the others'; the bots' authority's cars send theirs for the others
+//! (`net::bot_authority`, `net::send_bot_turn`); any other car is corrected toward its last message (`net::follow_remote`). Called from each car's step after its
 //! physics.
 
 use crate::errors::Refused;
@@ -13,13 +13,20 @@ pub fn race_step(race: &Race, net: &Net) -> Result<(), Refused> {
     if !net.race_slot.is_on() {
         return Ok(());
     }
+    if net.race_slot.is_bot(race.shared.work().current_car) {
+        crate::net::diagnostics::bot(race, net);
+    }
     if race.shared.work().current_car == net.race_slot.player() {
+        crate::net::diagnostics::light(race, net);
         send_turn::send_turn(race, net)?;
+        crate::net::health::tick(net);
         crate::net::progress::send(race, net);
         apply_received::apply_received(race, net)
-    } else if net.race_slot.is_bot(race.shared.work().current_car) && net.vars.own.state().is_host()
+    } else if net.race_slot.is_bot(race.shared.work().current_car)
+        && crate::net::bot_authority::is_mine(race, net)
     {
-        // The host's computer driver: its state goes to the others.
+        // The computer driver of the machine that is the bots' authority (the host's, until it
+        // has finished): its state goes to the others.
         crate::net::send_bot_turn::send_bot_turn(race, net)
     } else {
         follow_remote::follow_remote(race, net)?;

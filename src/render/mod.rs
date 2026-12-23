@@ -15,7 +15,9 @@ mod flush;
 mod frame_end;
 mod gl_batching;
 pub(crate) mod gles;
+pub(crate) mod gpu_choice;
 mod gpu_frame;
+pub(crate) mod hires;
 pub(crate) mod mirror;
 pub(crate) mod wash;
 // The handheld has no Vulkan: its GPU is reached through `gles`, by the same name here.
@@ -35,7 +37,7 @@ mod textures;
 pub use self::counters::COUNTERS;
 pub use self::frame_end::*;
 pub(crate) use self::textures::{
-    keep_level_changes, noted_bytes, take_level_changes, texture_as_bgra,
+    keep_level_changes, noted_bytes, pixels_as_bgra, take_level_changes, texture_as_bgra,
 };
 pub use self::textures::{texture_gone, texture_written};
 use std::sync::Mutex;
@@ -127,6 +129,21 @@ pub enum Command {
     Clear([usize; 4]),
 }
 
+/// Whether the renderer that draws keeps the game's own depth (the OpenGL backend, whose depth
+/// buffer is fixed-point); otherwise fans are noted with their depth as a nearness
+/// (`rc2k_core::draw_calls::depth`), cleared to 0 and compared the other way round.
+pub static LINEAR_DEPTH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The depth a depth clear writes (a triangle drawn over the cleared rectangle): the farthest
+/// of the depth the renderers compare, whichever form that is.
+pub fn farthest_depth() -> f32 {
+    if LINEAR_DEPTH.load(std::sync::atomic::Ordering::Relaxed) {
+        1.0
+    } else {
+        rc2k_core::draw_calls::depth::CLEAR
+    }
+}
+
 /// Commands in the order they were noted, with the vertices their fans name (`VertexSpan`),
 /// the fans' one after another: one unit, moved and joined as one.
 #[derive(Default)]
@@ -209,6 +226,11 @@ impl CommandList {
             count: vertices.len() as u32,
         };
         self.vertices.extend_from_slice(vertices);
+        if !LINEAR_DEPTH.load(std::sync::atomic::Ordering::Relaxed) {
+            for v in &mut self.vertices[span.range()] {
+                v[2] = rc2k_core::draw_calls::depth::nearness(f32::from_bits(v[2])).to_bits();
+            }
+        }
         if let Some(t) = &texture {
             self.note_texture(t);
         }
@@ -462,6 +484,27 @@ pub fn gpu_running() -> bool {
     gpu_frame::started()
 }
 
+/// Whether the GPU API's device the 3D runs on is lost (`rc2k_core::gfx::device_loss`): nothing
+/// more is drawn until the renderer is made again (`shell::device_lost`). The OpenGL backend
+/// and the handheld's have no such device.
+pub fn device_lost() -> bool {
+    #[cfg(not(handheld))]
+    return crate::platform::ffi::sdl_gpu::lost().is_some();
+    #[cfg(handheld)]
+    return false;
+}
+
+/// The window's `renderer`'s picture shown. On the 3D's own device a loss is noted here too: in a
+/// page with no 3D the showing is the only thing that meets it.
+#[cfg(not(handheld))]
+pub fn present(renderer: crate::platform::ffi::sdl::Renderer) {
+    if backend::vulkan_runs() {
+        crate::platform::ffi::sdl_gpu::watching_for_loss(|| renderer.present());
+    } else {
+        renderer.present();
+    }
+}
+
 /// The renderer that draws the 3D now, as a wish names it: OpenGL, the GPU API (on the handheld
 /// its GL ES), or the software rasteriser.
 pub fn running_wish() -> choice::Wish {
@@ -639,7 +682,17 @@ mod tests {
                         bounds: want_bounds,
                     },
                 ) => {
-                    assert_eq!(noted.fan_vertices(*vertices), &want_vertices[..], "{n}");
+                    // The noted depth is the one the renderers compare, not the game's.
+                    let want: Vec<_> = want_vertices
+                        .iter()
+                        .map(|v| {
+                            let mut v = *v;
+                            v[2] = rc2k_core::draw_calls::depth::nearness(f32::from_bits(v[2]))
+                                .to_bits();
+                            v
+                        })
+                        .collect();
+                    assert_eq!(noted.fan_vertices(*vertices), &want[..], "{n}");
                     assert!(std::sync::Arc::ptr_eq(state, want_state), "{n}");
                     assert_eq!(
                         texture.map(|t| t.pixels),

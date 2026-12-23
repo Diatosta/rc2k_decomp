@@ -123,17 +123,7 @@ pub struct PlayerState {
     pub best: Option<BestTimes>,
 }
 
-/// CRC-32 (the one of zip and PNG).
-pub(crate) fn crc32(data: &[u8]) -> u32 {
-    let mut crc = !0u32;
-    for &b in data {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(crc & 1));
-        }
-    }
-    !crc
-}
+pub(crate) use crate::checksum::crc32;
 
 fn check_name(name: &[u8]) -> Result<(), CodeError> {
     let text = name.iter().take_while(|&&b| b != 0);

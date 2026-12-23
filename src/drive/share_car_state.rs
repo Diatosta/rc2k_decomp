@@ -117,7 +117,7 @@ const MOVES_B: [Move; 9] = [
 
 /// The block's eight slot figures: the seven parts' damage figures and the first of the saved
 /// point figures after them.
-fn slot_cells(car: &mut Car) -> impl Iterator<Item = &mut u32> {
+pub(crate) fn slot_cells(car: &mut Car) -> impl Iterator<Item = &mut u32> {
     car.part_damage_limits
         .iter_mut()
         .chain(&mut car.saved_point_figures[..1])
@@ -165,7 +165,12 @@ fn share_car_state_at(
         }
     }
     o.tag = car.light_colour;
-    let light = race.light_records().read(|l| l.records[n as usize].clone());
+    // The wheels' places for the marks are those of the car's own shape.
+    let shape = crate::race::active_cars::own_record_of(car.car_kind).unwrap_or(n);
+    let light = race
+        .light_records()
+        .of_model(shape, Clone::clone)
+        .ok_or(crate::errors::BadInput("a car's light record"))?;
     for (r, l) in LIGHT_MOVES {
         *r(o) = *l(&light);
     }

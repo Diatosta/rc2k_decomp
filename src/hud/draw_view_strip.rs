@@ -140,14 +140,14 @@ pub(super) fn overlay_tail(overlay: &Overlay) -> Result<(), Refused> {
         return Ok(());
     }
     for (v, rows) in strips::TAIL {
-        // The labels at the top corners lie on the bar's end caps: at the screen's own edges,
-        // whatever the HUD's box (`hud::layout_0` keeps the bar there too).
+        // The labels at the top corners lie on the bar's end caps: at the HUD box's edges, where
+        // the bar keeps them (`hud::layout_0`).
         sizes_in(
             system,
             strips_store,
             v,
             Rule::Thirds,
-            BoxRatio::Full,
+            crate::hud::box_ratio::get(),
             players == 0,
         );
         let get = |n: usize| strips_store.sizes[n].get();

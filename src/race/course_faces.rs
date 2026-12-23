@@ -159,6 +159,27 @@ pub(super) fn face_materials(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), BadIn
     let clock: u32 = ctx.reads.frame_cars.car(0)?.step_clock;
     let (k1, k2) = (ctx.reads.numbers.ten.get(), ctx.reads.numbers.quarter.get());
     let texture = |object: u32| -> Result<u32, BadInput> {
+        // The textures of the extended course format (256 and on) have their own tables.
+        if object >= rc2k_core::race::faces::BYTE_TEXTURES as u32 {
+            let traits = ctx.reads.stage_prefs.read(|p| {
+                p.extra_traits
+                    .get(object as usize - rc2k_core::race::faces::BYTE_TEXTURES)
+                    .copied()
+            });
+            let Some(traits) = traits.filter(|t| t.speed != 0) else {
+                return Ok(object);
+            };
+            let n = frame_of(
+                clock,
+                ctx.reads
+                    .course_lists
+                    .face_key_factor(usize::from(traits.speed)),
+                k1,
+                k2,
+            );
+            let (frame, _) = rc2k_core::race::faces::frame_place(object, n);
+            return Ok(u32::from(traits.frames[frame as usize]));
+        }
         let speed = ctx
             .reads
             .stage_prefs
@@ -180,11 +201,11 @@ pub(super) fn face_materials(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), BadIn
     // The frame's rounding is the x87's (`rc2k_core::race::faces::{frame_place,
     // material_bits}`).
     use rc2k_core::race::faces::material_bits;
-    work.borrow_mut().texture_a = texture(face.object() as u32)?;
+    work.borrow_mut().texture_a = texture(u32::from(face.texture()))?;
     let (order, back) = material_bits(face.kind());
     work.borrow_mut().order_a = order;
     work.borrow_mut().back_a = back;
-    work.borrow_mut().texture_b = texture(face.second_object() as u32)?;
+    work.borrow_mut().texture_b = texture(u32::from(face.second_texture()))?;
     let (order, back) = material_bits(face.second_kind());
     work.borrow_mut().order_b = order;
     work.borrow_mut().back_b = back;
@@ -443,7 +464,7 @@ fn info_bytes<const N: usize>(
     let at = (texture << 6).wrapping_add(offset) as usize;
     let (dword, byte) = (at / 4, at % 4);
     tables.read(|tables| {
-        if let Some(info) = tables.texture_infos.get(dword / 16)
+        if let Some(info) = tables.texture_info(dword / 16)
             && let Some(bytes) = info.words[dword % 16].to_le_bytes().get(byte..byte + N)
         {
             return Ok(bytes.try_into().expect("N bytes"));
@@ -457,6 +478,8 @@ fn info_bytes<const N: usize>(
 /// points at a u16 pair inside the texture record, << 8, doubled for sizes 0x190 .. 0x31F); with a
 /// mapping above 0 the corners' scene x and z are shifted by (mapping & 3) + 2 instead, less the
 /// first corner's top byte (the fourth corner is read even when it is -1). Used for both triangles.
+/// A face that carries picture corners of its own (`own`: the extended course's) takes those as the
+/// four corners' u, v instead; the texture's window and mirrored repeat still wrap them.
 pub(super) fn face_texture_coordinates(
     course: CourseReads<'_>,
     points: &crate::race::scene_points::OwnPoints,
@@ -464,6 +487,7 @@ pub(super) fn face_texture_coordinates(
     work: &FaceWork,
     poly: &crate::scene::polygon_work_store::PolygonWork,
     set: TextureSet,
+    own: Option<rc2k_core::race::extended_course::PictureCorners>,
 ) -> Result<(), BadInput> {
     use rc2k_core::race::faces::{TextureInfo, texture_coordinates};
     let (texture, order): (u32, u32) = {
@@ -473,6 +497,11 @@ pub(super) fn face_texture_coordinates(
     let texture_info = TextureInfo {
         size: u32::from_le_bytes(info_bytes(tables, texture, 0x20)?),
         mapping: i8::from_le_bytes(info_bytes(tables, texture, 0x2D)?),
+        place: [
+            u32::from_le_bytes(info_bytes(tables, texture, 0x30)?),
+            u32::from_le_bytes(info_bytes(tables, texture, 0x34)?),
+        ],
+        mirror: u32::from_le_bytes(info_bytes(tables, texture, 0x38)?),
     };
     let mut pairs = [(0u16, 0u16); 4];
     for (k, pair_out) in pairs.iter_mut().enumerate() {
@@ -494,13 +523,17 @@ pub(super) fn face_texture_coordinates(
     {
         let mut scalars = poly.scalars.borrow_mut();
         scalars.polygon_textures[set.index] = c.size;
+        scalars.texture_windows[set.index] = c.window.map(|window| (c.size, window));
         if set.index == 0 {
             scalars.filter.first_plain = c.plain;
         } else {
             scalars.filter.second_plain = c.plain;
         }
     }
-    set.put_mapping_and_uv(&mut work.borrow_mut(), c.mapping, c.uv);
+    let uv = own.map_or(c.uv, |corners| {
+        std::array::from_fn(|n| corners[n / 2][n % 2])
+    });
+    set.put_mapping_and_uv(&mut work.borrow_mut(), c.mapping, uv);
     Ok(())
 }
 
@@ -708,6 +741,10 @@ fn draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
         )?;
     }
     face_switches(&ctx.view.polygon, &ctx.view.face);
+    let own = ctx
+        .reads
+        .stage_prefs
+        .read(|p| p.face_picture(ctx.view.face.borrow().course_face));
     if ctx.view.face.borrow().texture_a != 0 {
         face_texture_coordinates(
             ctx.reads.course(),
@@ -716,12 +753,18 @@ fn draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
             &ctx.view.face,
             &ctx.view.polygon,
             first_set(),
+            own,
         )?;
     }
     ctx.view.face.borrow_mut().polygon_mode = PLAIN_MODE;
     if second != 0 {
         ctx.view.face.borrow_mut().polygon_mode = face_mode(second, picked);
         trap.finish()?;
+        // The picture over the face's own has corners of its own, else the face's.
+        let own_over = ctx
+            .reads
+            .stage_prefs
+            .read(|p| p.face_over_picture(ctx.view.face.borrow().course_face));
         face_texture_coordinates(
             ctx.reads.course(),
             &ctx.part.points,
@@ -729,6 +772,7 @@ fn draw_face(ctx: &DrawCtx<'_>) -> Result<(), Refused> {
             &ctx.view.face,
             &ctx.view.polygon,
             second_set(),
+            own_over,
         )?;
     }
     face_lights(ctx)?;
@@ -1008,10 +1052,11 @@ fn draw_back_face(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
 /// Outside a race both sides (`face_colours`, `draw_back_face`) are drawn with neither facing away;
 /// in a race, a face with objects (the object or the second object): one-sided (kind bit 3 clear)
 /// its front unless both triangles face away; two-sided its front unless both face away, then the
-/// facings flipped and its back unless both (now) face away. Each after `face_materials`. `face` is
+/// facings flipped (a triangle's missing second staying away: `back_facings`) and its back unless
+/// both (now) face away. Each after `face_materials`. `face` is
 /// the face drawn.
 fn draw_face_sides(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
-    use rc2k_core::race::face_drawing::{flipped, has_objects, side_drawn, two_sided};
+    use rc2k_core::race::face_drawing::{back_facings, has_objects, side_drawn, two_sided};
     if !ctx.reads.switches.scene_set_up() {
         face_materials(ctx, face)?;
         ctx.view.face.borrow_mut().turned[0] = 0u32;
@@ -1027,7 +1072,7 @@ fn draw_face_sides(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
             ctx.view.face.borrow().turned[1],
         )
     };
-    if !has_objects(face.object(), face.second_object()) {
+    if !has_objects(face.texture(), face.second_texture()) {
         return Ok(());
     }
     if !two_sided(face.kind()) {
@@ -1041,8 +1086,11 @@ fn draw_face_sides(ctx: &DrawCtx<'_>, face: &Face) -> Result<(), Refused> {
     if facings() {
         face_colours(ctx, face)?;
     }
-    let turned = ctx.view.face.borrow().turned;
-    ctx.view.face.borrow_mut().turned = [flipped(turned[0]), flipped(turned[1])];
+    let (turned, fourth) = {
+        let work = ctx.view.face.borrow();
+        (work.turned, work.corners[3])
+    };
+    ctx.view.face.borrow_mut().turned = back_facings(turned, fourth);
     if facings() {
         draw_back_face(ctx, face)?;
     }
@@ -1074,12 +1122,14 @@ fn draw_course_face(ctx: &DrawCtx<'_>, face: u32) -> Result<(), Refused> {
 pub(super) fn draw_tinted_face(ctx: &DrawCtx<'_>, face: u32) -> Result<(), Refused> {
     use rc2k_core::race::face_drawing::{tinted, tints};
     let colour: u32 = ctx.view.polygon.scalars.borrow().polygon_colour;
-    let object = crate::race::course_places::face_field::<u8>(ctx.reads.course(), face, 1)? as u32;
-    // `object` is a byte: inside the 256 tints.
-    let tint = ctx
-        .reads
-        .stage_prefs
-        .read(|p| p.object_tints[object as usize]);
+    let object = crate::race::course_places::face_textures(ctx.reads.course(), face)?.0;
+    // The textures of the extended course format (256 and on) have their own tints.
+    let tint = ctx.reads.stage_prefs.read(|p| {
+        match (object as usize).checked_sub(rc2k_core::race::faces::BYTE_TEXTURES) {
+            None => p.object_tints.get(object as usize).copied().unwrap_or(0),
+            Some(extra) => p.extra_traits.get(extra).map_or(0, |t| t.tint),
+        }
+    });
     if tints(tint) {
         ctx.view.polygon.scalars.borrow_mut().polygon_colour = tinted(tint, colour);
     }

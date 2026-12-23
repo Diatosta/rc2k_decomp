@@ -74,6 +74,55 @@ pub fn read_course(file: &[u8]) -> Result<Course, Invalid> {
     })
 }
 
+/// The most bytes a mod's course may fill: one a program builds (`programs::limits::MAX_COURSE_BYTES`)
+/// and a stage the stage editor makes or edits alike. The game's own stages keep `FIRST_PART`. A
+/// course reaches the most faces the game holds (`faces::ROOM_FACES`, 32 MB of faces) well before
+/// this room in practice.
+pub const MOD_COURSE_ROOM: usize = crate::programs::limits::MAX_COURSE_BYTES;
+
+/// Whether a mod's course of `length` bytes is held whole in memory (`read_wide_course`): one past
+/// the course file's room. One that fits it is read as the game's own are (`read_course`), so what
+/// loaded before loads the same.
+pub fn is_held_whole(length: usize) -> bool {
+    length > FIRST_PART
+}
+
+/// A course held whole in memory, as a program builds it or a mod's stage past the course file's
+/// room: taken apart by the counts in its header as `read_course` does, but not held to
+/// `FIRST_PART` bytes. The scene points keep a room of `FIRST_PART` bytes for the points the
+/// drawing makes. Refused: a course longer than `MOD_COURSE_ROOM` and the counts `read_course`
+/// refuses.
+pub fn read_wide_course(file: &[u8]) -> Result<Course, Invalid> {
+    if file.len() > MOD_COURSE_ROOM {
+        return Err(Invalid("a built course larger than the game takes"));
+    }
+    let mut header = [0u32; HEADER_WORDS];
+    for (word, bytes) in header.iter_mut().zip(file.chunks(4)) {
+        let mut le = [0; 4];
+        le[..bytes.len()].copy_from_slice(bytes);
+        *word = u32::from_le_bytes(le);
+    }
+    // The counts' products are worked out whole, so that none can wrap.
+    let (records, faces, points) = (
+        u64::from(CourseLayout::HEADER),
+        u64::from(CourseLayout::HEADER) + u64::from(header[1]) * 0x20,
+        u64::from(CourseLayout::HEADER)
+            + u64::from(header[1]) * 0x20
+            + u64::from(header[2]) * crate::race::faces::FACE_BYTES as u64,
+    );
+    let end = points + u64::from(header[3]) * 12;
+    if end > file.len() as u64 {
+        return Err(Invalid("a built course shorter than its header's counts"));
+    }
+    let (records, faces, points) = (records as usize, faces as usize, points as usize);
+    Ok(Course {
+        header,
+        records: padded(file, records, faces),
+        faces: padded(file, faces, points),
+        points: padded(file, points, points + FIRST_PART),
+    })
+}
+
 /// The bar's colour.
 pub const BAR_COLOUR: u32 = 0xFF_0000;
 
@@ -252,5 +301,45 @@ mod tests {
         assert!(with(0x10, 0xFFFF_FFF0, 0).is_err());
         assert!(read_course(&vec![0; FIRST_PART + 1]).is_err());
         assert!(read_course(&vec![0; FIRST_PART]).is_ok());
+    }
+
+    #[test]
+    fn a_built_course_longer_than_a_files_room_is_taken_apart() {
+        // 300000 faces: 19 MB, more than a file's room.
+        let bytes = file(2, 300_000, 4);
+        assert!(bytes.len() > FIRST_PART);
+        assert!(read_course(&bytes).is_err());
+        let course = read_wide_course(&bytes).unwrap();
+        assert_eq!(course.header[..4], [0xABCD, 2, 300_000, 4]);
+        assert_eq!(course.records, bytes[0x100..0x140]);
+        assert_eq!(course.faces.len(), 300_000 * 0x40);
+        assert_eq!(course.faces[..0x40], bytes[0x140..0x180]);
+        let points_at = 0x140 + 300_000 * 0x40;
+        assert_eq!(course.points.len(), FIRST_PART);
+        assert_eq!(course.points[..48], bytes[points_at..points_at + 48]);
+        assert!(course.points[48..].iter().all(|&b| b == 0));
+        // The same course a file's room holds is taken apart as a file's is, but for the room.
+        let small = file(2, 3, 4);
+        let (wide, plain) = (
+            read_wide_course(&small).unwrap(),
+            read_course(&small).unwrap(),
+        );
+        assert_eq!(
+            (wide.header, &wide.records, &wide.faces),
+            (plain.header, &plain.records, &plain.faces)
+        );
+        assert_eq!(wide.points[..48], plain.points[..48]);
+    }
+
+    #[test]
+    fn a_built_course_shorter_than_its_counts_or_too_long_is_refused() {
+        let bytes = file(2, 3, 4);
+        assert!(read_wide_course(&bytes[..bytes.len() - 1]).is_err());
+        assert!(read_wide_course(&[]).is_err());
+        let mut wrapped = file(0, 0, 0);
+        wrapped[4..8].copy_from_slice(&0x0800_0000u32.to_le_bytes());
+        assert!(read_wide_course(&wrapped).is_err());
+        assert!(read_wide_course(&vec![0; MOD_COURSE_ROOM + 1]).is_err());
+        assert!(read_wide_course(&vec![0; MOD_COURSE_ROOM]).is_ok());
     }
 }

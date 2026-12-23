@@ -22,8 +22,7 @@ fn kind_row_word(records: LightRecordsRef<'_>, kind: i32, group: usize) -> Resul
     const SIXTH_GROUP: usize = 5;
     records.read(|records| {
         let record = records
-            .records
-            .get(race::kind_row(kind) / race::ROW_LEN)
+            .record((race::kind_row(kind) / race::ROW_LEN) as u32)
             .ok_or(BadInput("a kind's row past the light records"))?;
         record
             .groups
@@ -71,7 +70,10 @@ pub fn init_mark_step(
             settings.mark_car_file_number = file;
         }
         for n in 0..count {
-            let kind = race.shared.race_car_or_end(n as usize).car_kind as i32;
+            // A car with a model of its own is made from its own record.
+            let kind = crate::race::active_cars::shape_of(
+                race.shared.race_car_or_end(n as usize).car_kind,
+            ) as i32;
             let bad = crate::effects::Sticky::default();
             let fields = race::car_fields(n, |group| {
                 bad.take(kind_row_word(race.light_records(), kind, group))

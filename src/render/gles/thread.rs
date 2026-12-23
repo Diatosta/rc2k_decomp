@@ -39,6 +39,9 @@ pub struct Front {
     threads: Threads,
     /// What the GL holds of the game's textures and of the background, at the screen's size.
     flusher: Flusher<()>,
+    /// The big pictures (`render::hires`) the GL has been told of, by texture: the replacement's
+    /// serial and whether the texture is painted over.
+    known_pictures: crate::render::TextureMap<(u64, bool)>,
     size: (i32, i32),
     /// Where the mirror's picture is on the GL.
     mirror: MirrorStages<()>,
@@ -135,6 +138,12 @@ impl Front {
             )
         });
         self.forget_gone(gone);
+        // Each texture the fans read once, in the order they first read them.
+        let pictures: Vec<Picture> = commands
+            .textures()
+            .iter()
+            .filter_map(|note| self.picture_change(note.pixels))
+            .collect();
         // The GL holds each texture it is sent, at its size.
         for (note, _) in &uploads {
             self.flusher
@@ -153,6 +162,7 @@ impl Front {
         self.send(Job::Draw(Part {
             commands,
             uploads,
+            pictures,
             written,
             quads,
             background: underlay,
@@ -162,9 +172,32 @@ impl Front {
         }));
     }
 
+    /// Texture `pixels`'s big picture as the GL is to know it, when that is not what it knows.
+    fn picture_change(&mut self, pixels: crate::render::TextureId) -> Option<Picture> {
+        let big = crate::render::hires::wanted()
+            .then(|| crate::render::hires::of(pixels))
+            .flatten();
+        let now = big.as_ref().map(|b| (b.serial, b.baseline().is_some()));
+        if self.known_pictures.get(&pixels).copied() == now {
+            return None;
+        }
+        match now {
+            Some(now) => self.known_pictures.insert(pixels, now),
+            None => self.known_pictures.remove(&pixels),
+        };
+        Some(Picture {
+            texture: pixels,
+            big,
+            painted: now.is_some_and(|(_, painted)| painted),
+        })
+    }
+
     /// The textures the game has let go of, which the GL lets go of too.
-    fn forget_gone(&self, gone: Vec<(crate::render::TextureId, Held<()>)>) {
+    fn forget_gone(&mut self, gone: Vec<(crate::render::TextureId, Held<()>)>) {
         if !gone.is_empty() {
+            for (id, _) in &gone {
+                self.known_pictures.remove(id);
+            }
             self.send(Job::Forget(gone.into_iter().map(|(id, _)| id).collect()));
         }
     }
@@ -385,6 +418,7 @@ pub fn stop() -> bool {
         }
     };
     *window_lock() = None;
+    crate::render::LINEAR_DEPTH.store(false, std::sync::atomic::Ordering::Relaxed);
     crate::render::gpu_stopped();
     let Front { jobs, threads, .. } = front;
     // The batching thread ends with the game's side, the GL's with the batching thread.
@@ -451,7 +485,7 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
             .name("GL batches".into())
             .spawn(move || {
                 let _note = NotePanic;
-                crate::render::gl_batching::run(to_batch, batched, same_array, reads_target);
+                crate::render::gl_batching::run(to_batch, batched, reads_target);
             });
         match spawned {
             Ok(batching) => Ok(Threads { batching, gl }),
@@ -481,10 +515,12 @@ pub(super) fn start_with(open: impl FnOnce() -> Result<Gles, Failed> + Send + 's
                 jobs,
                 threads,
                 flusher: Flusher::default(),
+                known_pictures: Default::default(),
                 size: (0, 0),
                 mirror: MirrorStages::new((), ()),
                 wash_held: 0,
             }));
+            crate::render::LINEAR_DEPTH.store(true, std::sync::atomic::Ordering::Relaxed);
             crate::render::gpu_started();
         }
         Err(why) => log(&format!(

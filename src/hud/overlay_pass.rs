@@ -1,7 +1,7 @@
 //! The race frame's 2D pass: the players (`split`); `scene::depth_buffer_off`;
 //! `hud::overlay_states`; with `views` 2, a player whose car block's `view_covered` is set
 //! keeps only bit 0x40 of its HUD flags (put back after) and its start lights' icon width 0;
-//! `hud::draw_hud`; `scene::depth_buffer_on`; `scene::full_view_window`; render state 3 = 3;
+//! `hud::draw_hud`; the mods' HUD (`programs::hud`); `scene::depth_buffer_on`; `scene::full_view_window`; render state 3 = 3;
 //! `plain_first` and `plain_second` 1; `hud::draw_view_strips`; `scene::depth_buffer_off`;
 //! `scene::set_filters`.
 
@@ -13,7 +13,7 @@ use crate::race::owner_shared::RaceShared;
 
 /// The HUD's layout: `split`, or 0 while one view is drawn (`views` 1).
 /// `split` alone is 1 / 2 in a replay after a split-screen race while its one view fills the
-/// screen (fixed: `wiki/Fixed-bugs.md`, "Split-screen divider left in a replay").
+/// screen (fixed: `wiki/playing/Fixed-bugs.md`, "Split-screen divider left in a replay").
 pub(super) fn shown_layout(shared: &RaceShared) -> u32 {
     {
         let views = shared.view().views;
@@ -35,6 +35,7 @@ pub fn overlay_pass(
     scene: &crate::scene::owner::Scene,
     gfx: &crate::gfx::owner::Gfx,
     net: &crate::net::owner::Net,
+    o: crate::owners::Owners<'static>,
 ) -> Result<(), Refused> {
     use crate::scene::depth_buffer_on::depth_buffer;
     let players = shown_layout(&race.shared);
@@ -46,6 +47,9 @@ pub fn overlay_pass(
         panel.players = players;
         panel.many_split = many_split;
     }
+    // What the mods' pieces replace of the game's HUD in this frame, by the players' own switches
+    // as they stand before a covered view's are put aside below.
+    crate::programs::hud::begin_frame(race);
     let part = scene.scratch.game_scratch();
     depth_buffer(part, false);
     crate::hud::overlay_states::overlay_states(part);
@@ -74,7 +78,12 @@ pub fn overlay_pass(
         engine_tables: race.engine_tables(),
         scope: crate::hud::pen::PartScope::default(),
     };
-    let done = crate::hud::draw_hud::draw_hud(&race.frame, hud, pen);
+    // The mods' pieces come after the game's own HUD, before the views' notice strips: a notice of
+    // the game is never under a mod's drawing. The clocks on the bar's caps are the exception: a
+    // mod's bar that replaces the game's would cover them, so they come after it.
+    let done = crate::hud::draw_hud::draw_hud(&race.frame, hud, pen)
+        .and_then(|()| crate::programs::hud::draw(o, race, hud, pen))
+        .and_then(|()| crate::hud::bar_clocks::draw_over_mods_bar(&race.frame, hud, pen));
     race.frame.panel.borrow_mut().hud_flags[1] = kept[1];
     race.frame.panel.borrow_mut().hud_flags[0] = kept[0];
     done?;

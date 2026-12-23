@@ -478,10 +478,12 @@ const FIRST_RECORDS: [([u32; 11], [u32; 11], [u32; 19]); 34] = [
     ),
 ];
 
-/// The models' records.
+/// The models' records: the game's 34, then (from `FIRST_OWN_RECORD`, after the place a kind that is
+/// none of the known ones is read from) the records of the cars with a model of their own.
 #[derive(Clone)]
 pub struct LightRecords {
     pub records: [LightRecord; 34],
+    pub own: [LightRecord; rc2k_core::race::car_model::MOST_OWN_MODELS],
 }
 
 impl LightRecords {
@@ -506,7 +508,51 @@ impl LightRecords {
             };
             k += 1;
         }
-        LightRecords { records }
+        LightRecords {
+            records,
+            own: [const {
+                LightRecord {
+                    head: [0; 11],
+                    axles: [0; 11],
+                    groups: [0; 19],
+                    lights: [0; 36],
+                }
+            }; rc2k_core::race::car_model::MOST_OWN_MODELS],
+        }
+    }
+
+    /// The record of model `place`: one of the game's 34, or a car's own (`FIRST_OWN_RECORD` on).
+    pub fn record(&self, place: u32) -> Option<&LightRecord> {
+        match place.checked_sub(rc2k_core::race::car_def::FIRST_OWN_RECORD) {
+            None => self.records.get(place as usize),
+            Some(own) => self.own.get(own as usize),
+        }
+    }
+
+    /// The record of each car with a model of its own made from its base car's (the figures the model
+    /// does not name, and the lights' places) and the model's figures. The record is not touched
+    /// when its place is not one of the own records'.
+    pub fn lay_own(&mut self, base: usize, own: &rc2k_core::race::car_model::OwnModel) {
+        let Some(at) = own
+            .record
+            .checked_sub(rc2k_core::race::car_def::FIRST_OWN_RECORD)
+        else {
+            return;
+        };
+        let Some(base) = self.records.get(base).cloned() else {
+            return;
+        };
+        let Some(record) = self.own.get_mut(at as usize) else {
+            return;
+        };
+        *record = base;
+        record.axles[..5].copy_from_slice(&own.axles);
+        record.groups = rc2k_core::race::car_model::group_words();
+        for (words, eye) in [(0, own.driver_eye), (4, own.interior_eye)] {
+            if let Some(eye) = eye {
+                record.head[words..words + 3].copy_from_slice(&eye);
+            }
+        }
     }
 }
 
@@ -525,6 +571,11 @@ impl LightRecordsRef<'_> {
             Self::Store(store) => f(&store.borrow()),
             Self::Copy(records) => f(records),
         }
+    }
+
+    /// `LightRecords::record` of the model `place`, as it stands.
+    pub fn of_model<R>(self, place: u32, f: impl FnOnce(&LightRecord) -> R) -> Option<R> {
+        self.read(|records| records.record(place).map(f))
     }
 
     /// `LightRecords::group_at` on the records as they stand.
@@ -557,6 +608,16 @@ impl LightRecords {
     ) -> Result<u32, crate::errors::BadInput> {
         const PAST: &str = "a model's record past the light records";
         let group = (offset / 4) as usize;
+        if let Some(record) = index
+            .checked_sub(rc2k_core::race::car_def::FIRST_OWN_RECORD)
+            .and_then(|own| self.own.get(own as usize))
+        {
+            return record
+                .groups
+                .get(group)
+                .copied()
+                .ok_or(crate::errors::BadInput(PAST));
+        }
         match index.checked_sub(self.records.len() as u32) {
             None => self.records[index as usize]
                 .groups
@@ -594,7 +655,8 @@ mod tests {
             records.group_at(gear, 34, 0).ok(),
             Some(gear.test_speeds[7].to_bits())
         );
-        assert!(records.group_at(gear, 35, 0).is_err());
+        assert!(records.group_at(gear, 35, 0).is_ok());
+        assert!(records.group_at(gear, 41, 0).is_err());
         assert!(records.group_at(gear, 1, 0x1000).is_err());
     }
 }

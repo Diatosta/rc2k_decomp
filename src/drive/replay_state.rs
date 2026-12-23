@@ -6,7 +6,9 @@
 
 use crate::physics::car_store::Car;
 use crate::race::work_store::{RaceSlot, RaceWork};
-use rc2k_core::drive::replay_frames::{CAR_DWORDS, ReplayFrame, SLOT_DWORDS, START_DWORDS};
+use rc2k_core::drive::replay_frames::{
+    CAR_DWORDS, EXTRA_DWORDS, ReplayFrame, SLOT_DWORDS, START_DWORDS,
+};
 use rc2k_core::physics::gearbox::GearChange;
 use rc2k_core::physics::gearbox::GearboxKind;
 use rc2k_core::physics::parts::PartsLeft;
@@ -30,6 +32,22 @@ pub(super) const FRAME_HEAD_AT: usize = 0x0;
 pub(super) const LAST_PACE_CALL_AT: usize = 0x9c;
 pub(super) const OPTION_BITS_AT: usize = 0x220;
 pub(super) const GEAR_CHANGE_PENDING_AT: usize = 0x23c;
+pub(super) const OFF_LINE_CUE_TIME_AT: usize = 0x278;
+pub(super) const TURNED_CUE_TIME_AT: usize = 0x27c;
+/// The car's lights switched on: the look's default (dusk falls) or the player's switch, which
+/// only the drawing reads (`drive::replay_check` counts it apart).
+pub(super) const LIGHTS_ON_AT: usize = 0x84;
+/// The car's light from the ground under it: the entry of the look's light table, which only the
+/// drawing and the particles' tint read (`drive::replay_check` counts it apart).
+pub(super) const LIGHT_COLOUR_AT: usize = 0x240;
+/// Which set of the car's parts is short (`PartsLeft`).
+pub(super) const PARTS_STATE_AT: usize = 0x284;
+/// The bits of the parts still on the car.
+pub(super) const PARTS_PRESENT_AT: usize = 0x298;
+/// The count of the car's queued messages; their ids, values and ranks follow, up to the top speed.
+pub(super) const NOTICE_COUNT_AT: usize = 0x478;
+/// The car's top speed, the field after the message queue.
+pub(super) const TOP_SPEED_AT: usize = 0x5fc;
 
 /// The bytes of a car the file carries that no code reads (file offset, length). The 1999
 /// game wrote zeros there; so does every frame saved from here.
@@ -193,7 +211,7 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x48, &mut car.part_woken);
     m.plain(0x60, &mut car.ground_bump_scale);
     m.plain(0x64, &mut car.impact_octant_marks);
-    m.plain(0x84, &mut car.lights_on);
+    m.plain(LIGHTS_ON_AT, &mut car.lights_on);
     m.plain(0x88, &mut car.stage_time);
     m.plain(0x8c, &mut car.time_left);
     m.plain(0x90, &mut car.splits_passed);
@@ -241,7 +259,7 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x234, &mut car.contact_flag);
     m.plain(0x238, &mut car.gear_changed);
     m.plain(GEAR_CHANGE_PENDING_AT, &mut car.gear_change_pending);
-    m.plain(0x240, &mut car.light_colour);
+    m.plain(LIGHT_COLOUR_AT, &mut car.light_colour);
     m.plain(0x244, &mut car.light_level);
     m.plain(0x248, &mut car.front_wheels_off);
     m.plain(0x24c, &mut car.rear_wheels_off);
@@ -255,15 +273,15 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x26c, &mut car.tyre_change_state);
     m.plain(0x270, &mut car.off_line_steps);
     m.plain(0x274, &mut car.turned_steps);
-    m.plain(0x278, &mut car.off_line_cue_time);
-    m.plain(0x27c, &mut car.turned_cue_time);
+    m.plain(OFF_LINE_CUE_TIME_AT, &mut car.off_line_cue_time);
+    m.plain(TURNED_CUE_TIME_AT, &mut car.turned_cue_time);
     m.plain(0x280, &mut car.surface_blend);
-    m.plain(0x284, &mut car.parts_state);
+    m.plain(PARTS_STATE_AT, &mut car.parts_state);
     m.plain(0x288, &mut car.slip_speed);
     m.plain(0x28c, &mut car.sound_slip_share);
     m.plain(0x290, &mut car.sound_level);
     m.plain(0x294, &mut car.sound_speed);
-    m.plain(0x298, &mut car.parts_present);
+    m.plain(PARTS_PRESENT_AT, &mut car.parts_present);
     m.plain(0x29c, &mut car.damage_failed);
     m.plain(0x2a0, &mut car.brake_fade);
     m.plain(0x2a4, &mut car.damper_wear);
@@ -311,11 +329,11 @@ fn car_fields(car: &mut Car, m: &mut impl Move) {
     m.plain(0x46c, &mut car.input_steering);
     m.plain(0x470, &mut car.input_brake);
     m.plain(0x474, &mut car.keys_pressed);
-    m.plain(0x478, &mut car.notice_count);
+    m.plain(NOTICE_COUNT_AT, &mut car.notice_count);
     m.plain(0x47c, &mut car.notice_ids);
     m.plain(0x4fc, &mut car.notice_values);
     m.plain(0x57c, &mut car.notice_ranks);
-    m.plain(0x5fc, &mut car.top_speed);
+    m.plain(TOP_SPEED_AT, &mut car.top_speed);
     m.plain(0x600, &mut car.wheel_squeeze);
     m.plain(0x610, &mut car.wheel_squeeze_last);
     m.plain(0x620, &mut car.checkpoint_offset);
@@ -400,6 +418,37 @@ fn extra_fields(work: &mut RaceWork, m: &mut impl Move) {
     for (at, len) in EXTRA_UNUSED {
         m.unused(at, len);
     }
+}
+
+/// The computer driver's state as the replay keeps it (`extra_fields`' bytes).
+pub(super) type DriverState = [u8; 4 * EXTRA_DWORDS];
+
+/// `state` put in place of the race work's computer-driver state, and the work's own taken out
+/// into `state`: a driver that keeps its own memory beside the race's swaps it in to drive and
+/// back out after.
+pub(super) fn exchange_driver_state(work: &mut RaceWork, state: &mut DriverState) {
+    let own = driver_state(work);
+    extra_fields(
+        work,
+        &mut Scatter {
+            bytes: state,
+            base: 0,
+        },
+    );
+    *state = own;
+}
+
+/// The work's computer-driver state, its fields read (through `&mut`, as every move is).
+pub(super) fn driver_state(work: &mut RaceWork) -> DriverState {
+    let mut state = [0u8; 4 * EXTRA_DWORDS];
+    extra_fields(
+        work,
+        &mut Gather {
+            bytes: &mut state,
+            base: 0,
+        },
+    );
+    state
 }
 
 fn pieces(cars: &mut [Car], work: &mut RaceWork, m: &mut dyn FnMut(usize, Piece)) {
@@ -656,6 +705,35 @@ mod tests {
             after[SLOTS_AT + 0x3C0..EXTRA_AT],
             before[SLOTS_AT + 0x3C0..EXTRA_AT]
         );
+    }
+
+    /// A driver's own state swapped in replaces the work's driver state field for field (as a
+    /// frame's would) and leaves the rest of the work alone; swapped back, the work is as it was
+    /// and the driver keeps what it was given.
+    #[test]
+    fn a_drivers_own_state_swaps_in_and_out() {
+        let bytes = with_unused_places((0..FRAME_BYTES).map(|n| pattern(n + 9)).collect());
+        let frame = ReplayFrame::from_bytes(&bytes).unwrap();
+        let mut cars = cars_of(|_| 0);
+        let mut work = RaceWork::new();
+        scatter(&frame, &mut cars, &mut work);
+        let race_own = work_bytes(&work);
+        let mut own: DriverState = std::array::from_fn(|n| pattern(n + 11));
+        for (at, len) in EXTRA_UNUSED {
+            own[at..at + len].fill(UNUSED_BYTE);
+        }
+        let given = own;
+        exchange_driver_state(&mut work, &mut own);
+        let swapped = work_bytes(&work);
+        assert_eq!(raw_bytes(&swapped, EXTRA_AT, 0x400, &EXTRA_UNUSED), given);
+        // The driver's fields in memory: the file's run without its unused places.
+        let end = EXTRA_AT + 0x400 - EXTRA_UNUSED.iter().map(|&(_, len)| len).sum::<usize>();
+        assert_eq!(swapped[..EXTRA_AT], race_own[..EXTRA_AT]);
+        assert_eq!(swapped[end..], race_own[end..]);
+        assert_eq!(own, bytes[super::EXTRA_AT..super::EXTRA_AT + 0x400]);
+        exchange_driver_state(&mut work, &mut own);
+        assert_eq!(work_bytes(&work), race_own);
+        assert_eq!(own, given);
     }
 
     /// A synthetic file frame goes through the cars and back byte for byte.

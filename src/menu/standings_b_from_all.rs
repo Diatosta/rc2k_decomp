@@ -65,6 +65,11 @@ pub fn standings_b_from_all(
         }
     })?;
     use rc2k_core::menu::standings::B_GROUP_FIRSTS;
-    players_by_group(menus, B_GROUP_FIRSTS, tables, data)?;
+    players_by_group(
+        menus,
+        crate::programs::rally::player_places(B_GROUP_FIRSTS),
+        tables,
+        data,
+    )?;
     Ok(())
 }

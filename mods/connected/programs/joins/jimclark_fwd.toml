@@ -1,0 +1,2886 @@
+# The entries of the document "joins" of the mode connected:joins.
+format = 1
+mode = "connected:joins"
+document = "joins"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17842 corner 0"
+corner2 = "stage 71 face 17880 corner 0"
+corner3 = "stage 71 face 17848 corner 0"
+corner4 = "stage 71 face 17849 corner 2"
+corner5 = "centre 1391.54 238.15 2760.69 kind 26 corner 2 at 1390.217 237.564 2762.087"
+corner6 = "centre 1389.28 237.51 2763.07 kind 25 corner 1 at 1390.217 237.564 2762.087"
+corner7 = "centre 1394.34 237.92 2764.12 kind 26 corner 3 at 1390.141 237.497 2762.167"
+corner8 = "centre 1391.34 237.25 2766.67 kind 25 corner 1 at 1390.141 237.497 2762.167"
+corner9 = "centre 1388.37 237.48 2764.03 kind 25 corner 2 at 1390.141 237.497 2762.167"
+corner10 = "centre 1389.19 237.42 2763.17 kind 25 corner 1 at 1389.876 237.552 2762.446"
+corner11 = "centre 1389.47 237.45 2762.37 kind 0 corner 1 at 1389.799 237.592 2762.025"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17842 corner 0"
+corner2 = "stage 71 face 17880 corner 1"
+corner3 = "centre 1391.4 238.15 2760.56 kind 26 corner 0 at 1390.141 237.497 2762.167"
+corner4 = "centre 1389.09 237.51 2762.91 kind 25 corner 0 at 1390.141 237.497 2762.167"
+corner5 = "centre 1389.14 237.42 2762.95 kind 25 corner 3 at 1389.876 237.315 2762.446"
+corner6 = "centre 1389.43 237.45 2762.26 kind 0 corner 3 at 1389.799 237.337 2762.025"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17843 corner 0"
+corner2 = "stage 71 face 17849 corner 0"
+corner3 = "stage 71 face 17850 corner 2"
+corner4 = "centre 1391.28 238.17 2760.42 kind 26 corner 3 at 1392.945 238.714 2759.21"
+corner5 = "centre 1392.43 238.54 2759.75 kind 26 corner 1 at 1392.945 238.714 2759.21"
+corner6 = "centre 1394.54 238.5 2757.52 kind 11 corner 0 at 1392.945 238.714 2759.21"
+corner7 = "centre 1398.76 238.16 2760.36 kind 42 corner 3 at 1392.874 238.835 2759.285"
+corner8 = "centre 1394.22 237.94 2763.97 kind 26 corner 1 at 1392.874 238.835 2759.285"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17843 corner 0"
+corner2 = "centre 1392.31 238.54 2759.64 kind 26 corner 0 at 1391.922 238.283 2760.289"
+corner3 = "centre 1391.16 238.17 2760.31 kind 26 corner 1 at 1392.874 238.835 2759.285"
+corner4 = "centre 1394.38 238.51 2757.37 kind 11 corner 2 at 1392.945 238.79 2759.21"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17843 corner 0"
+corner2 = "centre 1392.44 238.66 2759.26 kind 26 corner 2 at 1391.922 238.36 2760.289"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17843 corner 0"
+corner2 = "centre 1392.57 238.75 2758.88 kind 26 corner 3 at 1392.945 238.79 2759.21"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17801 corner 2"
+corner2 = "stage 71 face 17939 corner 2"
+corner3 = "stage 71 face 17850 corner 0"
+corner4 = "stage 71 face 17867 corner 3"
+corner5 = "centre 1399.42 238.41 2752.38 kind 11 corner 0 at 1397.743 238.007 2754.148"
+corner6 = "centre 1394.21 238.49 2757.23 kind 11 corner 1 at 1397.743 238.007 2754.148"
+corner7 = "centre 1398.76 238.15 2753.07 kind 42 corner 2 at 1398.083 237.835 2753.79"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17801 corner 2"
+corner2 = "centre 1400.95 238.81 2750.77 kind 11 corner 2 at 1398.197 238.026 2753.67"
+corner3 = "centre 1401.69 238.77 2757.86 kind 49 corner 3 at 1398.197 238.026 2753.67"
+corner4 = "centre 1399.28 238.39 2752.28 kind 11 corner 2 at 1398.197 238.026 2753.67"
+corner5 = "centre 1403.96 238.35 2755.93 kind 11 corner 3 at 1398.197 238.026 2753.67"
+corner6 = "centre 1398.65 238.14 2760.23 kind 42 corner 1 at 1398.197 237.998 2753.67"
+corner7 = "centre 1398.57 238.17 2753.09 kind 42 corner 0 at 1398.083 238.096 2753.79"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17802 corner 1"
+corner2 = "centre 1401.47 238.74 2757.91 kind 49 corner 1 at 1398.197 240.023 2753.67"
+corner3 = "stage 71 face 17867 corner 1"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17801 corner 2"
+corner2 = "centre 1398.38 238.13 2753.11 kind 42 corner 1 at 1399.441 238.45 2752.358"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17801 corner 2"
+corner2 = "centre 1397.85 238.01 2753.48 kind 42 corner 3 at 1399.441 238.217 2752.358"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17801 corner 0"
+corner2 = "stage 71 face 17939 corner 0"
+corner3 = "centre 1403.09 239.48 2748.51 kind 274 corner 1 at 1403.854 239.6 2747.703"
+corner4 = "centre 1403.4 239.59 2748.18 kind 42 corner 1 at 1403.854 239.6 2747.703"
+corner5 = "centre 1400.66 238.78 2750.83 kind 11 corner 0 at 1402.325 239.201 2749.316"
+corner6 = "centre 1398.99 238.36 2752.34 kind 11 corner 1 at 1402.325 239.201 2749.316"
+corner7 = "centre 1408.51 239.93 2752.07 kind 274 corner 3 at 1402.325 239.201 2749.316"
+corner8 = "centre 1403.74 238.32 2755.98 kind 11 corner 1 at 1402.325 239.201 2749.316"
+corner9 = "centre 1405.05 240.41 2746.24 kind 274 corner 0 at 1403.854 239.937 2747.703"
+corner10 = "centre 1405.01 240.43 2746.08 kind 11 corner 2 at 1403.611 239.932 2747.488"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17801 corner 0"
+corner2 = "centre 1403.03 239.47 2748.46 kind 274 corner 0 at 1402.325 239.201 2749.316"
+corner3 = "centre 1401.08 238.89 2750.22 kind 11 corner 1 at 1402.325 239.201 2749.316"
+corner4 = "centre 1403.32 239.57 2748.11 kind 42 corner 2 at 1403.854 239.937 2747.703"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17801 corner 0"
+corner2 = "centre 1403.35 239.55 2748 kind 274 corner 2 at 1402.325 239.201 2749.316"
+corner3 = "centre 1403.24 239.44 2748.04 kind 42 corner 0 at 1402.496 239.246 2749.136"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17801 corner 0"
+corner2 = "centre 1403.67 239.64 2747.54 kind 274 corner 3 at 1403.854 239.937 2747.703"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1408.15 241.66 2742.91 kind 11 corner 1 at 1409.194 242.562 2741.85"
+corner2 = "centre 1407.81 241.59 2743.39 kind 274 corner 0 at 1406.453 241.188 2744.962"
+corner3 = "centre 1404.99 240.31 2746.18 kind 274 corner 1 at 1406.453 241.188 2744.962"
+corner4 = "centre 1408.83 240.01 2751.61 kind 274 corner 1 at 1406.453 241.188 2744.962"
+corner5 = "centre 1425.92 243.13 2737.25 kind 274 corner 3 at 1406.453 241.188 2744.962"
+corner6 = "centre 1405.01 240.33 2746.08 kind 11 corner 1 at 1406.402 241.048 2744.669"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1408.15 241.66 2742.91 kind 11 corner 1 at 1409.194 242.562 2741.85"
+corner2 = "centre 1408.49 241.94 2742.61 kind 274 corner 2 at 1406.281 240.983 2744.791"
+corner3 = "centre 1405.67 240.65 2745.4 kind 274 corner 3 at 1406.281 240.983 2744.791"
+corner4 = "centre 1405.7 240.71 2745.37 kind 11 corner 3 at 1406.402 241.2 2744.669"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1409.22 242.33 2741.88 kind 274 corner 3 at 1409.194 242.562 2741.85"
+corner2 = "centre 1408.15 241.66 2742.91 kind 11 corner 0 at 1407.1 241.427 2743.964"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1409.22 242.33 2741.88 kind 274 corner 3 at 1409.194 242.562 2741.85"
+corner2 = "centre 1408.67 241.94 2742.38 kind 11 corner 2 at 1407.1 241.159 2743.964"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17841 corner 0"
+corner2 = "stage 71 face 17880 corner 2"
+corner3 = "stage 71 face 17847 corner 0"
+corner4 = "stage 71 face 17848 corner 2"
+corner5 = "stage 71 face 17864 corner 3"
+corner6 = "centre 1391.22 237.27 2766.52 kind 25 corner 3 at 1387.49 237.464 2764.963"
+corner7 = "centre 1389.6 237.25 2768.13 kind 26 corner 1 at 1387.49 237.464 2764.963"
+corner8 = "centre 1388.93 237.53 2762.71 kind 25 corner 2 at 1387.49 237.464 2764.963"
+corner9 = "centre 1388.21 237.5 2763.84 kind 25 corner 0 at 1387.49 237.464 2764.963"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17841 corner 0"
+corner2 = "stage 71 face 17880 corner 3"
+corner3 = "centre 1388 237.51 2763.65 kind 25 corner 1 at 1387.49 237.464 2764.963"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17865 corner 1"
+corner2 = "stage 71 face 17864 corner 1"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17841 corner 0"
+corner2 = "centre 1389.44 237.26 2768 kind 26 corner 3 at 1387.07 237.497 2765.406"
+corner3 = "centre 1389.19 237.49 2768.49 kind 26 corner 1 at 1387.07 237.497 2765.406"
+corner4 = "centre 1389 238.58 2768.65 kind 82 corner 2 at 1386.726 237.966 2765.769"
+corner5 = "centre 1386.73 237.47 2770.58 kind 11 corner 1 at 1386.726 237.966 2765.769"
+corner6 = "centre 1385.6 237.32 2766.96 kind 26 corner 1 at 1386.546 237.159 2765.959"
+corner7 = "centre 1386.86 237.47 2765.63 kind 26 corner 0 at 1386.546 237.159 2765.959"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17841 corner 0"
+corner2 = "centre 1389.13 237.49 2768.24 kind 26 corner 3 at 1386.726 237.966 2765.769"
+corner3 = "centre 1385.68 237.41 2766.57 kind 26 corner 3 at 1386.546 237.915 2765.959"
+corner4 = "centre 1386.94 237.56 2765.24 kind 26 corner 2 at 1386.546 237.915 2765.959"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17841 corner 0"
+corner2 = "centre 1387.02 237.45 2764.85 kind 26 corner 1 at 1387.175 237.363 2765.295"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17841 corner 0"
+corner2 = "centre 1386.94 237.48 2764.63 kind 26 corner 3 at 1387.175 237.453 2765.295"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17864 corner 0"
+corner2 = "centre 1389.03 238.46 2768.31 kind 82 corner 0 at 1386.726 239.676 2765.769"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17840 corner 0"
+corner2 = "stage 71 face 17846 corner 0"
+corner3 = "stage 71 face 17847 corner 2"
+corner4 = "centre 1383.63 237.07 2769.04 kind 11 corner 1 at 1384.657 236.549 2767.951"
+corner5 = "centre 1383.65 237.06 2769.01 kind 11 corner 1 at 1384.657 236.549 2767.951"
+corner6 = "centre 1385.76 237.3 2766.18 kind 26 corner 0 at 1384.657 236.549 2767.951"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17840 corner 0"
+corner2 = "centre 1383.48 237.07 2768.86 kind 11 corner 3 at 1384.657 237.697 2767.951"
+corner3 = "centre 1383.51 237.06 2768.83 kind 11 corner 3 at 1384.657 237.668 2767.951"
+corner4 = "centre 1385.61 237.3 2766 kind 26 corner 2 at 1384.657 237.668 2767.951"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17840 corner 0"
+corner2 = "centre 1386.76 237.35 2770.24 kind 11 corner 3 at 1382.598 237.43 2770.123"
+corner3 = "centre 1382.18 237.68 2774.45 kind 274 corner 1 at 1382.598 237.43 2770.123"
+corner4 = "centre 1383.33 236.79 2768.67 kind 11 corner 2 at 1382.598 237.43 2770.123"
+corner5 = "centre 1380.95 237.23 2771.86 kind 274 corner 3 at 1382.598 237.43 2770.123"
+corner6 = "centre 1380.98 237.21 2771.83 kind 11 corner 1 at 1382.651 236.603 2770.067"
+corner7 = "centre 1383.36 236.78 2768.65 kind 11 corner 0 at 1382.651 236.603 2770.067"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17840 corner 0"
+corner2 = "centre 1383.7 236.57 2767.95 kind 11 corner 0 at 1382.598 236.604 2770.123"
+corner3 = "centre 1381.32 237.01 2771.13 kind 274 corner 1 at 1382.598 236.604 2770.123"
+corner4 = "centre 1381.33 237.19 2771.12 kind 11 corner 3 at 1382.651 237.408 2770.067"
+corner5 = "centre 1383.71 236.77 2767.94 kind 11 corner 2 at 1382.651 237.408 2770.067"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17839 corner 0"
+corner2 = "stage 71 face 17845 corner 0"
+corner3 = "stage 71 face 17846 corner 2"
+corner4 = "centre 1381.69 237 2770.41 kind 274 corner 0 at 1379.308 236.692 2773.594"
+corner5 = "centre 1379.14 237.43 2773.77 kind 11 corner 1 at 1379.308 236.692 2773.594"
+corner6 = "centre 1381.69 236.98 2770.41 kind 11 corner 0 at 1379.308 236.692 2773.594"
+corner7 = "centre 1382.55 237.46 2773.72 kind 274 corner 3 at 1378.47 238.378 2774.477"
+corner8 = "centre 1364.76 240.02 2789.27 kind 274 corner 0 at 1378.47 238.378 2774.477"
+corner9 = "centre 1376.41 237.74 2776.65 kind 11 corner 1 at 1378.967 236.726 2773.953"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17839 corner 0"
+corner2 = "centre 1381.48 237.04 2770.23 kind 274 corner 2 at 1379.308 238.186 2773.594"
+corner3 = "centre 1378.93 237.47 2773.59 kind 11 corner 0 at 1378.967 236.726 2773.953"
+corner4 = "centre 1376.29 237.77 2776.38 kind 11 corner 3 at 1378.967 238.2 2773.953"
+corner5 = "centre 1381.48 237.02 2770.23 kind 11 corner 2 at 1379.308 238.121 2773.594"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17839 corner 0"
+corner2 = "centre 1378.81 237.5 2773.32 kind 11 corner 2 at 1378.967 238.2 2773.953"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17839 corner 0"
+corner2 = "centre 1378.69 237.16 2773.05 kind 11 corner 3 at 1379.308 238.121 2773.594"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17780 corner 0"
+corner2 = "stage 71 face 17899 corner 0"
+corner3 = "centre 1376.17 237.43 2776.11 kind 11 corner 0 at 1373.853 237.228 2779.348"
+corner4 = "centre 1371.13 238.31 2782.22 kind 11 corner 1 at 1373.853 237.228 2779.348"
+corner5 = "stage 71 face 17845 corner 2"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17780 corner 0"
+corner2 = "centre 1375.93 237.49 2775.89 kind 11 corner 2 at 1373.853 238.806 2779.348"
+corner3 = "centre 1370.89 238.37 2782.01 kind 11 corner 3 at 1373.853 238.806 2779.348"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17780 corner 2"
+corner2 = "centre 1365.67 238.99 2787.98 kind 11 corner 3 at 1368.398 239.379 2785.101"
+corner3 = "centre 1370.65 238.03 2781.8 kind 11 corner 2 at 1368.398 239.379 2785.101"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17816 corner 0"
+corner2 = "centre 1360.2 239.86 2793.75 kind 11 corner 3 at 1362.943 239.93 2790.855"
+corner3 = "centre 1365.4 238.63 2787.74 kind 11 corner 2 at 1362.943 239.93 2790.855"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17842 corner 0"
+corner2 = "centre 1389.08 237.48 2762.74 kind 25 corner 0 at 1388.513 237.502 2763.885"
+corner3 = "centre 1389.39 237.5 2762.15 kind 0 corner 0 at 1389.135 237.557 2762.706"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "stage 71 face 17842 corner 0"
+corner2 = "centre 1389.37 237.49 2762.16 kind 25 corner 2 at 1388.513 237.298 2763.885"
+corner3 = "centre 1389.52 237.5 2761.87 kind 0 corner 2 at 1389.135 237.33 2762.706"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 72
+face = "stage 72 face 242"
+
+[[entry]]
+kind = 17    # Ground sculpted
+join = 71
+data1 = "2sEQtoEDnoAuiAK8DwCHCbSLAlr3C-YSrhPMAUI1wB3WAm7xBPhpmgG3AVPKfYQCxAKzBryHApIDmgG5CPjWA7ACogG_CaaKBUyeB7og8irUAYcGwyqYwQXSAYQByQqmwQTOAVztCrLVAsYBrwKwRnSyAb4Cl1G8b8ACBYsLBg"
+
+[[entry]]
+kind = 17    # Ground sculpted
+join = 71
+data1 = "2sEQtoEDnoAuyAO8DzSHCa6zIlqpDOYS9JIVzAFGNZTiGdYCfvEEmNsrmgG1AVPCjTCEAuACswbG4D2SA8IBuQiM1DqwAsQBvwnw3B5MqAa6IOThIdQBhQXDKuSpA4IC2wGwMsCNCeQCArcBtJ8L"
+
+[[entry]]
+kind = 2     # Move a corner
+join = 72
+face = "stage 72 face 2453"
+corner = 3
+dx = 0
+dy = -7679
+dz = 0
+
+[[entry]]
+kind = 2     # Move a corner
+join = 72
+face = "stage 72 face 2463"
+corner = 1
+dx = 0
+dy = -7679
+dz = 0
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 244 corner 1"
+corner2 = "centre 1411.97 237.71 3810.4 kind 105 corner 2 at 1408.095 237.758 3812.129"
+corner3 = "centre 1408.57 237.82 3807.68 kind 134 corner 0 at 1408.095 237.758 3812.129"
+corner4 = "centre 1405.7 237.82 3809.75 kind 134 corner 0 at 1406.997 237.746 3811.037"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 244 corner 1"
+corner2 = "centre 1405.94 237.82 3809.99 kind 134 corner 2 at 1406.997 237.826 3811.037"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 244 corner 1"
+corner2 = "stage 72 face 245 corner 3"
+corner3 = "centre 1405.07 237.76 3814.2 kind 105 corner 1 at 1409.57 237.758 3813.595"
+corner4 = "centre 1410.36 237.76 3814.57 kind 105 corner 1 at 1409.57 237.758 3813.595"
+corner5 = "centre 1410.03 237.76 3814.06 kind 105 corner 0 at 1409.57 237.758 3813.595"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 244 corner 1"
+corner2 = "centre 1409.5 237.76 3813.53 kind 105 corner 1 at 1409.57 237.758 3813.595"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 245 corner 1"
+corner2 = "stage 72 face 309 corner 3"
+corner3 = "centre 1413.93 237.71 3811.96 kind 108 corner 2 at 1410.964 237.758 3814.982"
+corner4 = "centre 1411.94 237.71 3810.37 kind 105 corner 0 at 1410.964 237.758 3814.982"
+corner5 = "centre 1409.83 237.76 3814.04 kind 105 corner 0 at 1410.964 237.758 3814.982"
+corner6 = "centre 1408.97 237.76 3813 kind 105 corner 2 at 1410.964 237.758 3814.982"
+corner7 = "centre 1411.47 237.79 3815.48 kind 107 corner 1 at 1411.294 237.897 3815.31"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 245 corner 1"
+corner2 = "centre 1411.28 237.75 3815.44 kind 107 corner 3 at 1411.294 237.602 3815.31"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1409.24 237.92 3818.91 kind 108 corner 3 at 1411.657 237.758 3815.671"
+corner2 = "centre 1411.99 237.96 3816 kind 107 corner 1 at 1411.642 238.036 3815.656"
+corner3 = "centre 1411.09 237.79 3815.4 kind 107 corner 0 at 1411.642 238.036 3815.656"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1409.24 237.92 3818.91 kind 108 corner 3 at 1411.657 237.758 3815.671"
+corner2 = "centre 1411.99 237.89 3816.01 kind 107 corner 3 at 1411.642 237.614 3815.656"
+corner3 = "centre 1411.1 237.72 3815.4 kind 107 corner 2 at 1411.642 237.614 3815.656"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 245 corner 1"
+corner2 = "centre 1409.24 237.92 3818.91 kind 108 corner 3 at 1411.657 237.758 3815.671"
+corner3 = "centre 1414.76 237.87 3812.62 kind 108 corner 2 at 1411.657 237.758 3815.671"
+corner4 = "centre 1413.82 237.71 3812 kind 108 corner 0 at 1411.657 237.758 3815.671"
+corner5 = "centre 1412 237.93 3816.01 kind 107 corner 1 at 1411.657 237.758 3815.671"
+corner6 = "centre 1411.1 237.76 3815.41 kind 107 corner 0 at 1411.657 237.758 3815.671"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 245 corner 1"
+corner2 = "centre 1411.72 237.93 3815.88 kind 107 corner 3 at 1411.657 237.758 3815.671"
+corner3 = "centre 1410.82 237.76 3815.28 kind 107 corner 2 at 1411.657 237.758 3815.671"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 309 corner 1"
+corner2 = "centre 1417.53 238.87 3814.84 kind 114 corner 2 at 1412.475 238.267 3816.485"
+corner3 = "centre 1415.2 238.59 3812.97 kind 189 corner 2 at 1412.475 238.267 3816.485"
+corner4 = "centre 1413.51 238.74 3817.52 kind 114 corner 2 at 1412.475 238.267 3816.485"
+corner5 = "centre 1414.64 239.08 3818.64 kind 114 corner 2 at 1412.475 238.267 3816.485"
+corner6 = "centre 1408.97 237.92 3818.78 kind 108 corner 1 at 1412.475 238.085 3816.485"
+corner7 = "centre 1414.48 237.87 3812.49 kind 108 corner 0 at 1412.475 238.085 3816.485"
+corner8 = "centre 1411.44 237.93 3815.75 kind 107 corner 2 at 1412.337 237.891 3816.348"
+corner9 = "centre 1412.51 238.21 3816.52 kind 114 corner 3 at 1412.337 237.891 3816.348"
+corner10 = "centre 1414.2 238.87 3818.2 kind 114 corner 3 at 1412.676 238.192 3816.685"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 309 corner 1"
+corner2 = "centre 1412.51 238.32 3816.52 kind 114 corner 2 at 1412.676 238.192 3816.685"
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 1415.17 238.61 3812.94 kind 189"
+corner = 0
+dx = -143
+dy = 0
+dz = -134
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 310 corner 1"
+corner2 = "centre 1422.19 239.82 3818.56 kind 275 corner 2 at 1416.729 239.696 3820.716"
+corner3 = "centre 1417.5 238.88 3814.8 kind 114 corner 0 at 1416.729 239.696 3820.716"
+corner4 = "centre 1416.23 239.6 3820.22 kind 114 corner 2 at 1416.729 239.696 3820.716"
+corner5 = "centre 1414.6 239.1 3818.59 kind 114 corner 0 at 1415.724 239.359 3819.717"
+corner6 = "centre 1414.12 238.9 3818.12 kind 114 corner 2 at 1415.724 239.216 3819.717"
+corner7 = "centre 1416.07 239.5 3820.06 kind 131 corner 3 at 1415.724 239.216 3819.717"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 310 corner 1"
+corner2 = "centre 1415.98 239.58 3819.97 kind 114 corner 0 at 1416.729 239.721 3820.716"
+corner3 = "centre 1416.07 239.6 3820.06 kind 131 corner 0 at 1416.418 239.691 3820.407"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 310 corner 1"
+corner2 = "centre 1415.72 239.56 3819.72 kind 114 corner 3 at 1415.724 239.359 3819.717"
+corner3 = "centre 1415.9 239.58 3819.89 kind 131 corner 2 at 1416.418 239.449 3820.407"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 1448.67 241.9 3852.52 kind 130 corner 3 at 1450.302 241.839 3854.108"
+corner2 = "centre 1440.06 238.78 3832.83 kind 275 corner 0 at 1449.344 237.484 3853.155"
+corner3 = "centre 1471.13 237.23 3857.64 kind 275 corner 2 at 1449.344 237.484 3853.155"
+corner4 = "stage 72 face 2383 corner 1"
+corner5 = "stage 72 face 2389 corner 3"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1440.3 239.87 3833.07 kind 275 corner 0 at 1450.302 241.839 3854.108"
+corner2 = "centre 1448.67 241.9 3852.52 kind 130 corner 0 at 1450.419 241.829 3854.292"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1440.3 239.87 3833.07 kind 275 corner 0 at 1450.302 241.839 3854.108"
+corner2 = "centre 1448.65 241.9 3852.48 kind 130 corner 1 at 1450.419 241.829 3854.292"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 312 corner 1"
+corner2 = "centre 1431.23 240.35 3835.47 kind 130 corner 0 at 1431.466 241.713 3835.373"
+corner3 = "stage 72 face 2420 corner 3"
+corner4 = "centre 1434.49 240.37 3838.38 kind 275 corner 1 at 1431.466 241.713 3835.373"
+corner5 = "centre 1434.49 240.3 3838.38 kind 130 corner 1 at 1431.466 241.713 3835.373"
+
+[[entry]]
+kind = 20    # Move corners
+join = 72
+dx = 0
+dy = -1182
+dz = 0
+corner1 = "stage 72 corners 8AT-_wcC-CAADgIACAIACA"
+corner2 = "made corners zLcRoOQupvcChAIB0AG4ATSiAgQYLrABoQID3AL6AsUBAAOKBcYECQADAAAOogID7AjECC2fAgM"
+
+[[entry]]
+kind = 2     # Move a corner
+join = 72
+face = "stage 72 face 2383"
+corner = 3
+dx = 0
+dy = -640
+dz = 0
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 1448.62 241.9 3852.43 kind 130"
+corner = 2
+dx = 0
+dy = -640
+dz = 0
+
+[[entry]]
+kind = 2     # Move a corner
+join = 72
+face = "stage 72 face 2421"
+corner = 1
+dx = 0
+dy = -640
+dz = 0
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 1401.78 238.11 3805.85 kind 114 corner 3 at 1401.125 237.907 3805.196"
+corner2 = "centre 1402.93 238.01 3803.19 kind 11 corner 2 at 1399.237 238.122 3803.318"
+corner3 = "centre 1398.27 238.36 3799.47 kind 274 corner 0 at 1399.237 238.122 3803.318"
+corner4 = "centre 1397.11 238.57 3801.2 kind 274 corner 2 at 1399.237 238.122 3803.318"
+corner5 = "centre 1399.93 238.26 3804.01 kind 114 corner 1 at 1398.736 238.605 3802.82"
+corner6 = "centre 1397.37 238.46 3801.46 kind 114 corner 0 at 1398.736 238.605 3802.82"
+corner7 = "stage 72 face 243 corner 3"
+corner8 = "stage 72 face 2413 corner 2"
+corner9 = "stage 72 face 2415 corner 1"
+corner10 = "centre 1402.31 238.12 3806.37 kind 11 corner 1 at 1401.125 238.484 3805.196"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1401.78 238.11 3805.85 kind 114 corner 3 at 1401.125 237.907 3805.196"
+corner2 = "centre 1397.58 238.52 3801.67 kind 274 corner 0 at 1399.237 238.58 3803.318"
+corner3 = "centre 1400.53 238.08 3804.6 kind 114 corner 3 at 1398.736 238.03 3802.82"
+corner4 = "centre 1397.97 238.29 3802.06 kind 114 corner 2 at 1398.736 238.03 3802.82"
+corner5 = "centre 1402.31 237.97 3806.37 kind 11 corner 3 at 1401.125 238.067 3805.196"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1401.13 238.05 3805.2 kind 114 corner 2 at 1401.125 237.907 3805.196"
+corner2 = "centre 1401.78 238.11 3805.85 kind 114 corner 1 at 1401.125 238.484 3805.196"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1401.78 237.96 3805.85 kind 114 corner 3 at 1401.125 237.907 3805.196"
+corner2 = "centre 1401.13 238.05 3805.2 kind 114 corner 0 at 1401.125 238.484 3805.196"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 1390.66 238.94 3794.79 kind 114 corner 2 at 1393.616 238.613 3797.727"
+corner2 = "centre 1398.74 238.31 3799.94 kind 274 corner 2 at 1394.983 238.796 3799.087"
+corner3 = "centre 1380.41 241.03 3785.2 kind 274 corner 2 at 1394.983 238.796 3799.087"
+corner4 = "centre 1398.05 238.35 3802.14 kind 274 corner 1 at 1394.983 238.796 3799.087"
+corner5 = "centre 1398.57 238.26 3802.65 kind 114 corner 1 at 1396.005 238.744 3800.104"
+corner6 = "stage 72 face 2410 corner 1"
+corner7 = "stage 72 face 2415 corner 3"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1390.66 238.94 3794.79 kind 114 corner 2 at 1393.616 238.613 3797.727"
+corner2 = "centre 1397.71 238.31 3801.8 kind 274 corner 3 at 1394.983 238.796 3799.087"
+corner3 = "centre 1397.97 238.22 3802.06 kind 114 corner 3 at 1396.005 238.463 3800.104"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1398.4 238.26 3799.6 kind 274 corner 2 at 1393.616 238.613 3797.727"
+corner2 = "centre 1390.66 238.94 3794.79 kind 114 corner 0 at 1393.616 238.865 3797.727"
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 1405.26 238.94 3805.05 kind 170"
+corner = 1
+dx = 0
+dy = -683
+dz = 0
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 243 corner 3"
+corner2 = "centre 1401.78 237.96 3805.85 kind 114 corner 0 at 1402.437 238.175 3806.501"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 243 corner 3"
+corner2 = "centre 1401.45 237.9 3805.52 kind 114 corner 2 at 1402.437 237.868 3806.501"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 1404.08 237.88 3808.13 kind 114 corner 2 at 1404.403 237.989 3808.457"
+corner2 = "stage 72 face 243 corner 1"
+corner3 = "stage 72 face 244 corner 3"
+corner4 = "centre 1406.19 237.8 3810.23 kind 134 corner 1 at 1404.403 237.712 3808.457"
+corner5 = "centre 1406 237.94 3805.63 kind 11 corner 0 at 1404.738 237.998 3808.79"
+corner6 = "centre 1401.29 237.61 3811.01 kind 114 corner 1 at 1404.738 237.998 3808.79"
+corner7 = "centre 1408.54 237.82 3807.65 kind 134 corner 2 at 1404.738 237.998 3808.79"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1406.19 237.87 3810.23 kind 134 corner 3 at 1404.403 237.989 3808.457"
+corner2 = "centre 1404.08 237.88 3808.13 kind 114 corner 0 at 1404.403 237.712 3808.457"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 1405.92 237.94 3805.55 kind 11 corner 2 at 1403.491 237.998 3807.549"
+corner2 = "centre 1402.31 237.93 3806.37 kind 11 corner 0 at 1403.491 237.927 3807.549"
+corner3 = "centre 1404.08 237.97 3808.13 kind 114 corner 1 at 1403.42 237.944 3807.479"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 1401.21 237.61 3810.92 kind 114"
+
+[[entry]]
+kind = 16    # Face laid by a tool
+join = 71
+record = "08aac00000000000000000000000000000000000ffff8282000000000000000000830000ffff0000ffffffff0000000000000000000000000000000000000000"
+texture = 2868
+over = 2993
+corner1 = "1401.1253662109375 239.9907684326172 3805.196487426758"
+corner2 = "1403.4908599853516 239.6956787109375 3807.5492248535156"
+corner3 = "1401.1253662109375 237.90663146972656 3805.196487426758"
+corner4 = "1403.4908599853516 237.99769592285156 3807.5492248535156"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 72
+to = 255
+corner1 = "stage 72 corners 5gP-_wcI9CEABAQAAg"
+corner2 = "made corners socR5LMupPQC5AEFAAAAwAIFzgHzAgAAAaIE4AhFvwIPEPgIOwAI3AGNB0TNAQ8AAL4BvgIM2gGdBL0BvQIFjAGCBwjOAQLoAesEnAFwCIQBZKUBvQIE"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 1408.93 237.98 3818.75 kind 108 corner 1 at 1412.337 238.314 3816.348"
+corner2 = "stage 72 face 246 corner 1"
+corner3 = "stage 72 face 272 corner 1"
+corner4 = "stage 72 face 309 corner 0"
+corner5 = "stage 72 face 310 corner 2"
+corner6 = "stage 72 face 313 corner 3"
+corner7 = "stage 72 face 318 corner 0"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 318 corner 3"
+corner2 = "stage 72 face 272 corner 3"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 272 corner 3"
+corner2 = "stage 72 face 318 corner 2"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24949 corner 1"
+corner2 = "stage 72 face 25018 corner 3"
+corner3 = "stage 72 face 24950 corner 2"
+corner4 = "centre 2485.98 250.39 3396.31 kind 0 corner 3 at 2487.521 250.354 3394.49"
+corner5 = "centre 2483.21 250.15 3392.68 kind 105 corner 3 at 2487.144 250.323 3394.762"
+corner6 = "centre 2486.93 250.32 3390.03 kind 107 corner 1 at 2487.144 250.323 3394.762"
+corner7 = "centre 2488.2 250.35 3394.21 kind 107 corner 0 at 2487.144 250.323 3394.762"
+corner8 = "centre 2488.96 250.41 3393.45 kind 107 corner 2 at 2487.144 250.323 3394.762"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24950 corner 3"
+corner2 = "stage 72 face 24949 corner 0"
+corner3 = "stage 72 face 25018 corner 2"
+corner4 = "centre 2485.99 250.39 3396.46 kind 0 corner 2 at 2487.439 250.355 3394.549"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24950 corner 3"
+corner2 = "stage 72 face 24949 corner 2"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24950 corner 1"
+corner2 = "stage 72 face 25018 corner 0"
+corner3 = "centre 2486.03 250.39 3396.58 kind 0 corner 0 at 2484.475 250.416 3398.104"
+corner4 = "stage 72 face 25004 corner 2"
+corner5 = "centre 2483.32 250.16 3392.75 kind 105 corner 1 at 2483.916 250.323 3397.093"
+corner6 = "centre 2480.04 250.49 3394.94 kind 108 corner 3 at 2483.916 250.323 3397.093"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24950 corner 1"
+corner2 = "centre 2486.12 250.37 3396.55 kind 0 corner 1 at 2484.475 250.416 3398.104"
+corner3 = "stage 72 face 25018 corner 1"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24999 corner 0"
+corner2 = "stage 72 face 24950 corner 0"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24876 corner 3"
+corner2 = "stage 72 face 24949 corner 3"
+corner3 = "stage 72 face 24998 corner 2"
+corner4 = "centre 2492.5 250.47 3394.07 kind 107 corner 0 at 2489.868 250.359 3392.794"
+corner5 = "centre 2488.35 250.36 3394.31 kind 107 corner 2 at 2489.868 250.359 3392.794"
+corner6 = "centre 2489.11 250.42 3393.55 kind 107 corner 1 at 2489.868 250.359 3392.794"
+corner7 = "centre 2490.06 250.45 3392.94 kind 107 corner 1 at 2489.868 250.359 3392.794"
+corner8 = "centre 2489.38 250.42 3393.28 kind 107 corner 0 at 2489.868 250.359 3392.794"
+corner9 = "centre 2487.04 250.33 3390.1 kind 107 corner 3 at 2491.335 250.659 3391.735"
+corner10 = "centre 2489.02 251.34 3388.53 kind 101 corner 2 at 2491.335 250.659 3391.735"
+corner11 = "centre 2491.46 250.89 3386.79 kind 114 corner 1 at 2491.335 250.659 3391.735"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24876 corner 3"
+corner2 = "centre 2489.56 250.42 3393.23 kind 107 corner 0 at 2489.868 250.541 3392.794"
+corner3 = "centre 2490.4 250.45 3392.69 kind 107 corner 0 at 2490.253 250.377 3393.077"
+corner4 = "centre 2489.72 250.42 3393.04 kind 107 corner 2 at 2489.868 250.519 3392.794"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24876 corner 3"
+corner2 = "centre 2490.64 250.45 3392.38 kind 107 corner 3 at 2489.868 250.519 3392.794"
+corner3 = "centre 2490.05 250.38 3392.79 kind 107 corner 1 at 2488.889 250.359 3393.768"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24876 corner 3"
+corner2 = "centre 2490.97 250.41 3392.14 kind 107 corner 2 at 2490.253 250.549 3393.077"
+corner3 = "centre 2490.63 250.39 3392.31 kind 107 corner 3 at 2488.889 250.44 3393.768"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24876 corner 1"
+corner2 = "centre 2488.99 251.26 3388.55 kind 101 corner 0 at 2491.335 252.362 3391.735"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 2475.63 250.48 3398.09 kind 114 corner 3 at 2480.835 251.016 3399.319"
+corner2 = "stage 72 face 25000 corner 0"
+corner3 = "stage 72 face 25004 corner 1"
+corner4 = "stage 72 face 25011 corner 2"
+corner5 = "stage 72 face 25013 corner 3"
+corner6 = "centre 2481.39 250.8 3398.92 kind 107 corner 1 at 2480.634 250.9 3399.465"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 2475.63 250.48 3398.09 kind 114 corner 3 at 2480.835 251.016 3399.319"
+corner2 = "stage 72 face 25004 corner 0"
+corner3 = "stage 72 face 25013 corner 2"
+corner4 = "centre 2481.44 250.83 3398.88 kind 107 corner 0 at 2482.142 250.637 3398.375"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2475.63 250.48 3398.09 kind 114 corner 3 at 2480.835 251.016 3399.319"
+corner2 = "centre 2481.11 250.93 3399.12 kind 107 corner 2 at 2482.142 250.701 3398.375"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 2478.07 251.38 3396.34 kind 170 corner 1 at 2480.835 252.095 3399.319"
+corner2 = "stage 72 face 25001 corner 2"
+corner3 = "stage 72 face 25005 corner 3"
+corner4 = "stage 72 face 25011 corner 0"
+corner5 = "stage 72 face 25013 corner 1"
+corner6 = "centre 2480.45 251.29 3399.6 kind 165 corner 0 at 2480.634 251.776 3399.465"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 2478.07 251.38 3396.34 kind 170 corner 1 at 2480.835 252.095 3399.319"
+corner2 = "stage 72 face 25005 corner 2"
+corner3 = "stage 72 face 25013 corner 0"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 25005 corner 0"
+corner2 = "stage 72 face 25001 corner 0"
+corner3 = "stage 72 face 25010 corner 1"
+corner4 = "stage 72 face 25012 corner 0"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 25012 corner 1"
+corner2 = "stage 72 face 25005 corner 1"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 25006 corner 2"
+corner2 = "stage 72 face 25002 corner 2"
+corner3 = "stage 72 face 25010 corner 3"
+corner4 = "stage 72 face 25012 corner 2"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 25012 corner 3"
+corner2 = "stage 72 face 25006 corner 3"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2470.75 249.69 3401.57 kind 275 corner 3 at 2475.971 250.352 3402.833"
+corner2 = "centre 2473.54 249.84 3404.59 kind 275 corner 0 at 2475.971 250.189 3402.833"
+corner3 = "centre 2477.93 250.58 3401.42 kind 114 corner 1 at 2475.971 250.189 3402.833"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2452.03 248.27 3414.93 kind 275 corner 3 at 2471.107 249.502 3406.346"
+corner2 = "centre 2473.54 249.88 3404.59 kind 275 corner 1 at 2471.107 249.316 3406.346"
+corner3 = "centre 2469.51 249.21 3407.5 kind 275 corner 0 at 2471.107 249.316 3406.346"
+corner4 = "centre 2474.3 249.96 3404.04 kind 113 corner 1 at 2470.707 249.244 3406.635"
+corner5 = "centre 2469.31 249.17 3407.64 kind 113 corner 0 at 2470.707 249.244 3406.635"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2452.03 248.27 3414.93 kind 275 corner 3 at 2471.107 249.502 3406.346"
+corner2 = "centre 2474.4 250.02 3403.97 kind 113 corner 3 at 2470.707 249.449 3406.635"
+corner3 = "centre 2469.41 249.24 3407.57 kind 113 corner 2 at 2470.707 249.449 3406.635"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 2464.7 248.74 3410.98 kind 114 corner 2 at 2467.913 249.254 3408.653"
+corner2 = "stage 72 face 24895 corner 2"
+corner3 = "stage 72 face 25006 corner 0"
+corner4 = "centre 2469.51 249.26 3407.5 kind 275 corner 1 at 2467.913 248.742 3408.653"
+corner5 = "centre 2469.51 249.25 3407.5 kind 113 corner 1 at 2467.913 248.742 3408.653"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2469.51 249.38 3407.5 kind 113 corner 3 at 2467.913 249.254 3408.653"
+corner2 = "centre 2464.7 248.74 3410.98 kind 114 corner 0 at 2467.913 248.742 3408.653"
+corner3 = "centre 2469.51 249.38 3407.5 kind 275 corner 3 at 2467.913 249.279 3408.653"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 2456.24 247.97 3417.82 kind 113 corner 3 at 2455.488 248.178 3418.466"
+corner2 = "stage 72 face 24895 corner 0"
+corner3 = "stage 72 face 24896 corner 2"
+corner4 = "centre 2457.54 247.81 3416.56 kind 113 corner 3 at 2461.479 248.168 3413.3"
+corner5 = "centre 2457.34 248.06 3416.57 kind 275 corner 2 at 2461.479 248.168 3413.3"
+corner6 = "centre 2459.33 248.46 3414.85 kind 275 corner 1 at 2461.479 248.168 3413.3"
+corner7 = "centre 2459.42 248.32 3415.08 kind 113 corner 0 at 2461.479 248.168 3413.3"
+corner8 = "centre 2464.7 248.87 3410.98 kind 114 corner 1 at 2461.479 248.168 3413.3"
+corner9 = "stage 72 face 24893 corner 2"
+corner10 = "stage 72 face 24899 corner 1"
+corner11 = "stage 72 face 24900 corner 3"
+corner12 = "centre 2457.17 248.1 3417.01 kind 113 corner 2 at 2457.36 248.521 3416.852"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "centre 2456.24 247.97 3417.82 kind 113 corner 3 at 2455.488 248.178 3418.466"
+corner2 = "centre 2457.34 248.46 3416.57 kind 275 corner 0 at 2461.479 248.829 3413.3"
+corner3 = "centre 2457.92 248.32 3416.37 kind 113 corner 2 at 2461.479 248.804 3413.3"
+corner4 = "centre 2463.2 248.87 3412.27 kind 114 corner 3 at 2461.479 248.804 3413.3"
+corner5 = "stage 72 face 24896 corner 0"
+corner6 = "centre 2456.05 247.81 3417.85 kind 113 corner 0 at 2455.488 247.622 3418.466"
+corner7 = "centre 2455.34 248.06 3418.29 kind 275 corner 1 at 2455.488 247.622 3418.466"
+corner8 = "centre 2456.71 248.01 3417.42 kind 113 corner 1 at 2456.986 247.758 3417.174"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2456.24 247.97 3417.82 kind 113 corner 3 at 2455.488 248.178 3418.466"
+corner2 = "centre 2456.05 247.95 3417.85 kind 113 corner 1 at 2455.488 247.622 3418.466"
+corner3 = "centre 2456.42 248.17 3417.66 kind 113 corner 3 at 2457.36 248.521 3416.852"
+corner4 = "centre 2456.33 248.12 3417.74 kind 113 corner 3 at 2456.986 248.315 3417.174"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24895 corner 0"
+corner2 = "centre 2456.24 247.97 3417.82 kind 113 corner 1 at 2455.488 247.622 3418.466"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24895 corner 0"
+corner2 = "centre 2456.24 248.11 3417.82 kind 113 corner 0 at 2456.986 247.758 3417.174"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24895 corner 0"
+corner2 = "centre 2455.86 248.21 3418.14 kind 113 corner 2 at 2456.986 248.315 3417.174"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24893 corner 2"
+corner2 = "centre 2455.34 248.25 3418.29 kind 275 corner 0 at 2455.043 248.379 3417.949"
+corner3 = "centre 2455.34 248.25 3418.29 kind 275 corner 2 at 2455.043 248.379 3417.949"
+corner4 = "centre 2454.65 248.14 3418.23 kind 113 corner 1 at 2453.86 248.47 3418.803"
+corner5 = "centre 2452.68 248.69 3419.66 kind 113 corner 0 at 2453.86 248.47 3418.803"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 72
+place = "first"
+corner1 = "stage 72 face 24893 corner 2"
+corner2 = "centre 2455.19 248.04 3418.12 kind 113 corner 2 at 2455.041 248.354 3417.951"
+corner3 = "centre 2453.09 248.62 3419.57 kind 113 corner 2 at 2453.86 248.122 3418.803"
+
+[[entry]]
+kind = 20    # Move corners
+join = 72
+dx = 0
+dy = 638
+dz = 0
+corner1 = "stage 72 corners -oQD_v8HBAQAAQIABQYAAgIACA"
+corner2 = "made corners yvkd-t4pvoQD4gEF8gLvAYEBAAYeJCgADwAAAMQCB15RE8MCDxIpAgAL6gjZBn4CCg"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "centre 2130.03 250 2457.78 kind 198 corner 0 at 2128.217 250 2456.92"
+corner2 = "stage 73 face 319 corner 1"
+corner3 = "centre 2129.65 250 2453.67 kind 198 corner 3 at 2129.738 250 2457.815"
+corner4 = "centre 2130.51 250 2457.91 kind 198 corner 0 at 2129.738 250 2457.815"
+corner5 = "stage 73 face 320 corner 3"
+corner6 = "centre 2127.44 250.19 2456.93 kind 134 corner 1 at 2128.152 250 2457.2"
+corner7 = "centre 2127.82 250 2457.07 kind 134 corner 2 at 2128.152 250 2457.2"
+corner8 = "centre 2128.94 250 2453.31 kind 201 corner 0 at 2128.152 250 2457.2"
+corner9 = "centre 2127.38 250.15 2456.9 kind 134 corner 1 at 2128.152 250 2457.2"
+corner10 = "centre 2126.27 250.02 2460.83 kind 134 corner 2 at 2128.114 250 2457.185"
+corner11 = "centre 2128.65 250.02 2461.67 kind 198 corner 0 at 2128.114 250 2457.185"
+corner12 = "centre 2131.24 250 2458.09 kind 198 corner 0 at 2129.807 250 2457.537"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2130.03 250 2457.78 kind 198 corner 0 at 2128.217 250 2456.92"
+corner2 = "centre 2129.27 250 2453.44 kind 198 corner 1 at 2128.152 250 2457.2"
+corner3 = "centre 2127.84 250 2456.98 kind 134 corner 1 at 2128.114 250 2457.185"
+corner4 = "centre 2130 250 2457.61 kind 198 corner 2 at 2129.807 250 2457.537"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 319 corner 1"
+corner2 = "centre 2130.03 250 2457.78 kind 198 corner 1 at 2128.114 250 2457.185"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 318 corner 1"
+corner2 = "stage 73 face 313 corner 1"
+corner3 = "centre 2128.68 250.02 2461.61 kind 198 corner 2 at 2131.843 250 2458.632"
+corner4 = "centre 2131.04 250.02 2462.51 kind 107 corner 0 at 2131.843 250 2458.632"
+corner5 = "centre 2130.06 250 2457.71 kind 198 corner 3 at 2131.843 250 2458.632"
+corner6 = "centre 2130.71 250 2457.88 kind 198 corner 1 at 2131.946 250 2458.367"
+corner7 = "centre 2132.64 250.08 2458.94 kind 107 corner 0 at 2132.267 250.137 2458.797"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 313 corner 0"
+corner2 = "centre 2130.09 250 2457.64 kind 198 corner 2 at 2131.946 250 2458.367"
+corner3 = "centre 2132.57 250.05 2458.83 kind 107 corner 2 at 2132.267 249.852 2458.797"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 2135.4 250.37 2455.73 kind 201"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 2132.49 250.08 2458.73 kind 107"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 2133.39 250.3 2459.23 kind 107"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 313 corner 2"
+corner2 = "stage 73 face 312 corner 1"
+corner3 = "centre 2134.41 250.59 2459.63 kind 201 corner 0 at 2133.764 250.688 2459.377"
+corner4 = "centre 2133.39 250.3 2459.23 kind 107 corner 1 at 2133.764 250.688 2459.377"
+corner5 = "centre 2131.07 250.02 2462.45 kind 107 corner 2 at 2132.776 250 2458.994"
+corner6 = "centre 2132.8 250.42 2463.13 kind 206 corner 0 at 2132.776 250 2458.994"
+corner7 = "centre 2135.4 250.37 2455.73 kind 201 corner 1 at 2132.776 250 2458.994"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 312 corner 0"
+corner2 = "stage 73 face 313 corner 3"
+corner3 = "centre 2134.44 250.59 2459.5 kind 201 corner 2 at 2133.764 250.174 2459.377"
+corner4 = "centre 2133.43 250.3 2459.11 kind 107 corner 3 at 2133.764 250.174 2459.377"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 2136.68 251.4 2467.86 kind 201"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2133.08 250.59 2463.1 kind 206 corner 2 at 2135.139 250.785 2459.911"
+corner2 = "centre 2136.91 250.71 2464.58 kind 206 corner 0 at 2135.139 250.81 2459.911"
+corner3 = "centre 2134.08 251.65 2463.58 kind 101 corner 3 at 2135.139 250.81 2459.911"
+corner4 = "centre 2134.48 250.72 2459.37 kind 201 corner 1 at 2135.05 250.896 2459.876"
+corner5 = "centre 2135.48 250.79 2460.04 kind 201 corner 0 at 2135.05 250.896 2459.876"
+corner6 = "centre 2136.05 250.93 2460.26 kind 201 corner 2 at 2135.907 250.637 2460.209"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2133.08 250.59 2463.1 kind 206 corner 2 at 2135.139 250.785 2459.911"
+corner2 = "centre 2134.5 250.69 2459.38 kind 201 corner 3 at 2135.05 250.6 2459.876"
+corner3 = "centre 2135.5 250.76 2460.05 kind 201 corner 2 at 2135.05 250.6 2459.876"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2133.08 250.59 2463.1 kind 206 corner 2 at 2135.139 250.785 2459.911"
+corner2 = "centre 2135.52 250.81 2460.06 kind 201 corner 3 at 2135.907 250.637 2460.209"
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2133.08 250.59 2463.1 kind 206"
+corner = 2
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2136.91 250.7 2464.58 kind 206"
+corner = 0
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2135.68 250.55 2455.7 kind 201"
+corner = 3
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2134.52 250.74 2459.39 kind 201"
+corner = 1
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2135.14 250.74 2459.63 kind 201"
+corner = 3
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2135.33 250.85 2459.99 kind 201"
+corner = 0
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2135.95 250.85 2460.22 kind 201"
+corner = 2
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2136.56 250.85 2460.46 kind 201"
+corner = 3
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2135.79 250.97 2460.16 kind 201"
+corner = 2
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2134.08 251.65 2463.58 kind 101"
+corner = 3
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 2     # Move a corner
+join = 71
+face = "centre 2134.7 251.65 2463.81 kind 101"
+corner = 1
+dx = 2464
+dy = 0
+dz = 940
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "centre 2133.7 250.59 2463.33 kind 206 corner 2 at 2137.603 250.785 2460.851"
+corner2 = "centre 2136.62 250.97 2460.48 kind 201 corner 1 at 2136.336 251.104 2460.375"
+corner3 = "centre 2136.98 251.3 2460.62 kind 201 corner 0 at 2136.336 251.104 2460.375"
+corner4 = "stage 73 face 195 corner 2"
+corner5 = "stage 73 face 311 corner 1"
+corner6 = "stage 73 face 312 corner 3"
+corner7 = "centre 2139.18 250.82 2461.48 kind 206 corner 0 at 2137.622 251.313 2460.874"
+corner8 = "centre 2137.85 251.32 2460.96 kind 17 corner 0 at 2137.622 251.313 2460.874"
+corner9 = "centre 2136.34 257.85 2464.39 kind 155 corner 3 at 2137.622 251.313 2460.874"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2133.7 250.59 2463.33 kind 206 corner 2 at 2137.603 250.785 2460.851"
+corner2 = "centre 2137.3 251.22 2460.74 kind 201 corner 2 at 2136.336 251.41 2460.375"
+corner3 = "centre 2139.17 250.69 2461.47 kind 206 corner 2 at 2137.622 250.722 2460.874"
+corner4 = "centre 2137.84 251.19 2460.96 kind 17 corner 2 at 2137.622 251.385 2460.874"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2133.7 250.59 2463.33 kind 206 corner 2 at 2137.603 250.785 2460.851"
+corner2 = "centre 2137.61 251.07 2460.86 kind 201 corner 1 at 2137.622 251.313 2460.874"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 2133.7 250.59 2463.33 kind 206 corner 2 at 2137.603 250.785 2460.851"
+corner2 = "centre 2137.61 250.93 2460.86 kind 201 corner 3 at 2137.622 251.385 2460.874"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 320 corner 1"
+corner2 = "centre 2123.19 250.66 2459.75 kind 201 corner 2 at 2127.182 250 2456.824"
+corner3 = "centre 2126.29 250.02 2460.77 kind 134 corner 0 at 2127.182 250 2456.824"
+corner4 = "centre 2126.05 250.62 2452.1 kind 201 corner 3 at 2127.182 250 2456.824"
+corner5 = "centre 2127.47 250.19 2456.83 kind 134 corner 0 at 2127.182 250 2456.824"
+corner6 = "centre 2127.87 250 2456.89 kind 134 corner 0 at 2127.182 250 2456.824"
+corner7 = "centre 2128.96 250 2453.24 kind 201 corner 2 at 2127.182 250 2456.824"
+corner8 = "centre 2127.41 250.15 2456.81 kind 134 corner 2 at 2127 249.9 2456.753"
+corner9 = "centre 2124.54 250.74 2455.8 kind 201 corner 3 at 2127 249.9 2456.753"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 2126 250.76 2452.08 kind 201"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 321 corner 1"
+corner2 = "centre 2117.76 251.04 2457.84 kind 206 corner 2 at 2122.024 251.299 2454.823"
+corner3 = "centre 2120.59 252.02 2458.83 kind 101 corner 2 at 2122.024 251.299 2454.823"
+corner4 = "centre 2123.15 250.8 2459.73 kind 201 corner 0 at 2122.024 251.299 2454.823"
+corner5 = "centre 2126 250.76 2452.08 kind 201 corner 1 at 2122.024 251.299 2454.823"
+corner6 = "centre 2121.41 251.19 2454.58 kind 202 corner 3 at 2122.086 251.138 2454.846"
+corner7 = "centre 2124.54 250.91 2455.8 kind 201 corner 2 at 2122.086 251.138 2454.846"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "centre 2120.61 252.04 2458.84 kind 101 corner 0 at 2122.024 252.713 2454.823"
+corner2 = "stage 73 face 336 corner 1"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 321 corner 1"
+corner2 = "centre 2121.41 251.25 2454.58 kind 202 corner 0 at 2120.734 251.228 2454.322"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 321 corner 1"
+corner2 = "centre 2121.75 251.29 2454.72 kind 202 corner 2 at 2120.734 251.026 2454.322"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 30997 corner 0"
+corner2 = "stage 73 face 31010 corner 0"
+corner3 = "stage 73 face 31019 corner 2"
+corner4 = "centre 6430.03 249.87 -3483.06 kind 107 corner 2 at 6428.035 249.88 -3481.211"
+corner5 = "centre 6429.02 249.87 -3482.12 kind 107 corner 1 at 6428.035 249.88 -3481.211"
+corner6 = "centre 6427.49 249.88 -3480.93 kind 198 corner 0 at 6428.058 249.875 -3481.232"
+corner7 = "centre 6427.24 249.88 -3480.48 kind 198 corner 2 at 6428.058 249.875 -3481.232"
+corner8 = "centre 6427.2 249.92 -3480.44 kind 198 corner 0 at 6428.058 249.875 -3481.232"
+corner9 = "centre 6426.79 249.9 -3480.06 kind 198 corner 2 at 6428.058 249.875 -3481.232"
+corner10 = "centre 6432.26 249.89 -3479.89 kind 107 corner 3 at 6428.058 249.875 -3481.232"
+corner11 = "centre 6429.46 249.9 -3477.07 kind 198 corner 1 at 6428.058 249.875 -3481.232"
+corner12 = "centre 6427.51 249.83 -3480.83 kind 0 corner 1 at 6427.634 249.939 -3481.043"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 30997 corner 0"
+corner2 = "stage 73 face 31010 corner 1"
+corner3 = "centre 6428.87 249.87 -3482.21 kind 107 corner 0 at 6428.058 249.875 -3481.232"
+corner4 = "centre 6427.5 249.82 -3480.94 kind 0 corner 3 at 6427.634 249.728 -3481.043"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "centre 6426.98 250.36 -3474.56 kind 212 corner 1 at 6425.119 249.875 -3478.509"
+corner2 = "stage 73 face 30996 corner 0"
+corner3 = "centre 6423.54 249.86 -3480.26 kind 198 corner 2 at 6425.002 249.871 -3478.4"
+corner4 = "centre 6424.3 250.24 -3477.75 kind 212 corner 1 at 6425.002 249.871 -3478.4"
+corner5 = "centre 6424.68 250.05 -3478.11 kind 135 corner 1 at 6425.002 249.871 -3478.4"
+corner6 = "stage 73 face 30997 corner 2"
+corner7 = "centre 6427.34 249.88 -3481.01 kind 198 corner 2 at 6426.836 249.876 -3480.099"
+corner8 = "centre 6427.09 249.88 -3480.55 kind 198 corner 1 at 6426.836 249.876 -3480.099"
+corner9 = "centre 6426.79 249.92 -3480.06 kind 198 corner 0 at 6426.836 249.876 -3480.099"
+corner10 = "stage 73 face 31010 corner 2"
+corner11 = "centre 6427.05 249.92 -3480.52 kind 198 corner 1 at 6427.395 249.939 -3480.617"
+corner12 = "centre 6427.49 249.85 -3481.04 kind 0 corner 0 at 6427.395 249.939 -3480.617"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "centre 6426.98 250.36 -3474.56 kind 212 corner 1 at 6425.119 249.875 -3478.509"
+corner2 = "centre 6423.58 249.86 -3480.3 kind 198 corner 0 at 6426.836 249.876 -3480.099"
+corner3 = "centre 6426.22 249.92 -3479.53 kind 198 corner 1 at 6427.395 249.939 -3480.617"
+corner4 = "stage 73 face 31010 corner 3"
+corner5 = "centre 6426.29 249.9 -3479.81 kind 198 corner 2 at 6426.155 249.939 -3479.468"
+corner6 = "centre 6426.63 249.9 -3480.13 kind 198 corner 1 at 6426.155 249.939 -3479.468"
+corner7 = "centre 6426.31 249.83 -3479.61 kind 0 corner 0 at 6426.155 249.939 -3479.468"
+corner8 = "centre 6424.72 250.05 -3478.14 kind 135 corner 2 at 6425.002 249.926 -3478.4"
+corner9 = "centre 6426.92 249.84 -3480.51 kind 0 corner 2 at 6427.395 249.729 -3480.617"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 6426.98 250.36 -3474.56 kind 212 corner 1 at 6425.119 249.875 -3478.509"
+corner2 = "centre 6425.46 249.9 -3478.83 kind 198 corner 2 at 6426.155 249.939 -3479.468"
+corner3 = "centre 6426.29 249.88 -3479.81 kind 198 corner 0 at 6426.155 249.875 -3479.468"
+corner4 = "centre 6426.05 249.82 -3479.37 kind 0 corner 1 at 6426.465 249.939 -3479.756"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 6426.98 250.36 -3474.56 kind 212 corner 1 at 6425.119 249.875 -3478.509"
+corner2 = "centre 6425.71 249.8 -3479.06 kind 0 corner 3 at 6426.465 249.729 -3479.756"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 6426.98 250.36 -3474.56 kind 212 corner 1 at 6425.119 249.875 -3478.509"
+corner2 = "centre 6425.38 249.84 -3478.75 kind 0 corner 2 at 6426.155 249.729 -3479.468"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 30996 corner 0"
+corner2 = "centre 6426.51 249.88 -3480.02 kind 198 corner 0 at 6426.836 249.875 -3480.099"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "stage 73 face 30996 corner 0"
+corner2 = "centre 6424.76 250.03 -3478.18 kind 135 corner 0 at 6424.048 250.349 -3477.516"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "centre 6435.08 251.19 -3487.74 kind 278 corner 2 at 6434.347 250.739 -3487.057"
+corner2 = "centre 6432.9 250.5 -3485.72 kind 96 corner 0 at 6431.454 250.058 -3484.378"
+corner3 = "centre 6432.26 250.4 -3485.12 kind 278 corner 1 at 6434.347 251.414 -3487.057"
+corner4 = "centre 6480.71 251.4 -3532.27 kind 278 corner 1 at 6434.347 251.414 -3487.057"
+corner5 = "stage 73 face 31016 corner 0"
+corner6 = "stage 73 face 31040 corner 2"
+corner7 = "centre 6437.01 257.8 -3484.7 kind 156 corner 3 at 6434.347 251.414 -3487.057"
+corner8 = "centre 6433.34 250.74 -3486.13 kind 278 corner 0 at 6434.347 251.414 -3487.057"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 6435.08 251.19 -3487.74 kind 278 corner 2 at 6434.347 250.739 -3487.057"
+corner2 = "centre 6433.62 250.67 -3486.39 kind 96 corner 2 at 6431.454 249.786 -3484.378"
+corner3 = "centre 6433.34 250.51 -3486.13 kind 278 corner 1 at 6434.347 250.894 -3487.057"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 6435.08 251.19 -3487.74 kind 278 corner 2 at 6434.347 250.739 -3487.057"
+corner2 = "centre 6434.35 250.91 -3487.06 kind 96 corner 1 at 6434.347 251.414 -3487.057"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 6434.35 250.74 -3487.06 kind 96 corner 3 at 6434.347 250.739 -3487.057"
+corner2 = "centre 6435.08 251.19 -3487.74 kind 278 corner 0 at 6434.347 251.414 -3487.057"
+
+[[entry]]
+kind = 20    # Move corners
+join = 71
+dx = 2927
+dy = -1
+dz = -2721
+corner1 = "made corners 8LxOicEqtoYD1gEE6AGpAQAAAcQD_gQEAAIYiQg61gIB2AHJATgABEDGBxbhAgoiI4cByAEKAACUAhsKJCOHAasBCqYDqQMI4gII"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 73
+place = "first"
+corner1 = "centre 6430.86 249.87 -3484.05 kind 107 corner 0 at 6433.895 249.849 -3486.648"
+corner2 = "stage 73 face 31019 corner 0"
+corner3 = "centre 6433.23 250.18 -3486.03 kind 278 corner 2 at 6431.093 249.888 -3484.043"
+corner4 = "stage 73 face 31016 corner 2"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 6429.69 249.87 -3483.19 kind 107 corner 2 at 6433.895 249.849 -3486.648"
+corner2 = "centre 6430.86 249.87 -3484.05 kind 107 corner 1 at 6431.093 249.888 -3484.043"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 358 corner 0"
+corner2 = "stage 74 face 394 corner 1"
+corner3 = "centre 7324.02 249.98 -2932.42 kind 198 corner 2 at 7325.661 250.007 -2934.068"
+corner4 = "stage 74 face 359 corner 3"
+corner5 = "centre 7323.27 250.3 -2938.11 kind 134 corner 0 at 7325.198 249.959 -2934.048"
+corner6 = "centre 7320.77 249.97 -2935.08 kind 198 corner 1 at 7325.198 249.959 -2934.048"
+corner7 = "centre 7329.57 249.94 -2932.95 kind 135 corner 2 at 7325.198 249.959 -2934.048"
+corner8 = "centre 7326.63 250.34 -2935.69 kind 134 corner 1 at 7325.501 250.158 -2934.395"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 358 corner 0"
+corner2 = "stage 74 face 394 corner 3"
+corner3 = "centre 7324.01 249.97 -2932.32 kind 198 corner 0 at 7325.198 249.959 -2934.048"
+corner4 = "centre 7326.66 250.29 -2935.51 kind 134 corner 3 at 7325.501 249.81 -2934.395"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 359 corner 1"
+corner2 = "stage 74 face 358 corner 2"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 359 corner 0"
+corner2 = "stage 74 face 394 corner 0"
+corner3 = "centre 7324.11 249.97 -2932.23 kind 198 corner 3 at 7322.665 250.007 -2930.542"
+corner4 = "stage 74 face 360 corner 3"
+corner5 = "centre 7320.87 249.97 -2934.98 kind 198 corner 0 at 7322.567 249.959 -2931.034"
+corner6 = "centre 7318.58 250.46 -2932.42 kind 135 corner 1 at 7322.567 249.959 -2931.034"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 359 corner 0"
+corner2 = "stage 74 face 394 corner 2"
+corner3 = "centre 7324.18 249.96 -2932.25 kind 198 corner 1 at 7322.567 249.959 -2931.034"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 360 corner 1"
+corner2 = "stage 74 face 359 corner 2"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 7324.69 250.96 -2939.82 kind 134 corner 0 at 7327.884 249.959 -2937.124"
+corner2 = "centre 7328.36 253.07 -2937.16 kind 231 corner 2 at 7328.682 252.947 -2938.038"
+corner3 = "centre 7325.05 252.11 -2940.24 kind 231 corner 0 at 7328.682 252.947 -2938.038"
+corner4 = "centre 7324.89 252.77 -2940.05 kind 241 corner 2 at 7328.682 252.947 -2938.038"
+corner5 = "centre 7328.36 252.03 -2937.16 kind 231 corner 0 at 7328.682 252.947 -2938.038"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 74
+face = "stage 74 face 358"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 7329.67 249.94 -2932.85 kind 135"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 7331.34 250.67 -2934.97 kind 135"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "centre 7324.69 250.96 -2939.82 kind 134 corner 0 at 7327.884 249.959 -2937.124"
+corner2 = "stage 74 face 358 corner 1"
+corner3 = "stage 74 face 402 corner 2"
+corner4 = "stage 74 face 407 corner 3"
+corner5 = "stage 74 face 416 corner 3"
+corner6 = "centre 7328.1 251.03 -2936.85 kind 231 corner 2 at 7328.643 251.582 -2936.445"
+corner7 = "centre 7331.61 251.39 -2934.48 kind 135 corner 3 at 7328.643 251.582 -2936.445"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 32077 corner 0"
+corner2 = "centre 10374.39 177.83 35.06 kind 198 corner 2 at 10369.86 177.879 34.506"
+corner3 = "centre 10371.79 178.54 39 kind 134 corner 3 at 10369.86 177.879 34.506"
+corner4 = "centre 10371.09 177.88 32.8 kind 198 corner 0 at 10369.86 177.879 34.506"
+corner5 = "centre 10368.35 178.61 36.61 kind 134 corner 1 at 10369.86 177.879 34.506"
+corner6 = "centre 10368.25 178.57 36.75 kind 127 corner 1 at 10369.684 178.013 34.751"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 32077 corner 0"
+corner2 = "centre 10368.32 178.54 36.65 kind 127 corner 3 at 10369.684 177.807 34.751"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 32077 corner 1"
+corner2 = "centre 10376.2 178.59 32.32 kind 134 corner 2 at 10372.218 177.879 31.225"
+corner3 = "centre 10374.42 177.83 35.02 kind 198 corner 3 at 10372.218 177.879 31.225"
+corner4 = "centre 10371.12 177.88 32.76 kind 198 corner 1 at 10372.218 177.879 31.225"
+corner5 = "centre 10372.44 178.06 30.92 kind 135 corner 1 at 10372.567 178.179 30.741"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 32077 corner 1"
+corner2 = "centre 10372.37 177.99 31.01 kind 135 corner 3 at 10372.567 178.23 30.741"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 32077 corner 1"
+corner2 = "centre 10372.31 177.9 31.1 kind 135 corner 2 at 10372.307 177.95 31.102"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 32076 corner 1"
+corner2 = "centre 10379 179.05 28.09 kind 231 corner 2 at 10373.649 179.424 29.235"
+corner3 = "centre 10376.23 178.59 32.29 kind 134 corner 3 at 10373.649 179.424 29.235"
+corner4 = "centre 10376.86 180.45 31.33 kind 240 corner 3 at 10373.649 179.424 29.235"
+corner5 = "centre 10374.14 181.05 28.56 kind 231 corner 0 at 10373.649 179.424 29.235"
+corner6 = "centre 10374.48 180.18 28.08 kind 231 corner 0 at 10373.649 179.424 29.235"
+corner7 = "centre 10374.38 180.51 28.22 kind 242 corner 2 at 10373.867 179.238 28.932"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 32151 corner 2"
+corner2 = "centre 10376.92 180.52 31.25 kind 240 corner 1 at 10373.649 181.663 29.235"
+corner3 = "centre 10376.86 182.04 31.33 kind 238 corner 3 at 10373.649 181.663 29.235"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 32155 corner 0"
+corner2 = "centre 10376.92 182.09 31.25 kind 238 corner 1 at 10373.649 182.66 29.235"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 32078 corner 0"
+corner2 = "centre 10371.82 178.54 38.96 kind 134 corner 2 at 10366.734 179.314 38.854"
+corner3 = "centre 10368.45 179.24 44.05 kind 232 corner 3 at 10366.734 179.314 38.854"
+corner4 = "centre 10370.33 180.01 41.19 kind 101 corner 2 at 10366.734 179.314 38.854"
+corner5 = "centre 10368.37 178.61 36.57 kind 134 corner 0 at 10366.734 179.314 38.854"
+corner6 = "centre 10368.39 178.56 36.55 kind 127 corner 2 at 10366.816 179.124 38.74"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "centre 10370.35 180.02 41.16 kind 101 corner 0 at 10366.734 180.843 38.854"
+corner2 = "stage 74 face 32195 corner 1"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 74
+place = "first"
+corner1 = "stage 74 face 32221 corner 1"
+corner2 = "stage 74 face 32114 corner 3"
+corner3 = "stage 74 face 32194 corner 0"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 0
+corner1 = "centre 11039.03 176.57 292.89 kind 198 corner 1"
+corner2 = "centre 11037.99 176.57 295.81 kind 107 corner 3"
+corner3 = "centre 11046.58 176.59 295.57 kind 198 corner 0"
+corner4 = "centre 11045.58 176.59 298.39 kind 107 corner 2"
+corner5 = "centre 11040.31 176.57 289.27 kind 107 corner 1"
+corner6 = "centre 11039.03 176.57 292.89 kind 198 corner 3"
+corner7 = "centre 11047.86 176.59 291.97 kind 107 corner 0"
+corner8 = "centre 11046.58 176.59 295.57 kind 198 corner 2"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+texture = 6993
+face1 = "centre 11083.35 176.72 311.78 kind 107"
+
+[[entry]]
+kind = 11    # Texture of faces
+join = 71
+texture = 2832
+first_only = true
+order = 4
+second_order = 7
+face1 = "centre 11083.35 176.72 311.78 kind 107"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 72
+corner1 = "centre 11083.35 176.72 311.78 kind 107 corner 0"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 90
+corner1 = "centre 11083.35 176.72 311.78 kind 107 corner 1"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 255
+corner1 = "centre 11083.35 176.72 311.78 kind 107 corner 2"
+corner2 = "centre 11083.35 176.72 311.78 kind 107 corner 3"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 0
+corner1 = "centre 11083.35 176.72 311.78 kind 107 corner 0"
+corner2 = "centre 11083.35 176.72 311.78 kind 107 corner 1"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 255
+corner1 = "centre 11083.35 176.72 311.78 kind 107 corner 2"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 249
+corner1 = "centre 11083.35 176.72 311.78 kind 107 corner 3"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+texture = 6993
+face1 = "centre 11098.46 176.79 317.14 kind 107"
+
+[[entry]]
+kind = 11    # Texture of faces
+join = 71
+texture = 2832
+first_only = true
+order = 4
+second_order = 7
+face1 = "centre 11098.46 176.79 317.14 kind 107"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 72
+corner1 = "centre 11098.46 176.79 317.14 kind 107 corner 0"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 90
+corner1 = "centre 11098.46 176.79 317.14 kind 107 corner 1"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 255
+corner1 = "centre 11098.46 176.79 317.14 kind 107 corner 2"
+corner2 = "centre 11098.46 176.79 317.14 kind 107 corner 3"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 0
+corner1 = "centre 11098.46 176.79 317.14 kind 107 corner 0"
+corner2 = "centre 11098.46 176.79 317.14 kind 107 corner 1"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 255
+corner1 = "centre 11098.46 176.79 317.14 kind 107 corner 2"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 249
+corner1 = "centre 11098.46 176.79 317.14 kind 107 corner 3"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+texture = 6993
+face1 = "centre 11090.91 176.75 314.46 kind 107"
+
+[[entry]]
+kind = 11    # Texture of faces
+join = 71
+texture = 2832
+first_only = true
+order = 4
+second_order = 7
+face1 = "centre 11090.91 176.75 314.46 kind 107"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 72
+corner1 = "centre 11090.91 176.75 314.46 kind 107 corner 0"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 90
+corner1 = "centre 11090.91 176.75 314.46 kind 107 corner 1"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 255
+corner1 = "centre 11090.91 176.75 314.46 kind 107 corner 2"
+corner2 = "centre 11090.91 176.75 314.46 kind 107 corner 3"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 0
+corner1 = "centre 11090.91 176.75 314.46 kind 107 corner 0"
+corner2 = "centre 11090.91 176.75 314.46 kind 107 corner 1"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 255
+corner1 = "centre 11090.91 176.75 314.46 kind 107 corner 2"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 249
+corner1 = "centre 11090.91 176.75 314.46 kind 107 corner 3"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+face1 = "centre 11090.54 176.83 315.49 kind 107"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+face1 = "centre 11045.2 176.66 299.45 kind 107"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+face1 = "centre 11052.91 176.68 301.68 kind 107"
+face2 = "centre 11060.5 176.71 304.28 kind 107"
+face3 = "centre 11067.98 176.73 307.15 kind 107"
+face4 = "centre 11075.47 176.76 310.02 kind 107"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+face1 = "centre 11105.85 176.9 320.28 kind 107"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 0
+corner1 = "centre 11107.01 176.82 317.03 kind 198 corner 1"
+corner2 = "centre 11106.12 176.82 319.53 kind 107 corner 3"
+corner3 = "centre 11114.56 176.86 319.71 kind 198 corner 0"
+corner4 = "centre 11113.78 176.86 321.92 kind 107 corner 2"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 0
+corner1 = "centre 11197.68 177.29 349.14 kind 198 corner 1"
+corner2 = "centre 11196.65 177.29 352.04 kind 107 corner 3"
+corner3 = "centre 11205.23 177.32 351.82 kind 198 corner 0"
+corner4 = "centre 11204.24 177.32 354.61 kind 107 corner 2"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 0
+corner1 = "centre 11273.22 177.48 375.93 kind 198 corner 0"
+corner2 = "centre 11272.45 177.49 378.11 kind 107 corner 2"
+corner3 = "centre 11265.67 177.49 373.25 kind 198 corner 1"
+corner4 = "centre 11264.79 177.49 375.71 kind 107 corner 3"
+
+[[entry]]
+kind = 11    # Texture of faces
+join = 71
+texture = 9856
+first_only = true
+order = 0
+face1 = "centre 11242.03 177.45 367.96 kind 107"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 109
+corner1 = "centre 11242.03 177.45 367.96 kind 107 corner 0"
+corner2 = "centre 11242.03 177.45 367.96 kind 107 corner 1"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 90
+corner1 = "centre 11242.03 177.45 367.96 kind 107 corner 2"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 89
+corner1 = "centre 11242.03 177.45 367.96 kind 107 corner 3"
+
+[[entry]]
+kind = 11    # Texture of faces
+join = 71
+texture = 9856
+first_only = true
+order = 0
+face1 = "centre 11257.14 177.48 373.32 kind 107"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 109
+corner1 = "centre 11257.14 177.48 373.32 kind 107 corner 0"
+corner2 = "centre 11257.14 177.48 373.32 kind 107 corner 1"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 90
+corner1 = "centre 11257.14 177.48 373.32 kind 107 corner 2"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 89
+corner1 = "centre 11257.14 177.48 373.32 kind 107 corner 3"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+texture = 6993
+face1 = "centre 11242.03 177.45 367.96 kind 113"
+
+[[entry]]
+kind = 11    # Texture of faces
+join = 71
+texture = 2832
+first_only = true
+order = 4
+second_order = 7
+face1 = "centre 11242.03 177.45 367.96 kind 113"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 72
+corner1 = "centre 11242.03 177.45 367.96 kind 113 corner 0"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 89
+corner1 = "centre 11242.03 177.45 367.96 kind 113 corner 1"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 255
+corner1 = "centre 11242.03 177.45 367.96 kind 113 corner 2"
+corner2 = "centre 11242.03 177.45 367.96 kind 113 corner 3"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 0
+corner1 = "centre 11242.03 177.45 367.96 kind 113 corner 0"
+corner2 = "centre 11242.03 177.45 367.96 kind 113 corner 1"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 255
+corner1 = "centre 11242.03 177.45 367.96 kind 113 corner 2"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 249
+corner1 = "centre 11242.03 177.45 367.96 kind 113 corner 3"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+texture = 6993
+face1 = "centre 11257.14 177.48 373.32 kind 113"
+
+[[entry]]
+kind = 11    # Texture of faces
+join = 71
+texture = 2832
+first_only = true
+order = 4
+second_order = 7
+face1 = "centre 11257.14 177.48 373.32 kind 113"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 72
+corner1 = "centre 11257.14 177.48 373.32 kind 113 corner 0"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 89
+corner1 = "centre 11257.14 177.48 373.32 kind 113 corner 1"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 255
+corner1 = "centre 11257.14 177.48 373.32 kind 113 corner 2"
+corner2 = "centre 11257.14 177.48 373.32 kind 113 corner 3"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 0
+corner1 = "centre 11257.14 177.48 373.32 kind 113 corner 0"
+corner2 = "centre 11257.14 177.48 373.32 kind 113 corner 1"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 255
+corner1 = "centre 11257.14 177.48 373.32 kind 113 corner 2"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 249
+corner1 = "centre 11257.14 177.48 373.32 kind 113 corner 3"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+face1 = "centre 11203.86 177.39 355.69 kind 107"
+face2 = "centre 11211.58 177.42 357.92 kind 107"
+face3 = "centre 11219.16 177.45 360.5 kind 107"
+face4 = "centre 11226.65 177.48 363.37 kind 107"
+face5 = "centre 11234.14 177.5 366.22 kind 107"
+face6 = "centre 11249.21 177.54 371.7 kind 107"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+texture = 6993
+face1 = "centre 11249.58 177.46 370.64 kind 107"
+
+[[entry]]
+kind = 11    # Texture of faces
+join = 71
+texture = 2832
+first_only = true
+order = 4
+second_order = 7
+face1 = "centre 11249.58 177.46 370.64 kind 107"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 72
+corner1 = "centre 11249.58 177.46 370.64 kind 107 corner 0"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 89
+corner1 = "centre 11249.58 177.46 370.64 kind 107 corner 1"
+
+[[entry]]
+kind = 10    # Light of corners
+join = 71
+to = 255
+corner1 = "centre 11249.58 177.46 370.64 kind 107 corner 2"
+corner2 = "centre 11249.58 177.46 370.64 kind 107 corner 3"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 0
+corner1 = "centre 11249.58 177.46 370.64 kind 107 corner 0"
+corner2 = "centre 11249.58 177.46 370.64 kind 107 corner 1"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 255
+corner1 = "centre 11249.58 177.46 370.64 kind 107 corner 2"
+
+[[entry]]
+kind = 14    # Opacity of the picture over corners
+join = 71
+to = 249
+corner1 = "centre 11249.58 177.46 370.64 kind 107 corner 3"
+
+[[entry]]
+kind = 13    # Picture over faces
+join = 71
+face1 = "centre 11264.52 177.57 376.48 kind 107"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10391 corner 2"
+corner2 = "stage 75 face 10348 corner 1"
+corner3 = "centre 11340.11 177.49 398.57 kind 198 corner 0 at 11337.972 177.461 397.321"
+corner4 = "centre 11334.62 177.56 394.81 kind 107 corner 1 at 11337.972 177.461 397.321"
+corner5 = "centre 11333.53 177.42 397.73 kind 198 corner 3 at 11337.972 177.461 397.321"
+corner6 = "centre 11337.86 177.47 397.82 kind 198 corner 3 at 11337.972 177.461 397.321"
+corner7 = "stage 75 face 10349 corner 0"
+corner8 = "stage 75 face 10353 corner 2"
+corner9 = "centre 11337.37 177.47 399.11 kind 0 corner 2 at 11337.555 177.458 398.416"
+corner10 = "centre 11337.43 177.47 398.76 kind 0 corner 1 at 11337.555 177.458 398.416"
+corner11 = "centre 11337.23 177.45 399.27 kind 198 corner 1 at 11337.555 177.458 398.416"
+corner12 = "centre 11337.36 177.48 399.25 kind 0 corner 2 at 11338.068 177.479 397.068"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10391 corner 2"
+corner2 = "centre 11340.14 177.5 398.49 kind 198 corner 1 at 11337.555 177.458 398.416"
+corner3 = "centre 11337.89 177.47 397.76 kind 198 corner 2 at 11337.555 177.458 398.416"
+corner4 = "centre 11337.6 177.48 398.31 kind 0 corner 0 at 11337.555 177.479 398.416"
+corner5 = "centre 11337.41 177.46 398.82 kind 198 corner 0 at 11337.555 177.456 398.416"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "centre 11338.02 177.48 397.42 kind 198 corner 1 at 11338.083 177.479 397.072"
+corner2 = "stage 75 face 10391 corner 0"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10391 corner 2"
+corner2 = "centre 11338.02 177.48 397.42 kind 198 corner 0 at 11337.847 177.479 398.465"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10349 corner 1"
+corner2 = "stage 75 face 10391 corner 1"
+corner3 = "centre 11337.37 177.48 399.25 kind 0 corner 1 at 11336.858 177.479 401.24"
+corner4 = "centre 11337.13 177.47 400.33 kind 0 corner 1 at 11336.858 177.479 401.24"
+corner5 = "stage 75 face 10353 corner 0"
+corner6 = "stage 75 face 10354 corner 0"
+corner7 = "centre 11333.55 177.43 397.67 kind 198 corner 1 at 11336.583 177.451 400.969"
+corner8 = "centre 11332.66 177.78 400.04 kind 134 corner 3 at 11336.583 177.451 400.969"
+corner9 = "centre 11337.58 177.47 398.37 kind 198 corner 2 at 11336.583 177.451 400.969"
+corner10 = "centre 11337.54 177.47 398.66 kind 0 corner 0 at 11337.166 177.479 399.437"
+corner11 = "centre 11337.78 177.48 397.86 kind 0 corner 2 at 11337.166 177.479 399.437"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10349 corner 1"
+corner2 = "stage 75 face 10391 corner 3"
+corner3 = "stage 75 face 10353 corner 1"
+corner4 = "centre 11337.45 177.47 399.23 kind 0 corner 0 at 11337.166 177.479 399.437"
+corner5 = "centre 11337.19 177.46 400.31 kind 0 corner 0 at 11337.166 177.479 399.437"
+corner6 = "centre 11337.53 177.47 399.24 kind 0 corner 1 at 11337.384 177.458 399.472"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10349 corner 1"
+corner2 = "centre 11337.18 177.46 400.75 kind 0 corner 2 at 11337.384 177.458 399.472"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10349 corner 1"
+corner2 = "centre 11337.29 177.47 400.17 kind 0 corner 3 at 11336.858 177.479 401.24"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10347 corner 1"
+corner2 = "centre 11335.71 177.16 391.92 kind 113 corner 1 at 11338.793 177.741 395.164"
+corner3 = "centre 11334.65 177.57 394.75 kind 107 corner 3 at 11338.793 177.741 395.164"
+corner4 = "centre 11343.28 176.81 394.6 kind 113 corner 1 at 11338.793 177.741 395.164"
+corner5 = "centre 11338.75 177.7 395.28 kind 107 corner 1 at 11338.637 177.729 395.574"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10347 corner 1"
+corner2 = "centre 11338.8 177.72 395.14 kind 107 corner 2 at 11338.803 177.577 395.137"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 11343.28 176.82 394.6 kind 113"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "centre 11339.76 176.9 392.62 kind 113 corner 2 at 11340.124 176.732 391.671"
+corner2 = "stage 75 face 10347 corner 0"
+corner3 = "stage 75 face 10367 corner 1"
+corner4 = "centre 11339.25 177.3 393.97 kind 114 corner 0 at 11339.397 177.008 393.579"
+corner5 = "stage 75 face 10363 corner 3"
+corner6 = "centre 11342.77 176.6 392.44 kind 113 corner 3 at 11340.124 176.564 391.671"
+corner7 = "centre 11340.2 177.6 391.47 kind 187 corner 3 at 11340.124 176.564 391.671"
+corner8 = "centre 11335.71 177.18 391.91 kind 113 corner 3 at 11340.266 176.634 391.297"
+corner9 = "centre 11343.28 176.82 394.6 kind 113 corner 0 at 11340.266 176.634 391.297"
+corner10 = "centre 11342.97 176.5 391.77 kind 113 corner 0 at 11340.266 176.634 391.297"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10347 corner 0"
+corner2 = "centre 11339.76 176.9 392.62 kind 113 corner 1 at 11339.397 177.008 393.579"
+corner3 = "centre 11339.43 177.23 393.49 kind 114 corner 1 at 11339.1 177.402 394.358"
+corner4 = "stage 75 face 10367 corner 0"
+corner5 = "centre 11342.77 176.64 392.44 kind 113 corner 1 at 11340.266 176.634 391.297"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 11339.94 176.83 392.15 kind 113 corner 2 at 11340.124 176.732 391.671"
+corner2 = "centre 11339.69 177.06 392.82 kind 114 corner 3 at 11339.1 177.501 394.358"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 11339.94 176.83 392.15 kind 113 corner 2 at 11340.124 176.732 391.671"
+corner2 = "centre 11339.94 176.87 392.15 kind 114 corner 2 at 11339.397 177.278 393.579"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10347 corner 0"
+corner2 = "centre 11339.94 176.83 392.15 kind 113 corner 3 at 11339.397 177.278 393.579"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10347 corner 0"
+corner2 = "centre 11340.12 176.69 391.67 kind 113 corner 0 at 11340.124 176.564 391.671"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10347 corner 0"
+corner2 = "centre 11337.22 176.7 387.92 kind 113 corner 1 at 11340.266 177.967 391.297"
+corner3 = "centre 11336.4 178.09 390.1 kind 174 corner 2 at 11340.266 177.967 391.297"
+corner4 = "centre 11340.33 178.05 391.14 kind 113 corner 2 at 11340.266 177.967 391.297"
+corner5 = "centre 11340.93 176.8 389.56 kind 113 corner 0 at 11340.266 177.967 391.297"
+corner6 = "centre 11341.37 176.71 388.39 kind 113 corner 2 at 11340.266 177.967 391.297"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10363 corner 1"
+corner2 = "centre 11336.4 179.39 390.1 kind 167 corner 2 at 11340.266 179.091 391.297"
+corner3 = "centre 11336.36 177.78 390.19 kind 174 corner 0 at 11340.266 179.091 391.297"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10365 corner 1"
+corner2 = "centre 11336.36 179.12 390.19 kind 167 corner 0 at 11340.266 180.188 391.297"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10354 corner 1"
+corner2 = "centre 11332.79 177.78 400.09 kind 134 corner 1 at 11336.236 178.159 401.88"
+corner3 = "centre 11332.48 178.15 400.53 kind 107 corner 3 at 11336.236 178.159 401.88"
+corner4 = "centre 11339.97 178.07 403.34 kind 113 corner 2 at 11336.236 178.159 401.88"
+corner5 = "centre 11332.11 178.37 401.5 kind 107 corner 3 at 11336.213 178.203 401.939"
+corner6 = "centre 11339.56 178.3 404.41 kind 113 corner 2 at 11336.213 178.203 401.939"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10354 corner 1"
+corner2 = "centre 11332.48 178.15 400.52 kind 107 corner 1 at 11336.213 178.203 401.939"
+corner3 = "centre 11339.98 178.07 403.32 kind 113 corner 0 at 11336.213 178.203 401.939"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 11339.57 178.29 404.38 kind 113"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10355 corner 0"
+corner2 = "centre 11335.9 178.36 402.77 kind 113 corner 0 at 11335.969 178.446 402.58"
+corner3 = "centre 11335.71 178.46 403.27 kind 114 corner 2 at 11335.824 178.25 402.96"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10355 corner 0"
+corner2 = "centre 11335.86 178.4 402.86 kind 113 corner 3 at 11335.824 178.25 402.96"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 10355 corner 0"
+corner2 = "centre 11335.86 178.49 402.86 kind 113 corner 2 at 11335.969 178.175 402.58"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "centre 11332.12 178.36 401.47 kind 107 corner 1 at 11335.42 178.616 404.021"
+corner2 = "stage 75 face 10355 corner 0"
+corner3 = "stage 75 face 10359 corner 2"
+corner4 = "stage 75 face 10366 corner 2"
+corner5 = "centre 11335.82 178.59 402.96 kind 113 corner 0 at 11335.824 178.589 402.96"
+corner6 = "centre 11335.71 178.57 403.27 kind 114 corner 0 at 11335.824 178.589 402.96"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 11332.12 178.36 401.47 kind 107 corner 1 at 11335.42 178.616 404.021"
+corner2 = "centre 11335.72 178.6 403.23 kind 113 corner 1 at 11335.824 178.589 402.96"
+corner3 = "centre 11335.57 178.58 403.62 kind 114 corner 2 at 11335.824 178.589 402.96"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 11332.12 178.36 401.47 kind 107 corner 1 at 11335.42 178.616 404.021"
+corner2 = "centre 11335.62 178.6 403.49 kind 113 corner 2 at 11335.824 178.589 402.96"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 11332.12 178.36 401.47 kind 107 corner 1 at 11335.42 178.616 404.021"
+corner2 = "centre 11335.52 178.61 403.76 kind 113 corner 3 at 11335.824 178.589 402.96"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "centre 11331.76 179.37 402.44 kind 175 corner 1 at 11335.42 180.217 404.021"
+corner2 = "stage 75 face 10359 corner 0"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 289 corner 0"
+corner2 = "stage 75 face 335 corner 2"
+corner3 = "centre 11157.72 177.34 745.02 kind 198 corner 3 at 11155.858 177.341 746.295"
+corner4 = "stage 75 face 290 corner 3"
+corner5 = "centre 11154.72 177.55 746.1 kind 107 corner 2 at 11155.827 177.331 745.585"
+corner6 = "centre 11151.9 177.62 743.22 kind 107 corner 0 at 11155.791 177.333 745.602"
+corner7 = "centre 11155.71 177.31 741.23 kind 198 corner 2 at 11155.791 177.333 745.602"
+corner8 = "centre 11154.29 177.56 746.3 kind 107 corner 0 at 11154.948 177.553 745.996"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 289 corner 0"
+corner2 = "stage 75 face 335 corner 3"
+corner3 = "centre 11154.86 177.55 746.43 kind 107 corner 0 at 11155.791 177.333 745.602"
+corner4 = "centre 11157.86 177.34 745.17 kind 198 corner 1 at 11155.791 177.333 745.602"
+corner5 = "centre 11154.65 177.51 746.52 kind 107 corner 2 at 11154.948 177.302 745.996"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 290 corner 2"
+corner2 = "stage 75 face 289 corner 1"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 290 corner 0"
+corner2 = "stage 75 face 335 corner 0"
+corner3 = "centre 11158.01 177.34 745.49 kind 198 corner 2 at 11159.891 177.341 744.26"
+corner4 = "stage 75 face 291 corner 3"
+corner5 = "centre 11155.86 177.31 741.55 kind 198 corner 0 at 11159.346 177.333 743.941"
+corner6 = "centre 11158.8 177.31 739.61 kind 107 corner 2 at 11159.346 177.333 743.941"
+corner7 = "centre 11160.86 177.33 743.41 kind 107 corner 1 at 11159.346 177.333 743.941"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 290 corner 0"
+corner2 = "stage 75 face 335 corner 1"
+corner3 = "centre 11157.94 177.34 745.56 kind 198 corner 0 at 11159.346 177.333 743.941"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 291 corner 2"
+corner2 = "stage 75 face 290 corner 1"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 291 corner 0"
+corner2 = "centre 11158.87 177.31 739.76 kind 107 corner 0 at 11162.098 177.333 742.655"
+corner3 = "centre 11160.54 177.52 738.7 kind 113 corner 2 at 11162.098 177.333 742.655"
+corner4 = "centre 11160.93 177.33 743.56 kind 107 corner 0 at 11162.098 177.333 742.655"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 301 corner 3"
+corner2 = "centre 11160.61 177.52 738.67 kind 113 corner 0 at 11162.94 177.771 742.261"
+corner3 = "centre 11160.95 178.66 738.49 kind 174 corner 2 at 11162.94 177.771 742.261"
+corner4 = "centre 11163.61 179.09 741.95 kind 113 corner 2 at 11162.94 177.771 742.261"
+corner5 = "centre 11163.97 178.44 741.78 kind 113 corner 2 at 11162.94 177.771 742.261"
+corner6 = "centre 11163.61 177.81 737.1 kind 113 corner 2 at 11162.94 177.771 742.261"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 301 corner 1"
+corner2 = "centre 11161.07 178.55 738.44 kind 174 corner 0 at 11162.94 179.604 742.261"
+corner3 = "centre 11160.95 180.25 738.49 kind 167 corner 2 at 11162.94 179.604 742.261"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 303 corner 1"
+corner2 = "centre 11161.07 180.28 738.44 kind 167 corner 0 at 11162.94 180.958 742.261"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 11150.68 180.26 747.35 kind 168"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 11150.68 178.84 747.35 kind 174"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 289 corner 3"
+corner2 = "centre 11149.32 177.93 744.55 kind 107 corner 2 at 11149.934 177.967 748.339"
+corner3 = "centre 11152.05 177.62 743.54 kind 107 corner 2 at 11151.546 177.967 747.586"
+corner4 = "centre 11151.83 178.36 747.45 kind 113 corner 3 at 11151.163 177.812 747.765"
+corner5 = "centre 11150.72 178.4 747.97 kind 113 corner 2 at 11151.163 177.812 747.765"
+corner6 = "centre 11150.05 178.61 748.28 kind 113 corner 2 at 11150.274 177.812 748.18"
+corner7 = "centre 11153.06 179.22 746.88 kind 107 corner 2 at 11153.63 177.656 746.612"
+corner8 = "centre 11155.01 177.56 746.75 kind 107 corner 1 at 11153.63 177.656 746.612"
+corner9 = "centre 11155.01 177.52 746.75 kind 107 corner 3 at 11153.63 177.499 746.612"
+corner10 = "centre 11153.06 179.15 746.88 kind 188 corner 2 at 11153.63 177.499 746.612"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 289 corner 3"
+corner2 = "centre 11150.25 177.91 744.12 kind 107 corner 0 at 11151.546 177.967 747.586"
+corner3 = "centre 11151.34 178.41 747.68 kind 113 corner 3 at 11150.274 177.812 748.18"
+corner4 = "centre 11153.06 179.28 746.88 kind 107 corner 3 at 11152.496 177.825 747.142"
+corner5 = "centre 11152.45 178.38 747.17 kind 113 corner 2 at 11152.496 177.668 747.142"
+corner6 = "centre 11153.06 179.24 746.88 kind 188 corner 3 at 11152.496 177.668 747.142"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 289 corner 3"
+corner2 = "centre 11146.15 178.68 746.19 kind 113 corner 0 at 11149.934 178.879 748.339"
+corner3 = "centre 11148.81 179.09 744.8 kind 174 corner 3 at 11149.934 178.879 748.339"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 315 corner 0"
+corner2 = "centre 11148.81 180.32 744.8 kind 168 corner 3 at 11149.934 179.775 748.339"
+corner3 = "centre 11149.73 178.84 744.37 kind 174 corner 1 at 11149.934 179.775 748.339"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 75 face 322 corner 0"
+corner2 = "centre 11149.73 180.56 744.37 kind 168 corner 1 at 11149.934 180.792 748.339"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 302 corner 2"
+corner2 = "stage 76 face 363 corner 0"
+corner3 = "centre 10167.48 177.67 649.4 kind 196 corner 0 at 10163.695 177.662 651.941"
+corner4 = "centre 10164.04 177.89 647.4 kind 133 corner 1 at 10163.695 177.662 651.941"
+corner5 = "centre 10165.38 177.66 653.04 kind 198 corner 2 at 10163.695 177.662 651.941"
+corner6 = "centre 10161.83 177.88 651.21 kind 133 corner 3 at 10163.695 177.662 651.941"
+corner7 = "centre 10164.71 177.66 652.91 kind 198 corner 2 at 10163.507 177.662 652.306"
+corner8 = "centre 10165.87 177.66 653.55 kind 198 corner 0 at 10163.507 177.662 652.306"
+corner9 = "centre 10161.79 177.88 651.31 kind 133 corner 2 at 10163.507 177.662 652.306"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 302 corner 2"
+corner2 = "stage 76 face 363 corner 2"
+corner3 = "centre 10165.35 177.66 653.11 kind 198 corner 0 at 10163.507 177.662 652.306"
+corner4 = "centre 10161.8 177.88 651.28 kind 133 corner 1 at 10163.507 177.662 652.306"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 301 corner 2"
+corner2 = "stage 76 face 363 corner 1"
+corner3 = "centre 10169.66 177.67 650.66 kind 107 corner 0 at 10167.247 177.662 653.776"
+corner4 = "centre 10167.45 177.67 649.47 kind 196 corner 1 at 10167.247 177.662 653.776"
+corner5 = "centre 10167.54 177.64 654.3 kind 107 corner 2 at 10167.247 177.662 653.776"
+corner6 = "centre 10165.36 177.66 653.09 kind 198 corner 3 at 10167.247 177.662 653.776"
+corner7 = "centre 10165.89 177.66 653.52 kind 198 corner 2 at 10167.059 177.662 654.14"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 301 corner 2"
+corner2 = "stage 76 face 363 corner 3"
+corner3 = "centre 10167.49 177.64 654.41 kind 107 corner 0 at 10166.944 177.562 654.362"
+corner4 = "centre 10165.31 177.66 653.2 kind 198 corner 1 at 10167.059 177.662 654.14"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "centre 10168.21 177.81 654.75 kind 107 corner 2 at 10168.985 177.727 655.102"
+corner2 = "centre 10171.32 177.94 651.63 kind 107 corner 0 at 10168.136 177.662 654.235"
+corner3 = "centre 10169.61 177.67 650.77 kind 107 corner 1 at 10168.136 177.662 654.235"
+corner4 = "centre 10167.55 177.89 658.44 kind 107 corner 2 at 10168.136 177.662 654.235"
+corner5 = "centre 10167.52 177.66 654.37 kind 107 corner 3 at 10168.136 177.662 654.235"
+corner6 = "centre 10166.68 177.94 658.28 kind 107 corner 3 at 10168.136 177.662 654.235"
+corner7 = "stage 76 face 301 corner 3"
+corner8 = "stage 76 face 316 corner 3"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 10168.21 177.81 654.75 kind 107 corner 2 at 10168.985 177.727 655.102"
+corner2 = "centre 10167.73 177.68 654.59 kind 107 corner 1 at 10167.833 177.662 654.822"
+corner3 = "centre 10166.89 177.96 658.5 kind 107 corner 1 at 10168.985 178.224 655.102"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 71
+place = "first"
+corner1 = "centre 10169.59 178.5 655.32 kind 242 corner 3 at 10168.985 177.727 655.102"
+corner2 = "centre 10168.21 177.81 654.75 kind 107 corner 0 at 10168.985 178.224 655.102"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 301 corner 3"
+corner2 = "centre 10168.21 177.69 654.75 kind 107 corner 1 at 10167.434 177.774 654.39"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 301 corner 3"
+corner2 = "centre 10168.6 177.67 654.92 kind 107 corner 3 at 10167.434 177.512 654.39"
+
+[[entry]]
+kind = 20    # Move corners
+join = 71
+dx = -1609
+dy = 0
+dz = -543
+corner1 = "made corners kI98koUI_JUC1gEIugGCATYAAbgE0QsrAAIMzgZI2AIBqAFKCQAEFLcGXksFLBppTQMAANQBUAUsGGkBBYYErgKDAUwB"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 301 corner 3"
+corner2 = "centre 10171.94 178.2 652.19 kind 202 corner 0 at 10169.053 178.195 654.996"
+corner3 = "centre 10171.73 178.73 652.06 kind 241 corner 2 at 10169.053 178.195 654.996"
+corner4 = "centre 10171.13 177.95 651.71 kind 107 corner 1 at 10169.053 178.195 654.996"
+corner5 = "centre 10167.36 177.9 658.52 kind 107 corner 3 at 10169.053 178.195 654.996"
+corner6 = "centre 10168.29 178.17 659.16 kind 107 corner 0 at 10169.053 178.195 654.996"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 316 corner 1"
+corner2 = "centre 10171.71 178.62 652.09 kind 241 corner 0 at 10169.053 179.383 654.996"
+corner3 = "centre 10171.94 179.26 652.19 kind 242 corner 2 at 10169.053 179.383 654.996"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 318 corner 0"
+corner2 = "centre 10172.16 178.73 652.31 kind 241 corner 0 at 10169.497 179.382 655.225"
+corner3 = "centre 10171.93 179.21 652.21 kind 242 corner 0 at 10169.497 179.382 655.225"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 300 corner 2"
+corner2 = "centre 10175.15 178.07 653.95 kind 279 corner 0 at 10169.497 178.195 655.225"
+corner3 = "centre 10172.43 178.68 652.43 kind 241 corner 2 at 10169.497 178.195 655.225"
+corner4 = "centre 10171.93 178.09 652.21 kind 202 corner 1 at 10169.497 178.195 655.225"
+corner5 = "centre 10171.06 178.31 655.9 kind 279 corner 0 at 10169.497 178.195 655.225"
+corner6 = "centre 10171.89 178.26 656.27 kind 279 corner 2 at 10169.497 178.195 655.225"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 318 corner 2"
+corner2 = "stage 76 face 300 corner 3"
+corner3 = "centre 10172.4 178.12 661.9 kind 202 corner 2 at 10173.089 178.507 656.792"
+corner4 = "centre 10171.42 178.32 656.05 kind 279 corner 2 at 10173.089 178.507 656.792"
+corner5 = "centre 10172.26 178.27 656.42 kind 279 corner 1 at 10173.089 178.507 656.792"
+corner6 = "centre 10172.05 178.19 656.33 kind 202 corner 0 at 10173.089 178.507 656.792"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 300 corner 2"
+corner2 = "centre 10171.42 178.18 656.05 kind 279 corner 0 at 10173.089 178.091 656.792"
+corner3 = "centre 10171.42 178.12 656.05 kind 202 corner 2 at 10173.089 177.943 656.792"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 300 corner 2"
+corner2 = "centre 10170.8 178.19 655.78 kind 202 corner 3 at 10171.005 178.045 655.867"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 300 corner 2"
+corner2 = "centre 10170.69 178.24 655.73 kind 202 corner 1 at 10171.005 178.272 655.867"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "centre 10175.92 178.05 658.47 kind 202 corner 2 at 10176.913 177.762 659.192"
+corner2 = "stage 76 face 290 corner 0"
+corner3 = "stage 76 face 292 corner 2"
+corner4 = "centre 10172.86 178.13 662.14 kind 202 corner 3 at 10174.929 178.547 657.742"
+corner5 = "centre 10175.43 178.15 658 kind 279 corner 0 at 10174.929 178.547 657.742"
+corner6 = "centre 10175.88 178.22 658.33 kind 279 corner 1 at 10174.929 178.547 657.742"
+corner7 = "centre 10171.78 178.05 661.62 kind 202 corner 3 at 10174.432 178.653 657.486"
+corner8 = "centre 10175.43 178.07 654.07 kind 279 corner 1 at 10176.438 177.916 658.521"
+corner9 = "centre 10195.42 177.85 665.63 kind 279 corner 0 at 10176.438 177.916 658.521"
+corner10 = "centre 10177.53 177.92 659.35 kind 279 corner 1 at 10176.438 177.916 658.521"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "centre 10175.92 178.05 658.47 kind 202 corner 2 at 10176.913 177.762 659.192"
+corner2 = "stage 76 face 290 corner 2"
+corner3 = "centre 10173.36 177.93 662.5 kind 202 corner 2 at 10174.432 178.653 657.486"
+corner4 = "centre 10176.09 177.89 658.49 kind 279 corner 1 at 10174.929 177.995 657.742"
+corner5 = "centre 10176.54 177.96 658.82 kind 279 corner 0 at 10176.438 177.916 658.521"
+corner6 = "centre 10177.65 177.88 659.52 kind 279 corner 3 at 10176.283 178.211 658.732"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 290 corner 0"
+corner2 = "centre 10175.92 178.05 658.47 kind 202 corner 1 at 10174.929 178.547 657.742"
+corner3 = "centre 10176.75 177.81 658.97 kind 279 corner 2 at 10176.438 177.916 658.521"
+corner4 = "centre 10176.7 177.91 659.04 kind 279 corner 2 at 10176.283 178.211 658.732"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 290 corner 0"
+corner2 = "centre 10176.42 177.86 658.83 kind 202 corner 3 at 10174.929 177.847 657.742"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 303 corner 2"
+corner2 = "centre 10164.01 177.89 647.47 kind 133 corner 0 at 10160.144 178.097 650.108"
+corner3 = "centre 10162.32 178.63 646.4 kind 240 corner 3 at 10160.144 178.097 650.108"
+corner4 = "centre 10161.77 178.1 646.06 kind 202 corner 1 at 10160.144 178.097 650.108"
+corner5 = "centre 10161.81 177.88 651.26 kind 133 corner 2 at 10160.144 178.097 650.108"
+corner6 = "centre 10161.8 177.88 651.29 kind 133 corner 3 at 10159.956 178.097 650.472"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 303 corner 2"
+corner2 = "centre 10161.8 177.88 651.29 kind 133 corner 0 at 10159.956 178.097 650.472"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 343 corner 0"
+corner2 = "centre 10162.31 178.63 646.43 kind 240 corner 1 at 10160.144 179.285 650.108"
+corner3 = "centre 10161.77 178.69 646.06 kind 242 corner 0 at 10160.144 179.285 650.108"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 341 corner 1"
+corner2 = "centre 10161.22 178.63 645.72 kind 240 corner 1 at 10159.7 179.285 649.878"
+corner3 = "centre 10161.76 178.63 646.09 kind 242 corner 2 at 10159.7 179.285 649.878"
+
+[[entry]]
+kind = 5     # Merge corners
+join = 75
+place = "first"
+corner1 = "stage 76 face 331 corner 3"
+corner2 = "centre 10161.76 178.1 646.09 kind 202 corner 0 at 10159.7 178.097 649.878"
+corner3 = "centre 10160.92 178.57 645.57 kind 240 corner 3 at 10159.7 178.097 649.878"
+corner4 = "centre 10158.63 178.34 644.21 kind 279 corner 1 at 10159.7 178.097 649.878"
+
+[[entry]]
+kind = 1     # Delete a face
+join = 71
+face = "centre 10166.89 177.84 658.5 kind 107"

@@ -1,0 +1,34 @@
+[[model]]
+name = "crate"
+title = "Test crate"
+pictures = ["checker"]
+hit = "shakes"
+reach = "outline"
+sound = 4
+
+[[model]]
+name = "cone"
+title = "Test traffic cone"
+pictures = ["stripes"]
+hit = "falls"
+reach = "centre"
+sound = 2
+
+[[model]]
+name = "sign"
+title = "Test sign board"
+pictures = ["stripes", "arrow"]
+hit = "solid"
+reach = "outline"
+sound = 1
+
+[[picture]]
+name = "arrow"
+
+[[picture]]
+name = "checker"
+
+[[picture]]
+name = "stripes"
+surface = "gravel"
+

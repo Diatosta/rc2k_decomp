@@ -11,6 +11,7 @@ use crate::hud::layout_common::{
 };
 use crate::hud::owner::Hud;
 use crate::hud::pen::Pen;
+use crate::hud::replaced::{Replaceable as Piece, shows};
 use crate::race::owner_frame::Frame;
 use rc2k_core::hud::pieces::{
     CAR_INFO, DRIVER_INFO, MAP_AREA, PACE_NOTES, PROGRESS_BAR, REV_COUNTER, has,
@@ -35,11 +36,11 @@ pub(super) fn layout_2(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
     let panel = *frame.panel.borrow();
     let [f1, f2] = [panel.hud_flags[0], panel.hud_flags[1]];
     begin_dials(hud);
-    if has(f1, MAP_AREA) {
+    if shows(f1, MAP_AREA, Piece::Minimap, 0) {
         dials::disc(frame, hud, pen, &dials::DISC_2A)?;
     }
     hud.block.texture = texture::DIAL_SECOND;
-    if has(f2, MAP_AREA) {
+    if shows(f2, MAP_AREA, Piece::Minimap, 1) {
         dials::disc(frame, hud, pen, &dials::DISC_2B)?;
     }
     keep(hud, Keep::Whole);
@@ -50,33 +51,35 @@ pub(super) fn layout_2(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
     }
     keep_layout(hud);
     white_opaque(hud, texture::ICONS);
-    icons::icons(frame, hud, pen, &icons::LAYOUT_2)?;
+    icons::icons(frame, hud, pen, &icons::LAYOUT_2, |view| {
+        crate::hud::replaced::is(Piece::StartLights, view)
+    })?;
     white_opaque(hud, texture::NEEDLES_AND_DIGITS);
-    if has(f1, CAR_INFO) {
+    if shows(f1, CAR_INFO, Piece::Gear, 0) {
         scaled(frame, hud, pen, 0x49, 7, upper(frame, 0xE8))?;
         let gear = gear_rect(hud, panel.view_a.gear);
         scaled(frame, hud, pen, gear, 0xD, upper(frame, 0xEF))?;
     }
-    if has(f2, CAR_INFO) {
+    if shows(f2, CAR_INFO, Piece::Gear, 1) {
         scaled(frame, hud, pen, 0x49, 7, 0x223)?;
         let gear = gear_rect(hud, panel.view_b.gear);
         scaled(frame, hud, pen, gear, 0xD, 0x22A)?;
     }
     let p = needle_sign(hud, panel.start_values[0]);
-    if has(f1, REV_COUNTER) {
+    if shows(f1, REV_COUNTER, Piece::RevCounter, 0) {
         scaled(frame, hud, pen, p, 0x19, upper(frame, 0xA3))?;
     }
     hud.block.texture = texture::SPRITES;
-    if has(f1, MAP_AREA) {
+    if shows(f1, MAP_AREA, Piece::Minimap, 0) {
         dials::map_cars(frame, hud, pen, &dials::DISC_2A, 0)?;
         scaled(frame, hud, pen, 0x5F, 0x2A7, upper(frame, 0xA3))?;
     }
     let p = needle_sign(hud, panel.start_values[1]);
-    if has(f2, REV_COUNTER) {
+    if shows(f2, REV_COUNTER, Piece::RevCounter, 1) {
         scaled(frame, hud, pen, p, 0x19, 0x1DE)?;
     }
     hud.block.texture = texture::SPRITES;
-    if has(f2, MAP_AREA) {
+    if shows(f2, MAP_AREA, Piece::Minimap, 1) {
         dials::map_cars(frame, hud, pen, &dials::DISC_2B, 1)?;
         scaled(frame, hud, pen, 0x5F, 0x2A7, 0x1DE)?;
     }
@@ -86,17 +89,17 @@ pub(super) fn layout_2(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
         keep_layout(hud);
     }
     hud.block.quad.colour = rc2k_core::hud::quads::WHITE;
-    if has(f1, PACE_NOTES) {
+    if shows(f1, PACE_NOTES, Piece::PaceNotes, 0) {
         draw_signs::draw_signs(frame, hud, pen, &draw_signs::LAYOUT_2A)?;
     }
-    if has(f2, PACE_NOTES) {
+    if shows(f2, PACE_NOTES, Piece::PaceNotes, 1) {
         draw_signs::draw_signs(frame, hud, pen, &draw_signs::LAYOUT_2B)?;
     }
     hud.block.texture = texture::NEEDLES_AND_DIGITS;
-    if has(f1, REV_COUNTER) {
+    if shows(f1, REV_COUNTER, Piece::RevCounter, 0) {
         dials::needle(frame, hud, pen, &dials::NEEDLE_2A)?;
     }
-    if has(f2, REV_COUNTER) {
+    if shows(f2, REV_COUNTER, Piece::RevCounter, 1) {
         dials::needle(frame, hud, pen, &dials::NEEDLE_2B)?;
     }
     let xs = [0x23, 0x37, 0x4B, 0x53, 0x67, 0x7B, 0x83, 0x97];
@@ -120,29 +123,47 @@ pub(super) fn layout_2(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Ref
             lower(frame, 0x16C),
         ),
     ];
-    for (flags, field, last, mark, sprites, time, y) in laps {
-        if !has(flags, DRIVER_INFO) {
-            continue;
+    for (view, (flags, field, last, mark, sprites, time, y)) in laps.into_iter().enumerate() {
+        if shows(flags, DRIVER_INFO, Piece::DriverPanel, view) {
+            if let Some(v) = field {
+                let d = time_digits(hud, v, 2);
+                sign(hud, v, 0, 1);
+                sprite(frame, hud, pen, d[4], 0x55, last[0])?;
+                sprite(frame, hud, pen, d[5], 0x81, last[1])?;
+            }
+            sprite(frame, hud, pen, mark, sprites[0], sprites[1])?;
         }
-        if let Some(v) = field {
-            let d = time_digits(hud, v, 2);
-            sign(hud, v, 0, 1);
-            sprite(frame, hud, pen, d[4], 0x55, last[0])?;
-            sprite(frame, hud, pen, d[5], 0x81, last[1])?;
+        if shows(flags, DRIVER_INFO, Piece::StageClock, view) {
+            sprite(frame, hud, pen, 0x4A, sprites[2], sprites[3])?;
+            let t = time;
+            lap_panel(frame, hud, pen, t, xs, y)?;
         }
-        sprite(frame, hud, pen, mark, sprites[0], sprites[1])?;
-        sprite(frame, hud, pen, 0x4A, sprites[2], sprites[3])?;
-        let t = time;
-        lap_panel(frame, hud, pen, t, xs, y)?;
     }
-    for (flags, field, y) in [
+    for (view, (flags, field, y)) in [
         (f1, panel.view_a.speed, upper(frame, 0x107)),
         (f2, panel.view_b.speed, 0x245),
-    ] {
-        if has(flags, CAR_INFO) {
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if shows(flags, CAR_INFO, Piece::Speed, view) {
             leading_time(frame, hud, pen, field, [0x43, 0x57, 0x6B], y)?;
         }
     }
+    if !crate::hud::replaced::progress_bar() {
+        bar_clocks(frame, hud, pen)?;
+    }
+    Ok(())
+}
+
+/// The four clocks on the progress bar's end caps. A mod's bar that replaces the game's is drawn
+/// over them, so they are drawn again after it (`hud::bar_clocks`).
+pub(super) fn bar_clocks(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
+    let panel = *frame.panel.borrow();
+    if crate::hud::replaced::splits() {
+        return Ok(());
+    }
+    let f1 = panel.hud_flags[0];
     let left = [8, 0x16, 0x23, 0x2A, 0x38, 0x45, 0x4C, 0x5A];
     let right = [0x2B7, 0x2C5, 0x2D2, 0x2D9, 0x2E7, 0x2F4, 0x2FB, 0x309];
     keep(hud, Keep::Bar);

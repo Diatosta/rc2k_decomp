@@ -23,7 +23,7 @@ pub(crate) mod unlock_texture;
 pub(crate) mod with_locked_texture;
 
 /// The most textures a pool holds.
-pub(crate) const MOST: u32 = 0x140;
+pub(crate) const MOST: u32 = crate::gfx::texture_upload::TEXTURES;
 /// The most levels a texture has.
 const LEVELS: u32 = 9;
 /// The texture number that means "none".

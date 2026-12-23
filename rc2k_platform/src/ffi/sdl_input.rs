@@ -295,8 +295,9 @@ pub fn attach_virtual_stick(
 }
 
 /// A virtual gamepad in SDL's standard layout (all its axes and buttons), attached as if
-/// plugged in: the touch screen's controls (`platform::touch`). Its id, or none.
-#[cfg(phone)]
+/// plugged in: the touch screen's controls (`platform::touch`) or the remote driver's stand-in
+/// gamepad. Its id, or none.
+#[cfg(any(phone, feature = "remote"))]
 pub fn attach_virtual_gamepad(
     vendor: u16,
     product: u16,
@@ -310,6 +311,7 @@ pub fn attach_virtual_gamepad(
         product_id: product,
         name: name.as_ptr(),
         // The game's rumble for this pad goes to the phone's motor (`platform::ffi::vibrate`).
+        #[cfg(phone)]
         Rumble: Some(phone_rumble),
         ..SDL_VirtualJoystickDesc::default()
     };
@@ -506,6 +508,93 @@ pub fn push_key_event(scancode: SDL_Scancode, down: bool) {
         };
         event.key.scancode = scancode;
         event.key.down = down;
+        event.key.r#mod = held_modifiers(scancode, down);
+        // The key's own code, which the debug window's keys are read from.
+        event.key.key = SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false);
+        SDL_PushEvent(&raw mut event);
+    }
+}
+
+/// The modifier keys a remote driver holds down, as SDL's key events carry them (a key pushed on
+/// the queue has none of its own): updated by the modifier key being pressed or released.
+#[cfg(feature = "remote")]
+fn held_modifiers(scancode: SDL_Scancode, down: bool) -> SDL_Keymod {
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static HELD: AtomicU16 = AtomicU16::new(0);
+    let bit = match scancode {
+        SDL_SCANCODE_LSHIFT => SDL_KMOD_LSHIFT.0,
+        SDL_SCANCODE_RSHIFT => SDL_KMOD_RSHIFT.0,
+        SDL_SCANCODE_LCTRL => SDL_KMOD_LCTRL.0,
+        SDL_SCANCODE_RCTRL => SDL_KMOD_RCTRL.0,
+        SDL_SCANCODE_LALT => SDL_KMOD_LALT.0,
+        SDL_SCANCODE_RALT => SDL_KMOD_RALT.0,
+        _ => 0,
+    };
+    if down {
+        HELD.fetch_or(bit, Ordering::Relaxed);
+    } else {
+        HELD.fetch_and(!bit, Ordering::Relaxed);
+    }
+    SDL_Keymod(HELD.load(Ordering::Relaxed))
+}
+
+/// Text typed at the window, pushed on SDL's event queue as a keyboard's text event (what a field
+/// of the debug window takes its characters from). The text is leaked: SDL reads it later.
+#[cfg(feature = "remote")]
+pub fn push_text_event(text: &str) {
+    let Ok(text) = CString::new(text) else {
+        return;
+    };
+    // SAFETY: as `push_key_event`; the text lives on, so the pointer the event holds stays valid.
+    unsafe {
+        let mut event: SDL_Event = std::mem::zeroed();
+        event.r#type = SDL_EVENT_TEXT_INPUT.0;
+        event.text.text = text.into_raw().cast_const();
+        SDL_PushEvent(&raw mut event);
+    }
+}
+
+/// The mouse moved to the window's place `x`, `y`, pushed on SDL's event queue.
+#[cfg(feature = "remote")]
+pub fn push_mouse_motion_event(x: f32, y: f32) {
+    // SAFETY: as `push_key_event`.
+    unsafe {
+        let mut event: SDL_Event = std::mem::zeroed();
+        event.r#type = SDL_EVENT_MOUSE_MOTION.0;
+        event.motion.x = x;
+        event.motion.y = y;
+        SDL_PushEvent(&raw mut event);
+    }
+}
+
+/// The mouse wheel turned by `notches` (positive: away from the user), pushed on SDL's event queue.
+#[cfg(feature = "remote")]
+pub fn push_mouse_wheel_event(notches: f32) {
+    // SAFETY: as `push_key_event`.
+    unsafe {
+        let mut event: SDL_Event = std::mem::zeroed();
+        event.r#type = SDL_EVENT_MOUSE_WHEEL.0;
+        event.wheel.y = notches;
+        SDL_PushEvent(&raw mut event);
+    }
+}
+
+/// A mouse button (1 left, 2 middle, 3 right) pressed or released at the window's place `x`, `y`,
+/// pushed on SDL's event queue.
+#[cfg(feature = "remote")]
+pub fn push_mouse_button_event(button: u8, down: bool, x: f32, y: f32) {
+    // SAFETY: as `push_key_event`.
+    unsafe {
+        let mut event: SDL_Event = std::mem::zeroed();
+        event.r#type = if down {
+            SDL_EVENT_MOUSE_BUTTON_DOWN.0
+        } else {
+            SDL_EVENT_MOUSE_BUTTON_UP.0
+        };
+        event.button.button = button;
+        event.button.down = down;
+        event.button.x = x;
+        event.button.y = y;
         SDL_PushEvent(&raw mut event);
     }
 }

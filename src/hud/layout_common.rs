@@ -58,7 +58,7 @@ pub fn sign(hud: &mut Hud, value: u32, plus: u32, minus: u32) -> u32 {
 }
 
 /// A clock panel: the time `t` (digits from 0x18), its sign 0x22 / 0x23, then its
-/// rectangles (`panels::clock_rects`) at `xs`, row `y`.
+/// sprites (`panels::clock_sprites`: M:SS.hh, or MM:SS from ten minutes) at `xs`, row `y`.
 pub(super) fn clock_panel(
     frame: &Frame,
     hud: &mut Hud,
@@ -69,14 +69,15 @@ pub(super) fn clock_panel(
 ) -> Result<(), Refused> {
     time_digits(hud, t, panels::CLOCK_BASE);
     sign(hud, t, 0x22, 0x23);
-    for (rect, x) in panels::clock_rects(t).into_iter().zip(xs) {
+    let (sprites, count) = panels::clock_sprites(t, xs);
+    for (rect, x) in sprites.into_iter().take(count) {
         sprite(frame, hud, pen, rect, x, y)?;
     }
     Ok(())
 }
 
 /// A split-time panel: the time `t` (digits from 0xC, sign 0 / 1), then its rectangles
-/// (`panels::lap_rects`) at `xs`, row `y`.
+/// (`panels::lap_sprites`: MM:SS.hh, or H:MM:SS from an hour on) at `xs`, row `y`.
 pub(super) fn lap_panel(
     frame: &Frame,
     hud: &mut Hud,
@@ -87,7 +88,8 @@ pub(super) fn lap_panel(
 ) -> Result<(), Refused> {
     time_digits(hud, t, panels::LAP_BASE);
     sign(hud, t, 0, 1);
-    for (rect, x) in panels::lap_rects(t).into_iter().zip(xs) {
+    let (sprites, count) = panels::lap_sprites(t, xs);
+    for (rect, x) in sprites.into_iter().take(count) {
         sprite(frame, hud, pen, rect, x, y)?;
     }
     Ok(())

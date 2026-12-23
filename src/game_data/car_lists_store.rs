@@ -158,6 +158,14 @@ impl CarLists {
 mod image_bytes_tests {
     use super::*;
 
+    /// The secret cars' starting list is the one the programs' car records name as secret.
+    #[test]
+    fn the_secret_list_is_the_one_car_records_mark() {
+        let marked = rc2k_core::menu::car_lists::SECRET_CARS.map(|n| n as usize);
+        assert_eq!(SECRET_CARS[..marked.len()], marked);
+        assert_eq!(SECRET_CARS[marked.len()], END);
+    }
+
     /// The record's whole bytes, as a checksum: a wrong dword in a row shows here.
     #[test]
     fn the_car_lists_keep_the_bytes_of_the_image() {

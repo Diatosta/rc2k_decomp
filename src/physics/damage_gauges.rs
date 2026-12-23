@@ -39,6 +39,26 @@ fn hold_at(damage: &DamageModel, at: &mut f32) {
 /// The damage gauges' step: each gauge raised by its rate times this step's shares and hit
 /// figures, then held 0 ..= `gauge_top`.
 pub fn steps(car: &mut Car, damage: &mut DamageModel, work: &RaceWork) {
+    // A course of several stages wears the car at the share of one stage's (`race::course_rules`),
+    // and a race a program started may make this car stand more or less than it does
+    // (`programs::race_setup`): each gauge's rise in the step is divided by the two together.
+    let divisor = rc2k_core::race::course_rules::car_divisor(
+        crate::race::course_rules::wear_divisor(),
+        crate::programs::race_setup::durability(work.current_car as usize),
+    );
+    steps_divided(car, damage, work, divisor);
+}
+
+/// The step with each gauge's rise divided by `divisor` (none: the step's own arithmetic and
+/// nothing more).
+fn steps_divided(car: &mut Car, damage: &mut DamageModel, work: &RaceWork, divisor: Option<f32>) {
+    let share = divisor.map(|divisor| {
+        let mut before = [0.0; WORN_GAUGES];
+        for (kept, gauge) in before.iter_mut().zip(worn_gauges(car)) {
+            *kept = *gauge;
+        }
+        (before, divisor)
+    });
     raise(damage, &mut car.engine_damage, |g| {
         add_product(damage.gauge_rates[0], damage.gauge_step, g)
     });
@@ -307,6 +327,17 @@ pub fn steps(car: &mut Car, damage: &mut DamageModel, work: &RaceWork) {
             g,
         )
     });
+    if let Some((before, divisor)) = share {
+        for (gauge, before) in worn_gauges(car).zip(before) {
+            *gauge = rc2k_core::race::course_rules::gauge_after_held(
+                before,
+                *gauge,
+                divisor,
+                damage.gauge_low,
+                damage.gauge_top,
+            );
+        }
+    }
     gauge_totals(car, damage);
     if damage.drive_kind == 0 {
         car.turbo_damage = 0.0;
@@ -516,8 +547,93 @@ fn gauge_totals(car: &mut Car, m: &mut DamageModel) {
     );
 }
 
+/// How many gauges `worn_gauges` gives.
+const WORN_GAUGES: usize = 11 + 9 + 4 + 6 + 4 + 4;
+
+/// The gauges the step raises with wear and hits (not the totals worked from them).
+fn worn_gauges(car: &mut Car) -> impl Iterator<Item = &mut f32> {
+    [
+        &mut car.engine_damage,
+        &mut car.exhaust_damage,
+        &mut car.turbo_damage,
+        &mut car.cooling_damage,
+        &mut car.clutch_damage,
+        &mut car.differential_damage,
+        &mut car.body_hit_damage,
+        &mut car.electrics_damage,
+        &mut car.steering_damage,
+        &mut car.brake_wear_a,
+        &mut car.brake_wear_b,
+    ]
+    .into_iter()
+    .chain(car.gear_wear.iter_mut())
+    .chain(car.wheel_hit_damage.iter_mut())
+    .chain(car.light_damage.iter_mut())
+    .chain(car.suspension_damage.iter_mut())
+    .chain(car.tyre_wears.iter_mut())
+}
+
 #[cfg(test)]
 mod reference_vectors_tests;
 
 #[cfg(test)]
 mod plain_matches_x87_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_worn_gauge_is_kept() {
+        let mut car = Car::new();
+        assert_eq!(worn_gauges(&mut car).count(), WORN_GAUGES);
+    }
+
+    /// The worn gauges after one step of a car in gear that is hit on its front left, the rise
+    /// of each divided by `divisor`.
+    fn after_a_hit(divisor: Option<f32>) -> Vec<f32> {
+        let mut car = Car::new();
+        let mut damage = DamageModel::new();
+        let work = RaceWork::new();
+        damage.drive_kind = 1;
+        damage.gear = 2;
+        damage.hit_side = 1;
+        damage.hit_size = 5.0;
+        steps_divided(&mut car, &mut damage, &work, divisor);
+        worn_gauges(&mut car).map(|gauge| *gauge).collect()
+    }
+
+    #[test]
+    fn a_durable_car_takes_a_share_of_the_steps_wear_and_hits_and_a_fragile_one_more() {
+        use rc2k_core::race::course_rules::car_divisor;
+        let own = after_a_hit(None);
+        assert!(
+            own.iter().filter(|gauge| **gauge > 0.0).count() > 10,
+            "the hit and the step's wear raise many gauges: {own:?}"
+        );
+        // The car as it is on a course of one stage: no divisor, so the step's own bits.
+        assert_eq!(car_divisor(None, 1000), None);
+        // Twice as durable: every gauge (they start at 0) rises by half; half as durable: by
+        // twice, and no further than the gauge's top.
+        let top = DamageModel::new().gauge_top;
+        assert!(
+            own.iter().any(|gauge| *gauge > 0.0 && gauge * 2.0 < top)
+                && own.iter().any(|gauge| gauge * 2.0 > top),
+            "some gauges stay below the top when doubled and some would pass it: {own:?}"
+        );
+        let durable = after_a_hit(car_divisor(None, 2000));
+        let fragile = after_a_hit(car_divisor(None, 500));
+        for ((own, durable), fragile) in own.iter().zip(&durable).zip(&fragile) {
+            assert_eq!(*durable, own / 2.0);
+            assert_eq!(*fragile, (own * 2.0).min(top));
+        }
+        // The least durability: what the step raises at all is gone, held at the gauge's top.
+        let gone = after_a_hit(car_divisor(None, 1));
+        for (own, gone) in own.iter().zip(&gone) {
+            assert!((0.0..=top).contains(gone), "{gone}");
+            if *own >= 0.1 {
+                assert_eq!(*gone, top);
+            }
+        }
+    }
+}

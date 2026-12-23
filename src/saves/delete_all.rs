@@ -101,7 +101,7 @@ pub fn choose(o: Owners<'static>) -> Result<(), Refused> {
     } else {
         id::DELETE_FAILED
     };
-    crate::error_dialog::notice(&crate::error_dialog::text_with(said, ""));
+    crate::notices::notice(&crate::notices::text_with(said, ""));
     o.system.session.flags.quitting.set(true);
     Ok(())
 }

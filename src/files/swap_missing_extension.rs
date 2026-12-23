@@ -1,5 +1,6 @@
-//! If a path ends in `.png` or `.avi` and there
-//! is no such file, changes the ending to `.pcx` or `.mpg`, in place. Paths of fewer than five
+//! If a path ends in `.png` or `.avi` and there is no such file but one of the same name ending
+//! in `.pcx` or `.mpg`, changes the ending to that, in place. With neither there the path stays
+//! as the game names the file, which is what an error about it then says. Paths of fewer than five
 //! characters are left alone, and so is every other ending (also `.pcx`, `.mpg` and upper case).
 //! Refuses what `text_length` and `file_exists` refuse.
 
@@ -19,8 +20,12 @@ pub fn swap_missing_extension(at: &dyn TextPlace) -> Result<Vec<u8>, BadInput> {
     };
     if !file_exists(&text)? {
         let n = text.len() - 4;
-        at.write_text_at(n, partner, "a path's ending")?;
-        text[n..].copy_from_slice(partner);
+        let mut other = text.clone();
+        other[n..].copy_from_slice(partner);
+        if file_exists(&other)? {
+            at.write_text_at(n, partner, "a path's ending")?;
+            text = other;
+        }
     }
     Ok(text)
 }

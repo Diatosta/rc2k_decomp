@@ -56,7 +56,7 @@ fn draw_stage_best_and_fastest(
         let best = Holder {
             nation: times.head.nation,
             name: HeldText::Held(name),
-            car: times.head.car,
+            car: crate::gfx::results_glyphs::row_car(times.head.car),
             figure: times.head.key,
         };
         let held = record
@@ -67,7 +67,7 @@ fn draw_stage_best_and_fastest(
             name: HeldText::Held(
                 record.holder_text(&system.records().stage_tables(), RecordHolder::Fastest)?,
             ),
-            car: held.car,
+            car: crate::gfx::results_glyphs::row_car(held.car),
             figure: held.speed,
         };
         rc2k_core::screens::stage_panel::records(
@@ -107,8 +107,11 @@ pub fn draw_rally_stage_info(
         o,
         gfx,
         record,
+        // The arcade's set is the second group.
+        1,
         true,
         crate::gfx::typefaces::fonts::TIME,
+        &rc2k_core::screens::stage_panel::StagePageView::STAGES_OWN,
         canvas,
     )?;
     let times = crate::screens::stage_panel::best_of(

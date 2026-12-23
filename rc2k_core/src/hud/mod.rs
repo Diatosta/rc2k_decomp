@@ -3,6 +3,7 @@
 pub mod anchor;
 pub mod batch;
 pub mod disc;
+pub mod drivers;
 pub mod icons;
 pub mod panels;
 pub mod pieces;

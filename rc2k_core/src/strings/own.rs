@@ -26,6 +26,69 @@ pub(crate) fn is_own(id: u32) -> bool {
     (FIRST..=LAST).contains(&id)
 }
 
+/// The first and last id of a text a mod gives (the name of a rally it adds): the program makes
+/// them at start from the mods in force, so they have no file.
+pub const MOD_FIRST: u32 = 0x2200;
+pub const MOD_LAST: u32 = 0x22FF;
+/// The id of the name of the mods' arcade level the level choice's mods' item stands for (after the
+/// room for the rallies' and their drives' names): a rally's own name, or a rally of drives' name
+/// and the drive's number.
+pub const MOD_LEVEL_NAME: u32 = MOD_FIRST + 0xF8;
+/// The id of the name of the rally made for a program's race from its list of stages (after the
+/// six level names): the name of the program's mod, while the race lasts.
+pub const MOD_MADE_RALLY_NAME: u32 = MOD_FIRST + 0xFE;
+
+/// The first and last id of a text a mod's new car has: the car in slot `34 + k` of the cars in
+/// force has its name at `MOD_CAR_FIRST + k`.
+pub const MOD_CAR_FIRST: u32 = 0x2300;
+/// The first id of the seven lines of the description of the new car in slot `34 + k`:
+/// `MOD_CAR_DESCRIPTION + 7 * k` and the six after it (after the room for the names).
+pub const MOD_CAR_DESCRIPTION: u32 = MOD_CAR_FIRST + 0x20;
+pub const MOD_CAR_LAST: u32 = 0x23FF;
+
+/// The first id of the names of the stages a mod adds, six to a rally (the rally at place `k` of
+/// the rallies in force has its stage `n`'s at `MOD_STAGE_NAME_FIRST + 6 * k + n`), room for every
+/// rally the mods may add (`mods::switch::MOST_RALLIES`).
+pub const MOD_STAGE_NAME_FIRST: u32 = 0x2400;
+/// The last id of the names of a mod's stages.
+pub const MOD_STAGE_NAME_LAST: u32 = MOD_STAGE_NAME_FIRST + 6 * 256 - 1;
+/// The first and last id of a text of a game screen a mod's program shows: the program's words
+/// for the game's items it labels while the screen is open (in the player's language), none when
+/// no such screen is.
+pub const PROGRAM_SCREEN_FIRST: u32 = MOD_STAGE_NAME_LAST + 1;
+pub const PROGRAM_SCREEN_LAST: u32 = PROGRAM_SCREEN_FIRST + 0xF;
+/// The label of a program's review's first item, which goes on to the program's next race.
+pub const PROGRAM_REVIEW_NEXT: u32 = PROGRAM_SCREEN_FIRST;
+/// The label of a program's review's last item, which leaves it.
+pub const PROGRAM_REVIEW_LEAVE: u32 = PROGRAM_SCREEN_FIRST + 1;
+/// The stages a rally lists: the names' ids of one rally are this many.
+const STAGE_NAMES_A_RALLY: u32 = 6;
+
+/// The id of the name of stage `stage` (from 0) of the rally at `rally` of the rallies in force:
+/// the name its mod's stage gives it. None past the room.
+pub fn mod_stage_name_id(rally: usize, stage: usize) -> Option<u32> {
+    let (rally, stage) = (u32::try_from(rally).ok()?, u32::try_from(stage).ok()?);
+    (stage < STAGE_NAMES_A_RALLY && rally < 256)
+        .then(|| MOD_STAGE_NAME_FIRST + rally * STAGE_NAMES_A_RALLY + stage)
+}
+
+/// The rally and the stage (both from 0) a stage name's id (`mod_stage_name_id`) is of.
+pub fn mod_stage_name_place(id: u32) -> Option<(usize, usize)> {
+    let offset = id.checked_sub(MOD_STAGE_NAME_FIRST)?;
+    (id <= MOD_STAGE_NAME_LAST).then_some((
+        (offset / STAGE_NAMES_A_RALLY) as usize,
+        (offset % STAGE_NAMES_A_RALLY) as usize,
+    ))
+}
+
+/// Whether `id` is a mod's text.
+pub fn is_mod_text(id: u32) -> bool {
+    (MOD_FIRST..=MOD_LAST).contains(&id)
+        || (MOD_CAR_FIRST..=MOD_CAR_LAST).contains(&id)
+        || (MOD_STAGE_NAME_FIRST..=MOD_STAGE_NAME_LAST).contains(&id)
+        || (PROGRAM_SCREEN_FIRST..=PROGRAM_SCREEN_LAST).contains(&id)
+}
+
 /// A page's text ids.
 pub mod id {
     use super::FIRST;
@@ -93,6 +156,14 @@ pub mod id {
     pub const PASSWORD_WRONG: u32 = FIRST + 0xD4;
     /// The answer to hosting on a port another program holds ("{}" is the port's number).
     pub const PORT_IN_USE: u32 = FIRST + 0xD5;
+    /// The notice that Steam has taken the controller (Steam Input is on for the application
+    /// network play runs as).
+    pub const STEAM_INPUT: u32 = FIRST + 0xD6;
+    /// The connection list's line on why Steam is not listed: no Steam client runs; Valve's
+    /// library is missing ("{}" is its file); it did not start ("{}" is the library's reason).
+    pub const STEAM_NOT_RUNNING: u32 = FIRST + 0x80;
+    pub const STEAM_NO_LIBRARY: u32 = FIRST + 0x81;
+    pub const STEAM_FAILED: u32 = FIRST + 0x82;
     /// The lobby's answers to the host's kick command: not the host, no such player, put out,
     /// could not be put out (4 ids).
     pub const KICK_ANSWERS: u32 = FIRST + 0xA0;
@@ -111,6 +182,10 @@ pub mod id {
     pub const FULL_SCREEN: u32 = FIRST + 0xE3;
     pub const BORDERLESS: u32 = FIRST + 0xE4;
     pub const CUSTOM: u32 = FIRST + 0xE5;
+    /// The graphics page's video card row where the 3D runs on the software rasteriser, and
+    /// where no card can be listed.
+    pub const GPU_SOFTWARE: u32 = FIRST + 0x1F4;
+    pub const GPU_AUTOMATIC: u32 = FIRST + 0x1F5;
     /// The advanced page's row for frames drawn between the ticks.
     pub const SMOOTH_FRAMES: u32 = FIRST + 0xB9;
     /// The advanced page's row for the controls a loaded saved game brings.
@@ -120,6 +195,8 @@ pub mod id {
     pub const AUTO_SAVE_REPLAYS: u32 = FIRST + 0x1D0;
     pub const AUTO_SAVE_PROGRESS: u32 = FIRST + 0x1D1;
     pub const AUTO_PAGE: u32 = FIRST + 0x1D2;
+    /// The load screen's pages after the Auto page: the saved states of the mods' programs.
+    pub const MODS_SAVES_PAGE: u32 = FIRST + 0x194;
     /// The advanced page's row for saving after every stage.
     pub const SAVE_EVERY_STAGE: u32 = FIRST + 0x1B9;
     /// The advanced page's button to its second part, and the second part's to the first.
@@ -183,6 +260,15 @@ pub mod id {
     /// The notice of a kept file (options, best times, settings) that is damaged and was not
     /// used: the game goes on with its defaults ("{}" the file's name).
     pub const DAMAGED_FILE: u32 = FIRST + 0x14D;
+    /// The notice of a kept file (options, best times, the mods' records) that could not be
+    /// written: the game goes on ("{}" the file's name).
+    pub const NOT_SAVED: u32 = FIRST + 0x8B;
+    /// The error that ends the game for a file of the game that is not there ("{}" the file).
+    pub const MISSING_FILE: u32 = FIRST + 0x83;
+    /// The notice that the graphics card was lost and the renderer made again on it ("{}" the
+    /// card's name), and the error that ends the game when it is lost for good ("{}" why).
+    pub const GPU_REMADE: u32 = FIRST + 0x84;
+    pub const GPU_LOST: u32 = FIRST + 0x85;
     /// The dialog's way back to the main menu, and the notices of a picture, a sound, a film
     /// and a replay that could not be used ("{}" what it was), and of a player dropped from a
     /// network session ("{}" the player).
@@ -243,6 +329,16 @@ pub mod id {
     pub const RENDER_ENCODER_FAILED: u32 = FIRST + 0x179;
     pub const RENDER_ENCODER_REDONE: u32 = FIRST + 0x17A;
     pub const RENDER_SOUND_FAILED: u32 = FIRST + 0x17B;
+    /// The question asked before a render with no `ffmpeg` (its title; its text, "{}" the
+    /// megabytes a second of the replay takes; how to get `ffmpeg` on Linux, Windows and macOS;
+    /// the button that saves the pictures anyway) and the progress panel's name for that sink.
+    pub const RENDER_PICTURES_TITLE: u32 = FIRST + 0x1ED;
+    pub const RENDER_PICTURES_ASK: u32 = FIRST + 0x1EE;
+    pub const RENDER_INSTALL_LINUX: u32 = FIRST + 0x1EF;
+    pub const RENDER_INSTALL_WINDOWS: u32 = FIRST + 0x1F0;
+    pub const RENDER_INSTALL_MAC: u32 = FIRST + 0x1F1;
+    pub const RENDER_PICTURES_SAVE: u32 = FIRST + 0x1F2;
+    pub const RENDER_SINK_PICTURES: u32 = FIRST + 0x1F3;
     /// The lead-in of the dialog that goes back to the main menu ("{}" the trouble).
     pub const BACK_TO_MENU: u32 = FIRST + 0xFF;
     /// The save code page (`save_code`): its texts follow each other from the options menu's
@@ -311,6 +407,190 @@ pub mod id {
     pub const DELETE_FAILED: u32 = FIRST + 0x1A6;
     /// The advanced page's row (phones) that opens the share sheet with the program's log.
     pub const SHARE_LOG: u32 = FIRST + 0x1A7;
+    /// The advanced page's row (where the debug UI is) that opens the stage editor's list of stages.
+    pub const STAGE_EDITOR: u32 = FIRST + 0x1A8;
+    /// The stage editor's list of stages: its title and the entry that makes a new stage.
+    pub const STAGE_LIST_TITLE: u32 = FIRST + 0x1A9;
+    pub const STAGE_LIST_NEW: u32 = FIRST + 0x1AA;
+    /// The notice that a course a mod's program built could not be kept on disk ("{}" the file
+    /// and why): it is built again at the next start.
+    pub const BUILD_NOT_KEPT: u32 = FIRST + 0x1AB;
+    /// The stage editor's list of stages: the word before a stage of a refused mod, which is opened
+    /// to be put right.
+    pub const STAGE_LIST_REPAIR: u32 = FIRST + 0x1AC;
+    /// A refused mod's page: the row that opens a stage of it in the stage editor ("{}" the stage),
+    /// and the help line.
+    pub const MODS_REPAIR: u32 = FIRST + 0x1AD;
+    pub const MODS_REPAIR_HELP: u32 = FIRST + 0x1AE;
+    /// The help line of the page of a refused mod with nothing the stage editor can open.
+    pub const MODS_REFUSED_HELP: u32 = FIRST + 0x1AF;
+    /// The mods' page (the options menu's last item before back): the item's name and the page's
+    /// title, the page selector of the list, the label of each row, the words for a refused mod and one whose folder is gone, the line
+    /// when there is none, and what the keys do.
+    pub const MODS_BUTTON: u32 = FIRST + 0x1C0;
+    pub const MODS_MORE: u32 = FIRST + 0x1C1;
+    pub const MODS_ROW: u32 = FIRST + 0x1C2;
+    pub const MODS_REFUSED: u32 = FIRST + 0x1C3;
+    pub const MODS_MISSING: u32 = FIRST + 0x1C4;
+    /// Safe mode (`--no-mods`): the word for a mod's state on the page, the notice at start, and
+    /// the refusal of switching a mod or opening what needs mods.
+    pub const MODS_SAFE: u32 = FIRST + 0x25;
+    pub const SAFE_MODE_NOTICE: u32 = FIRST + 0x26;
+    pub const SAFE_MODE_REFUSED: u32 = FIRST + 0x27;
+    pub const MODS_NONE: u32 = FIRST + 0x1C5;
+    pub const MODS_HELP: u32 = FIRST + 0x1C6;
+    /// What the keys do on a mod's settings page (the page of a mod that offers settings).
+    pub const MODS_SETTINGS_HELP: u32 = FIRST + 0x1CB;
+    /// The replay viewer's button that opens the window saying which mods the replay was made with,
+    /// and the name it shows when it has the highlight.
+    /// The mods of a network game: the question the player is asked when the host plays with mods
+    /// they have not ("{}" the mods, each with its size, a line each), the notice that the game
+    /// was not joined ("{}" why), the line shown while the mods come ("{}" how much), and the
+    /// lobby's line of the session's mods ("{}" their ids) and the same for none.
+    pub const NET_MODS_ASK: u32 = FIRST + 0x1C9;
+    pub const NET_MODS_NOT_JOINED: u32 = FIRST + 0x1CA;
+    pub const NET_MODS_TAKING: u32 = FIRST + 0x1CC;
+    pub const NET_MODS_LOBBY: u32 = FIRST + 0x1CD;
+    pub const NET_MODS_NONE: u32 = FIRST + 0x1CE;
+    /// The last line of the question's list: the mods' size in all ("{}").
+    pub const NET_MODS_TOTAL: u32 = FIRST + 0x195;
+    /// Why the game was not joined, for the notice's "{}": a mod ("{}" its id) too big to send,
+    /// the mods more in all ("{}" their size) than is taken from one host, the player's "no"
+    /// ("{}" the mods' ids), a host that told nothing of its mods, a mod ("{}" its id) the host
+    /// does not send, the connection lost ("{}" nothing, or the transport's reason in brackets
+    /// after a space), the mods not come in time, and the player's Escape while they came.
+    pub const NET_MODS_TOO_BIG: u32 = FIRST + 0x196;
+    pub const NET_MODS_TOO_MANY: u32 = FIRST + 0x197;
+    pub const NET_MODS_DECLINED: u32 = FIRST + 0x198;
+    pub const NET_MODS_NOT_TOLD: u32 = FIRST + 0x199;
+    pub const NET_MODS_NOT_SENT: u32 = FIRST + 0x19A;
+    pub const NET_MODS_LOST: u32 = FIRST + 0x19B;
+    pub const NET_MODS_LATE: u32 = FIRST + 0x19C;
+    pub const NET_MODS_NOT_TAKEN: u32 = FIRST + 0x19D;
+    /// Two more reasons: the game was started without mods and the host plays with some ("{}"
+    /// their ids), and a mod of the host's that cannot be used on this machine ("{}" the mod and
+    /// why, as the mods' page words a mod's refusal).
+    pub const NET_MODS_SAFE_MODE: u32 = FIRST + 0x19E;
+    pub const NET_MODS_UNUSABLE: u32 = FIRST + 0x19F;
+    pub const NET_PROGRAM_COURSE: u32 = FIRST + 0x183;
+    pub const NET_RACE_CALLED_OFF: u32 = FIRST + 0x184;
+    pub const NET_COURSE_HOST_NOT_BUILT: u32 = FIRST + 0x185;
+    pub const NET_COURSE_NOT_BUILT: u32 = FIRST + 0x186;
+    pub const NET_COURSE_DIFFERS: u32 = FIRST + 0x187;
+    pub const NET_COURSE_TOO_FAR: u32 = FIRST + 0x188;
+    /// The mods' page's rows that add a mod from a zip or a folder and remove one (the next mod chosen), the row's name
+    /// while removing, and the line that says what Enter does then; the notices and questions of adding and removing ("{}" is
+    /// the reason, the folder, the versions, the mod or the mods).
+    /// The mods' page's row that makes a new mod and its form's words: the title, the line over the
+    /// rows, the rows' labels, the line under the program's row, and the notices after ("{}" is the
+    /// mod's folder, its project's folder, the reason).
+    pub const MODS_NEW: u32 = FIRST + 0x04;
+    pub const MODS_NEW_TITLE: u32 = FIRST + 0x05;
+    pub const MODS_NEW_HELP: u32 = FIRST + 0x06;
+    pub const MODS_NEW_ID: u32 = FIRST + 0x07;
+    pub const MODS_NEW_NAME: u32 = FIRST + 0x08;
+    pub const MODS_NEW_PROGRAM: u32 = FIRST + 0x09;
+    pub const MODS_NEW_PROGRAM_HELP: u32 = FIRST + 0x0A;
+    pub const MODS_NEW_MAKE: u32 = FIRST + 0x0B;
+    pub const MODS_NEW_MADE: u32 = FIRST + 0x0C;
+    pub const MODS_NEW_PROJECT: u32 = FIRST + 0x0D;
+    pub const MODS_NEW_FAILED: u32 = FIRST + 0x0E;
+    pub const MODS_ADD: u32 = FIRST + 0x1E4;
+    pub const MODS_ADD_FOLDER: u32 = FIRST + 0x1E5;
+    pub const MODS_REMOVE: u32 = FIRST + 0x1E6;
+    pub const MODS_REMOVE_CANCEL: u32 = FIRST + 0x1D3;
+    pub const MODS_REMOVE_HINT: u32 = FIRST + 0x1D4;
+    pub const MODS_BUSY: u32 = FIRST + 0x1D5;
+    pub const MODS_RESCAN: u32 = FIRST + 0x1D6;
+    pub const MODS_NOT_ADDED: u32 = FIRST + 0x1D7;
+    pub const MODS_REPLACE_ASK: u32 = FIRST + 0x1D8;
+    pub const MODS_REMOVE_ASK: u32 = FIRST + 0x1D9;
+    pub const MODS_REMOVE_NEEDED: u32 = FIRST + 0x1E7;
+    pub const MODS_REMOVE_FAILED: u32 = FIRST + 0x1E8;
+    /// A mod's page: the row that opens its HUD pieces, the HUD page's help line, and the names of a
+    /// piece's size and its two shifts.
+    pub const MODS_HUD: u32 = FIRST + 0x1E9;
+    pub const MODS_HUD_HELP: u32 = FIRST + 0x1EA;
+    pub const MODS_HUD_SIZE: u32 = FIRST + 0x1DE;
+    pub const MODS_HUD_ACROSS: u32 = FIRST + 0x1DF;
+    pub const MODS_HUD_DOWN: u32 = FIRST + 0x1E0;
+    /// The button that opens the part of the mods' page with the actions (new, add, look again, remove).
+    pub const MODS_ACTIONS: u32 = FIRST + 0x1E1;
+    /// The mods' page selector: the places shown and the count ("{}-{} of {}").
+    pub const MODS_RANGE: u32 = FIRST + 0x1BF;
+    /// A mod's page, on a mod that draws HUD: the value of the HUD pieces row ("{}" of "{}" shown)
+    /// and the help line that says what the row opens.
+    pub const MODS_HUD_COUNT: u32 = FIRST + 0x1E2;
+    pub const MODS_SETTINGS_HELP_HUD: u32 = FIRST + 0x1E3;
+    /// A mod's page, on a mod whose program adds menu entries: the row that opens them, its value
+    /// ("{}" entries) and the help line of the page of the entries.
+    pub const MODS_MENU: u32 = FIRST + 0x1F6;
+    pub const MODS_MENU_COUNT: u32 = FIRST + 0x1F7;
+    pub const MODS_MENU_HELP: u32 = FIRST + 0x1F8;
+    /// A mod's page, on a mod whose texts are not in the player's language: the line that says
+    /// which language they are shown in ("{}" the language's code).
+    pub const MODS_TEXTS_IN: u32 = FIRST + 0x1BB;
+    /// The stage page of a mod's rally of one drive: what the best time and top speed rows say when no
+    /// drive has been recorded, and the line that names the drive's stages when the rally has no
+    /// description of its own.
+    pub const DRIVE_NO_RECORD: u32 = FIRST + 0x1F9;
+    pub const DRIVE_STAGES: u32 = FIRST + 0x1FA;
+    /// The stage page of a stage run in a look or a rain or snow given in place of its own: what
+    /// the weather line says of it (`race::look_words`), each a short sentence of its own.
+    pub const CONDITIONS_DAY: u32 = FIRST + 0x14E;
+    pub const CONDITIONS_DUSK: u32 = FIRST + 0x14F;
+    pub const CONDITIONS_NIGHT: u32 = FIRST + 0x150;
+    pub const CONDITIONS_FOG: u32 = FIRST + 0x151;
+    pub const CONDITIONS_DRY: u32 = FIRST + 0x152;
+    pub const CONDITIONS_LIGHT_RAIN: u32 = FIRST + 0x153;
+    pub const CONDITIONS_RAIN: u32 = FIRST + 0x154;
+    pub const CONDITIONS_HEAVY_RAIN: u32 = FIRST + 0x155;
+    pub const CONDITIONS_LIGHT_SNOW: u32 = FIRST + 0x156;
+    pub const CONDITIONS_SNOW: u32 = FIRST + 0x157;
+    pub const CONDITIONS_HEAVY_SNOW: u32 = FIRST + 0x158;
+    /// The panel the stage page shows while the course of a stage whose course a program builds
+    /// is built for its map.
+    pub const STAGE_PAGE_BUILDING: u32 = FIRST + 0x1FB;
+    /// A mod's page: the button that sets every value of the mod back to its default, and the
+    /// question it asks (its title and text).
+    pub const MODS_DEFAULTS: u32 = FIRST + 0x1FC;
+    pub const MODS_DEFAULTS_TITLE: u32 = FIRST + 0x1FD;
+    pub const MODS_DEFAULTS_ASK: u32 = FIRST + 0x1FE;
+    /// The notice of a mod's picture the game cannot hold ("{}" the mod, the picture and why).
+    pub const MOD_PICTURE_LOST: u32 = FIRST + 0x1FF;
+    /// The notice of a mod that is on with parts of its files left out, which no longer fit what
+    /// they go with ("{}" the mod).
+    pub const MOD_PARTS_LEFT_OUT: u32 = FIRST + 0x1BC;
+    /// The question before an older replay is watched whose mods that change play are not
+    /// installed, so not known to be unused by its race ("{}" the mods).
+    pub const REPLAY_MODS_UNCHECKED: u32 = FIRST + 0x1BD;
+    /// In that question, a mod the race had that is installed with other files ("{}" the mod's
+    /// name, the version the replay names, the version here).
+    pub const REPLAY_MOD_CHANGED: u32 = FIRST + 0x1B2;
+    /// In that question, a mod the race had that is not here ("{}" its name, its version).
+    pub const REPLAY_MOD_NOT_HERE: u32 = FIRST + 0x1B3;
+    /// In that question, a course a mod's program builds that is not the one the race was
+    /// driven on ("{}" the mod's name).
+    pub const REPLAY_COURSE_DIFFERS: u32 = FIRST + 0x1B4;
+    /// The notice of a course a mod's program built with no map of its own though it should have
+    /// one ("{}" the mod, the course and the program's reason).
+    pub const COURSE_NO_MAP: u32 = FIRST + 0x1B1;
+    /// A mod's car choice (`PickCar`): what Enter on a car that may not be chosen says when the
+    /// program gave no reason.
+    pub const PICKER_REFUSED: u32 = FIRST + 0x1B7;
+    /// A mod program's page: what the keys do (the help line under the rows), the line that names
+    /// the mod the page is the program of ("{}" the mod's name) and the button to the next rows of
+    /// a page that has more than fit.
+    pub const PAGE_HELP: u32 = FIRST + 0x22;
+    pub const PAGE_MOD: u32 = FIRST + 0x23;
+    pub const PAGE_MORE: u32 = FIRST + 0x24;
+    /// The line that names the mods whose edits a built course includes ("Built with the edits
+    /// of:"), and the words "stage" and "stages" after a mod's name in it.
+    pub const BUILT_EDITS: u32 = FIRST + 0x1EB;
+    pub const BUILT_EDITS_STAGE: u32 = FIRST + 0x1EC;
+    pub const BUILT_EDITS_STAGES: u32 = FIRST + 0x1CF;
+    pub const VIEWER_MODS: u32 = FIRST + 0x1C7;
+    pub const VIEWER_TIP_MODS: u32 = FIRST + 0x1C8;
     /// The error dialog's last line on a touch screen, where a tap on a way chooses it.
     pub const DIALOG_KEYS_TOUCH: u32 = FIRST + 0x1B0;
     /// The replay viewer's names of its buttons, shown when the highlight moves to one: the 28
@@ -349,6 +629,10 @@ pub const KEYS: &[(&str, u32)] = &[
     ("network.password_prompt", id::PASSWORD_PROMPT),
     ("network.password_wrong", id::PASSWORD_WRONG),
     ("network.port_in_use", id::PORT_IN_USE),
+    ("network.steam_input", id::STEAM_INPUT),
+    ("network.steam_not_running", id::STEAM_NOT_RUNNING),
+    ("network.steam_no_library", id::STEAM_NO_LIBRARY),
+    ("network.steam_failed", id::STEAM_FAILED),
     ("network.left_race", id::LEFT_RACE),
     ("network.host_left", id::HOST_LEFT),
     ("button_icons", id::BUTTON_ICONS),
@@ -364,6 +648,7 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.auto_save_replays", id::AUTO_SAVE_REPLAYS),
     ("advanced.auto_save_progress", id::AUTO_SAVE_PROGRESS),
     ("saves.auto_page", id::AUTO_PAGE),
+    ("saves.mods_page", id::MODS_SAVES_PAGE),
     ("advanced.more", id::ADVANCED_MORE),
     ("advanced.first", id::ADVANCED_FIRST),
     ("split_screen.three", id::SPLIT_THREE),
@@ -379,6 +664,8 @@ pub const KEYS: &[(&str, u32)] = &[
     ("graphics.full_screen", id::FULL_SCREEN),
     ("graphics.borderless", id::BORDERLESS),
     ("graphics.custom", id::CUSTOM),
+    ("graphics.gpu_software", id::GPU_SOFTWARE),
+    ("graphics.gpu_automatic", id::GPU_AUTOMATIC),
     ("lobby.save_replay", id::SAVE_REPLAY),
     ("lobby.settings", id::LOBBY_SETTINGS),
     ("lobby.replay_not_saved", id::REPLAY_NOT_SAVED),
@@ -430,6 +717,13 @@ pub const KEYS: &[(&str, u32)] = &[
     ("viewer.render_encoder_failed", id::RENDER_ENCODER_FAILED),
     ("viewer.render_encoder_redone", id::RENDER_ENCODER_REDONE),
     ("viewer.render_sound_failed", id::RENDER_SOUND_FAILED),
+    ("viewer.render_pictures_title", id::RENDER_PICTURES_TITLE),
+    ("viewer.render_pictures_ask", id::RENDER_PICTURES_ASK),
+    ("viewer.render_install_linux", id::RENDER_INSTALL_LINUX),
+    ("viewer.render_install_windows", id::RENDER_INSTALL_WINDOWS),
+    ("viewer.render_install_mac", id::RENDER_INSTALL_MAC),
+    ("viewer.render_pictures_save", id::RENDER_PICTURES_SAVE),
+    ("viewer.render_sink_pictures", id::RENDER_SINK_PICTURES),
     ("dialog.error", id::DIALOG_ERROR),
     ("dialog.notice", id::DIALOG_NOTICE),
     ("dialog.quit", id::DIALOG_QUIT),
@@ -440,6 +734,10 @@ pub const KEYS: &[(&str, u32)] = &[
     ("dialog.damaged_replay", id::DAMAGED_REPLAY),
     ("dialog.settings_reset", id::SETTINGS_RESET),
     ("dialog.damaged_file", id::DAMAGED_FILE),
+    ("dialog.not_saved", id::NOT_SAVED),
+    ("dialog.missing_file", id::MISSING_FILE),
+    ("dialog.gpu_remade", id::GPU_REMADE),
+    ("dialog.gpu_lost", id::GPU_LOST),
     ("dialog.main_menu", id::DIALOG_MENU),
     ("dialog.bad_picture", id::BAD_PICTURE),
     ("dialog.bad_sound", id::BAD_SOUND),
@@ -464,7 +762,135 @@ pub const KEYS: &[(&str, u32)] = &[
     ("advanced.no_gpu", id::NO_GPU),
     ("advanced.apply", id::APPLY),
     ("advanced.delete_data", id::DELETE_DATA),
+    ("advanced.mods_button", id::MODS_BUTTON),
+    ("advanced.mods_more", id::MODS_MORE),
+    ("advanced.mods_row", id::MODS_ROW),
+    ("advanced.mods_refused", id::MODS_REFUSED),
+    ("advanced.mods_missing", id::MODS_MISSING),
+    ("advanced.mods_none", id::MODS_NONE),
+    ("advanced.mods_safe", id::MODS_SAFE),
+    ("advanced.safe_mode_notice", id::SAFE_MODE_NOTICE),
+    ("advanced.build_not_kept", id::BUILD_NOT_KEPT),
+    ("advanced.safe_mode_refused", id::SAFE_MODE_REFUSED),
+    ("advanced.mods_help", id::MODS_HELP),
+    ("advanced.mods_settings_help", id::MODS_SETTINGS_HELP),
+    ("advanced.mods_new", id::MODS_NEW),
+    ("advanced.mods_new_title", id::MODS_NEW_TITLE),
+    ("advanced.mods_new_help", id::MODS_NEW_HELP),
+    ("advanced.mods_new_id", id::MODS_NEW_ID),
+    ("advanced.mods_new_name", id::MODS_NEW_NAME),
+    ("advanced.mods_new_program", id::MODS_NEW_PROGRAM),
+    ("advanced.mods_new_program_help", id::MODS_NEW_PROGRAM_HELP),
+    ("advanced.mods_new_make", id::MODS_NEW_MAKE),
+    ("advanced.mods_new_made", id::MODS_NEW_MADE),
+    ("advanced.mods_new_project", id::MODS_NEW_PROJECT),
+    ("advanced.mods_new_failed", id::MODS_NEW_FAILED),
+    ("advanced.mods_add", id::MODS_ADD),
+    ("advanced.mods_add_folder", id::MODS_ADD_FOLDER),
+    ("advanced.mods_remove", id::MODS_REMOVE),
+    ("advanced.mods_remove_cancel", id::MODS_REMOVE_CANCEL),
+    ("advanced.mods_remove_hint", id::MODS_REMOVE_HINT),
+    ("advanced.mods_busy", id::MODS_BUSY),
+    ("advanced.mods_rescan", id::MODS_RESCAN),
+    ("advanced.mods_not_added", id::MODS_NOT_ADDED),
+    ("advanced.mods_replace_ask", id::MODS_REPLACE_ASK),
+    ("advanced.mods_remove_ask", id::MODS_REMOVE_ASK),
+    ("advanced.mods_remove_needed", id::MODS_REMOVE_NEEDED),
+    ("advanced.mods_remove_failed", id::MODS_REMOVE_FAILED),
+    ("advanced.mods_hud", id::MODS_HUD),
+    ("advanced.mods_hud_help", id::MODS_HUD_HELP),
+    ("advanced.mods_hud_size", id::MODS_HUD_SIZE),
+    ("advanced.mods_hud_across", id::MODS_HUD_ACROSS),
+    ("advanced.mods_hud_down", id::MODS_HUD_DOWN),
+    ("advanced.mods_actions", id::MODS_ACTIONS),
+    ("advanced.mods_range", id::MODS_RANGE),
+    ("advanced.mods_hud_count", id::MODS_HUD_COUNT),
+    ("advanced.mods_menu", id::MODS_MENU),
+    ("advanced.mods_menu_count", id::MODS_MENU_COUNT),
+    ("advanced.mods_menu_help", id::MODS_MENU_HELP),
+    ("advanced.mods_texts_in", id::MODS_TEXTS_IN),
+    ("advanced.page_help", id::PAGE_HELP),
+    ("advanced.page_mod", id::PAGE_MOD),
+    ("advanced.page_more", id::PAGE_MORE),
+    ("stage_page.drive_no_record", id::DRIVE_NO_RECORD),
+    ("stage_page.drive_stages", id::DRIVE_STAGES),
+    ("stage_page.conditions_day", id::CONDITIONS_DAY),
+    ("stage_page.conditions_dusk", id::CONDITIONS_DUSK),
+    ("stage_page.conditions_night", id::CONDITIONS_NIGHT),
+    ("stage_page.conditions_fog", id::CONDITIONS_FOG),
+    ("stage_page.conditions_dry", id::CONDITIONS_DRY),
+    (
+        "stage_page.conditions_light_rain",
+        id::CONDITIONS_LIGHT_RAIN,
+    ),
+    ("stage_page.conditions_rain", id::CONDITIONS_RAIN),
+    (
+        "stage_page.conditions_heavy_rain",
+        id::CONDITIONS_HEAVY_RAIN,
+    ),
+    (
+        "stage_page.conditions_light_snow",
+        id::CONDITIONS_LIGHT_SNOW,
+    ),
+    ("stage_page.conditions_snow", id::CONDITIONS_SNOW),
+    (
+        "stage_page.conditions_heavy_snow",
+        id::CONDITIONS_HEAVY_SNOW,
+    ),
+    ("stage_page.building", id::STAGE_PAGE_BUILDING),
+    ("advanced.mods_defaults", id::MODS_DEFAULTS),
+    ("dialog.mods_defaults_title", id::MODS_DEFAULTS_TITLE),
+    ("dialog.mods_defaults_ask", id::MODS_DEFAULTS_ASK),
+    ("dialog.mod_picture_lost", id::MOD_PICTURE_LOST),
+    ("dialog.mod_parts_left_out", id::MOD_PARTS_LEFT_OUT),
+    ("dialog.replay_mods_unchecked", id::REPLAY_MODS_UNCHECKED),
+    ("dialog.replay_mod_changed", id::REPLAY_MOD_CHANGED),
+    ("dialog.replay_mod_not_here", id::REPLAY_MOD_NOT_HERE),
+    ("dialog.replay_course_differs", id::REPLAY_COURSE_DIFFERS),
+    ("dialog.course_no_map", id::COURSE_NO_MAP),
+    ("car_picker.refused", id::PICKER_REFUSED),
+    ("stage_page.built_edits", id::BUILT_EDITS),
+    ("stage_page.built_edits_stage", id::BUILT_EDITS_STAGE),
+    ("stage_page.built_edits_stages", id::BUILT_EDITS_STAGES),
+    (
+        "advanced.mods_settings_help_hud",
+        id::MODS_SETTINGS_HELP_HUD,
+    ),
+    ("network.mods_ask", id::NET_MODS_ASK),
+    ("network.mods_not_joined", id::NET_MODS_NOT_JOINED),
+    ("network.mods_taking", id::NET_MODS_TAKING),
+    ("network.mods_lobby", id::NET_MODS_LOBBY),
+    ("network.mods_none", id::NET_MODS_NONE),
+    ("network.mods_total", id::NET_MODS_TOTAL),
+    ("network.mods_too_big", id::NET_MODS_TOO_BIG),
+    ("network.mods_too_many", id::NET_MODS_TOO_MANY),
+    ("network.mods_declined", id::NET_MODS_DECLINED),
+    ("network.mods_not_told", id::NET_MODS_NOT_TOLD),
+    ("network.mods_not_sent", id::NET_MODS_NOT_SENT),
+    ("network.mods_lost", id::NET_MODS_LOST),
+    ("network.mods_late", id::NET_MODS_LATE),
+    ("network.mods_not_taken", id::NET_MODS_NOT_TAKEN),
+    ("network.mods_safe_mode", id::NET_MODS_SAFE_MODE),
+    ("network.mods_unusable", id::NET_MODS_UNUSABLE),
+    ("network.program_course", id::NET_PROGRAM_COURSE),
+    ("network.race_called_off", id::NET_RACE_CALLED_OFF),
+    (
+        "network.course_host_not_built",
+        id::NET_COURSE_HOST_NOT_BUILT,
+    ),
+    ("network.course_not_built", id::NET_COURSE_NOT_BUILT),
+    ("network.course_differs", id::NET_COURSE_DIFFERS),
+    ("network.course_too_far", id::NET_COURSE_TOO_FAR),
+    ("viewer.mods", id::VIEWER_MODS),
+    ("viewer.tip_mods", id::VIEWER_TIP_MODS),
     ("advanced.share_log", id::SHARE_LOG),
+    ("advanced.stage_editor", id::STAGE_EDITOR),
+    ("advanced.stage_list_title", id::STAGE_LIST_TITLE),
+    ("advanced.stage_list_new", id::STAGE_LIST_NEW),
+    ("advanced.stage_list_repair", id::STAGE_LIST_REPAIR),
+    ("advanced.mods_repair", id::MODS_REPAIR),
+    ("advanced.mods_repair_help", id::MODS_REPAIR_HELP),
+    ("advanced.mods_refused_help", id::MODS_REFUSED_HELP),
     ("dialog.delete", id::DELETE_ASK),
     ("dialog.delete_title", id::DELETE_TITLE),
     ("dialog.yes", id::DIALOG_YES),
@@ -769,6 +1195,32 @@ mod tests {
         assert_eq!(text(FIRST + 0xF0, None), None);
     }
 
+    /// Every character of every shipped text is one the fonts draw: none vanishes, and none was
+    /// turned into a `?` for lack of a place in Windows-1252.
+    #[test]
+    fn every_shipped_text_can_be_drawn() {
+        let mut problems = Vec::new();
+        for (name, text) in LANGUAGES {
+            let table: toml::Table = text.parse().unwrap();
+            let mut pairs = Vec::new();
+            flatten(&table, "", &mut pairs).unwrap();
+            for (key, value) in pairs {
+                let bytes = crate::files::ansi::ansi_bytes(&value);
+                if crate::files::ansi::ansi_text(&bytes) != value {
+                    problems.push(format!("{name} {key}: not in Windows-1252: {value:?}"));
+                }
+                let lacking: String = crate::strings::font_coverage::missing(&bytes)
+                    .iter()
+                    .map(|&code| crate::files::ansi::ansi_text(&[code]))
+                    .collect();
+                if !lacking.is_empty() {
+                    problems.push(format!("{name} {key}: no glyph for {lacking:?}"));
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
     #[test]
     fn a_language_is_found_by_its_name_in_any_case() {
         assert_eq!(for_language("PORTUGES").unwrap().unknown.len(), 0);
@@ -781,5 +1233,21 @@ mod tests {
     fn a_value_that_is_not_a_text_is_refused() {
         assert!(File::parse("axes = 3").is_err());
         assert!(File::parse("axes = ").is_err());
+    }
+
+    #[test]
+    fn a_stage_name_id_is_of_its_rally_and_its_place_in_it() {
+        assert_eq!(mod_stage_name_id(0, 0), Some(MOD_STAGE_NAME_FIRST));
+        assert_eq!(mod_stage_name_id(2, 3), Some(MOD_STAGE_NAME_FIRST + 15));
+        assert_eq!(mod_stage_name_id(255, 5), Some(MOD_STAGE_NAME_LAST));
+        assert_eq!(mod_stage_name_id(256, 0), None);
+        assert_eq!(mod_stage_name_id(0, 6), None);
+        for (rally, stage) in [(0, 0), (1, 5), (17, 2), (255, 5)] {
+            let id = mod_stage_name_id(rally, stage).unwrap();
+            assert!(is_mod_text(id));
+            assert_eq!(mod_stage_name_place(id), Some((rally, stage)));
+        }
+        assert_eq!(mod_stage_name_place(MOD_STAGE_NAME_FIRST - 1), None);
+        assert_eq!(mod_stage_name_place(MOD_STAGE_NAME_LAST + 1), None);
     }
 }

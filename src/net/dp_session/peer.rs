@@ -93,7 +93,7 @@ impl Session {
             .links
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(1, link);
+            .insert(1, Arc::new(link));
         let s = session.clone();
         std::thread::spawn(move || s.follow_host(reader, HOST_SILENCE));
         Ok(session)
@@ -170,20 +170,56 @@ impl Session {
                 Some(PINGS) => {
                     let Some(count) = r.u32() else { break };
                     let mut pings = HashMap::new();
+                    let mut trips = HashMap::new();
                     for _ in 0..count.min(CONNECTIONS_MOST as u32) {
-                        let (Some(machine), Some(ms)) = (r.u32(), r.u32()) else {
+                        let (Some(machine), Some(ms), Some(last)) = (r.u32(), r.u32(), r.u32())
+                        else {
                             break;
                         };
                         pings.insert(machine, ms);
+                        trips.insert(machine, last);
                     }
-                    self.lock().pings = pings;
+                    let mut s = self.lock();
+                    s.pings = pings;
+                    s.trips = trips;
+                }
+                Some(MODS) => {
+                    let Some(offer) = r.bytes() else { break };
+                    self.take_mods_offer(offer);
+                }
+                Some(MOD_DATA) => {
+                    let (Some(id), Some(total), Some(offset), Some(piece)) =
+                        (r.str(), r.u32(), r.u32(), r.bytes())
+                    else {
+                        break;
+                    };
+                    self.take_mod_piece(&id, total, offset, &piece);
+                }
+                Some(MOD_UNAVAILABLE) => {
+                    let Some(id) = r.str() else { break };
+                    self.take_mod_unavailable(&id);
+                }
+                Some(STAGE) => {
+                    let (Some(stage), Some(course)) = (r.str(), r.bytes()) else {
+                        break;
+                    };
+                    self.take_stage(stage, course);
                 }
                 // A kind this machine does not know is passed over.
                 Some(_) => {}
                 None => break,
             }
         }
+        if let Some(why) = stream.end_reason() {
+            crate::program_log::log(&format!("net: the host's connection ended: {why}"));
+            self.lock().lost_why = Some(why);
+        }
         self.lose();
+    }
+
+    /// A joined machine: why the host's connection ended, when its transport told.
+    pub fn lost_why(&self) -> Option<String> {
+        self.lock().lost_why.clone()
     }
 
     /// The host's connection ended: the session lost.

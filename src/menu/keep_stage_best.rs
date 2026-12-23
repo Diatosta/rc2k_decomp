@@ -19,6 +19,7 @@ pub fn keep_stage_best(
     data: &crate::game_data::owner::GameData,
 ) -> Result<(), Refused> {
     use rc2k_core::menu::bests;
+    // A stage of a mod's rally keeps it in its rally's own table, which the mods' records keep.
     let record = stage_record(menus, system)?;
     let p = current_player(menus, data)?;
     let figure = p.get().figure;
@@ -33,8 +34,11 @@ pub fn keep_stage_best(
     }
     name_player(&p.get())?;
     let (row, name) = crate::menu::standings::as_holder(&data.slots, &p.get())?;
-    record
-        .record_mut(&mut system.records().stage_tables_mut())?
-        .set_holder(Holder::TimeTrial, &row, &name);
+    record.keep_holder(
+        &mut system.records().stage_tables_mut(),
+        Holder::TimeTrial,
+        &row,
+        &name,
+    )?;
     Ok(())
 }

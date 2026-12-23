@@ -27,6 +27,23 @@ pub enum Seats {
     SplitFour,
 }
 
+impl Seats {
+    /// The seats of `players` (1 to 4) taking turns (`in_turn`) or sharing one split screen; none
+    /// for another number. One player is alone either way.
+    pub fn of(players: u32, in_turn: bool) -> Option<Seats> {
+        Some(match (players, in_turn) {
+            (1, _) => Seats::One,
+            (2, true) => Seats::Two,
+            (3, true) => Seats::Three,
+            (4, true) => Seats::Four,
+            (2, false) => Seats::Split,
+            (3, false) => Seats::SplitThree,
+            (4, false) => Seats::SplitFour,
+            _ => return None,
+        })
+    }
+}
+
 /// A starter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Starter {
@@ -52,14 +69,15 @@ impl Starter {
         }
     }
 
-    /// How the event's players take part (`menu::run_event_races`).
+    /// How the event's players take part (`menu::run_event_races`): a split screen of two (the
+    /// game's own), three or four (a program's series) is one race of all the players' cars.
     pub fn mode(self) -> EventKind {
         match self.seats {
             Seats::One => EventKind::ChampionshipOne,
-            Seats::Split => EventKind::ChampionshipSplit,
+            Seats::Split | Seats::SplitThree | Seats::SplitFour => EventKind::ChampionshipSplit,
             Seats::Two => EventKind::ChampionshipTwo,
-            Seats::Three | Seats::SplitThree => EventKind::ChampionshipThree,
-            Seats::Four | Seats::SplitFour => EventKind::ChampionshipFour,
+            Seats::Three => EventKind::ChampionshipThree,
+            Seats::Four => EventKind::ChampionshipFour,
         }
     }
 
@@ -287,5 +305,34 @@ mod tests {
         start(four, &mut log).unwrap();
         assert_eq!(log.steps.iter().filter(|s| *s == "TakeShownCar").count(), 1);
         assert!(!log.steps.contains(&"EventOver=1".to_string()));
+    }
+
+    #[test]
+    fn four_players_on_one_split_screen_choose_four_cars_and_race_one_split_race() {
+        let four = Starter {
+            championship: Championship::First,
+            seats: Seats::of(4, false).unwrap(),
+        };
+        assert_eq!(four.seats, Seats::SplitFour);
+        assert_eq!(
+            (four.players(), four.mode()),
+            (4, EventKind::ChampionshipSplit)
+        );
+        let mut log = Log::default();
+        start(four, &mut log).unwrap();
+        assert!(log.steps.contains(&"PlayerCount=4".to_string()));
+        assert_eq!(log.steps.iter().filter(|s| *s == "TakeShownCar").count(), 4);
+        assert!(log.steps.contains(&"EventMode=10".to_string()));
+    }
+
+    #[test]
+    fn the_seats_of_one_to_four_players_in_turn_or_on_a_split_screen() {
+        assert_eq!(Seats::of(1, false), Some(Seats::One));
+        assert_eq!(Seats::of(1, true), Some(Seats::One));
+        assert_eq!(Seats::of(2, false), Some(Seats::Split));
+        assert_eq!(Seats::of(3, true), Some(Seats::Three));
+        assert_eq!(Seats::of(3, false), Some(Seats::SplitThree));
+        assert_eq!(Seats::of(0, true), None);
+        assert_eq!(Seats::of(5, false), None);
     }
 }

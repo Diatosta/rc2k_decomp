@@ -17,6 +17,7 @@ pub mod locked;
 pub mod menus;
 pub mod message_box;
 pub mod notes;
+pub mod page_spots;
 pub mod page_values;
 pub mod panels;
 pub mod player_details;

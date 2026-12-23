@@ -12,6 +12,8 @@ pub enum Highlight {
     Button(u32),
     /// The "render to video" button under the rows.
     Render,
+    /// The "mods" button beside it.
+    Mods,
     /// A camera is being edited (the camera button's number, 1 ..= 4): the highlight stays on its
     /// button, but the keys do something else.
     Editing(u32),

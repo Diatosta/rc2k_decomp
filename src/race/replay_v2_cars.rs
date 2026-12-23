@@ -22,6 +22,8 @@ pub(super) fn cars_of_race(
     net: &Net,
     saves: &crate::saves::owner::Saves,
     data: &crate::game_data::owner::GameData,
+    menus: &crate::menu::owner::Menus,
+    stages: &crate::records::stages_store::StageTables,
 ) -> Extension {
     let view = race.shared.view();
     let cars = (view.race_cars as usize).clamp(1, MAX_CARS);
@@ -33,7 +35,12 @@ pub(super) fn cars_of_race(
     };
     let mut entries = Vec::with_capacity(cars);
     for car in 0..cars {
-        let kind = race.shared.vars().race_car_kinds[car];
+        let number = race.shared.vars().race_car_kinds[car];
+        // A car a mod adds is kept by its model and its content id.
+        let (kind, added) = match crate::race::active_cars::active().added_car(number) {
+            Some(added) => (added.car.model as u32, Some(added.id.clone())),
+            None => (number, None),
+        };
         let player = car < players;
         let (flags, name) = if player && network {
             let own = car as u32 == net.race_slot.player();
@@ -63,7 +70,12 @@ pub(super) fn cars_of_race(
                 format!("Computer {}", car + 1 - players).into_bytes(),
             )
         };
-        entries.push(CarEntry { kind, flags, name });
+        entries.push(CarEntry {
+            kind,
+            added,
+            flags,
+            name,
+        });
     }
     // The rivals the race ranks split times against, for a replay played back later.
     let rivals =
@@ -74,11 +86,45 @@ pub(super) fn cars_of_race(
         rc2k_core::race::replay_v2::LeagueTable {
             names: league.names,
             rows: league.rows,
+            // `physics::compare_split_times` compares a car with its own class's drives.
+            by_class: true,
         }
     };
-    Extension {
+    let mut ext = Extension {
         cars: entries,
+        // The mods are those the race needed, below.
+        mods: Vec::new(),
+        needed_only: true,
+        stage: crate::mods::stage_redirect::current().map(|s| s.content_id),
+        rally: crate::records::mod_rallies::rally_of_event(menus, stages),
+        program: crate::race::program_course::record(),
         rivals,
         league: Some(league),
+        play: crate::programs::race_setup::play_record(),
+        // The way the race drives its stage, which the viewer loads it in.
+        direction: Some(race.shared.vars().direction),
+        arcade: crate::race::arcade_level::record(&race.shared.vars()),
+        // Each car teleported in the race goes in as it is put (`drive::teleport`).
+        teleports: Vec::new(),
+    };
+    // Only the mods whose files or settings decided this race, by what it was set up with: an
+    // edit to another mod, or its being missing, does not stop the replay.
+    let uses = rc2k_core::mods::race_uses::Uses::of(&ext, race.shared.vars().stage_number);
+    ext.mods = crate::mods::needed_records(&uses);
+    ext
+}
+
+/// The number a replay's car has among the cars in force: its own for one of the game's, the
+/// place of the car a mod adds. Refused when the car a replay names is not in force.
+pub(super) fn number_of_entry(car: &CarEntry) -> Result<u32, crate::errors::BadInput> {
+    match &car.added {
+        None => Ok(car.kind),
+        Some(id) => {
+            crate::race::active_cars::active()
+                .number_of(id)
+                .ok_or(crate::errors::BadInput(
+                    "a car of the replay that the mods in force do not have",
+                ))
+        }
     }
 }

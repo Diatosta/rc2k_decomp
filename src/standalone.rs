@@ -254,9 +254,10 @@ pub fn leave_on_close(o: Owners<'static>) -> ! {
     let tables = &saves.best_times;
     // A render made the program's own way of drawing (its size, its clock): it saves nothing.
     if !crate::video::active()
+        && !crate::measure::active()
         && !crate::saves::delete_all::deleted()
         && tables.is_ready()
-        && let Err(e) = crate::saves::save_game_data::save_game_data_to_files(o, saves)
+        && let Err(e) = crate::saves::save_game_data::save_game_data_to_files(o)
     {
         log(&format!(
             "standalone: the game's data was not saved on closing: {e:?}"
@@ -362,9 +363,17 @@ fn start(o: Owners<'static>) {
     seed_clock_and_random(o.system, &o.race.shared.random);
     check_machine(o.system);
     read_settings_and_start_log(o);
+    // Before any file of the game is read.
+    crate::mods::start();
+    // The builds kept of mods' courses, by the mods installed now: what a removed mod left goes.
+    crate::programs::cache::tidy();
     make_save_folders();
     read_command_line_and_install_state(o);
     load_language_and_game_data(o);
+    // A run that checks a mod ends here: the game's data and the mods are read, nothing is shown.
+    if let Some(id) = crate::mods::check::active() {
+        crate::mods::check::finish(o, id);
+    }
     probe_display(o.gfx, &o.gfx.draw_calls, o.system);
     start_workers(o);
     choose_screen_modes(o.gfx, &o.gfx.draw_calls, o.system);
@@ -566,6 +575,7 @@ fn run_main_loop(o: Owners<'static>) {
 /// after-exit script, the error mode and the fatal report. `gfx::release_screens`,
 /// `sound::close_cd_audio` and `system::drain_messages` are SDL's (`SDL_DOES`).
 fn shut_down(o: Owners<'static>) {
+    crate::programs::session::flush_stores();
     rust("net::shut_down");
     if let Err(e) =
         crate::net::shut_down::shut_down(o, &crate::race::viewer_screen_store::NET_TEXTS)
@@ -590,7 +600,7 @@ fn shut_down(o: Owners<'static>) {
 /// take, is refused the same way, before anything loads. The code the program ends with, or
 /// None to go on.
 pub fn answer_command_line(args: &[String]) -> Option<i32> {
-    use crate::platform::os::{Icon, message_box, print_to_terminal};
+    use crate::platform::os::Icon;
     let (text, code, icon) = if rc2k_core::cli::wants_help(args) {
         (
             rc2k_core::cli::help_text(env!("CARGO_PKG_VERSION")),
@@ -598,13 +608,21 @@ pub fn answer_command_line(args: &[String]) -> Option<i32> {
             Icon::Information,
         )
     } else {
-        let refusal = rc2k_core::cli::unknown(args).or_else(|| program_switches_refused(args));
-        (refusal? + "\n", 2, Icon::Warning)
+        let refusal = rc2k_core::cli::unknown(args).or_else(|| program_switches_refused(args))?;
+        crate::video::note_refusal(&refusal);
+        (refusal + "\n", 2, Icon::Warning)
     };
-    if !print_to_terminal(&text) {
-        message_box(icon, b"Rally Championship", text.as_bytes());
-    }
+    tell_at_start(icon, &text);
     Some(code)
+}
+
+/// What the program says when it ends at its start without opening its window (the list of
+/// switches, a refused switch, a mod made or checked): to the terminal it was started from, else
+/// in a message box.
+pub(crate) fn tell_at_start(icon: crate::platform::os::Icon, text: &str) {
+    if !crate::platform::os::print_to_terminal(text) {
+        crate::platform::os::message_box(icon, b"Rally Championship", text.as_bytes());
+    }
 }
 
 /// Why the switches that say how the program runs (`--renderer`) cannot be taken, if they
@@ -646,6 +664,7 @@ fn program_switches_refused(args: &[String]) -> Option<String> {
 /// reads it (the terminal, else a message box; no box in the test builds, which run without a
 /// screen to answer it).
 fn refuse_second_copy(why: &str) -> ! {
+    crate::video::note_refusal(why);
     let text = format!("{why}\n");
     if !crate::platform::os::print_to_terminal(&text) && !crate::remote::BUILT {
         crate::platform::os::message_box(
@@ -688,15 +707,35 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     }
     // Absolute: the installer changes the current folder (`install::folders::set_cd`).
     let switches = crate::platform::os::program_switches();
+    // A mod to make: made in this folder's mods folder, and the program ends.
+    if let Some(code) = crate::mods::new_mod::command(switches) {
+        std::process::exit(code);
+    }
+    if let Err(why) = crate::mods::check::begin(switches) {
+        tell_at_start(
+            crate::platform::os::Icon::Warning,
+            &format!("The mod was not checked: {why}\n"),
+        );
+        std::process::exit(2);
+    }
     if let Err(why) = crate::video::begin(switches) {
         refuse_second_copy(&why);
     }
+    if let Err(why) = crate::measure::begin(switches, &std::env::args().skip(1).collect::<Vec<_>>())
+    {
+        refuse_second_copy(&why);
+    }
+    crate::programs::session::set_watching(switches.mod_dev);
+    crate::programs::hud::set_in_renders(!switches.no_mod_hud);
     // Before the folder's lock and log: a folder with no game data is replaced by the one the
     // player picks.
     crate::first_run::find_game_data(switches.game_data.as_deref());
     // Held until the program ends. A refusal comes before the log is begun: the log of the
     // copy that runs is not emptied.
+    let checking = crate::mods::check::active().is_some();
     let claimed = match switches.instance {
+        // A run that checks a mod saves nothing, so it holds no lock and runs beside a game.
+        _ if checking => Ok(crate::single_copy::Claim::none()),
         Some(number) => crate::single_copy::claim_instance(number),
         None => crate::single_copy::claim(switches.allow_another),
     };
@@ -707,7 +746,11 @@ pub fn run(log_file: &Path, frames: u32) -> ! {
     if switches.instance.is_none() {
         crate::single_copy::note_shared_copy(copy.number);
     }
-    let log_file = crate::single_copy::log_for(log_file, copy.number);
+    let log_file = if checking {
+        std::path::PathBuf::from(crate::mods::check::LOG_FILE)
+    } else {
+        crate::single_copy::log_for(log_file, copy.number)
+    };
     let log_file = &std::path::absolute(&log_file).unwrap_or(log_file);
     crate::program_log::start(log_file);
     crate::memory::host_hooks::set(crate::memory::host_hooks::Hooks {

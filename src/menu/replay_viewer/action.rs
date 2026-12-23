@@ -57,6 +57,7 @@ pub fn viewer_action(
                 Var::MarkIn => race.viewer_buffers().mark_in,
                 Var::MarkOut => race.viewer_buffers().mark_out,
             });
+            crate::race::play_marked::forget_pace_arrows(race);
             // Whether the frame could be read is not looked at.
             crate::drive::read_replay_frame_0::read_replay_frame_0(race, o.system, block)?;
         }
@@ -80,6 +81,7 @@ pub fn viewer_action(
             let (block, frame) = frame_back(
                 replay.replay_view().replay_block.get(),
                 replay.replay_view().replay_frame.get(),
+                race.shared.replay_file().index.block_count,
             );
             read_at(race, o.system, block, frame)?;
         }
@@ -156,12 +158,13 @@ pub fn viewer_action(
     Ok(())
 }
 
-/// Stores the block and frame, then reads that frame (`drive::read_replay_frame`); whether it
-/// could be read is not looked at.
+/// Stores the block and frame, forgets the pace notes' symbols shown, then reads that frame
+/// (`drive::read_replay_frame`); whether it could be read is not looked at.
 fn read_at(race: &Race, system: &System, block: u32, frame: u32) -> Result<(), Refused> {
     let replay = &race.replay;
     replay.replay_view().replay_block.set(block);
     replay.replay_view().replay_frame.set(frame);
+    crate::race::play_marked::forget_pace_arrows(race);
     { crate::drive::read_replay_frame::read_replay_frame(race, system, block, frame) }?;
     Ok(())
 }
@@ -258,6 +261,9 @@ fn paste(race: &Race, system: &System) -> Result<(), Refused> {
     let mut file = shared.replay_file_mut();
     let mut buffers = race.viewer_buffers_mut();
     let v = &mut *buffers;
+    // The tables have room for the blocks the paste makes.
+    file.index.ensure_blocks(blocks + clip);
+    v.ensure_blocks(blocks + clip);
     let (at, clip_dwords) = (2 * block as usize, 2 * clip as usize);
     let tables = [
         (&mut file.index.block_places, &v.clip_places),
@@ -298,6 +304,7 @@ fn another_replay(race: &'static Race, o: Owners<'static>) -> Result<(), Refused
             // An empty slot: the slot list is shown again.
             Opened::Missing => {}
             Opened::Damaged => crate::menu::replay_viewer::tell_damaged(slot),
+            Opened::Refused(why) => crate::menu::replay_viewer::tell_refused(&why),
         }
     }
 }

@@ -69,7 +69,7 @@ pub fn default_stage_records(
         made.push((n, both));
     }
     for (n, [(first, first_name), (time_trial, time_trial_name)]) in made {
-        let record = &mut table.rows_mut(stages)[n];
+        let record = &mut table.rows_mut(stages)?[n];
         record.set_holder(Holder::Fastest, &first, &first_name);
         record.set_holder(Holder::TimeTrial, &time_trial, &time_trial_name);
     }

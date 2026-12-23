@@ -7,6 +7,10 @@ use crate::Invalid;
 /// A list's end mark.
 pub const END: u32 = u32::MAX;
 
+/// The game's secret cars, by car number: the list its car choices are kept free of until a
+/// cheat or an arcade win opens one.
+pub const SECRET_CARS: [u32; 11] = [23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 6];
+
 /// A list's entries before its end (`word` its dwords, asked in order up to the end).
 /// Refused: no end within `room`.
 pub fn entries(room: usize, word: impl Fn(usize) -> u32) -> Result<Vec<u32>, Invalid> {
@@ -81,6 +85,34 @@ pub(crate) fn add_car(cars: &mut Vec<u32>, room: usize, car: u32) -> Result<Adde
     Ok(Added::Put)
 }
 
+/// Where entry `n` of a list the player chooses a car from is, when the cars the mods add come after
+/// the `own` entries of the list as it is kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// The kept list's entry.
+    Kept(u32),
+    /// The `k`th of the cars the mods add.
+    Added(u32),
+    /// The list's end.
+    End,
+}
+
+/// Entry `n` of a list of `own` kept entries followed by `added` cars: the kept ones, the added ones,
+/// the end mark; past it the list as it is kept goes on, `added` entries earlier.
+pub fn entry_among(own: u32, added: u32, n: u32) -> Entry {
+    if n < own {
+        return Entry::Kept(n);
+    }
+    let past = n - own;
+    if past < added {
+        Entry::Added(past)
+    } else if past == added {
+        Entry::End
+    } else {
+        Entry::Kept(n - added)
+    }
+}
+
 /// The lists of cars the menus hand to the car screens and the carousels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CarList {
@@ -99,10 +131,18 @@ pub enum CarList {
     Cheat,
     /// The arcade's shown cars.
     Shown,
+    /// The network game's list without a won car: `First`'s cars, and those the mods in force add
+    /// (a network game's mods in force are the session's, the same on every machine).
+    NetFirst,
+    /// The network game's list with a won car: `WithClio`'s cars, and those the session's mods add.
+    NetWithClio,
+    /// The cars a mod's program asked the car screen to pick from (`PickCar`), in its order: kept
+    /// in memory for the one screen, never in the saved lists.
+    Picked,
 }
 
 impl CarList {
-    const ALL: [CarList; 7] = [
+    const ALL: [CarList; 10] = [
         Self::First,
         Self::Second,
         Self::WithClio,
@@ -110,6 +150,9 @@ impl CarList {
         Self::A8,
         Self::Cheat,
         Self::Shown,
+        Self::NetFirst,
+        Self::NetWithClio,
+        Self::Picked,
     ];
 
     /// The number a game variable keeps for the list (0 stands for none).
@@ -236,6 +279,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_cars_a_mod_adds_come_after_the_kept_ones_and_before_the_end() {
+        let at = |n| entry_among(3, 2, n);
+        assert_eq!(
+            (0..8).map(at).collect::<Vec<_>>(),
+            [
+                Entry::Kept(0),
+                Entry::Kept(1),
+                Entry::Kept(2),
+                Entry::Added(0),
+                Entry::Added(1),
+                Entry::End,
+                Entry::Kept(4),
+                Entry::Kept(5),
+            ]
+        );
+        // With none added the list is the kept one, its end where it was.
+        assert_eq!(entry_among(3, 0, 3), Entry::End);
+        assert_eq!(entry_among(3, 0, 4), Entry::Kept(4));
+    }
+
+    #[test]
     fn lists() {
         let words = [5, 6, END, 7];
         assert_eq!(entries(4, |n| words[n]), Ok(vec![5, 6]));
@@ -245,7 +309,7 @@ mod tests {
             assert_eq!(CarList::from_code(list.code()), Ok(Some(list)));
         }
         assert_eq!(CarList::from_code(0), Ok(None));
-        assert!(CarList::from_code(8).is_err());
+        assert!(CarList::from_code(11).is_err());
         assert_eq!(shown_car(&[7, 8], 1), Ok(8));
         assert!(shown_car(&[7, 8], 2).is_err());
         assert_eq!(place_if_missing(&[5, 6], 6), None);

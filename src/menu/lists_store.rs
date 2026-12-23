@@ -8,6 +8,7 @@ use crate::audio::names_store::NameList;
 use crate::game_data::cars_store::car_handle;
 use crate::memory::session::{GameThread, Run};
 use crate::menu::texts_store::{MenuText, SpeechRow};
+use rc2k_core::menu::car_lists;
 pub use rc2k_core::menu::car_lists::CarList;
 use std::cell::{Ref, RefCell, RefMut};
 
@@ -144,7 +145,13 @@ pub struct ListTables {
     pub gap_after_service_pictures: [u32; 1],
     /// The path "files\g\frnt\back.pcx", as dwords (only read on into).
     pub front_back_path: [u32; 6],
+    /// The cars a mod's program asked the car screen to pick from (`CarList::Picked`), as car
+    /// handles in its order, ended by -1. Not part of the game's memory: nothing is read on into it.
+    pub picked_cars: [u32; PICKED_ROOM],
 }
+
+/// The room of the picked cars' list: the most cars a picker has and the end mark.
+pub const PICKED_ROOM: usize = rc2k_program::limits::MAX_PICKER_CARS + 1;
 
 /// The menus' lists and tables.
 pub struct MenuLists(GameThread<RefCell<ListTables>>);
@@ -491,6 +498,7 @@ impl MenuLists {
                     0x62, 0x61, 0x63, 0x6b, 0x2e, 0x70, 0x63, 0x78,
                 ],
             )])),
+            picked_cars: [u32::MAX; PICKED_ROOM],
         })))
     }
 
@@ -733,11 +741,74 @@ impl MenuLists {
     }
 }
 
+/// The most entries a list of cars is read through before its end mark.
+const MOST_LIST_ENTRIES: u32 = 0x100;
+
 impl MenuLists {
     /// A list of cars, from its first entry to the end of these lists: a list is read on to its
     /// end mark, and a list of one shown twice (the given-from-second menu) is read on past its field into the
-    /// next.
+    /// next. The lists the player chooses a car from also hold the cars the mods in the menus
+    /// add, after the game's: they are read here, not kept in the lists, which the saved games
+    /// and the options keep as the game's.
     pub fn car_entry(
+        &self,
+        parts: CarListParts,
+        list: CarList,
+        n: u32,
+    ) -> Result<u32, crate::errors::BadInput> {
+        if list == CarList::Picked {
+            return Ok(self
+                .read()
+                .picked_cars
+                .get(n as usize)
+                .copied()
+                .unwrap_or(u32::MAX));
+        }
+        let added = Self::added_cars(list);
+        if added == 0 {
+            return self.stored_car_entry(parts, list, n);
+        }
+        let own = self.stored_list_len(parts, list)?;
+        match car_lists::entry_among(own, added, n) {
+            car_lists::Entry::Kept(n) => self.stored_car_entry(parts, list, n),
+            car_lists::Entry::Added(k) => Ok(crate::game_data::cars_store::car_handle(
+                rc2k_core::race::car_def::CARS + k as usize,
+            )),
+            car_lists::Entry::End => Ok(u32::MAX),
+        }
+    }
+
+    /// How many cars the mods in the menus add to `list`: none to the lists that are not a choice
+    /// of the player's car (the A8 championship's, the cars shown, the cars won).
+    fn added_cars(list: CarList) -> u32 {
+        match list {
+            CarList::First
+            | CarList::Second
+            | CarList::WithClio
+            | CarList::Championship
+            | CarList::Cheat
+            | CarList::NetFirst
+            | CarList::NetWithClio => crate::mods::menu_new_car_count() as u32,
+            CarList::A8 | CarList::Shown | CarList::Picked => 0,
+        }
+    }
+
+    /// The entries of `list` before its first end mark.
+    fn stored_list_len(
+        &self,
+        parts: CarListParts,
+        list: CarList,
+    ) -> Result<u32, crate::errors::BadInput> {
+        for n in 0..MOST_LIST_ENTRIES {
+            if self.stored_car_entry(parts, list, n)? == u32::MAX {
+                return Ok(n);
+            }
+        }
+        Err(crate::errors::BadInput("a list of cars without its end"))
+    }
+
+    /// Entry `n` of a list of cars as it is kept.
+    fn stored_car_entry(
         &self,
         parts: CarListParts,
         list: CarList,
@@ -760,6 +831,15 @@ impl MenuLists {
         n: u32,
         value: u32,
     ) -> Result<(), crate::errors::BadInput> {
+        if list == CarList::Picked {
+            return match self.write().picked_cars.get_mut(n as usize) {
+                Some(entry) => {
+                    *entry = value;
+                    Ok(())
+                }
+                None => Err(crate::errors::BadInput("an entry past the picked cars")),
+            };
+        }
         let segments = self.runs_from_map_overlays(parts);
         let all = runs_of(&segments);
         crate::memory::session::write_runs(
@@ -773,13 +853,15 @@ impl MenuLists {
     /// Where a list of cars is among `runs_from_map_overlays`.
     fn car_list_start(list: CarList) -> usize {
         match list {
-            CarList::First => 18,
+            CarList::First | CarList::NetFirst => 18,
             CarList::Second => 22,
-            CarList::WithClio => 19,
+            CarList::WithClio | CarList::NetWithClio => 19,
             CarList::Championship => 16,
             CarList::A8 => 17,
             CarList::Cheat => 34,
             CarList::Shown => 23,
+            // Never read through the game's memory (`car_entry` answers it first).
+            CarList::Picked => 23,
         }
     }
 }
@@ -1112,6 +1194,32 @@ mod run_on_tests {
                 "map overlay {n}"
             );
         }
+    }
+
+    /// The picked cars' list is its own room: its cars in the order they were put, then the end, and
+    /// what is written to it does not touch the game's lists.
+    #[test]
+    fn the_picked_list_is_its_own_cars_then_the_end() {
+        let data = crate::test_support::own::data();
+        let menus = crate::test_support::own::menus();
+        let parts = CarListParts::of(menus, data);
+        let l = MenuLists::new();
+        let shown_before = l.car_entry(parts, CarList::Shown, 0).unwrap();
+        l.write().picked_cars[..3].copy_from_slice(&[car_handle(5), car_handle(34), car_handle(2)]);
+        let entry = |n| l.car_entry(parts, CarList::Picked, n).unwrap();
+        assert_eq!(
+            [entry(0), entry(1), entry(2), entry(3)],
+            [car_handle(5), car_handle(34), car_handle(2), u32::MAX]
+        );
+        assert_eq!(entry(PICKED_ROOM as u32 + 40), u32::MAX);
+        l.set_car_entry(parts, CarList::Picked, 3, car_handle(7))
+            .unwrap();
+        assert_eq!(entry(3), car_handle(7));
+        assert!(
+            l.set_car_entry(parts, CarList::Picked, PICKED_ROOM as u32, 0)
+                .is_err()
+        );
+        assert_eq!(l.car_entry(parts, CarList::Shown, 0).unwrap(), shown_before);
     }
 
     /// Each car list's place in `runs_from_map_overlays` is its own field's, and a list read on

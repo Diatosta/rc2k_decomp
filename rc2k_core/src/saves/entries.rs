@@ -271,9 +271,39 @@ pub const LEVELS: usize = 7;
 pub(crate) const LEVELS_LEN: usize = LEVELS * PER_LIST * ENTRY_LEN;
 
 /// The levels' best scores.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LevelScores {
     pub levels: [List; LEVELS],
+    /// The scores of the mods' arcade levels (`menu::arcade::MOST_MOD_LEVELS`): in no file's bytes.
+    pub made: [List; crate::menu::arcade::MOST_MOD_LEVELS],
+}
+
+impl Default for LevelScores {
+    fn default() -> Self {
+        LevelScores {
+            levels: Default::default(),
+            made: [List::default(); crate::menu::arcade::MOST_MOD_LEVELS],
+        }
+    }
+}
+
+impl LevelScores {
+    /// The ten scores of arcade level `level`, to read: the game's (the file's), or a mod rally's.
+    pub fn arcade_list(&self, level: usize) -> Option<&List> {
+        match crate::menu::arcade::mod_level_of(level as u32) {
+            Some(k) => self.made.get(k),
+            None => self.levels.get(level),
+        }
+    }
+
+    /// The ten scores of arcade level `level`, to change: the game's (the file's) up to the last
+    /// level, or a mod rally's.
+    pub fn level_mut(&mut self, level: usize) -> Option<&mut List> {
+        match crate::menu::arcade::mod_level_of(level as u32) {
+            Some(k) => self.made.get_mut(k),
+            None => self.levels.get_mut(level).filter(|_| level < LEVELS - 1),
+        }
+    }
 }
 
 impl crate::saves::tables::FileTable for LevelScores {
@@ -289,6 +319,14 @@ impl crate::saves::tables::FileTable for LevelScores {
         t
     }
 
+    fn read_over(&mut self, b: &[u8]) {
+        let made = self.made;
+        *self = Self {
+            made,
+            ..Self::read(b)
+        };
+    }
+
     fn write(&self) -> Vec<u8> {
         let mut b = vec![0; LEVELS_LEN];
         for (n, e) in self.levels.as_flattened().iter().enumerate() {
@@ -302,13 +340,24 @@ impl crate::saves::tables::FileTable for LevelScores {
 /// `t`: each its score, group, nationality, car, name id and name.
 pub fn fill_made_up(t: &mut LevelScores, entries: &[(u32, crate::saves::defaults::Driver)]) {
     for (e, (key, d)) in t.levels.as_flattened_mut().iter_mut().zip(entries) {
-        e.key = *key;
-        e.group = d.fields[0];
-        e.nation = d.fields[1];
-        e.car = d.fields[2];
-        e.name_id = d.name_id;
-        e.name[..d.name.len()].copy_from_slice(&d.name);
+        made_up_score(e, *key, d);
     }
+}
+
+/// A mod rally's ten scores made up: the first ten of `entries` (as `fill_made_up`'s first group).
+pub fn fill_made_up_level(list: &mut List, entries: &[(u32, crate::saves::defaults::Driver)]) {
+    for (e, (key, d)) in list.iter_mut().zip(entries) {
+        made_up_score(e, *key, d);
+    }
+}
+
+fn made_up_score(e: &mut Entry, key: u32, d: &crate::saves::defaults::Driver) {
+    e.key = key;
+    e.group = d.fields[0];
+    e.nation = d.fields[1];
+    e.car = d.fields[2];
+    e.name_id = d.name_id;
+    e.name[..d.name.len()].copy_from_slice(&d.name);
 }
 
 /// A best time (156 bytes): the head, then the seal and the checkpoints.
@@ -477,16 +526,51 @@ pub fn sort_arcade_times(list: &mut Times, kept: &mut [u8; NAME_MOVED]) {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StageTimes {
     pub stages: Vec<Times>,
+    /// The stages past the file's, which the mods' rallies have (the file is of the game's
+    /// stages only): they come after `stages` in the stage numbers and are in no file's bytes.
+    pub made: Vec<Times>,
 }
 
 /// A stage's ten entries in the file, in bytes.
 pub(crate) const STAGE_LEN: usize = PER_LIST * TIME_LEN;
 
 impl StageTimes {
+    /// The ten times of stage `slot`: the file's stages, then the made ones.
+    pub fn at(&self, slot: usize) -> Option<&Times> {
+        match slot.checked_sub(self.stages.len()) {
+            None => self.stages.get(slot),
+            Some(k) => self.made.get(k),
+        }
+    }
+
+    /// `at`, to change.
+    pub fn at_mut(&mut self, slot: usize) -> Option<&mut Times> {
+        match slot.checked_sub(self.stages.len()) {
+            None => self.stages.get_mut(slot),
+            Some(k) => self.made.get_mut(k),
+        }
+    }
+
+    /// Entry `n` of the stages' entries one after the other (the file's, then the made ones).
+    pub fn entry_mut(&mut self, n: usize) -> Option<&mut BestTime> {
+        let file = self.stages.len() * PER_LIST;
+        match n.checked_sub(file) {
+            None => self.stages.as_flattened_mut().get_mut(n),
+            Some(k) => self.made.as_flattened_mut().get_mut(k),
+        }
+    }
+
+    /// Room for `count` made stages (new ones are zeros); more is never taken away.
+    pub fn make_room(&mut self, count: usize) {
+        if self.made.len() < count {
+            self.made.resize(count, Times::default());
+        }
+    }
+
     /// The zero bytes the block holds past the table (its pages less its header): what a read
     /// just past the table finds.
     fn slack(&self) -> usize {
-        let len = self.stages.len() * STAGE_LEN;
+        let len = (self.stages.len() + self.made.len()) * STAGE_LEN;
         let header = crate::memory::HEADER_LEN as usize;
         (len + header).next_multiple_of(0x1000) - header - len
     }
@@ -494,10 +578,15 @@ impl StageTimes {
     /// The first dword of entry `n` counted from the first stage's, for the lists' look past
     /// their ten: zeros past the stages. None: past the block.
     pub fn first_at(&self, n: usize) -> Option<u32> {
-        match self.stages.as_flattened().get(n) {
+        let file = self.stages.len() * PER_LIST;
+        let found = match n.checked_sub(file) {
+            None => self.stages.as_flattened().get(n),
+            Some(k) => self.made.as_flattened().get(k),
+        };
+        match found {
             Some(e) => Some(e.head.first),
             None => {
-                let past = (n + 1) * TIME_LEN - self.stages.len() * STAGE_LEN;
+                let past = (n + 1) * TIME_LEN - (self.stages.len() + self.made.len()) * STAGE_LEN;
                 (past <= self.slack()).then_some(0)
             }
         }
@@ -508,6 +597,7 @@ impl crate::saves::tables::FileTable for StageTimes {
     fn zeroed(bytes: usize) -> Option<Self> {
         bytes.is_multiple_of(STAGE_LEN).then(|| Self {
             stages: vec![Times::default(); bytes / STAGE_LEN],
+            made: Vec::new(),
         })
     }
 
@@ -519,7 +609,16 @@ impl crate::saves::tables::FileTable for StageTimes {
                 .iter()
                 .map(|s| std::array::from_fn(|n| BestTime::read(&s[n * TIME_LEN..])))
                 .collect(),
+            made: Vec::new(),
         }
+    }
+
+    fn read_over(&mut self, b: &[u8]) {
+        let made = std::mem::take(&mut self.made);
+        *self = Self {
+            made,
+            ..Self::read(b)
+        };
     }
 
     fn write(&self) -> Vec<u8> {
@@ -535,6 +634,28 @@ impl crate::saves::tables::FileTable for StageTimes {
 mod tests {
     use super::*;
     use crate::saves::tables::FileTable;
+
+    #[test]
+    fn a_mods_level_scores_are_apart_from_the_file_and_kept_when_the_file_is_read() {
+        let mut t = LevelScores::default();
+        t.level_mut(6).unwrap()[0].key = 77;
+        t.level_mut(5).unwrap()[0].key = 55;
+        // The game's last level is 5: the file's seventh list is no level; past the mods' levels
+        // there is no list.
+        assert!(
+            t.level_mut(6 + crate::menu::arcade::MOST_MOD_LEVELS)
+                .is_none()
+        );
+        assert!(t.level_mut(12).is_some());
+        assert_eq!(t.arcade_list(6).unwrap()[0].key, 77);
+        let bytes = t.write();
+        assert_eq!(LevelScores::read(&bytes).made[0][0].key, 0);
+        assert_eq!(LevelScores::read(&bytes).levels[5][0].key, 55);
+        let mut other = t;
+        other.read_over(&LevelScores::default().write());
+        assert_eq!(other.made[0][0].key, 77);
+        assert_eq!(other.levels[5][0].key, 0);
+    }
 
     #[test]
     fn bytes_round_trip_at_the_originals_offsets() {

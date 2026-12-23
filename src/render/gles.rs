@@ -12,6 +12,7 @@
 //! way (`gl_batching`), which makes each part's batches while the GL draws the part before.
 //! The calls into the library are `ffi::gl`'s.
 
+mod big_pictures;
 mod draw;
 mod layer2d;
 mod mirror;
@@ -34,11 +35,12 @@ use self::thread::*;
 pub use self::thread::{publish_window_size, start_on_window, stop, window};
 
 use super::batches::{
-    Batch, Batches, NO_TEXTURE, PassKind, PipelineKey, PixelValues, SAMPLER_COUNT, ShaderKind,
+    ArrayClass, Batch, Batches, NO_TEXTURE, PassKind, PipelineKey, PixelValues, SAMPLER_COUNT,
+    ShaderKind,
 };
 use super::canvas_rows;
 use super::dev::gpu_cut::Cuts;
-use super::gl_batching::{Batched, Job, MirrorStep, Part, Written};
+use super::gl_batching::{Batched, Job, MirrorStep, Part, Picture, Written};
 use super::{CommandList, Target, TextureNote};
 use crate::gfx::draw2d::quads;
 use crate::platform::ffi::gl::Gles;
@@ -112,6 +114,9 @@ struct Placement {
 
 struct Locations {
     size: i32,
+    /// What is painted over the first pass's picture (0 none, 1 as painted, 2 a tint as specks)
+    /// and its two textures' units are fixed (`PAINT_UNITS`).
+    paint: i32,
     first: ValueLocations,
     second: ValueLocations,
 }
@@ -124,6 +129,8 @@ struct SceneProgram {
     size: Option<(i32, i32)>,
     first: Option<PixelValues>,
     second: Option<PixelValues>,
+    /// The `paint` uniform as last given.
+    paint: i32,
 }
 
 /// A pass with no alpha test, no texture and no fog: the base the kinds below change.
@@ -230,11 +237,21 @@ const KINDS_READING_THE_TARGET: [ShaderKind; 2] = [
 struct ValueLocations {
     fog_colour: i32,
     alpha_reference: i32,
+    window: i32,
 }
 
 /// The sizes whose textures one draw can read together: a stage's are all one of these.
 /// A texture of another size has an array of its own, drawn alone.
 const MAIN_SIZES: [(usize, usize); 2] = [(128, 128), (256, 256)];
+
+/// The units the painted layer's colour and cover are bound on.
+const PAINT_UNITS: [u32; 2] = [4, 5];
+
+/// What the `paint` uniform says is drawn over a big picture: nothing, what the game painted as it
+/// is, or a tint (the mud on a car) as specks.
+const PAINT_NONE: i32 = 0;
+const PAINT_AS_PAINTED: i32 = 1;
+const PAINT_TINT: i32 = 2;
 
 /// Layers a new array has room for; it doubles when full.
 const FIRST_LAYERS: i32 = 16;
@@ -257,12 +274,6 @@ struct TextureArray {
 /// Which bound array of a pass's two a texture of `size` is read from.
 fn unit_of(size: (usize, usize)) -> u16 {
     u16::from(size == MAIN_SIZES[1])
-}
-
-/// Whether textures `a` and `b` can be read in one draw.
-pub(crate) fn same_array(a: &TextureNote, b: &TextureNote) -> bool {
-    let (a, b) = ((a.width, a.height), (b.width, b.height));
-    a == b || (MAIN_SIZES.contains(&a) && MAIN_SIZES.contains(&b))
 }
 
 struct CachedTexture {
@@ -298,6 +309,10 @@ pub struct Gpu {
     /// For copying an array's layers into a bigger one.
     copy_framebuffer: u32,
     arrays: HashMap<(usize, usize), TextureArray>,
+    /// The textures with a big picture (`big_pictures`), by id.
+    bigs: super::TextureMap<big_pictures::BigState>,
+    /// The parts drawn so far: what the big pictures' last use is counted in.
+    flushes: u64,
     /// The arrays hold their smaller levels (from the first batch that asked for them on).
     mip_levels: bool,
     empty_array: u32,
@@ -452,6 +467,8 @@ impl Gpu {
             layers: 0,
             copy_framebuffer: 0,
             arrays: HashMap::new(),
+            bigs: Default::default(),
+            flushes: 0,
             mip_levels: false,
             empty_array: 0,
             layer_scratch: draw::LayerScratch::default(),
@@ -593,6 +610,9 @@ fn set_values(gl: &Gles, at: &ValueLocations, held: &mut Option<PixelValues>, v:
     }
     if was.is_none_or(|w| w.alpha_reference != v.alpha_reference) {
         gl.uniform_1f(at.alpha_reference, v.alpha_reference);
+    }
+    if was.is_none_or(|w| w.window != v.window) {
+        gl.uniform_4fv(at.window, &v.window);
     }
     *held = Some(*v);
 }

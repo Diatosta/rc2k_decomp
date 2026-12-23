@@ -4,6 +4,7 @@ use crate::race::owner::Race;
 use crate::race::owner_physics::Physics;
 use crate::race::owner_shared::RaceShared;
 use crate::race::trap::Trap;
+use rc2k_core::race::car_def::MAX_CARS;
 use rc2k_core::race::outcome::RaceOutcome;
 
 pub const KIND_ORDER_LEN: u32 = rc2k_core::race::cars::KIND_ORDER_LEN;
@@ -124,9 +125,9 @@ fn start_value(physics: &Physics, kind: u32) -> u32 {
     start_state_value(record.engine_top, || record.drive_kind)
 }
 
-/// Whether a kind is one with its flag (`kind_has_views`) set (below 0x22).
+/// Whether a kind is one with its flag (`kind_has_views`) set (a car of the tables).
 fn flagged(race: &Race, kind: u32) -> bool {
-    kind < 0x22 && race.kind_tables().kind_has_views[kind as usize] != 0
+    (kind as usize) < MAX_CARS && race.kind_tables().kind_has_views[kind as usize] != 0
 }
 
 /// A block's camera view (`camera_view`) of 2 or 3 made 4.
@@ -134,6 +135,24 @@ fn settle_state(view: &mut u32) {
     if let Some(v) = rc2k_core::race::cars::settled_state(*view) {
         *view = v;
     }
+}
+
+/// Sets the two players' needle signs (`Panel::start_values`: the rev counter's dial, which
+/// goes by the car's kind) for cars of kinds `first` and `second`.
+fn set_needle_signs(race: &Race, first: u32, second: u32) {
+    let values = [
+        start_value(&race.physics, first),
+        start_value(&race.physics, second),
+    ];
+    race.frame.panel.borrow_mut().start_values = values;
+}
+
+/// A replay's needle signs: the rev counter's dial of the replay's own cars (its header's kinds,
+/// read first), as a race of the same cars has it. A replay watched later has no race before it
+/// to leave them.
+pub fn set_replay_needle_signs(race: &Race) {
+    let kinds = race.shared.vars().race_car_kinds;
+    set_needle_signs(race, kinds[0], kinds[1]);
 }
 
 /// Sets `start_values` to the start values of the first car's kind (the chosen car's, `player`,
@@ -147,8 +166,6 @@ pub fn set_start_states(
     net_race: &rc2k_core::net::net_race::NetRaceSlot,
 ) -> Result<(), Refused> {
     let shared = &race.shared;
-    let frame = &race.frame;
-    let physics = &race.physics;
     // Logic in `rc2k_core::race::cars::{start_record, start_state_value, held_split,
     // settled_state}`.
     {
@@ -158,15 +175,37 @@ pub fn set_start_states(
         if one && chosen > 7 {
             return Err(BadInput("a chosen car past the eight").into());
         }
+        // A car a mod adds is a car of this race only while the mod is in force; in a network
+        // game the mods in force are the session's, the same on every machine.
+        let (cars, limit) = if one {
+            let race_cars = shared.view().race_cars as usize;
+            (
+                race_cars.clamp(1, 8),
+                crate::race::active_cars::count() as u32,
+            )
+        } else {
+            (
+                crate::race::race_cars::seats(race),
+                crate::race::active_cars::count() as u32,
+            )
+        };
+        if shared.vars().race_car_kinds[..cars]
+            .iter()
+            .any(|&kind| kind >= limit)
+        {
+            return Err(BadInput(if one {
+                "a car the session's mods do not have"
+            } else {
+                "a car that is not one of the cars in force"
+            })
+            .into());
+        }
         let first_kind: u32 = if one {
             shared.vars().race_car_kinds[chosen as usize]
         } else {
             shared.vars().race_car_kinds[0]
         };
-        let v = start_value(physics, first_kind);
-        frame.panel.borrow_mut().start_values[0] = v;
-        let v = start_value(physics, shared.vars().race_car_kinds[1]);
-        frame.panel.borrow_mut().start_values[1] = v;
+        set_needle_signs(race, first_kind, shared.vars().race_car_kinds[1]);
         if one {
             shared.vars_mut().split = 0u32;
             let kind = shared.race_car(chosen as usize)?.car_kind;

@@ -203,7 +203,7 @@ pub fn run(o: Owners<'static>) -> Result<Option<String>, u32> {
     // The page that opened this one is taking the taps (`shell::touch_menu`): a tap here
     // leaves, as Enter does.
     #[cfg(touch_screen)]
-    let _taps = crate::shell::touch_menu::InstallerPage::begin();
+    let _taps = crate::input::touch_pages::InstallerPage::begin();
     let mut last: Option<Frame> = None;
     let mut looker = Looker::start();
     let mut held = Assembly::default();
@@ -230,7 +230,7 @@ pub fn run(o: Owners<'static>) -> Result<Option<String>, u32> {
                 Read::Nothing => {}
             }
         }
-        crate::shell::screen::unlock_surface(o.gfx);
+        crate::gfx::surface::unlock_surface(o.gfx);
         let Some(locked) = crate::gfx::with_locked_surface::lock(o.gfx, o.system) else {
             return Ok(None);
         };
@@ -242,7 +242,7 @@ pub fn run(o: Owners<'static>) -> Result<Option<String>, u32> {
         }
         crate::input::menu_pad::take_answer(o.input);
         #[cfg(touch_screen)]
-        if crate::shell::touch_menu::take_installer_tap().is_some() {
+        if crate::input::touch_pages::take_installer_tap().is_some() {
             return Ok(None);
         }
         let step = match crate::input::take_key::take_key(o.input) {

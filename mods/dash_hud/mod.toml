@@ -1,0 +1,68 @@
+id = "dash_hud"
+name = "Dash HUD"
+version = "1.0.0"
+author = "Sample"
+description = "A sample: its own rev counter (a painted dial, a turning needle), gear and map, and its own pause, retire question, tyre change and overview map."
+game = ">= 0.1"
+
+# A switch on the mod's page (Mods page > Dash HUD). The map piece reads it in its frame input;
+# it only changes what the map draws, so it never splits records or replays.
+[[settings]]
+id = "show_computer_cars"
+label = "Show the computer's cars on the map"
+kind = "switch"
+default = true
+
+[[programs]]
+file = "programs/dash_hud.wasm"
+api = 1
+kind = "interface"
+
+# Each piece stands in for one of the game's own: while it is switched on (Mods page > Dash HUD
+# > HUD) the game leaves its own piece out. A piece that replaces one has a single row there,
+# who sees it: it sits where the game's piece sat.
+[[hud_pieces]]
+id = "rev_counter"
+name = "Rev counter"
+per_player = true
+replaces = "rev_counter"
+
+[[hud_pieces]]
+id = "gear"
+name = "Gear"
+per_player = true
+replaces = "gear"
+
+[[hud_pieces]]
+id = "minimap"
+name = "Map"
+per_player = true
+replaces = "minimap"
+
+# The pieces that are drawn only for a moment: the program is called for them only while the
+# pause notice is up, the question is asked or a wheel is being changed.
+[[hud_pieces]]
+id = "pause"
+name = "Pause notice"
+per_player = true
+replaces = "pause"
+
+[[hud_pieces]]
+id = "quit_question"
+name = "Question to retire"
+per_player = true
+replaces = "quit_question"
+
+[[hud_pieces]]
+id = "tyre_change"
+name = "Tyre change"
+per_player = true
+replaces = "tyre_change"
+
+# The map of the whole course in the quarter of the screen three players leave free: drawn once
+# for the race, in that quarter (`per_player` must be false).
+[[hud_pieces]]
+id = "overview_map"
+name = "Overview map"
+per_player = false
+replaces = "overview_map"

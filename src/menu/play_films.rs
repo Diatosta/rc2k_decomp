@@ -93,7 +93,7 @@ impl Game {
                 )?;
                 answer.film_missing = !there;
             }
-            // Fixed (`wiki/Fixed-bugs.md`): the players' absences are cleared first, as the
+            // Fixed (`wiki/playing/Fixed-bugs.md`): the players' absences are cleared first, as the
             // other caller of the demonstration does; the films kept the quit answer of the last
             // race left by the quit question, and the demonstration ended at its first frame.
             Step::Demonstration => {
@@ -154,4 +154,16 @@ pub fn play_films(o: Owners<'static>, idle: bool) -> Result<(), Refused> {
         Some(e) => Err(e),
         None => Ok(()),
     }
+}
+
+/// The demonstration once with the steps the idle menu runs round it (the test entry,
+/// `tools/remote.py ending demo`), so that the menus are as the idle menu leaves them.
+#[cfg(debug_ui)]
+pub fn demonstration_once(o: Owners<'static>) -> Result<(), Refused> {
+    let mut game = Game {
+        failed: None,
+        owners: o,
+    };
+    films::demonstration_once(&mut game);
+    game.failed.map_or(Ok(()), Err)
 }

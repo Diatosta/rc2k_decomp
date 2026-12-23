@@ -24,6 +24,12 @@ pub fn add(from: &str, to: &str) {
     rules().push((slash(from).to_lowercase(), slash(to)));
 }
 
+/// Takes every rule away (a test that set one).
+#[cfg(test)]
+pub(crate) fn clear() {
+    rules().clear();
+}
+
 /// Whether a rule is set.
 pub fn active() -> bool {
     !rules().is_empty()

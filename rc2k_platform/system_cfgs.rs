@@ -53,6 +53,15 @@ fn emit_system_cfgs() -> String {
     if !handheld && matches!(os.as_str(), "windows" | "linux" | "macos") {
         println!("cargo:rustc-cfg=discord_support");
     }
+    // The compiled engine for mods' programs (`programs::compiled`), the engine there: the 64-bit
+    // desktop systems (x86-64 Linux, Windows and macOS; macOS on Arm). The game's Cargo.toml
+    // links wasmtime for the same systems.
+    println!("cargo:rustc-check-cfg=cfg(compiled_programs)");
+    if (arch == "x86_64" && matches!(os.as_str(), "linux" | "windows" | "macos"))
+        || (arch == "aarch64" && os == "macos")
+    {
+        println!("cargo:rustc-cfg=compiled_programs");
+    }
     os
 }
 
@@ -60,6 +69,7 @@ fn emit_system_cfgs() -> String {
 /// repository's folder) and SDL3.dll copied next to what is built (the program and the test
 /// binaries in `deps`): Windows, and Wine running the tests, look for a program's DLLs in its own
 /// folder, not on the build's search path.
+#[allow(dead_code)] // the foundation's build script does not link SDL
 fn link_windows_sdl(root: &str) {
     // 32 or 64 bits: SDL's folder for it.
     let sdl = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {

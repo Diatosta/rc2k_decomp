@@ -2,17 +2,24 @@
 
 pub mod atlas;
 pub mod bars;
+pub mod big_picture;
 pub mod blit;
 pub mod camera_frame;
+pub mod device_loss;
 pub mod frame_limit;
 pub mod glyphs;
+pub mod gpu_choice;
 pub mod gpu_extent;
 pub mod loading;
 pub mod mirror_picture;
+pub mod mod_font;
 pub mod mode_choices;
 pub mod nv12;
+pub mod paint_layer;
 pub mod pcx;
 pub mod picture;
+pub mod picture_cache;
+pub mod picture_loss;
 pub mod picture_size;
 pub mod pixels;
 pub mod png;

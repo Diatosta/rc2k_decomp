@@ -12,6 +12,9 @@
 //! `RaceVars.car_tyres[0][car]`; with g at 3 or more and the file there, the picture is taken
 //! from `files\b\gravel` instead, and its second name logged.
 //!
+//! A PNG beside the file, or a PCX bigger than the texture (`gfx::replacement_picture`), is the
+//! texture's big picture for the GPU, and its shrunk copy is the game's picture.
+//!
 //! Then the picture is read for the texture with the name and the second name
 //! (`gfx::load_picture_to_texture::read_picture_for_texture`) and returned; the one caller,
 //! `scene::load_changed_texture_picture`, uploads it.
@@ -21,7 +24,11 @@
 
 use crate::errors::{BadInput, Refused};
 use crate::gfx::load_picture_to_texture::{TexturePicture, read_picture_for_texture};
+use crate::gfx::texture_upload::{Record, ready_picture};
 use crate::logfile::log_int::log_int;
+use rc2k_core::programs::sheets::{CANVAS, Image, render, sources};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 // ---- game data ----
 
@@ -29,10 +36,7 @@ use crate::logfile::log_write::log_nul;
 use rc2k_core::scene::pictures::{GRAVEL, folder, names, picture_car, takes_gravel};
 
 /// The six folders' picture names and second names with the picture's number in them.
-fn write_names(
-    course: &'static crate::race::owner_course::Course,
-    number: u32,
-) -> Result<(), BadInput> {
+fn write_names(course: &crate::race::owner_course::Course, number: u32) -> Result<(), BadInput> {
     let mut paths = course.level_paths_mut();
     for ((name, second_name, at), (first, second)) in
         paths.picture_names_mut().into_iter().zip(names(number))
@@ -53,6 +57,22 @@ fn write_digits(name: &mut [u8], at: usize, digits: &[u8]) -> Result<(), BadInpu
     Ok(())
 }
 
+/// The size (width, height) of picture `number`'s file, as `load_texture_picture` reads it for a
+/// texture of the course (not a car's gravel picture); `None` when it cannot be read or is no PCX.
+pub fn picture_size(
+    course: &crate::race::owner_course::Course,
+    number: u32,
+) -> Result<Option<(u32, u32)>, BadInput> {
+    use rc2k_core::scene::pictures::{PCX_HEAD, pcx_size};
+    write_names(course, number)?;
+    let path = course.level_paths().picture_names()[folder(number, false)]
+        .0
+        .text("a texture folder")?;
+    let mut head = [0u8; PCX_HEAD];
+    let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut head)?;
+    Ok(pcx_size(&head[..read]))
+}
+
 // Logic: `rc2k_core::scene::pictures`
 pub fn load_texture_picture(
     race: &'static crate::race::owner::Race,
@@ -61,8 +81,82 @@ pub fn load_texture_picture(
     texture: u32,
     scene: &crate::scene::owner::Scene,
     system: &crate::system::owner::System,
-) -> Result<TexturePicture, Refused> {
+) -> Result<
+    (
+        TexturePicture,
+        Option<std::sync::Arc<crate::render::hires::Replacement>>,
+    ),
+    Refused,
+> {
     let (course, shared) = (&race.course, &race.shared);
+    // A built course's fade picture is made of others.
+    let kind = scene.texture_places().texture_of[texture as usize];
+    if let Some(sheet) = crate::race::program_course::sheet(number, kind) {
+        // A picture a built course makes of other pictures: a fade between two stages' textures.
+        // The pictures it mixes are read as any texture picture is and made ready for the texture
+        // (its alpha made, graded: `gfx::texture_upload::ready_picture`), once each for all the
+        // sheets; the sheet's pixels are mixed from them (`rc2k_core::programs::sheets`) and put
+        // in the picture buffer, to be uploaded as they are (the picture is `ready`).
+        let mut images: HashMap<u32, Arc<Image>> = HashMap::new();
+        for picture in sources(&sheet) {
+            // A picture the sheets mix, read for `texture` and made ready, or as it was kept when an
+            // earlier sheet read it. Another size than a texture's own (256 or less, square) is refused.
+            let record = Record::of(texture, gfx)?;
+            let key = {
+                let r = record.get();
+                (picture, record.keeps_alpha(), r.format)
+            };
+            let image = if let Some(kept) = crate::race::program_course::cached_source(key) {
+                kept
+            } else {
+                let (read, _) = load_texture_picture(race, gfx, picture, texture, scene, system)?;
+                let (width, height) = (read.width as usize, read.height as usize);
+                if width == 0 || height == 0 || width > CANVAS || height > CANVAS {
+                    return Err(
+                        BadInput("a picture of a texture fade is larger than a texture").into(),
+                    );
+                }
+                ready_picture(&record, read.pixels, read.width, read.height, gfx)?;
+                let pixels = crate::gfx::picture::read_bytes(
+                    &gfx.pictures.buffers,
+                    read.pixels,
+                    0,
+                    width * height * 4,
+                )?;
+                let image = Arc::new(Image {
+                    width,
+                    height,
+                    pixels,
+                });
+                crate::race::program_course::keep_source(key, image.clone());
+                image
+            };
+            images.insert(picture, image);
+        }
+        let pixels =
+            render(&sheet, |picture| images.get(&picture).map(|image| &**image)).map_err(|e| {
+                crate::program_log::log(&format!(
+                    "race::program_course: the fade picture {} could not be made: {}",
+                    sheet.picture, e.0
+                ));
+                BadInput("a texture fade's picture could not be made")
+            })?;
+        // The picture buffer as an empty texture picture has it, the sheet written over it.
+        let (buffer, width, height, _) =
+            crate::gfx::read_texture_picture::read_texture_picture(None, gfx, system)?;
+        if (width as usize, height as usize) != (CANVAS, CANVAS) {
+            return Err(BadInput("a picture buffer that is not a sheet's size").into());
+        }
+        crate::gfx::picture::write_bytes(&gfx.pictures.buffers, buffer, 0, &pixels)?;
+        let made = TexturePicture {
+            texture,
+            pixels: buffer,
+            width,
+            height,
+            ready: true,
+        };
+        return Ok((made, None));
+    }
     write_names(course, number)?;
     // The names as the numbers just made them: copied, so no borrow is held while files are read.
     let paths = course.level_paths().clone();
@@ -99,5 +193,20 @@ pub fn load_texture_picture(
         }
     }
     let (name, second) = paths.picture_names()[folder(number, gravel_chosen)];
-    read_picture_for_texture(Some(name), Some(second), texture, gfx, system)
+    let mut big = None;
+    // A PNG beside the file, or a PCX bigger than the texture (`gfx::replacement_picture`): the
+    // GPU draws it as it is, and the game's copy is made from it.
+    let picture = match crate::gfx::replacement_picture::replacement_for(
+        &name.text("a texture folder")?,
+        &second.text("a texture folder's second name")?,
+        texture,
+        gfx,
+    )? {
+        Some(replaced) => {
+            big = replaced.big;
+            replaced.game
+        }
+        None => read_picture_for_texture(Some(name), Some(second), texture, gfx, system)?,
+    };
+    Ok((picture, big))
 }

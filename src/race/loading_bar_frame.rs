@@ -76,6 +76,10 @@ impl Progress for LoadingBar {
 pub(super) static STAGE_LOADING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// The loading screen is left out (the stage editor loads the stage again under the window as it
+/// was: the picture and the bar would only cover the scene it is showing).
+pub static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The bar's frames and their microseconds since last asked (the load's log line).
 static FRAMES: [std::sync::atomic::AtomicU64; 2] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 2];
@@ -108,6 +112,9 @@ fn frame_due(last: Option<std::time::Instant>, now: std::time::Instant) -> bool 
 /// (the race's first frame follows).
 fn loading_bar_frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
     use std::sync::atomic::Ordering::Relaxed;
+    if QUIET.load(Relaxed) {
+        return Ok(());
+    }
     // Drawing every step's frame took 3/4 of a load (882 ms of 1231).
     let begun = std::time::Instant::now();
     {
@@ -131,6 +138,16 @@ fn loading_bar_frame(o: crate::owners::Owners<'static>, share: u32) -> Result<()
 }
 
 fn frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
+    let shared = &o.race.shared;
+    if shared.work().in_credits == 0 && !STAGE_LOADING.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(());
+    }
+    draw(o, share)
+}
+
+/// The bar showing `share` percent and the other players' loads drawn and presented, unless the
+/// game is quitting.
+fn draw(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
     let (race, system, scene, gfx, draw_calls) =
         (o.race, o.system, o.scene, o.gfx, &o.gfx.draw_calls);
     let session = &system.session;
@@ -138,9 +155,6 @@ fn frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
     // Logic in `rc2k_core::race::loading::{frame_tried}`.
     use crate::scene::*;
     use rc2k_core::race::loading::frame_tried;
-    if shared.work().in_credits == 0 && !STAGE_LOADING.load(std::sync::atomic::Ordering::Relaxed) {
-        return Ok(());
-    }
     if session.flags.quitting.is_set() {
         return Ok(());
     }
@@ -169,6 +183,31 @@ fn frame(o: crate::owners::Owners<'static>, share: u32) -> Result<(), Refused> {
         present_frame::present_frame(o);
     }
     Ok(())
+}
+
+/// The bar when this machine's load is done.
+const LOADED: u32 = 100;
+
+/// This machine's stage is loaded and it waits for the other players' (`net::lets_rally`): the
+/// loading screen stays, drawn again with the bar full whenever another player's share has moved
+/// (at most a frame every 33 ms), so a machine that takes longer, building its course, is seen
+/// going on.
+pub fn waiting_frame(o: crate::owners::Owners<'static>) -> Result<(), Refused> {
+    use std::sync::atomic::Ordering::Relaxed;
+    if QUIET.load(Relaxed) {
+        return Ok(());
+    }
+    let now = std::time::Instant::now();
+    {
+        let mut last = LAST_FRAME
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !frame_due(*last, now) || !crate::net::loading::take_moved() {
+            return Ok(());
+        }
+        *last = Some(now);
+    }
+    draw(o, LOADED)
 }
 
 #[cfg(test)]

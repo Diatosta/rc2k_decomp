@@ -11,6 +11,7 @@
 use crate::net::owner::Net;
 use crate::race::owner::Race;
 use rc2k_core::net::ids::PlayerId;
+use rc2k_core::net::players::State;
 use rc2k_core::race::cars::DriverKind;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -55,10 +56,26 @@ fn notices() -> std::sync::MutexGuard<'static, Vec<Notice>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// A network race begins: nobody has left it.
-pub(super) fn begin_race() {
+/// A network race begins: only the players who left while it loaded (`State::LEFT_OUT`) have left
+/// it, and their cars are taken out at their first step.
+pub(super) fn begin_race(net: &Net) {
     forget();
+    crate::net::bot_authority::reset();
+    for n in 0..net.race_slot.players().min(PLAYERS as u32) {
+        let left_out = net
+            .vars
+            .player_block(n)
+            .is_ok_and(|b| b.record.state().has(State::LEFT_OUT));
+        if left_out && n != net.race_slot.player() {
+            LEFT[n as usize].store(true, Ordering::SeqCst);
+        }
+    }
     RACING.store(true, Ordering::SeqCst);
+}
+
+/// Whether a live network race (not a replay of one) is being played.
+pub fn racing() -> bool {
+    RACING.load(Ordering::SeqCst)
 }
 
 /// The network race is over.
@@ -75,19 +92,27 @@ fn forget() {
     notices().clear();
 }
 
-/// The session's player with id `id` was destroyed (the receiving thread): in a race,
-/// that player has left it.
+/// The session's player with id `id` was destroyed (the receiving thread): its block is marked
+/// left out (`State::LEFT_OUT`), so that no wait for every player (the race's start, its end, the
+/// sync) waits for it; in a race, that player has left it.
 pub(super) fn player_destroyed(net: &Net, id: PlayerId) {
-    if !RACING.load(Ordering::SeqCst) || !net.race_slot.is_on() {
+    if !net.race_slot.is_on() {
         return;
     }
+    let racing = RACING.load(Ordering::SeqCst);
     for n in 0..net.race_slot.players().min(PLAYERS as u32) {
-        let known = net
-            .vars
-            .player_block(n)
-            .is_ok_and(|b| b.id.get() == Some(id));
-        if known && n != net.race_slot.player() {
+        let Ok(block) = net.vars.player_block(n) else {
+            continue;
+        };
+        if block.id.get() != Some(id) || n == net.race_slot.player() {
+            continue;
+        }
+        block
+            .record
+            .set_state(block.record.state().with(State::LEFT_OUT));
+        if racing {
             LEFT[n as usize].store(true, Ordering::SeqCst);
+            crate::net::health::left(n);
         }
     }
 }
@@ -117,10 +142,7 @@ pub(super) fn session_lost(net: &Net) {
                     .next()
                     .unwrap_or_default(),
             );
-            crate::error_dialog::notice_own_each_time(
-                rc2k_core::strings::own::id::HOST_LEFT,
-                &name,
-            );
+            crate::notices::notice_own_each_time(rc2k_core::strings::own::id::HOST_LEFT, &name);
         }
     }
 }
@@ -233,12 +255,39 @@ mod tests {
     #[test]
     fn flags_are_cleared_when_a_race_begins_or_ends() {
         let _lock = crate::test_support::test_lock();
+        let net = Box::new(Net::new());
         LEFT[3].store(true, Ordering::SeqCst);
-        begin_race();
+        begin_race(&net);
         assert!(!LEFT[3].load(Ordering::SeqCst));
         LEFT[3].store(true, Ordering::SeqCst);
         end_race();
         assert!(!LEFT[3].load(Ordering::SeqCst));
         assert!(!RACING.load(Ordering::SeqCst));
+    }
+
+    /// A player who leaves while the race loads is marked left out, so that no wait for every
+    /// player waits for it, and its car is taken out when the race begins; this machine's own
+    /// player is never.
+    #[test]
+    fn a_player_who_leaves_before_the_race_is_left_out_of_it() {
+        let _lock = crate::test_support::test_lock();
+        let net = Box::new(Net::new());
+        net.race_slot.begin();
+        net.race_slot.set_players(3);
+        net.race_slot.set_player(0);
+        for (n, id) in [5u32, 6, 7].into_iter().enumerate() {
+            net.vars.received[n].id.set(PlayerId::new(id).unwrap());
+        }
+        player_destroyed(&net, PlayerId::new(6).unwrap());
+        player_destroyed(&net, PlayerId::new(5).unwrap());
+        let left_out = |n: usize| net.vars.received[n].record.state().has(State::LEFT_OUT);
+        assert!(!left_out(0) && left_out(1) && !left_out(2));
+        // Not in a race yet: no car is taken out until it begins.
+        assert!(!LEFT[1].load(Ordering::SeqCst));
+        begin_race(&net);
+        assert!(LEFT[1].load(Ordering::SeqCst));
+        assert!(!LEFT[0].load(Ordering::SeqCst) && !LEFT[2].load(Ordering::SeqCst));
+        end_race();
+        net.race_slot.end();
     }
 }

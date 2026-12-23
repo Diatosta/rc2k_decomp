@@ -792,6 +792,10 @@ pub enum Callee {
     TakeKey,
     /// Loads the screen's background picture from the given path.
     LoadBackground(Text),
+    /// The championship tables' background, with the heads of a series' rallies laid on it.
+    LoadSeasonBackground(Text),
+    /// Loads the advanced page's background, with the pictures of a mod's program page over it.
+    LoadPageBackground,
     /// Prepares the menu scene.
     PrepareScene,
     /// Applies the controller page's choice.
@@ -892,9 +896,22 @@ impl Callee {
                     entry.owners.system,
                 )?;
             }
+            Self::LoadSeasonBackground(path) => {
+                crate::menu::load_background::load_background_laid_in(
+                    path(menus),
+                    &mut GameCanvas::new(entry.owners.gfx),
+                    menus,
+                    entry.owners.gfx,
+                    entry.owners.system,
+                    &mut crate::programs::series::lay_round_heads,
+                )?;
+            }
             Self::PrepareScene => prepare_scene(&entry.owners),
             Self::ApplyController => ci::apply_controller(menus, input, data)?,
             Self::ReleaseController => ci::release_controller(input),
+            Self::LoadPageBackground => {
+                crate::menu::advanced_items::reload_background(entry.owners)?;
+            }
             Self::DrawStageMap => crate::menu::stage_choice::draw_stage_map(entry.owners)?,
             Self::StopStream => crate::sound::stop_stream::stop_stream(entry.owners),
             Self::PlayTune4 => {
@@ -931,12 +948,27 @@ impl Callee {
                     crate::system::pause::hold(entry.owners, 250);
                 }
             }
+            // A program's players' results rank and score nothing of the game's players.
+            Self::RankStageTimes | Self::ScoreFourPlayers
+                if crate::menu::program_screen::is_open() => {}
             Self::RankStageTimes => rs::rank_stage_times(menus, data)?,
             Self::RankTotals => rs::rank_totals(menus, data)?,
             Self::ScoreFourPlayers => rs::score_four_players(menus, entry.owners.system, data)?,
             Self::ScoreTwoPlayers => rs::score_two_players(menus, entry.owners.system, data)?,
             Self::PlayStageSpeech => v::play_stage_speech(entry.owners)?,
+            // A mod's picture screen plays the program's speech, if any, in place of the game's:
+            // the key that opened it is dropped all the same.
+            Self::PlayRallySpeech if crate::menu::program_screen::is_open() => {
+                crate::input::take_key::take_key(entry.owners.input);
+                if let Some(key) = crate::menu::program_screen::speech() {
+                    let volume = entry.owners.menus.options.snapshot().menu_voices_volume;
+                    crate::programs::speech::play(entry.owners, key, volume);
+                }
+            }
             Self::PlayRallySpeech => v::play_rally_speech(entry.owners)?,
+            Self::LoadWelcomePicture if crate::menu::program_screen::is_open() => {
+                crate::menu::program_screen::load_picture(entry.owners)?;
+            }
             Self::LoadWelcomePicture => v::load_welcome_picture(entry.owners)?,
             Self::LoadServiceBackground => {
                 crate::menu::service_area::load_background::load_background_in(
@@ -1045,7 +1077,7 @@ impl Callee {
     }
 }
 
-/// Clears the Escape flags if they are set, whatever screen is up. Fixed bug (`wiki/Fixed-bugs.md`, Escape on the "leave?" question leaves the screen
+/// Clears the Escape flags if they are set, whatever screen is up. Fixed bug (`wiki/playing/Fixed-bugs.md`, Escape on the "leave?" question leaves the screen
 /// anyway): before, a "no" given with Escape left the screen below at its next frame.
 /// Returns whether it was set (and so `leave_screen` was cleared with it).
 fn clear_escape(screens: &Screens) -> bool {
@@ -1296,11 +1328,11 @@ impl ScreenHost for MenuHost<'_> {
             self.invited = Some(invite);
             return Ok(Pressed::Enter);
         }
-        // The handler is handed the time since set-up, as noted for this frame.
-        handle_keys(
-            self.entry.owners,
-            self.entry.owners.race.shared.run().scene_clock,
-        )
+        // The handler is handed the time since set-up, as noted for this frame. It is read first:
+        // a borrow of the clocks held while the keys are handled would stop a key's action from
+        // setting the engine up again (a mod's setting that changes its courses).
+        let scene_clock = self.entry.owners.race.shared.run().scene_clock;
+        handle_keys(self.entry.owners, scene_clock)
     }
 
     fn action_pending(&self) -> bool {
@@ -1423,7 +1455,7 @@ pub fn confirm_leaving(o: Owners<'static>) -> Result<bool, Refused> {
     let answer = {
         crate::menu::confirm_leaving::confirm_leaving(o.menus, &mut || {
             if o.system.session.flags.quitting.is_set() {
-                // The window was closed: leaving is the answer. Fixed bug (`wiki/Fixed-bugs.md`,
+                // The window was closed: leaving is the answer. Fixed bug (`wiki/playing/Fixed-bugs.md`,
                 // the "leave?" question loops once the game is quitting).
                 o.menus.tables.pages.write().said_yes = true;
                 return;

@@ -238,7 +238,8 @@ pub fn item_drawn(item: u32, flags: u8) -> bool {
 
 /// The item's bit for "greyed".
 pub(crate) const GREY: u8 = 0x80;
-/// The item's bit for "ticked": it cannot be chosen but looks as it does.
+/// The item's bit for "ticked": it cannot be chosen (another replay while the last race's is
+/// shown, which opening one would overwrite); drawn grey.
 pub(crate) const TICK: u8 = 0x40;
 /// The mark of a camera button after the rows whose part the layout does not have: the item
 /// cannot be chosen (the same bit as a ticked one) and is not drawn.
@@ -303,15 +304,10 @@ pub fn snapshot_number(name: impl Fn(usize) -> u8) -> Option<u32> {
     })
 }
 
-/// The marks after an edit: the block shown held to the replay's blocks (signed), the marks
-/// round the whole replay. Returns the block, first mark and last.
+/// The marks after an edit: the block shown held to the replay's blocks, the marks round the whole
+/// replay. Returns the block, first mark and last.
 pub fn reset_marks(block: u32, blocks: u32) -> (u32, u32, u32) {
-    let block = if (block as i32) > (blocks as i32) {
-        blocks
-    } else {
-        block
-    };
-    (block, 0, blocks)
+    (block.min(blocks), 0, blocks)
 }
 
 /// The frames' pictures' rate (a second), held to 1 ..= 100 (signed).
@@ -334,16 +330,17 @@ pub fn centred(x: u32, box_width: u32, width: u32) -> u32 {
     (((box_width.wrapping_sub(width) as i32) >> 1) as u32).wrapping_add(x)
 }
 
-/// An item's colour: grey when marked (`GREY`), white unless highlighted; the highlighted one
-/// red while a camera is edited, else alternating yellow and red (bit 3 of the clocks'
-/// difference, asked only then).
+/// An item's colour: grey when marked (`GREY`, or `TICK`: a row item that cannot be chosen
+/// now, such as another replay while the last race's is shown), white unless highlighted; the
+/// highlighted one red while a camera is edited, else alternating yellow and red (bit 3 of the
+/// clocks' difference, asked only then).
 pub fn item_colour(
     flags: u8,
     highlighted: bool,
     editing: impl FnOnce() -> bool,
     clocks: impl FnOnce() -> u32,
 ) -> u32 {
-    if flags & GREY != 0 {
+    if flags & (GREY | TICK) != 0 {
         0x0066_6666
     } else if !highlighted {
         0x00FF_FFFF
@@ -509,61 +506,45 @@ pub enum Var {
     MarkOut,
 }
 
-/// The block a go-to reads (each variable asked only where needed).
+/// The block a go-to reads (each variable asked only where needed): always 0 .. the replay's blocks,
+/// whose count is the place past the last one (nothing is read there).
 pub fn goto_block(goto: Goto, var: impl Fn(Var) -> u32) -> u32 {
-    let held = |v: u32| {
-        let blocks = var(Var::Blocks);
-        if (v as i32) > (blocks as i32) {
-            blocks
-        } else {
-            v
-        }
-    };
-    let at_least_0 = |v: u32| if (v as i32) < 0 { 0 } else { v };
+    let held = |block: u32| block.min(var(Var::Blocks));
     match goto {
         Goto::Start => 0,
-        Goto::MarkIn => var(Var::MarkIn),
-        Goto::MarkOut => var(Var::MarkOut),
+        Goto::MarkIn => held(var(Var::MarkIn)),
+        Goto::MarkOut => held(var(Var::MarkOut)),
         Goto::End => var(Var::Blocks),
-        Goto::Back(n) => at_least_0(var(Var::Block).wrapping_sub(n)),
-        Goto::On(n) => held(var(Var::Block).wrapping_add(n)),
+        Goto::Back(n) => held(var(Var::Block).saturating_sub(n)),
+        Goto::On(n) => held(var(Var::Block).saturating_add(n)),
     }
 }
 
-/// A frame back: from frame 0 the last frame (99) of the block before (not below 0, signed);
-/// at block 0 frame 0 it stays. Returns (block, frame).
-pub fn frame_back(block: u32, frame: u32) -> (u32, u32) {
-    if block == 0 && frame == 0 {
-        return (0, 0);
-    }
-    let frame = frame.wrapping_sub(1);
-    if (frame as i32) < 0 {
-        let block = block.wrapping_sub(1);
-        (if (block as i32) < 0 { 0 } else { block }, BLOCK_FRAMES - 1)
+/// A frame back: from frame 0 the last frame (99) of the block before; at block 0 frame 0 it stays.
+/// From past the replay's `blocks` it is as from their end. Returns (block, frame).
+pub fn frame_back(block: u32, frame: u32, blocks: u32) -> (u32, u32) {
+    let (block, frame) = if block < blocks {
+        (block, frame.min(BLOCK_FRAMES - 1))
     } else {
-        (block, frame)
+        (blocks, 0)
+    };
+    match (block, frame) {
+        (0, 0) => (0, 0),
+        (_, 0) => (block - 1, BLOCK_FRAMES - 1),
+        _ => (block, frame - 1),
     }
 }
 
-/// A frame on: past 99 frame 0 of the next block (not past the count, signed); at the last
-/// block it stays. Returns (block, frame).
+/// A frame on: past 99 frame 0 of the next block; at the replay's end (or past it) its end.
+/// Returns (block, frame).
 pub fn frame_on(block: u32, frame: u32, blocks: u32) -> (u32, u32) {
-    if block == blocks {
-        return (block, frame);
+    if block >= blocks {
+        return (blocks, 0);
     }
-    let frame = frame.wrapping_add(1);
-    if frame >= BLOCK_FRAMES {
-        let next = block.wrapping_add(1);
-        (
-            if (next as i32) > (blocks as i32) {
-                blocks
-            } else {
-                next
-            },
-            0,
-        )
+    if frame < BLOCK_FRAMES - 1 {
+        (block, frame + 1)
     } else {
-        (block, frame)
+        (block + 1, 0)
     }
 }
 
@@ -701,7 +682,7 @@ mod tests {
     fn marks_and_pictures() {
         assert_eq!(reset_marks(5, 3), (3, 0, 3));
         assert_eq!(reset_marks(2, 3), (2, 0, 3));
-        assert_eq!(reset_marks(0xFFFF_FFFF, 3), (0xFFFF_FFFF, 0, 3));
+        assert_eq!(reset_marks(0xFFFF_FFFF, 3), (3, 0, 3));
         assert_eq!(picture_rate(0), 1);
         assert_eq!(picture_rate(0x8000_0000), 1);
         assert_eq!(picture_rate(500), 100);
@@ -723,10 +704,55 @@ mod tests {
             item_colour(GREY, true, || unreachable!(), || unreachable!()),
             0x666666
         );
+        assert_eq!(
+            item_colour(TICK, false, || unreachable!(), || unreachable!()),
+            0x666666
+        );
         assert_eq!(item_colour(0, false, || unreachable!(), || 0), 0xFFFFFF);
         assert_eq!(item_colour(0, true, || true, || unreachable!()), 0xFF0000);
         assert_eq!(item_colour(0, true, || false, || 8), 0xFFFF00);
         assert_eq!(item_colour(0, true, || false, || 7), 0xFF0000);
+    }
+
+    /// Every jump along the timeline ends inside the replay, from any place and with any marks:
+    /// at both ends, past them, and in a replay with no blocks left.
+    #[test]
+    fn a_jump_never_leaves_the_replay() {
+        const PLACES: [u32; 9] = [0, 1, 9, 10, 11, 1 << 20, 0x7FFF_FFFF, 0x8000_0000, u32::MAX];
+        for blocks in [0, 1, 10, MOST_BLOCKS] {
+            for block in PLACES {
+                for mark in PLACES {
+                    let var = |v: Var| match v {
+                        Var::Block => block,
+                        Var::Blocks => blocks,
+                        Var::MarkIn | Var::MarkOut => mark,
+                    };
+                    for goto in [
+                        Goto::Start,
+                        Goto::MarkIn,
+                        Goto::MarkOut,
+                        Goto::End,
+                        Goto::Back(1),
+                        Goto::Back(10),
+                        Goto::On(1),
+                        Goto::On(10),
+                    ] {
+                        let to = goto_block(goto, var);
+                        assert!(to <= blocks, "{goto:?} from {block} of {blocks}: {to}");
+                    }
+                }
+                for frame in [0, 1, 99, 100, u32::MAX] {
+                    for (to, at) in [
+                        frame_back(block, frame, blocks),
+                        frame_on(block, frame, blocks),
+                    ] {
+                        // The place past the last block has only its start.
+                        assert!(to < blocks && at < BLOCK_FRAMES || (to, at) == (blocks, 0));
+                    }
+                }
+                assert!(reset_marks(block, blocks).0 <= blocks);
+            }
+        }
     }
 
     #[test]
@@ -747,10 +773,11 @@ mod tests {
         assert_eq!(goto_block(Goto::On(1), var), 5);
         assert_eq!(goto_block(Goto::MarkOut, var), 7);
         assert_eq!(goto_block(Goto::Start, |_| unreachable!()), 0);
-        assert_eq!(frame_back(0, 0), (0, 0));
-        assert_eq!(frame_back(3, 0), (2, 99));
-        assert_eq!(frame_back(0, 0xFFFF_FFFF), (0, 99));
-        assert_eq!(frame_on(10, 5, 10), (10, 5));
+        assert_eq!(frame_back(0, 0, 10), (0, 0));
+        assert_eq!(frame_back(3, 0, 10), (2, 99));
+        assert_eq!(frame_back(3, 7, 10), (3, 6));
+        assert_eq!(frame_back(10, 0, 10), (9, 99));
+        assert_eq!(frame_on(10, 0, 10), (10, 0));
         assert_eq!(frame_on(9, 99, 10), (10, 0));
         assert_eq!(frame_on(3, 4, 10), (3, 5));
         assert!(mark_in_here(3, 3) && !mark_in_here(4, 3));

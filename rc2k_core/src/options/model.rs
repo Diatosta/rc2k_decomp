@@ -163,6 +163,11 @@ pub struct Display {
     /// for the whole screen).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hud_box: Option<String>,
+    /// The graphics card the GPU renderer runs on, by its identity ("vendor:device" in hex, as
+    /// `gfx::gpu_choice::GpuInfo::id` has it); only in the new file, left out for the driver's
+    /// own pick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<String>,
     /// How many parts of a frame may be drawn at once (1 = one after another); only in the new
     /// file, left out for as many as the machine has cores.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -176,6 +181,16 @@ pub struct Display {
     /// Off, a frame shows the last tick, at most a hundred a second.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub smooth_frames: bool,
+    /// Pictures bigger than their texture drawn as they are by the GPU renderers (a `TX0900.png`
+    /// or a bigger `TX0900.pcx`; only in the new file; when missing, on, except on the handheld
+    /// where the memory is short). Off, the GPU draws the game's copy at the texture's size, as
+    /// every renderer does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hires: Option<bool>,
+    /// The memory the GPU may spend on big pictures, in megabytes (only in the new
+    /// file; left out for the program's own figure).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hires_memory: Option<u32>,
     /// Each finished stage's replay is saved into the auto replays (only in the new file; off
     /// when missing).
     #[serde(default, skip_serializing_if = "is_off")]
@@ -260,11 +275,14 @@ impl Default for Display {
             custom_height: None,
             window_mode: None,
             hud_box: None,
+            gpu: None,
             renderer: None,
             pointer: None,
             draw_threads: None,
             quit_pictures: true,
             smooth_frames: true,
+            hires: None,
+            hires_memory: None,
             auto_save_replays: false,
             auto_save_progress: false,
             split_layout: 0,
@@ -436,6 +454,8 @@ pub struct Options {
     pub players: Players,
     pub records: Records,
     pub kept: Kept,
+    /// The mods the player has and which are on, in order (only in the new file).
+    pub mods: crate::mods::settings::ModList,
 }
 
 impl Options {

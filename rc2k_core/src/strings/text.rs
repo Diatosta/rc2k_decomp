@@ -70,7 +70,7 @@ pub enum FontMode {
 
 /// The control codes below a font's first character.
 const END_OF_TEXT: u8 = 0;
-const NEW_LINE: u8 = 0x0A;
+pub(crate) const NEW_LINE: u8 = 0x0A;
 /// Moves x on by the signed byte after it.
 const MOVE_X: u8 = 0x0E;
 /// Moves y on by the signed byte after it (ignored while measuring).

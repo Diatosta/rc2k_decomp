@@ -11,7 +11,9 @@ use crate::gfx::texture_pixels::{
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-pub const TEXTURES: u32 = 0x140;
+/// The most textures a pool holds: the original's 0x140 and room for the eight pictures of each of
+/// the six cars with a model of their own.
+pub const TEXTURES: u32 = 0x140 + 8 * 6;
 
 /// A pixel kind's description (see `Textures::descriptions`).
 #[repr(C)]
@@ -243,7 +245,7 @@ impl FormatCell {
 pub struct Pool {
     /// The textures made (`Textures.system.count` / `Textures.video.count`), at most `TEXTURES`.
     pub count: Cell<u32>,
-    /// The records, 0x140 of 0x78 bytes; free ones hold -1 in `holds`.
+    /// The records, `TEXTURES` of 0x78 bytes; free ones hold -1 in `holds`.
     pub records: [RecordCell; TEXTURES as usize],
 }
 

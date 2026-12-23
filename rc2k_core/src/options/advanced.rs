@@ -38,9 +38,12 @@ pub enum Kind {
     /// Not a setting: choosing the row asks, then deletes everything the player has saved
     /// (`saves::wipe`). It shows no value and has nothing to step.
     DeleteData,
-    /// Not a setting, and only on phones: choosing the row opens the share sheet with the
-    /// program's log (`rows_on_page`).
-    ShareLog,
+    /// Not a setting: the page's last row, which only phones have (`rows_on_page`): it opens the
+    /// share sheet with the program's log.
+    Extra,
+    /// Not a setting: the first part's last row, which only the builds with the debug UI have
+    /// (`rows_on_page`): it opens the stage editor's list of stages.
+    StageEditor,
 }
 
 /// One row.
@@ -59,7 +62,7 @@ const fn flag(key: &'static str, inverted: bool, when: When) -> Row {
 
 /// The rows in the order the page shows them: the first part the drawing and the screen, the
 /// second driving, sound and controls.
-pub const ROWS: [Row; 15] = [
+pub const ROWS: [Row; 16] = [
     Row {
         kind: Kind::Threads,
         when: When::Now,
@@ -77,6 +80,11 @@ pub const ROWS: [Row; 15] = [
     },
     flag("nofmv", true, When::Now),
     flag("screensnapshot", false, When::Now),
+    // Ends the first part where the build has it (`rows_on_page`).
+    Row {
+        kind: Kind::StageEditor,
+        when: When::Now,
+    },
     flag("nonlinearsteering", false, When::Now),
     flag("noautoneutral", true, When::Now),
     // Read after each stage's results: on, every stage's review screen offers saving, not only
@@ -101,9 +109,9 @@ pub const ROWS: [Row; 15] = [
         kind: Kind::DeleteData,
         when: When::Now,
     },
-    // After the deletion row, whose slot is fixed by the menu; shown on phones only.
+    // After the deletion row, whose slot is fixed by the menu; only some builds have it.
     Row {
-        kind: Kind::ShareLog,
+        kind: Kind::Extra,
         when: When::Now,
     },
 ];
@@ -112,20 +120,268 @@ pub const ROWS: [Row; 15] = [
 /// the rest.
 pub const ROW_SLOTS: usize = 12;
 
-/// How many rows the first part of the page shows; the second shows the rest (one more than
-/// the first, with the deletion row at its end). Kept short so the page does not run down the
-/// screen.
+/// How many settings the first part of the page shows (the stage editor's row comes after them
+/// where the build has it); the second shows the rest, with the deletion row at its end. Kept
+/// short so the page does not run down the screen.
 pub const PAGE_ROWS: usize = 6;
 
-/// The rows of a part of the page (0 or 1) as a range of `ROWS`; the log's share row ends the
-/// second part on a `phone` and is left out elsewhere.
-pub fn rows_on_page(page: usize, phone: bool) -> std::ops::Range<usize> {
+/// The rows of a part of the page (0 or 1) as a range of `ROWS`. The stage editor's row ends the
+/// first part where the build has one (`editor`) and the last row ends the second where the
+/// build has one (`extra`); each is left out elsewhere, and the rest keep their places.
+pub fn rows_on_page(page: usize, editor: bool, extra: bool) -> std::ops::Range<usize> {
     if page == 0 {
-        0..PAGE_ROWS
+        0..PAGE_ROWS + usize::from(editor)
     } else {
-        PAGE_ROWS..ROWS.len() - usize::from(!phone)
+        PAGE_ROWS + 1..ROWS.len() - usize::from(!extra)
     }
 }
+
+/// The parts of the page: the two of settings, then the mods, `MODS_PER_PAGE` to a part, then
+/// the part of the mods' actions.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    /// The settings' first (0) or second (1) part.
+    Settings(usize),
+    /// The mods' part `n` (0 ..): the mods from place `n * MODS_PER_PAGE`, or the actions' (see
+    /// `mods_view`).
+    Mods(usize),
+}
+
+/// How many mods a part of the page lists: ten of the row items, with the lines under them left
+/// for the reasons and the help.
+pub const MODS_PER_PAGE: usize = 10;
+
+/// What the mods' part `n` shows.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum ModsView {
+    /// The mods at these places.
+    List(std::ops::Range<usize>),
+    /// The actions (`mods_actions`), after the last part of the list.
+    Actions,
+}
+
+/// What the mods' part `n` shows, with `mods` mods listed.
+pub fn mods_view(n: usize, mods: usize) -> ModsView {
+    if n < mods_list_parts(mods) {
+        ModsView::List(mods_on_page(n, mods))
+    } else {
+        ModsView::Actions
+    }
+}
+
+/// How many parts of settings the page has before the mods'.
+const SETTINGS_PARTS: usize = 2;
+
+/// The part page number `page` (counted from 0) shows.
+pub fn part(page: usize) -> Part {
+    if page < SETTINGS_PARTS {
+        Part::Settings(page)
+    } else {
+        Part::Mods(page - SETTINGS_PARTS)
+    }
+}
+
+/// How many parts of the list the mods' page has with `mods` mods listed (one is there to say so
+/// even when there is none).
+pub fn mods_list_parts(mods: usize) -> usize {
+    mods.div_ceil(MODS_PER_PAGE).max(1)
+}
+
+/// The part the button after part `page` shows on the advanced page: the next of the two parts
+/// of settings, and after the last the first.
+pub fn next_part(page: usize) -> usize {
+    (page + 1) % SETTINGS_PARTS
+}
+
+/// The part of the mods' list the page selector turns to from part `page`, one on (`up`) or back,
+/// round the ends of the `mods` listed; the actions' part (or any part past the list) turns to
+/// the first (on) or last part of the list.
+pub fn mods_step_part(page: usize, mods: usize, up: bool) -> usize {
+    let parts = mods_list_parts(mods);
+    let at = page.saturating_sub(SETTINGS_PARTS);
+    let next = if at >= parts {
+        if up { 0 } else { parts - 1 }
+    } else if up {
+        (at + 1) % parts
+    } else {
+        (at + parts - 1) % parts
+    };
+    SETTINGS_PARTS + next
+}
+
+/// The part of the actions of the mods' page, after the parts of the list of `mods`.
+pub fn mods_actions_part(mods: usize) -> usize {
+    SETTINGS_PARTS + mods_list_parts(mods)
+}
+
+/// What the page selector says of the list's part `n`: the first and last place shown (counted
+/// from 1) and how many mods there are. `None` while the list fits one part, which needs no
+/// selector.
+pub fn mods_range(n: usize, mods: usize) -> Option<(usize, usize, usize)> {
+    if mods_list_parts(mods) < 2 {
+        return None;
+    }
+    let shown = mods_on_page(n, mods);
+    Some((shown.start + 1, shown.end, mods))
+}
+
+/// The number of the first part of the mods' page.
+pub const FIRST_MODS_PART: usize = SETTINGS_PARTS;
+
+/// The places of the mods listed in the mods' part `n`, of `mods` in all.
+pub fn mods_on_page(n: usize, mods: usize) -> std::ops::Range<usize> {
+    let first = (n * MODS_PER_PAGE).min(mods);
+    first..(first + MODS_PER_PAGE).min(mods)
+}
+
+/// The actions of the mods' page, in the row slots of its last part.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ModsAction {
+    /// Make a new mod: a form asks for its id and name.
+    New,
+    /// Add a mod from a zip file.
+    Add,
+    /// Add a mod from a folder (where the system has a dialog for one).
+    AddFolder,
+    /// Read the `mods` folder again (mods copied there by hand).
+    Rescan,
+    /// Remove a mod: the next mod chosen is the one removed.
+    Remove,
+}
+
+/// What the system can pick with a dialog: a zip file, a folder.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Pickers {
+    pub file: bool,
+    pub folder: bool,
+}
+
+/// The actions the page has, in the order of their rows: those that add by a dialog only where the
+/// system has one.
+pub fn mods_actions(pick: Pickers) -> Vec<ModsAction> {
+    let mut actions = vec![ModsAction::New];
+    if pick.file {
+        actions.push(ModsAction::Add);
+    }
+    if pick.folder {
+        actions.push(ModsAction::AddFolder);
+    }
+    actions.push(ModsAction::Rescan);
+    actions.push(ModsAction::Remove);
+    actions
+}
+
+/// The action of the row slot `slot` of the actions' part, if it is one.
+pub fn mods_action(slot: usize, pick: Pickers) -> Option<ModsAction> {
+    mods_actions(pick).get(slot).copied()
+}
+
+/// The page number and row slot that show the mod at `place`.
+pub fn mod_row(place: usize) -> (usize, usize) {
+    (
+        SETTINGS_PARTS + place / MODS_PER_PAGE,
+        place % MODS_PER_PAGE,
+    )
+}
+
+/// `text` cut to `most` characters, with `..` at the end of a cut one: a name that has to fit a
+/// line of the page.
+pub fn shorten(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_owned();
+    }
+    let kept: String = text.chars().take(most.saturating_sub(2)).collect();
+    format!("{kept}..")
+}
+
+/// `text` cut to fit `most` pixels as `width` measures them, with `..` at the end of a cut one:
+/// the longest start of the text whose cut form still fits (the whole text when it does).
+pub fn shorten_to_width(text: &str, most: i32, mut width: impl FnMut(&str) -> i32) -> String {
+    if width(text) <= most {
+        return text.to_owned();
+    }
+    let count = text.chars().count();
+    (0..count)
+        .rev()
+        .map(|kept| format!("{}..", text.chars().take(kept).collect::<String>()))
+        .find(|cut| width(cut) <= most)
+        .unwrap_or_else(|| "..".to_owned())
+}
+
+/// `text` cut to fit `most` pixels as `width` measures them, at the end of a word: the longest
+/// whole words that fit with `..` after them, no dash, comma or colon left dangling. A text with
+/// no word that fits is cut as `shorten_to_width` does.
+pub fn shorten_words_to_width(text: &str, most: i32, mut width: impl FnMut(&str) -> i32) -> String {
+    if width(text) <= most {
+        return text.to_owned();
+    }
+    let ends = text.match_indices(' ').map(|(at, _)| at).rev();
+    for end in ends {
+        let kept = text[..end].trim_end_matches([' ', '-', ',', ':', ';']);
+        if kept.is_empty() {
+            continue;
+        }
+        let cut = format!("{kept}..");
+        if width(&cut) <= most {
+            return cut;
+        }
+    }
+    shorten_to_width(text, most, width)
+}
+
+/// `text` as it fits `most` pixels: whole when it does, else without its first label ("Joins: "
+/// of "Joins: Wales, forwards", when the rest still fits), else cut between words as
+/// `shorten_words_to_width` does.
+pub fn fit_label(text: &str, most: i32, mut width: impl FnMut(&str) -> i32) -> String {
+    if width(text) <= most {
+        return text.to_owned();
+    }
+    let rest = text.split_once(": ").map_or(text, |(_, rest)| rest);
+    shorten_words_to_width(rest, most, width)
+}
+
+/// The mod menu page's rows. A row's text starts at `settings_pages::SPLIT_LEFT_X`; the caret of
+/// the highlighted row sits at the right end of the row, `MENU_CARET_X` (the page's right margin
+/// less the caret's width), and the text keeps `MENU_CARET_GAP` pixels clear of it.
+pub const MENU_CARET_X: u32 = 0x2EC;
+pub const MENU_CARET_GAP: i32 = 12;
+/// The pixels the right text of a row (why it cannot be picked) starts at.
+pub const MENU_RIGHT_X: i32 = 0x1D1;
+
+/// The pixels a row's left text may take (`has_right`: the row has a right text, which keeps its
+/// column) and the right text may take.
+pub fn menu_text_room(has_right: bool) -> (i32, i32) {
+    let end = MENU_CARET_X as i32 - MENU_CARET_GAP;
+    let left_end = if has_right {
+        MENU_RIGHT_X - MENU_CARET_GAP
+    } else {
+        end
+    };
+    (
+        left_end - crate::screens::settings_pages::SPLIT_LEFT_X,
+        end - MENU_RIGHT_X,
+    )
+}
+
+/// `text` in lines of at most `width` characters (broken at spaces, a word wider than a line cut),
+/// at most `most` of them: when the text does not fit, the last line ends in `..`.
+pub fn wrap_note(text: &str, width: usize, most: usize) -> Vec<String> {
+    let mut lines =
+        crate::fatal::wrap_lines(text, width as i32, &|line| line.chars().count() as i32);
+    lines.retain(|line| !line.is_empty());
+    if lines.len() > most {
+        lines.truncate(most);
+        if let Some(last) = lines.last_mut() {
+            let kept: String = last.chars().take(width.saturating_sub(2)).collect();
+            *last = format!("{}..", kept.trim_end());
+        }
+    }
+    lines
+}
+
+/// The characters the right half of a mods' row has room for (the page is 800 pixels wide): the
+/// version and the state (or a setting's value).
+pub const MOD_LINE_CHARS: usize = 27;
 
 /// The renderers the page offers.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -206,7 +462,7 @@ impl Values {
             Kind::AutoSaveReplays => self.auto_save_replays = !self.auto_save_replays,
             Kind::AutoSaveProgress => self.auto_save_progress = !self.auto_save_progress,
             Kind::Flag { .. } => self.flags[row] = !self.flags[row],
-            Kind::DeleteData | Kind::ShareLog => {}
+            Kind::DeleteData | Kind::Extra | Kind::StageEditor => {}
         }
     }
 }
@@ -265,8 +521,206 @@ fn line_key(line: &[u8]) -> Option<&str> {
 }
 
 #[cfg(test)]
+mod mods_part_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_name_is_cut_with_two_dots() {
+        assert_eq!(shorten("short", 16), "short");
+        assert_eq!(shorten("exactly sixteen!!", 17), "exactly sixteen!!");
+        assert_eq!(shorten("abcdefghij", 6), "abcd..");
+        assert_eq!(
+            shorten("\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}", 4),
+            "\u{e9}\u{e9}.."
+        );
+        assert_eq!(shorten("abc", 0), "..");
+    }
+
+    #[test]
+    fn a_note_wraps_and_ends_in_dots_when_cut() {
+        assert_eq!(wrap_note("one two three", 7, 3), vec!["one two", "three"]);
+        assert_eq!(
+            wrap_note("one two three four", 7, 2),
+            vec!["one two", "three.."]
+        );
+        assert!(wrap_note("", 7, 2).is_empty());
+    }
+
+    #[test]
+    fn the_settings_come_first_then_the_mods() {
+        assert_eq!(part(0), Part::Settings(0));
+        assert_eq!(part(1), Part::Settings(1));
+        assert_eq!(part(2), Part::Mods(0));
+        assert_eq!(part(4), Part::Mods(2));
+    }
+
+    #[test]
+    fn the_mods_part_is_there_even_with_no_mod() {
+        assert_eq!(mods_list_parts(0), 1);
+        assert_eq!(mods_list_parts(1), 1);
+        assert_eq!(mods_list_parts(MODS_PER_PAGE), 1);
+        assert_eq!(mods_list_parts(MODS_PER_PAGE + 1), 2);
+        assert_eq!(mods_view(0, 3), ModsView::List(0..3));
+        assert_eq!(mods_view(1, 3), ModsView::Actions);
+        assert_eq!(
+            mods_view(1, MODS_PER_PAGE + 1),
+            ModsView::List(MODS_PER_PAGE..11)
+        );
+        assert_eq!(mods_view(2, MODS_PER_PAGE + 1), ModsView::Actions);
+    }
+
+    #[test]
+    fn the_button_turns_the_settings_parts_round() {
+        assert_eq!(next_part(0), 1);
+        assert_eq!(next_part(1), 0);
+    }
+
+    #[test]
+    fn the_selector_goes_round_the_parts_of_the_list_only() {
+        let first = FIRST_MODS_PART;
+        // One part: the selector stays on it.
+        assert_eq!(mods_step_part(first, 0, true), first);
+        assert_eq!(mods_step_part(first, 5, false), first);
+        // Three parts (21 mods): on and back round the ends.
+        assert_eq!(mods_step_part(first, 21, true), first + 1);
+        assert_eq!(mods_step_part(first + 2, 21, true), first);
+        assert_eq!(mods_step_part(first, 21, false), first + 2);
+        assert_eq!(mods_step_part(first + 1, 21, false), first);
+        // From the actions' part it turns to an end of the list.
+        let actions = mods_actions_part(21);
+        assert_eq!(actions, first + 3);
+        assert_eq!(mods_step_part(actions, 21, true), first);
+        assert_eq!(mods_step_part(actions, 21, false), first + 2);
+        assert_eq!(mods_view(3, 21), ModsView::Actions);
+    }
+
+    #[test]
+    fn the_selector_says_the_places_shown_and_the_count() {
+        assert_eq!(mods_range(0, 0), None);
+        assert_eq!(mods_range(0, MODS_PER_PAGE), None);
+        assert_eq!(mods_range(0, 23), Some((1, 10, 23)));
+        assert_eq!(mods_range(1, 23), Some((11, 20, 23)));
+        assert_eq!(mods_range(2, 23), Some((21, 23, 23)));
+    }
+
+    #[test]
+    fn the_actions_have_their_own_part() {
+        let all = Pickers {
+            file: true,
+            folder: true,
+        };
+        assert_eq!(mods_action(0, all), Some(ModsAction::New));
+        assert_eq!(mods_action(1, all), Some(ModsAction::Add));
+        assert_eq!(mods_action(2, all), Some(ModsAction::AddFolder));
+        assert_eq!(mods_action(3, all), Some(ModsAction::Rescan));
+        assert_eq!(mods_action(4, all), Some(ModsAction::Remove));
+        assert_eq!(mods_action(5, all), None);
+        let file = Pickers {
+            file: true,
+            folder: false,
+        };
+        assert_eq!(mods_action(2, file), Some(ModsAction::Rescan));
+        // No dialog at all (iOS, the handheld): a mod is made, the folder is looked in again, or a
+        // mod is removed.
+        let none = Pickers {
+            file: false,
+            folder: false,
+        };
+        assert_eq!(
+            mods_actions(none),
+            [ModsAction::New, ModsAction::Rescan, ModsAction::Remove]
+        );
+        assert_eq!(mods_action(1, none), Some(ModsAction::Rescan));
+        const { assert!(MODS_PER_PAGE <= ROW_SLOTS) };
+        const { assert!(5 <= ROW_SLOTS) };
+    }
+
+    #[test]
+    fn a_part_lists_its_mods() {
+        assert_eq!(mods_on_page(0, 0), 0..0);
+        assert_eq!(mods_on_page(0, 4), 0..4);
+        assert_eq!(mods_on_page(0, 14), 0..MODS_PER_PAGE);
+        assert_eq!(mods_on_page(1, 14), MODS_PER_PAGE..14);
+        // A part past the mods is empty, not a range backwards.
+        assert_eq!(mods_on_page(5, 8), 8..8);
+    }
+
+    #[test]
+    fn a_mod_is_shown_where_its_place_says() {
+        assert_eq!(mod_row(0), (2, 0));
+        assert_eq!(mod_row(MODS_PER_PAGE - 1), (2, MODS_PER_PAGE - 1));
+        assert_eq!(mod_row(MODS_PER_PAGE), (3, 0));
+        for place in 0..20 {
+            let (page, slot) = mod_row(place);
+            let Part::Mods(n) = part(page) else {
+                panic!("not a mods part");
+            };
+            assert_eq!(n * MODS_PER_PAGE + slot, place);
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_is_cut_only_when_it_misses_the_width() {
+        // Ten pixels a character.
+        let wide = |text: &str| 10 * text.chars().count() as i32;
+        assert_eq!(shorten_to_width("abcdef", 60, wide), "abcdef");
+        assert_eq!(shorten_to_width("abcdefg", 60, wide), "abcd..");
+        assert_eq!(shorten_to_width("abcdefg", 10, wide), "..");
+        assert_eq!(shorten_to_width("abc", 0, wide), "..");
+        // Letters of different widths: the cut form is what is measured.
+        let uneven = |text: &str| text.chars().map(|c| if c == 'w' { 20 } else { 10 }).sum();
+        assert_eq!(shorten_to_width("wwwwww", 70, uneven), "ww..");
+    }
+
+    #[test]
+    fn a_text_is_cut_between_words_with_nothing_dangling() {
+        let wide = |text: &str| 10 * text.chars().count() as i32;
+        assert_eq!(
+            shorten_words_to_width("Scotland, forwards - Connected", 200, wide),
+            "Scotland, forwards.."
+        );
+        assert_eq!(
+            shorten_words_to_width("Isle of Man, backwards", 190, wide),
+            "Isle of Man.."
+        );
+        assert_eq!(shorten_words_to_width("Short one", 90, wide), "Short one");
+        // One long word is cut inside it, as the plain rule does.
+        assert_eq!(shorten_words_to_width("abcdefghij", 60, wide), "abcd..");
+    }
+
+    #[test]
+    fn a_label_drops_its_first_word_before_it_is_cut() {
+        let wide = |text: &str| 10 * text.chars().count() as i32;
+        assert_eq!(
+            fit_label("Joins: Wales, forwards", 220, wide),
+            "Joins: Wales, forwards"
+        );
+        assert_eq!(
+            fit_label("Joins: Wales, forwards", 160, wide),
+            "Wales, forwards"
+        );
+        assert_eq!(
+            fit_label("Joins: Isle of Man, backwards", 150, wide),
+            "Isle of Man.."
+        );
+        assert_eq!(fit_label("No label here", 130, wide), "No label here");
+    }
+
+    #[test]
+    fn the_menu_rows_use_the_room_up_to_the_caret() {
+        let (alone, _) = menu_text_room(false);
+        let (beside, right) = menu_text_room(true);
+        assert!(alone > beside && right > 0);
+        // The text and the caret never meet.
+        let text_end = crate::screens::settings_pages::SPLIT_LEFT_X + alone;
+        assert!(text_end + MENU_CARET_GAP <= MENU_CARET_X as i32);
+        assert!(MENU_RIGHT_X + right + MENU_CARET_GAP <= MENU_CARET_X as i32);
+    }
 
     #[test]
     fn switches_show_the_feature_not_its_absence() {
@@ -284,20 +738,26 @@ mod tests {
         assert!(matches!(ROWS[0].kind, Kind::Threads));
         assert!(matches!(ROWS[1].kind, Kind::Renderer));
         assert!(matches!(ROWS[3].kind, Kind::SmoothFrames));
+        assert!(matches!(ROWS[PAGE_ROWS].kind, Kind::StageEditor));
         assert!(matches!(ROWS[ROWS.len() - 6].kind, Kind::QuitPictures));
         assert!(matches!(ROWS[ROWS.len() - 4].kind, Kind::AutoSaveReplays));
         assert!(matches!(ROWS[ROWS.len() - 3].kind, Kind::AutoSaveProgress));
         assert!(matches!(ROWS[ROWS.len() - 2].kind, Kind::DeleteData));
-        assert!(matches!(ROWS[ROWS.len() - 1].kind, Kind::ShareLog));
+        assert!(matches!(ROWS[ROWS.len() - 1].kind, Kind::Extra));
         // Every part fits the menu's row items.
-        for phone in [false, true] {
-            assert!(rows_on_page(0, phone).len() <= ROW_SLOTS);
-            assert!(rows_on_page(1, phone).len() <= ROW_SLOTS);
-            assert_eq!(rows_on_page(0, phone).end, rows_on_page(1, phone).start);
+        for (editor, extra) in [(false, false), (false, true), (true, false), (true, true)] {
+            assert!(rows_on_page(0, editor, extra).len() <= ROW_SLOTS);
+            assert!(rows_on_page(1, editor, extra).len() <= ROW_SLOTS);
         }
-        // The share row is the phones' alone and the deletion row keeps its slot.
-        assert_eq!(rows_on_page(1, true).end, ROWS.len());
-        assert_eq!(rows_on_page(1, false).end, ROWS.len() - 1);
+        // The stage editor's row is some builds' alone, at the end of the first part, and no
+        // other row moves for it.
+        assert_eq!(rows_on_page(0, true, false), 0..PAGE_ROWS + 1);
+        assert_eq!(rows_on_page(0, false, false), 0..PAGE_ROWS);
+        assert_eq!(rows_on_page(1, true, false).start, PAGE_ROWS + 1);
+        assert_eq!(rows_on_page(1, false, false).start, PAGE_ROWS + 1);
+        // The last row is some builds' alone and the deletion row keeps its slot.
+        assert_eq!(rows_on_page(1, false, true).end, ROWS.len());
+        assert_eq!(rows_on_page(1, false, false).end, ROWS.len() - 1);
         // Each flag key once.
         for (n, a) in ROWS.iter().enumerate() {
             for b in &ROWS[n + 1..] {
@@ -325,7 +785,7 @@ mod tests {
         // The last of the settings but the auto-saves, on the second part of the page, above
         // the deletion row.
         assert_eq!(at, ROWS.len() - 5);
-        assert!(rows_on_page(1, false).contains(&at));
+        assert!(rows_on_page(1, false, false).contains(&at));
         // Not inverted: on means the saved game's own controls come back.
         assert!(matches!(
             ROWS[at].kind,

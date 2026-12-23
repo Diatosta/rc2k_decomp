@@ -131,12 +131,13 @@ fn wire_host() -> (Arc<Session>, u16) {
     host_anywhere(wire_desc(), b"")
 }
 
-/// The host's next frame with its pings left out: the test hosts ping every 20 ms
-/// (`Pace::quick`), so a ping may come between any two frames a test reads.
+/// The host's next frame with its pings and its word on its mods left out: the test hosts ping
+/// every 20 ms (`Pace::quick`), so a ping may come between any two frames a test reads, and the
+/// mods' offer and the stage's word follow the welcome.
 fn host_frame(stream: &mut TcpStream) -> std::io::Result<Vec<u8>> {
     loop {
         let frame = read_frame(stream)?;
-        if frame.first() != Some(&PING) {
+        if !matches!(frame.first(), Some(&PING | &MODS | &STAGE)) {
             return Ok(frame);
         }
     }
@@ -623,7 +624,7 @@ fn a_machine_that_reads_nothing_holds_up_no_other() {
     host.links
         .lock()
         .unwrap()
-        .insert(99, Link::new(Box::new(stalled)).expect("a link"));
+        .insert(99, Arc::new(Link::new(Box::new(stalled)).expect("a link")));
     for _ in 0..50 {
         host.to_machine(99, &[PING, 1, 0, 0, 0]);
     }
@@ -742,3 +743,522 @@ fn a_welcome_past_the_limits_is_refused() {
 
 /// The longest name a session holds (`rc2k_core::net::protocol::fits`).
 const NAME_MOST_FOR_TEST: usize = 0x100;
+
+// ---- the host's mods ----
+
+/// A host with two mods: one of 100 000 bytes (four pieces), one that is gone since it was offered.
+struct TestMods;
+
+impl ModsHost for TestMods {
+    fn offer(&self) -> Vec<u8> {
+        use rc2k_core::mods::fingerprint::Fingerprint;
+        use rc2k_core::mods::id::ModId;
+        use rc2k_core::mods::manifest::Version;
+        use rc2k_core::mods::record::ModRecord;
+        use rc2k_core::net::mod_sync::{Offer, Offered};
+        let offered = |id: &str| Offered {
+            record: ModRecord {
+                id: ModId::new(id).unwrap(),
+                version: Version {
+                    major: 1,
+                    minor: 0,
+                    patch: 0,
+                },
+                fingerprint: Fingerprint(7),
+                areas: 0,
+                settings: Vec::new(),
+            },
+            bytes: 100,
+            files: 1,
+        };
+        Offer {
+            mods: ["big", "empty", "gone"].map(offered).to_vec(),
+        }
+        .encode()
+    }
+
+    fn bundle(&self, id: &str) -> Option<Vec<u8>> {
+        match id {
+            "big" => Some((0..100_000u32).map(|n| (n % 251) as u8).collect()),
+            "empty" => Some(Vec::new()),
+            _ => None,
+        }
+    }
+}
+
+/// Waits (at most five seconds) until `ready` says so.
+fn wait_until(ready: impl Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs(5);
+    while !ready() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(ready(), "not within five seconds");
+}
+
+fn joined_guest(host_port: u16) -> Arc<Session> {
+    let at = SocketAddr::from(([127, 0, 0, 1], host_port));
+    Session::join_with(at, b"").expect("joined")
+}
+
+#[test]
+fn a_machine_that_joins_is_told_the_hosts_offer_and_a_host_with_none_tells_an_empty_one() {
+    let (host, port) = wire_host();
+    let bare = joined_guest(port);
+    wait_until(|| bare.host_offer().is_some());
+    assert_eq!(
+        rc2k_core::net::mod_sync::Offer::decode(&bare.host_offer().unwrap()),
+        Ok(rc2k_core::net::mod_sync::Offer::default())
+    );
+    host.set_mods_host(Arc::new(TestMods));
+    // A machine that was there is told when the host's mods are set.
+    wait_until(|| bare.host_offer() == Some(TestMods.offer()));
+    let later = joined_guest(port);
+    wait_until(|| later.host_offer() == Some(TestMods.offer()));
+    bare.close();
+    later.close();
+    host.close();
+}
+
+#[test]
+fn the_host_sends_the_mods_asked_for_in_pieces() {
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let guest = joined_guest(port);
+    guest.want_mods(&["big".into(), "empty".into(), "gone".into()]);
+    wait_until(|| {
+        guest.mod_arrival("gone") == ModArrival::Unavailable && guest.mods_progress().0 == 100_000
+    });
+    let ModArrival::Arrived(big) = guest.mod_arrival("big") else {
+        panic!("the big mod");
+    };
+    let expected: Vec<u8> = (0..100_000u32).map(|n| (n % 251) as u8).collect();
+    assert_eq!(big, expected);
+    assert_eq!(guest.mod_arrival("empty"), ModArrival::Arrived(Vec::new()));
+    // Given once.
+    assert_eq!(guest.mod_arrival("big"), ModArrival::Waiting);
+    assert_eq!(guest.mods_failure(), None);
+    guest.close();
+    host.close();
+}
+
+/// A mod is sent once to a connection: asked for again, the machine is told it is not sent, and a
+/// machine that joins anew is sent it.
+#[test]
+fn a_mod_asked_for_again_on_one_connection_is_not_sent_again() {
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let guest = joined_guest(port);
+    guest.want_mods(&["big".into()]);
+    wait_until(|| guest.mods_progress().0 == 100_000 && host.lock().transferring.is_empty());
+    assert!(matches!(guest.mod_arrival("big"), ModArrival::Arrived(_)));
+    guest.want_mods(&["big".into(), "empty".into()]);
+    wait_until(|| guest.mod_arrival("big") == ModArrival::Unavailable);
+    // What was not asked for before still comes, and nothing more of the first.
+    // (An arrival is given once, and the wait looks again after it is over.)
+    let came = std::cell::Cell::new(false);
+    wait_until(|| {
+        if guest.mod_arrival("empty") == ModArrival::Arrived(Vec::new()) {
+            came.set(true);
+        }
+        came.get()
+    });
+    assert_eq!(guest.mods_progress().0, 100_000);
+    guest.close();
+    let anew = joined_guest(port);
+    anew.want_mods(&["big".into()]);
+    wait_until(|| anew.mods_progress().0 == 100_000);
+    anew.close();
+    host.close();
+}
+
+/// A host whose bundle of "empty" cannot be made (a panic), with the mods of `TestMods`.
+struct FailingMods {
+    /// How many times the bundle was asked for and failed.
+    failed: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl ModsHost for FailingMods {
+    fn offer(&self) -> Vec<u8> {
+        TestMods.offer()
+    }
+
+    fn bundle(&self, id: &str) -> Option<Vec<u8>> {
+        if id == "empty" {
+            self.failed
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            panic!("the bundle of this mod fails");
+        }
+        TestMods.bundle(id)
+    }
+}
+
+/// A bundle that panics gives its turn back: after more such panics than the host makes
+/// transfers at once, a machine is still sent what it asks for.
+#[test]
+fn a_bundle_that_panics_leaves_the_hosts_turns_free() {
+    let (host, port) = wire_host();
+    let failed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    host.set_mods_host(Arc::new(FailingMods {
+        failed: failed.clone(),
+    }));
+    for n in 0..=TRANSFERS_MOST {
+        let guest = joined_guest(port);
+        guest.want_mods(&["empty".into()]);
+        wait_until(|| {
+            failed.load(std::sync::atomic::Ordering::SeqCst) == n + 1
+                && host.lock().transferring.is_empty()
+        });
+        guest.close();
+    }
+    assert_eq!(*host.transfers.lock().unwrap(), 0);
+    let guest = joined_guest(port);
+    guest.want_mods(&["big".into()]);
+    wait_until(|| guest.mods_progress().0 == 100_000);
+    guest.close();
+    host.close();
+}
+
+/// A list of mods longer than one may be is not kept, and the player is told so: it is never as
+/// if the host had offered nothing.
+#[test]
+fn a_list_of_mods_that_is_too_long_is_given_up_with_the_reason() {
+    let (host, port) = wire_host();
+    let guest = joined_guest(port);
+    let long = vec![0xA5; rc2k_core::net::mod_sync::OFFER_BYTES_MOST + 1];
+    guest.take_mods_offer(long.clone());
+    assert_ne!(guest.host_offer(), Some(long));
+    assert!(guest.mods_failure().unwrap().contains("more than"));
+    guest.close();
+    host.close();
+}
+
+#[test]
+fn a_piece_nobody_asked_for_ends_the_receiving() {
+    // A host that sends a mod the machine did not ask for.
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let guest = joined_guest(port);
+    wait_until(|| guest.host_offer().is_some());
+    guest.take_mod_piece("big", 3, 0, &[1, 2, 3]);
+    assert!(guest.mods_failure().unwrap().contains("not asked for"));
+    assert_eq!(guest.mod_arrival("big"), ModArrival::Waiting);
+    guest.close();
+    host.close();
+}
+
+#[test]
+fn a_machine_cannot_have_a_mod_sent_that_is_not_offered_or_ask_for_too_many() {
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let mut peer = connect(port);
+    write_frame(&mut peer, &[vec![JOIN], MAGIC.to_vec()].concat()).unwrap();
+    assert_eq!(host_frame(&mut peer).unwrap().first(), Some(&WELCOME));
+    // More ids than a host may have: the machine is cut.
+    let mut w = W::default().u8(MOD_WANT).u32(1000);
+    for n in 0..1000 {
+        w = w.str(&format!("m{n}"));
+    }
+    write_frame(&mut peer, &w.0).unwrap();
+    let ended = (0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        read_frame(&mut peer).is_err_and(|e| {
+            e.kind() != std::io::ErrorKind::WouldBlock && e.kind() != std::io::ErrorKind::TimedOut
+        })
+    });
+    assert!(ended);
+    host.close();
+}
+
+/// A list of ids that ends before its count says is a broken frame: the machine is cut and no mod
+/// is sent for the ids that did come.
+#[test]
+fn a_cut_short_list_of_wanted_mods_cuts_the_machine() {
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let mut peer = connect(port);
+    write_frame(&mut peer, &[vec![JOIN], MAGIC.to_vec()].concat()).unwrap();
+    assert_eq!(host_frame(&mut peer).unwrap().first(), Some(&WELCOME));
+    let w = W::default().u8(MOD_WANT).u32(3).str("big");
+    write_frame(&mut peer, &w.0).unwrap();
+    let mut data = false;
+    let ended = (0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(10));
+        match read_frame(&mut peer) {
+            Ok(frame) => {
+                data |= frame.first() == Some(&MOD_DATA);
+                false
+            }
+            Err(e) => {
+                e.kind() != std::io::ErrorKind::WouldBlock
+                    && e.kind() != std::io::ErrorKind::TimedOut
+            }
+        }
+    });
+    assert!(ended && !data);
+    host.close();
+}
+
+/// A name that is not in the host's offer is not sent, and no thread is made for it.
+#[test]
+fn a_mod_that_is_not_offered_is_not_sent() {
+    let (host, port) = wire_host();
+    host.set_mods_host(Arc::new(TestMods));
+    let guest = joined_guest(port);
+    guest.want_mods(&["not_offered".into()]);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(guest.mod_arrival("not_offered"), ModArrival::Waiting);
+    assert_eq!(guest.mods_progress().0, 0);
+    guest.close();
+    host.close();
+}
+
+#[test]
+fn the_hosts_stage_is_told_when_a_machine_joins_and_when_it_changes() {
+    let (host, port) = wire_host();
+    host.set_stage("mine:ridge", &[]);
+    let early = joined_guest(port);
+    wait_until(|| early.stage() == "mine:ridge");
+    // A change reaches the machines that are there, and a machine that joins after is told it.
+    host.set_stage("", b"order");
+    wait_until(|| early.stage().is_empty() && early.course() == b"order");
+    host.set_stage("mine:flat", &[]);
+    let late = joined_guest(port);
+    wait_until(|| {
+        late.stage() == "mine:flat" && early.stage() == "mine:flat" && early.course().is_empty()
+    });
+    // Only the host chooses, and too long a text is not taken.
+    late.set_stage("other:thing", &[]);
+    host.set_stage(&"x".repeat(STAGE_TEXT_MOST + 1), &[]);
+    host.set_stage("mine:long", &vec![0; COURSE_ORDER_MOST + 1]);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        (host.stage().as_str(), late.stage().as_str()),
+        ("mine:flat", "mine:flat")
+    );
+    early.close();
+    late.close();
+    host.close();
+}
+
+#[test]
+fn a_machine_of_the_old_protocol_is_refused_with_its_reason() {
+    let (host, port) = wire_host();
+    let mut peer = connect(port);
+    write_frame(&mut peer, &[vec![JOIN], b"RC2KNET7".to_vec()].concat()).unwrap();
+    let answer = host_frame(&mut peer).unwrap();
+    assert_eq!(answer.first(), Some(&REFUSE));
+    host.close();
+}
+
+/// Guards the frame that tells a machine the stage: the kind, the text and the course order.
+#[test]
+fn the_stage_frame_is_frozen() {
+    let (host, port) = wire_host();
+    host.set_stage("mine:ridge", b"ab");
+    let mut peer = connect(port);
+    write_frame(&mut peer, &[vec![JOIN], MAGIC.to_vec()].concat()).unwrap();
+    assert_eq!(host_frame(&mut peer).unwrap().first(), Some(&WELCOME));
+    let frame = loop {
+        let frame = read_frame(&mut peer).unwrap();
+        if frame.first() == Some(&STAGE) {
+            break frame;
+        }
+    };
+    assert_eq!(
+        frame,
+        [
+            vec![STAGE],
+            le(&[10]),
+            b"mine:ridge".to_vec(),
+            le(&[2]),
+            b"ab".to_vec()
+        ]
+        .concat()
+    );
+    host.close();
+}
+
+// ---- a transport that holds a bounded amount unsent (as Steam's relay connections do) ----
+
+/// What `Buffered` may hold unsent (Steam's default send buffer).
+const BUFFER_ROOM: usize = 512 << 10;
+/// What a `Buffered` connection passes on each millisecond: far slower than the host writes.
+const DRAIN_PER_MS: usize = 48 << 10;
+
+/// The messages a `Buffered` connection holds and has not passed on yet.
+#[derive(Default)]
+struct Unsent {
+    messages: VecDeque<Vec<u8>>,
+    bytes: usize,
+    /// How many times a message did not fit.
+    refused: usize,
+}
+
+/// One end of an in-memory connection whose writes go into a buffer of `BUFFER_ROOM` bytes,
+/// passed on slowly by a thread of its own; a message that does not fit is refused with Steam's
+/// "limit exceeded", and the write waits and tries again as the Steam transport's does.
+#[derive(Clone)]
+struct Buffered {
+    pipe: Pipe,
+    unsent: Arc<Mutex<Unsent>>,
+    over: Arc<AtomicBool>,
+}
+
+impl Buffered {
+    fn new(pipe: Pipe) -> Buffered {
+        let wire = Buffered {
+            pipe,
+            unsent: Arc::default(),
+            over: Arc::default(),
+        };
+        let (mut out, unsent, over) = (wire.pipe.clone(), wire.unsent.clone(), wire.over.clone());
+        std::thread::spawn(move || {
+            while !over.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+                let mut passed = 0;
+                let mut u = unsent.lock().unwrap();
+                while passed < DRAIN_PER_MS
+                    && let Some(message) = u.messages.pop_front()
+                {
+                    u.bytes -= message.len();
+                    passed += message.len();
+                    let _ = out.write(&message);
+                }
+            }
+        });
+        wire
+    }
+}
+
+impl Read for Buffered {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        self.pipe.read(out)
+    }
+}
+
+impl Write for Buffered {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        use rc2k_core::net::steam_callbacks::{RESULT_LIMIT_EXCEEDED, RESULT_OK};
+        rc2k_core::net::steam_send::send_waiting(
+            || {
+                let mut u = self.unsent.lock().unwrap();
+                if u.bytes + data.len() > BUFFER_ROOM {
+                    u.refused += 1;
+                    return RESULT_LIMIT_EXCEEDED;
+                }
+                u.bytes += data.len();
+                u.messages.push_back(data.to_vec());
+                RESULT_OK
+            },
+            || self.over.load(Ordering::SeqCst),
+            Some(Duration::from_secs(5)),
+            Instant::now,
+            std::thread::sleep,
+        )
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Wire for Buffered {
+    fn try_clone(&self) -> std::io::Result<Box<dyn Wire>> {
+        Ok(Box::new(self.clone()))
+    }
+
+    fn shutdown(&self) -> std::io::Result<()> {
+        self.over.store(true, Ordering::SeqCst);
+        self.pipe.shutdown()
+    }
+
+    fn set_read_timeout(&self, limit: Option<Duration>) -> std::io::Result<()> {
+        self.pipe.set_read_timeout(limit)
+    }
+
+    fn set_write_timeout(&self, _: Option<Duration>) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The size of `LargeMod`'s one mod.
+const LARGE_MOD_BYTES: usize = 12 << 20;
+
+/// A host with one mod of 12 MB.
+struct LargeMod;
+
+impl LargeMod {
+    fn bundle_bytes() -> Vec<u8> {
+        (0..LARGE_MOD_BYTES as u32)
+            .map(|n| (n % 253) as u8)
+            .collect()
+    }
+}
+
+impl ModsHost for LargeMod {
+    fn offer(&self) -> Vec<u8> {
+        use rc2k_core::mods::fingerprint::Fingerprint;
+        use rc2k_core::mods::id::ModId;
+        use rc2k_core::mods::manifest::Version;
+        use rc2k_core::mods::record::ModRecord;
+        use rc2k_core::net::mod_sync::{Offer, Offered};
+        Offer {
+            mods: vec![Offered {
+                record: ModRecord {
+                    id: ModId::new("large").unwrap(),
+                    version: Version {
+                        major: 1,
+                        minor: 0,
+                        patch: 0,
+                    },
+                    fingerprint: Fingerprint(9),
+                    areas: 0,
+                    settings: Vec::new(),
+                },
+                bytes: LARGE_MOD_BYTES as u32,
+                files: 1,
+            }],
+        }
+        .encode()
+    }
+
+    fn bundle(&self, id: &str) -> Option<Vec<u8>> {
+        (id == "large").then(Self::bundle_bytes)
+    }
+}
+
+/// A 12 MB mod over a connection that holds 512 KB unsent and passes it on slowly arrives
+/// whole: a full buffer is waited for, never taken for a lost machine.
+#[test]
+fn a_large_mod_arrives_whole_over_a_connection_with_a_small_send_buffer() {
+    let host = Session::host_over(wire_desc(), 0, b"");
+    host.set_mods_host(Arc::new(LargeMod));
+    let (host_end, guest_end) = Pipe::pair();
+    let host_end = Buffered::new(host_end);
+    let unsent = host_end.unsent.clone();
+    host.serve_wire(Box::new(host_end));
+    let guest = Session::join_over(Box::new(guest_end), 0, b"").expect("joined");
+    wait_until(|| guest.host_offer().is_some());
+    guest.want_mods(&["large".into()]);
+    let until = Instant::now() + Duration::from_secs(60);
+    let arrived = loop {
+        match guest.mod_arrival("large") {
+            ModArrival::Arrived(bytes) => break bytes,
+            ModArrival::Unavailable => panic!("the host does not send it"),
+            ModArrival::Waiting => {}
+        }
+        assert!(!guest.is_lost(), "the host was lost");
+        assert_eq!(guest.mods_failure(), None);
+        assert!(Instant::now() < until, "not within a minute");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(arrived == LargeMod::bundle_bytes(), "the bytes as sent");
+    assert!(
+        unsent.lock().unwrap().refused > 0,
+        "the buffer was full at times"
+    );
+    guest.close();
+    host.close();
+}

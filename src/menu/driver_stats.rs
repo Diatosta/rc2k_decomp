@@ -61,14 +61,18 @@ const SPECIAL_CAR: u32 = 0x21;
 /// The car number the table of `SPECIAL_CAR` is read as.
 const SPECIAL_CAR_AS: u32 = 0x17;
 
-/// The player `p`'s car's table (the car table's row for the car; `SPECIAL_CAR` as `SPECIAL_CAR_AS`).
+/// The player `p`'s car's table (the car table's row for the car; the Clio, `SPECIAL_CAR`, as
+/// `SPECIAL_CAR_AS`).
 pub fn car_table(
     p: PlayerCell,
     data: &crate::game_data::owner::GameData,
 ) -> Result<crate::game_data::cars_store::DescriptionTable, BadInput> {
-    let car = match p.get().car_number {
-        SPECIAL_CAR => SPECIAL_CAR_AS,
-        c => c,
+    // The Clio, and a car a mod makes from it, has the rally car's table.
+    let car = p.get().car_number;
+    let car = if crate::race::active_cars::model_of(car) == SPECIAL_CAR {
+        SPECIAL_CAR_AS
+    } else {
+        car
     };
     // Entries up to 0xFF are possible, past the table's 34: refused there.
     crate::game_data::cars_store::description_table(

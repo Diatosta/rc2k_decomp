@@ -1,0 +1,14 @@
+[package]
+name = "flat_report"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# A course builder that builds nothing: it reads a file, moves the loading bar, writes to the log
+# and answers a report. The game's tests build and run it (`src/programs/tests.rs`).
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rc2k_program.workspace = true

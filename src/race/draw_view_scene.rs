@@ -54,7 +54,7 @@ pub fn draw_view_scene(
     let _held = crate::scene::view_matrices::hold(&view.matrices, reads.matrices, part);
     // The shine is the stage's, as the frame's first view has it; each later view used to get the
     // previous one's last car's (fixed: "Each view lit by what the view before it left" in
-    // `wiki/Fixed-bugs.md`).
+    // `wiki/playing/Fixed-bugs.md`).
     view.course.borrow_mut().shine = reads.stage_prefs.read(|p| p.shine_from);
     let input = filter;
     view.light.borrow_mut().car_light = view.car.borrow().light_colour;
@@ -86,6 +86,7 @@ pub fn draw_view_scene(
     )?;
     camera_view(reads, &view.matrices, view)?;
     draw_sky(&ctx)?;
+    crate::editor::draw_pictures_behind(&ctx);
     view_light(&ctx)?;
     reset_lamps(&ctx)?;
     // `view_lamps` is not set to 0 here: nothing reads it.

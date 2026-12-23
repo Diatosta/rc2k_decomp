@@ -1,0 +1,209 @@
+# The connected rally: each stage is one country driven whole, its six stages joined by generated road into one
+# course. The stage set decides the way (forwards in the simulation, backwards in the arcade). The drives are in the
+# simulation's order, the game's own; the arcade lists them the other way round, as it does the game's rallies.
+name = "Connected"
+
+# The arcade's rivals: each drive has ten more than the game's level its country is in, up to the most a level can
+# have (Isle of Man 60, Ireland 65, Jim Clark 40, Scotland 80, Kielder 89, Wales 89), the first on the grid at the
+# full pace and the last at 0.8 of it.
+# Each drive's `[drive.arcade]` gives a share of the game's clock that takes away the time the game adds to each
+# stage's clock for its difficulty (of the seconds the drive is given: Isle of Man 16%, Ireland 15%, Jim Clark 12%,
+# Scotland 9%, Kielder 8%, Wales 4%), which a drive of six stages carries along on one clock. The drive is then given
+# about its stages' own seconds: the pace of the game's fastest class.
+[arcade]
+pace_first = 1.0
+pace_last = 0.8
+
+# `document` names the file the join editor keeps a drive's hand work in (its way is added: `wales_fwd`,
+# `wales_back`); a drive of a rally of another mod that has none gets a name made of its mod, rally and place.
+[[drive]]
+name = "Wales"
+
+[drive.course]
+program = "connected:course_builder"
+document = "wales"
+
+[drive.course.rules]
+damage = "@damage"
+
+[drive.arcade]
+clock = 0.96
+rivals = 89
+
+[[drive.stage]]
+course = 41
+
+[[drive.stage]]
+course = 42
+
+[[drive.stage]]
+course = 43
+
+[[drive.stage]]
+course = 44
+
+[[drive.stage]]
+course = 45
+
+[[drive.stage]]
+course = 46
+
+[[drive]]
+name = "Kielder"
+
+[drive.course]
+program = "connected:course_builder"
+document = "kielder"
+
+[drive.course.rules]
+damage = "@damage"
+
+[drive.arcade]
+clock = 0.92
+rivals = 89
+
+[[drive.stage]]
+course = 61
+
+[[drive.stage]]
+course = 62
+
+[[drive.stage]]
+course = 63
+
+[[drive.stage]]
+course = 64
+
+[[drive.stage]]
+course = 65
+
+[[drive.stage]]
+course = 66
+
+[[drive]]
+name = "Scotland"
+
+[drive.course]
+program = "connected:course_builder"
+document = "scotland"
+
+[drive.course.rules]
+damage = "@damage"
+
+[drive.arcade]
+clock = 0.91
+rivals = 80
+
+[[drive.stage]]
+course = 31
+
+[[drive.stage]]
+course = 32
+
+[[drive.stage]]
+course = 33
+
+[[drive.stage]]
+course = 34
+
+[[drive.stage]]
+course = 35
+
+[[drive.stage]]
+course = 36
+
+[[drive]]
+name = "Jim Clark"
+
+[drive.course]
+program = "connected:course_builder"
+document = "jimclark"
+
+[drive.course.rules]
+damage = "@damage"
+
+[drive.arcade]
+clock = 0.88
+rivals = 40
+
+[[drive.stage]]
+course = 71
+
+[[drive.stage]]
+course = 72
+
+[[drive.stage]]
+course = 73
+
+[[drive.stage]]
+course = 74
+
+[[drive.stage]]
+course = 75
+
+[[drive.stage]]
+course = 76
+
+[[drive]]
+name = "Ireland"
+
+[drive.course]
+program = "connected:course_builder"
+document = "ireland"
+
+[drive.course.rules]
+damage = "@damage"
+
+[drive.arcade]
+clock = 0.85
+rivals = 65
+
+[[drive.stage]]
+course = 51
+
+[[drive.stage]]
+course = 52
+
+[[drive.stage]]
+course = 53
+
+[[drive.stage]]
+course = 54
+
+[[drive.stage]]
+course = 55
+
+[[drive.stage]]
+course = 56
+
+[[drive]]
+name = "Isle of Man"
+
+[drive.course]
+program = "connected:course_builder"
+document = "manx"
+
+[drive.course.rules]
+damage = "@damage"
+
+[drive.arcade]
+clock = 0.84
+rivals = 60
+
+[[drive.stage]]
+course = 21
+
+[[drive.stage]]
+course = 22
+
+[[drive.stage]]
+course = 23
+
+[[drive.stage]]
+course = 24
+
+[[drive.stage]]
+course = 25
+
+[[drive.stage]]
+course = 26

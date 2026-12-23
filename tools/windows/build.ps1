@@ -15,14 +15,16 @@ with -Deploy copies that folder into the game's folder. The Windows side of buil
                           it deploys there
     -DebugBuild           an unoptimised build
 
-dist\<target>\ holds rc2k.exe and SDL3.dll: all the program needs beside the game's own
+dist\<target>\ holds rc2k.exe, SDL3.dll and the mods folder: all the program needs beside the game's own
 files.
 
 What it does:
   1. finds Visual Studio's C++ tools (vswhere);
   2. downloads SDL's ready-made library (the version and SHA-256 pinned in tools/fetch_sdl3.sh)
      and checks its hash;
-  3. runs cargo for the target and gathers dist\<target>\.
+  3. builds the sample mods' programs (WebAssembly: needs the wasm32-unknown-unknown target of the
+     pinned toolchain, 1.100.0);
+  4. runs cargo for the target and gathers dist\<target>\, with the mods in dist\<target>\mods.
 
 Needs:
   - rustup (the toolchain named in rust-toolchain.toml is installed on first use);
@@ -124,6 +126,34 @@ function Get-Sdl {
     } finally { Remove-Item -Recurse -Force $work }
 }
 
+# The sample mods' programs (WebAssembly): one cargo build of the workspace tools\programs, then
+# each program a `mods\<id>\mod.toml` names (`file = "programs/<name>.wasm"`, <name> a package of
+# the workspace) is copied into that mod's programs folder, as tools/programs/build_mods.sh does
+# on the other systems. The toolchain and its WebAssembly target are those of rust-toolchain.toml.
+function Build-Mods {
+    $target = Join-Path $Repo 'target\programs'
+    $env:CARGO_TARGET_DIR = $target
+    Push-Location (Join-Path $Repo 'tools\programs')
+    try { cargo build --release } finally { Pop-Location; Remove-Item Env:CARGO_TARGET_DIR }
+    if ($LASTEXITCODE -ne 0) { Fail "the mods' programs failed to build" }
+    $built = Join-Path $target 'wasm32-unknown-unknown\release'
+    foreach ($manifest in Get-ChildItem (Join-Path $Repo 'mods\*\mod.toml')) {
+        $modDir = $manifest.Directory.FullName
+        foreach ($line in Get-Content $manifest.FullName) {
+            if ($line -notmatch '^file\s*=\s*"(programs/([^"/]+)\.wasm)"') { continue }
+            $name = $Matches[2]
+            $from = Join-Path $built "$name.wasm"
+            if (-not (Test-Path $from)) { Fail "$($manifest.FullName) names $name.wasm, but the workspace tools\programs has no package $name" }
+            Write-Host "== $($manifest.Directory.Name): programs/$name.wasm"
+            $out = Join-Path $modDir "programs\$name.wasm"
+            New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
+            Copy-Item -Force $from $out
+        }
+    }
+}
+
+Write-Host "== mods' programs"
+Build-Mods
 Write-Host "== SDL"
 Get-Sdl
 Write-Host "== rc2k.exe ($triple, $profileName)"
@@ -139,11 +169,14 @@ foreach ($f in $files) { if (-not (Test-Path $f)) { Fail "missing after the buil
 if (Test-Path $Dist) { Remove-Item -Recurse -Force $Dist }
 New-Item -ItemType Directory -Force $Dist | Out-Null
 foreach ($f in $files) { Copy-Item -Force $f $Dist }
+# The sample mods, with their programs, as dist\<target>\mods (the README stays in the repository).
+Copy-Item -Recurse -Force (Join-Path $Repo 'mods') $Dist
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Dist 'mods\README.md')
 Write-Host "built $Dist\:"
 Get-ChildItem $Dist | ForEach-Object { Write-Host ("  {0,10}  {1}" -f $_.Length, $_.Name) }
 
 if ($deployTo) {
     if (-not (Test-Path $deployTo)) { New-Item -ItemType Directory -Force $deployTo | Out-Null }
     Get-ChildItem $Dist | ForEach-Object { Copy-Item -Force -Recurse $_.FullName $deployTo }
-    Write-Host "deployed rc2k.exe and SDL3.dll to $deployTo"
+    Write-Host "deployed rc2k.exe, SDL3.dll and the mods to $deployTo"
 }

@@ -46,9 +46,13 @@ pub mod imgui_sdl {
     }
 }
 #[cfg(debug_ui)]
-mod dev_front_end;
+mod console;
+#[cfg(debug_ui)]
+pub(crate) mod dev_front_end;
 #[cfg(debug_ui)]
 mod display_rows;
+#[cfg(debug_ui)]
+mod driving;
 #[cfg(debug_ui)]
 mod dyno;
 #[cfg(debug_ui)]
@@ -59,6 +63,8 @@ mod frame_figures;
 mod gpu_cuts;
 #[cfg(debug_ui)]
 mod kstar;
+#[cfg(debug_ui)]
+pub(crate) mod network;
 pub(crate) mod overlay;
 #[cfg(debug_ui)]
 mod players;
@@ -67,9 +73,11 @@ mod row_cells;
 pub(crate) mod screens;
 #[cfg(debug_ui)]
 mod switches;
+#[cfg(debug_ui)]
+mod teleport_page;
 pub(crate) mod timing;
 #[cfg(debug_ui)]
-mod ui;
+pub(crate) mod ui;
 #[cfg(debug_ui)]
 mod ui_plot;
 #[cfg(debug_ui)]

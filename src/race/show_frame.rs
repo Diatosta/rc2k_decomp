@@ -34,8 +34,11 @@ pub fn show_frame(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), 
             o.gfx,
         )
     }?;
+    // A mod's texts, under the game's own notices.
+    crate::programs::hud::draw_texts(o);
     crate::race::part_notices::draw(race, o)?;
     crate::net::left::draw(o)?;
+    crate::programs::session::draw(o);
     crate::scene::unlock_frame::unlock_frame(o.gfx);
     if !crate::scene::present_frame::present_frame(o) {
         return Ok(());

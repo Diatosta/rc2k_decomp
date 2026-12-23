@@ -31,6 +31,7 @@ pub(super) fn set_holds_frame(holds: bool) -> bool {
 /// A GPU backend has started or stopped: the quads noted so far go onto the canvas and the
 /// recorder's atlas is given up.
 pub(super) fn set_started(started: bool) {
+    super::hires::set_taken(started);
     if started {
         quads::gpu_changed();
         STARTED.store(true, Relaxed);

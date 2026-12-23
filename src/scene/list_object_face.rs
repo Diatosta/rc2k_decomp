@@ -24,6 +24,9 @@
 //!    hold for it (`scene::car_marks`).
 //! 5. Dropped if `scene::face_faces_away`.
 //!
+//! A face that is left is see-through by the object's `all_see_through` when that is not 0 (every
+//! face of a sky drawn over another), whatever its flags say.
+//!
 //! A face that is left and has a vertex gets its key (`scene::face_sort_key`) and the next entry of
 //! the list: its number, the key plus bit 30 unless bit 0 of its `flags` is set, the polygon's
 //! `entry_third` and the see-through value. Refuses an object's number or a list's length past
@@ -72,8 +75,10 @@ impl FaceWorld for GameFace<'_> {
             self.0
                 .light_records()
                 .read(|l| {
-                    l.records
-                        .get(place)
+                    // A car with a model of its own has a record of its own.
+                    let record = crate::race::active_cars::own_record_of(place as u32)
+                        .unwrap_or(place as u32);
+                    l.record(record)
                         .map(|record| [record.groups[6], record.groups[7]])
                 })
                 .ok_or(crate::errors::BadInput("a kind's record")),
@@ -229,8 +234,12 @@ pub fn list_object_face(
         &points,
     )?;
     // The list has room for all 0x1000 entries the check allows (fixed: "An object with many
-    // faces writes over the object tables" in `wiki/Fixed-bugs.md`).
+    // faces writes over the object tables" in `wiki/playing/Fixed-bugs.md`).
     let key = listed_key(bytes, ctx.view.polygon.scalars.borrow().face_sort_key);
+    let all = ctx.view.object.borrow().all_see_through;
+    if all != 0 {
+        ctx.view.object.borrow_mut().see_through = all;
+    }
     list.push([
         ctx.view.face.borrow().face_number,
         key,

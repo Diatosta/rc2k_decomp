@@ -18,6 +18,9 @@ pub struct FogValues {
     pub far: u32,
     /// The fog's next step, what every point gets with the view kind 4.
     pub next: u32,
+    /// Between two looks of a course made of sections, each look's own `next` and fog colour,
+    /// the old look's first: each of the two skies drawn over one another is drawn under its own.
+    pub own_skies: Option<[rc2k_core::race::look::OwnSky; 2]>,
     /// The table's length in bytes.
     pub length: u32,
     /// The fog levels by depth.
@@ -34,6 +37,7 @@ impl FogValues {
         Self {
             far: 0,
             next: 0,
+            own_skies: None,
             length: 0,
             table: [0; TABLE_LEN],
             colour: 0,
@@ -59,6 +63,7 @@ impl FogValues {
     /// length kept).
     pub fn clear(&mut self) {
         self.next = 0;
+        self.own_skies = None;
         self.table = [0; TABLE_LEN];
     }
 }
@@ -67,6 +72,7 @@ impl Merge for FogValues {
     fn merge_changes(&mut self, now: &Self, start: &Self) {
         merge_value(&mut self.far, &now.far, &start.far);
         merge_value(&mut self.next, &now.next, &start.next);
+        merge_value(&mut self.own_skies, &now.own_skies, &start.own_skies);
         merge_value(&mut self.length, &now.length, &start.length);
         merge_run(&mut self.table, &now.table, &start.table);
         merge_value(&mut self.colour, &now.colour, &start.colour);

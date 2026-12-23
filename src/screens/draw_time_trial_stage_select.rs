@@ -8,7 +8,9 @@ use crate::errors::{BadInput, Refused};
 use crate::screens::draw_selected_stage_menu::menu_titles;
 use crate::screens::draw_stage_records::selection_in;
 use crate::screens::draw_stage_records::{TIME_TRIAL_ROWS, draw_records_rows};
-use crate::screens::stage_panel::{build_second_heading, draw_stage_body, menu_item_id};
+use crate::screens::stage_panel::{
+    build_second_heading, draw_drive_without_records, draw_stage_body, menu_item_id,
+};
 use crate::text::draw_text::Canvas;
 
 /// Returns whether the record rows' last text was too wide for its box. Refuses a missing selection
@@ -36,19 +38,25 @@ pub fn draw_time_trial_stage_select(
         return Err(BadInput("there is no current menu: the original writes through null").into());
     };
     item_0.set(group_title);
-    race.shared.state.data_mut().settings.direction = sel.group;
+    race.shared.state.data_mut().settings.direction = system
+        .records()
+        .stage_tables()
+        .direction_of(sel.record, sel.group);
     item_1.set(table_title);
 
-    let table = if sel.group == 1 {
-        &o.saves.best_tables.stage_times_alt
+    let (table, set) = if sel.group == 1 {
+        (&o.saves.best_tables.stage_times_alt, 3)
     } else {
-        &o.saves.best_tables.time_trial_times
+        (&o.saves.best_tables.time_trial_times, 2)
     };
     if !table.is_taken() {
         return Err(BadInput("no time trial best-times table: the original reads near 0").into());
     }
     build_second_heading(o, sel.record)?;
-    draw_stage_body(o, gfx, sel.record, true, canvas)?;
+    draw_stage_body(o, gfx, sel.record, sel.group, true, canvas)?;
+    if let Some(too_wide) = draw_drive_without_records(o, system, set, sel.record, canvas)? {
+        return Ok(too_wide);
+    }
     let best = crate::screens::stage_panel::best_of(
         table,
         sel.record

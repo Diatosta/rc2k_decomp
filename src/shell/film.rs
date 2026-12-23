@@ -287,10 +287,11 @@ struct Film {
     file: String,
 }
 
-fn open(path: &str) -> Result<Film, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+/// The film `path` (named in the log) from its `bytes`, whole in memory (as the game's own and
+/// a folder mod's are read, and a zipped mod's film unpacked once).
+fn open(path: &str, bytes: &[u8]) -> Result<Film, String> {
     if bytes.starts_with(b"RIFF") {
-        let avi = parse_avi(&bytes)?;
+        let avi = parse_avi(bytes)?;
         match &avi.codec.map(|c| c.to_ascii_uppercase()) {
             b"IV41" => {}
             other => {
@@ -325,7 +326,7 @@ fn open(path: &str) -> Result<Film, String> {
         });
     }
     if bytes.starts_with(&[0, 0, 1, 0xBA]) {
-        let (video, audio) = mpeg_film::demux(&bytes).map_err(|e| e.0)?;
+        let (video, audio) = mpeg_film::demux(bytes).map_err(|e| e.0)?;
         let rate = mpeg_film::frame_rate(&video);
         let packets: Vec<Vec<u8>> = mpeg1_video::cut(&video)
             .into_iter()
@@ -405,13 +406,11 @@ fn play_film_silenced(
     });
     let name = match found {
         Ok((text, there)) => {
-            let name = crate::files::host_path(&text)
-                .to_string_lossy()
-                .into_owned();
+            let name = crate::files::shown_path(&text);
             if !there {
                 log(&format!("gfx::play_film: {name} is not there"));
             }
-            there.then_some(name)
+            there.then(|| (crate::files::read_game_file(&text), name))
         }
         Err(why) => {
             log(&format!("gfx::play_film: the path refused: {}", why.0));
@@ -420,8 +419,11 @@ fn play_film_silenced(
     };
     // Whether the film ended by itself (false: a key ended it, or it did not open).
     let mut ended = false;
-    if let Some(name) = name {
-        match open(&name) {
+    if let Some((bytes, name)) = name {
+        match bytes
+            .map_err(|e| format!("{name}: {e}"))
+            .and_then(|bytes| open(&name, &bytes))
+        {
             Err(why) => {
                 log(&format!("gfx::play_film: {name} not played: {why}"));
                 bad_film(&name);

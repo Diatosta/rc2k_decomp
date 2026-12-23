@@ -13,6 +13,7 @@ use crate::hud::layout_common::{
 };
 use crate::hud::owner::Hud;
 use crate::hud::pen::Pen;
+use crate::hud::replaced::{Replaceable as Piece, shows};
 use crate::race::owner_frame::Frame;
 use rc2k_core::hud::panels;
 use rc2k_core::hud::pieces::{
@@ -46,33 +47,38 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
     use crate::hud::*;
     let panel = *frame.panel.borrow();
     let flags = panel.hud_flags[0];
+    // The view whose HUD this is (a part of a split screen draws its own player's): a mod's
+    // piece that stands in for one of the game's does so view by view.
+    let view = pen.scope.player.unwrap_or(0);
     begin_dials(hud);
     hud.block.texture = map;
-    if has(flags, MAP_AREA) {
+    if shows(flags, MAP_AREA, Piece::Minimap, view) {
         dials::disc(frame, hud, pen, &dials::DISC_0)?;
     }
     hud.block.texture = texture::SPRITES;
-    // The progress bar runs over the whole width of the screen, whatever the HUD's box: its end
-    // caps, and the clocks on them, keep to the edges and its middle stretches.
+    // The progress bar runs over the HUD's box: its end caps, and the clocks on them, keep to the
+    // box's edges and its middle stretches; its band reaches the screen's edges.
     if has(flags, PROGRESS_BAR) {
         keep(hud, Keep::Bar);
         draw_stage_bar::draw_stage_bar(frame, hud, pen)?;
         keep_layout(hud);
     }
     white_opaque(hud, texture::ICONS);
-    icons::icons(frame, hud, pen, &icons::LAYOUT_0)?;
+    // The style's own view is the first: a part of a split screen draws its player's lights there.
+    let lights_replaced = crate::hud::replaced::is(Piece::StartLights, view);
+    icons::icons(frame, hud, pen, &icons::LAYOUT_0, |_| lights_replaced)?;
     white_opaque(hud, texture::NEEDLES_AND_DIGITS);
-    if has(flags, CAR_INFO) {
+    if shows(flags, CAR_INFO, Piece::Gear, view) {
         sprite(frame, hud, pen, 0x49, 9, 0x215)?;
         let gear = gear_rect(hud, panel.view_a.gear);
         sprite(frame, hud, pen, gear, 0x11, 0x21D)?;
     }
     let pick = needle_sign(hud, panel.start_values[0]);
-    if has(flags, REV_COUNTER) {
+    if shows(flags, REV_COUNTER, Piece::RevCounter, view) {
         sprite(frame, hud, pen, pick, 0x21, 0x1B8)?;
     }
     hud.block.texture = texture::SPRITES;
-    if has(flags, MAP_AREA) {
+    if shows(flags, MAP_AREA, Piece::Minimap, view) {
         // A part of a split screen draws the markers of its own view's disc.
         let slot = pen.scope.player.map_or(0, |n| n.min(3));
         draw_map_cars::draw_map_cars(frame, hud, pen, slot, false)?;
@@ -85,14 +91,46 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
         keep_layout(hud);
     }
     hud.block.quad.colour = rc2k_core::hud::quads::WHITE;
-    if has(flags, PACE_NOTES) {
+    if shows(flags, PACE_NOTES, Piece::PaceNotes, view) {
         draw_signs::draw_signs(frame, hud, pen, &draw_signs::LAYOUT_0)?;
     }
     hud.block.texture = texture::NEEDLES_AND_DIGITS;
-    if has(flags, REV_COUNTER) {
+    if shows(flags, REV_COUNTER, Piece::RevCounter, view) {
         dials::needle(frame, hud, pen, &dials::NEEDLE_0)?;
     }
-    if has(flags, PROGRESS_BAR) {
+    if !crate::hud::replaced::progress_bar() {
+        bar_clocks(frame, hud, pen)?;
+    }
+    if shows(flags, DRIVER_INFO, Piece::DriverPanel, view) {
+        if let Some(v) = panel.view_a.place {
+            let d = time_digits(hud, v, 2);
+            sign(hud, v, 0, 1);
+            sprite(frame, hud, pen, d[4], 0x60, row(frame, 0x36))?;
+            sprite(frame, hud, pen, d[5], 0x8C, row(frame, 0x36))?;
+        }
+        car_icon(frame, hud, pen, row(frame, 0x33))?;
+    }
+    if shows(flags, DRIVER_INFO, Piece::StageClock, view) {
+        sprite(frame, hud, pen, 0x4A, 0xF, row(frame, 0x58))?;
+        let t = hud.block.times[2];
+        let xs = [0x2E, 0x42, 0x56, 0x5E, 0x72, 0x86, 0x8E, 0xA2];
+        lap_panel(frame, hud, pen, t, xs, row(frame, 0x63))?;
+    }
+    if shows(flags, CAR_INFO, Piece::Speed, view) {
+        let v = panel.view_a.speed;
+        leading_time(frame, hud, pen, v, [0x43, 0x57, 0x6B], 0x23F)?;
+    }
+    Ok(())
+}
+
+/// The clocks of the cars ahead and behind, on the progress bar's end caps. A mod's bar that
+/// replaces the game's is drawn over them, so they are drawn again after it (`hud::bar_clocks`).
+pub(super) fn bar_clocks(frame: &Frame, hud: &mut Hud, pen: Pen) -> Result<(), Refused> {
+    let panel = *frame.panel.borrow();
+    if crate::hud::replaced::splits() {
+        return Ok(());
+    }
+    if has(panel.hud_flags[0], PROGRESS_BAR) {
         keep(hud, Keep::Bar);
         let panels = [
             (
@@ -117,23 +155,6 @@ pub(super) fn layout_0_on(frame: &Frame, hud: &mut Hud, pen: Pen, map: u32) -> R
             clock_panel(frame, hud, pen, t, xs, 0x13)?;
         }
         keep_layout(hud);
-    }
-    if has(flags, DRIVER_INFO) {
-        if let Some(v) = panel.view_a.place {
-            let d = time_digits(hud, v, 2);
-            sign(hud, v, 0, 1);
-            sprite(frame, hud, pen, d[4], 0x60, row(frame, 0x36))?;
-            sprite(frame, hud, pen, d[5], 0x8C, row(frame, 0x36))?;
-        }
-        car_icon(frame, hud, pen, row(frame, 0x33))?;
-        sprite(frame, hud, pen, 0x4A, 0xF, row(frame, 0x58))?;
-        let t = hud.block.times[2];
-        let xs = [0x2E, 0x42, 0x56, 0x5E, 0x72, 0x86, 0x8E, 0xA2];
-        lap_panel(frame, hud, pen, t, xs, row(frame, 0x63))?;
-    }
-    if has(flags, CAR_INFO) {
-        let v = panel.view_a.speed;
-        leading_time(frame, hud, pen, v, [0x43, 0x57, 0x6B], 0x23F)?;
     }
     Ok(())
 }

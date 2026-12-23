@@ -1,0 +1,91 @@
+# rc2k_test_car
+
+A test fixture and a worked example: a made-up boxy car, "Box Racer", with a model, pictures and sounds of its own.
+Nothing in it is from the original game. Its source is a Blender file,
+[`tools/blender/samples/rc2k_test_car.blend`](../../tools/blender/samples/rc2k_test_car.blend): open it to see how a car is
+laid out for the exporter (every part named by its role, the wheels, the hull, the dent, the collection's properties,
+and a Text block, `README`, that says what each is).
+
+## What it is for
+
+It is the hand-test mod for the car pipeline: the model exporter, the checks on a car's files, the car choice
+with its own pictures and sounds, damage (the dented body) and the HUD icon. No automated test reads this
+folder; it is looked at in the game. It is also the shortest complete example of a car with its own model.
+If you want a car with no art, read [sample_car](../sample_car/README.md) instead.
+
+## Structure
+
+```
+rc2k_test_car/
+  mod.toml                          the manifest
+  assets.toml                       the list of added models and pictures
+  cars/rc2k_test_car.toml           the car: name, sounds, menu pictures, model, wheels
+  models/rc2k_test_car_body.ro3     the body
+  models/rc2k_test_car_dent.ro3     the dented body (same points and faces as the body)
+  models/rc2k_test_car_hull.ro3     the hull the car collides with (a few points)
+  pictures/rc2k_test_car_paint.pcx  the body's picture, 256 x 256
+  pictures/rc2k_test_car_tyre.pcx   the tyres' picture, 256 x 256
+  pictures/box_icon.pcx             the HUD icon sheet
+  pictures/box_icon_mask.pcx        the icon's mask
+  media/box_revs.wav                the engine's revs sound
+  media/box_throttle.wav            the engine's throttle sound
+  media/box_name.wav                the announcer's line in the car choice
+  media/box_page1..4.png            the car choice's four pages
+  media/box_service.png             the service area's background
+  media/box_small.pcx               the small picture on the results page
+```
+
+## How it works
+
+`assets.toml` lists the models and pictures the car uses, by name (the files are `models/<name>.ro3` and
+`pictures/<name>.pcx`). A file in `models/` or `pictures/` that `assets.toml` does not name refuses the mod.
+
+`cars/rc2k_test_car.toml` is the car. `model = 3` names the game's car it takes what it does not give from. Then it
+gives its own parts:
+
+```toml
+[car]
+name = "Box Racer"
+model = 3
+icon = "box_icon"
+icon_mask = "box_icon_mask"
+
+[sounds]
+revs = "media/box_revs.wav"
+throttle = "media/box_throttle.wav"
+announcer = "media/box_name.wav"
+
+[model]
+body = "rc2k_test_car_body"
+dented = "rc2k_test_car_dent"
+hull = "rc2k_test_car_hull"
+
+[model.wheels]
+track = 0.8
+front = 1.3
+rear = 1.3
+height = 0.3
+```
+
+`[model] pictures` lists exactly 8 pictures (the file has the paint once and the tyre seven times). `[pictures]`
+names the car choice's pages, the service background and the results picture.
+
+## Make your own
+
+1. In the game's folder run `rc2k --new-mod my_car --mod-name "My car"`. It makes `mods/my_car/` with its `mod.toml`
+   and a `README.md` that lists what a mod can hold.
+2. Install Blender and the add-ons (see [Making a car](../../wiki/modding/Making-a-car.md)). Open
+   `tools/blender/samples/rc2k_test_car.blend`, save it under your own name, change the car (keep the parts' names),
+   and export it with File > Export > Rally Championship car into `mods/my_car/` as `cars/<id>.toml`. Exported
+   unchanged into this folder, the sample writes this mod's files as they are.
+3. `tools/test_assets/make_car.py` is how the sample was made, by script
+   (`blender -b --factory-startup --python tools/test_assets/make_car.py -- mods/rc2k_test_car`): it saves the
+   `.blend`, exports it here, and runs `make_car_icon.py` and `make_car_media.py` for the icon, sounds and pictures.
+4. Check `cars/<id>.toml` against [Car files](../../wiki/modding/Car-files.md), switch the mod on and find the car in the car choice.
+
+## Wiki
+
+- [Making a car](../../wiki/modding/Making-a-car.md)
+- [Car files](../../wiki/modding/Car-files.md)
+- [Asset packs](../../wiki/modding/Adding-models-and-pictures.md)
+- [Rallies and cars](../../wiki/modding/Mod-rallies-and-cars.md)

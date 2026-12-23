@@ -19,6 +19,10 @@ pub trait FileTable: Sized {
     fn read(b: &[u8]) -> Self;
     /// Into its bytes.
     fn write(&self) -> Vec<u8>;
+    /// Made from the file's bytes `b` again, keeping what the file does not hold.
+    fn read_over(&mut self, b: &[u8]) {
+        *self = Self::read(b);
+    }
 }
 
 /// The stages, up to the table's end (`kind` is record n's kind; the first record is not looked

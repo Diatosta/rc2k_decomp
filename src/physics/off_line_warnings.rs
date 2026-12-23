@@ -7,7 +7,7 @@
 //! time moves the time on by 3000 and cues a sound (`physics::cue_listed_car_sound`: 0x50 turned,
 //! 0x52 off the line).
 //!
-//! Refuses (before anything) a checkpoint past 0x1418.
+//! Refuses (before anything) a checkpoint past the checkpoint tables.
 
 use crate::errors::{BadInput, Refused};
 use crate::physics::car_store::Car;
@@ -57,7 +57,7 @@ pub fn off_line_warnings(
     }
     let cp = car.checkpoint;
     if cp > LAST_CHECKPOINT {
-        return Err(BadInput("a checkpoint past 0x1418").into());
+        return Err(BadInput("a checkpoint past the checkpoint tables").into());
     }
     let near = x87_below(
         physics_tables.nearest_checkpoint_distance as f64,

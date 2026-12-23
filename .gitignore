@@ -13,3 +13,7 @@ rc2k_map.on
 /REVIEW_PHYSICS.md
 /.idea/
 *~
+/tools/programs/**/target/
+/tools/programs/*/mod/programs/*.wasm
+/mods/*/programs/*.wasm
+/tools/programs/dep_test/mod/programs/

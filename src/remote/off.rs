@@ -28,16 +28,6 @@ pub fn stick_at_start() {}
 pub fn note_open(_path: &[u8]) {}
 
 #[inline(always)]
-pub fn autodrive() -> bool {
-    false
-}
-
-#[inline(always)]
-pub fn autodrive_keys(_race: &Race, _checkpoint: u32) -> u32 {
-    0
-}
-
-#[inline(always)]
 pub fn poll(_o: &Owners<'static>, _course: &Course) {}
 
 #[inline(always)]
@@ -56,20 +46,15 @@ pub fn shots_loading(
 ) {
 }
 
-/// The game's clock runs at the wall clock's speed.
+/// A run starts at the wall clock's speed.
 #[inline(always)]
-pub fn speed() -> u32 {
+pub fn starting_speed() -> u32 {
     1
 }
 
 #[inline(always)]
-pub fn wall_micros(milliseconds: u32) -> u64 {
-    u64::from(milliseconds) * 1000
-}
-
-#[inline(always)]
-pub fn scaled_millis(duration: std::time::Duration) -> u128 {
-    duration.as_millis()
+pub fn records_count_anyway() -> bool {
+    false
 }
 
 #[inline(always)]
@@ -136,7 +121,15 @@ pub fn audio_turn_done() {}
 pub fn sound_loaded(_voices: u32, _limit: impl std::fmt::Display, _list: &impl std::fmt::Debug) {}
 
 #[inline(always)]
+pub fn pace_groups(_pace: &crate::physics::pace_store::PaceNotes) {}
+
+#[inline(always)]
 pub fn pace_call(_car: u32, _checkpoint: u32, _group: u32) {}
+
+// Only the stage editor (built with the debug UI) plays them.
+#[cfg(debug_ui)]
+#[inline(always)]
+pub fn editor_speech(_what: &str) {}
 
 #[inline(always)]
 pub fn count_sound(_racing: bool, _command: u32, _first_word: u32, _is_turn_end: bool) {}

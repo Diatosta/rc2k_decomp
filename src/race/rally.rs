@@ -72,7 +72,7 @@ pub(super) fn copy_rally_times(
     };
     // The ten as their bytes, as `race_time` reads a record.
     let ten = table
-        .with(|t| t.stages.get(stage).copied())?
+        .with(|t| t.at(stage).copied())?
         .ok_or(BadInput("a stage past its best times table"))?
         .map(|e| {
             let mut b = [0u8; rc2k_core::saves::entries::TIME_LEN];

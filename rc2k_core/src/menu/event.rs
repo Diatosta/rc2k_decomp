@@ -10,6 +10,13 @@ use crate::strings::format::{Pad, decimal};
 /// race).
 pub const NO_TIME: u32 = 3_600_000;
 
+/// Whether a time is the "no time" value, or any of the marks past it (the not-timed and
+/// dropped values): a race the computer drove, left or never run. No real race lasts ten hours,
+/// so every time from `NO_TIME` on stands for none, and the pages show a marker, not a clock.
+pub const fn is_no_time(time: u32) -> bool {
+    time >= NO_TIME
+}
+
 /// The result slots that hold a group of six sections' points total: the seventh and the last.
 const TOTAL_SLOTS: [usize; 2] = [6, 13];
 
@@ -43,6 +50,10 @@ impl EventType {
     }
 }
 
+/// The fewest and the most players on one split screen.
+pub const MIN_SPLIT_PLAYERS: u32 = 2;
+pub const MAX_SPLIT_PLAYERS: u32 = 4;
+
 /// The kind of event the races are run for (the menus' "event mode"): the event and how its
 /// players take part. A saved game holds the word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,7 +76,7 @@ pub enum EventKind {
     TimeTrialFour,
     /// A championship (either), one player.
     ChampionshipOne,
-    /// A championship, two players on a split screen.
+    /// A championship, two players on a split screen (three or four in a program's series).
     ChampionshipSplit,
     /// A championship, two players in turn.
     ChampionshipTwo,
@@ -150,6 +161,20 @@ impl EventKind {
                 | EventKind::ChampionshipSplit
                 | EventKind::Other(Self::UNSET_SPLIT)
         )
+    }
+
+    /// How many players share the split screen of an event of this kind with `player_count`
+    /// players: the single rally's and a championship's take two to four (the game's own
+    /// championship has two; a program's series has up to four), the others two. None: the kind
+    /// puts each player alone on the screen.
+    pub fn split_players(self, player_count: u32) -> Option<u32> {
+        match self {
+            EventKind::SingleRallySplit | EventKind::ChampionshipSplit => {
+                Some(player_count.clamp(MIN_SPLIT_PLAYERS, MAX_SPLIT_PLAYERS))
+            }
+            kind if kind.splits_screen() => Some(MIN_SPLIT_PLAYERS),
+            _ => None,
+        }
     }
 
     /// Whether the kind is a championship's: the five the game sets, and the words after them up
@@ -265,6 +290,15 @@ pub fn cpu_time(spread: u32, gaps: u32, class_time: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn no_time_and_the_marks_past_it_are_none() {
+        assert!(is_no_time(NO_TIME));
+        assert!(is_no_time(super::super::event_races::DROPPED_TIME));
+        assert!(is_no_time(u32::MAX));
+        assert!(!is_no_time(NO_TIME - 1));
+        assert!(!is_no_time(0));
+    }
+
     use super::*;
 
     #[test]
@@ -282,6 +316,17 @@ mod tests {
         assert!(EventKind::from_word(0x13).is_championship());
         assert!(!EventKind::from_word(0x14).is_championship());
         assert!(!EventKind::from_word(8).is_championship());
+    }
+
+    #[test]
+    fn a_championships_split_screen_takes_its_players_and_the_time_trials_two() {
+        assert_eq!(EventKind::ChampionshipSplit.split_players(2), Some(2));
+        assert_eq!(EventKind::ChampionshipSplit.split_players(4), Some(4));
+        assert_eq!(EventKind::SingleRallySplit.split_players(3), Some(3));
+        assert_eq!(EventKind::TimeTrialSplit.split_players(4), Some(2));
+        assert_eq!(EventKind::from_word(0xF).split_players(3), Some(2));
+        assert_eq!(EventKind::ChampionshipFour.split_players(4), None);
+        assert_eq!(EventKind::ChampionshipOne.split_players(1), None);
     }
 
     #[test]

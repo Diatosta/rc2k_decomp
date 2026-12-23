@@ -42,6 +42,8 @@ use rc2k_core::scene::textures::Page;
 // ---- game data ----
 
 pub const ENTRIES: u32 = 0x80;
+/// The 1/w of every vertex of an orthographic view.
+const ORTHOGRAPHIC_RHW: f32 = 0.02;
 pub const MOST: u32 = 0x100;
 const FADE_TEXTURE: u32 = 0xC0;
 
@@ -271,13 +273,20 @@ fn place_with<R: x87_float::Rounds>(
     );
     let depth_factor = window.borrow().one_over_farthest;
     let mirror_at = window.borrow().view_centre[0];
+    let orthographic = window.borrow().ortho_divisor > 0.0;
     for (n, &(_, entry)) in entries.iter().enumerate() {
         let vertex = entry.record.get();
         let field = |offset: u32| crate::scene::point_records::vertex(part, quad, vertex, offset);
         let mut x = x87::add_with(r, field(0x0C), x_offset);
         let depth = x87::mul_with(r, field(0x18), depth_factor);
         let y = x87::add_with(r, field(0x1C), y_offset);
-        let rhw = x87::reciprocal_times_with(r, depth, crate::race::overlay_store::W_FACTOR);
+        // An orthographic view has the same scale at every depth: the textures are not
+        // foreshortened (a constant 1/w).
+        let rhw = if orthographic {
+            ORTHOGRAPHIC_RHW
+        } else {
+            x87::reciprocal_times_with(r, depth, crate::race::overlay_store::W_FACTOR)
+        };
         if mirrored && entries.len() > 2 {
             x = x87::mirrored_with(r, x, mirror_at, x_offset);
         }
@@ -328,6 +337,33 @@ fn choose_texture(
     poly.scalars.borrow_mut().polygon_texture = texture.unwrap_or(NO_TEXTURE);
 }
 
+/// The place the picture of the pass's texture wraps in, when it has one of its own: the window the
+/// face's coordinates were made with, while the texture word is still the face's.
+fn pass_window(
+    poly: &crate::scene::polygon_work_store::PolygonWork,
+    set: Set,
+) -> Option<rc2k_core::race::faces::Window> {
+    let scalars = poly.scalars.borrow();
+    let index = match set {
+        Set::A => 0,
+        Set::B => 1,
+    };
+    scalars.texture_windows[index]
+        .filter(|&(texture, _)| texture == scalars.polygon_textures[index])
+        .map(|(_, window)| window)
+}
+
+/// The draw's texture window states set to `window` (`None`: the whole page repeats).
+fn set_window(outside: &mut dyn Outside, window: Option<rc2k_core::race::faces::Window>) {
+    let words = window.map_or([0; 4], |window| window.0);
+    for (state, word) in rc2k_core::scene::render_states::TEXTURE_WINDOW
+        .into_iter()
+        .zip(words)
+    {
+        outside.state(state, word);
+    }
+}
+
 /// Clears a switch by what the entries' `amount` bytes hold.
 fn clear_a_switch(
     tables: crate::scene::polygon_store::PolygonTablesRef,
@@ -344,7 +380,7 @@ fn clear_a_switch(
     if all == 0xFF {
         let texture_b = face.borrow().texture_b as usize;
         let word = tables
-            .read(|t| t.texture_infos.get(texture_b).map(|info| info.words[0xB]))
+            .read(|t| t.texture_info(texture_b).map(|info| info.words[0xB]))
             .ok_or(BadInput("a texture past the records"))?;
         // the third byte of the record's word 0xB
         if word.to_le_bytes()[2] == 0 {
@@ -503,6 +539,10 @@ pub fn draw_polygon(
             for &(state, value) in pass.states {
                 outside.state(state, value);
             }
+            let window = pass_window(poly, pass.set);
+            if window.is_some() {
+                set_window(outside, window);
+            }
             submit_polygon(
                 poly,
                 buffer,
@@ -510,6 +550,9 @@ pub fn draw_polygon(
                 reads.object_tables.d3d_drawing_on() != 0,
                 screen,
             );
+            if window.is_some() {
+                set_window(outside, None);
+            }
             if pass.as_mode.is_some() {
                 face.borrow_mut().polygon_mode = mode_word;
             }

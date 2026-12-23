@@ -59,6 +59,13 @@ pub fn hold_quit(system: &crate::system::owner::System, on: bool) {
     }
 }
 
+/// The program is to leave: the menus, races and films look at the quit switch (the window was
+/// closed, or the editor it was closed in has closed).
+pub fn quit(system: &crate::system::owner::System) {
+    system.session.flags.quitting.set(true);
+    end_if_not_left();
+}
+
 /// After the window's closing: the menus, races and films look at the quit switch and leave (fixed
 /// bug: "Closing the window leaves the game running"). A safety net for a loop that still does not:
 /// if the program is running `LEAVING_GRACE` after the first close, it ends, saving nothing: the
@@ -107,10 +114,13 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 log("platform: the window was closed during the copy: quitting at its end");
                 QUIT_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
             }
+            // The stage editor asks about unsaved edits first, and the program leaves once it has closed.
+            Event::Quit if crate::editor::window_closed() => {
+                log("platform: the window was closed in the stage editor: it is asked to close");
+            }
             Event::Quit => {
                 log("platform: the window was closed: the quit switch is set");
-                system.session.flags.quitting.set(true);
-                end_if_not_left();
+                quit(system);
             }
             Event::Resized => {
                 #[cfg(not(handheld))]
@@ -120,6 +130,16 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 // The input thread reads the devices (and does not sleep a second a tick) while
                 // the window is focused.
                 system.session.flags.window_focused.set(focused);
+                log(&format!(
+                    "platform: the window {} the focus ({})",
+                    if focused { "has" } else { "lost" },
+                    pad_report()
+                ));
+                if !focused {
+                    crate::input::held_keys::release_all();
+                    // A button let go while another window had the focus is never reported.
+                    reset_menu_pad();
+                }
                 // Fingers on the screen when the app is sent away or comes back may never
                 // be lifted for it (a system gesture took them).
                 #[cfg(touch_screen)]
@@ -142,6 +162,7 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 // The key-down table starts at the pending key and is indexed by the game's key
                 // code (0xFF: down); a key that goes down, or repeats, is the pending key, as the
                 // key thread makes it.
+                crate::input::held_keys::set(key, down);
                 if down {
                     input
                         .devices
@@ -153,6 +174,14 @@ pub fn pump(o: crate::owners::Owners<'static>) {
                 }
             }
             Event::Pad { id, button, down } => {
+                if PAD_EVENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0
+                    || !pad_seen(id)
+                {
+                    log(&format!(
+                        "platform: the menus' first button event from {}",
+                        crate::platform::ffi::sdl_input::joystick_name_for_id(id, "a joystick")
+                    ));
+                }
                 pad_bound_controls(input, id, button, down, driving(o.race));
                 pad_button(driving(o.race), input, system, id, button, down);
             }
@@ -196,6 +225,14 @@ pub fn pump(o: crate::owners::Owners<'static>) {
             }
             Event::Other => {}
         }
+    }
+    // Steam took the controller (Steam Input is on for the application it runs as): said once.
+    if crate::platform::input::take_steam_took_pad() {
+        crate::notices::notice_own_once(
+            "steam-input",
+            rc2k_core::strings::own::id::STEAM_INPUT,
+            "",
+        );
     }
     let now = u64::from(crate::platform::os::ticks());
     #[cfg(phone)]
@@ -276,6 +313,80 @@ pub(crate) fn touch_asked(
     } else {
         Asked::Resume
     })
+}
+
+/// Whether a confirming key or pad button is held down now (the keyboard's Enter, the pad's
+/// south button or START).
+pub(crate) fn confirm_held(input: &crate::input::owner::Input) -> bool {
+    input
+        .devices
+        .keys_down
+        .byte(usize::from(rc2k_core::input::scan_codes::ENTER))
+        == crate::input::key_table::DOWN
+        || lock_menu_pad().confirm_held()
+}
+
+/// How many gamepad button events the window has delivered, for the log.
+static PAD_EVENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The pad's state for the log: the button events delivered so far and the buttons held.
+pub(crate) fn pad_report() -> String {
+    format!(
+        "{} pad button events so far, {}",
+        PAD_EVENTS.load(std::sync::atomic::Ordering::Relaxed),
+        lock_menu_pad().describe()
+    )
+}
+
+/// The joysticks SDL lists now, in the log (with what the moment is): when a library such as
+/// Steam's client takes over the controllers, this shows which devices are left.
+#[cfg(steam_support)]
+pub(crate) fn log_pads(moment: &str) {
+    use crate::platform::ffi::sdl_input as sdl;
+    let list = sdl::joystick_ids().unwrap_or_default();
+    let names: Vec<String> = list
+        .iter()
+        .map(|&id| {
+            format!(
+                "\"{}\"{}",
+                sdl::joystick_name_for_id(id, "a joystick"),
+                if sdl::is_gamepad(id) {
+                    " (a gamepad)"
+                } else {
+                    ""
+                }
+            )
+        })
+        .collect();
+    log(&format!(
+        "platform: {moment}: {} joysticks: {}",
+        names.len(),
+        names.join(", ")
+    ));
+}
+
+/// Whether a pad was seen sending events before; notes it.
+fn pad_seen(id: JoystickId) -> bool {
+    static SEEN: std::sync::Mutex<Vec<JoystickId>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if seen.contains(&id) {
+        true
+    } else {
+        seen.push(id);
+        false
+    }
+}
+
+/// The menus' pad forgets every held button (see `MenuPad::reset`).
+pub(crate) fn reset_menu_pad() {
+    lock_menu_pad().reset();
+}
+
+/// The confirming pad buttons held now are given up on (see `MenuPad::give_up_confirm`).
+pub(crate) fn give_up_held_confirm() -> bool {
+    lock_menu_pad().give_up_confirm()
 }
 
 /// The menus' side of the gamepads.
@@ -834,6 +945,6 @@ fn set_viewer_sideways(race: &crate::race::owner::Race) {
     static IN_VIEWER: AtomicBool = AtomicBool::new(false);
     let viewing = race.course.in_race() && race.shared.replay_file().hold_car_revs;
     if IN_VIEWER.swap(viewing, Relaxed) != viewing {
-        crate::shell::touch_menu::set_direct_sideways(viewing);
+        crate::input::touch_pages::set_direct_sideways(viewing);
     }
 }

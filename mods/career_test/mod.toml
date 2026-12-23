@@ -1,0 +1,12 @@
+id = "career_test"
+name = "text:name"
+version = "1.0.0"
+author = "Sample"
+description = "text:description"
+default_language = "en"
+game = ">= 0.1"
+
+[[programs]]
+file = "programs/career_test.wasm"
+api = 1
+kind = "interface"

@@ -53,11 +53,14 @@ pub fn draw_selected_stage_menu(
         return Err(BadInput("there is no current menu: the original writes through null").into());
     };
     item_0.set(group_title);
-    race.shared.state.data_mut().settings.direction = sel.group;
+    race.shared.state.data_mut().settings.direction = system
+        .records()
+        .stage_tables()
+        .direction_of(sel.record, sel.group);
     item_1.set(table_title);
 
     build_second_heading(o, sel.record)?;
-    draw_stage_body(o, gfx, sel.record, true, canvas)?;
+    draw_stage_body(o, gfx, sel.record, sel.group, true, canvas)?;
     draw_records_for_group(o, system, sel.group, sel.record, canvas)
 }
 

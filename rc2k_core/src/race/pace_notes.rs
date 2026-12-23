@@ -1,8 +1,13 @@
 //! The pace notes' tables and texts. `Notes` works on an image of the tables; the stage
 //! (checkpoint faces, distances, angles, slot offsets, distance words, face bytes) comes
 //! through `Stage`. Every place read is checked; an out-of-image table place, a checkpoint at
-//! 0x1418 or more, or a face outside the course window is refused. The tables lie one after
+//! `MOST_CHECKPOINTS` or more, or a face outside the course window is refused. The tables lie one after
 //! the other in the image, so an entry past a table's end reads the next table's.
+//!
+//! The tables have room for `NOTE_ROOM` notes and `TEXT_ROOM` bytes of text (`ROOM`), four times
+//! the original's 1024 and 0x4000: the original wrote on past its tables' ends, which none of its
+//! own stages comes near (397 notes at most), but a connected rally's joined course does (up to
+//! 1611 notes). A course with more notes or text than the room is refused, never written past it.
 //!
 //! Slips kept as is:
 //! - the last group is walked from the place after the last note;
@@ -18,23 +23,71 @@ use crate::race::pace::{
 };
 
 /// Room for checkpoints (faces, distances and angles).
-pub(crate) const MOST_CHECKPOINTS: u32 = 0x1418;
+pub(crate) const MOST_CHECKPOINTS: u32 = crate::race::checkpoints::MOST_CHECKS;
 
-/// The tables' places in their image (byte offsets).
-pub(crate) const IMAGE_END: u32 = 0xA008;
+/// The entries each of the six tables has: the notes (the groups are never more). The longest
+/// connected rally of the game's stages, Kielder joined backwards, has 1611 notes; a
+/// course of the most checkpoints there is room for (`MOST_CHECKPOINTS`) at the densest of the
+/// game's own stages' notes (a note to every ten checkpoints) has about 2460.
+pub const NOTE_ROOM: u32 = 0x1000;
+/// The bytes the groups' texts have: 16 a note, as the original's 0x4000 for 1024 (the game's
+/// stages use about 3 a note; the longest connected rally's calls take 4470 bytes).
+pub const TEXT_ROOM: u32 = 0x10000;
+
+/// How much the tables hold: entries a table, bytes of text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Room {
+    pub notes: u32,
+    pub text: u32,
+}
+
+/// The game's tables.
+pub const ROOM: Room = Room {
+    notes: NOTE_ROOM,
+    text: TEXT_ROOM,
+};
+
+/// The tables' places in their image (byte offsets): the notes' count, the groups' count, then
+/// the six tables and the text.
 pub const COUNT: u32 = 0x0; // `note_count`
 pub const GROUPS: u32 = 0x4; // `group_count`
-pub const STARTS: u32 = 0x8; // `note_starts[0]`
-pub const ENDS: u32 = 0x1008; // `note_ends[0]`
-pub const KINDS: u32 = 0x2008; // `note_end_codes[0]`
-pub(crate) const GAPS: u32 = 0x3008; // `note_gaps`
-pub(crate) const GROUP_CHECKPOINTS: u32 = 0x4008; // `group_checkpoints[0]`
-pub(crate) const GROUP_TEXTS: u32 = 0x5008; // `group_texts[0]`
-pub const TEXT: u32 = 0x6008; // `text`
-pub const TEXT_LEN: u32 = 0x4000;
 
-/// The tables' image length in bytes.
-pub const IMAGE_LEN: usize = IMAGE_END as usize;
+/// The six tables, in the image's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Table {
+    /// Each note's start place.
+    Starts,
+    /// Each note's end place.
+    Ends,
+    /// Each note's end code.
+    Kinds,
+    /// Each note's distance to the next one's start.
+    Gaps,
+    /// Each group's checkpoint.
+    GroupCheckpoints,
+    /// Each group's text's place.
+    GroupTexts,
+}
+
+impl Room {
+    /// Where a table starts.
+    pub const fn table(self, table: Table) -> u32 {
+        8 + table as u32 * 4 * self.notes
+    }
+
+    /// Where the text starts.
+    pub const fn text_at(self) -> u32 {
+        8 + 6 * 4 * self.notes
+    }
+
+    /// The image's length in bytes.
+    pub const fn image_len(self) -> usize {
+        (self.text_at() + self.text) as usize
+    }
+}
+
+/// The game's tables' image length in bytes.
+pub const IMAGE_LEN: usize = ROOM.image_len();
 
 /// What the walk asks of the stage; `k` is below `MOST_CHECKPOINTS`, `slot` below 8.
 pub trait Stage {
@@ -66,27 +119,34 @@ pub struct Notes<'a, S: Stage> {
     pub slot: u32,
     /// The tables' image (`IMAGE_LEN` bytes).
     pub image: Vec<u8>,
-    /// Where the next text byte goes (offset from `TEXT`).
+    /// Where the next text byte goes (offset from the text's start).
     text_end: u32,
+    room: Room,
     course: Course,
     stage: &'a S,
 }
 
 impl<'a, S: Stage> Notes<'a, S> {
-    /// The notes on the tables' image (`IMAGE_LEN` bytes).
+    /// The notes on the game's tables' image (`IMAGE_LEN` bytes).
     pub fn new(slot: u32, image: Vec<u8>, course: Course, stage: &'a S) -> Self {
-        assert_eq!(image.len(), IMAGE_LEN);
+        Self::with_room(ROOM, slot, image, course, stage)
+    }
+
+    /// The notes on an image of tables of another room (`room.image_len()` bytes).
+    pub fn with_room(room: Room, slot: u32, image: Vec<u8>, course: Course, stage: &'a S) -> Self {
+        assert_eq!(image.len(), room.image_len());
         Self {
             slot,
             image,
             text_end: 0,
+            room,
             course,
             stage,
         }
     }
 
     fn place(&self, at: u32, len: u32) -> Result<usize, Invalid> {
-        if at > IMAGE_END - len {
+        if at > self.room.image_len() as u32 - len {
             return Err(Invalid("a pace notes table place outside the tables"));
         }
         Ok(at as usize)
@@ -113,26 +173,44 @@ impl<'a, S: Stage> Notes<'a, S> {
         Ok(())
     }
 
-    /// Entry `i` of the table starting at `table` (`STARTS`, `ENDS`, `KINDS`, `GAPS`,
-    /// `GROUP_CHECKPOINTS`, `GROUP_TEXTS`), read by place and wrapping.
-    pub fn entry(&self, table: u32, i: u32) -> Result<u32, Invalid> {
-        self.word(table.wrapping_add(i.wrapping_mul(4)))
+    /// Entry `i` of `table`, read by place and wrapping (past the table's end, the next table's).
+    pub fn entry(&self, table: Table, i: u32) -> Result<u32, Invalid> {
+        self.word(self.room.table(table).wrapping_add(i.wrapping_mul(4)))
     }
 
-    fn set_entry(&mut self, table: u32, i: u32, v: u32) -> Result<(), Invalid> {
-        self.set_word(table.wrapping_add(i.wrapping_mul(4)), v)
+    fn set_entry(&mut self, table: Table, i: u32, v: u32) -> Result<(), Invalid> {
+        self.set_word(self.room.table(table).wrapping_add(i.wrapping_mul(4)), v)
     }
 
     /// The notes' count plus one (entry 0 is the start).
-    fn count(&self) -> Result<u32, Invalid> {
+    pub fn count(&self) -> Result<u32, Invalid> {
         self.word(COUNT)
+    }
+
+    /// The groups' count.
+    pub fn groups(&self) -> Result<u32, Invalid> {
+        self.word(GROUPS)
+    }
+
+    /// The text's bytes written so far.
+    pub fn text(&self) -> &[u8] {
+        let at = self.room.text_at() as usize;
+        &self.image[at..at + (self.text_end.min(self.room.text) as usize)]
     }
 
     /// Writes a byte at the text's end and moves the end on.
     fn push_text(&mut self, byte: u8) -> Result<(), Invalid> {
-        self.set_byte(TEXT.wrapping_add(self.text_end), byte)?;
+        self.set_byte(self.text_place()?, byte)?;
         self.text_end = self.text_end.wrapping_add(1);
         Ok(())
+    }
+
+    /// The image place of the text's end. Refused at the text's room.
+    fn text_place(&self) -> Result<u32, Invalid> {
+        if self.text_end >= self.room.text {
+            return Err(Invalid("more pace note text than the tables have room for"));
+        }
+        Ok(self.room.text_at() + self.text_end)
     }
 
     fn by_checkpoint(&self, k: u32) -> Result<u32, Invalid> {
@@ -204,12 +282,13 @@ impl<'a, S: Stage> Notes<'a, S> {
             }
             let byte = code as u8;
             if byte as u32 != B {
+                let text = self.room.text_at();
                 if replaces_join(byte)
-                    && self.byte(TEXT.wrapping_sub(1).wrapping_add(self.text_end))? == JOIN
+                    && self.byte(text.wrapping_sub(1).wrapping_add(self.text_end))? == JOIN
                 {
                     self.text_end = self.text_end.wrapping_sub(1);
                 }
-                self.set_byte(TEXT.wrapping_add(self.text_end), byte)?;
+                self.set_byte(self.text_place()?, byte)?;
             }
             place = place.wrapping_add(1);
             self.text_end = self.text_end.wrapping_add(1);
@@ -218,8 +297,8 @@ impl<'a, S: Stage> Notes<'a, S> {
 
     /// A corner: its code from the length and turn of the note after `note`.
     fn corner(&self, note: u32) -> Result<Corner, Invalid> {
-        let end = self.entry(ENDS, note.wrapping_add(1))? >> 3;
-        let start = self.entry(STARTS, note.wrapping_add(1))?;
+        let end = self.entry(Table::Ends, note.wrapping_add(1))? >> 3;
+        let start = self.entry(Table::Starts, note.wrapping_add(1))?;
         let length = self.distance(end)?.wrapping_sub(self.distance(start >> 3)?);
         let at_end = self.angle(end)?;
         let turn = at_end.wrapping_sub(self.angle(corner_start(start))?);
@@ -252,6 +331,12 @@ impl<'a, S: Stage> Notes<'a, S> {
         }
     }
 
+    /// Whether some checkpoint's face is of kind 2, where the notes start. A course without one has
+    /// no notes (a stage the editor made has none: the game's own stages all have the face).
+    fn has_notes_start(&self) -> Result<bool, Invalid> {
+        Ok(self.first_of_kind_2()? < self.course.count)
+    }
+
     /// The first checkpoint whose face is of kind 2, or the count.
     fn first_of_kind_2(&self) -> Result<u32, Invalid> {
         let count = self.course.count;
@@ -272,20 +357,26 @@ impl<'a, S: Stage> Notes<'a, S> {
     pub fn init(&mut self) -> Result<(), Invalid> {
         self.set_word(GROUPS, 0)?;
         self.set_word(COUNT, 0)?;
-        if self.course.count < 2 {
+        if self.course.count < 2 || !self.has_notes_start()? {
             return Ok(());
         }
         self.find_notes()?;
+        if self.count()? == 1 {
+            // Only the start: no note was found (the tables hold nothing of an earlier stage's
+            // for the gaps and groups to read).
+            return self.set_word(COUNT, 0);
+        }
         self.measure_gaps()?;
         self.write_groups()
     }
 
     /// The notes: entry 0 is the start (first kind-2 checkpoint + 2); then each note's start,
-    /// end and end code, walking the faces' slots.
+    /// end and end code, walking the faces' slots. Refused: a note that would leave no entry
+    /// after it (the gaps and the last group read the entry after the last note).
     fn find_notes(&mut self) -> Result<(), Invalid> {
         let start = self.first_of_kind_2()?.wrapping_add(2) << 3;
-        self.set_entry(STARTS, 0, start)?;
-        self.set_entry(ENDS, 0, start.wrapping_add(1))?;
+        self.set_entry(Table::Starts, 0, start)?;
+        self.set_entry(Table::Ends, 0, start.wrapping_add(1))?;
         let mut checkpoint = start.wrapping_add(1) >> 3;
         self.set_word(GROUPS, 0)?;
         self.set_word(COUNT, 1)?;
@@ -295,12 +386,15 @@ impl<'a, S: Stage> Notes<'a, S> {
             let Some((_, start)) = self.next_code(&mut checkpoint, starts_note)? else {
                 return Ok(());
             };
-            self.set_entry(STARTS, note, start)?;
+            if note.wrapping_add(1) >= self.room.notes {
+                return Err(Invalid("more pace notes than the tables have room for"));
+            }
+            self.set_entry(Table::Starts, note, start)?;
             let Some((code, end)) = self.next_code(&mut checkpoint, ends_note)? else {
                 return Ok(());
             };
-            self.set_entry(KINDS, note, code)?;
-            self.set_entry(ENDS, note, end)?;
+            self.set_entry(Table::Kinds, note, code)?;
+            self.set_entry(Table::Ends, note, end)?;
             let count = self.count()?;
             self.set_word(COUNT, count.wrapping_add(1))?;
         }
@@ -311,9 +405,10 @@ impl<'a, S: Stage> Notes<'a, S> {
     fn measure_gaps(&mut self) -> Result<(), Invalid> {
         let mut note = 0u32;
         loop {
-            let next_start = self.distance(self.entry(STARTS, note.wrapping_add(1))? >> 3)?;
-            let end = self.distance(self.entry(ENDS, note)? >> 3)?;
-            self.set_entry(GAPS, note, next_start.wrapping_sub(end))?;
+            let next_start =
+                self.distance(self.entry(Table::Starts, note.wrapping_add(1))? >> 3)?;
+            let end = self.distance(self.entry(Table::Ends, note)? >> 3)?;
+            self.set_entry(Table::Gaps, note, next_start.wrapping_sub(end))?;
             note = note.wrapping_add(1);
             if note == self.count()? {
                 return Ok(());
@@ -329,12 +424,12 @@ impl<'a, S: Stage> Notes<'a, S> {
         let mut group = 0u32;
         let mut note = 0u32;
         loop {
-            let end = self.entry(ENDS, note)? >> 3;
-            self.set_entry(GROUP_CHECKPOINTS, group, end)?;
-            self.set_entry(GROUP_TEXTS, group, self.text_end)?;
-            let gap = self.entry(GAPS, note)?;
+            let end = self.entry(Table::Ends, note)? >> 3;
+            self.set_entry(Table::GroupCheckpoints, group, end)?;
+            self.set_entry(Table::GroupTexts, group, self.text_end)?;
+            let gap = self.entry(Table::Gaps, note)?;
             self.write_distance_word(gap)?;
-            let next_start = self.entry(STARTS, note.wrapping_add(1))?;
+            let next_start = self.entry(Table::Starts, note.wrapping_add(1))?;
             self.write_calls(next_start, note)?;
             loop {
                 note = note.wrapping_add(1);
@@ -343,11 +438,13 @@ impl<'a, S: Stage> Notes<'a, S> {
                     self.set_word(GROUPS, self.word(GROUPS)?.wrapping_add(1))?;
                     return Ok(());
                 }
-                if self.entry(GAPS, note)? > 0x1E_0000 || self.entry(KINDS, note)? == B {
+                if self.entry(Table::Gaps, note)? > 0x1E_0000
+                    || self.entry(Table::Kinds, note)? == B
+                {
                     break;
                 }
                 self.push_text(JOIN)?;
-                let next_start = self.entry(STARTS, note.wrapping_add(1))?;
+                let next_start = self.entry(Table::Starts, note.wrapping_add(1))?;
                 self.write_calls(next_start, note)?;
             }
             self.push_text(0)?;
@@ -417,22 +514,22 @@ mod tests {
         let mut m = Notes::new(5, vec![0; IMAGE_LEN], course(6), &stage);
         m.init().unwrap();
         // Entry 0 the start (checkpoint 0 + 2, slot 0) and its end (+1).
-        assert_eq!(m.entry(STARTS, 0).unwrap(), 2 << 3);
-        assert_eq!(m.entry(ENDS, 0).unwrap(), (2 << 3) + 1);
+        assert_eq!(m.entry(Table::Starts, 0).unwrap(), 2 << 3);
+        assert_eq!(m.entry(Table::Ends, 0).unwrap(), (2 << 3) + 1);
         assert_eq!(m.count().unwrap(), 3);
-        assert_eq!(m.entry(STARTS, 1).unwrap(), (2 << 3) + 1);
-        assert_eq!(m.entry(ENDS, 1).unwrap(), (2 << 3) + 3);
-        assert_eq!(m.entry(KINDS, 1).unwrap(), D);
-        assert_eq!(m.entry(STARTS, 2).unwrap(), 3 << 3);
-        assert_eq!(m.entry(ENDS, 2).unwrap(), (3 << 3) + 2);
+        assert_eq!(m.entry(Table::Starts, 1).unwrap(), (2 << 3) + 1);
+        assert_eq!(m.entry(Table::Ends, 1).unwrap(), (2 << 3) + 3);
+        assert_eq!(m.entry(Table::Kinds, 1).unwrap(), D);
+        assert_eq!(m.entry(Table::Starts, 2).unwrap(), 3 << 3);
+        assert_eq!(m.entry(Table::Ends, 2).unwrap(), (3 << 3) + 2);
         assert_eq!(m.word(GROUPS).unwrap(), 2);
         // First group: gap word (tens 0), first note's code, ')', second's, NUL; the second group
         // (walked from the place after the last note) only its gap word (wrapped: 40), no NUL.
-        assert_eq!(m.entry(GROUP_TEXTS, 0).unwrap(), 0);
-        assert_eq!(m.entry(GROUP_TEXTS, 1).unwrap(), 5);
-        assert_eq!(m.entry(GROUP_CHECKPOINTS, 1).unwrap(), 3);
+        assert_eq!(m.entry(Table::GroupTexts, 0).unwrap(), 0);
+        assert_eq!(m.entry(Table::GroupTexts, 1).unwrap(), 5);
+        assert_eq!(m.entry(Table::GroupCheckpoints, 1).unwrap(), 3);
         assert_eq!(
-            &m.image[TEXT as usize..][..7],
+            &m.image[ROOM.text_at() as usize..][..7],
             &[0xA0, 0x10, JOIN, 0x20, 0, 0xA0 + 40, 0]
         );
     }
@@ -444,9 +541,10 @@ mod tests {
             kinds: vec![0; 3],
         };
         let mut m = Notes::new(0, vec![0; IMAGE_LEN], course(3), &stage);
-        // No kind-2 face: the start is the count + 2, past the window.
-        assert!(m.init().is_err());
-        assert!(m.word(IMAGE_END - 2).is_err());
+        // No kind-2 face: no notes.
+        m.init().unwrap();
+        assert_eq!((m.count(), m.word(GROUPS)), (Ok(0), Ok(0)));
+        assert!(m.word(IMAGE_LEN as u32 - 2).is_err());
         assert!(m.set_byte(u32::MAX, 0).is_err());
         let few = Test {
             codes: vec![[0; 8]],
@@ -455,5 +553,94 @@ mod tests {
         let mut m = Notes::new(0, vec![0xAA; IMAGE_LEN], course(1), &few);
         m.init().unwrap();
         assert_eq!((m.count(), m.word(GROUPS)), (Ok(0), Ok(0)));
+    }
+
+    #[test]
+    fn a_course_with_a_start_and_no_notes_leaves_the_stale_tables_unread() {
+        // The tables hold an earlier stage's notes; this stage has the start face but no codes.
+        let stage = Test {
+            codes: vec![[0; 8]; 6],
+            kinds: vec![2, 0, 0, 0, 0, 0],
+        };
+        let mut stale = vec![0u8; IMAGE_LEN];
+        let starts = ROOM.table(Table::Starts) as usize;
+        stale[starts + 4..starts + 8].copy_from_slice(&0x2_0000u32.to_le_bytes());
+        let mut m = Notes::new(0, stale, course(6), &stage);
+        m.init().unwrap();
+        assert_eq!((m.count(), m.word(GROUPS)), (Ok(0), Ok(0)));
+    }
+
+    /// A course of `n` checkpoints after the start with a note on each (a code, then 'd').
+    fn noted(n: usize) -> Test {
+        let mut codes = vec![[0u8; 8]; n + 3];
+        for c in &mut codes[2..n + 2] {
+            c[0] = 0x10;
+            c[1] = D as u8;
+        }
+        let mut kinds = vec![0; n + 3];
+        kinds[0] = 2;
+        Test { codes, kinds }
+    }
+
+    #[test]
+    fn the_tables_are_the_same_in_any_room_they_fit() {
+        let stage = noted(10);
+        let n = stage.codes.len() as u32;
+        let small = Room {
+            notes: 16,
+            text: 0x40,
+        };
+        let mut a = Notes::with_room(small, 0, vec![0; small.image_len()], course(n), &stage);
+        let mut b = Notes::new(0, vec![0; IMAGE_LEN], course(n), &stage);
+        a.init().unwrap();
+        b.init().unwrap();
+        assert_eq!(a.count(), Ok(11));
+        assert_eq!((a.count(), a.groups()), (b.count(), b.groups()));
+        let tables = [
+            Table::Starts,
+            Table::Ends,
+            Table::Kinds,
+            Table::Gaps,
+            Table::GroupCheckpoints,
+            Table::GroupTexts,
+        ];
+        for table in tables {
+            for i in 0..=11 {
+                assert_eq!(a.entry(table, i), b.entry(table, i), "{table:?} {i}");
+            }
+        }
+        assert_eq!(a.text(), b.text());
+    }
+
+    #[test]
+    fn more_notes_or_text_than_the_room_are_refused() {
+        let stage = noted(10);
+        let n = stage.codes.len() as u32;
+        // Ten notes and the start need 12 entries (the last group reads the one after).
+        let fits = Room {
+            notes: 12,
+            text: 0x40,
+        };
+        let mut m = Notes::with_room(fits, 0, vec![0; fits.image_len()], course(n), &stage);
+        assert_eq!(m.init(), Ok(()));
+        let notes = Room {
+            notes: 11,
+            text: 0x40,
+        };
+        let mut m = Notes::with_room(notes, 0, vec![0; notes.image_len()], course(n), &stage);
+        assert_eq!(
+            m.init(),
+            Err(Invalid("more pace notes than the tables have room for"))
+        );
+        // The text: a word, then each note's code and a join, 21 bytes and the last group's word.
+        let text = Room {
+            notes: 16,
+            text: 0x10,
+        };
+        let mut m = Notes::with_room(text, 0, vec![0; text.image_len()], course(n), &stage);
+        assert_eq!(
+            m.init(),
+            Err(Invalid("more pace note text than the tables have room for"))
+        );
     }
 }

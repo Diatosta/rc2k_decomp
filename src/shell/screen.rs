@@ -6,7 +6,7 @@
 //!   there is none.
 //! - `set_mode_now` and `set_menu_mode_now`: the mode's size and pixel kind looked up and its
 //!   variables set; the surface made; its pixel format described; the texture formats too.
-//! - `lock_surface`, `unlock_surface`.
+//! - `lock_surface` (`gfx::surface::unlock_surface` unlocks).
 
 // Not FFI: `PoolBytes::slice` (the frame's pixels, read in place) is a memory primitive.
 #![allow(unsafe_code)]
@@ -545,9 +545,4 @@ pub fn lock_surface(gfx: &Gfx, system: &System) -> bool {
         set_clip([s.x.get(), s.y.get(), s.width.get(), s.height.get()], gfx);
     }
     gfx.locked.surface.get()
-}
-
-/// `gfx::unlock_surface`: the surface unlocked if it was locked; whether it was is returned.
-pub fn unlock_surface(gfx: &Gfx) -> bool {
-    gfx.locked.surface.replace(false)
 }

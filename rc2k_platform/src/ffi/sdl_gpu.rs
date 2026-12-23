@@ -44,7 +44,95 @@ fn began<T>(pass: *mut T) -> *mut T {
     pass
 }
 
-pub use super::sdl::error;
+/// SDL's text for the call that has just failed. One that says the device is lost is kept
+/// (`lost`).
+pub fn error() -> String {
+    let text = super::sdl::error();
+    note_if_lost(&text);
+    text
+}
+
+/// Why the device made last is lost, once a call on it has said so.
+static LOST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn lost_reason() -> std::sync::MutexGuard<'static, Option<String>> {
+    LOST.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Keeps `text` as the device's loss when it is one; the first reason stays.
+fn note_if_lost(text: &str) {
+    if rc2k_core::gfx::device_loss::is_loss(text) {
+        lost_reason().get_or_insert_with(|| text.to_string());
+    }
+}
+
+/// Why the device is lost, or none while it works. Nothing made on a lost device draws any
+/// more; the next device made (`Device::create`) starts as one that works.
+pub fn lost() -> Option<String> {
+    lost_reason().clone()
+}
+
+/// What SDL's own renderer did on the device (its frame's showing says nothing of a failure):
+/// `call` made, and a loss of the device it met kept.
+pub fn watching_for_loss(call: impl FnOnce()) {
+    super::sdl::clear_error();
+    call();
+    note_if_lost(&super::sdl::error());
+}
+
+/// How the next devices are made to get the card the player chose (`set_selection`).
+static SELECTION: std::sync::Mutex<rc2k_core::gfx::gpu_choice::Selection> =
+    std::sync::Mutex::new(rc2k_core::gfx::gpu_choice::Selection {
+        prefer_low_power: false,
+        only: None,
+    });
+
+/// The card the devices made from now on are to get; the default (`Selection::default`) leaves
+/// the choice to SDL.
+pub fn set_selection(selection: rc2k_core::gfx::gpu_choice::Selection) {
+    *SELECTION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = selection;
+}
+
+/// The selection, with the driver loader shown only one card while `make` runs, where the system
+/// has the Mesa device selection layer to do it (Linux and the other Unix systems; elsewhere
+/// the preference is all there is).
+fn with_selection<T>(make: impl FnOnce(bool) -> T) -> T {
+    let selection = *SELECTION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(unix)]
+    if let Some((vendor, device)) = selection.only {
+        const VARIABLE: &str = "MESA_VK_DEVICE_SELECT";
+        let before = std::env::var_os(VARIABLE);
+        // SAFETY: the game's thread, while it waits for the device: nothing else reads or
+        // writes this variable, and it is put back before the thread goes on.
+        unsafe { std::env::set_var(VARIABLE, format!("{vendor:04x}:{device:04x}!")) };
+        let made = make(selection.prefer_low_power);
+        // SAFETY: as above.
+        unsafe {
+            match before {
+                Some(value) => std::env::set_var(VARIABLE, value),
+                None => std::env::remove_var(VARIABLE),
+            }
+        }
+        return made;
+    }
+    make(selection.prefer_low_power)
+}
+
+/// What a device says of itself (SDL's text for it, empty where it gives none).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeviceFacts {
+    /// The card's name.
+    pub name: String,
+    /// The driver's name, version and own description.
+    pub driver_name: String,
+    pub driver_version: String,
+    pub driver_info: String,
+}
 
 /// SDL's video subsystem started (the test's: the application starts it elsewhere).
 #[cfg(any(test, feature = "test-support"))]
@@ -571,6 +659,7 @@ impl Device {
     /// system has none that takes them, again without one and then the other (`depth_clamp()` and
     /// `anisotropy_limit()` then say what was had; the pipelines clip instead of clamping).
     pub fn create() -> Option<Device> {
+        *lost_reason() = None;
         for clamp in [true, false] {
             for anisotropy in [true, false] {
                 if let Some(device) = Self::create_with(clamp, anisotropy) {
@@ -584,6 +673,10 @@ impl Device {
     }
 
     fn create_with(depth_clamp: bool, anisotropy: bool) -> Option<Device> {
+        with_selection(|low_power| Self::create_preferring(depth_clamp, anisotropy, low_power))
+    }
+
+    fn create_preferring(depth_clamp: bool, anisotropy: bool, low_power: bool) -> Option<Device> {
         // SAFETY: the properties are made, filled with names that are NUL-ended constants and
         // plain values, used by one call and destroyed after it.
         let device = unsafe {
@@ -592,6 +685,11 @@ impl Device {
             // program at its first complaint); the plain device, as `SDL_CreateGPUDevice`'s
             // `debug_mode` false gave.
             SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);
+            SDL_SetBooleanProperty(
+                props,
+                SDL_PROP_GPU_DEVICE_CREATE_PREFERLOWPOWER_BOOLEAN,
+                low_power,
+            );
             SDL_SetBooleanProperty(
                 props,
                 SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN,
@@ -658,6 +756,25 @@ impl Device {
         unsafe { std::ffi::CStr::from_ptr(SDL_GetGPUDeviceDriver(self.0)) }
             .to_string_lossy()
             .into_owned()
+    }
+
+    /// The card and driver the device runs on, as SDL tells them.
+    pub fn facts(self) -> DeviceFacts {
+        let text = |name: *const std::ffi::c_char| {
+            // SAFETY: the device is alive; the property's text (or null) is SDL's own, valid
+            // until the property changes, copied at once.
+            unsafe {
+                let props = SDL_GetGPUDeviceProperties(self.0);
+                let value = SDL_GetStringProperty(props, name, c"".as_ptr());
+                CStr::from_ptr(value).to_string_lossy().into_owned()
+            }
+        };
+        DeviceFacts {
+            name: text(SDL_PROP_GPU_DEVICE_NAME_STRING),
+            driver_name: text(SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING),
+            driver_version: text(SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING),
+            driver_info: text(SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING),
+        }
     }
 
     /// The most samples a pixel of the colour and depth targets can have on this device (1 when
@@ -1057,7 +1174,10 @@ impl Device {
     pub fn wait_fence(self, fence: Fence) {
         // SAFETY: the fence is ours (made by `submit_with_fence`) and is given up here.
         unsafe {
-            SDL_WaitForGPUFences(self.0, true, &raw const fence.0, 1);
+            // A wait that fails is a lost device's: nothing is left to wait for.
+            if !SDL_WaitForGPUFences(self.0, true, &raw const fence.0, 1) {
+                error();
+            }
             SDL_ReleaseGPUFence(self.0, fence.0);
         }
     }
@@ -1072,12 +1192,19 @@ impl Device {
 }
 
 impl CommandBuffer {
+    /// The smaller levels of `texture` made from its first (outside a pass); the texture is
+    /// ours, made with both the sampler and the colour target usage and with its levels.
+    pub fn generate_mipmaps(&self, texture: Texture) {
+        // SAFETY: our open command buffer, no pass open; the texture is ours.
+        unsafe { SDL_GenerateMipmapsForGPUTexture(self.0, texture.raw) };
+    }
+
     pub fn begin_copy_pass(&self) -> CopyPass {
         // SAFETY: our open command buffer.
         CopyPass(began(unsafe { SDL_BeginGPUCopyPass(self.0) }))
     }
 
-    /// A render pass over `colour` (its contents kept) and `depth` (cleared to 1.0 when
+    /// A render pass over `colour` (its contents kept) and `depth` (cleared to 0.0, the farthest of a nearness, when
     /// `clear_depth`, else kept; stored).
     pub fn begin_render_pass(
         &self,
@@ -1093,7 +1220,7 @@ impl CommandBuffer {
         };
         let depth = SDL_GPUDepthStencilTargetInfo {
             texture: depth.raw,
-            clear_depth: 1.0,
+            clear_depth: 0.0,
             load_op: if clear_depth {
                 SDL_GPU_LOADOP_CLEAR
             } else {
@@ -1111,7 +1238,7 @@ impl CommandBuffer {
     }
 
     /// A render pass over the multisampled `colour` (its contents kept from the pass before, and
-    /// not kept after it) and `depth` (cleared to 1.0 when `clear_depth`, else kept; stored), whose samples are
+    /// not kept after it) and `depth` (cleared to 0.0, the farthest of a nearness, when `clear_depth`, else kept; stored), whose samples are
     /// resolved into `resolve_into` when it ends: a single-sample colour target of the same size,
     /// whose old pixels the resolve replaces.
     pub fn begin_multisampled_pass(
@@ -1134,7 +1261,7 @@ impl CommandBuffer {
         };
         let depth = SDL_GPUDepthStencilTargetInfo {
             texture: depth.raw,
-            clear_depth: 1.0,
+            clear_depth: 0.0,
             load_op: if clear_depth {
                 SDL_GPU_LOADOP_CLEAR
             } else {
@@ -1226,11 +1353,12 @@ impl CommandBuffer {
         unsafe { SDL_PushGPUVertexUniformData(self.0, slot, values.as_ptr().cast(), 8) };
     }
 
-    /// Eight dwords for the fragment shader's uniform buffer `slot`.
+    /// Dwords for the fragment shader's uniform buffer `slot` (as many as the block holds).
     #[inline]
-    pub fn push_fragment_uniform(&self, slot: u32, values: &[u32; 8]) {
-        // SAFETY: 32 bytes, copied by the call.
-        unsafe { SDL_PushGPUFragmentUniformData(self.0, slot, values.as_ptr().cast(), 32) };
+    pub fn push_fragment_uniform(&self, slot: u32, values: &[u32]) {
+        let bytes = u32::try_from(4 * values.len()).expect("a uniform block of a few dwords");
+        // SAFETY: `bytes` bytes, the slice's own, copied by the call.
+        unsafe { SDL_PushGPUFragmentUniformData(self.0, slot, values.as_ptr().cast(), bytes) };
     }
 
     /// Submitted; the picture is the GPU's from here.
@@ -1263,10 +1391,11 @@ impl CommandBuffer {
             if fence.is_null() {
                 return Err(error());
             }
-            SDL_WaitForGPUFences(device.0, true, &raw const fence, 1);
+            let waited = SDL_WaitForGPUFences(device.0, true, &raw const fence, 1);
+            let result = if waited { Ok(()) } else { Err(error()) };
             SDL_ReleaseGPUFence(device.0, fence);
+            result
         }
-        Ok(())
     }
 }
 

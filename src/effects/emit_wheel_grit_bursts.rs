@@ -9,7 +9,7 @@
 //! 4) are drawn and that many entries made: their motion the direction spread
 //! (`effects::spread_point`), their place at the wheel less the car matrix's place plus a random
 //! side, a life of 2000. When the ring is full (0x3FE taken) inside a loop the bursts end
-//! (wiki/Fixed-bugs.md: "Crash driving over mud (particle ring full)"). Refuses (before anything) a
+//! (wiki/playing/Fixed-bugs.md: "Crash driving over mud (particle ring full)"). Refuses (before anything) a
 //! null wheel, a null object, car or matrix where read.
 
 use crate::effects::emit_wheel_grit_bursts_store::BurstTuning;
@@ -200,7 +200,7 @@ pub(super) fn emit_bursts_with(
             let count = (next_c5_plain(&mut set.tuning.borrow_mut().randoms_mut(n)[1]) & 0xFFF)
                 % ((flags2 >> 6) << 2);
             for _ in 0..count {
-                // The ring is full (0x3FE taken): the bursts end here (wiki/Fixed-bugs.md:
+                // The ring is full (0x3FE taken): the bursts end here (wiki/playing/Fixed-bugs.md:
                 // "Crash driving over mud (particle ring full)").
                 if ring.work.borrow().count == MOST_TAKEN {
                     return Ok(());

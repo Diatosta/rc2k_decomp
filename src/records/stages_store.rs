@@ -17,6 +17,7 @@ use crate::errors::BadInput;
 use crate::menu::champ_store::TimesVariable;
 use crate::screens::game_screen::Held;
 use rc2k_core::files::records::RecordKind;
+use rc2k_core::menu::arcade::ModLevel;
 
 /// A record (0xA4 bytes in the options file): a stage, a service area, a rally's end or a
 /// welcome (`tag`), with its two record holders.
@@ -268,7 +269,7 @@ impl Record {
     }
 
     /// The record of the options file's dwords `v`.
-    pub const fn from_words(v: [u32; Record::WORDS]) -> Self {
+    pub(in crate::records) const fn from_words(v: [u32; Record::WORDS]) -> Self {
         const fn name(v: &[u32; Record::WORDS], first: usize) -> [u8; HOLDER_NAME_LEN] {
             let mut bytes = [0; HOLDER_NAME_LEN];
             let mut k = 0;
@@ -495,6 +496,9 @@ pub struct StageTables {
     pub events: [EventRecords; 12],
     /// Bytes nothing names.
     pub tail: [u8; TAIL_LEN],
+    /// The rallies the mods in force add, made when first asked for and again after the mods in
+    /// force change (`remake_mod_rallies`). They are in no file of the game's: `mod_rallies`.
+    pub mod_rallies: crate::records::mod_rallies::Generations,
 }
 
 /// The tail's bytes.
@@ -534,6 +538,13 @@ impl ImageName for RecordTable {
         match self {
             RecordTable::Championship => 0x735576,
             RecordTable::Event(k) => 0x737FC2 + 0x480 * k as u32,
+            // No place in the old image: past all of it.
+            RecordTable::Mod(k) => 0x800000 + 0x480 * k as u32,
+            RecordTable::ModReversed(k) => 0x900000 + 0x480 * k as u32,
+            RecordTable::ModRun(k) => 0xB00000 + 0x480 * k as u32,
+            RecordTable::ModDrive(k, drive) => {
+                0xA00000 + 0x480 * (k * rc2k_core::mods::rally::STAGES + drive) as u32
+            }
         }
     }
 }
@@ -596,6 +607,9 @@ const GROUP_LISTS: [StageList; 4] = [
     StageList::GroupB,
     StageList::GroupA,
 ];
+
+/// The rallies of a stage group.
+pub const RALLIES_IN_GROUP: usize = 6;
 
 /// The event tables `Event(5)` down to `Event(0)` and a -1.
 const EVENTS_DOWN: [Listed<RecordTable>; 7] = [
@@ -778,6 +792,17 @@ impl rc2k_core::strings::bytes::Bytes for BytesOn<'_> {
 }
 
 impl StageTables {
+    /// The length the stage table has for track `track`, in hundredths of a mile (0 for a track
+    /// the table does not have).
+    pub fn track_length(&self, track: u32) -> u32 {
+        self.trak_pak
+            .tracks
+            .get(track as usize)
+            .map_or(0, |entry| entry.get(TrackField::Length))
+    }
+}
+
+impl StageTables {
     pub const fn new() -> Self {
         let mut events = [EventRecords::new([Record::EMPTY; 7]); 12];
         let mut n = 0;
@@ -798,13 +823,14 @@ impl StageTables {
             championship_end: 0xffffffff,
             events,
             tail: TAIL_BYTES,
+            mod_rallies: crate::records::mod_rallies::Generations::new(),
         }
     }
 }
 
 impl EventRecords {
     /// An event's table of `records` and the -1 that ends it.
-    const fn new(records: [Record; 7]) -> Self {
+    pub(in crate::records) const fn new(records: [Record; 7]) -> Self {
         EventRecords {
             records,
             end: 0xffffffff,
@@ -853,15 +879,33 @@ impl StageTables {
         let list = GROUP_LISTS
             .get(group as usize)
             .ok_or(BadInput("a stage group past the four"))?;
+        // Past the six rallies of a group are the mods' (the same in both groups), and after
+        // them the rally made for a program's race, while there is one.
+        if let Some(k) = (sub as usize).checked_sub(RALLIES_IN_GROUP)
+            && self.mod_table(k).is_some()
+        {
+            return Ok(RecordTable::of_mod_in_group(k, group));
+        }
         let entry = list
             .entry_on(sub as usize)
             .ok_or(BadInput("a stage list read past the lists"))?;
         listed_table(entry)
     }
 
-    /// Arcade level `level`'s event table; refused for a level past the six (the -1 ends the
-    /// list).
+    /// Arcade level `level`'s event table: the game's six levels', then the mods' levels';
+    /// refused for a level past those (the -1 ends the game's list).
     pub fn level_table(&self, level: u32) -> Result<RecordTable, BadInput> {
+        // Past the game's levels are the mods' rallies, a level each.
+        if let Some(n) = rc2k_core::menu::arcade::mod_level_of(level)
+            && let Some(mod_level) = self.mod_levels().get(n)
+        {
+            // The arcade goes through the rallies as the second stage group does; a rally of drives
+            // has a level for each drive.
+            return Ok(match *mod_level {
+                ModLevel::Rally(k) => RecordTable::of_mod_in_group(k, 1),
+                ModLevel::Drive { rally, drive, .. } => RecordTable::ModDrive(rally, drive),
+            });
+        }
         let entry = LEVEL_TABLES
             .get(level as usize)
             .ok_or(BadInput("an arcade level past the list"))?;
@@ -877,14 +921,32 @@ impl StageTables {
         }
     }
 
-    /// The championship's records.
+    /// The championship's records: while a program runs a mod's rally whole, the section made of
+    /// that rally's stages instead.
     pub fn championship(&self) -> RecordTable {
-        RecordTable::Championship
+        match crate::programs::race_setup::rally_of_mod() {
+            Some(k) if self.mod_table(k).is_some() => RecordTable::ModRun(k),
+            _ => RecordTable::Championship,
+        }
     }
 
     /// Event table `k`.
     pub fn event_table(&self, k: usize) -> RecordTable {
         RecordTable::Event(k)
+    }
+
+    /// The record tables that get made-up records and are kept in the game's files: the game's own
+    /// championship and the twelve events'. Always the game's championship, whatever rally runs:
+    /// a mod's rally is made from the mods in force and never written.
+    pub fn made_up_tables(&self) -> [RecordTable; 13] {
+        let mut all = [RecordTable::Championship; 13];
+        for (n, k) in [5, 4, 3, 2, 1, 0, 6, 7, 8, 9, 10, 11]
+            .into_iter()
+            .enumerate()
+        {
+            all[n + 1] = self.event_table(k);
+        }
+        all
     }
 }
 
@@ -893,6 +955,42 @@ impl StageTables {
 pub enum RecordTable {
     Championship,
     Event(usize),
+    /// The rally `k` of the mods in force (`mod_rallies`), its stages in the order the simulation
+    /// drives them.
+    Mod(usize),
+    /// The same rally as the game's other lists show it (the second stage group's and the
+    /// arcade's, which go through the rallies the other way round): the stages of a rally of
+    /// drives in the reverse order, the stage's records its own.
+    ModReversed(usize),
+    /// One drive of a rally of drives (the rally `k` of the mods, the drive's place in its file) as
+    /// an arcade level of its own: the heading and the one stage.
+    ModDrive(usize, usize),
+    /// The rally `k` of the mods run whole, as a section of the championship's records: the
+    /// welcome, the stages with a service area between, and the end.
+    ModRun(usize),
+}
+
+impl RecordTable {
+    /// The mod rally this table shows, in either order.
+    pub fn mod_rally(self) -> Option<usize> {
+        match self {
+            RecordTable::Mod(k)
+            | RecordTable::ModReversed(k)
+            | RecordTable::ModDrive(k, _)
+            | RecordTable::ModRun(k) => Some(k),
+            _ => None,
+        }
+    }
+
+    /// The mod's table for stage group `group`: the list of the first and third groups, and the
+    /// second and fourth groups' (the arcade's too), which the game runs the other way round.
+    fn of_mod_in_group(k: usize, group: u32) -> RecordTable {
+        if group.is_multiple_of(2) {
+            RecordTable::Mod(k)
+        } else {
+            RecordTable::ModReversed(k)
+        }
+    }
 }
 
 /// A record of a table: row `index`, or (at `index` == the rows' count) the -1 that ends
@@ -908,6 +1006,21 @@ impl RecordTable {
         match self {
             RecordTable::Championship => &stages.championship,
             RecordTable::Event(k) => &stages.events[k].records,
+            RecordTable::Mod(k) => {
+                let table = stages.mod_rally(k);
+                &table.events.records[..=table.stage_count]
+            }
+            RecordTable::ModReversed(k) => {
+                let table = stages.mod_rally(k);
+                &table.reversed.records[..=table.stage_count]
+            }
+            RecordTable::ModDrive(k, drive) => {
+                &stages.mod_rally(k).drive_levels[drive].records[..=1]
+            }
+            RecordTable::ModRun(k) => {
+                let table = stages.mod_rally(k);
+                &table.run[..table.run_len]
+            }
         }
     }
 
@@ -915,14 +1028,23 @@ impl RecordTable {
         match self {
             RecordTable::Championship => stages.championship_end,
             RecordTable::Event(k) => stages.events[k].end,
+            RecordTable::Mod(k)
+            | RecordTable::ModReversed(k)
+            | RecordTable::ModDrive(k, _)
+            | RecordTable::ModRun(k) => stages.mod_rally(k).events.end,
         }
     }
 
-    /// Its rows, to write.
-    pub fn rows_mut(self, stages: &mut StageTables) -> &mut [Record] {
+    /// Its rows, to write. Refused for a mod's rally, which is made from the mods in force and
+    /// kept in no file.
+    pub fn rows_mut(self, stages: &mut StageTables) -> Result<&mut [Record], BadInput> {
         match self {
-            RecordTable::Championship => &mut stages.championship,
-            RecordTable::Event(k) => &mut stages.events[k].records,
+            RecordTable::Championship => Ok(&mut stages.championship),
+            RecordTable::Event(k) => Ok(&mut stages.events[k].records),
+            RecordTable::Mod(_)
+            | RecordTable::ModReversed(_)
+            | RecordTable::ModDrive(..)
+            | RecordTable::ModRun(_) => Err(BadInput("a mod's rally table is made, not written")),
         }
     }
 
@@ -935,9 +1057,9 @@ impl RecordTable {
     }
 
     /// Its rows set from the options file's bytes.
-    pub fn set_rows_bytes(self, stages: &mut StageTables, bytes: &[u8]) {
+    pub fn set_rows_bytes(self, stages: &mut StageTables, bytes: &[u8]) -> Result<(), BadInput> {
         for (row, at) in self
-            .rows_mut(stages)
+            .rows_mut(stages)?
             .iter_mut()
             .zip(bytes.chunks(RECORD_LEN as usize))
         {
@@ -945,6 +1067,7 @@ impl RecordTable {
                 u32::from_le_bytes([at[4 * k], at[4 * k + 1], at[4 * k + 2], at[4 * k + 3]])
             }));
         }
+        Ok(())
     }
 
     /// Its title string: its first record's name.
@@ -1000,9 +1123,26 @@ impl RecordRef {
     /// The record, to write; refused for the end mark.
     pub fn record_mut(self, stages: &mut StageTables) -> Result<&mut Record, BadInput> {
         self.table
-            .rows_mut(stages)
+            .rows_mut(stages)?
             .get_mut(self.index)
             .ok_or(BadInput("a table's end mark read as a record"))
+    }
+
+    /// Its holder `h` becomes `row` and `name`: in the record of a game's table, in its rally's own
+    /// table for a stage of a mod's rally (`StageTables::keep_mod_holder`), which the mods' records
+    /// keep. Refused for the end mark, or a mod rally's row that is no stage.
+    pub fn keep_holder(
+        self,
+        stages: &mut StageTables,
+        h: Holder,
+        row: &HolderRow,
+        name: &[u8],
+    ) -> Result<(), BadInput> {
+        if self.table.mod_rally().is_some() {
+            return stages.keep_mod_holder(self, h, row, name);
+        }
+        self.record_mut(stages)?.set_holder(h, row, name);
+        Ok(())
     }
 
     /// Its tag (the end mark's: -1).
@@ -1036,6 +1176,24 @@ pub fn row(stages: &StageTables, table: RecordTable, n: u32) -> Result<RecordRef
     table.row(stages, n)
 }
 
+/// The record of stage `number` of the event the chosen stage names (`kind` its group of
+/// stages, `sub` its rally); refused for a kind past the event stage tables' four or a table
+/// that is not there.
+pub fn event_stage_row(
+    stages: &StageTables,
+    kind: u32,
+    sub: u32,
+    number: u32,
+) -> Result<RecordRef, BadInput> {
+    if kind >= EVENT_STAGE_KINDS {
+        return Err(BadInput("a stage kind past the event stage tables' four"));
+    }
+    row(stages, stages.group_event_table(kind, sub)?, number)
+}
+
+/// How many kinds of stage the event stage tables hold.
+const EVENT_STAGE_KINDS: u32 = 4;
+
 #[cfg(test)]
 /// The old layout's lists, as its dwords.
 const OLD_LISTS: [u32; 30] = [
@@ -1052,6 +1210,24 @@ const OLD_LISTS: [u32; 30] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every table of a mod's rally says it is one and refuses a write, so a holder kept on one goes
+    /// through `RecordRef::keep_holder` (to the rally's own table) by `mod_rally`.
+    #[test]
+    fn a_mod_rallys_tables_are_known_and_refuse_writes() {
+        let mut stages = StageTables::new();
+        for table in [
+            RecordTable::Mod(0),
+            RecordTable::ModReversed(0),
+            RecordTable::ModDrive(0, 1),
+            RecordTable::ModRun(0),
+        ] {
+            assert_eq!(table.mod_rally(), Some(0));
+            assert!(table.rows_mut(&mut stages).is_err());
+        }
+        assert_eq!(RecordTable::Event(0).mod_rally(), None);
+        assert_eq!(RecordTable::Championship.mod_rally(), None);
+    }
 
     /// The event tables the old lists named, by the old dwords (the addresses of the tables'
     /// first records).

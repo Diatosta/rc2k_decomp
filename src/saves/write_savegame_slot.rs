@@ -5,6 +5,12 @@
 //! `gather_savegame` collects (0x725C bytes); the rest of the buffer is written as it is. Only
 //! caller: `menu::edit_savegame_name`. Refuses a slot past 99 and what `gather_savegame`
 //! refuses.
+//!
+//! The game is also written in the own format beside it (`svgameNN.rc2s`,
+//! `rc2k_core::saves::own_savegame`), with the mods in force, and that file is the one read back.
+//! The original's file is written only when no mod that changes play was in force (it holds
+//! exactly what it always held); with one, the slot's original file is taken away so that no
+//! program that does not know mods loads the game with the wrong content.
 
 use crate::clock::packed_local_time::packed_local_time;
 use crate::errors::{BadInput, Refused};
@@ -15,6 +21,7 @@ use crate::menu::owner::Menus;
 use crate::saves::gather_savegame::gather_savegame;
 use crate::saves::owner::Saves;
 use crate::saves::owner::{SAVEGAME_TEMPLATE, SLOT_NAME_LEN};
+use rc2k_core::saves::own_savegame::OwnSave;
 
 pub const FILE_LEN: usize = 0x8000;
 /// The slots saved into by hand.
@@ -92,7 +99,98 @@ pub fn build_file(
     Ok(())
 }
 
-/// The saved game in the buffer written to `path`; whether it was written.
+/// The saved game in the buffer written to `path`, and in the own format beside it with the mods
+/// in force; whether it was written. A game made with a mod that changes play has only the own
+/// file: the original's is taken away.
 pub fn write_built(saves: &Saves, path: &[u8]) -> Result<Written, Refused> {
-    Ok(write_file_from(path, &saves.save_games.file.read()[..FILE_LEN])?.into())
+    let bytes = saves.save_games.file.read();
+    let mut own = OwnSave::from_original(&bytes[..FILE_LEN])
+        .ok_or(BadInput("a saved game without its head"))?;
+    own.mods = crate::mods::records();
+    let own_path = crate::saves::read_savegame_slot::own_path(path);
+    if write_file_from(&own_path[..], &own.to_bytes())? == Written::Failed {
+        return Ok(Written::Failed);
+    }
+    if own.fits_original() {
+        Ok(write_file_from(path, &bytes[..FILE_LEN])?)
+    } else {
+        crate::files::directories::delete_file(&crate::files::host_path(path));
+        Ok(Written::Whole)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use rc2k_core::saves::own_savegame::OwnSave;
+
+    /// A game saved with no mod writes the original's file as before and the own format's beside it, the
+    /// two holding the same game; either alone is read back; with a mod that changes play only the own
+    /// file is written and the original's of the slot taken away.
+    #[test]
+    fn a_saved_game_is_written_in_both_formats_and_read_back_from_either() {
+        let _guard = crate::test_support::test_lock();
+        let dir = std::env::temp_dir().join(format!("rc2k_save_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("savegame")).unwrap();
+        crate::files::redirect::add("savedata", &dir.to_string_lossy());
+        let (menus, saves, data) = (
+            crate::test_support::own::menus(),
+            crate::test_support::own::saves(),
+            &crate::test_support::own::owners().data,
+        );
+        saves
+            .save_games
+            .names
+            .write_at(3 * NAME_BYTES, &[b'n'; NAME_BYTES], "name")
+            .unwrap();
+        assert!(write_savegame_slot(menus, saves, 3, data).unwrap() == Written::Whole);
+        let original = std::fs::read(dir.join("savegame/svgame03")).unwrap();
+        let own_bytes = std::fs::read(dir.join("savegame/svgame03.rc2s")).unwrap();
+        // The original's file is the buffer as it always was.
+        assert_eq!(original.len(), FILE_LEN);
+        assert_eq!(original, saves.save_games.file.read()[..FILE_LEN]);
+        let own = OwnSave::parse(&own_bytes).expect("the own file reads");
+        assert!(own.mods.is_empty());
+        assert_eq!(own.to_original(), original);
+        // Read back from the own file alone, then from the original alone.
+        let read = |saves: &'static Saves| {
+            saves.save_games.file.write(&[0; FILE_LEN]);
+            assert!(
+                crate::saves::read_savegame_slot::read_savegame_slot_in(saves, 3)
+                    .unwrap()
+                    .is_taken()
+            );
+            saves.save_games.file.read()[..FILE_LEN].to_vec()
+        };
+        std::fs::remove_file(dir.join("savegame/svgame03")).unwrap();
+        assert_eq!(read(saves), original);
+        std::fs::write(dir.join("savegame/svgame03"), &original).unwrap();
+        std::fs::remove_file(dir.join("savegame/svgame03.rc2s")).unwrap();
+        assert_eq!(read(saves), original);
+        assert!(crate::saves::read_savegame_slot::last_read_mods().is_empty());
+        // With a mod that changes play: the own file only, with the mod in it.
+        {
+            let list = rc2k_core::mods::settings::ModList::default()
+                .arranged(&["wales".to_owned()])
+                .toggled(0);
+            let _mods = crate::mods::set_state_for_test(
+                vec![(
+                    "wales".to_owned(),
+                    crate::mods::tests::accepted("wales", &["srclvls/level05/cdat00c"]),
+                )],
+                list,
+            );
+            assert!(write_savegame_slot(menus, saves, 3, data).unwrap() == Written::Whole);
+            assert!(!dir.join("savegame/svgame03").exists());
+            let own = OwnSave::parse(&std::fs::read(dir.join("savegame/svgame03.rc2s")).unwrap())
+                .unwrap();
+            assert_eq!(own.mods.len(), 1);
+            assert_eq!(own.to_original(), original);
+            assert_eq!(read(saves), original);
+            assert_eq!(crate::saves::read_savegame_slot::last_read_mods().len(), 1);
+        }
+        crate::files::redirect::clear();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

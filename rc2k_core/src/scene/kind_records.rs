@@ -6,6 +6,8 @@ use crate::Invalid;
 pub const RECORD_LEN: usize = 0x80;
 /// How many kinds there are.
 pub const KINDS: usize = 1200;
+/// Where a kind's record holds its material (how a race turns its model as it draws it).
+pub const MATERIAL_AT: usize = 0x20;
 
 /// The kinds one file holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +61,37 @@ impl KindRecords {
         let room = (range.kinds * RECORD_LEN).min(self.bytes.len().saturating_sub(start));
         let n = file.len().min(room);
         self.bytes[start..start + n].copy_from_slice(&file[..n]);
+    }
+
+    /// The record of kind `from` copied over the record of kind `to`. Refused: a kind past the records.
+    pub fn copy_record(&mut self, from: usize, to: usize) -> Result<(), Invalid> {
+        if from >= KINDS || to >= KINDS {
+            return Err(Invalid("a kind past the kind records"));
+        }
+        self.bytes
+            .copy_within(from * RECORD_LEN..(from + 1) * RECORD_LEN, to * RECORD_LEN);
+        Ok(())
+    }
+
+    /// The record of kind `kind`. Refused: a kind past the records.
+    pub fn record(&self, kind: usize) -> Result<&[u8], Invalid> {
+        if kind >= KINDS {
+            return Err(Invalid("a kind past the kind records"));
+        }
+        Ok(&self.bytes[kind * RECORD_LEN..(kind + 1) * RECORD_LEN])
+    }
+
+    /// The material of kind `kind`. Refused: a kind past the records.
+    pub fn material(&self, kind: usize) -> Result<u8, Invalid> {
+        Ok(self.record(kind)?[MATERIAL_AT])
+    }
+
+    /// The record of kind `kind`, to change. Refused: a kind past the records.
+    pub fn record_mut(&mut self, kind: usize) -> Result<&mut [u8], Invalid> {
+        if kind >= KINDS {
+            return Err(Invalid("a kind past the kind records"));
+        }
+        Ok(&mut self.bytes[kind * RECORD_LEN..(kind + 1) * RECORD_LEN])
     }
 
     /// The records' bytes, by kind.

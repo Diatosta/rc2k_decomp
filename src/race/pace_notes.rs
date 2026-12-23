@@ -12,7 +12,7 @@
 //!   `PaceNotes.note_end_codes[0]` the end's code, the distance (`checkpoint_distances`) from its
 //!   end to the next start;
 //! - by group: `PaceNotes.group_checkpoints[0]` the checkpoint it is called at,
-//!   `PaceNotes.group_texts[0]` its text's place in `PaceNotes.text` (0x4000 bytes): a word for the
+//!   `PaceNotes.group_texts[0]` its text's place in `PaceNotes.text`: a word for the
 //!   distance before (by tens of `PaceNotes.distance_words`), then the codes of each note walked
 //!   (`write_calls`), notes less than 0x1E0000 apart and not ended by 'b' joined by ')'
 //!   (0x29), a group ended by a NUL. A corner ('c', 0x63) becomes 1 .. 5 by how sharp (the
@@ -27,7 +27,7 @@ use crate::errors::{BadInput, Refused};
 use crate::physics::pace_store::PaceNotes;
 use crate::race::owner::Race;
 use crate::race::owner_physics::Physics;
-use rc2k_core::race::pace_notes::{IMAGE_LEN, Notes, Stage};
+use rc2k_core::race::pace_notes::{IMAGE_LEN, NOTE_ROOM, Notes, Stage, TEXT_ROOM};
 
 /// Where the course is (`rc2k_core::race::pace_notes::Course`).
 pub type Course = rc2k_core::race::pace_notes::Course;
@@ -122,7 +122,7 @@ impl std::ops::DerefMut for Machine<'_> {
     }
 }
 
-const _: () = assert!(IMAGE_LEN == 8 + 6 * 4096 + 0x4000);
+const _: () = assert!(IMAGE_LEN == 8 + 6 * 4 * NOTE_ROOM as usize + TEXT_ROOM as usize);
 
 /// The tables the machine works on, as one image: from the notes' count to the end of the text, the
 /// pace store's fields in their order, no gap between them.
@@ -178,7 +178,7 @@ fn put_image(physics: &Physics, image: &[u8]) {
 }
 
 /// The six dword tables in the image's order.
-fn tables(pace: &PaceNotes) -> [&[u32; 1024]; 6] {
+fn tables(pace: &PaceNotes) -> [&[u32; NOTE_ROOM as usize]; 6] {
     [
         &pace.note_starts,
         &pace.note_ends,

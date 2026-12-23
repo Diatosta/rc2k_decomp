@@ -40,7 +40,7 @@ pub const SECOND_VIEWS: [u32; 14] = [
 
 /// The lists of captions' string ids, each ended by -1, as the game starts
 /// (`screens::draw_highlighted_caption`, `menu::option_steps`).
-const CAPTION_LISTS: [u32; 97] = [
+const CAPTION_LISTS: [u32; 98] = [
     0x130,
     0x132,
     0x133,
@@ -91,6 +91,9 @@ const CAPTION_LISTS: [u32; 97] = [
     0x1F2,
     0x1F3,
     0x1F4,
+    // The name of the mods' arcade level the level choice's item 7 stands for (an own text), after
+    // the game's.
+    rc2k_core::strings::own::MOD_LEVEL_NAME,
     0x13A,
     END,
     0x148,
@@ -150,7 +153,7 @@ pub struct CaptionValues {
     pub left_by_key: bool,
     /// The lists of captions' string ids, each ended by -1 (`screens::draw_highlighted_caption`,
     /// `menu::option_steps`).
-    pub caption_lists: [u32; 97],
+    pub caption_lists: [u32; 98],
 }
 
 /// The string-id tables that change.

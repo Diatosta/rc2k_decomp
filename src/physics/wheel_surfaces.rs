@@ -77,7 +77,8 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
                 offset,
             )?))
         };
-        let first_texture = face_byte(1)?;
+        let (first_texture, second_texture) =
+            crate::race::course_places::face_textures(c.course.reads(), f)?;
         let probes = c.probes.borrow();
         let mut share_v =
             share_in_65536ths(&c.course.numbers, &probes.probe_share_v, point as usize);
@@ -110,7 +111,6 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
                 first_texture,
                 e.wrapping_add(0x14),
             )?;
-            let second_texture = face_byte(0x21)?;
             let e2 = c.tables.borrow().surface_seconds[cc];
             car.wheel_surface_b[cc] = info_byte(
                 c.shared.buffers.polygon_tables(),
@@ -131,7 +131,7 @@ fn steps(c: &WheelInputs<'_>, car: &mut Car) -> Result<(), Refused> {
             let kind_index = info_byte(c.shared.buffers.polygon_tables(), second_texture, 0x2C)?;
             // The index is a byte: past the four kinds it reads on (a slip kept as is).
             let kind = c.view.borrow().surface_kind(kind_index as usize)?;
-            if kind != 5 && kind != 4 && car.wheel_surface_b[cc] != 0 && face_byte(0x21)? != 0 {
+            if kind != 5 && kind != 4 && car.wheel_surface_b[cc] != 0 && second_texture != 0 {
                 let (x, y, z) = if probes.probe_face_flip[cc] {
                     (face_byte(0x25)?, face_byte(0x24)?, face_byte(0x23)?)
                 } else {

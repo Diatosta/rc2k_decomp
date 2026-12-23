@@ -696,6 +696,14 @@ impl GameFont for rc2k_core::screens::settings_pages::Font {
             F::Title => crate::gfx::typefaces::fonts::BOX_TEXT.into(),
             F::Head => crate::gfx::typefaces::fonts::HEAD.into(),
             F::Line => crate::gfx::typefaces::fonts::ITEM_PLAIN.into(),
+            F::Grey => crate::gfx::typefaces::fonts::ITEM_GREY.into(),
+            F::Cell => crate::gfx::typefaces::fonts::NAME.into(),
+            F::Marked => crate::gfx::typefaces::fonts::MARKED_NAME.into(),
+            F::ListMarked => crate::gfx::typefaces::fonts::LIST_MARKED.into(),
+            F::Question => crate::gfx::typefaces::fonts::TITLE.into(),
+            F::CaptionA => crate::gfx::typefaces::fonts::CAPTION_A.into(),
+            F::CaptionB => crate::gfx::typefaces::fonts::CAPTION_B.into(),
+            F::Caption => FontRef::Blended,
         }
     }
 }
@@ -920,11 +928,22 @@ pub(super) fn draw_note(
     canvas: &mut dyn Canvas,
     note: &rc2k_core::screens::notes::Note,
 ) -> Result<rc2k_core::screens::screen::Drawn, Refused> {
+    draw_note_with(o, canvas, note, None)
+}
+
+/// The note, or a program's own words (the game's bytes, no NUL) in its place.
+pub(super) fn draw_note_with(
+    o: crate::owners::Owners<'static>,
+    canvas: &mut dyn Canvas,
+    note: &rc2k_core::screens::notes::Note,
+    own: Option<&[u8]>,
+) -> Result<rc2k_core::screens::screen::Drawn, Refused> {
     rc2k_core::screens::notes::note(
         &mut GameScreen::<rc2k_core::screens::notes::Font, rc2k_core::screens::notes::Work>::new(
             canvas, o,
         ),
         note,
+        own,
     )
 }
 

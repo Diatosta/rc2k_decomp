@@ -92,6 +92,64 @@ struct CachedTexture {
     levels: u32,
     /// Whether it was made as a target too (the mirror's picture is copied into it on the card).
     blit_target: bool,
+    /// The replacement picture it holds instead of the game's copy (`render::hires`): its serial.
+    big: Option<u64>,
+    /// What the replacement takes of the GPU's memory (0 for the game's copy).
+    big_bytes: u64,
+    /// The flush that last drew with it (`Gpu::flushes`).
+    used: u64,
+    /// What the game has painted into it, drawn over the big picture.
+    layer: Option<PaintTextures>,
+}
+
+impl CachedTexture {
+    /// A texture holding the game's copy.
+    fn of_copy(texture: Texture, levels: u32, blit_target: bool, used: u64) -> CachedTexture {
+        CachedTexture {
+            texture,
+            levels,
+            blit_target,
+            big: None,
+            big_bytes: 0,
+            used,
+            layer: None,
+        }
+    }
+
+    /// Everything the GPU holds for it let go.
+    fn release(self, device: Device) {
+        device.release_texture(self.texture);
+        if let Some(layer) = self.layer {
+            device.release_texture(layer.colour);
+            device.release_texture(layer.cover);
+        }
+    }
+}
+
+/// What the game has painted into a texture with a big picture (`rc2k_core::gfx::paint_layer`),
+/// on the GPU at the game's copy's size, and what was last sent (to send only the rows that
+/// change).
+struct PaintTextures {
+    colour: Texture,
+    cover: Texture,
+    width: usize,
+    height: usize,
+    /// Whether the paint is a tint drawn as specks.
+    tint: bool,
+    sent_colour: Vec<u8>,
+    sent_cover: Vec<u8>,
+}
+
+/// The bits of `scene.frag`'s flags that say a texture's paint is drawn over its big picture
+/// (`FLAG_PAINTED`), and that it is a tint drawn as specks (`FLAG_PAINT_TINT`).
+const FLAG_PAINTED: u32 = 0x10;
+const FLAG_PAINT_TINT: u32 = 0x20;
+
+impl PaintTextures {
+    /// The bits `scene.frag`'s flags take for drawing it over the picture.
+    fn shader_flags(&self) -> u32 {
+        FLAG_PAINTED | if self.tint { FLAG_PAINT_TINT } else { 0 }
+    }
 }
 
 /// The targets a frame is drawn into, at the screen's size.
@@ -201,6 +259,12 @@ pub struct Gpu {
     white: Texture,
     /// What the GPU holds of the game's textures and of the background (`background`).
     flusher: Flusher<CachedTexture>,
+    /// The flushes drawn (a texture's `used` is the last that drew with it).
+    flushes: u64,
+    /// Textures whose big picture (by its serial) is not drawn: it did not fit the budget, was let
+    /// go for room, or the GPU would not take it. They draw the game's copy until the texture
+    /// is gone or has another big picture.
+    fallen: HashMap<super::TextureId, u64>,
     vertices: Buffer,
     vertices_room: u32,
     transfer: Transfer,
@@ -266,6 +330,8 @@ impl Gpu {
             nearest: Sampler::NONE,
             white: Texture::NONE,
             flusher: Flusher::default(),
+            flushes: 0,
+            fallen: HashMap::new(),
             vertices: Buffer::NONE,
             vertices_room: 0,
             transfer: Transfer::NONE,
@@ -296,7 +362,7 @@ impl Gpu {
     fn make_fixed_parts(&mut self) -> Result<(), String> {
         let gpu = self;
         gpu.scene_vert = gpu.shader(SCENE_VERT, ShaderStage::Vertex, 0, 1)?;
-        gpu.scene_frag = gpu.shader(SCENE_FRAG, ShaderStage::Fragment, 1, 1)?;
+        gpu.scene_frag = gpu.shader(SCENE_FRAG, ShaderStage::Fragment, 3, 1)?;
         let overlay_vert = gpu.shader(OVERLAY_VERT, ShaderStage::Vertex, 0, 0)?;
         let overlay_frag = gpu.shader(OVERLAY_FRAG, ShaderStage::Fragment, 1, 0);
         let overlay_frag = match overlay_frag {
@@ -378,7 +444,7 @@ impl Gpu {
             device.release_pipeline(pipeline);
         }
         for held in self.flusher.textures.drain() {
-            device.release_texture(held.gpu.texture);
+            held.gpu.release(device);
         }
         for object in [self.scene_vert, self.scene_frag] {
             if !object.is_none() {
@@ -427,6 +493,12 @@ impl Gpu {
 
 impl super::Backend for Gpu {
     fn draw(&mut self, target: &Target, commands: CommandList) {
+        // Nothing draws on a lost device: the rest of the frame is left out, until the renderer
+        // is made again at the frame's end (`shell::device_lost`).
+        if super::device_lost() {
+            super::give_back(commands);
+            return;
+        }
         let began = std::time::Instant::now();
         let done = target.with_canvas(|canvas| {
             self.set_size(target.width as u32, target.height as u32)
@@ -442,7 +514,9 @@ impl super::Backend for Gpu {
             began.elapsed().as_micros() as u64,
         );
         super::give_back(commands);
-        if let Err(why) = done {
+        if let Err(why) = done
+            && !super::device_lost()
+        {
             crate::fatal::raise::end(
                 "render::gpu",
                 crate::errors::BadInput(Box::leak(why.into_boxed_str())),

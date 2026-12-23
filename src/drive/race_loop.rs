@@ -136,6 +136,39 @@ pub(crate) fn step_while_paused(
     Ok(())
 }
 
+/// Whether Escape leaves the race at once, without the quit question: a race the stage editor's
+/// test drive runs, which goes back to the editor.
+static LEAVE_ON_ESCAPE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sets whether Escape leaves the race at once (the editor's test drive).
+#[cfg(debug_ui)]
+pub(crate) fn leave_on_escape(on: bool) {
+    LEAVE_ON_ESCAPE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the race pauses because the controller a player drives with has gone (its cable, its
+/// battery): once for each time it goes, so that the player can go on with the keyboard. A
+/// network race does not stop for one player, nor does a race nobody here drives (the credits',
+/// a replay's); on a phone the touch controls take over at once.
+fn controller_lost(race: &Race, o: crate::owners::Owners<'static>) -> bool {
+    let lost = o.input.take_lost_controllers();
+    if lost == 0
+        || cfg!(phone)
+        || o.net.race_slot.is_on()
+        || race.shared.work().in_credits != 0
+        || rc2k_core::drive::replay_frames::plays_inputs(race.course.replay_mode())
+    {
+        return false;
+    }
+    for device in (0..u32::BITS).filter(|n| lost & (1 << n) != 0) {
+        crate::program_log::log(&format!(
+            "drive::race_loop: the controller of player {} has gone: the race pauses",
+            device + 1
+        ));
+    }
+    true
+}
+
 pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), Refused> {
     let (input, system) = (o.input, o.system);
     let devices = &input.devices;
@@ -145,6 +178,7 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
     system.window_loop().paused.set(0);
     race.shared.vars_mut().scene_switch = false;
     crate::remote::race_loop_begins();
+    crate::measure::race_loop_begins();
     restart_clock(race, &system.session.picture_clock);
     let _racing = crate::race::blend::Racing::begin(race);
     race.frame.clock_ticks_mut().sound_tick_last = race.shared.run().scene_clock;
@@ -168,7 +202,8 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 std::thread::sleep(std::time::Duration::from_millis(2));
                 continue;
             }
-            if away {
+            let lost = controller_lost(race, o);
+            if away || lost {
                 system.window_loop().paused.set(1);
             }
             if system.window_loop().paused.get() != 0 {
@@ -224,6 +259,9 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 .is_down(usize::from(rc2k_core::input::scan_codes::ESCAPE))
                 || binding_pressed
             {
+                if LEAVE_ON_ESCAPE.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Ok(());
+                }
                 let answer = { crate::drive::quit_question::quit_question(race, o) }?;
                 if answer == 0 {
                     pause_binding.answered();
@@ -263,7 +301,12 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
                 }
                 return Ok(());
             }
-            race_frame(race, o)?;
+            // A measured stage is not drawn: the frame is a tick of the measure's clock.
+            if crate::measure::active() {
+                crate::measure::frame(race, o)?;
+            } else {
+                race_frame(race, o)?;
+            }
         };
         if !paused {
             continue;
@@ -272,6 +315,9 @@ pub fn race_loop(race: &Race, o: crate::owners::Owners<'static>) -> Result<(), R
             net_player_car(net_race, &race.shared)?.input_keys = 0;
         } else {
             { crate::drive::pause_until_key::pause_until_key(race, o) }?;
+            // A controller that went during the pause does not begin another: the player who
+            // ended this one goes on without it.
+            o.input.take_lost_controllers();
         }
         system.window_loop().paused.set(0);
     }

@@ -56,8 +56,8 @@ fn fixed_camera(
         } else {
             (&tables.nearest_camera_1, &tables.replay_cameras_1)
         };
-        // The car's checkpoint is held to the line's count (5144 at most; the tables hold 5146),
-        // its nearest camera is a number of the list (0x400 at most; the table holds 0x400).
+        // The car's checkpoint is held to the line's count (`MOST_CHECKS` at most; the tables hold two more),
+        // its nearest camera is a number of the list (the table holds as many as the course lists).
         let camera = *nearest
             .get(car.checkpoint as usize)
             .ok_or(crate::errors::BadInput(
@@ -118,11 +118,12 @@ pub fn steps(c: &CameraInputs<'_>, car: &mut Car) -> Result<(), Refused> {
         c.frame_work.borrow_mut().camera_car[k] = car.position.bits_at(k);
     }
     let kind = car.car_kind;
-    // The car kind's light record (a kind one past the 34 would read on into the gear figures:
-    // refused).
+    // The light record of the car's model (a model one past the 34 would read on into the gear
+    // figures: refused).
+    let model = crate::race::active_cars::shape_of(kind);
     let head = c
         .light_records
-        .read(|records| records.records.get(kind as usize).map(|record| record.head))
+        .read(|records| records.record(model).map(|record| record.head))
         .ok_or(crate::errors::BadInput(
             "a car kind past the 34 light records",
         ))?;

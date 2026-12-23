@@ -14,12 +14,13 @@ pub enum Group {
     Network,
     Options,
     Machine,
+    Mods,
     Original,
     Help,
 }
 
 impl Group {
-    const ORDER: [Group; 10] = [
+    const ORDER: [Group; 11] = [
         Group::Race,
         Group::Event,
         Group::Tune,
@@ -28,6 +29,7 @@ impl Group {
         Group::Network,
         Group::Options,
         Group::Machine,
+        Group::Mods,
         Group::Original,
         Group::Help,
     ];
@@ -44,6 +46,9 @@ impl Group {
             Group::Network => "Straight into the network lobby (no race switch goes with these):",
             Group::Options => "The options files:",
             Group::Machine => "How the program runs here:",
+            Group::Mods => {
+                "For mod authors: making and checking a mod (the program does it and ends; no window opens):"
+            }
             Group::Original => "The original program's switches:",
             Group::Help => "This list:",
         }
@@ -138,8 +143,8 @@ pub const SWITCHES: &[Switch] = &[
     ),
     switch(
         "--level",
-        Some("<1 .. 6>"),
-        "the arcade's level as the level screen counts them (1 unless given; one not yet opened is refused)",
+        Some("<1 .. 12>"),
+        "the arcade's level as the level screen counts them (1 unless given; 7 on are the mods' levels, in the order the level screen turns through them; one not yet opened is refused)",
         Group::Event,
     ),
     switch(
@@ -311,6 +316,42 @@ pub const SWITCHES: &[Switch] = &[
         Group::Machine,
     ),
     switch(
+        "--mod-dev",
+        None,
+        "watch the mods' program files: a changed .wasm is loaded again at once (for mod authors)",
+        Group::Machine,
+    ),
+    switch(
+        "--no-mods",
+        None,
+        "safe mode: start with no mod at all (none is read, loaded or played; the mods page shows the saved list switched off for this run and keeps it for the next start)",
+        Group::Machine,
+    ),
+    switch(
+        "--no-mod-hud",
+        None,
+        "leave the mods' HUD out of the video of --render-replay (without it the video shows the mods' HUD pieces that are on, as the viewer does)",
+        Group::Machine,
+    ),
+    switch(
+        "--measure-stage",
+        Some("<file>"),
+        "with --stage and --mode single: drive the stage with the computer driver, with no window or sound and on a clock of its own, write its times at the splits and the finish into the file, and end (what the stage editor's \"Time the stage\" starts)",
+        Group::Machine,
+    ),
+    switch(
+        "--stage-id",
+        Some("<id>"),
+        "with --measure-stage and --only-mod: the stage of that mod to drive (its folder's name in stages/); the run lists it as the first stage of a rally of its own, so --stage 7-1 chooses it",
+        Group::Machine,
+    ),
+    switch(
+        "--only-mod",
+        Some("<id>"),
+        "only that mod is in force for this run, whatever the mods page says (it is not changed)",
+        Group::Machine,
+    ),
+    switch(
         "--instance",
         Some("<1 .. 8>"),
         "run as that instance of this folder, beside the others: its own var and savedata folders (instances/<n>/, the first start copying var), log and lock; --instance 1 is the folder's own",
@@ -321,6 +362,42 @@ pub const SWITCHES: &[Switch] = &[
         Some("<folder | zip>"),
         "where to take the game's data from when this folder has none (an installed game's folder, the download / CD layout, or a zip of either); without it the first-run page asks",
         Group::Machine,
+    ),
+    switch(
+        "--new-mod",
+        Some("<id>"),
+        "make a new mod in this folder's mods folder: mods/<id>/ with its mod.toml and a README.md (an id is lower-case letters, digits, _ and -); nothing that is there is written over",
+        Group::Mods,
+    ),
+    switch(
+        "--mod-name",
+        Some("<name>"),
+        "with --new-mod: the mod's name on the mods page (the id when not given)",
+        Group::Mods,
+    ),
+    switch(
+        "--mod-author",
+        Some("<name>"),
+        "with --new-mod: the author the mod's manifest names",
+        Group::Mods,
+    ),
+    switch(
+        "--program",
+        None,
+        "with --new-mod: the mod has a program; a Rust project that builds it is made in mod_sources/<id>/ (it needs Rust from rustup to build, nothing else)",
+        Group::Mods,
+    ),
+    switch(
+        "--project-dir",
+        Some("<folder>"),
+        "with --new-mod --program: make the project in that folder instead of mod_sources/<id>/",
+        Group::Mods,
+    ),
+    switch(
+        "--check-mod",
+        Some("<id>"),
+        "read the mod mods/<id> as a start of the game does, start its programs, print what the log would say of it and end: with code 0 when the game takes the mod, 1 when it refuses it or a program of it stops",
+        Group::Mods,
     ),
     switch("-v", None, "show the version and end", Group::Original),
     switch("-a", None, "no sound", Group::Original),
@@ -424,7 +501,8 @@ pub fn help_text(version: &str) -> String {
     out.push_str(
         "\nExamples:\n  rc2k --stage langton\n  \
          rc2k --stage \"hamiltons folly\" --car felicia --gearbox manual --players 2 --seed 42\n  \
-         rc2k --replay 0 --then quit\n\n\
+         rc2k --replay 0 --then quit\n  \
+         rc2k --new-mod my_mod --mod-name \"My mod\" --program\n\n\
          Environment variables (RC2K_RENDERER=software and others) and the switches' details:\n\
          the project wiki's \"Running and options\" page.\n",
     );

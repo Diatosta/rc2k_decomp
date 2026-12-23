@@ -2,6 +2,7 @@
 
 pub mod camera_views;
 pub mod clocks;
+pub mod computer_at_wheel;
 pub mod computer_driver;
 pub mod controls;
 pub mod countdown;
@@ -24,5 +25,6 @@ pub mod shown_cars;
 pub mod start_blend;
 pub mod start_places;
 pub mod steering;
+pub mod teleport;
 pub mod tyre_screen;
 pub mod work_car;

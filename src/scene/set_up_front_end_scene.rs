@@ -57,8 +57,11 @@ const NEEDS: [(usize, usize, Levels, u32); 6] = [
     (1, 0x87, video_levels, 0x63),
 ];
 
+/// The tag of the cars' pictures' textures (`NEEDS`), which the models' pictures have too.
+const CAR_PICTURES_TAG: u32 = 0x51;
+
 /// The pictures of kinds 0x258 on.
-const MENU_PICTURES: [u32; 26] = [
+pub(crate) const MENU_PICTURES: [u32; 26] = [
     0x7D1, 0x7D2, 0x7D3, 0x7D5, 0x7D7, 0x7D8, 0x7D9, 0x7DA, 0x7DB, 0x7DC, 0x7DE, 0x7DF, 0x7E1,
     0x7E2, 0x7E3, 0x7E6, 0x7E8, 0x7EE, 0x7EF, 0x7F0, 0x7F3, 0x7F4, 0x7F5, 0x7F6, 0x7F7, 0x7F8,
 ];
@@ -89,11 +92,27 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
     crate::menu::show_loading_picture::show_loading_picture_in(o)?;
     crate::logfile::load_times::phase("front end scene: textures made");
     reset_texture_tables(scene);
+    // The cars with a model of their own have eight textures each after the game's 34 cars'.
+    let own_cars: Vec<_> = crate::race::active_cars::active().own_cars().collect();
     for (count, first, levels, tag) in NEEDS {
+        let count = if first == 0x2BC && count == 0x110 {
+            count + 8 * own_cars.len()
+        } else {
+            count
+        };
         let mut tables = scene.texture_levels_mut();
         for texture in first..first + count {
             levels(&mut tables)[texture] = 0;
             tables.texture_tags[texture] = tag;
+        }
+    }
+    // The pictures of the models mods' programs show on the rally modes menu's ring have their
+    // textures too: the programs are asked for their entries after this, so they are kept for.
+    {
+        let mut tables = scene.texture_levels_mut();
+        for kind in rc2k_core::scene::ring_models::RESERVED_KINDS {
+            tables.system_levels[kind as usize] = 0;
+            tables.texture_tags[kind as usize] = CAR_PICTURES_TAG;
         }
     }
     crate::scene::set_up_textures::set_up_textures(shared, scene, o.gfx, &o.gfx.draw_calls)?;
@@ -128,8 +147,16 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
         scene.texture_levels_mut().slot_kinds[0x2D + place] =
             known_kind(race.kind_tables(), place as u32);
     }
+    // The bodies of the cars with a model of their own, whole, in slots of their own.
+    for (slot, (number, _)) in crate::scene::load_object::FRONT_END_OWN_SLOTS
+        .zip(crate::race::active_cars::active().own_cars())
+    {
+        scene.texture_levels_mut().slot_kinds[slot as usize] =
+            known_kind(race.kind_tables(), number);
+    }
     crate::logfile::load_times::phase("front end scene: objects");
     crate::scene::load_front_end_objects_logged::load_front_end_objects_logged(race, scene)?;
+    crate::menu::ring_models::set_up_done(scene, race);
     crate::logfile::load_times::phase("front end scene: texture places");
     reset_texture_places(scene);
 
@@ -142,6 +169,12 @@ pub fn set_up_front_end_scene_in(o: crate::owners::Owners<'static>) -> Result<()
         for k in 0..8 {
             scene.texture_places_mut().kind_pictures[0x2BC + place as usize * 8 + k] = picture;
             picture = picture.wrapping_add(1);
+        }
+    }
+    for (number, own) in crate::race::active_cars::active().own_cars() {
+        let place = crate::race::active_cars::active().front_place_of(number) as usize;
+        for (k, picture) in own.pictures.into_iter().enumerate() {
+            scene.texture_places_mut().kind_pictures[0x2BC + place * 8 + k] = picture;
         }
     }
     crate::logfile::load_times::phase("front end scene: system textures");

@@ -6,16 +6,43 @@ edition = "2024"
 # The game's logic as plain Rust: no platform, no hooks; builds and tests on Linux and
 # Windows (`notes/conversion.md`).
 [dependencies]
+# What a mod's program and the game say to each other (`programs`).
+rc2k_program = { path = "../rc2k_program", default-features = false, features = ["host"] }
+# SHA-256 for a program module's hash and the cache key (`programs::key`): a real hash, since the module may be hostile
+# (pure Rust, MIT / Apache-2.0).
+sha2 = { version = "0.10", default-features = false }
+# The road kit (pure, shared with the connected rally's builder): the co-driver calls suggested
+# from a route's shape (`race::pace_suggest`).
+rc2k_roadkit = { path = "../rc2k_roadkit" }
 # Maths functions that give the same bits on every machine (`math::portable`).
 libm = { version = "0.2", default-features = false }
 miniz_oxide = "0.8"
+fdeflate = "0.3"
 # The options file `var/rc2k.toml` (`options`).
 serde = { version = "1", features = ["derive"] }
 toml = { version = "1.1", features = ["preserve_order"] }
 # The save code (`saves::code`): the QR code that carries a player's state, encoded and read back
 # (both pure Rust, MIT / Apache-2.0).
+# A mod's font file (`gfx::mod_font`): the parser reads the file's tables through checked ranges (no unsafe, made
+# for untrusted fonts; MIT / Apache-2.0), and the rasteriser turns a glyph's outline into cover (Apache-2.0).
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+ab_glyph_rasterizer = "0.1"
 qrcode = { version = "0.14", default-features = false }
 rqrr = { version = "0.11", default-features = false }
+# A program module's sections bounded (`programs::module_check`), for the compiled engine: the reader
+# of WebAssembly that engine reads with (pure Rust, Apache-2.0 WITH LLVM-exception / MIT).
+wasmparser = { version = "0.263", optional = true, default-features = false, features = ["std", "validate", "features"] }
 
 [lints]
 workspace = true
+
+[features]
+# The checks of a program module that the compiled engine needs (`programs::module_check`).
+module-check = ["dep:wasmparser"]
+
+[dev-dependencies]
+# Modules written as text for the tests of `programs::module_check`.
+wat = "1.264"
+# The connected rally's builder: only a test checks that the numbers the game keeps of its result's
+# parts are the builder's own (`programs::output`). The engine does not depend on it.
+rc2k_joined = { path = "../rc2k_joined" }

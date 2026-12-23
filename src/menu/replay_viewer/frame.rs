@@ -46,6 +46,7 @@ pub(super) fn viewer_frame(o: Owners<'static>) -> Result<bool, Refused> {
         crate::draw_calls::states::scene_layer::end_layer(&o.gfx.draw_calls);
         // The highlighted button's name goes over the finished frame; a render has none.
         if stopped_now && !crate::video::active() {
+            crate::menu::replay_viewer::render_row::draw_mods_label(o)?;
             crate::menu::replay_viewer::tip::draw(o)?;
             crate::menu::replay_viewer::item::draw_numbers(
                 o,

@@ -44,6 +44,21 @@ fn get(course: &Course, n: u32, k: u32) -> Result<u32, BadInput> {
     )
 }
 
+/// The places on the plan (x, z, raw 16.16 units) of every checkpoint's first point, in order;
+/// refused for a line without checkpoints or with more than the lists hold.
+#[cfg_attr(
+    not(debug_ui),
+    allow(dead_code, reason = "only the debug window's Teleport tab reads them")
+)]
+pub fn checkpoint_places(shared: &RaceShared, course: &Course) -> Result<Vec<(i32, i32)>, Refused> {
+    (0..count(shared)?)
+        .map(|n| {
+            let (_, point) = check_point(shared.checkpoints(), course, n)?;
+            Ok((get(course, point, 0)? as i32, get(course, point, 2)? as i32))
+        })
+        .collect()
+}
+
 /// `race::place_car_on_line`: blends the first points of checkpoint `line_place` (held below
 /// `checkpoint_count`) and the next one (held so too) and their headings
 /// (`Buffers.checkpoints.angles`) by `line_fraction` / 65536. The result goes into `place_x`,
@@ -120,7 +135,7 @@ pub struct Nearest {
 
 /// `race::nearest_checkpoint_in`: measures checkpoints `from` up to `to` (once at least, whatever
 /// `to`) with `distance_to_checkpoint` and returns the nearest (unsigned, the later of equals)
-/// and its distance (-1 and 0 for none). Refuses more than 0x1418 measures or checkpoints, before
+/// and its distance (-1 and 0 for none). Refuses more than `MOST_CHECKS` measures or checkpoints, before
 /// anything.
 pub fn nearest_checkpoint_in(
     physics: &Physics,

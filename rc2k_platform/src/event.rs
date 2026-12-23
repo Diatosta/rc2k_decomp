@@ -206,6 +206,18 @@ fn finger_event(_: &sdl::PolledEvent) -> Option<Event> {
     None
 }
 
+/// What the game is told of an event the UI took: nothing, except that a key was let go (see
+/// `next`).
+fn taken_event(key: Option<(i32, bool)>) -> Event {
+    match key {
+        Some((scancode, false)) => Event::Key {
+            scancode,
+            down: false,
+        },
+        _ => Event::Other,
+    }
+}
+
 /// SDL's next event, if there is one. `overlay_takes` is asked first, for every event except
 /// the window's own keys: when it takes the event (the debug window's keyboard and mouse) the
 /// game does not see it.
@@ -222,7 +234,10 @@ pub fn next(overlay_takes: impl FnOnce(&sdl::PolledEvent) -> bool) -> Option<Eve
     }
     // The debug UI's first: what it takes the game does not see.
     if overlay_takes(&event) {
-        return Some(Event::Other);
+        // A key let go always reaches the game's record of held keys: the key went down before
+        // the UI wanted the keyboard (Ctrl, then Ctrl+S opening a text field), and a release the
+        // game never saw would leave the key held for good (every shortcut then reads as Ctrl's).
+        return Some(taken_event(event.key()));
     }
     let kind = event.kind();
     // A window's close button: the OpenGL backend's window may be the only one shown, and SDL
@@ -286,4 +301,22 @@ pub fn next(overlay_takes: impl FnOnce(&sdl::PolledEvent) -> bool) -> Option<Eve
             Event::Other
         },
     )
+}
+
+#[cfg(test)]
+mod taken_tests {
+    use super::*;
+
+    #[test]
+    fn a_release_the_ui_took_still_reaches_the_game() {
+        assert!(matches!(
+            taken_event(Some((224, false))),
+            Event::Key {
+                scancode: 224,
+                down: false
+            }
+        ));
+        assert!(matches!(taken_event(Some((224, true))), Event::Other));
+        assert!(matches!(taken_event(None), Event::Other));
+    }
 }
