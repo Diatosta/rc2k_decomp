@@ -302,7 +302,7 @@ impl Workspaces {
             self.saved.remove(at);
         } else if self.saved.len() >= MOST_SAVED {
             return Err(EditError::new(format!(
-                "no more than {MOST_SAVED} workspaces can be saved: take one away first"
+                "no more than {MOST_SAVED} workspaces can be saved: delete one first"
             )));
         }
         if let Some(key) = workspace.key {

@@ -83,8 +83,8 @@ start(
 
 **A stage by its number, with a set-up and a gearbox**: the same single-stage race without naming a rally. The
 stage's number is `StageRecord::place` of the `Stages` query; the game finds the rally the stage is in
-([A stage by its number](Program-interface#a-stage-by-its-number)). The car is set up and given a gearbox for the
-race ([Set-up and gearbox](Program-interface#set-up-and-gearbox)):
+([A stage by its number](Program-races#a-stage-by-its-number)). The car is set up and given a gearbox for the
+race ([Set-up and gearbox](Program-races#set-up-and-gearbox)):
 
 ```rust
 // The game's car 4, on wet gravel tyres (place 1 is the tyre, 4 is wet gravel), with its brakes
@@ -102,7 +102,7 @@ Action::StartRace(Box::new(race))
 The sample `tools/programs/race_probe` starts this race from its entry "Probe stage".
 
 **A stage in another look, in the rain**: the race's conditions
-([Program interface](Program-interface#conditions-a-look-and-a-rain-or-snow)). The look is another stage's (or a look
+([Program interface](Program-races#conditions-a-look-and-a-rain-or-snow)). The look is another stage's (or a look
 file of the mod's); the rain falls the same all along the stage (drawn and heard; the road grips as ever):
 
 ```rust
@@ -140,7 +140,7 @@ start(
 ```
 
 **A rally made of a list of stages**: the same whole rally on stages the program lists, without a rally file. The
-game makes the rally for this race alone ([A rally made of a list of stages](Program-interface#a-rally-made-of-a-list-of-stages)):
+game makes the rally for this race alone ([A rally made of a list of stages](Program-races#a-rally-made-of-a-list-of-stages)):
 1 to 6 stages, each by its number and its way, in the order they are raced. It has no records, so the records key
 stays empty and the times are the program's to keep:
 
@@ -161,7 +161,7 @@ Action::StartRace(Box::new(race))
 The sample `tools/programs/race_probe` starts this rally from its entry "Probe rally".
 
 **A course a builder makes**: a stage raced alone, on the course a mod's course builder makes of the stages the
-program lists ([A course a program builds](Program-interface#a-course-a-program-builds)). The builder is named as a
+program lists ([A course a program builds](Program-races#a-course-a-program-builds)). The builder is named as a
 rally file names it, `"<mod>:course_builder"` (or `"course_builder"` for the program's own mod's), and is given the
 stages and the named numbers. The course is built when the game takes the answer, before the race starts, and a
 builder that fails refuses the race with its reason in `race.refused`. It has no records either:
@@ -192,7 +192,7 @@ Action::StartRace(Box::new(race))
 ```
 
 A start the game cannot run exactly as described is refused with its reason, and the program is told in
-`race.refused` ([A refused start](Program-interface#a-refused-start)); it is not stopped.
+`race.refused` ([A refused start](Program-races#a-refused-start)); it is not stopped.
 
 ## After the race: the results
 
@@ -269,7 +269,7 @@ page after a race (`Action::OpenPage` from the results handler above).
 ## A championship of your own
 
 A championship of rallies of your own, run on the game's championship screens, is one `StartRace` with
-`CourseRef::Series` ([A series of rallies](Program-interface#a-series-of-rallies)). The sample mod
+`CourseRef::Series` ([A series of rallies](Program-races#a-series-of-rallies)). The sample mod
 `championship_sample` ([Sample mods](Sample-mods)) is one to copy. Its steps:
 
 1. **Describe the championship in a file of the mod.** The game does not read it: the program does, so its form is

@@ -154,7 +154,7 @@ pub(super) fn finish(
             editor.message = format!(
                 "box: {changed} place(s) {}, {} picked",
                 if combine == Combine::Subtract {
-                    "taken away"
+                    "deleted"
                 } else {
                     "picked"
                 },

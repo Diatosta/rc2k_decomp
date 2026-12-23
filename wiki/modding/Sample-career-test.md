@@ -12,8 +12,8 @@ source is in the repository's `tools/programs/career_test/`; the `README.md` the
 | --- | --- |
 | Money, a car and upgrades that stay between sessions | the program's [own store](Program-interface#the-programs-own-store) (`store_get`, `store_put`) |
 | A way in | one entry, "Career", in the rally modes menu (`menu.entries` for `rally.modes`, `menu.pick` answered with `OpenPage`) |
-| Screens | the program's own [pages](Program-interface#pages): home, garage, events, a question and the last race's results (`page.build`, `page.event`); the game asks for the page again after each change, so a figure follows the state |
-| A whole rally with the car's upgrades, the damage it carries and a field of rivals | `StartRace` with the rally's id: power, grip and brakes [modifiers](Program-interface#start-state-modifiers-and-opponents), a start state, 1 to 7 rivals of a skill; the game runs the rally [as the championship does](Program-interface#a-whole-rally) |
+| Screens | the program's own [pages](Program-pages#pages): home, garage, events, a question and the last race's results (`page.build`, `page.event`); the game asks for the page again after each change, so a figure follows the state |
+| A whole rally with the car's upgrades, the damage it carries and a field of rivals | `StartRace` with the rally's id: power, grip and brakes [modifiers](Program-races#start-state-modifiers-and-opponents), a start state, 1 to 7 rivals of a skill; the game runs the rally [as the championship does](Program-races#a-whole-rally) |
 | The fee, the prize, the damage | `race.started` (the fee at stage 1) and `rally.finished` with the race's token (the event's number): the final place and total, or why the rally ended early |
 | The result on show | `rally.finished` answered with `OpenPage`: the results page is shown when the player is back from the rally |
 | The cars and the events | the queries `Cars`, `Rallies` and `Stages` |
@@ -28,7 +28,7 @@ a fact: the moves pass it by, and a button or a list row that cannot be used is 
 1. **New career** (the first page, for a player who has none) gives 20000 to spend and no car.
 2. **Garage**: buy one of eight of the game's cars, spread from the weakest to the strongest (a base price and more for the engine's bhp; a new car
    comes new, with no upgrades), and upgrade **power**, **grip** and **brakes** (3 levels each, 1000, 2000 and 3000;
-   each level is 6 per cent of the car's figure, so at most 1180: the game takes any figure from 0 to 65535, [Interface programs](Program-interface#what-the-modifiers-do-from-low-to-high)).
+   each level is 6 per cent of the car's figure, so at most 1180: the game takes any figure from 0 to 65535, [Interface programs](Program-races#what-the-modifiers-do-from-low-to-high)).
 3. **Events**: five whole rallies (the first five of the game's, every stage of each), each with an
    entry fee, 300 and 200 more at each, rivals that are 3 at the first, one more at each, and a skill that rises 15 at
    each (20 to 80). Raising the fee, the skill and the prize makes a calendar. The fee is paid when the rally's first stage
@@ -43,7 +43,7 @@ a fact: the moves pass it by, and a button or a list row that cannot be used is 
 4. After the rally: the **prize** by the final place the game ranked the player at (five fees for a win, then three, two, one, none), the damage the car ended
    with kept for the next rally (it is the next rally's start state), and the page's lines (**Money**,
    **Condition**: what the repairs would cost, **Last race**). **Repair the car** opens the repair page (below).
-   **The service between the stages** is the program's repair page (`rally.service`, [Interface programs](Program-interface#a-whole-rally)):
+   **The service between the stages** is the program's repair page (`rally.service`, [Interface programs](Program-races#a-whole-rally)):
    the stages done, the money, the time left (the game's own service time: 40:00 before the rally, 15:00 between stages) and the
    **penalty** (10 seconds for each minute begun over the time, as the game's service area charges it, added to the next stage's
    time; it builds up on the page as work is chosen, and each row shows the penalty it would add before it is chosen). **Repair all

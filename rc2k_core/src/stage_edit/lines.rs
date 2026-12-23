@@ -446,6 +446,10 @@ pub struct Owned {
     pub hash: u32,
     /// The face was edited by hand when the line was last built: it was kept, and is flagged.
     pub kept: bool,
+    /// The face of the course (one of the line's `replaced`) this face is a piece of, for a piece
+    /// of ground the line cut. `None` for what the line built itself, and for every face of a line
+    /// read from a file written before pieces were named.
+    pub of: Option<u32>,
 }
 
 /// What a road line's stage was last made from: the points and the settings. Kept so that the
@@ -1519,6 +1523,10 @@ pub struct Made {
     pub warnings: Vec<super::trouble::Warning>,
     /// The faces of the course that were cut: they are taken away, their pieces are in `faces`.
     pub replaces: Vec<u32>,
+    /// The pieces among `faces`: (the piece's place in `faces`, the face of `replaces` it is a
+    /// piece of), so that taking the line away later knows which ground a piece edited by hand
+    /// stands for.
+    pub cut_from: Vec<(u32, u32)>,
 }
 
 fn fixed(metres: f64) -> i32 {
@@ -2076,6 +2084,12 @@ fn join(first: u32, made: &mut Made, mut next: Made) {
             }
         }
     }
+    let shift_faces = made.faces.len() as u32;
+    made.cut_from.extend(
+        next.cut_from
+            .iter()
+            .map(|&(piece, face)| (piece + shift_faces, face)),
+    );
     made.points.append(&mut next.points);
     made.faces.append(&mut next.faces);
     made.notes.append(&mut next.notes);
@@ -2203,6 +2217,10 @@ pub struct LineText {
     /// For a wall or a pole line: the road it is tied to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tie: Option<Tie>,
+    /// The faces made that are pieces of ground it cut: (the face made, the face of `replaced` it
+    /// is a piece of).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<(u32, u32)>,
 }
 
 impl LineText {
@@ -2238,6 +2256,11 @@ impl LineText {
                 .as_ref()
                 .map(super::road_file::RoadMadeText::of),
             tie: line.tie,
+            pieces: line
+                .owned
+                .iter()
+                .filter_map(|o| Some((o.face, o.of?)))
+                .collect(),
         }
     }
 
@@ -2275,6 +2298,21 @@ impl LineText {
             )));
         }
         let kept: std::collections::HashSet<u32> = self.kept.iter().copied().collect();
+        let mut pieces: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+        for &(face, of) in &self.pieces {
+            if !self.replaced.contains(&of) {
+                return Err(EditError::new(format!(
+                    "the edit list's line {} names face {face} a piece of face {of}, which it did not cut",
+                    self.id
+                )));
+            }
+            if pieces.insert(face, of).is_some() {
+                return Err(EditError::new(format!(
+                    "the edit list's line {} names face {face} a piece twice",
+                    self.id
+                )));
+            }
+        }
         let mut owned = Vec::with_capacity(count as usize);
         let mut digits = self.hashes.as_bytes().chunks(8);
         for &(first, n) in &self.owned {
@@ -2299,8 +2337,15 @@ impl LineText {
                     face,
                     hash,
                     kept: kept.contains(&face),
+                    of: pieces.remove(&face),
                 });
             }
+        }
+        if let Some((face, _)) = pieces.into_iter().next() {
+            return Err(EditError::new(format!(
+                "the edit list's line {} names face {face} a piece, which it does not own",
+                self.id
+            )));
         }
         if self.points.len() > MOST_POINTS {
             return Err(EditError::new(format!(
@@ -3194,6 +3239,7 @@ mod tests {
                 face,
                 hash: face,
                 kept: false,
+                of: None,
             })
             .collect();
         let after = l.after_deleting(&[3, 11, 20]);
@@ -3210,6 +3256,7 @@ mod tests {
                 face,
                 hash: 0xDEAD_0000 + face,
                 kept: face == 6,
+                of: None,
             })
             .to_vec();
         l.made_for = Some(l.fingerprint());

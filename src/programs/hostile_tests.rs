@@ -660,12 +660,16 @@ fn the_games_work_for_a_program_stops_when_the_calls_time_is_over() {
     });
     let mut made = instance_of(&guest.wasm(), files, limits).unwrap();
     made.init().unwrap();
-    let started = Instant::now();
+    // Judged in the time the limit is of, the thread's own: a machine busy with other work makes
+    // the call long by the clock, not by what it ran.
+    let started = crate::platform::thread_clock::CpuStamp::now();
     assert_eq!(
         made.call(Kind::CourseBuilder, b"").unwrap_err(),
         ProgramError::TookTooLong(time)
     );
-    assert!(started.elapsed() < Duration::from_secs(5));
+    let ran = started.elapsed();
+    assert!(ran >= time && ran < Duration::from_secs(5), "ran {ran:?}");
+    // Each load is a set length of the thread's time: the limit is over within a few of them.
     let loaded = loads.load(Ordering::Relaxed);
     assert!((1..=20).contains(&loaded), "{loaded} files loaded");
 }

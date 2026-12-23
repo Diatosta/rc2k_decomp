@@ -323,7 +323,7 @@ fn header(ui: &Ui, editor: &mut Editor) {
         let mut said = vec![
             name,
             format!(
-                "{} taken away, {} moved, {} and {} added, {} and {} changed",
+                "{} deleted, {} moved, {} and {} added, {} and {} changed",
                 count(list.removed.len(), "face"),
                 count(list.moved.len(), "point"),
                 count(list.added_faces.len(), "face"),
@@ -687,7 +687,7 @@ fn face(ui: &Ui, editor: &mut Editor) {
             "{} faces selected{} - what is changed here changes all of them in one step",
             editor.selected.len(),
             if away > 0 {
-                format!(" ({away} taken away)")
+                format!(" ({away} deleted)")
             } else {
                 String::new()
             }

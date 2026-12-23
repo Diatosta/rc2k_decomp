@@ -20,9 +20,6 @@
 //! the same cars every time, so the same stage always gives the same result); a class none of
 //! whose cars drives the whole stage is refused with the stretch, and nothing is filled.
 //!
-//! An older editor's measure (one run, `forward`, in one car) is read and kept, and fills nothing:
-//! the window asks for the stage to be timed again.
-//!
 //! What a timing fills (`fill`):
 //!
 //! - **The class times**: each class's driver time over the stage scaled so that the driver in
@@ -134,6 +131,76 @@ pub fn class_refusal(class: usize, why: &str) -> String {
         CLASS_NAMES[class],
         CLASS_CARS[class].join(", ")
     )
+}
+
+/// A class whose run took longer than the next, slower class's: the driver lost time somewhere in
+/// its car that it did not lose in the slower one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slower {
+    /// The class (0: A8), slower than class `class + 1`.
+    pub class: usize,
+    /// How much longer its run took, in hundredths of a second.
+    pub by: u32,
+    /// The stretch it lost the most in against the slower class (0: the start to the first
+    /// split), and how much it lost there.
+    pub stretch: usize,
+    pub lost: u32,
+}
+
+impl Slower {
+    /// What the player is told, on a stage of `places` timed places.
+    pub fn text(&self, places: usize) -> String {
+        let seconds = |hundredths: u32| f64::from(hundredths) / 100.0;
+        format!(
+            "the {} run is {:.1} s slower than the {} run: the computer driver lost {:.1} s {} (it left the road or slowed there)",
+            CLASS_NAMES[self.class],
+            seconds(self.by),
+            CLASS_NAMES[self.class + 1],
+            seconds(self.lost),
+            stretch_name(self.stretch, places)
+        )
+    }
+}
+
+/// The classes of `class` (each class's times at the places, the fastest class first) whose run
+/// took longer than the next class's, each with the stretch it lost the most in.
+pub fn slower_than_next(class: &[Vec<u32>]) -> Vec<Slower> {
+    let legs = |times: &[u32]| -> Vec<u32> {
+        let mut before = 0;
+        times
+            .iter()
+            .map(|&t| {
+                let leg = t.saturating_sub(before);
+                before = t;
+                leg
+            })
+            .collect()
+    };
+    let mut slower = Vec::new();
+    for (k, pair) in class.windows(2).enumerate() {
+        let (Some(&this), Some(&next)) = (pair[0].last(), pair[1].last()) else {
+            continue;
+        };
+        if this <= next {
+            continue;
+        }
+        let lost = legs(&pair[0])
+            .into_iter()
+            .zip(legs(&pair[1]))
+            .map(|(a, b)| a.saturating_sub(b))
+            .enumerate()
+            // The first of the stretches it lost the most in.
+            .max_by_key(|&(stretch, lost)| (lost, std::cmp::Reverse(stretch)));
+        if let Some((stretch, lost)) = lost {
+            slower.push(Slower {
+                class: k,
+                by: this - next,
+                stretch,
+                lost,
+            });
+        }
+    }
+    slower
 }
 
 /// The most cars a class's runs are made in (`CLASS_CARS`).
@@ -385,9 +452,6 @@ pub struct Raw {
     #[serde(default)]
     cars: Vec<u32>,
     arcade: Vec<u32>,
-    /// An older editor's one run, in one car: read, and nothing filled from it.
-    #[serde(default)]
-    forward: Option<Vec<u32>>,
 }
 
 /// A row of times that is not one the driver's run makes: it rises, from a hundredth of a second to
@@ -423,16 +487,6 @@ fn run_problem(what: &str, row: &[u32]) -> Option<String> {
 impl Measured {
     /// The timing a manifest's `[measured]` table holds, checked; the reason when it is not one.
     pub fn of(raw: Raw) -> Result<Measured, String> {
-        if let Some(forward) = &raw.forward {
-            if !raw.class.is_empty() {
-                return Err(
-                    "`forward` is an older editor's measure and goes with no `class`".into(),
-                );
-            }
-            if let Some(why) = run_problem("`forward`", forward) {
-                return Err(why);
-            }
-        }
         Measured {
             class: raw.class,
             cars: raw.cars,
@@ -446,7 +500,7 @@ impl Measured {
         if let Some(why) = run_problem("`arcade`", &self.arcade) {
             return Err(why);
         }
-        if !self.class.is_empty() && self.class.len() != CLASSES {
+        if self.class.len() != CLASSES {
             return Err(format!(
                 "`class` has {} runs: one for each of the {CLASSES} classes",
                 self.class.len()
@@ -486,11 +540,6 @@ impl Measured {
         Ok(self)
     }
 
-    /// Whether the timing has a run in each class's car (an older editor's measure has none).
-    pub fn by_class(&self) -> bool {
-        self.class.len() == CLASSES
-    }
-
     /// The `[measured]` table as text, for a manifest.
     pub fn manifest_text(&self) -> String {
         let list = |v: &[u32]| v.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
@@ -501,10 +550,8 @@ impl Measured {
                 .join(", ")
         };
         let mut text = String::from("\n[measured]\n");
-        if self.by_class() {
-            text.push_str(&format!("class = [{}]\n", rows(&self.class)));
-            text.push_str(&format!("cars = [{}]\n", list(&self.cars)));
-        }
+        text.push_str(&format!("class = [{}]\n", rows(&self.class)));
+        text.push_str(&format!("cars = [{}]\n", list(&self.cars)));
         text.push_str(&format!("arcade = [{}]\n", list(&self.arcade)));
         text
     }
@@ -514,7 +561,7 @@ impl Measured {
         self.arcade.len()
     }
 
-    /// The driver's finish time in the A8 car, in hundredths of a second (0 for an older measure).
+    /// The driver's finish time in the A8 car, in hundredths of a second.
     pub fn finish(&self) -> u32 {
         self.class
             .first()
@@ -610,16 +657,12 @@ pub fn arcade_numbers(run: &[u32]) -> Vec<u32> {
 }
 
 /// Every time a timing fills, for a stage whose base stage has the class times `base_class` and
-/// the driver's times `base_drivers` (in each car of each class). Refused: a timing with no run in
-/// each class's car.
+/// the driver's times `base_drivers` (in each car of each class).
 pub fn fill(
     measured: &Measured,
     base_class: [u32; 4],
     base_drivers: [[u32; MOST_CARS]; CLASSES],
 ) -> Result<Filled, String> {
-    if !measured.by_class() {
-        return Err("the stage was measured by an older editor, in one car: time it again".into());
-    }
     let finishes: [u32; CLASSES] =
         std::array::from_fn(|k| measured.class[k].last().copied().unwrap_or(0));
     let base_driver: [u32; CLASSES] =
@@ -656,6 +699,40 @@ pub fn fits(measured: &Measured, places: usize) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_class_slower_than_the_next_is_told_with_the_stretch_it_lost_the_time_in() {
+        // Classes in order: none is told.
+        assert!(slower_than_next(&measured().class).is_empty());
+        // The A8 run loses 16 s between split 2 and split 3 and ends behind the A7 run.
+        let class = vec![
+            vec![3515, 7587, 13936, 17532, 21360, 22107],
+            vec![3818, 8114, 12399, 16248, 20240, 21035],
+            vec![4267, 8850, 13508, 17762, 22065, 22944],
+            vec![4445, 9193, 13932, 18357, 22789, 23704],
+        ];
+        let slower = slower_than_next(&class);
+        assert_eq!(
+            slower,
+            vec![Slower {
+                class: 0,
+                by: 1072,
+                stretch: 2,
+                lost: 2064
+            }]
+        );
+        assert_eq!(
+            slower[0].text(6),
+            "the A8 run is 10.7 s slower than the A7 run: the computer driver lost 20.6 s between split 2 and split 3 (it left the road or slowed there)"
+        );
+        // Equal times are in order; a stage of one place names the start and the finish.
+        assert!(slower_than_next(&[vec![500], vec![500]]).is_empty());
+        let one = slower_than_next(&[vec![600], vec![500]]);
+        assert_eq!(
+            one[0].text(1),
+            "the A8 run is 1.0 s slower than the A7 run: the computer driver lost 1.0 s between the start and the finish (it left the road or slowed there)"
+        );
+    }
+
     fn measured() -> Measured {
         Measured {
             class: vec![
@@ -683,13 +760,9 @@ mod tests {
         let other =
             "class = [[500], [500], [500], [500]]\ncars = [0, 0, 0, 0]\narcade = [500, 600]";
         assert!(bad(other).contains("same splits"));
-        // An older editor's measure is read and fills nothing.
-        let old =
-            Measured::of(toml::from_str("forward = [1500, 3100]\narcade = [1480, 3050]").unwrap())
-                .unwrap();
-        assert!(!old.by_class());
-        assert_eq!(old.finish(), 0);
-        assert!(fill(&old, [5000, 5200, 5400, 5600], [[6000; MOST_CARS]; CLASSES]).is_err());
+        // A timing has a run in each class's car, and no other key.
+        assert!(bad("arcade = [1480, 3050]").contains("0 runs"));
+        assert!(toml::from_str::<Raw>("forward = [1500, 3100]\narcade = [1480, 3050]").is_err());
         assert!(
             bad("class = [[500], [500], [500], [500]]\ncars = [0, 0, 0]\narcade = [500]")
                 .contains("`cars` has 3")
@@ -698,7 +771,6 @@ mod tests {
             bad("class = [[500], [500], [500], [500]]\ncars = [0, 0, 0, 2]\narcade = [500]")
                 .contains("the A5 class's car 2")
         );
-        assert!(bad("forward = [1500]\nclass = [[1]]\narcade = [1500]").contains("older"));
     }
 
     #[test]

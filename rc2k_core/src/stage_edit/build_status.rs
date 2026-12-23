@@ -3,6 +3,8 @@
 //! text. The panel draws it in a place of its own that is always there, so the text is cut to the
 //! window's width (`fit`) and the whole of it is in its hover.
 
+use super::road_apply::settle::Step;
+
 /// The kind of state a status tells; the panel colours it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -55,8 +57,9 @@ pub struct LineFacts<'a> {
     pub problem: Option<&'a str>,
     /// Whether what the line made is of its present points and settings.
     pub built: bool,
-    /// How far an Apply's build is (0 to 1), when one is running.
-    pub applying: Option<f32>,
+    /// How far an Apply's build of the roads is (0 to 1) and what it makes of them, when one is
+    /// running.
+    pub applying: Option<(f32, Step)>,
     /// Why the last Apply was refused after it was asked (until the line changes or another Apply
     /// starts).
     pub refused: Option<&'a str>,
@@ -74,8 +77,14 @@ pub const NEXT_POINT: &str = "Click the ground for the next point";
 /// The status of a line: a build that is running comes first, then an Apply that was refused, then
 /// a line still being laid, then what cannot be built, then whether what is shown is of the line as it is.
 pub fn line_status(facts: LineFacts) -> Status {
-    if let Some(done) = facts.applying {
-        return Status::new(Tone::Working, format!("Applying: {}", percent(done)));
+    if let Some((done, step)) = facts.applying {
+        let doing = match step {
+            Step::Waiting => percent(done),
+            Step::Laying => "laying the stage on the new roads".to_owned(),
+            Step::Finishing => "writing the new stage".to_owned(),
+            Step::Lines { done, of } => format!("the other lines built again, {done} of {of}"),
+        };
+        return Status::new(Tone::Working, format!("Applying: {doing}"));
     }
     if let Some(why) = facts.refused {
         return Status::new(Tone::Failed, format!("Not applied: {why}"));
@@ -249,13 +258,22 @@ mod tests {
     #[test]
     fn an_apply_that_runs_comes_first_with_its_progress() {
         let facts = LineFacts {
-            applying: Some(0.426),
+            applying: Some((0.426, Step::Waiting)),
             preview: preview(Some(0.1), Some("x"), false),
             ..line(Some("y"), false)
         };
         let status = line_status(facts);
         assert_eq!(status.tone, Tone::Working);
         assert_eq!(status.text, "Applying: 43%");
+        // Once the roads are built the line says what is made of them.
+        let later = LineFacts {
+            applying: Some((1.0, Step::Lines { done: 2, of: 5 })),
+            ..line(None, false)
+        };
+        assert_eq!(
+            line_status(later).text,
+            "Applying: the other lines built again, 2 of 5"
+        );
     }
 
     #[test]
@@ -350,7 +368,7 @@ mod tests {
         assert_eq!(status.text, "Not applied: the gates' posts: none");
         // An Apply that runs again comes first.
         let again = LineFacts {
-            applying: Some(0.0),
+            applying: Some((0.0, Step::Waiting)),
             ..facts
         };
         assert_eq!(line_status(again).tone, Tone::Working);
