@@ -113,7 +113,7 @@ the game; both are listed.
 | refused | Not accepted by the checks: the whole mod is off, with a reason. |
 | variant | A folder of a mod whose files are used while a setting of the mod has a value. |
 | stage of a mod | A folder `stages/<id>/` with a course of its own, driven as one of the game's stages (its base). |
-| edit list | A file of changes to one of the game's stages: faces taken away, points moved, faces and objects added. |
+| edit list | A file of changes to one of the game's stages: faces deleted, points moved, faces and objects added. |
 | section | A stretch of a stage with its own look and its own time. |
 | look file | The settings of a section: sky, light, fog, weather (`<name>.look`). |
 | asset pack | A mod of added models and pictures for stages to use. |

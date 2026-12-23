@@ -93,7 +93,11 @@ impl Float {
             self.touched = true;
         }
         if !down && std::mem::take(&mut self.touched) {
-            self.settled = Some(Place { at, size });
+            self.settled = Some(Place {
+                at,
+                size,
+                seen: Some(ui.io().display_size()),
+            });
         }
         if !down {
             self.grab = None;

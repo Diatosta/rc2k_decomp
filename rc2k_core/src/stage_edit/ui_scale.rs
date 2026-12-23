@@ -14,7 +14,7 @@
 //! point_box_open = false
 //! knife_exact_look = false
 //! last_stage_mod = "my-mod"
-//! windows_open = ["item", "browser", "shelf"]
+//! windows_open = ["item", "shelf"]
 //! shelf_open = ["Workspaces", "Edit", "View", "Camera", "Stage and mod"]
 //! favourites = ["Grab", "Collapse", "mode:connected:joins/merge"]
 //! ```
@@ -33,8 +33,9 @@
 //! `favourites` are the commands starred in the command palette, shown first in the right-click
 //! menu (`favourites`); without the key a first run's few are taken.
 //!
-//! `window_place` entries (`window`, `x`, `y`, `width`, `height`, in pixels) say where the player left a
-//! movable window (`window_places`); a window without one opens at the layout's first place.
+//! `window_place` entries (`window`, `x`, `y`, `width`, `height`, in pixels, and `display_width` and
+//! `display_height`, the display it was left on) say where the player left a movable window
+//! (`window_places`); a window without one opens at the layout's first place.
 //!
 //! `last_stage_mod` is the mod the new-stage form last put a stage into (a mod id), which its list opens on.
 //!
@@ -70,7 +71,8 @@ pub const COMPACT_PADDING: f32 = 0.7;
 /// The editor's windows by the name the file gives them, and whether each is open on a first run.
 pub const WINDOWS: [(&str, bool); 15] = [
     ("item", true),
-    ("browser", true),
+    // The textures open from their button or K: closed at first, they leave the view's lower part free.
+    ("browser", false),
     ("shelf", true),
     ("help", false),
     ("outliner", false),
@@ -238,6 +240,10 @@ struct PlaceText {
     y: f32,
     width: f32,
     height: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display_width: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display_height: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -378,9 +384,20 @@ impl UiSettings {
                     entry.window
                 )));
             }
+            let seen = match (entry.display_width, entry.display_height) {
+                (Some(w), Some(h)) => Some([w, h]),
+                (None, None) => None,
+                _ => {
+                    return Err(EditError::new(format!(
+                        "the interface settings file's window_place \"{}\" has one of display_width and display_height without the other",
+                        entry.window
+                    )));
+                }
+            };
             let place = Place {
                 at: [entry.x, entry.y],
                 size: [entry.width, entry.height],
+                seen,
             };
             if !place.valid() {
                 return Err(EditError::new(format!(
@@ -437,6 +454,8 @@ impl UiSettings {
                     y: p.at[1],
                     width: p.size[0],
                     height: p.size[1],
+                    display_width: p.seen.map(|d| d[0]),
+                    display_height: p.seen.map(|d| d[1]),
                 })
                 .collect(),
             favourites: Some(self.favourites.names()),
@@ -511,19 +530,19 @@ mod tests {
     #[test]
     fn the_windows_and_groups_left_open_are_read_back_and_a_file_without_them_has_the_first_ones() {
         let first = UiSettings::parse("format = 1").unwrap();
-        assert!(first.windows.has(&WINDOWS, "browser"));
+        assert!(!first.windows.has(&WINDOWS, "browser"));
         assert!(!first.windows.has(&WINDOWS, "outliner"));
         assert!(first.shelf.has(&SHELF_GROUPS, "Edit"));
         let left = UiSettings {
             windows: first
                 .windows
-                .with(&WINDOWS, "browser", false)
+                .with(&WINDOWS, "browser", true)
                 .with(&WINDOWS, "rallies", true),
             shelf: first.shelf.with(&SHELF_GROUPS, "Edit", false),
             ..first
         };
         let back = UiSettings::parse(&left.to_text().unwrap()).unwrap();
-        assert!(!back.windows.has(&WINDOWS, "browser"));
+        assert!(back.windows.has(&WINDOWS, "browser"));
         assert!(back.windows.has(&WINDOWS, "rallies"));
         assert!(!back.shelf.has(&SHELF_GROUPS, "Edit"));
         assert_eq!(back, left);
@@ -560,6 +579,7 @@ mod tests {
                 Place {
                     at: [10.0, 20.0],
                     size: [300.0, 200.0],
+                    seen: Some([1920.0, 1080.0]),
                 },
             ),
             favourites: super::super::favourites::Favourites::read(Some(vec![
@@ -587,6 +607,10 @@ mod tests {
             ("format = 1\ninset_share = 0.9", "inset_share"),
             ("format = 1\ninset_corner = \"middle\"", "inset_corner"),
             ("format = 1\ntour_seen = 1", "boolean"),
+            (
+                "format = 1\n[[window_place]]\nwindow = \"item\"\nx = 1.0\ny = 1.0\nwidth = 300.0\nheight = 300.0\ndisplay_width = 1920.0",
+                "without the other",
+            ),
         ] {
             let why = UiSettings::parse(text).unwrap_err().0;
             assert!(why.contains(word), "{text}: {why}");
@@ -599,6 +623,7 @@ mod tests {
         let kept = Place {
             at: [120.0, 64.0],
             size: [400.0, 300.0],
+            seen: None,
         };
         let settings = UiSettings {
             places: WindowPlaces::default().with("sections", kept),

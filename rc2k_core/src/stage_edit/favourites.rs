@@ -111,7 +111,11 @@ pub fn applies(cmd: Cmd, clicked: Clicked) -> bool {
         | Cmd::SectionHere
         | Cmd::BendRadius
         | Cmd::DeletePoints => &[LinePoint],
-        Cmd::TakeLineAway | Cmd::SelectWholeLine | Cmd::WallAlongRoad => &[Line],
+        Cmd::TakeLineAway
+        | Cmd::SelectWholeLine
+        | Cmd::WallAlongRoad
+        | Cmd::TieStartHere
+        | Cmd::TieEndHere => &[Line],
         Cmd::PlaceCar
         | Cmd::AddPaceNote
         | Cmd::StartRoad

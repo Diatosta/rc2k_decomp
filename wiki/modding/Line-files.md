@@ -24,8 +24,8 @@ height is 30000 mm, it must be 1 to 20000`).
 | `owned` | runs `[first, count]` | none | The added faces the line made. |
 | `hashes` | 8 hexadecimal digits for each owned face | none | The check number of each owned face, in order. |
 | `kept` | face numbers | none | Owned faces edited by hand and kept. |
-| `replaced` | face numbers of the stage's own file | none | Faces of the stage's file the line cut and took away. |
-| `pieces` | pairs `[face, cut face]` | none | Owned faces that are pieces of ground the line cut, each with the face of `replaced` it is a piece of. Taking the line away puts each cut face back, but keeps a face away, with all its pieces, when one of them was edited by hand. Each face must be owned and each cut face in `replaced`, once each; a list without it puts every cut face back. |
+| `replaced` | face numbers of the stage's own file | none | Faces of the stage's file the line cut and deleted. |
+| `pieces` | pairs `[face, cut face]` | none | Owned faces that are pieces of ground the line cut, each with the face of `replaced` it is a piece of. Deleting the line puts each cut face back, but keeps a face away, with all its pieces, when one of them was edited by hand. Each face must be owned and each cut face in `replaced`, once each; a list without it puts every cut face back. |
 | `made_for` | a number | none | A check number of the points and settings the faces were made from; the line is "built" while it matches. |
 | `built_from` | `{ points, road }` | none | A road line: what its stage was last made from. |
 | `tie` | a table, below | none | A wall or pole line tied to a road. |
@@ -123,7 +123,7 @@ more. The line itself holds what is the whole line's:
 | `section` | a section, below | none | Only on a road line with **no points**: its first section, which a first point would hold (with points it is refused: the first point holds it). |
 
 **The older shape.** A file written before every road line had a first section has the looks on the line: `road` and `verge` (looks),
-`half_width` (2000 to 10 000), `verge_width` (500 to 10 000), and `turns` and `fades` (as a section's). They are read as the road's first
+`half_width` (500 to 10 000), `verge_width` (500 to 10 000), and `turns` and `fades` (as a section's). They are read as the road's first
 section when the first point has none, so the line builds the same course, and as nothing when the first point has a section of its own (the
 road was made with that; the editor names the line). The four that were needed come together: some of them without the others refuse the file.
 The editor writes the new shape at its next save and says so; `made_for` is carried over, so a line that was applied stays applied.
@@ -142,7 +142,7 @@ The driver's right and left are as one drives along the line from its first poin
 | `road`, `verge` | a look | needed | The pictures from here on. |
 | `run` | a list of 0 to 7 texture numbers | none | More pictures for the road after `road`'s, laid one after another along the road (the road's face 1 from the section's start has `road`'s texture, face 2 the first of `run`, and so on, round again after the last). A line saved before the key existed has none, and a section with none lays `road`'s picture on every face as it always did. A longer list, or a 0 in it, refuses the file or the section. |
 | `drawn_edges` | `{ left, right }`, 0 to 40 each | none: measured at the next Apply | How much of the picture's width is an edge drawn in it (grass, dirt, a painted line), in percent, on the driver's left and right: `drawn_edges = { left = 19, right = 28 }`. At a junction the drawn edge goes round the corners and the mouth of a side road shows the road beside it. 0 on both sides: no drawn edge. |
-| `half_width`, `verge_width` | 2000 to 10 000, 500 to 10 000 | needed | Half the road's width and the verge's width from here on (the first section's are checked when the file is read). |
+| `half_width`, `verge_width` | 500 to 10 000, 500 to 10 000 | needed | Half the road's width and the verge's width from here on (the first section's are checked when the file is read). A half width under 2000 (a road narrower than 4 m) is refused by builds made before roads could be that narrow. |
 | `sidewalks` | a table | needed | The sidewalks, below. |
 | `ground_right`, `ground_left` | 0 to 48 000 | needed | The ground beyond the verge on the driver's right and left (0: none; 32 000 is the usual). |
 | `land_right`, `land_left` | `{ width }` or `{ height, from, ease, width }`, below | none: the land follows the road, 48 000 wide | The land beyond the verge on the driver's right and left from here on: following the road, or set to a height. Not written for a side that follows the road with the default width. |

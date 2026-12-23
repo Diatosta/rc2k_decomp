@@ -87,9 +87,7 @@ const TOPICS: [Topic; 28] = [
         name: "The windows",
         blocks: &[Block::Bullets(&[
             "The tool shelf on the left (T hides and shows it) has the tools, each with its key (1 Move, 2 New face, 3 New object, 4 Lines, 5 Sculpt), the edits, the view switches, and the mod to save into.",
-            "The Item panel on the right (N) has a build status line pinned at the top, with the Lines tool or in a mode whose course a program builds: up to date, changed and not applied, building (with how far it is), or failed with the reason. A long text is cut with dots; its hover has the whole.",
-            "Under it: what is open and selected, and the tool's buttons (Take away, Make the face, Apply).",
-            "Then the tool's options, the selection's coordinates, the picked face's properties, the textures and the stage.",
+            "The Item panel on the right (N) keeps the same rows at its top whatever is chosen, so no button slips from under the mouse: the build status (with the Lines tool, or in a mode whose course a program builds: up to date, changed and not applied, building with how far it is, failed with the reason, or, for a line just begun, Click the ground for the next point; a long text is cut with dots and is whole in its hover), what is chosen, the stage (with the unsaved mark), the tool's action row (Delete and Hide, Make the face, Apply and Delete the line, the Objects window, the stroke), and the tool's own row (Pick: faces or corners; New line: Road, Wall, Poles, Stream; the tool's short hint). Under them the tool's options, the selection's coordinates, the picked face's properties, the textures and the stage scroll; what comes and goes (a new road's junction offer, a line's attachments and joins, the build warnings) is at the panel's foot.",
             "In the Item panel the coordinates can be typed in place: a corner's x, y, z; for several corners their centre, and a change moves them all.",
             "The bar at the bottom says what was done or why it was refused, and the keys of the tool that is up.",
             "F1 (or the Help button) opens this window.",
@@ -103,17 +101,17 @@ const TOPICS: [Topic; 28] = [
             "A click without Shift or Ctrl picks that one item and lets go of the others.",
             "Shift+click adds to the selection.",
             "Ctrl+click picks a row: with a face (or, picking corners, a corner) picked, it picks every face (corner) on the shortest way to the one clicked over shared edges; Shift+Ctrl+click adds the row to the picks.",
-            "A drag draws a box that chooses every face (or corner) inside it that is not hidden behind others (Shift+drag adds, Ctrl+drag takes away).",
+            "A drag draws a box that chooses every face (or corner) inside it that is not hidden behind others (Shift+drag adds, Ctrl+drag lets go).",
             "Alt+click again at the same place picks the next face under the cursor (with Shift, it swaps only the face it leaves).",
-            "Tab switches between picking faces and corners; picking corners, Delete takes away the faces whose corners are all picked (a box round a sign takes its faces; a ground face with only some corners picked stays, and the status line says when no face has all its corners picked).",
+            "Tab switches between picking faces and corners; picking corners, Delete deletes the faces whose corners are all picked (a box round a sign takes its faces; a ground face with only some corners picked stays, and the status line says when no face has all its corners picked).",
             "In the outliner, Ctrl+click adds a face or an object to the picks (or lets it go).",
         ])],
     },
     Topic {
-        name: "Take away",
+        name: "Delete",
         blocks: &[Block::Bullets(&[
-            "With a face picked press Del (or the button) to take it away, again to put it back.",
-            "Objects taken away show when the stage is loaded again.",
+            "With a face picked press Del (or the button) to delete it, again to put it back.",
+            "Objects deleted show when the stage is loaded again.",
         ])],
     },
     Topic {
@@ -131,7 +129,7 @@ const TOPICS: [Topic; 28] = [
             Block::Heading("Pick and grab"),
             Block::Bullets(&[
                 "Pick faces or corners (Tab) switches between picking faces and corners. With corners picked, Extrude an edge, Merge corners and the Move tool work on the corners.",
-                "Take away (Del) takes the picked faces away; pressed again it puts them back.",
+                "Delete (Del) deletes the picked faces; pressed again it puts them back.",
                 "Select nothing (Alt+A) lets go of everything picked. Hide (H) hides the picked faces in the view only; Show hidden (Alt+H) shows them again.",
                 "Grab with the mouse (G): the picked faces follow the mouse. A click or Enter keeps the move; Escape or a right click cancels.",
                 "While grabbing, X, Y or Z locks the move to that axis; the same key again, or Shift with it, locks it to the plane without it. A typed number is the exact distance in metres.",
@@ -234,7 +232,7 @@ const TOPICS: [Topic; 28] = [
             Block::Bullets(&[
                 "In the New face tool a drag draws a box that chooses faces (the first lends its lights); only clicks add corners, as their order is the shape.",
                 "The status line at the bottom says what each click did, or why it was refused.",
-                "Undo (Ctrl+Z) takes a new face away whole.",
+                "Undo (Ctrl+Z) deletes a new face whole.",
             ]),
         ],
     },
@@ -260,7 +258,7 @@ const TOPICS: [Topic; 28] = [
                 "The object a click would pick is outlined in yellow under the cursor. Alt+click goes to what is behind.",
             ),
             Block::Text(
-                "G and Delete move and take it away, R and Shift + wheel turn it, R then X or Z tips it, R then S sizes it (or the Item panel's Lean, Lean heading and Size sliders), each one step of undo. The race draws an object and hits it as it stands: leant and sized.",
+                "G and Delete move and delete it, R and Shift + wheel turn it, R then X or Z tips it, R then S sizes it (or the Item panel's Lean, Lean heading and Size sliders), each one step of undo. The race draws an object and hits it as it stands: leant and sized.",
             ),
             Block::Keys(&[
                 (
@@ -309,7 +307,7 @@ const TOPICS: [Topic; 28] = [
             ),
             Block::Bullets(&[
                 "The Item panel's \"New line: Road | Wall | Poles | Stream\" buttons start a new line: the one pressed lets go of the chosen line and stays pressed until the next click places the new line's first point, wherever it lands (beside a road too, so a new road starts there instead of making the chosen one longer); Escape lets go of it. With a line chosen a click on the ground adds to that line. A stream is a channel cut into the ground along the line and laid with water; where it meets a road the road needs a ford.",
-                "A new road started within 30 m of a point of another road offers that point's junction (T, Fork, Crossroads) at the top of the Item panel, as the Point tab's junction palette does: pressing one places it there instead of the new road, its side road on the side you clicked.",
+                "A new road started within 30 m of a point of another road offers that point's junction (T, Fork, Crossroads) at the foot of the Item panel, as the Point tab's junction palette does: pressing one places it there instead of the new road, its side road on the side you clicked.",
                 "A click on any line's point or curve, or its row in the outliner (F4), chooses that line.",
                 "Walls and presets, and the road with its bends, junctions and fords, have topics of their own.",
                 "The status bar's right end tells the height under the mouse in every tool, and a chosen road point's height and width.",
@@ -328,7 +326,7 @@ const TOPICS: [Topic; 28] = [
                     "G",
                     "grabs the chosen points, which follow the mouse over the ground. X, Y, Z lock the move to that axis (the same key again, or Shift+key: the plane without it); a typed number is the distance in metres; Ctrl rounds to the step. Click or Enter keeps it, Escape or a right click cancels. Y sets the points' fixed height, so it raises or lowers a road",
                 ),
-                ("Del", "takes the chosen points away"),
+                ("Del", "deletes the chosen points"),
                 ("Enter", "applies the line (builds its faces)"),
                 (
                     "Escape",
@@ -367,9 +365,10 @@ const TOPICS: [Topic; 28] = [
             Block::Bullets(&[
                 "\"Along the road\" sets the road, its side or both sides, the stretch of road or the whole road, and the distance from its edge (from its sidewalk's outer edge where it has one).",
                 "A road line's right-click menu has \"Wall along this road\": a new wall tied along all of it, on the side clicked.",
-                "Three green circles on the road drag the start, the end and the distance.",
+                "Three green circles on the road drag the start, the end and the distance, each with its metres; the line's own points near an end drag that end, and G takes the end nearer the mouse. Go to puts the camera at an end.",
+                "Right-click a tied line, or its road while the line is chosen: \"Start the line here\" or \"End the line here\". An end put in a junction's opening goes to its nearer edge.",
                 "When the road is applied again the line is made again along it: moved sideways or up, the wall goes with it.",
-                "The line is cut where another road meets its road and at a ford: it stops short of them and goes on beyond.",
+                "The line is cut where another road leaves its road on its side and at a ford: it stops where the corner begins to turn, or goes round the corners when that is ticked.",
                 "Untie lets the points stay where they are, as a line of its own.",
             ]),
         ],
@@ -480,7 +479,7 @@ const TOPICS: [Topic; 28] = [
             ),
             Block::Heading("Sections"),
             Block::Text(
-                "Every road line has a first section, at point 1, holding its looks: the Section tab shows it with point 1 chosen (it cannot be removed).",
+                "Every road line has a first section, at point 1, holding its looks: the Section tab shows it with point 1 chosen (it cannot be deleted).",
             ),
             Block::Text(
                 "Choose one point and \"Start a section here\": from there until the next section the road has its own looks, widths and sidewalks (none, left, right or both, with a kerb height, a width and a picture).",
@@ -572,7 +571,7 @@ const TOPICS: [Topic; 28] = [
         name: "Textures",
         blocks: &[
             Block::Bullets(&[
-                "The Textures window (K) is a grid of every texture of the game and the enabled mods, docked under the view; the Item panel's Textures section shows the picked face's pictures.",
+                "The Textures window (K) is a grid of every texture of the game and the enabled mods, docked under the view (closed at first: K or its button opens it); the Item panel's Textures section shows the picked face's pictures.",
                 "Filter the grid, size it, hover a texture for where it comes from.",
                 "Click a texture to put it on the selected faces; star it as a favourite; right-click it to add it to a collection.",
                 "A stage of a mod may add textures of other stages (a click does it) or of your own pictures.",
@@ -589,7 +588,7 @@ const TOPICS: [Topic; 28] = [
             Block::Heading("The picture over a face's own"),
             Block::Bullets(&[
                 "\"A texture of the list is put on\" chooses which picture a click sets: \"Face's picture\" (the face's own) or \"Picture over it\" (the second picture, laid over the first).",
-                "The section shows the face's two pictures in two boxes (crossed when none) and always offers the picture over's opacity at the picked corners (greyed while the picked face has none): a slider with Set (0 clear, 255 full), \"Fade along the picked corners\" (0 at the first corner picked, full at the last) and \"Remove picture over it\".",
+                "The section shows the face's two pictures in two boxes (crossed when none) and always offers the picture over's opacity at the picked corners (greyed while the picked face has none): a slider with Set (0 clear, 255 full), \"Fade along the picked corners\" (0 at the first corner picked, full at the last) and \"Delete picture over it\".",
                 "Tab picks corners; with faces selected, every corner of them is meant.",
             ]),
         ],
@@ -711,7 +710,7 @@ const TOPICS: [Topic; 28] = [
                 ),
                 (
                     "Drag a box",
-                    "chooses what is inside (Shift adds, Ctrl takes away)",
+                    "chooses what is inside (Shift adds, Ctrl lets go)",
                 ),
                 (
                     "Alt+click",
@@ -772,11 +771,11 @@ const TOPICS: [Topic; 28] = [
                 "Collapse the faces (Edit section) collapses the shorter edges of a strip of picked faces.",
             ),
             Block::Text(
-                "Both ask where the corners meet (onto one row, the top or bottom, or the middle), take away the faces left with no area and are one undo step. Hover the button or an entry to see the pairs as lines.",
+                "Both ask where the corners meet (onto one row, the top or bottom, or the middle), delete the faces left with no area and are one undo step. Hover the button or an entry to see the pairs as lines.",
             ),
             Block::Heading("New faces"),
             Block::Text(
-                "Pick the tool, click the ground for each corner, then make it (Enter); undo takes it away again. Taking an object away shows after the stage is loaded again.",
+                "Pick the tool, click the ground for each corner, then make it (Enter); undo deletes it again. Deleting an object shows after the stage is loaded again.",
             ),
             Block::Heading("New objects (key 3), Lines (key 4)"),
             Block::Text(
@@ -804,7 +803,7 @@ const TOPICS: [Topic; 28] = [
                 "A right click on a face that is not selected picks it first (the Move tool); on a selected face the selection stays.",
                 "In the Lines tool the menu is about the line.",
                 "On a point (it is chosen; the chosen points stay when it is among them): Split here, Start line here, Finish line here; T junction, left, T junction, right, Fork, left, Fork, right, Crossroads, Square corner, left, Square corner, right; Start a side road here; Start a section here; Bend radius of the point; Delete the point; the point's box (F2).",
-                "On a line's curve (that line is chosen): Join these lines, Reverse the race direction, Apply the line, Take the line away, Select the whole line.",
+                "On a line's curve (that line is chosen): Join these lines, Reverse the race direction, Apply the line, Delete the line, Select the whole line.",
                 "On the ground: a new road, wall, pole or stream line started there.",
                 "A line that cannot be done is greyed, with the reason in its hover. Favourites about a line's point come first.",
                 "Holding the right button and moving the mouse more than 4 pixels (at the usual text size; it grows with the text) turns the camera as before; the menu does not open then.",
@@ -861,7 +860,7 @@ const TOPICS: [Topic; 28] = [
                 "A stage has at most 16 timed places: the start, the splits and the finish.",
                 "Preview before Apply draws a see-through picture of the road, its kerbs and sidewalks, the verges and the ground beside them as Apply would make them. It follows the line when a point is let go.",
                 "The status line at the top of the Item panel says how far the preview's build is and why it cannot be made, with a Show the problem button when the refusal has a place.",
-                "Gates stands the game's own posts each side of the road at the start line, at every split and at the finish line, as its stages have them. Apply puts them again where the timed places are; one you move or take away stays as you left it.",
+                "Gates stands the game's own posts each side of the road at the start line, at every split and at the finish line, as its stages have them. Apply puts them again where the timed places are; one you move or delete stays as you left it.",
                 "The Point tab of the line's first and last points has the end's own Kerb radius and Junction blend.",
                 "Kerb radius (a secondary road's ends) rounds the corners where that end meets another road: 0 is sharp, 60 m the most, 3 m unless set. A radius the roads' edges have no room for is made smaller.",
                 "Junction blend is the metres over which the road eases into a junction at that end (8 m unless set). The longer of a road's two is also the room kept between two near junctions on a bent road.",
@@ -899,7 +898,7 @@ const TOPICS: [Topic; 28] = [
             ("Right stick", "turns"),
             ("Triggers", "go down / up"),
             ("A", "picks at the cross"),
-            ("B", "takes away"),
+            ("B", "deletes"),
             ("X", "next face"),
             ("Y", "faces / corner (or makes the new face)"),
             ("Shoulders", "undo / redo"),
@@ -970,13 +969,13 @@ const TOPICS: [Topic; 28] = [
                 "A tab for each direction of the route. A direction the file does not list keeps the course's own calls; \"Give it calls of its own\" lists it (empty: the co-driver is silent).",
                 "Each row: the note's place in metres from the start line (and its end), what the co-driver says (the distance word, or \"into\" when it is joined to the note before), the HUD sign, the grade the game gives an auto corner (the turn and the length it is measured over) and where the call is heard.",
                 "Grades are the game's: 1 is the gentlest, 5 the sharpest.",
-                "A red row is a note the game would refuse (the reason on hover; saving waits) or one whose road point was taken away (it stays at its metres until moved).",
+                "A red row is a note the game would refuse (the reason on hover; saving waits) or one whose road point was deleted (it stays at its metres until moved).",
             ]),
             Block::Heading("A note"),
             Block::Bullets(&[
                 "Click a row (or its mark in the view) to select it. Its start and end are typed, or picked on the route; moving the start moves the end with it.",
                 "Call and the words after it are chosen from the game's recordings only; Long is for a graded corner; Said apart keeps the next note from being joined with \"into\".",
-                "Play says the call as the race does; Show puts the camera behind the note; Delete takes it away.",
+                "Play says the call as the race does; Show puts the camera behind the note; Delete deletes it.",
                 "Add a note: type its place, press Here (the checkpoint nearest the camera) or Pick on the route, choose the call and press Add the note. Ctrl+Space \"Add a pace note here\" adds an auto corner at the camera.",
             ]),
             Block::Heading("In the view"),

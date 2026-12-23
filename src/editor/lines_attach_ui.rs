@@ -92,7 +92,7 @@ pub(super) fn buttons(ui: &Ui, editor: &mut Editor, line: &Line) {
                 .session
                 .line(a.road)
                 .map_or_else(|| format!("Road line {}", a.road), Line::label);
-            ui.text(format!(
+            ui.text_wrapped(format!(
                 "Its {name} is attached to {host} (its height follows it)"
             ));
             let mut number = a.point as i32 + 1;

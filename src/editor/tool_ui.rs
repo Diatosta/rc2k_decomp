@@ -4,7 +4,7 @@
 use super::browser::surface_words;
 use super::panel::{make_new, units_text};
 use super::state::{Editor, Tool};
-use crate::platform::ffi::imgui::ui::Ui;
+use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, StyleColor, Ui};
 use rc2k_core::stage_edit::build::Corner;
 use rc2k_core::stage_edit::thick_wall::Stands;
 
@@ -60,18 +60,6 @@ fn new_look_copy(ui: &Ui, editor: &mut Editor) {
 
 /// The new-face tool's part of the window.
 fn face_tool(ui: &Ui, editor: &mut Editor) {
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        super::hint::note(
-            ui,
-            "Choose a texture, click the corners, close the face (Enter).",
-            "1. Choose a texture (in the Textures window). 2. Click the ground for each corner in turn, round the edge. 3. Click the \
-             first corner again to close the face (three corners make a triangle), or press Enter or Make the face. A corner \
-             within a unit of a point the stage has joins it; the first face selected lends its lights. Over empty space a \
-             corner lands on a corner or edge a few pixels from the mouse, else on the plane of the corners picked (with \
-             fewer than three, the level of the last); a ring marks where.",
-        );
-    }
     new_look_ui(ui, editor);
     for (k, corner) in editor.new_corners.iter().enumerate() {
         ui.text(match corner {
@@ -81,15 +69,62 @@ fn face_tool(ui: &Ui, editor: &mut Editor) {
     }
 }
 
-/// The new-face tool's action row, pinned at the top of the Item panel.
+/// The New face tool's own row of the Item panel's fixed top: how a face is made.
+pub(super) fn face_row(ui: &Ui, _editor: &mut Editor) {
+    super::hint::note_line(
+        ui,
+        "Choose a texture, click the corners, close the face (Enter).",
+        "1. Choose a texture (in the Textures window). 2. Click the ground for each corner in turn, round the edge. 3. Click the \
+         first corner again to close the face (three corners make a triangle), or press Enter or Make the face. A corner \
+         within a unit of a point the stage has joins it; the first face selected lends its lights. Over empty space a \
+         corner lands on a corner or edge a few pixels from the mouse, else on the plane of the corners picked (with \
+         fewer than three, the level of the last); a ring marks where.",
+    );
+}
+
+/// The New object tool's action row of the Item panel's fixed top: the Objects window, where the
+/// object to put down is chosen.
+pub(super) fn object_actions(ui: &Ui, editor: &mut Editor) {
+    let open = editor.objects_window.open;
+    let lit = open.then(|| ui.push_style_color(StyleColor::Button, super::layout::LIT));
+    if ui.button("Objects window") {
+        editor.objects_window.open = !open;
+    }
+    drop(lit);
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "Opens or closes the list of objects to choose from (any stage's).",
+        );
+    }
+}
+
+/// The New object tool's own row of the Item panel's fixed top: how an object is put down.
+pub(super) fn object_row(ui: &Ui, _editor: &mut Editor) {
+    super::hint::note_line(
+        ui,
+        "Choose an object, turn it, click the ground.",
+        "1. Choose an object in the Objects window (any stage's). 2. Turn it: the slider, R and the mouse (Enter or a click keeps \
+         it, Esc gives it back, type degrees), or Shift and the wheel; R then X or Z tips it about that axis, R then S sizes \
+         it (type how many times the model), or the Lean and Size sliders (a new object starts at its kind's usual size). \
+         3. Click the ground: the object stands on the face under the click. Ctrl+Z takes it back.",
+    );
+}
+
+/// The new-face tool's action row of the Item panel's fixed top.
 pub(super) fn face_actions(ui: &Ui, editor: &mut Editor) {
+    use super::layout::{row_button, row_widths};
     let count = editor.new_corners.len();
-    if ui.button("Make the face (Enter)") {
+    let labels = ["Make the face (Enter)", "Last corner back", "Clear"];
+    let widths = row_widths(ui, &labels);
+    if row_button(ui, 0, widths[0], labels[0]) {
         make_new(editor);
     }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "Makes the face of the corners picked (Enter).");
+    }
     let _off = ui.begin_disabled_with_cond(count == 0);
-    ui.same_line();
-    if ui.button("Last corner back") {
+    if row_button(ui, 1, widths[1], labels[1]) {
         editor.new_corners.pop();
         editor.refusal = None;
         editor.message = format!(
@@ -97,11 +132,16 @@ pub(super) fn face_actions(ui: &Ui, editor: &mut Editor) {
             super::words::count(editor.new_corners.len(), "corner")
         );
     }
-    ui.same_line();
-    if ui.button("Clear") {
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, "Takes the last corner picked back.");
+    }
+    if row_button(ui, 2, widths[2], labels[2]) {
         editor.new_corners.clear();
         editor.refusal = None;
         editor.message = "the corners are cleared".to_owned();
+    }
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        super::hint::tip(ui, "Lets go of every corner picked.");
     }
 }
 
@@ -109,17 +149,6 @@ pub(super) fn face_actions(ui: &Ui, editor: &mut Editor) {
 /// turned.
 fn object_tool(ui: &Ui, editor: &mut Editor) {
     use super::objects::{DEGREES_PER_NOTCH, kinds_here};
-    {
-        let _wrap = ui.push_text_wrap_pos(0.0);
-        super::hint::note(
-            ui,
-            "Choose an object, turn it, click the ground.",
-            "1. Choose an object in the Objects window (any stage's). 2. Turn it: the slider, R and the mouse (Enter or a click keeps \
-             it, Esc gives it back, type degrees), or Shift and the wheel; R then X or Z tips it about that axis, R then S sizes \
-             it (type how many times the model), or the Lean and Size sliders (a new object starts at its kind's usual size). \
-             3. Click the ground: the object stands on the face under the click. Ctrl+Z takes it back.",
-        );
-    }
     editor.objects.catalogue.step();
     if let Some(progress) = editor.objects.catalogue.progress() {
         ui.text(progress);

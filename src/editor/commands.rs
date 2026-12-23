@@ -392,7 +392,9 @@ pub(super) fn run(editor: &mut Editor, cmd: Cmd) {
         | Cmd::DeletePoints
         | Cmd::TakeLineAway
         | Cmd::SelectWholeLine
-        | Cmd::WallAlongRoad => {}
+        | Cmd::WallAlongRoad
+        | Cmd::TieStartHere
+        | Cmd::TieEndHere => {}
         // The picture ops were done above.
         Cmd::LayFromAbove
         | Cmd::LayAlong

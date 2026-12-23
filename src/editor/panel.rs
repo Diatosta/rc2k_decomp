@@ -12,7 +12,7 @@ use super::state::{
     Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, SPEEDS, StageTarget, Target, Tool,
 };
 use crate::owners::Owners;
-use crate::platform::ffi::imgui::ui::{MouseButton, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, MouseButton, Ui, WindowFlags};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::dropper::Parts;
@@ -87,7 +87,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.course_changed();
             editor.message = format!(
                 "face {face} {}",
-                if removed { "taken away" } else { "put back" }
+                if removed { "deleted" } else { "put back" }
             );
         }
         Some(Changed::Faces { faces, removed }) => {
@@ -96,7 +96,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.message = format!(
                 "{} {}",
                 super::words::count(faces.len(), "face"),
-                if removed { "taken away" } else { "put back" }
+                if removed { "deleted" } else { "put back" }
             );
         }
         Some(Changed::Points(points)) => {
@@ -135,7 +135,7 @@ pub(super) fn said(editor: &mut Editor, did: Option<Changed>, nothing: &str) {
             editor.course_changed();
             editor.keep_corner_picks();
             editor.message = format!(
-                "{} moved, faces taken away or put back",
+                "{} moved, faces deleted or put back",
                 super::words::count(points.len(), "point")
             );
         }
@@ -168,7 +168,7 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         let mut drawn = faces.clone();
         if super::host_edits::takes_objects(editor) {
             // Too many objects refuse the whole step, the faces with them.
-            if super::host_edits::objects_refused(editor, &faces, "taken away") {
+            if super::host_edits::objects_refused(editor, &faces, "deleted") {
                 return;
             }
             super::host_edits::take_away_objects(editor, &faces);
@@ -179,7 +179,7 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
         }
         // The program's own reply replaces this when it comes.
         editor.message = format!(
-            "{} taken away, told to the mode",
+            "{} deleted, told to the mode",
             super::words::count(faces.len(), "face")
         );
         return;
@@ -198,30 +198,38 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
     let nothing = if all_away {
         "nothing to put back"
     } else {
-        "only drawn faces and objects are taken away"
+        "only drawn faces and objects are deleted"
     };
     said(editor, did, nothing);
 }
 
 /// The faces taken away, under the view's tick: how many, and a button to the outliner's group of
-/// them (a click there picks one; Put back (Del) then brings it back).
+/// them (a click there picks one; Put back (Del) then brings it back). The button is always there,
+/// greyed while none is taken away, so the rows under it never move.
 pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
     let listed = rc2k_core::stage_edit::pick::taken_away_listed(
         editor.session.list().removed.keys().copied(),
         editor.image.faces.len(),
     );
-    if listed.is_empty() {
-        return;
-    }
-    if ui.button(format!("Taken away ({}) (F4)", listed.len())) {
+    let none = listed.is_empty();
+    let pressed = {
+        let _off = ui.begin_disabled_with_cond(none);
+        ui.button_with_size(
+            format!("Deleted ({}) (F4)", listed.len()),
+            [ui.content_region_avail()[0], 0.0],
+        )
+    };
+    if pressed {
         editor
             .outliner
             .show(rc2k_core::stage_edit::outline::GroupId::TakenAway);
     }
-    if ui.is_item_hovered() {
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         super::hint::tip(
             ui,
-            if editor.mode_takes(HostEdits::HIDE) {
+            if none {
+                "No face is deleted: the faces deleted are listed here"
+            } else if editor.mode_takes(HostEdits::HIDE) {
                 "The outliner lists them: click one to pick it (the mode's entries took them: delete the entry to bring one back)"
             } else {
                 "The outliner lists them: click one to pick it, then Put back (Del)"
@@ -397,12 +405,24 @@ fn step_stage(editor: &mut Editor, redo: bool) -> bool {
     // What is picked, named before the step: faces the step takes off are found again by their
     // places (a cut taken back picks the face it was cut from, a cut done again its pieces).
     let names = editor.pick_names().made_from(editor.image.faces.len());
+    let lines_before = editor.session.lines().to_vec();
     let did = if redo {
         editor.session.redo(&mut editor.image)
     } else {
         editor.session.undo(&mut editor.image)
     };
     let did_any = did.is_some();
+    // A step of the lines is named by what it changed (the change done, also when it is undone).
+    let lines_step = (did == Some(Changed::Lines))
+        .then(|| {
+            let (from, to) = if redo {
+                (lines_before.as_slice(), editor.session.lines())
+            } else {
+                (editor.session.lines(), lines_before.as_slice())
+            };
+            rc2k_core::stage_edit::lines_said::changed(from, to)
+        })
+        .flatten();
     let renumbered = matches!(did, Some(Changed::Structure | Changed::Reshaped(_)));
     said(editor, did, "nothing to undo");
     if renumbered {
@@ -417,6 +437,9 @@ fn step_stage(editor: &mut Editor, redo: bool) -> bool {
         if let Some(note) = editor.refind_picks(&names, &|face| kept.get(&face).copied()) {
             editor.message = format!("{}; {note}", editor.message);
         }
+    }
+    if let Some(what) = lines_step {
+        editor.message = format!("{what} (Apply builds the line)");
     }
     if did_any {
         editor.message = format!(
@@ -645,7 +668,7 @@ pub(super) fn put_stage(
     // The sections and the pace notes are checked before anything is written.
     let sections = super::sections_ui::plan(editor)?;
     let pace = super::pace_notes::plan(editor, name, &file)?;
-    let details = super::details_ui::details_of(editor)?;
+    let (details, left_out) = super::details_ui::details_to_save(editor, &file)?;
     let done = save::save_stage(
         &editor.mod_id,
         name,
@@ -670,6 +693,14 @@ pub(super) fn put_stage(
     editor.rebase_lines = lines;
     editor.keep_message = true;
     let mut done = done;
+    if let Some(left) = left_out {
+        done = format!("{done}; the splits changed: {}", left.text());
+    }
+    if editor.details.times_left_out.take().is_some() {
+        done = format!(
+            "{done}; saved without the per-place times left out when the mod was read (made for other splits): time the stage again"
+        );
+    }
     for line in [
         super::sections_ui::commit(editor, Some(name), sections)?,
         super::pace_notes::commit(editor, name, pace)?,
@@ -1607,7 +1638,7 @@ fn merged_rungs(editor: &mut Editor, what: &str, at: Place, rungs: Vec<[Point; 2
             editor.keep_corner_picks();
             editor.refusal = None;
             editor.message = format!(
-                "{what}: {pairs} place(s), {away} face(s) taken away ({})",
+                "{what}: {pairs} place(s), {away} face(s) deleted ({})",
                 at.name()
             );
         }
@@ -1810,11 +1841,22 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         }
         return;
     }
-    if editor.lines.drag.is_some() {
+    if super::lines_tie_ui::grabbed(editor) {
+        // A handle G took: it follows the mouse, a click keeps it, the right button gives it back.
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            super::lines::cancel(editor);
+        } else if ui.is_mouse_clicked(MouseButton::Left) {
+            super::lines::release(editor);
+        } else {
+            super::lines::follow(editor, screen, at, ui.io().key_ctrl());
+        }
+        return;
+    }
+    if super::lines::dragging(editor) {
         if ui.is_mouse_clicked(MouseButton::Right) {
             super::lines::cancel(editor);
         } else if ui.is_mouse_down(MouseButton::Left) {
-            super::lines::follow(editor, screen, at);
+            super::lines::follow(editor, screen, at, ui.io().key_ctrl());
         } else {
             super::lines::release(editor);
         }

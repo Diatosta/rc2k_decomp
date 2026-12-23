@@ -32,8 +32,6 @@ use rc2k_program::editor::ops::{Op, Selection};
 use rc2k_program::editor::query::SelectionRecord;
 use std::sync::Arc;
 
-/// The colour of a line about what the mod did.
-const NOTE: [f32; 4] = [0.75, 0.95, 0.8, 1.0];
 /// How far from a place the camera is put to look at it, in units, and how far down it looks.
 const LOOK_DISTANCE: f64 = 14.0;
 const LOOK_PITCH: f64 = -0.55;
@@ -1228,31 +1226,33 @@ pub(super) fn tool_line(editor: &Editor) -> String {
     )
 }
 
-/// The N panel's part for the tool that is up: its name and hint.
+/// The N panel's part for the tool that is up: whose tool it is (its hint is in the panel's fixed
+/// row, `tool_row`).
 pub(super) fn tool_options(ui: &Ui, editor: &Editor) {
     let Some(open) = &editor.modes.open else {
         return;
     };
-    let Some(tool) = open.tool.and_then(|n| open.spec.tools.get(n)) else {
+    ui.text_disabled(format!("A tool of {}.", open.mod_name));
+}
+
+/// The mode's tool's own row of the Item panel's fixed top: the first sentence of its hint, all of
+/// it in the hover.
+pub(super) fn tool_row(ui: &Ui, editor: &mut Editor) {
+    let Some(open) = &editor.modes.open else {
+        ui.text_disabled("No mode is open");
         return;
     };
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    // The first line or sentence of the mod's hint stays in the panel, all of it is on the hover.
+    let Some(tool) = open.tool.and_then(|n| open.spec.tools.get(n)) else {
+        ui.text_disabled(super::layout::fitted(
+            ui,
+            "No tool of the mode is up: choose one in the shelf's Mod modes",
+            ui.content_region_avail()[0],
+        ));
+        return;
+    };
     let first = tool.hint.lines().next().unwrap_or_default();
     let short = first.find(". ").map_or(first, |end| &first[..=end]);
-    let cut = short.len() < tool.hint.trim_end().len();
-    ui.text_colored(
-        NOTE,
-        if cut {
-            format!("{short} (?)")
-        } else {
-            short.to_owned()
-        },
-    );
-    if cut && ui.is_item_hovered() {
-        super::hint::tip(ui, &tool.hint);
-    }
-    ui.text_disabled(format!("A tool of {}.", open.mod_name));
+    super::hint::note_line(ui, short, &tool.hint);
 }
 
 /// The name the Item panel gives the tool that is up.

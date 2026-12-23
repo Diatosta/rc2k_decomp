@@ -335,6 +335,24 @@ impl rc2k_core::stage_edit::apply_history::Weigh for KeptStage {
     }
 }
 
+/// The stage a road line's Apply made (`road_apply::settle`), for the editor to go on from: its
+/// course with the lines' faces, the edits that make them (no step to undo), what the course
+/// carries, and the record of what the road lines laid.
+pub struct NewStage {
+    pub image: CourseImage,
+    pub session: Session,
+    pub extras: rc2k_core::race::extended_course::Extras,
+    pub laid: Option<Vec<u8>>,
+    /// The stage's lines are kept beside the course: the scene is made from the image, else from
+    /// `file`.
+    pub from_lines: bool,
+    /// The new course file as the roads made it.
+    pub file: Vec<u8>,
+    /// The last of the stage's other lines that could not be built again, and why: the Item
+    /// panel's bar says it for that line.
+    pub refused: Option<(u32, String)>,
+}
+
 /// The stage being edited.
 pub struct Editor {
     /// The game's stage the scene is of: for a stage of a mod, its base stage.
@@ -359,9 +377,8 @@ pub struct Editor {
     /// The stage the editor is to go on from as it was kept (a road line's Apply taken back or done
     /// again), with its history of edits.
     pub rebase_kept: Option<Box<KeptStage>>,
-    /// The course `rebase` holds is a road line's Apply: the stage's steps before it stay on the
-    /// editor's timeline (they are undone once the Apply is taken back).
-    pub rebase_after_apply: bool,
+    /// The stage a road line's Apply made, which the editor is to go on from.
+    pub new_stage: Option<Box<NewStage>>,
     /// The knife being drawn (Shift+K), and the cut it asked for, made where the course's texture
     /// records can be read.
     pub knife: Option<super::knife_ui::Knife>,
@@ -383,8 +400,6 @@ pub struct Editor {
     /// The stage whose lines on the disk could not be opened (they are the player's work and are
     /// never written over or taken away while they are unread).
     pub lines_unread: Option<String>,
-    /// Lines to apply again once the stage rebuilt by the road line is the editor's course.
-    pub reapply_lines: Vec<u32>,
     /// The stage as it was before each road line Apply that is still to be undone, and as it was
     /// after the ones undone (to redo), within a budget of bytes: the oldest are let go, and said.
     pub apply_history: rc2k_core::stage_edit::apply_history::History<KeptStage>,
@@ -733,13 +748,19 @@ pub struct Panels {
     pub pace_at: super::float::Float,
     pub objects_at: super::float::Float,
     pub messages_at: super::float::Float,
+    /// The height the foot of the Item panel (what comes and goes under its fixed rows) took the
+    /// frame before: the room kept for it under the panel's body.
+    pub item_foot: f32,
+    /// The bottom of the steps strip over the view this frame (0 while it is not drawn): windows
+    /// that open at the top of the view start under it.
+    pub strip_bottom: f32,
 }
 
 impl Default for Panels {
     fn default() -> Self {
         Self {
             item: true,
-            browser: true,
+            browser: false,
             shelf: true,
             help: false,
             help_topic: 0,
@@ -757,6 +778,8 @@ impl Default for Panels {
             pace_at: Default::default(),
             objects_at: Default::default(),
             messages_at: Default::default(),
+            item_foot: 0.0,
+            strip_bottom: 0.0,
         }
     }
 }
@@ -913,11 +936,10 @@ impl Editor {
         }
     }
 
-    /// Whether the stage is being made again: a course to go on from is waiting for the run loop, or
-    /// the lines a road line's Apply left to build again are not built yet. Undo and redo of an
-    /// Apply wait for it.
+    /// Whether the stage is being made again: a course or a stage to go on from is waiting for the
+    /// run loop. Undo and redo of an Apply wait for it.
     pub fn remaking(&self) -> bool {
-        self.rebase.is_some() || self.rebase_kept.is_some() || !self.reapply_lines.is_empty()
+        self.rebase.is_some() || self.rebase_kept.is_some() || self.new_stage.is_some()
     }
 
     /// What the course open is called in the panels' lines: its stage ("Stage 41 Clocaenog Mid"),
@@ -1033,19 +1055,18 @@ impl Editor {
     pub fn texture_entries(
         &self,
     ) -> impl Iterator<Item = (u32, Option<rc2k_core::stage_edit::placement::Record>)> + '_ {
-        let own = |t: &rc2k_core::race::extended_course::ExtraTexture| {
-            (t.kind, t.record.as_deref().copied())
-        };
-        // A game stage's edit list has textures of its own, after the extras.
-        let listed = matches!(self.target, Target::Edits)
-            .then(|| self.session.list().textures.iter().map(own))
-            .into_iter()
-            .flatten();
-        self.base_table
-            .iter()
-            .map(|&kind| (kind, None))
-            .chain(self.extras.textures.iter().map(own))
-            .chain(listed)
+        self.tables().texture_entries(self.session.list())
+    }
+
+    /// The stage's tables beside its course and its edits, as a line is built against them.
+    pub fn tables(&self) -> rc2k_core::stage_edit::line_tool::other_lines::StageTables<'_> {
+        rc2k_core::stage_edit::line_tool::other_lines::StageTables {
+            base: &self.base_table,
+            extras: &self.extras,
+            prefs: &self.prefs_bytes,
+            edits: matches!(self.target, Target::Edits),
+            program: self.program.is_some(),
+        }
     }
 
     /// What an extended course carries: the extra textures, with the pictures their kinds name. A
@@ -1060,40 +1081,7 @@ impl Editor {
     /// `extras_to_save` with the added models and pictures as the game's numbers for them now (what
     /// the scene is made from; never written to a file).
     pub fn extras_with_numbers(&self) -> rc2k_core::race::extended_course::Extras {
-        let mut extras = self.extras.clone();
-        if matches!(self.target, Target::Edits) {
-            extras
-                .textures
-                .extend(self.session.list().textures.iter().cloned());
-        }
-        if self.program.is_none() {
-            // The textures' pictures, and those the file had for objects.
-            let mut pictures = extras.pictures_of_kinds();
-            for &p in &extras.pictures {
-                if !pictures.contains(&p) {
-                    pictures.push(p);
-                }
-            }
-            extras.pictures = pictures;
-        }
-        for &p in &self.session.list().object_pictures {
-            if !extras.pictures.contains(&p) {
-                extras.pictures.push(p);
-            }
-        }
-        // The object slots and skins the session sets are the file's too.
-        let own = self.session.list().extras();
-        for (slot, kind) in own.object_slots {
-            if !extras.object_slots.iter().any(|&(s, _)| s == slot) {
-                extras.object_slots.push((slot, kind));
-            }
-        }
-        for (texture_kind, picture) in own.skins {
-            if !extras.skins.iter().any(|&(k, _)| k == texture_kind) {
-                extras.skins.push((texture_kind, picture));
-            }
-        }
-        extras
+        self.tables().extras_with_numbers(self.session.list())
     }
 
     /// The object slots and skins the scene's file carries for the session's own edits taken out of

@@ -156,7 +156,7 @@ fn groups(editor: &Editor) -> Vec<Group> {
     ));
     groups.push(Group::new(
         GroupId::TakenAway,
-        "Faces taken away",
+        "Deleted faces",
         taken_away_listed(
             editor.session.list().removed.keys().copied(),
             editor.image.faces.len(),
@@ -366,7 +366,7 @@ pub(super) fn body(ui: &Ui, editor: &mut Editor) {
         .build(ui, || {
             if rows.is_empty() {
                 ui.text_disabled(if editor.outliner.filter.trim().is_empty() {
-                    "Nothing made yet: lines, objects, reference pictures and the faces taken away are listed here."
+                    "Nothing made yet: lines, objects, reference pictures and the faces deleted are listed here."
                 } else {
                     "Nothing has that name."
                 });
@@ -672,7 +672,7 @@ fn choose(editor: &mut Editor, item: ItemId, add: bool) {
             pick_face(editor, face);
             super::run::look_at_face(editor, face);
             editor.message = if editor.session.is_removed(face) {
-                format!("face {face}: taken away")
+                format!("face {face}: deleted")
             } else {
                 format!("face {face}")
             };

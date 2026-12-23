@@ -232,7 +232,7 @@ pub fn save(list: &EditList, mod_id: &str) -> Result<String, String> {
         .map_err(|e| format!("{}: {e}", file.display()))?;
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!(
-        "saved the edits of stage {} in mods/{id}: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed{}",
+        "saved the edits of stage {} in mods/{id}: {} face(s) deleted, {} point(s) moved, {} face(s) and {} point(s) added, {} look(s) changed{}",
         super::words::stage(list.stage),
         list.removed.len(),
         list.moved.len(),
@@ -269,6 +269,7 @@ pub fn save_stage(
     if let Some(why) = course_problem(course) {
         return Err(why);
     }
+    clocks_problem(details, course)?;
     let Opened { folder, made, .. } = open_mod(mod_id)?;
     let stage_folder = folder.join("stages").join(name);
     if new && stage_folder.exists() {
@@ -387,18 +388,49 @@ pub struct StageFiles<'a> {
     pub details: &'a StageDetails,
 }
 
+/// The reason the game would refuse the stage for its clocks (`details`' times, arcade clock and
+/// measured runs against the timed places of `course`), as the mods' check says it: a save never
+/// writes a stage the game then refuses.
+fn clocks_problem(details: &StageDetails, course: &[u8]) -> Result<(), String> {
+    match rc2k_core::mods::stage_timing::problem(details, course) {
+        Some(why) => Err(format!(
+            "the game would refuse the stage ({}: {why})",
+            stage::MANIFEST
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The course of the stage `name` of the mod `mod_id` as it is saved.
+pub fn saved_course(mod_id: &str, name: &str) -> Result<Vec<u8>, String> {
+    let file = mods_root()?
+        .join(mod_id.trim())
+        .join("stages")
+        .join(name)
+        .join(stage::COURSE);
+    if !file.is_file() {
+        return Err(format!(
+            "the stage {name} is not saved in mods/{mod_id} yet: save it first"
+        ));
+    }
+    read_limited(&file, MOST_FILE_BYTES).map_err(|e| format!("{}: {e}", file.display()))
+}
+
 /// The details of the stage `name` of the mod `mod_id` written into its manifest, which the stage
-/// must have (a stage saved before); the line to tell the player.
+/// must have (a stage saved before), checked against its saved course `course`; the line to tell
+/// the player.
 pub fn save_details(
     mod_id: &str,
     name: &str,
     display: &str,
     base: u32,
     details: &StageDetails,
+    course: &[u8],
 ) -> Result<String, String> {
     let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
     let manifest = StageDef::manifest_with(display, base, details);
     StageDef::parse(&id, name, &manifest)?;
+    clocks_problem(details, course)?;
     let Opened { folder, .. } = open_mod(mod_id)?;
     let stage_folder = folder.join("stages").join(name);
     if !stage_folder.is_dir() {

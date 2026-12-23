@@ -40,6 +40,10 @@ static WANTED: AtomicBool = AtomicBool::new(false);
 /// The stage is to be loaded again with the edits in its course (the editor's loop has ended for that).
 static RELOAD: AtomicBool = AtomicBool::new(false);
 
+/// From where the editor's loop ended for the stage to be loaded again: the load is timed from it.
+static RELOAD_ASKED: std::sync::Mutex<Option<super::step_time::StepTime>> =
+    std::sync::Mutex::new(None);
+
 /// How long after the last edit the scene is made again, when the edits need it, in seconds.
 const RELOAD_AFTER: f64 = 1.2;
 
@@ -279,6 +283,8 @@ struct Opening {
     new_stage: bool,
     /// What the stage of a mod sets itself over its base stage's.
     details: rc2k_core::mods::stage::StageDetails,
+    /// Why the stage's times made for each timed place were left out when the mod was read.
+    times_left_out: Option<String>,
     /// The stages a new stage may take its look from (`NewStageForm::looks`).
     looks: Vec<(u32, String)>,
     /// The mode of a mod and its target, when the course is one the mod's program builds.
@@ -340,6 +346,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         stages: drive_stages,
         document: None,
         expect: None,
+        may_differ: false,
         rules: rc2k_core::mods::rally::ResolvedRules {
             damage: rc2k_core::mods::rally::Damage::AsStage,
             tyres: false,
@@ -357,6 +364,7 @@ fn program_opening(o: Owners<'static>, request: &ProgramRequest) -> Option<Openi
         mod_id: Some(request.mod_id.clone()),
         new_stage: false,
         details: Default::default(),
+        times_left_out: None,
         looks: Vec::new(),
         program: Some(request.clone()),
     })
@@ -485,10 +493,10 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
             opening
         } else {
             let new_stage = choice == list::Choice::New;
-            let (stage, target, mod_id, details) = match choice {
+            let (stage, target, mod_id, details, times_left_out) = match choice {
                 list::Choice::Game(course) => {
                     LOOK.store(course, Ordering::Relaxed);
-                    (course, Target::Edits, None, Default::default())
+                    (course, Target::Edits, None, Default::default(), None)
                 }
                 // A new stage's page starts with no description, not the base stage's text.
                 list::Choice::New => (
@@ -499,6 +507,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                         description: Some(String::new()),
                         ..Default::default()
                     },
+                    None,
                 ),
                 list::Choice::Mode(_) => {
                     return Err(crate::errors::BadInput(
@@ -533,6 +542,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                                 .filter(|_| !made.length_from_route),
                             ..made.def.details.clone()
                         },
+                        made.def.times_left_out.clone(),
                     )
                 }
             };
@@ -547,6 +557,7 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
                 mod_id,
                 new_stage,
                 details,
+                times_left_out,
                 looks,
                 program: None,
             }
@@ -593,6 +604,10 @@ pub fn serve(o: Owners<'static>) -> Result<bool, Refused> {
         crate::program_log::log(&format!(
             "editor: stage {stage} loaded again with the edits"
         ));
+        *RELOAD_ASKED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(super::step_time::StepTime::start());
         resume = true;
     };
     crate::race::loading_bar_frame::QUIET.store(false, Ordering::Relaxed);
@@ -764,6 +779,8 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     let spare = crate::race::program_course::spare_points().min(image.points.len());
     let own = image.points.len() - spare;
     image.points.truncate(own);
+    // The stage's per-place times are those of the course as it is saved.
+    let opened_places = rc2k_core::stage_edit::check::timing(&image);
     // A stage of a mod saved with lines opens as it was: the course without what its lines made,
     // and the list that adds it (and takes away what they cut) over it.
     let mut kept_lines = None;
@@ -864,7 +881,9 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         stage,
         target: target.clone(),
         form: NewStageForm::default(),
-        details: super::details_ui::State::of(&opening.details),
+        details: super::details_ui::State::of(&opening.details)
+            .made_for(opened_places.as_deref())
+            .left_out_at_read(opening.times_left_out.clone()),
         details_save: false,
         pictures: Default::default(),
         measure: Default::default(),
@@ -872,7 +891,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         fresh_blank: false,
         rebase: None,
         rebase_kept: None,
-        rebase_after_apply: false,
+        new_stage: None,
         rebase_unpacked: false,
         rebase_picks: None,
         knife: None,
@@ -881,7 +900,6 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
         follow_picks: None,
         rebase_lines: None,
         lines_unread,
-        reapply_lines: Vec::new(),
         apply_history: Default::default(),
         road_work_unsaved: false,
         carry_notes: Vec::new(),
@@ -1098,7 +1116,7 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
     if !editor.session.list().is_empty() && editor.program.is_none() {
         let list = editor.session.list();
         editor.message = format!(
-            "a mod's edits are in: {} face(s) taken away, {} point(s) moved, {} face(s) and {} point(s) added, {} face(s) changed",
+            "a mod's edits are in: {} face(s) deleted, {} point(s) moved, {} face(s) and {} point(s) added, {} face(s) changed",
             list.removed.len(),
             list.moved.len(),
             list.added_faces.len(),
@@ -1137,6 +1155,14 @@ fn begin(race: &Race, opening: &Opening) -> Result<Editor, Refused> {
 
 fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Result<(), Refused> {
     if resume {
+        let asked = RELOAD_ASKED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(asked) = asked {
+            asked.log("the game loaded the stage again");
+        }
+        let taking = super::step_time::StepTime::start();
         // The stage has been loaded again from the editor's course: the scene is numbered as that file is.
         let mut guard = state::lock();
         let editor = guard.as_mut().ok_or(crate::errors::BadInput(
@@ -1186,6 +1212,7 @@ fn open(race: &Race, o: Owners<'static>, opening: &Opening, resume: bool) -> Res
                 editor.status.noted(&rebuilt);
             }
         }
+        taking.log("the editor took the new scene");
     } else {
         let kept =
             super::test_drive::take_kept(&opening.target, opening.stage, opening.mod_id.as_deref())
@@ -1403,7 +1430,7 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         editor.course_title(),
         class.word(),
         if editor.session.is_removed(face_number) {
-            " (taken away)"
+            " (deleted)"
         } else {
             ""
         }
@@ -1455,9 +1482,9 @@ fn facts_of(race: &Race, editor: &Editor, face_number: u32) -> Option<Facts> {
         details.push(format!("Type byte {}, kind {}", face[0], face[1]));
         lines.push(
             if rc2k_core::stage_edit::edits::can_remove(face) {
-                "An object: it can be moved (its point) and taken away."
+                "An object: it can be moved (its point) and deleted."
             } else {
-                "A marker: it can be moved (its point) but not taken away (only drawn faces and objects are)."
+                "A marker: it can be moved (its point) but not deleted (only drawn faces and objects are)."
             }
             .to_owned(),
         );
@@ -1688,7 +1715,7 @@ pub(super) fn reload_reason(editor: &Editor) -> Option<String> {
     if !editor.built.shows(&signature) {
         let shown = &editor.built.signature;
         return Some(if signature.markers_away != shown.markers_away {
-            "an object was taken away or put back".to_owned()
+            "an object was deleted or put back".to_owned()
         } else if signature.added_faces != shown.added_faces {
             format!(
                 "the added faces are not the scene's ({} against {})",
@@ -1719,6 +1746,13 @@ pub(super) fn reload_reason(editor: &Editor) -> Option<String> {
 /// The course file the next load reads, and how it numbers the editor's faces and points: made from the
 /// editor's image, with the objects taken away left out.
 fn prepare_reload(editor: &mut Editor) {
+    let step = super::step_time::StepTime::start();
+    pack_for_reload(editor);
+    step.log("the course packed for the scene");
+}
+
+/// `prepare_reload`, untimed.
+fn pack_for_reload(editor: &mut Editor) {
     let removed = editor.session.list().removed.clone();
     let away: Vec<u32> = removed
         .keys()
@@ -1797,18 +1831,25 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
     }
 }
 
-/// The stage's details written into its manifest.
+/// The stage's details written into its manifest, fitted to the course it has on the disk.
 fn save_details(editor: &Editor) -> Result<String, String> {
     let Target::Stage(stage) = &editor.target else {
         return Err("only a stage of a mod has details to save".to_owned());
     };
-    super::save::save_details(
+    let course = super::save::saved_course(&editor.mod_id, &stage.name)?;
+    let (details, left_out) = super::details_ui::details_to_save(editor, &course)?;
+    let done = super::save::save_details(
         &editor.mod_id,
         &stage.name,
         &stage.display,
         editor.stage,
-        &super::details_ui::details_of(editor)?,
-    )
+        &details,
+        &course,
+    )?;
+    Ok(match left_out {
+        Some(left) => format!("{done}; {}", left.text()),
+        None => done,
+    })
 }
 
 /// The editor made to work on `file`, the course of the stage of a mod it has just saved: the
@@ -1825,6 +1866,14 @@ fn editor_extras(race: &Race) -> rc2k_core::race::extended_course::Extras {
 }
 
 fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
+    let step = super::step_time::StepTime::start();
+    let went_on = rebase_on(editor, file);
+    step.log("the editor went on from the new course");
+    went_on
+}
+
+/// `rebase`, untimed.
+fn rebase_on(editor: &mut Editor, file: Vec<u8>) -> bool {
     // What is picked is found again in the course made again, by its places: the file numbers the
     // faces its own way.
     let names = editor
@@ -1833,7 +1882,6 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         .unwrap_or_else(|| editor.pick_names());
     let unpacked = std::mem::take(&mut editor.rebase_unpacked);
     let lines = editor.rebase_lines.take();
-    let after_apply = std::mem::take(&mut editor.rebase_after_apply);
     let opened = match &lines {
         Some(side) => {
             // The stage's lines are kept beside it: the course without what they made, with the
@@ -1907,7 +1955,7 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
         return false;
     }
     let laid = lines.as_ref().and_then(|side| side.laid.clone());
-    let went_on = go_on(
+    go_on(
         editor,
         GoOn {
             image,
@@ -1920,15 +1968,47 @@ fn rebase(editor: &mut Editor, file: Vec<u8>) -> bool {
             listable,
             engine_file,
         },
-    );
-    if after_apply {
-        // The stage's steps before the Apply stay on the timeline, below it: they belong to the
-        // session the Apply's undo gives back. The new session starts with none.
-        editor
-            .modes
-            .timeline
-            .settle(rc2k_core::stage_edit::timeline::Owner::Stage, 0);
+    )
+}
+
+/// The editor goes on from `new`, the stage a road line's Apply made, in one step: the image, the
+/// session and what the course carries are its, and the scene is made from it once.
+fn take_new_stage(editor: &mut Editor, new: state::NewStage) -> bool {
+    let step = super::step_time::StepTime::start();
+    // What is picked is found again in the new stage, by its places.
+    let names = editor
+        .rebase_picks
+        .take()
+        .unwrap_or_else(|| editor.pick_names());
+    editor.users = new.image.point_users();
+    if !new.from_lines {
+        editor.pending = Some(Built::of_file(&new.image));
     }
+    let refused = new.refused;
+    let went_on = go_on(
+        editor,
+        GoOn {
+            image: new.image,
+            session: new.session,
+            extras: new.extras,
+            laid: new.laid,
+            names,
+            from_lines: new.from_lines,
+            unpacked: false,
+            listable: false,
+            engine_file: new.file,
+        },
+    );
+    // The stage's steps before the Apply stay on the timeline, below it: they belong to the
+    // session the Apply's undo gives back. The new session starts with none.
+    editor
+        .modes
+        .timeline
+        .settle(rc2k_core::stage_edit::timeline::Owner::Stage, 0);
+    if let Some((id, why)) = refused {
+        super::lines::note_refused(editor, id, why);
+    }
+    step.log("the editor took the new stage");
     went_on
 }
 
@@ -3131,6 +3211,7 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             continue;
         }
         crate::drive::race_parts::input_update(o);
+        let frame = super::step_time::StepTime::start();
         let seconds = last.elapsed().as_secs_f64().min(LONGEST_FRAME);
         last = Instant::now();
         steps += seconds * STEPS_PER_SECOND;
@@ -3225,11 +3306,15 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             {
                 return Ok(());
             }
+            if let Some(new) = editor.new_stage.take()
+                && take_new_stage(editor, *new)
+            {
+                return Ok(());
+            }
             super::lines::note_records(race, editor);
             super::picture_ui::note_mirror(race, editor);
             super::picture_ui::note_refusals(race, editor);
             super::knife_ui::apply(race, editor);
-            super::lines::reapply(editor);
             super::host_edits::resume_line(editor);
             super::program::poll(editor);
             super::browser::choose_added(editor);
@@ -3299,7 +3384,15 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             super::work_light::show(race, o.scene, editor)?;
         }
         silence_controls(o);
+        let turn = frame.millis();
         crate::drive::race_parts::race_frame(race, o)?;
+        if frame.clock() > super::step_time::SLOW_FRAME {
+            let (processor, clock) = frame.millis();
+            crate::program_log::log(&format!(
+                "editor: a slow frame: {processor} ms of processor time ({clock} ms by the clock), of which the editor's turn before the game's frame {} ms ({} ms)",
+                turn.0, turn.1
+            ));
+        }
     }
 }
 

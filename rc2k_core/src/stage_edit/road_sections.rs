@@ -663,6 +663,15 @@ impl Along {
         self.starts.is_empty() && self.base.sidewalks.sides == Sides::None
     }
 
+    /// The first place where the road is narrower than `half_width` (mm), as the way along the road
+    /// where that section starts (metres) and its half width.
+    pub fn first_narrower(&self, half_width: i32) -> Option<(f64, i32)> {
+        std::iter::once((0.0, &self.base))
+            .chain(self.starts.iter().map(|st| (st.way, &st.section)))
+            .find(|(_, section)| section.half_width < half_width)
+            .map(|(way, section)| (way, section.half_width))
+    }
+
     /// Whether the road has sidewalks anywhere.
     pub fn has_sidewalks(&self) -> bool {
         self.base.sidewalks.sides != Sides::None

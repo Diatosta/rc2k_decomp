@@ -179,6 +179,9 @@ pub struct State {
     /// the arcade's run.
     classes: Vec<ClassRun>,
     arcade: Option<Result<(usize, Vec<u32>), String>>,
+    /// A timing in which a class came out slower than the next one, with what is told of each:
+    /// its times are filled only when the player says so.
+    held: Option<(Measured, Vec<String>)>,
 }
 
 /// Why the stage cannot be measured now, if it cannot.
@@ -269,6 +272,7 @@ pub(super) fn tick(editor: &mut Editor) {
             None => {
                 editor.measure.classes.clear();
                 editor.measure.arcade = None;
+                editor.measure.held = None;
                 start(editor, Run::Class { class: 0, car: 0 }, Vec::new());
             }
         }
@@ -394,18 +398,43 @@ fn finish(editor: &mut Editor, done: Vec<ClassRun>) {
         });
     match made {
         Err(why) => editor.measure.failed = Some(why),
-        Ok(m) => match editor.details.fill_from_measure(&m, editor.stage) {
-            Ok(()) => {
-                // Kept at once: the measure is of the saved stage, and the details are saved
-                // with it.
-                editor.details_save = true;
+        Ok(m) => {
+            // A class slower than the next one lost time the slower car did not: the driver left
+            // the road in it. Such times are the stage's only when the player takes them.
+            let slower: Vec<String> = stage_measure::slower_than_next(&m.class)
+                .iter()
+                .map(|s| s.text(m.places()))
+                .collect();
+            if slower.is_empty() {
+                take(editor, &m);
+            } else {
                 editor.message = format!(
-                    "timed: the computer driver took {} in the A8 car; the times are filled and saved",
-                    rc2k_core::mods::stage_times::clock(m.finish())
+                    "timed, but nothing is filled yet: {} (Stage details: keep the times or time the stage again)",
+                    slower.join("; ")
                 );
+                editor.measure.held = Some((m, slower));
             }
-            Err(why) => editor.measure.failed = Some(why),
-        },
+        }
+    }
+}
+
+/// The timing `m` is the stage's: the fields are filled from it and saved with the details (the
+/// measure is of the saved stage).
+fn take(editor: &mut Editor, m: &Measured) {
+    match editor.details.fill_from_measure(m, editor.stage) {
+        Ok(()) => {
+            // The times are made for the course's timed places as they are now.
+            editor.details.times_places = None;
+            editor
+                .details
+                .follow_places(rc2k_core::stage_edit::check::timing(&editor.image).as_deref());
+            editor.details_save = true;
+            editor.message = format!(
+                "timed: the computer driver took {} in the A8 car; the times are filled and saved",
+                rc2k_core::mods::stage_times::clock(m.finish())
+            );
+        }
+        Err(why) => editor.measure.failed = Some(why),
     }
 }
 
@@ -456,6 +485,31 @@ fn class_lines(ui: &Ui, editor: &mut Editor) {
     }
 }
 
+/// A timing held back because a class came out slower than the next: what was found, and the
+/// player's say whether its times are the stage's all the same.
+fn held_lines(ui: &Ui, editor: &mut Editor) {
+    let Some((_, slower)) = &editor.measure.held else {
+        return;
+    };
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    for line in slower {
+        ui.text_colored([1.0, 0.8, 0.4, 1.0], format!("Not filled: {line}."));
+    }
+    ui.text(
+        "Ease that stretch and time the stage again, or keep the times as the driver drove them.",
+    );
+    if ui.button("Keep these times##details_measure_keep")
+        && let Some((m, _)) = editor.measure.held.take()
+    {
+        take(editor, &m);
+    }
+    ui.same_line();
+    if ui.button("Leave them##details_measure_leave") {
+        editor.measure.held = None;
+        editor.message = "the timing was left: the times are as they were".to_owned();
+    }
+}
+
 /// The window's part: the state of the times and the buttons.
 pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     let ways = rc2k_core::stage_edit::check::timing(&editor.image).map_or(0, |w| w.len());
@@ -494,6 +548,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor) {
     if let Some(why) = &editor.measure.failed {
         ui.text_colored([1.0, 0.5, 0.4, 1.0], format!("Not timed: {why}"));
     }
+    held_lines(ui, editor);
     let reason = cannot(editor);
     let label = if editor.details.measured.is_some() {
         "Time the stage again##details_measure"
@@ -547,6 +602,9 @@ pub(super) fn remote(editor: &mut Editor, ask: Ask) -> String {
     }
     if let Some(why) = &editor.measure.failed {
         return format!("failed: {why}");
+    }
+    if let Some((m, slower)) = &editor.measure.held {
+        return format!("held: class {:?}: {}", m.class, slower.join("; "));
     }
     let d = &editor.details;
     match &d.measured {

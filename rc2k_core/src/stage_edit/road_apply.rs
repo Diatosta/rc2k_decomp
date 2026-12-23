@@ -13,7 +13,7 @@ use super::image::{CourseImage, UNIT};
 use super::junction_patch::PictureRecords;
 use super::line_sidecar::{self, Sidecar};
 use super::lines::{Line, Owned, RoadMade, Spec};
-use super::lines_tie::retie;
+use super::lines_tie::{mates, retie};
 use super::look::Look;
 use super::new_stage::{self, FlatSpec, HEIGHT, RUN_OUT, RUN_UP};
 use super::road_attach;
@@ -29,6 +29,8 @@ use super::{check, sculpt};
 use crate::race::extended_course::Extras;
 use crate::race::loading::MOD_COURSE_ROOM;
 use std::collections::HashSet;
+
+pub mod settle;
 
 /// Bytes in a megabyte, as the Apply's message tells a course's size.
 const MEGABYTE: f64 = 1024.0 * 1024.0;
@@ -596,6 +598,8 @@ pub fn retied(
     let for_build: Vec<(&Line, Road)> = now.iter().map(|(l, r)| (l, *r)).collect();
     let worked = road_line::tie_roads(&for_build, overrides).map_err(|e| e.0)?;
     let mut told: Vec<String> = Vec::new();
+    // (Mates are judged from the ties, which retying does not change: the order does not matter.)
+    let all = lines.clone();
     for l in &mut lines {
         let Some(tie) = l.tie else { continue };
         let Some(at) = now.iter().position(|(r, _)| r.id == tie.road) else {
@@ -605,7 +609,7 @@ pub fn retied(
             ));
             continue;
         };
-        let tied = retie(&tie, &worked[at], &l.label()).map_err(|e| e.0)?;
+        let tied = retie(&tie, &worked[at], &l.label(), &mates(&all, l)).map_err(|e| e.0)?;
         l.points = tied.points;
         told.extend(tied.notes);
     }
@@ -1313,11 +1317,7 @@ mod tests {
         let (hand, _) = hand_work_of(&image, &session, Some(&laid)).unwrap();
         assert_eq!((hand.looks, hand.removed), (1, 1), "{hand:?}");
         assert_eq!(hand.kept.len(), 2, "{:?}", hand.kept);
-        assert!(
-            hand.kept
-                .iter()
-                .any(|k| k.starts_with("a face taken away at"))
-        );
+        assert!(hand.kept.iter().any(|k| k.starts_with("a face deleted at")));
         // Without a record of what the lines laid, the hand work cannot be told.
         assert!(hand_work_of(&image, &session, None).is_none());
         // Laid again from the lines alone: the same stage the lines make on their own, also
@@ -1587,7 +1587,7 @@ mod tests {
         let skip = hand_work(&session);
         assert!(skip(5), "made by a line");
         assert!(!skip(7), "cut by a line: it makes it again");
-        assert!(skip(9), "taken away by hand");
+        assert!(skip(9), "deleted by hand");
         assert!(!skip(11));
     }
 
@@ -1643,6 +1643,7 @@ mod tests {
             from: 20_000,
             to: 120_000,
             distance: 2000,
+            round: false,
         }
     }
 

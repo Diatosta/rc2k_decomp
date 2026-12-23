@@ -15,7 +15,7 @@ courses ([New stages](Stage-editor-stages#new-stages)).
 This page is the manual of the tool. The files it writes (the stage folder, `stage.toml`, the edit list, sections)
 are described on [Stages of a mod](Mod-stages).
 
-The editor's steps are taking faces and objects away, moving faces and corners, adding faces
+The editor's steps are deleting faces and objects, moving faces and corners, adding faces
 and walls, changing textures, and new stages. The editor is part of the builds that have the
 [debug window](The-debug-window) (the 64-bit desktop builds: it draws its panel with the same
 toolkit); the advanced page has no stage editor row on the handheld, the phones, the web build and
@@ -25,7 +25,7 @@ the 32-bit Windows build.
 
 | Page | What it holds |
 | --- | --- |
-| This page | Opening a stage, flying, views, the work light, reference pictures, picking, taking away, moving, the knife, splitting and extruding, adding faces, sculpting, collision |
+| This page | Opening a stage, flying, views, the work light, reference pictures, picking, deleting, moving, the knife, splitting and extruding, adding faces, sculpting, collision |
 | [Windows and keys](Stage-editor-windows) | The editor's windows (the Item panel, the shelf, the status bar, workspaces, the outliner, the Rallies window, the next-step strip and the test drive), the command palette and the right-click menu, the Blender-style keys and the stage's checks (gaps, overlaps, the road network). |
 | [Objects, painting and textures](Stage-editor-objects-and-pictures) | New objects, paint mode and the eyedropper, the texture browser, the picture on a face, light shafts, more than 256 textures. |
 | [Lines, walls and streams](Stage-editor-lines) | The Lines tool: wall, fence and pole lines, presets, stream lines. |
@@ -141,7 +141,7 @@ spot and a line runs to where the second view's eye is. A mod's editor mode (the
 - **Swap** in the header, or **Shift+F3**, swaps the two: the main view becomes what the second one showed (its eye and direction, or its
   orthographic view at its scale) and the second shows what the main view showed. Nothing else changes.
 - The picture is the scene drawn a second time from its own camera, at the screen's field of view, into a rectangle of the same shape as
-  the screen; the faces, the sky and the fog are the main view's, so what is taken away, hidden or edited shows there at once. It has no
+  the screen; the faces, the sky and the fog are the main view's, so what is deleted, hidden or edited shows there at once. It has no
   marks or overlays (the points, outlines and reference pictures are the main view's only). Every renderer (GPU, GL ES and the software
   one) draws it the same, as a second view of the game's own, so none hides it. It costs a second pass of the scene (at 2560 by 1440 about a
   millisecond of the processor's time a frame with the GPU renderer, where the main view takes about two, and about a tenth of the
@@ -166,9 +166,9 @@ back as it was.
 
 ## Reference pictures
 
-A picture can be laid on each side (front, back, right, left, top, bottom) to trace a road or a building from. The shelf's "Reference pictures" section lists every side, in any view, one fold-out each (the side the view is on comes first and opens by itself, and the others stay as they were), so that several pictures can be lined up from the perspective view too. A side's fold-out takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path or chosen with the **Choose...** button, which opens the system's file picker (not shown where the system has none, as on the handheld). The picture is laid on the plane of that side: its middle (metres to the right and up of the view), its width in metres, its turn in degrees, its opacity and the place of its plane are set in the fold-out; "Middle at the view's" (in a view of that side) puts its middle at what the view looks at. The width, the turn, the middle and the plane are each one drag box shown with its unit ("3500.00 m", "90.0 deg"): drag it to change the figure live (0.05 m per pixel, 0.5 degree for the turn; Shift finer, Alt faster), or click it without moving (Ctrl+click works too) and type the number (Enter or Tab keeps it), and the opacity is a slider; every view shows the change at once. A picture stays where it is in the course: in the view of its side it moves and zooms with the view, and it is not shown in another side's view (or in perspective, unless the switch below asks). "Shown" hides it and "Remove" takes it off.
+A picture can be laid on each side (front, back, right, left, top, bottom) to trace a road or a building from. The shelf's "Reference pictures" section lists every side, in any view, one fold-out each (the side the view is on comes first and opens by itself, and the others stay as they were), so that several pictures can be lined up from the perspective view too. A side's fold-out takes a picture file (a PNG, a JPEG or a PCX; a picture of more than 4096 pixels on a side is shrunk to that) typed or pasted as a path or chosen with the **Choose...** button, which opens the system's file picker (not shown where the system has none, as on the handheld). The picture is laid on the plane of that side: its middle (metres to the right and up of the view), its width in metres, its turn in degrees, its opacity and the place of its plane are set in the fold-out; "Middle at the view's" (in a view of that side) puts its middle at what the view looks at. The width, the turn, the middle and the plane are each one drag box shown with its unit ("3500.00 m", "90.0 deg"): drag it to change the figure live (0.05 m per pixel, 0.5 degree for the turn; Shift finer, Alt faster), or click it without moving (Ctrl+click works too) and type the number (Enter or Tab keeps it), and the opacity is a slider; every view shows the change at once. A picture stays where it is in the course: in the view of its side it moves and zooms with the view, and it is not shown in another side's view (or in perspective, unless the switch below asks). "Shown" hides it and "Delete" takes it off.
 
-**Where they are kept**: a picture may hold personal things, so reference pictures are never saved inside a mod, and no path of your machine is saved in one. When a picture is loaded the editor copies it (at most 192 MB) into this machine's own folder `var/editor/reference/<mod id, or game>/<place>/`, under a safe name (letters, digits, `-`, `_` and `.`; a taken name gets a number), and the list of what lies where (`references.toml`) is saved there with the edits (Ctrl+S). The place is `stage-<id>` for a stage of the mod, `level<NN>` for an edit of a game stage and `course-<mode>-<target>` for a mode's course. To read a changed picture again, load it again; removing a picture takes its copy away. A `views.toml` found in a mod is refused (see [Mod stages](Mod-stages)): take it out of the mod's folder.
+**Where they are kept**: a picture may hold personal things, so reference pictures are never saved inside a mod, and no path of your machine is saved in one. When a picture is loaded the editor copies it (at most 192 MB) into this machine's own folder `var/editor/reference/<mod id, or game>/<place>/`, under a safe name (letters, digits, `-`, `_` and `.`; a taken name gets a number), and the list of what lies where (`references.toml`) is saved there with the edits (Ctrl+S). The place is `stage-<id>` for a stage of the mod, `level<NN>` for an edit of a game stage and `course-<mode>-<target>` for a mode's course. To read a changed picture again, load it again; deleting a picture deletes its copy. A `views.toml` found in a mod is refused (see [Mod stages](Mod-stages)): take it out of the mod's folder.
 
 A picture is drawn one of two ways, chosen in the section.
 
@@ -186,7 +186,7 @@ where it was. The game's own scene draws only the cells round the camera (its dr
 stage, so the editor draws the faces it holds itself in this view: each face a flat colour for what it is (the road
 grey, the ground green, walls and fences warm, scenery dark green), lighter the higher it is, with dots for the
 route's checkpoints, objects, replay cameras, lamps and sound spots, the picked and selected faces outlined in yellow
-and the fly camera as a red dot with a line the way it looks. Faces taken away are not drawn. Past 70 000 faces in a frame
+and the fly camera as a red dot with a line the way it looks. Faces deleted are not drawn. Past 70 000 faces in a frame
 the scenery and then the ground are left out, and the caption at the bottom says how many were drawn.
 
 | Input | Does |
@@ -253,7 +253,7 @@ With a gamepad connected a cross is drawn at the middle of the screen: it is the
 | Right / left trigger | Up / down |
 | A | Pick the face (in the corner mode, the corner; with the new-face or wall tool, the corner or point) under the cross |
 | X | The next face under the cross |
-| B | Take the face away, or put it back |
+| B | Delete the face, or put it back |
 | Y | Switches between moving faces and one corner (like Tab); with the new-face or wall tool, makes the face or the wall of the corners or points picked |
 | Left / right shoulder | Undo / redo |
 | D-pad | Nudge the selection by the step: left / right along x, up / down along z (not while a menu is open) |
@@ -291,21 +291,21 @@ rally's join editor) every rebuild an edit asks for. A face is found again by it
 edit keeps it, else by where its corners stand; a picked corner is its face's same corner (so
 corners moved on one axis and then on another stay picked), else the corner standing at its place.
 A face the knife cut is followed by its pieces, and a cut undone picks the face again. Only what the
-edit takes away is let go.
+edit deletes is let go.
 
-## Taking faces away
+## Deleting faces
 
-Delete, or the panel's "Take away" button, takes the picked face away: it disappears from the
+Delete, or the panel's "Delete" button, deletes the picked face: it disappears from the
 stage at once and is drawn as a faint blue wireframe, a ghost, which can be clicked and put back
 with the same key or button. The ghosts can be hidden with the checkbox. Ctrl+Z undoes and Ctrl+Y
 redoes, any number of steps.
 
 Drawn faces (ground, road, walls, fences) and **objects** (the signs, trees and the like that stand
-on the stage: their marker) are taken away. Checkpoints, cameras, lamps and sound spots are picked and
-described, and can be moved (a marker has one point), but not taken away: the route and the replay
+on the stage: their marker) are deleted. Checkpoints, cameras, lamps and sound spots are picked and
+described, and can be moved (a marker has one point), but not deleted: the route and the replay
 cameras depend on them. A drawn face goes at once; an object goes when the scene is made again (see
 "The scene made again" below), because the game makes its objects as the stage loads. A face the
-editor added is not taken away but deleted: it is gone from the list, and undo brings it back.
+editor added is not deleted but deleted: it is gone from the list, and undo brings it back.
 
 ## Moving
 
@@ -420,7 +420,7 @@ each corner a picked face shares with a face that is not picked gets a point of 
 the same place. Moving them afterwards (G, the handle, the coordinates) leaves the others where they are: a tree
 wall whose foot is welded to the top of a fence can be moved back from it. The faces stay picked; one undo step. (Y
 locks the Y axis while a grab is going on, as X and Z do.) In a stage the faces are laid again as added faces on the
-new points (the face taken away and its copy added, as the knife does).
+new points (the face deleted and its copy added, as the knife does).
 
 **Ctrl+E** (**Extrude an edge**) carries a face on across one of its edges: with one face picked, the edge nearest
 the mouse; picking corners (Tab), the edge between the two corners picked. The new face shares the edge (its two
@@ -479,7 +479,7 @@ stage's street lamps, added to a lamp-lit face's corners by an amount at each; *
 New faces and walls look like **the new faces' look**: a texture (clicked in [the texture browser](Stage-editor-objects-and-pictures#the-texture-browser)), a type byte and switches.
 "Copy the picked face's look" takes all three from the face picked; a texture clicked in the browser, or "Use for new
 faces" under it, sets the texture. The panel names the texture's surface. A face or wall cannot be made before a
-texture is chosen. What was made is selected, and one undo takes a face or wall away again whole
+texture is chosen. What was made is selected, and one undo deletes a face or wall again whole
 (its points, faces and the ground's wall bits together). The new points and faces are numbered after the
 stage file's own, which the edit list keeps (see "The edit list").
 
@@ -546,7 +546,7 @@ away or put back, a face moved into another cell. The panel then says so, and ab
 edit (or at once with R, with nothing picked, or the button) the editor loads the stage again, with the edits in its course, and goes
 on where it was: the camera, the selection and the undo steps stay. It takes a stage's loading time, with the
 loading picture. Faces added in the meantime are drawn as green outlines. Edits of a look, a texture, a switch, a place
-and taking a drawn face away are shown at once without it.
+and deleting a drawn face are shown at once without it.
 
 ## Collision follows the moved geometry
 

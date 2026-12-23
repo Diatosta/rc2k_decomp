@@ -231,7 +231,7 @@ pub(super) fn run_band(ui: &Ui, editor: &mut Editor, section: &RoadSection, poin
                         changed = true;
                     }
                     ui.same_line();
-                    if ui.small_button("Remove") && next.len() > 1 {
+                    if ui.small_button("Delete") && next.len() > 1 {
                         next.remove(n);
                         changed = true;
                     }

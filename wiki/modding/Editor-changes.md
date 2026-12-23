@@ -17,6 +17,9 @@ The original game has no editor: all of it is new. What changed in play is on
 - **A work light** (Alt+L) that lights a dark stage for the work only: [The work light](Stage-editor#the-work-light).
 - **The car can be put anywhere** (P) to see the stage from it: [Placing the car](Stage-editor#placing-the-car).
 - **A tool shelf** with Save, Undo and Redo always in sight and groups that fold; an **Item panel** with a pinned header, tabs for a line and the build's status at its top: [The windows](Stage-editor-windows#the-windows).
+- **The Item panel's first rows stay in their places** whatever is chosen (the build status, what is chosen, what is open, the tool's action row and its own row), and what comes and goes (a junction offer, attachments, build warnings) is at its foot, so no button slips from under the mouse; a line just begun asks for its next point in the plain colour: [The item panel](Stage-editor-windows#the-item-panel).
+- **Side panels keep their share of the display** (at most a third each) and their sides on another display; the steps strip is laid between them, and Stage details opens under it, whole on the display: [Where the windows stand](Stage-editor-windows#where-the-windows-stand).
+- **The texture browser starts closed** at a first run, so the view's lower part is free; the tour waits for the New stage form, and the shelf's "Deleted (n)" is always in its place: [The texture browser](Stage-editor-objects-and-pictures#the-texture-browser), [The first-run tour](Stage-editor-windows#the-first-run-tour).
 - **Windows that do not cover each other** and come back as they were left; **workspaces** put a whole layout on with one key; the interface can be larger, smaller or compact: [Where the windows stand](Stage-editor-windows#where-the-windows-stand), [Workspaces](Stage-editor-windows#workspaces), [Size of the interface](Stage-editor-windows#size-of-the-interface-and-compact-mode).
 - **An outliner** (F4) lists everything you made: [The outliner](Stage-editor-windows#the-outliner).
 - **A command palette** (Ctrl+Space) and a **right-click menu** with favourites, on the selection and on a line: [The command palette and the right-click menu](Stage-editor-windows#the-command-palette-and-the-right-click-menu).
@@ -24,13 +27,15 @@ The original game has no editor: all of it is new. What changed in play is on
 - **A first-run tour**, a **next-step strip** and a **test drive** (F9) that races the stage and comes back: [The first-run tour](Stage-editor-windows#the-first-run-tour), [The next-step strip](Stage-editor-windows#the-next-step-strip), [Test drive](Stage-editor-windows#test-drive).
 - **A history of what the editor said**; a refusal shows beside the mouse: [The shelf, the status bar and the rest](Stage-editor-windows#the-shelf-the-status-bar-and-the-rest).
 - **One undo timeline** for every tool: [Blender-style keys](Stage-editor-windows#blender-style-keys).
+- **Undo and redo name the change of a line** ("undone: Road line 1: section started at point 6"): [Blender-style keys](Stage-editor-windows#blender-style-keys).
+- **One word, Delete**, for what goes for good; Hide for what is only not shown: [Deleting faces](Stage-editor#deleting-faces).
 - **A gamepad** flies the camera and picks with a cursor at the screen's centre: [Gamepad](Stage-editor#gamepad).
 - **The undo history survives a test drive**, with the picks, the tool and the view: [Test drive](Stage-editor-windows#test-drive).
 
 ## Picking and changing faces
 
-- **Faces and corners are picked** with a click, a box or Shift+Alt+click; hidden and taken-away faces are skipped; picks of any number stay through an edit: [Picking](Stage-editor#picking).
-- **Faces are taken away and put back**, several at once: [Taking faces away](Stage-editor#taking-faces-away).
+- **Faces and corners are picked** with a click, a box or Shift+Alt+click; hidden and deleted faces are skipped; picks of any number stay through an edit: [Picking](Stage-editor#picking).
+- **Faces are deleted and put back**, several at once: [Deleting faces](Stage-editor#deleting-faces).
 - **Move (G), turn (R) and scale (S)** about the selection's middle, along an axis with X, Y or Z, by a typed number: [Moving](Stage-editor#moving), [Turning and scaling](Stage-editor#turning-and-scaling).
 - **The knife** (Shift+K) cuts faces into the simplest pieces: [Cutting faces: the knife](Stage-editor#cutting-faces-the-knife).
 - **Split faces off, extrude an edge, duplicate faces**: [Splitting, extruding and duplicating faces](Stage-editor#splitting-extruding-and-duplicating-faces).
@@ -60,7 +65,8 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Walls, fences, stands and tree walls**, thin or thick, with separate side and top pictures; a thick wall stops the car at its faces: [Lines](Stage-editor-lines#lines).
 - **Wall looks chosen by picture**: presets, the walls of every stage of the game read from your install, columns of pictures along a wall: [Lines](Stage-editor-lines#lines).
 - **A wall snaps to the ground's corners**, for the whole line or point by point, and follows the ground's edges without cutting the ground: [Lines](Stage-editor-lines#lines).
-- **A wall or a row of poles tied to a road**, on one side or both, for a stretch or the whole road: [Lines](Stage-editor-lines#lines).
+- **A tied line is cut only where its side is open** and stops where a junction's corner begins to turn, or **goes round the corners**, meeting the line tied to the other road in the corner's middle: [Along the road](Stage-editor-lines#along-the-road).
+- **A wall or a row of poles tied to a road**, on one side or both, for a stretch or the whole road; its start, end and distance are dragged by the green circles with their metres shown (or the line's own points near an end, or G), a Go to button for each end, Start/End the line here on the right-click menu: [Lines](Stage-editor-lines#lines).
 - **A wall line made from picked faces**, and a wall copied: [Lines](Stage-editor-lines#lines).
 - **Rows of objects** (poles) along a line: [Lines](Stage-editor-lines#lines).
 - **Streams**: a bed, banks and water with pictures of their own, passing under a road as a small bridge: [The stream line](Stage-editor-lines#the-stream-line).
@@ -68,7 +74,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Lines are grabbed (G), joined and reversed**, and a right-click menu is the line's own: [Lines](Stage-editor-lines#lines).
 - **New line buttons** (Road, Wall, Poles, Stream) start a line at the next click, wherever it lands: [Laying and editing a line](Stage-editor-lines#laying-and-editing-a-line).
 - **A new wall snaps on new land**: its reach is the size of the land's faces, and a point with no corner in reach is laid where it is: [Solid walls and the ground under them](Stage-editor-lines#solid-walls-and-the-ground-under-them).
-- **Taking a wall or stream line away puts back the ground it cut**, in whatever order lines are taken away; a cut face with a piece edited by hand stays away with its pieces: [Solid walls and the ground under them](Stage-editor-lines#solid-walls-and-the-ground-under-them).
+- **Deleting a wall or stream line puts back the ground it cut**, in whatever order lines are deleted; a cut face with a piece edited by hand stays away with its pieces: [Solid walls and the ground under them](Stage-editor-lines#solid-walls-and-the-ground-under-them).
 
 ## Roads
 
@@ -77,6 +83,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Bends with a radius**: [Bends: the bend radius](Stage-editor-roads#bends-the-bend-radius).
 - **Heights**: a road climbs and dips between points with fixed heights, as a bump or a slope, shown at the height it will be built at: [Heights](Stage-editor-roads#heights).
 - **The land beside the roads** is one surface with them, set for each section and each side: following the road, or set to a height for cuttings and embankments: [The land beside the roads](Stage-editor-roads#the-land-beside-the-roads), [A side set to a height](Stage-editor-roads#a-side-set-to-a-height).
+- **Roads as narrow as 1 m**, for paths and tracks; a main road under 4 m is built with a warning: [Narrow roads](Stage-editor-roads#settings-and-limits-of-a-road-line).
 - **Sections**: the road's width, looks, sidewalks and kerbs change along the line; sidewalks differ by side: [Sections](Stage-editor-roads#sections-the-road-changing-along-the-line), [Sides differ](Stage-editor-roads#sides-differ).
 - **A change of picture can blend** over a length each section sets: [Blending a change of picture](Stage-editor-roads#blending-a-change-of-picture).
 - **A run of pictures along the road**, and **road presets**, with the road looks of every stage of the game: [A run of pictures along the road](Stage-editor-roads#a-run-of-pictures-along-the-road-the-road-run-band), [Road presets](Stage-editor-roads#road-presets).
@@ -84,6 +91,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Fords**: the road dips under water: [Fords](Stage-editor-roads#fords-the-road-dipping-under-water).
 - **A preview** of the road before Apply; a road that cannot be made says where, and a road with a flaw is built with the flaw ringed: [The preview](Stage-editor-roads#the-preview), [Where a refusal is](Stage-editor-roads#where-a-refusal-is), [Warnings](Stage-editor-roads#warnings-a-build-with-a-flaw-is-built-and-told-where).
 - **Apply keeps hand work**, can be undone, and builds the other lines again in the same step; the stage can be laid again from its lines: [Hand work kept by Apply](Stage-editor-roads#hand-work-kept-by-apply), [Lay the stage again from the lines](Stage-editor-roads#lay-the-stage-again-from-the-lines).
+- **Apply makes the whole new stage beside the editor**: no long frame, the step shown, Escape stops any of it: [What Apply does, and undo](Stage-editor-roads#what-apply-does-and-undo).
 - **A point's numbers in a box beside it** (F2): [The box at the chosen point](Stage-editor-roads#the-box-at-the-chosen-point).
 
 ## Junctions
@@ -104,9 +112,11 @@ The original game has no editor: all of it is new. What changed in play is on
 - **The game's own course format** unless something needs the extended one; a Format line says which and why: [Saving](Stage-editor-stages#saving).
 - **New stages**: flat ground with a straight road, or a copy of a stage, with a form that lists the mods; **New mod...** makes the mod: [New stages](Stage-editor-stages#new-stages).
 - **Stage details**: the stage's name, figures, computer drivers' times and arcade clock; **Time the stage** has the game's own driver drive it: [Stage details](Stage-editor-stages#stage-details).
+- **Time the stage tells a class slower than the next** and where the driver lost the time, and fills nothing until you keep the times: [The computer drivers' times](Mod-stages#the-computer-drivers-times-times).
 - **The stage's map** is made from the stage, one map for the stage page and the race: [The stage's map](Stage-editor-stages#the-stages-map).
 - **Sections**: look and weather along a stage, shown live: [Sections](Stage-editor-stages#sections-look-and-weather-along-a-stage).
 - **Pace notes**: a window that lists, places and plays the co-driver's calls, and suggests them from the road: [Pace notes](Stage-editor-stages#pace-notes).
+- **Delete the notes before the start**, together and as one undo step, when the start line was moved: [Pace notes](Stage-editor-stages#pace-notes).
 - **A Rallies window** puts a stage in a rally and sets its arcade level's clock: [Rallies](Stage-editor-windows#rallies).
 
 ## Checking the stage
@@ -120,6 +130,7 @@ The original game has no editor: all of it is new. What changed in play is on
 
 - **A mod's program can add a mode** to the editor, opened on a course its program builds, with its own tool, commands, panel section and overlays: [Editor modes](Program-editor-modes).
 - **The join editor** is such a mode: it changes a connected drive's joins and keeps each change as an entry of a document: [The connected rally's join editor](Connected-join-editor).
+- **The join editor's "... here" commands say where the entry went**: with nothing picked they work from where the camera is: [The connected rally's join editor](Connected-join-editor).
 - **The editor's own tools work in a mode**: picking, moving, the knife, paint, the Lines tool, new objects, light shafts: [The connected rally's join editor](Connected-join-editor#the-connected-rallys-join-editor).
 - **Changes the course is not built with yet are counted** over the view, and the course is built again on request: [Editor modes](Program-editor-modes).
 - **A race on a mod's built course drives the edits** of its editor mode: [Editor modes](Program-editor-modes).

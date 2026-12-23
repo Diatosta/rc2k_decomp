@@ -67,8 +67,12 @@ const MM: f64 = 1000.0;
 /// The metres between two checkpoints, about (the stages' own).
 const CHECKPOINT_STEP: f64 = TILE as f64;
 /// The fewest and the most a road's half width, a verge and a split spacing are, in millimetres.
-pub const HALF_WIDTHS: std::ops::RangeInclusive<i32> = 2000..=10_000;
+pub const HALF_WIDTHS: std::ops::RangeInclusive<i32> = 500..=10_000;
 pub const VERGES: std::ops::RangeInclusive<i32> = 500..=10_000;
+/// The least half width of a main road the game's computer drivers keep to, in millimetres (a road
+/// 4 m wide): on a narrower one they drive with wheels off it on the straights and wholly off it in
+/// the bends. A narrower main road is built, with a warning.
+pub const DRIVERS_LEAST_HALF_WIDTH: i32 = 2000;
 /// The heights a point of a road line may fix, in millimetres: the stage's world box, as for the
 /// ground plan (the course holds a height in the same 32 bits of 1/65536 metre).
 pub const HEIGHTS: std::ops::RangeInclusive<i32> =
@@ -1735,7 +1739,7 @@ fn timed_places(
     places.push(finish);
     if places.len() > MOST_TIMED {
         return Err(EditError::new(format!(
-            "the splits {:.0} m apart and the {} placed make {} timed places of the road's {:.0} m, a stage has at most {MOST_TIMED} (the start, the splits and the finish): space them at least {:.0} m apart or take placed splits away",
+            "the splits {:.0} m apart and the {} placed make {} timed places of the road's {:.0} m, a stage has at most {MOST_TIMED} (the start, the splits and the finish): space them at least {:.0} m apart or delete placed splits",
             split_every,
             ways.len(),
             places.len(),
@@ -1979,7 +1983,7 @@ fn preps_of(roads: &[(&Line, Road)], work: &RoadWork) -> Result<Vec<Prep>, EditE
         cuts += least_cuts(prep.length);
         if cuts * LEAST_FACES_PER_CUT > MOST_FACES {
             return Err(EditError::new(format!(
-                "the stage's roads are too long together: up to {} of them ({:.1} km) need at least {cuts} cuts across them, which is {} faces at the least, and the game holds {MOST_FACES} (shorten the roads or take some away)",
+                "the stage's roads are too long together: up to {} of them ({:.1} km) need at least {cuts} cuts across them, which is {} faces at the least, and the game holds {MOST_FACES} (shorten the roads or delete some)",
                 k + 1,
                 preps.iter().chain([&prep]).map(|p| p.length).sum::<f64>() / 1000.0,
                 cuts * LEAST_FACES_PER_CUT
@@ -2206,9 +2210,17 @@ impl RoadSide {
         })
     }
 
+    /// The side's place in a pair kept by side: the right first, as `TieSide::Both` lays them.
+    pub fn index(self) -> usize {
+        match self {
+            RoadSide::Right => 0,
+            RoadSide::Left => 1,
+        }
+    }
+
     /// The side that the offsets of sign `offset` lie on (`side_of`'s way: the positive ones on the
-    /// left).
-    fn of_offset(offset: f64) -> Self {
+    /// left): the driver's hand of a place or a way off the road.
+    pub(super) fn of_offset(offset: f64) -> Self {
         if offset >= 0.0 {
             RoadSide::Left
         } else {
@@ -2228,18 +2240,56 @@ pub struct FordSpan {
     pub level: f64,
 }
 
+/// A stretch of a road that a junction's middle takes, as ways in metres, and the sides of the road
+/// it opens on (by `RoadSide::index`): a line tied to the road is cut there on those sides and goes
+/// on along the road's edge on the others.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mouth {
+    pub from: f64,
+    pub to: f64,
+    pub open: [bool; 2],
+}
+
+impl Mouth {
+    pub fn opens(&self, side: RoadSide) -> bool {
+        self.open[side.index()]
+    }
+}
+
 /// A road worked out far enough for a line tied to it (`lines_tie`): where its edges are along it,
 /// and the stretches where a line may not run (a junction's mouth, a ford).
 #[derive(Clone, Debug)]
 pub struct TieRoad {
     prep: Prep,
-    mouths: Vec<(f64, f64)>,
+    mouths: Vec<Mouth>,
+    /// The road's line number.
+    id: u32,
+    /// The corners of the junctions beside the road (`tie_corner`).
+    corners: Vec<super::tie_corner::Corner>,
     /// The ways the road is laid between: a secondary road its length (on to the middle of a road
     /// it ends on), the main road as its ends lie (`road_route::laid_range`).
     laid: (f64, f64),
 }
 
 impl TieRoad {
+    /// The road's line number.
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// The corners of the junctions beside the road on `side`, each with the number of its arm that
+    /// is this road's (a square corner of the road's own has two).
+    pub fn corners_on(&self, side: RoadSide) -> Vec<(&super::tie_corner::Corner, usize)> {
+        self.corners
+            .iter()
+            .flat_map(|c| (0..2).map(move |k| (c, k)))
+            .filter(|&(c, k)| {
+                let (road, s, _) = c.arm(k);
+                road == self.id && s == side
+            })
+            .collect()
+    }
+
     /// The road's length, in metres.
     pub fn length(&self) -> f64 {
         self.prep.length
@@ -2327,9 +2377,42 @@ impl TieRoad {
         at: [f64; 2],
         edge: impl Fn(RoadSide, f64) -> f64,
     ) -> (f64, RoadSide, f64) {
+        // (A middle with no stretch has its way 0, on neither side: the left, as an offset of 0.)
+        self.nearest_within(at, &edge, (f64::NEG_INFINITY, f64::INFINITY))
+            .unwrap_or_else(|| (0.0, RoadSide::Left, -edge(RoadSide::Left, 0.0)))
+    }
+
+    /// `nearest`, of the places of the road between the ways `near - reach` and `near + reach`
+    /// only: what a dragged handle follows, so that it stays by the way it was at and does not
+    /// leap to where the road comes by again (a hairpin, a loop). `None` where the road has
+    /// nothing there.
+    pub fn nearest_along(
+        &self,
+        at: [f64; 2],
+        near: f64,
+        reach: f64,
+    ) -> Option<(f64, RoadSide, f64)> {
+        self.nearest_within(
+            at,
+            &|side, way| self.edge(side, way),
+            (near - reach, near + reach),
+        )
+    }
+
+    /// `nearest_by` over the stretches of the middle that reach into the ways `within`.
+    fn nearest_within(
+        &self,
+        at: [f64; 2],
+        edge: &dyn Fn(RoadSide, f64) -> f64,
+        within: (f64, f64),
+    ) -> Option<(f64, RoadSide, f64)> {
         let centre = &self.prep.centre;
         let mut best = (f64::INFINITY, 0.0, 0.0);
         for (k, pair) in centre.poly.windows(2).enumerate() {
+            let (a, b) = (centre.along[k], centre.along[k] + dist(pair[0], pair[1]));
+            if b < within.0 || a > within.1 {
+                continue;
+            }
             let q = segment_nearest(at, pair[0], pair[1]);
             let d = dist(at, q);
             if d < best.0 {
@@ -2339,9 +2422,12 @@ impl TieRoad {
                 best = (d, centre.along[k] + t, lateral);
             }
         }
+        if !best.0.is_finite() {
+            return None;
+        }
         let (_, way, lateral) = best;
         let side = RoadSide::of_offset(lateral);
-        (way, side, lateral.abs() - edge(side, way))
+        Some((way, side, lateral.abs() - edge(side, way)))
     }
 
     /// The place of the road's middle at the way `s` (held to the road), in metres.
@@ -2372,23 +2458,25 @@ impl TieRoad {
             .collect()
     }
 
-    /// The stretches, as `(from, to)` ways ascending, where a line along the road is cut: the
-    /// mouths of the roads that meet it and the fords' water, with their ramps.
-    pub fn cuts(&self) -> Vec<(f64, f64)> {
-        let mut zones = self.cut_zones();
-        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let out: Vec<(f64, f64)> = zones.into_iter().map(|(from, to, _)| (from, to)).collect();
+    /// The stretches, as `(from, to)` ways ascending, where a line along the road on `side` is
+    /// cut: the mouths that open on that side (`Mouth`) and the fords' water, with their ramps.
+    pub fn cuts(&self, side: RoadSide) -> Vec<(f64, f64)> {
+        let mut out: Vec<(f64, f64)> = self
+            .mouths
+            .iter()
+            .filter(|m| m.opens(side))
+            .map(|m| (m.from, m.to))
+            .collect();
+        out.extend(self.prep.fords.iter().map(|f| f.dip.span()));
         Self::merged(out)
     }
 
-    /// Each stretch `cuts` merges, as `(from, to, junction)`: a junction's zone (the mouths of the
-    /// road that meets this one, with its kerbs) or a ford's water with its ramps.
+    /// Each stretch where something crosses the road's side, on either side, as
+    /// `(from, to, junction)`: a junction's zone (the mouths of the roads that meet this one, with
+    /// their kerbs) or a ford's water with its ramps.
     pub fn cut_zones(&self) -> Vec<(f64, f64, bool)> {
-        let mut out: Vec<(f64, f64, bool)> = self
-            .mouths
-            .iter()
-            .map(|&(from, to)| (from, to, true))
-            .collect();
+        let mut out: Vec<(f64, f64, bool)> =
+            self.mouths.iter().map(|m| (m.from, m.to, true)).collect();
         out.extend(self.prep.fords.iter().map(|f| {
             let (from, to) = f.dip.span();
             (from, to, false)
@@ -2452,13 +2540,19 @@ pub fn tie_roads(
             .collect::<Result<Vec<_>, _>>()?;
         let mitres = square_corners(&preps);
         let mouths = junction_middle::mouths(&preps, &feet, &meetings, &mitres)?;
+        let ids: Vec<u32> = roads.iter().map(|r| r.0.id).collect();
+        let corners = junction_middle::tie_corners(&preps, &feet, &meetings, &mitres, &ids)?;
         return Ok(preps
             .into_iter()
             .zip(mouths)
+            .zip(corners)
             .zip(ranges)
-            .map(|((prep, mouths), (from, to, _))| TieRoad {
+            .zip(ids)
+            .map(|((((prep, mouths), corners), (from, to, _)), id)| TieRoad {
                 prep,
                 mouths,
+                id,
+                corners,
                 laid: (from, to),
             })
             .collect());
@@ -2466,9 +2560,12 @@ pub fn tie_roads(
     Ok(preps
         .into_iter()
         .zip(ranges)
-        .map(|(prep, (from, to, _))| TieRoad {
+        .zip(roads)
+        .map(|((prep, (from, to, _)), road)| TieRoad {
             prep,
             mouths: Vec::new(),
+            id: road.0.id,
+            corners: Vec::new(),
             laid: (from, to),
         })
         .collect())
@@ -3561,6 +3658,21 @@ pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
     build_stage_with(roads, &[], &RoadWork::new())
 }
 
+/// The warning for a main road narrower somewhere than the computer drivers keep to
+/// (`DRIVERS_LEAST_HALF_WIDTH`), at the first place it is.
+fn narrow_main_warning(main: &Prep) -> Option<Warning> {
+    let (way, half_width) = main.sections.first_narrower(DRIVERS_LEAST_HALF_WIDTH)?;
+    Some(Warning::new(
+        main.centre.spot(way).on(main.id),
+        format!(
+            "{}: the main road is {:.1} m wide here, under {:.0} m: the computer drivers may leave it",
+            main.label,
+            f64::from(half_width) * 2.0 / MM,
+            f64::from(DRIVERS_LEAST_HALF_WIDTH) * 2.0 / MM
+        ),
+    ))
+}
+
 /// `build_stage`, with the roads the places where roads meet were `told` run through them, watched
 /// and stoppable from another thread through `work`: it says how far the build has come and refuses
 /// (`road_work::was_cancelled`) when it is cancelled.
@@ -3613,6 +3725,7 @@ pub fn build_stage_pictured(
     work.reached(PREPARING + JOINING)?;
     let mut notes: Vec<String> = Vec::new();
     let mut warnings: Vec<Warning> = preps.iter().flat_map(|p| p.warnings.clone()).collect();
+    warnings.extend(narrow_main_warning(&preps[main]));
     let mitres = square_corners(&preps);
     // Laid once as they come, then again with each road's cuts moved onto the places where the
     // edges of the roads it meets cross its own and where the junctions' middles end.
@@ -7541,6 +7654,49 @@ pub(super) mod tests {
             out.push((arm, road));
         }
         out
+    }
+
+    #[test]
+    fn a_main_road_narrower_than_the_drivers_keep_to_is_built_with_a_warning_at_its_start() {
+        const SAID: &str = "the computer drivers may leave it";
+        let straight = line(&[(0, 0), (100, 0), (200, 0), (300, 0)]);
+        let made = build(&straight, &settings()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(told(&made, SAID).is_empty(), "{:?}", made.warnings);
+        // A section from the third point on makes the road 3 m wide: told there, and built.
+        let mut narrowed = straight.clone();
+        narrowed.points[2].section = Some(RoadSection {
+            half_width: DRIVERS_LEAST_HALF_WIDTH - 500,
+            ..settings().first
+        });
+        let made = build(&narrowed, &settings()).unwrap_or_else(|e| panic!("{e}"));
+        loads(&made, "narrowed main road");
+        let warnings = told(&made, SAID);
+        assert_eq!(warnings.len(), 1, "{:?}", made.warnings);
+        assert!(
+            warnings[0].message.contains("3.0 m wide"),
+            "{}",
+            warnings[0].message
+        );
+        assert_eq!(warnings[0].place.line, Some(1));
+        assert_eq!(warnings[0].place.between.0, 2);
+        // A path 1 m wide all along: told from its start.
+        let mut path = settings();
+        path.first.half_width = *HALF_WIDTHS.start();
+        let made = build(&straight, &path).unwrap_or_else(|e| panic!("{e}"));
+        loads(&made, "a main road 1 m wide");
+        let warnings = told(&made, SAID);
+        assert_eq!(warnings.len(), 1, "{:?}", made.warnings);
+        assert!(
+            warnings[0].message.contains("1.0 m wide"),
+            "{}",
+            warnings[0].message
+        );
+        assert_eq!(warnings[0].place.between.0, 0);
+        // At the least the drivers keep to, nothing is told.
+        let mut least = settings();
+        least.first.half_width = DRIVERS_LEAST_HALF_WIDTH;
+        let made = build(&straight, &least).unwrap_or_else(|e| panic!("{e}"));
+        assert!(told(&made, SAID).is_empty(), "{:?}", made.warnings);
     }
 
     /// The warnings of a build whose words hold `with`.

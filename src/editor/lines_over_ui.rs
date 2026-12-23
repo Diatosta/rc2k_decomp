@@ -163,7 +163,7 @@ pub(super) fn over_rows(
                 ui.same_line();
                 let pressed = ui.button("No picture over");
                 if ui.is_item_hovered() {
-                    super::hint::tip(ui, "Takes the picture over this one away.");
+                    super::hint::tip(ui, "Deletes the picture over this one.");
                 }
                 pressed
             }

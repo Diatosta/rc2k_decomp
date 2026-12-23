@@ -26,6 +26,8 @@ use super::session::{Applied, Session};
 use super::stream::{RoadRef, Stream, build_stream};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+pub mod other_lines;
+
 /// Millimetres in a metre.
 const MM: f64 = 1000.0;
 /// How far above the ground a line's curve is drawn, in millimetres.
@@ -1952,7 +1954,7 @@ mod tests {
                 .map(|g| g.1)
         };
         assert!(session.is_removed(under));
-        assert_eq!(at(&line), None, "taken away by hand");
+        assert_eq!(at(&line), None, "deleted by hand");
         assert!(!cuttable(&image, &session, &line)(under));
         line.replaced.push(under);
         assert_eq!(at(&line), Some(under), "cut by the line itself");
@@ -2027,7 +2029,7 @@ mod tests {
         let removed: Vec<u32> = (0..image.faces.len() as u32)
             .filter(|&f| session.is_removed(f))
             .collect();
-        assert_eq!(removed, Vec::<u32>::new(), "faces still taken away");
+        assert_eq!(removed, Vec::<u32>::new(), "faces still deleted");
         assert_eq!(image.faces, original.faces);
         assert_eq!(image.pictures, original.pictures);
         assert_eq!(image.points[..original.points.len()], original.points[..]);
@@ -2262,7 +2264,8 @@ mod tests {
     #[test]
     fn a_typed_road_width_is_kept_to_what_a_road_can_be_and_starts_a_section() {
         assert_eq!(typed_half_width(8.0), 4000);
-        assert_eq!(typed_half_width(1.0), 2000);
+        assert_eq!(typed_half_width(1.0), 500);
+        assert_eq!(typed_half_width(0.4), 500);
         assert_eq!(typed_half_width(500.0), 10_000);
         let road = Road::default();
         let mut line = Line::new(1, Spec::Road(road));

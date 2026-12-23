@@ -29,6 +29,25 @@ pub fn first_place(free: Rect, size: [f32; 2], kept: Option<Rect>, gap: f32) -> 
     [(left + (right - left - size[0]) / 2.0).max(free.x), free.y]
 }
 
+/// The span across a display `width` wide between the side panels, each given by its left and right
+/// edges: from the right edge of those whose middle is in the left half (and `gap` more) to the
+/// left edge of those in the right half (`gap` less); the display's edges where there are none. A
+/// span the panels leave no room for is the width between their middles' sides, never negative.
+pub fn between(width: f32, panels: &[(f32, f32)], gap: f32) -> (f32, f32) {
+    let middle = width / 2.0;
+    let left = panels
+        .iter()
+        .filter(|(l, r)| (l + r) / 2.0 <= middle)
+        .map(|&(_, r)| r + gap)
+        .fold(gap, f32::max);
+    let right = panels
+        .iter()
+        .filter(|(l, r)| (l + r) / 2.0 > middle)
+        .map(|&(l, _)| l - gap)
+        .fold(width - gap, f32::min);
+    (left, right.max(left))
+}
+
 /// Whether `at` is inside the window whose top-left corner is `corner` and whose size is `size`.
 pub fn contains(corner: [f32; 2], size: [f32; 2], at: [f32; 2]) -> bool {
     (0..2).all(|k| at[k] >= corner[k] && at[k] < corner[k] + size[k])
@@ -96,5 +115,26 @@ mod tests {
         );
         // Wider than the view: at its left edge.
         assert_eq!(first_place(free, [900.0, 100.0], None, 8.0), [200.0, 30.0]);
+    }
+
+    #[test]
+    fn the_span_between_the_panels_is_where_they_stand() {
+        // The shelf at the left, the Item panel at the right.
+        assert_eq!(
+            between(1920.0, &[(5.0, 300.0), (1500.0, 1915.0)], 5.0),
+            (305.0, 1495.0)
+        );
+        // A panel dragged to the other side counts for that side.
+        assert_eq!(
+            between(1920.0, &[(5.0, 300.0), (310.0, 700.0)], 5.0),
+            (705.0, 1915.0)
+        );
+        // No panels: the display less the gap.
+        assert_eq!(between(800.0, &[], 4.0), (4.0, 796.0));
+        // Panels that overlap leave an empty span, not a negative one.
+        assert_eq!(
+            between(800.0, &[(0.0, 500.0), (300.0, 800.0)], 0.0),
+            (500.0, 500.0)
+        );
     }
 }

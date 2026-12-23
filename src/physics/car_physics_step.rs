@@ -18,7 +18,8 @@
 //! count down, the wheel angles, the mean drive speed and the height change
 //! (`vertical_speed_change`), the motion length, the damage model with its parts and notices,
 //! neutral, `contact_flag`, the camera (`physics::camera_frame`, when the current car is in
-//! `listed_car_sounds`), the spin on the ground, broken parts, lights, the forces' sum, the wheel
+//! `listed_car_sounds`), the spin on the ground, the dents measured (`physics::measure_dents`),
+//! broken parts, lights, the forces' sum, the wheel
 //! load, the engine sound's share, the time mark, a false start and the value notice. The holds
 //! are in `physics/flow.rs`.
 //!
@@ -336,6 +337,7 @@ pub fn steps(o: crate::owners::Owners<'static>, race: &Race) -> Result<(), Refus
         &mut race.shared.car_mut(),
         &mut race.shared.physics_tables_mut(),
     );
+    ph::measure_dents::measure_dents(race, o.scene)?;
     ph::drop_broken_parts::drop_broken_parts(
         &race.course.numbers,
         &mut race.shared.work_mut(),

@@ -12,13 +12,14 @@ every file here can also be written by hand. The sample mod `mods/sample_track` 
 | Kind | Where |
 | --- | --- |
 | A stage of the mod: a new course driven as one of the game's 36 stages (its base) | `stages/<id>/` |
-| An edit of a game stage: faces taken away, points moved, faces added | `srclvls/level<NN>/cdat00c.edit.toml` |
+| An edit of a game stage: faces deleted, points moved, faces added | `srclvls/level<NN>/cdat00c.edit.toml` |
 | Sections for a game stage | `srclvls/level<NN>/sections.toml`, `<name>.look` |
 | The editor's lines of a stage of the mod | `stage_lines/<id>/lines.base`, `lines.toml`, `lines.laid` |
 
 `<NN>` is the game stage's course number in two digits (`21` .. `26`, `31` .. `36`, `41` .. `46`, `51` .. `56`,
 `61` .. `66`, `71` .. `76`). All of these files belong to the mod's data files, so they are part of its fingerprint: a
-replay or a saved game made on the stage plays back only with the same files ([Mods in play](Mods-in-play)).
+replay or a saved game made on the stage plays back only with the same files ([Mods in play](Mods-in-play)). A replay of
+a race on another stage does not keep the mod for these files: changing them leaves that replay playable.
 
 ## The stage folder
 
@@ -174,11 +175,22 @@ at = [1700, 3500, 5200]
 - `gap` without `fastest`: `` `[times]`: `gap` is the step after `fastest`, which is not there ``
 - A rival past the 90, or set twice, or a row of another length than the others.
 - A rival whose finish is before the one above it: `` `[times]`: rival 3's finish (4787) is before rival 2's (6000): ... ``
-- A table that does not fit the stage's course (read with the mod, not when the stage is raced): `` `[times]`: `fastest` has 4 times and the stage has 3 timed places (its splits and its finish) ``. A course whose timed places lie at one point (a leg of no length) is refused too.
+- A course whose timed places lie at one point (a leg of no length) is refused.
+
+**Times made for other splits are left out, not refused.** The rows by timed place (`fastest` with `gap` and the
+`[[times.rival]]` rows), the arcade clock (`[arcade]`) and the measured runs (`[measured]`) are each made for the
+splits the course had then. When the mod is read and one of them is for another number of timed places than the course
+has now (the splits were changed after the stage was timed), that one is left out: the stage is raced with its fitted
+times there, as a stage that sets none, the mod stays on, and the player is told by a notice naming the mod; the mod's
+page in the mods menu and the log give the file and the reason:
+`` track_mod left out: stages/mod-track/stage.toml: the rivals' times (`fastest`, `gap`, `[[times.rival]]`), the measured runs (`[measured]`) left out: they are for 14 timed places and the stage has 6 (the splits changed); the stage has its fitted times instead: time the stage again (Stage details) ``.
+The class times stay (they are for the whole stage). The stage editor does not write such a stage: its save leaves
+them out itself ([Stage details](Stage-editor-stages#stage-details)). A table that is wrong whatever the splits (times
+that do not rise, a rival's finish before the one above it) still refuses the mod.
 
 ### What the stage editor timed (`[measured]`)
 
-The stage editor's "Time the stage" (Stage details) drives the stage with the game's own computer driver, once in a car of each of the four classes as a single rally drives it and once as the arcade drives it (in an A8 car), and keeps what each run took, so the runs are not made again. A run in which the driver did not drive every stretch (it got stuck for good, or took one stretch far longer than its pace elsewhere) is made again in the class's next car: A8 Seat Cordoba WRC, Subaru Impreza WRC, Mitsubishi Lancer Evo V; A7 Renault Mégane, Skoda Octavia, Vauxhall Astra; A6 Peugeot 106 Maxi, Skoda Felicia, Citroën Saxo; A5 Nissan Micra Maxi, Ford Puma. The table is written by the editor; the game reads it only to check it, and a stage works the same without it.
+The stage editor's "Time the stage" (Stage details) drives the stage with the game's own computer driver, once in a car of each of the four classes as a single rally drives it and once as the arcade drives it (in an A8 car), and keeps what each run took, so the runs are not made again. A run in which the driver did not drive every stretch (it got stuck for good, or took one stretch far longer than its pace elsewhere) is made again in the class's next car: A8 Seat Cordoba WRC, Subaru Impreza WRC, Mitsubishi Lancer Evo V; A7 Renault Mégane, Skoda Octavia, Vauxhall Astra; A6 Peugeot 106 Maxi, Skoda Felicia, Citroën Saxo; A5 Nissan Micra Maxi, Ford Puma. When a class's run comes out slower than the next, slower class's (the driver lost time in the faster car that it did not lose in the slower one), nothing is filled: the window says how much slower and between which timed places the time was lost ("the A8 run is 10.7 s slower than the A7 run: the computer driver lost 20.6 s between split 2 and split 3"), with **Keep these times** to take them as they are and **Leave them** to keep the times as they were; ease that stretch and time the stage again. The table is written by the editor; the game reads it only to check it, and a stage works the same without it.
 
 | Key | Value | Meaning |
 | --- | --- | --- |
@@ -223,7 +235,7 @@ start = 70
 extensions = [45, 60]
 ```
 
-This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the arcade race starts, against the splits the stage's course really has: a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. A rally's arcade level may scale whatever clock its stages have (`clock` in the rally's `[arcade]`, [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)). The stage editor's Stage details window shows and sets it ([Stage editor](Stage-editor-stages#stage-details)).
+This stage has two splits (four timed places: the start line, the two splits and the finish line). The numbers' count is checked when the mod is read, against the splits the stage's course has: a clock made for other splits is left out, as the rows by timed place are (above), and the stage has its base's pace over its own legs; when the arcade race starts the count is checked again, and a clock that does not fit is refused, naming the numbers and the splits (`the arcade clock gives 2 extension(s) but the stage has 3 split(s): give the start time and one extension for each split`). Only the arcade reads the clock; the game's own stages are unchanged. A rally's arcade level may scale whatever clock its stages have (`clock` in the rally's `[arcade]`, [Rallies and cars](Mod-rallies-and-cars#arcade-the-rivals-and-the-clock-of-the-arcade-level)). The stage editor's Stage details window shows and sets it ([Stage editor](Stage-editor-stages#stage-details)).
 
 - A number out of range: `` `[arcade]`: `start` is 0: a time is 1 to 999 seconds ``
 - More than 14 extensions: `` `[arcade]`: `extensions` has 15 numbers: a stage has at most 14 splits ``
@@ -447,8 +459,11 @@ next checkpoints' slots when they are many.
   its `to`.
 - A note says at most 12 words; a direction has at most 4094 notes (the game's tables).
 
-The file is checked against the course when the mod is read: a file that is not right, or a note the route cannot take,
-refuses the whole mod with the note's direction and number ([Why a mod is refused](Mod-refusals#stages)).
+The file is checked against the course when the mod is read: a file that is not right refuses the whole mod
+([Why a mod is refused](Mod-refusals#stages)). A direction whose notes the route cannot take (notes written for the road
+before it was changed) is left out, the mod staying on: the stage is driven with its course's own calls that way, and the
+notice, the mod's page and the log say which direction and why (`` stages/<id>/pacenotes.toml: the forward notes left out
+(the stage is driven with the course's own): note 3: `at` 1900 m is past the route's end, 1800 m from the start line ``).
 
 ## The edit list
 
@@ -471,7 +486,7 @@ bytes at `0x100` + cells x `0x20` + `n` x `0x40`, point `n` the 12 bytes after t
 ([Course files](Course-files#overall-layout)). A face's `kind` is its byte 0, `texture` its byte 1, `switches`
 the 16 bits at 2, `second_kind` and `second_texture` its bytes `0x20` and `0x21`; an object's `object` is its
 byte 1. When the stage loads, `rc2k.log` says what the lists did: `editor: stage 41: by the mods' edit lists 6
-face(s) taken away, 2 point(s) moved, 0 face(s) and 0 point(s) added, 15 face(s) changed`.
+face(s) deleted, 2 point(s) moved, 0 face(s) and 0 point(s) added, 15 face(s) changed`.
 
 The file is plain TOML and can be written by hand. Every list is checked against the course as it is read, so a list
 only fits the file it was made for: a number that names nothing, or a check that differs, refuses the whole list.
@@ -483,7 +498,7 @@ The root keys: `format` (1, or 2 when an added face has a `rest`; a list without
 `file_faces` and `file_points` (how many faces and points the stage's own file has). Every other key is in a table.
 An unknown key anywhere in the file refuses it.
 
-- `[[remove]]`: `face`, `kind`, and `object` (markers only). Takes a face away. `kind` is the face's first byte, which
+- `[[remove]]`: `face`, `kind`, and `object` (markers only). Deletes a face. `kind` is the face's first byte, which
   must match. For an object (first byte 255) `object` is its second byte, the slot it stands for.
 - `[[move]]`: `point`, `from`, `to`. Moves a point. `from` is where the file has it (x, y, z), which must match.
 - `[[change]]`: `face`, `from`, `to`. Changes a face's look; `from` is the look the file has (below).
@@ -585,7 +600,7 @@ TOML's own words follow, for example `line 12: unknown field ...`), and then:
   `the edit list for stage 42 moves point 700 from [..], but the course has it at [..]`
 - A number past the file's end (also for `changes`, `lights`, `moves point`):
   `the edit list for stage 42 removes face 12, but the course has only N faces`
-- A face that is neither a drawn face nor an object, taken away:
+- A face that is neither a drawn face nor an object, deleted:
   `the edit list for stage 42 removes face 12, which is neither a drawn face nor an object`
 - A face of a type byte of 16 or more, added or made by a change (a drawn face is below 16):
   `the edit list for stage 42 adds face 0 of type 20, which is not a drawn face`
@@ -613,10 +628,10 @@ same stage whichever comes first. The mod whose list overlaps an earlier one is 
 its edit list of stage 42 and the mod a's both take away face 12: two mods cannot change the same thing, so the later one is refused
 ```
 
-Overlaps: both take away a face, both move a point, both change a face's look, corner lights or opacity, both give an
+Overlaps: both delete a face, both move a point, both change a face's look, corner lights or opacity, both give an
 object slot different kinds, both give a skin different pictures, and both add faces, points, lines or textures (the
 added ones are numbered after the file's own, so two lists that add would number them alike). A list that adds can sit
-beside lists that only take away, move or change. The mod comes back when the earlier one is switched off.
+beside lists that only delete, move or change. The mod comes back when the earlier one is switched off.
 
 ### A complete example
 

@@ -220,7 +220,7 @@ fn grabbing(editor: &Editor) -> bool {
 fn busy(editor: &Editor) -> bool {
     grabbing(editor)
         || editor.drag.is_some()
-        || editor.lines.drag.is_some()
+        || super::lines::dragging(editor)
         || editor.boxing.is_some()
         || editor.sculpt.is_stroking()
         || editor.placing
