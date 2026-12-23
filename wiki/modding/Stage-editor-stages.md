@@ -24,7 +24,7 @@ usable. What is edited while the files are written is not in them: it stays unsa
 done. Ctrl+S pressed again meanwhile saves once more after the first. Closing the editor, a test drive, the Stage details'
 Save and making a new stage of the open one wait for the save. A save that cannot be written says why in red (and in the
 Messages window) and leaves the files as they were, the edits unsaved. What a save cannot go through with for what
-the stage is (pace notes that do not fit the course, an arcade clock for other splits) is told before its longer work,
+the stage is (pace notes that do not fit the course, say) is told before its longer work,
 and a refused save leaves no folder it made behind. A save that wrote the stage but not a part beside it (the sections,
 the pace notes) says so in red, the stage's own line first and then `NOT saved:` with the part and the reason: the stage
 is saved, and only that part stays unsaved. After a save the editor goes on with the stage it
