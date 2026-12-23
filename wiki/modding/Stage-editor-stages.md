@@ -64,7 +64,9 @@ black casing) and the route (red with a yellow glow) lie over everything. Every 
 four times its size and averaged down.
 The window shows the picture first. "Save it in the mod" writes both files; when the stage already has either the window says so and the
 button reads "Replace them", and "Leave it" (or Escape) changes nothing. The stage must be saved first. Nothing is drawn unless
-the button is pressed, and the game never makes either file at the menu or in a race.
+the button is pressed, and the game never makes either file at the menu or in a race. A save keeps the map as long as the stage's
+roads stay as they were; when a road has changed, the save writes the plain minimap of the new roads (the route alone on paper)
+and says so: press the button again for the full one.
 
 ## New stages
 

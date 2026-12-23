@@ -17,6 +17,7 @@ use rc2k_core::stage_edit::describe::Class;
 use rc2k_core::stage_edit::image::{CHAIN, UNIT, dword};
 use rc2k_core::stage_edit::menu_picture;
 use rc2k_core::stage_edit::route_map::{self, Land, RouteDrawn};
+use rc2k_core::stage_edit::stage_save::map_key;
 use rc2k_core::stage_edit::top_view::{Material, Patch};
 use std::cell::RefCell;
 
@@ -182,18 +183,24 @@ pub(super) fn remote(race: &Race, editor: &mut Editor, save: bool) -> String {
         editor.pictures.made = Some(made);
         return note;
     }
-    match write(&editor.mod_id, &made) {
+    match write(editor, made) {
         Ok(()) => format!("saved: {note}"),
         Err(why) => format!("not saved: {why}"),
     }
 }
 
-fn write(mod_id: &str, made: &Made) -> Result<(), String> {
+/// Writes the two files into the stage's folder. The minimap is the stage's from then on: a save
+/// does not put the plain one of the roads' build over it.
+fn write(editor: &mut Editor, made: Made) -> Result<(), String> {
     super::save::save_stage_files(
-        mod_id,
+        &editor.mod_id,
         &made.stage,
         &[(stage::MENU_PICTURE, &made.page), (stage::MAP, &made.map)],
-    )
+    )?;
+    let key = map_key(editor.session.lines(), editor.session.junctions());
+    let place = super::save_job::place_of(&editor.mod_id, &made.stage);
+    editor.maps.drawn(&place, key, made.map.into());
+    Ok(())
 }
 
 fn try_make(race: &Race, editor: &Editor) -> Result<Made, String> {
@@ -373,8 +380,9 @@ pub(super) fn question(ui: &Ui, editor: &mut Editor) {
     if leave {
         return;
     }
-    editor.message = match write(&editor.mod_id, &made) {
-        Ok(()) => format!("the map of {} saved in mods/{}", made.stage, editor.mod_id),
+    let name = made.stage.clone();
+    editor.message = match write(editor, made) {
+        Ok(()) => format!("the map of {name} saved in mods/{}", editor.mod_id),
         Err(why) => format!("the map was not saved: {why}"),
     };
     crate::program_log::log(&format!("editor: {}", editor.message));

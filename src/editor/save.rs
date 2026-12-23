@@ -373,7 +373,11 @@ pub fn save_stage(
                 ", its lines on the disk (which could not be opened) left as they are",
         },
         if map.is_some() {
-            ", and its route map"
+            if stage_folder.join(stage::MENU_PICTURE).exists() {
+                ", and the plain minimap of its roads (Make the map draws the full one again)"
+            } else {
+                ", and its route map"
+            }
         } else {
             ""
         },
