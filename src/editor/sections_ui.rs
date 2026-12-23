@@ -623,21 +623,48 @@ pub(super) fn commit(
     plan: Plan,
 ) -> Result<Option<String>, String> {
     let held = editor.sections.doc.files_held().to_vec();
-    let at = place(editor, name);
-    let done = match &plan {
-        Plan::Nothing => return Ok(None),
-        Plan::Remove => super::save::save_sections(&editor.mod_id, at, None, &held)?,
-        Plan::Write(files) => super::save::save_sections(&editor.mod_id, at, Some(files), &held)?,
-    };
+    let done = write(&editor.mod_id, place(editor, name), &plan, &held)?;
+    let taken = editor.sections.doc.clone();
+    mark_written(editor, &plan, taken);
+    Ok(done)
+}
+
+/// The sections' files written at `at` in the mod `mod_id` as `plan` says (`held`: the look files
+/// the folder had). The line to add to the saved message.
+pub(super) fn write(
+    mod_id: &str,
+    at: super::save::SectionsPlace<'_>,
+    plan: &Plan,
+    held: &[String],
+) -> Result<Option<String>, String> {
     match plan {
-        Plan::Write(files) => {
-            editor.sections.doc.mark_saved(&files);
-            list_saved_mod(editor);
-        }
-        _ => editor.sections.doc = SectionsDoc::new(),
+        Plan::Nothing => Ok(None),
+        Plan::Remove => super::save::save_sections(mod_id, at, None, held).map(Some),
+        Plan::Write(files) => super::save::save_sections(mod_id, at, Some(files), held).map(Some),
+    }
+}
+
+/// The editor's sections told that their files were written as `plan` says from `taken`, the
+/// copy of them the save was made of: sections changed since stay unsaved.
+pub(super) fn mark_written(editor: &mut Editor, plan: &Plan, mut taken: SectionsDoc) {
+    let mark = |doc: &mut SectionsDoc| match plan {
+        Plan::Nothing => {}
+        Plan::Write(files) => doc.mark_saved(files),
+        Plan::Remove => *doc = SectionsDoc::new(),
+    };
+    if matches!(plan, Plan::Nothing) {
+        return;
+    }
+    if editor.sections.doc.same_sections(&taken) {
+        mark(&mut editor.sections.doc);
+    } else {
+        mark(&mut taken);
+        editor.sections.doc.saved_as_in(&taken);
+    }
+    if matches!(plan, Plan::Write(_)) {
+        list_saved_mod(editor);
     }
     editor.sections.stale = true;
-    Ok(Some(done))
 }
 
 /// The mod the sections were just saved into is in the list of mods that hold them, with their

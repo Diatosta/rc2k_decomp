@@ -128,6 +128,7 @@ pub mod sculpt;
 pub mod sections;
 pub mod selection;
 pub mod session;
+pub mod stage_save;
 pub mod stream;
 pub mod stream_bridge;
 pub mod stream_look;

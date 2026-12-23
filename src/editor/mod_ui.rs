@@ -125,8 +125,10 @@ pub fn counts(editor: &Editor) -> Counts {
 
 impl Editor {
     /// Whether anything the editor would save is unsaved: the stage's edits, the document's or the reference pictures'.
+    /// A stage whose save is still being written is not saved yet.
     pub fn unsaved(&self) -> bool {
-        self.session.changed()
+        self.save_job.writing()
+            || self.session.changed()
             || self.road_work_unsaved
             || self.modes.document_dirty()
             || self.refs.dirty

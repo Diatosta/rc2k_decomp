@@ -343,6 +343,8 @@ pub struct NewStage {
     pub session: Session,
     pub extras: rc2k_core::race::extended_course::Extras,
     pub laid: Option<Vec<u8>>,
+    /// The route map the roads' build made.
+    pub map: Vec<u8>,
     /// The stage's lines are kept beside the course: the scene is made from the image, else from
     /// `file`.
     pub from_lines: bool,
@@ -374,6 +376,10 @@ pub struct Editor {
     pub fresh_blank: bool,
     /// The course file the editor is to begin again from (a stage of a mod just saved or made).
     pub rebase: Option<Vec<u8>>,
+    /// The save of the stage being written on its thread, and the one that waits for it.
+    pub save_job: super::save_job::State,
+    /// The route maps the roads' builds made, and which one the stage's folder holds.
+    pub maps: rc2k_core::stage_edit::stage_save::MapsKept,
     /// The stage the editor is to go on from as it was kept (a road line's Apply taken back or done
     /// again), with its history of edits.
     pub rebase_kept: Option<Box<KeptStage>>,
@@ -1175,6 +1181,8 @@ impl Editor {
     /// A way out of the editor asked for: it closes, or asks first when edits are unsaved.
     pub fn request_close(&mut self) {
         use rc2k_core::stage_edit::closing::{OnRequest, on_request};
+        // A save being written is waited for: what it could not write is unsaved, and asked about.
+        super::save_job::wait(self);
         match on_request(self.unsaved()) {
             OnRequest::Close => self.close = true,
             OnRequest::Ask => self.confirm_close = true,

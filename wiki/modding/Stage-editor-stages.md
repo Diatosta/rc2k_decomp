@@ -18,6 +18,19 @@ points moved, faces and points added, looks changed. A point added for a face th
 out of the saved list (the others numbered anew), and a face that uses a texture the stage's table has no entry
 for is refused when saved and when the stage loads.
 
+**A stage of a mod is saved in the background.** Ctrl+S on a stage of a mod takes the stage as it is at the press and
+writes it on a thread of its own: the status line shows "Saving..." where the "unsaved *" mark is, and the editor stays
+usable. What is edited while the files are written is not in them: it stays unsaved, and the mark says so when the save is
+done. Ctrl+S pressed again meanwhile saves once more after the first. Closing the editor, a test drive, the Stage details'
+Save and making a new stage of the open one wait for the save. A save that cannot be written says why in red (and in the
+Messages window) and leaves the files as they were, the edits unsaved. After a save the editor goes on with the stage it
+holds, with nothing loaded again: **every step can still be undone** (the save is a point of the history, not its start;
+undoing past it marks the stage unsaved). The route map of a road line's stage is the one the last Apply made: a save
+writes it when the roads were applied since the map in the folder was written, and builds the roads for it only when no
+Apply's map is at hand (a `map.sq` put there by hand stays until the roads are applied again). The log (`rc2k.log`) has
+the time of each step of a save. A stage **made new** (the New stage form) is still written at once, and the editor goes
+on from the new stage's own files, as when it is opened.
+
 If several mods hold an edit list for the same stage they are all applied in the mods' order; a mod whose list changes
 what an earlier one's does is refused, with the reason on the mods page. The rules are in
 [Several mods](Mod-stages#several-mods). The editor itself starts from the list of the one mod it saves into. The

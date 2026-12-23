@@ -89,7 +89,7 @@
     remote.py editormap [open|close]     the map window opened or closed; where its picture lies on the window (x y w h in pixels), its view and the camera's place on it
     remote.py editormakepicture [save]   the Stage details "Make the map" button pressed (the map shown on the question), or written at once with save
     remote.py editormeasure [start|cancel]  the Stage details "Measure with the game's driver": started or stopped; the answer says how it stands (running and its percent, failed and why, or the measured times and the fields they filled)
-    remote.py editorinfo                 the editor's camera, tool, mode, picks and message
+    remote.py editorinfo                 the editor's camera, tool, mode, picks, whether the stage is saved ("save: saved", "unsaved" or "being written") and message
     remote.py editorbumps [KEY VALUE ..] the Sculpt tool's Bumps stroke up, its settings set as the Item panel sets them (place box|outline|brush|road,
                                          shape rolling|mounds|hollows, height, size, detail, seed, edge, clear, radius, side both|left|right, from, to,
                                          bandedge); the answer says the settings and how many points the bumps shown move

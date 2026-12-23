@@ -397,6 +397,7 @@ fn take_new_stage(editor: &mut Editor, bare: bool, applied: Applied) {
         session: settled.session,
         extras: settled.extras,
         laid: settled.laid,
+        map: settled.map,
         from_lines: settled.from_lines,
         file: settled.file,
         refused: last_refused,

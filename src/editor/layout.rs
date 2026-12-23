@@ -1273,7 +1273,12 @@ fn status_bar(ui: &Ui, editor: &mut Editor, frame: &Frame) {
                 None => (editor.message.as_str(), STATUS),
             };
             let line = if line.is_empty() { "Ready" } else { line };
-            let mark = "unsaved *";
+            // A save being written is told in the unsaved mark's place.
+            let mark = if editor.save_job.writing() {
+                "Saving..."
+            } else {
+                "unsaved *"
+            };
             // The changes the course shown is not built with yet, while they wait for its build.
             let waiting = super::program::waiting_note(editor);
             let marks = [

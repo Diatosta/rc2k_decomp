@@ -217,9 +217,27 @@ pub(super) enum Plan {
 /// checked before anything is written: refused (the reason, naming the note) when the course cannot
 /// take them.
 pub(super) fn plan(editor: &Editor, name: &str, course: &[u8]) -> Result<Plan, String> {
-    let doc = &editor.pace.doc;
-    if !matches!(editor.target, Target::Stage(_)) || editor.pace.unread.is_some() || !doc.has_file()
-    {
+    match saved_notes(editor) {
+        Some(doc) => plan_of(doc, editor.mod_id.trim(), name, course),
+        None => Ok(Plan::Nothing),
+    }
+}
+
+/// The notes a save of the stage writes, when it writes any: a stage of a mod's, read.
+pub(super) fn saved_notes(editor: &Editor) -> Option<&PaceDoc> {
+    (matches!(editor.target, Target::Stage(_)) && editor.pace.unread.is_none())
+        .then_some(&editor.pace.doc)
+}
+
+/// `plan`, of the notes `doc` (the editor's, or a copy of them a save took) for the stage `name`
+/// of the mod `mod_id`.
+pub(super) fn plan_of(
+    doc: &PaceDoc,
+    mod_id: &str,
+    name: &str,
+    course: &[u8],
+) -> Result<Plan, String> {
+    if !doc.has_file() {
         return Ok(Plan::Nothing);
     }
     let (image, _) = CourseImage::parse_file(course).map_err(|e| e.0)?;
@@ -235,22 +253,18 @@ pub(super) fn plan(editor: &Editor, name: &str, course: &[u8]) -> Result<Plan, S
         });
     }
     let written = doc.text();
-    if doc.had_file() && !doc.is_changed() && written.text == saved_text(editor, name) {
+    if doc.had_file() && !doc.is_changed() && written.text == saved_text(mod_id, name) {
         return Ok(Plan::Nothing);
     }
     Ok(Plan::Write(written.text, written.kept))
 }
 
 /// The file as the stage's folder has it now (empty when it has none or cannot be read).
-fn saved_text(editor: &Editor, name: &str) -> String {
+fn saved_text(mod_id: &str, name: &str) -> String {
     let Ok(root) = super::save::mods_root() else {
         return String::new();
     };
-    let path = root
-        .join(editor.mod_id.trim())
-        .join("stages")
-        .join(name)
-        .join(FILE);
+    let path = root.join(mod_id).join("stages").join(name).join(FILE);
     super::save::read_text_limited(&path, rc2k_core::mods::MOST_TEXT_BYTES as u64)
         .unwrap_or_default()
 }
@@ -262,25 +276,48 @@ pub(super) fn commit(
     name: &str,
     plan: Plan,
 ) -> Result<Option<String>, String> {
-    let mod_id = editor.mod_id.trim().to_owned();
+    write(editor.mod_id.trim(), name, &plan)?;
+    let taken = editor.pace.doc.clone();
+    mark_written(&mut editor.pace.doc, &plan, taken);
+    Ok(said(&plan))
+}
+
+/// The notes' file of the stage `name` of the mod `mod_id` written, or taken away, as `plan` says.
+pub(super) fn write(mod_id: &str, name: &str, plan: &Plan) -> Result<(), String> {
     match plan {
-        Plan::Nothing => Ok(None),
-        Plan::Remove => {
-            super::save::put_stage_file(&mod_id, name, FILE, None)?;
-            editor.pace.doc.mark_removed();
-            Ok(Some(format!("the pace notes' {FILE} deleted")))
+        Plan::Nothing => Ok(()),
+        Plan::Remove => super::save::put_stage_file(mod_id, name, FILE, None),
+        Plan::Write(text, _) => {
+            super::save::put_stage_file(mod_id, name, FILE, Some(text.as_bytes()))
         }
-        Plan::Write(text, kept) => {
-            super::save::put_stage_file(&mod_id, name, FILE, Some(text.as_bytes()))?;
-            editor.pace.doc.mark_saved(text);
-            Ok(Some(if kept {
-                "the pace notes saved".to_owned()
-            } else {
-                format!(
-                    "the pace notes saved, written afresh: the layout of {FILE} was not one the editor keeps, so its comments are gone"
-                )
-            }))
-        }
+    }
+}
+
+/// The notes `doc` told that their file was written as `plan` says from `taken`, the copy of them
+/// the save was made of: notes changed since stay unsaved.
+pub(super) fn mark_written(doc: &mut PaceDoc, plan: &Plan, mut taken: PaceDoc) {
+    let mark = |doc: &mut PaceDoc| match plan {
+        Plan::Nothing => {}
+        Plan::Remove => doc.mark_removed(),
+        Plan::Write(text, _) => doc.mark_saved(text.clone()),
+    };
+    if doc.same_notes(&taken) {
+        mark(doc);
+    } else {
+        mark(&mut taken);
+        doc.saved_as_in(&taken);
+    }
+}
+
+/// The line a save adds to its message about the notes written as `plan` says.
+pub(super) fn said(plan: &Plan) -> Option<String> {
+    match plan {
+        Plan::Nothing => None,
+        Plan::Remove => Some(format!("the pace notes' {FILE} deleted")),
+        Plan::Write(_, true) => Some("the pace notes saved".to_owned()),
+        Plan::Write(_, false) => Some(format!(
+            "the pace notes saved, written afresh: the layout of {FILE} was not one the editor keeps, so its comments are gone"
+        )),
     }
 }
 

@@ -503,6 +503,21 @@ impl PaceDoc {
         self.saved = self.lists.clone();
     }
 
+    /// Whether the notes are those of `other` (a copy taken earlier): no change was made since, or
+    /// every one was taken back.
+    pub fn same_notes(&self, other: &Self) -> bool {
+        self.lists == other.lists
+    }
+
+    /// What is saved is what `written` holds as saved (a copy of these notes taken when a save
+    /// began, marked saved or removed when it was written): the changes made since stay unsaved,
+    /// and the next save is written over the file that save left.
+    pub fn saved_as_in(&mut self, written: &Self) {
+        self.held = written.held.clone();
+        self.blocks = written.blocks.clone();
+        self.saved = written.saved.clone();
+    }
+
     /// The file was taken away (the notes list no direction).
     pub fn mark_removed(&mut self) {
         self.blocks.clear();
