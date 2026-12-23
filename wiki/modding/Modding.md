@@ -57,11 +57,11 @@ as it did.
 
 ## The sample mods
 
-The repository's `mods/` folder holds fifteen mods to read and to copy from: a track, a rally and a car made with
+The repository's `mods/` folder holds sixteen mods to read and to copy from: a track, a rally and a car made with
 the stage editor and a text editor, a replacement picture, an asset pack and a car made in Blender, and mods with
 programs (HUD pieces, pages, races, a championship, course builders, editor modes). A build of the game brings
-them in its own `mods` folder (`./build.sh <target>`: `dist/<target>/mods/`), all switched off. None holds anything
-of the original game.
+them in its own `mods` folder (`./build.sh <target>`: `dist/<target>/mods/`), all switched off; a release has each
+as a zip of its own ([The mods](Installing-the-game#the-mods)). None holds anything of the original game.
 
 [Sample mods](Sample-mods) lists them, says which to read for what you want to make, and gives the path of each
 one's `README.md` and of the programs' source in `tools/programs/`. [Making a mod](Making-a-mod) walks through the

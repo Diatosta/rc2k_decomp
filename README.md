@@ -434,6 +434,9 @@ permission under its section 7 allows a build to link Valve's Steamworks library
 the Steam client (the library is loaded while the program runs, when it is there); see
 [LICENSE-EXCEPTION-STEAM.md](LICENSE-EXCEPTION-STEAM.md).
 
+The crate `rc2k_program`, which mods' programs are written with, is under the MIT licence or the
+Apache License 2.0 instead ([rc2k_program/README.md](rc2k_program/README.md)), so a mod may have any licence.
+
 *Rally Championship 2000* and its data belong to their owners. This repository contains
 neither the original program nor the game's data files (stages, cars, sounds, films,
 pictures); they are needed from your own copy of the game. The one exception is `assets/`:
