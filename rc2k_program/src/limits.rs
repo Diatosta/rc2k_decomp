@@ -541,10 +541,11 @@ pub const MAX_EDITOR_STATUS_CHARS: usize = 128;
 /// The most faces, places or entries one select op names, and the most a selection query answers.
 /// An editor call over it fails ([`EDITOR_FAILURES_TO_STOP`]).
 pub const MAX_EDITOR_SELECTION: usize = 8192;
-/// How far a place's coordinate may be from 0, either way, in the course's 16.16 numbers (16 384
-/// metres: a quarter of what the course's numbers reach, so sums of two stay inside them). An
-/// editor call over it fails ([`EDITOR_FAILURES_TO_STOP`]).
-pub const MAX_EDITOR_COORDINATE: i32 = 1 << 30;
+/// How far a place's coordinate may be from 0, either way, in the course's 16.16 numbers: all they
+/// reach, 32 768 metres (only `i32::MIN`, which has no opposite, lies past it). The sum or the
+/// difference of two places may be past an `i32`: add and subtract places in `i64`. An editor call
+/// over it fails ([`EDITOR_FAILURES_TO_STOP`]).
+pub const MAX_EDITOR_COORDINATE: i32 = i32::MAX;
 
 /// The most bytes of the answer of one editor call (1 MiB: the entries of a command over a whole
 /// selection). An editor call over it fails ([`EDITOR_FAILURES_TO_STOP`]).

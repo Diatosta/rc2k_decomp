@@ -58,7 +58,11 @@ pub fn extruded(corners: &[Point], edge: [usize; 2]) -> Option<Vec<Point>> {
         return None;
     }
     let add = |a: Point, b: Point, c: Point| -> Point {
-        core::array::from_fn(|k| a[k].saturating_add(b[k]).saturating_sub(c[k]))
+        // The sum of two places may be past an `i32` where the corner it leads to is not.
+        core::array::from_fn(|k| {
+            let to = i64::from(a[k]) + i64::from(b[k]) - i64::from(c[k]);
+            to.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+        })
     };
     let mut out = corners.to_vec();
     if n == 3 {
@@ -188,6 +192,13 @@ mod tests {
         assert_eq!(extruded(&p, [0, 3]), None);
         assert_eq!(extruded(&p, [1, 1]), None);
         assert_eq!(extruded(&p, [1, 4]), None);
+    }
+
+    #[test]
+    fn a_panel_near_the_end_of_the_course_numbers_is_carried_on_whole() {
+        let far = panel().map(|[x, y, z]| [i32::MAX - 4 * M + x, y, z]);
+        let next = extruded(&far, [3, 1]).unwrap();
+        assert_eq!(next[1], [i32::MAX, 0, 0]);
     }
 
     #[test]

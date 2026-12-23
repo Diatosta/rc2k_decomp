@@ -210,7 +210,7 @@ the mode opens on that course again the editor goes back to it once the first li
 rest (the document's entries, the route's checkpoints) with queries, as an overlay's does. The answer is checked as a
 whole: more than 256 places (`MAX_EDITOR_PLACES`), a name that is empty, too long, not plain or the same as another
 place's, a note of more than 40 characters (`MAX_EDITOR_PLACE_NOTE_CHARS`), or a place more than `MAX_EDITOR_COORDINATE`
-from 0 fails the call, and the list then shows why. A mode in the raw form answers `editor.places` with
+from 0 (32 768 m, all the course's numbers reach) fails the call; the list and the status bar then say why. A mode in the raw form answers `editor.places` with
 `places::places_reply(&list)`.
 
 ### Host edits
@@ -303,7 +303,8 @@ path, a file, another mod, the race, a verb or a setting.
 
 An op list that fails any check is refused whole and nothing of it is done. Limits: at most 2048 ops a call (a group
 counts its ops too), a group of at most 1 MB, an entry's payload at most 4096 bytes, a selection at most 8192 items, a
-place within 16 384 m either way (`1 << 30` course units).
+place within `MAX_EDITOR_COORDINATE` either way (`i32::MAX` course units: 32 768 m, all the course's numbers reach). Two
+such places may be farther apart than an `i32` holds: add and subtract places in `i64`.
 
 ## Queries
 

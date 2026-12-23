@@ -24,8 +24,9 @@ pub fn along(places: &[[i32; 3]]) -> Option<Vec<u8>> {
     if places.len() < 2 {
         return None;
     }
-    let way = [0, 1, 2].map(|k| i64::from(last[k]) - i64::from(first[k]));
-    let length: i64 = way.iter().map(|w| w * w / 16).sum();
+    // The squares of a way across the whole course are past an `i64`.
+    let way = [0, 1, 2].map(|k| i128::from(last[k]) - i128::from(first[k]));
+    let length: i128 = way.iter().map(|w| w * w).sum();
     if length == 0 {
         return None;
     }
@@ -33,12 +34,11 @@ pub fn along(places: &[[i32; 3]]) -> Option<Vec<u8>> {
         places
             .iter()
             .map(|p| {
-                let on: i64 = (0..3)
-                    .map(|k| (i64::from(p[k]) - i64::from(first[k])) * way[k] / 16)
+                let on: i128 = (0..3)
+                    .map(|k| (i128::from(p[k]) - i128::from(first[k])) * way[k])
                     .sum();
                 // Rounded to the nearest of the 255 steps.
-                let share =
-                    (i128::from(on) * 255 * 2 + i128::from(length)) / (i128::from(length) * 2);
+                let share = (on * 255 * 2 + length) / (length * 2);
                 share.clamp(0, 255) as u8
             })
             .collect(),
@@ -66,6 +66,15 @@ mod tests {
             [0, 0, 4000],
         ];
         assert_eq!(along(&places), Some(vec![0, 128, 0, 255, 255]));
+    }
+
+    #[test]
+    fn a_fade_may_go_from_one_end_of_the_course_numbers_to_the_other() {
+        let end = i32::MAX;
+        assert_eq!(
+            along(&[[-end; 3], [0; 3], [end; 3]]),
+            Some(vec![0, 128, 255])
+        );
     }
 
     #[test]
