@@ -2955,8 +2955,11 @@ fn leave(o: Option<Owners<'static>>, changed: Changed) -> Result<(), Refused> {
         // the menus were made for it and still are; the list's comes back when it is left too.
         // While a network game's set is in force it is what comes back (the mods the menus are
         // made for); the player's own list comes back when the game ends (`online::end`).
-        if s.session.is_some() || s.aside == Some(Aside::Race { in_menus: true }) {
-            s.aside = Some(Aside::Menus);
+        // During an event the event's set comes back, whatever the list says by now: its changes
+        // wait for the event's end (`around_event`).
+        let over_menus = s.session.is_some() || s.aside == Some(Aside::Race { in_menus: true });
+        if over_menus || (s.playing && matches!(reach, Reach::Race)) {
+            s.aside = over_menus.then_some(Aside::Menus);
             let ids = s.menus.iter().map(String::as_str);
             (choose(&s.folders, ids, &s.menu_values), reach)
         } else {
@@ -3649,6 +3652,48 @@ pub(crate) mod tests {
         leave_race().unwrap();
         assert_eq!(in_force(), ["a"]);
         assert_eq!(aside(), None);
+    }
+
+    /// The replay of a race saved between the races of an event: the event goes on with the mods it
+    /// began with, also when the player changed the list meanwhile (`around_event` makes that change
+    /// at its end).
+    #[test]
+    fn a_replay_opened_during_an_event_gives_the_events_set_back() {
+        let _lock = crate::test_support::test_lock();
+        let ids: Vec<String> = ["a", "b"].iter().map(|s| (*s).to_owned()).collect();
+        let folders = vec![
+            ("a".to_owned(), accepted("a", &["srclvls/level05/cdat00c"])),
+            ("b".to_owned(), accepted("b", &["files/y.pcx"])),
+        ];
+        // Both are on.
+        let list = ModList::default().arranged(&ids).toggled(0).toggled(1);
+        let _reset = set_state_for_test(folders, list);
+        let in_force = || -> Vec<String> { records().iter().map(|r| r.id.to_string()).collect() };
+        {
+            let mut guard = state();
+            let s = guard.as_mut().unwrap();
+            s.menus.clone_from(&s.in_force);
+            s.menu_values.clone_from(&s.values);
+            s.playing = true;
+        }
+        let events = in_force();
+        assert_eq!(events.len(), 2);
+        let a = installed()
+            .into_iter()
+            .find(|r| r.id.as_str() == "a")
+            .unwrap();
+        for list_changes in [false, true] {
+            if list_changes {
+                let mut guard = state();
+                let s = guard.as_mut().unwrap();
+                s.list = s.list.toggled(1);
+            }
+            enter_race(std::slice::from_ref(&a), EVERY).unwrap();
+            assert_eq!(in_force(), ["a"]);
+            leave_race().unwrap();
+            assert_eq!(in_force(), events, "the list changed: {list_changes}");
+            assert_eq!(state().as_ref().unwrap().aside, None);
+        }
     }
 
     #[test]
