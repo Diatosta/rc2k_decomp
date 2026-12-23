@@ -7,6 +7,7 @@
 //! the car was put (`replay_v2::TeleportRecord`), so the viewer puts it there on the same step.
 
 use crate::drive::replay_frames::TENTHS;
+use crate::stage_edit::image::UNIT;
 
 /// Where a teleport puts the car.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -15,6 +16,21 @@ pub enum TeleportTo {
     Checkpoint(u32),
     /// At a place, at rest: x, y, z in metres and the heading in degrees.
     Place([f64; 4]),
+}
+
+/// The place `metres` (x, y, z) in the course's 16.16 units, the nearest whole one of each. None when
+/// the course's numbers cannot hold it (past about 32 km from the middle, or no number at all): no
+/// car can be there.
+pub fn place_units(metres: [f64; 3]) -> Option<[i32; 3]> {
+    let mut units = [0; 3];
+    for (unit, metre) in units.iter_mut().zip(metres) {
+        let at = (metre * f64::from(UNIT)).round();
+        if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&at) {
+            return None;
+        }
+        *unit = at as i32;
+    }
+    Some(units)
 }
 
 /// Whether a car whose step clock is `step_clock` takes a teleport asked for on this step: its
@@ -50,6 +66,12 @@ pub fn nearest_checkpoint(places: &[(f64, f64)], at: (f64, f64)) -> Option<u32> 
 pub fn usable_checkpoint(wanted: u32, count: u32) -> Option<u32> {
     let last = count.checked_sub(END_MARGIN)?;
     Some(wanted.min(last))
+}
+
+/// Whether a car can be put on checkpoint `at` of a line of `count`: one `usable_checkpoint` gives.
+/// A replay's teleport may name another (a damaged file, or a stage changed since the race).
+pub fn is_usable_checkpoint(at: u32, count: u32) -> bool {
+    usable_checkpoint(at, count) == Some(at)
 }
 
 /// The splits a car put on a checkpoint has passed, from the checkpoint's check count (the number
@@ -110,6 +132,42 @@ mod tests {
         assert_eq!(usable_checkpoint(0, 2), Some(0));
         assert_eq!(usable_checkpoint(7, 1), None);
         assert_eq!(usable_checkpoint(0, 0), None);
+    }
+
+    #[test]
+    fn a_replays_checkpoint_is_one_of_the_line_with_a_next() {
+        assert!(is_usable_checkpoint(0, 2) && is_usable_checkpoint(98, 100));
+        for (at, count) in [(99, 100), (100, 100), (u32::MAX, 100), (0, 1), (0, 0)] {
+            assert!(!is_usable_checkpoint(at, count), "{at} of {count}");
+        }
+    }
+
+    #[test]
+    fn a_place_is_held_by_the_courses_numbers() {
+        assert_eq!(
+            place_units([1.0, -2.5, 0.0]),
+            Some([UNIT, -5 * UNIT / 2, 0])
+        );
+        // The ends: the last whole units each way, and the first past them.
+        let most = f64::from(i32::MAX) / f64::from(UNIT);
+        assert_eq!(
+            place_units([most, -32768.0, 0.0]),
+            Some([i32::MAX, i32::MIN, 0])
+        );
+        for bad in [
+            32768.0,
+            -32768.1,
+            1e300,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ] {
+            for axis in 0..3 {
+                let mut place = [0.0; 3];
+                place[axis] = bad;
+                assert_eq!(place_units(place), None, "{bad} on axis {axis}");
+            }
+        }
     }
 
     #[test]

@@ -81,6 +81,7 @@ pub fn viewer_action(
             let (block, frame) = frame_back(
                 replay.replay_view().replay_block.get(),
                 replay.replay_view().replay_frame.get(),
+                race.shared.replay_file().index.block_count,
             );
             read_at(race, o.system, block, frame)?;
         }

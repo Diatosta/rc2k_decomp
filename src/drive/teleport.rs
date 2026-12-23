@@ -7,12 +7,15 @@
 //! viewer puts the car there on the same step and plays the race that was driven. The race does
 //! not count afterwards (no time, record figure or split times, as with the computer at the wheel).
 
-use crate::errors::Refused;
+use crate::errors::{BadInput, Refused};
 use crate::memory::plain_floats::FloatRowMut;
 use crate::physics::step_inputs::StepInputs;
 use crate::race::owner::Race;
 use rc2k_core::drive::replay_frames::{RECORDING, plays_inputs};
-use rc2k_core::drive::teleport::{TeleportTo, lands_on_step, splits_passed_at, usable_checkpoint};
+use rc2k_core::drive::teleport::{
+    TeleportTo, is_usable_checkpoint, lands_on_step, place_units, splits_passed_at,
+    usable_checkpoint,
+};
 use rc2k_core::race::replay_v2::TeleportRecord;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -136,7 +139,13 @@ fn take_ask(race: &Race) -> Option<TeleportTo> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
-    if let Some(place) = place {
+    if let Some(place @ [x, y, z, heading]) = place {
+        if place_units([x, y, z]).is_none() || !heading.is_finite() {
+            crate::program_log::log(&format!(
+                "debug: no teleport: {x}, {y}, {z}, heading {heading} is no place of a stage"
+            ));
+            return None;
+        }
         return Some(TeleportTo::Place(place));
     }
     let wanted = PENDING
@@ -165,10 +174,21 @@ fn replay(race: &Race, car: u32, clock: u32) -> Result<(), Refused> {
             .find(|t| t.car == car && t.clock == clock)
             .map(|t| t.to)
     });
-    match to {
-        Some(to) => put(race, to),
-        None => Ok(()),
+    let Some(to) = to else {
+        return Ok(());
+    };
+    // The line is the one of the stage as it is now: a checkpoint it does not have (the stage was
+    // changed, or the file damaged) is left out, and the frame after this step puts the car.
+    let count = race.shared.vars().checkpoint_count;
+    if let TeleportTo::Checkpoint(at) = to
+        && !is_usable_checkpoint(at, count)
+    {
+        crate::program_log::log(&format!(
+            "replay: a teleport of car {car} to checkpoint {at} left out: the line has {count}"
+        ));
+        return Ok(());
     }
+    put(race, to)
 }
 
 /// The work car put at `to`, at rest.
@@ -176,18 +196,16 @@ fn put(race: &Race, to: TeleportTo) -> Result<(), Refused> {
     match to {
         TeleportTo::Place([x, y, z, degrees]) => {
             let inputs = StepInputs::of(race).reset();
-            let unit = f64::from(rc2k_core::stage_edit::image::UNIT);
+            let [x, y, z] =
+                place_units([x, y, z]).ok_or(BadInput("a teleport to no place of a stage"))?;
             {
                 let mut car = race.shared.car_mut();
-                car.position
-                    .set_bits_at(0, (x * unit).round() as i32 as u32);
+                car.position.set_bits_at(0, x as u32);
                 car.position.set_bits_at(
                     1,
-                    ((y * unit).round() as i32 as u32)
-                        .wrapping_add(crate::physics::figures::GROUND_DROP),
+                    (y as u32).wrapping_add(crate::physics::figures::GROUND_DROP),
                 );
-                car.position
-                    .set_bits_at(2, (z * unit).round() as i32 as u32);
+                car.position.set_bits_at(2, z as u32);
                 car.car_heading =
                     (degrees.rem_euclid(360.0) / 360.0 * 4_294_967_296.0) as u64 as u32;
             }

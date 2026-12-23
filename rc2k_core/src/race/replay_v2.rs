@@ -27,12 +27,14 @@
 //! The blocks are packed by runs and indexed as the first format's are, so the viewer's cutting,
 //! pasting and camera editing work on them unchanged.
 
-use crate::drive::teleport::TeleportTo;
+use crate::drive::replay_frames::TENTHS;
+use crate::drive::teleport::{TeleportTo, lands_on_step, place_units};
 use crate::mods::id::ContentId;
 use crate::mods::rally::ArcadeLevel;
 use crate::mods::record::{self, ModRecord};
 use crate::programs::race_setup::PlayRecord;
 use crate::programs::record::ProgramRecord;
+use crate::race::checkpoints::MOST_CHECKS;
 use crate::race::layouts;
 use crate::race::lights::PlayerCars;
 use crate::race::replay::HEADER_MAGIC;
@@ -686,6 +688,36 @@ impl TeleportRecord {
         out
     }
 
+    /// What of this record no recording of `cars` cars can hold, in words; none when the viewer can
+    /// put the car as it says. (A checkpoint is checked against the line when the car is put: the
+    /// course is not read yet.)
+    fn problem(&self, cars: usize) -> Option<String> {
+        let Self { clock, car, to } = *self;
+        if car as usize >= cars {
+            return Some(format!("a teleport of car {car} in a race of {cars}"));
+        }
+        // The clock is not held to the file's own blocks: a replay cut in the viewer keeps its
+        // teleports' clocks, and one past its end is never met.
+        if !lands_on_step(clock) || clock / TENTHS >= MOST_BLOCKS {
+            return Some(format!(
+                "a teleport on step {clock}, which no replay's teleport is on"
+            ));
+        }
+        match to {
+            TeleportTo::Checkpoint(at) if at >= MOST_CHECKS => {
+                Some(format!("a teleport to checkpoint {at}, past any stage's"))
+            }
+            TeleportTo::Place([x, y, z, heading])
+                if place_units([x, y, z]).is_none() || !heading.is_finite() =>
+            {
+                Some(format!(
+                    "a teleport to {x}, {y}, {z}, heading {heading}: no place of a stage"
+                ))
+            }
+            _ => None,
+        }
+    }
+
     /// The records of a `TELE` section's body; none when it is damaged.
     fn list_from_bytes(body: &[u8]) -> Option<Vec<Self>> {
         let (entries, rest) = body.as_chunks::<{ 4 * TELEPORT_DWORDS }>();
@@ -1021,6 +1053,10 @@ impl Extension {
         for (n, id) in added {
             cars.get_mut(n)?.added = Some(id);
         }
+        // A teleport the race cannot have had is not skipped, as a damaged list is not.
+        if teleports.iter().any(|t| t.problem(cars.len()).is_some()) {
+            return None;
+        }
         let ext = Extension {
             cars,
             mods,
@@ -1042,17 +1078,16 @@ impl Extension {
     /// program changed of the race (`PLAY`): a version this game does not read, or a record that
     /// is damaged. None when that record reads or is not there (the extension fails elsewhere).
     pub fn play_problem(bytes: &[u8]) -> Option<String> {
-        let mut at = 0;
-        while at + 8 <= bytes.len() {
-            let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
-            let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
-            let body = bytes.get(at + 8..at + 8 + len)?;
-            at += 8 + len.next_multiple_of(4);
-            if tag == TAG_PLAY {
-                return PlayRecord::from_bytes(body).err();
-            }
-        }
-        None
+        PlayRecord::from_bytes(section_body(bytes, TAG_PLAY)?).err()
+    }
+
+    /// Why an extension that does not parse is damaged, when the reason is a teleport (`TELE`) the
+    /// race cannot have had. None when there is none such, or the sections do not read that far.
+    pub fn teleport_problem(bytes: &[u8]) -> Option<String> {
+        let cars = parse_cars(section_body(bytes, TAG_CARS)?)?.len();
+        TeleportRecord::list_from_bytes(section_body(bytes, TAG_TELEPORTS)?)?
+            .iter()
+            .find_map(|t| t.problem(cars))
     }
 
     /// The cars recorded by states, bit n for car n.
@@ -1221,6 +1256,21 @@ fn parse_added(body: &[u8]) -> Option<Vec<(usize, ContentId)>> {
             (text[end..].iter().all(|&b| b == 0) && place < MAX_CARS).then_some((place, id))
         })
         .collect()
+}
+
+/// The body of the first section of tag `wanted` in the extension `bytes`; none without one, or when
+/// a section before it runs past the end.
+fn section_body(bytes: &[u8], wanted: [u8; 4]) -> Option<&[u8]> {
+    let mut at = 0;
+    while at + 8 <= bytes.len() {
+        let len = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
+        let body = bytes.get(at + 8..at + 8 + len)?;
+        if bytes[at..at + 4] == wanted {
+            return Some(body);
+        }
+        at += 8 + len.next_multiple_of(4);
+    }
+    None
 }
 
 fn parse_cars(body: &[u8]) -> Option<Vec<CarEntry>> {
@@ -1976,8 +2026,8 @@ mod tests {
             },
             TeleportRecord {
                 clock: 4099,
-                car: 1,
-                to: TeleportTo::Place([-12.5, 3.25, 1e6 / 3.0, 271.0]),
+                car: 0,
+                to: TeleportTo::Place([-12.5, 3.25, 1e4 / 3.0, 271.0]),
             },
         ]
     }
@@ -2015,6 +2065,77 @@ mod tests {
         let mut damaged = bytes;
         damaged[at + 4..at + 8].copy_from_slice(&40u32.to_le_bytes());
         assert_eq!(Extension::parse(&damaged), None);
+    }
+
+    /// A teleport no race of the file's cars can have had refuses the file, and why is told; the
+    /// ends of each range read.
+    #[test]
+    fn a_teleport_out_of_range_is_refused() {
+        let read = |t: TeleportRecord| {
+            let bytes = one_car(vec![two_teleports()[0], t]).to_bytes();
+            (
+                Extension::parse(&bytes).is_some(),
+                Extension::teleport_problem(&bytes),
+            )
+        };
+        let good = two_teleports()[0];
+        let place = |place| TeleportRecord {
+            to: TeleportTo::Place(place),
+            ..good
+        };
+        let last_step = MOST_BLOCKS * TENTHS - 1;
+        for t in [
+            TeleportRecord { clock: 99, ..good },
+            TeleportRecord {
+                clock: last_step,
+                ..good
+            },
+            TeleportRecord {
+                to: TeleportTo::Checkpoint(MOST_CHECKS - 1),
+                ..good
+            },
+            place([-32768.0, 32767.0, 0.0, -720.0]),
+        ] {
+            assert_eq!(read(t), (true, None), "{t:?}");
+        }
+        for (t, told) in [
+            (TeleportRecord { car: 1, ..good }, "car 1 in a race of 1"),
+            (
+                TeleportRecord {
+                    car: u32::MAX,
+                    ..good
+                },
+                "car 4294967295",
+            ),
+            (TeleportRecord { clock: 100, ..good }, "step 100"),
+            (
+                TeleportRecord {
+                    clock: last_step + TENTHS,
+                    ..good
+                },
+                "step 104857699",
+            ),
+            (
+                TeleportRecord {
+                    to: TeleportTo::Checkpoint(MOST_CHECKS),
+                    ..good
+                },
+                "checkpoint 24576",
+            ),
+            (place([0.0, 0.0, 32768.0, 0.0]), "no place of a stage"),
+            (place([f64::NAN, 0.0, 0.0, 0.0]), "no place of a stage"),
+            (place([0.0, 0.0, 0.0, f64::INFINITY]), "no place of a stage"),
+        ] {
+            let (reads, why) = read(t);
+            assert!(!reads, "{t:?}");
+            let why = why.expect("the reason");
+            assert!(why.contains(told), "{why}");
+        }
+        assert_eq!(
+            Extension::teleport_problem(&one_car(vec![]).to_bytes()),
+            None
+        );
+        assert_eq!(Extension::teleport_problem(&[]), None);
     }
 
     /// A recording's file with its extension replaced (the teleports added at its end) reads as
