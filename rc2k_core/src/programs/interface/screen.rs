@@ -429,14 +429,14 @@ fn check_player_result(result: &PlayerResult) -> Result<(), Refusal> {
         )));
     }
     check_id("a car id", &result.car, MAX_ID_BYTES)?;
-    if let Some(ms) = result.time
+    if let Some(ms) = result.time_ms
         && ms > MAX_RESULT_TIME_MS
     {
         return Err(Refusal::new(format!(
             "gives its result page a time of {ms} ms, and the most is {MAX_RESULT_TIME_MS}"
         )));
     }
-    if let Some(speed) = result.top_speed
+    if let Some(speed) = result.top_speed_tenths_mph
         && speed > MAX_TOP_SPEED
     {
         return Err(Refusal::new(format!(
@@ -495,7 +495,7 @@ fn check_players_results(table: &PlayersTable) -> Result<(), Refusal> {
             )));
         }
         check_id("a car id", &row.car, MAX_ID_BYTES)?;
-        match (row.time, last_time) {
+        match (row.time_ms, last_time) {
             (Some(ms), _) if ms > MAX_RESULT_TIME_MS => {
                 return Err(Refusal::new(format!(
                     "gives row {n} of its players' results a time of {ms} ms, and the most is {MAX_RESULT_TIME_MS}"
@@ -514,7 +514,7 @@ fn check_players_results(table: &PlayersTable) -> Result<(), Refusal> {
             (Some(ms), Some(_)) => last_time = Some(ms),
             (None, _) => last_time = None,
         }
-        if let Some(speed) = row.top_speed
+        if let Some(speed) = row.top_speed_tenths_mph
             && speed > MAX_TOP_SPEED
         {
             return Err(Refusal::new(format!(
@@ -573,18 +573,18 @@ fn check_best_times(table: &BestTimesTable) -> Result<(), Refusal> {
             )));
         }
         check_id("a car id", &row.car, MAX_ID_BYTES)?;
-        if row.time > MAX_RESULT_TIME_MS {
+        if row.time_ms > MAX_RESULT_TIME_MS {
             return Err(Refusal::new(format!(
                 "gives best time {n} a time of {} ms, and the most is {MAX_RESULT_TIME_MS}",
-                row.time
+                row.time_ms
             )));
         }
-        if row.time < before {
+        if row.time_ms < before {
             return Err(Refusal::new(format!(
                 "gives best time {n} a time faster than the one before it: the times are in order, the best first"
             )));
         }
-        before = row.time;
+        before = row.time_ms;
     }
     Ok(())
 }
@@ -1048,8 +1048,8 @@ mod tests {
     fn a_result_page_has_its_own_words_and_figures_in_range() {
         let page = |edit: &dyn Fn(&mut PlayerResult)| {
             let mut result = PlayerResult::new("Result", "Cup rally", "Ann", 0, "game:4");
-            result.time = Some(61_230);
-            result.top_speed = Some(1_200);
+            result.time_ms = Some(61_230);
+            result.top_speed_tenths_mph = Some(1_200);
             edit(&mut result);
             check(GameScreen::PlayerResult(result))
         };
@@ -1057,13 +1057,13 @@ mod tests {
         assert!(page(&|r| r.subheading = "text:stage_line".into()).is_ok());
         assert!(
             page(&|r| {
-                r.time = None;
-                r.top_speed = None;
+                r.time_ms = None;
+                r.top_speed_tenths_mph = None;
             })
             .is_ok()
         );
-        assert!(page(&|r| r.time = Some(MAX_RESULT_TIME_MS)).is_ok());
-        assert!(page(&|r| r.top_speed = Some(MAX_TOP_SPEED)).is_ok());
+        assert!(page(&|r| r.time_ms = Some(MAX_RESULT_TIME_MS)).is_ok());
+        assert!(page(&|r| r.top_speed_tenths_mph = Some(MAX_TOP_SPEED)).is_ok());
         let why = |edit: &dyn Fn(&mut PlayerResult)| page(edit).unwrap_err().0;
         assert!(why(&|r| r.title.clear()).contains("with no title"));
         assert!(why(&|r| r.heading.clear()).contains("with no heading"));
@@ -1071,8 +1071,8 @@ mod tests {
         assert!(page(&|r| r.subheading = "s".repeat(MAX_STAGE_HEADING_CHARS + 1)).is_err());
         assert!(why(&|r| r.nation = MAX_FLAG as u8 + 1).contains("nationality"));
         assert!(page(&|r| r.car = "Game 4".into()).is_err());
-        assert!(why(&|r| r.time = Some(MAX_RESULT_TIME_MS + 1)).contains("a time of"));
-        assert!(why(&|r| r.top_speed = Some(MAX_TOP_SPEED + 1)).contains("top speed"));
+        assert!(why(&|r| r.time_ms = Some(MAX_RESULT_TIME_MS + 1)).contains("a time of"));
+        assert!(why(&|r| r.top_speed_tenths_mph = Some(MAX_TOP_SPEED + 1)).contains("top speed"));
         let result = PlayerResult::new("R", "H", "Bo", 0, "game:0");
         assert_eq!(
             answer(&GameScreen::PlayerResult(result), false, false, None),
@@ -1085,7 +1085,7 @@ mod tests {
         use rc2k_program::screen::PlayersRow;
         let row = |time: Option<u32>| {
             let mut row = PlayersRow::new("Ann", 0, "game:4");
-            row.time = time;
+            row.time_ms = time;
             row
         };
         let table = |rows: Vec<PlayersRow>, edit: &dyn Fn(&mut PlayersTable)| {
@@ -1127,7 +1127,9 @@ mod tests {
         assert!(table(one(), &|t| t.rows[0].car = "Game 4".into()).is_err());
         assert!(why(one(), &|t| t.rows[0].points = MAX_RESULT_POINTS + 1).contains("points"));
         assert!(
-            why(one(), &|t| t.rows[0].top_speed = Some(MAX_TOP_SPEED + 1)).contains("top speed")
+            why(one(), &|t| t.rows[0].top_speed_tenths_mph =
+                Some(MAX_TOP_SPEED + 1))
+            .contains("top speed")
         );
         assert!(table(vec![row(Some(MAX_RESULT_TIME_MS + 1))], &|_| {}).is_err());
         let slower_first = vec![row(Some(2)), row(Some(1))];

@@ -8,6 +8,7 @@ use rc2k_core::mods::MOST_FOLDER_DEPTH as MOST_DEPTH;
 use rc2k_core::mods::assess::{Accepted, Found, is_clutter, is_notes, judge};
 use rc2k_core::mods::fingerprint::Area;
 use rc2k_core::mods::install::{BYTES_MOST, FILES_MOST};
+use rc2k_core::mods::manifest::needs_newer_game;
 use rc2k_core::mods::overlay::{ARCHIVE_ENDING, key};
 use rc2k_core::mods::repair::Told;
 use rc2k_core::mods::zip;
@@ -345,11 +346,17 @@ fn judged(
     base_len: usize,
     told: &mut Told,
 ) -> Result<Accepted, String> {
-    // The count and size come from the directory or the metadata, before any file is read:
+    // First of all: a mod for a later game may be anything this game does not know.
+    let manifest = source.manifest();
+    if let Ok(text) = &manifest
+        && let Some(why) = needs_newer_game(text, game_version())
+    {
+        return Err(why);
+    }
+    // The count and size come from the directory or the metadata, before any other file is read:
     // `assess` holds the play data of the mod in memory.
     check_size(source)?;
     let files = source.files()?;
-    let manifest = source.manifest();
     let found = Found {
         folder: name,
         archive: matches!(source, Source::Archive(..)),
@@ -358,11 +365,7 @@ fn judged(
     };
     let language = crate::language::own_texts::game_language_name();
     let mut read = |path: &str, head: Option<usize>| source.read(path, head);
-    let accepted = judge(&found, base_len, &language, &mut read, told)?;
-    match accepted.manifest.game_problem(game_version()) {
-        Some(why) => Err(why),
-        None => Ok(accepted),
-    }
+    judge(&found, base_len, &language, &mut read, told)
 }
 
 /// This program's version, as the mods' `game` asks for it.
@@ -748,6 +751,18 @@ mod tests {
         assert_eq!(found[1].result.as_ref().unwrap().keys, ["files/a/tx1.pcx"]);
         let reason = found[2].result.as_ref().unwrap_err();
         assert!(reason.contains("mod.toml"), "{reason}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_mod_for_a_later_game_is_refused_with_the_version_whatever_else_it_holds() {
+        let root = scratch("later");
+        let text = manifest("later") + "game = \">= 999.0\"\nnew_key = 1\n";
+        write(&root.join("later/mod.toml"), text.as_bytes());
+        write(&root.join("later/new_folder/x.new"), b"?");
+        let found = scan(&root, 0).unwrap();
+        let reason = found[0].result.as_ref().unwrap_err();
+        assert!(reason.contains("needs the game >= 999.0.0"), "{reason}");
         std::fs::remove_dir_all(root).unwrap();
     }
 

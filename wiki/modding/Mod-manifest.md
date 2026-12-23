@@ -96,7 +96,8 @@ races = "own"                       # only in races on a course this mod's build
 
 **`game`.** The game's version is the number in its `Cargo.toml`. A mod that asks for more is
 refused: `the mod needs the game >= 9.0.0, this is the game 0.1.0`. A mod that uses a key of a later
-game says so with `game`, so that an older game names the version instead of the key it does not know.
+game says so with `game`: it is compared before anything else of the mod is read, so an older game names the version
+instead of the key it does not know.
 
 ### `depends`
 
@@ -132,7 +133,8 @@ A table for each WebAssembly module of the mod ([Mod programs](Mod-programs)).
 | `api` | yes | The version of the API the module was built for: 1. It must be what the module's own `rc2k_api` answers. |
 | `kind` | no | `"course_builder"` (when left out) or `"interface"`. |
 
-- A mod has at most **one** interface program, and any number of course builders.
+- A mod has at most **one** interface program, and at most **one** course builder: a rally
+  names the builder by its mod (`<mod>:course_builder`).
 - One file may be listed once for each kind, so one module can be both.
 - What a HUD piece is told of the race is not in the manifest: the program says it where it gives the piece's function
   ([Interface programs](Program-hud#what-a-frame-is-told)).
@@ -203,6 +205,7 @@ most:
 | `the folder is named X but the manifest's id is Y: the folder is named by the id` | Rename one of the two. |
 | `mod.toml: programs: ...: api 2 is newer than this game runs (it runs 1): the mod needs a newer game` | The module is for a later game. |
 | `mod.toml: programs: a mod has one interface program` | Two `kind = "interface"` tables. |
+| `mod.toml: programs: a mod has one course builder` | Two `[[programs]]` tables with `kind = "course_builder"`, or with no `kind`. |
 | `mod.toml: hud_pieces: the pieces are drawn by an interface program, which the mod has none of` | Pieces without the program. |
 | `` mod.toml: hud_pieces: `<id>`: `races` is `<text>`, which is neither all nor own `` | `races` is written some other way. |
 

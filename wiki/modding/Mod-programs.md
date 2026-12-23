@@ -21,8 +21,8 @@ project shows the same pages offline). The other pages of the section are the re
 | Course builder | `"course_builder"` (when left out) | 1 | when a race starts on a rally that names it, and when an editor mode opens on its course | a whole course: faces, textures, objects, sections, timed places |
 | Interface program | `"interface"` | 1 | for each HUD frame, when the mod's page of the mods list opens, when the player picks one of its entries, in the stage editor | drawing commands, menu entries, one action after a pick, an editor mode's work |
 
-A course builder is a program that builds the course a race is driven on, from stages' files. A mod has any number of
-course builders and at most one interface program. One module may be both.
+A course builder is a program that builds the course a race is driven on, from stages' files. A mod has at most
+one course builder and at most one interface program. One module may be both.
 
 A course builder is **play**: what it builds is raced, so its module is in the mod's fingerprint, and a
 replay names the module it was made with. An interface program is **presentation**: it only shows and

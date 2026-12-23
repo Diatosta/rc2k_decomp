@@ -263,7 +263,7 @@ impl MadePictures {
         }
         if old.is_none() && self.held.len() >= MAX_PICTURES_HELD {
             return Err(PictureFailure::new(
-                HostError::Quota,
+                HostError::QuotaUsed,
                 format!(
                     "the program holds {MAX_PICTURES_HELD} made pictures already (it may drop one)"
                 ),
@@ -282,7 +282,7 @@ impl MadePictures {
         let id = match id {
             Some(id) => id,
             None => self.free_id().ok_or_else(|| {
-                PictureFailure::new(HostError::Quota, "no id is free for a made picture")
+                PictureFailure::new(HostError::QuotaUsed, "no id is free for a made picture")
             })?,
         };
         self.bytes = self.bytes - freed + wanted;
@@ -427,7 +427,7 @@ mod tests {
             .map(|_| store.put(None, 1, 1, &pixels(1, 1, 0)).unwrap())
             .collect();
         let over = store.put(None, 1, 1, &pixels(1, 1, 0)).unwrap_err();
-        assert_eq!(over.error, HostError::Quota);
+        assert_eq!(over.error, HostError::QuotaUsed);
         assert!(over.why.contains("drop"), "{}", over.why);
         // One dropped: one more fits, and its id is not the one just let go.
         store.drop_picture(ids[3]).unwrap();

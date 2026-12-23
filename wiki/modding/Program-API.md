@@ -44,12 +44,12 @@ In Rust (`rc2k_program::guest`):
 | --- | --- |
 | `guest::read_file(path) -> Result<Vec<u8>, Error>` | a whole file |
 | `guest::read_at(path, offset, &mut buf) -> Result<usize, Error>` | a part of one |
-| `guest::size(path) -> Result<u64, Error>` | its size |
+| `guest::file_size(path) -> Result<u64, Error>` | its size |
 | `guest::log(Level::Info, "text")` | a log line |
 | `guest::progress(done, total) -> Result<(), Error>` | the loading bar; `Err(Error::Cancelled)` when the player cancelled |
 | `guest::query::<Record>(&args, room) -> Result<Vec<Record>, Error>` | a query: the records of the topic the record type names (`query::Answer`) |
 | `guest::editor_query(&query, room)` | a query of the stage editor, its answer read as the query's records (`EditorAnswer<T>`) |
-| `guest::store_get(key, room) -> Result<Option<Vec<u8>>, Error>`, `guest::store_put(key, &value)`, `guest::store_delete(key)` | the store; `None` for a key that is not there |
+| `guest::store_get(key) -> Result<Option<Vec<u8>>, Error>`, `guest::store_put(key, &value)`, `guest::store_delete(key)` | the store; `None` for a key that is not there |
 | `guest::read_picture(path)`, `guest::text_pixels(font, text, height)` | a PNG or a line of text as `Pixels` |
 | `guest::text_box(font, text) -> Result<TextBox, Error>` | a line of text measured: its width and the box round its letters ([Measuring a text](Program-hud#measuring-a-text)) |
 | `guest::make_picture(&pixels)`, `guest::replace_picture(id, &pixels)`, `guest::drop_picture(id)` | pictures the program makes, drawn by `PictureRef::Made(id)` ([Pictures](Program-hud#pictures)) |

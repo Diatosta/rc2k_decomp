@@ -923,8 +923,8 @@ fn player_result_screen() -> Action {
     );
     result.subheading = "text:pr_line".into();
     // 3:12.45, and 98.7 miles an hour (shown in the player's units).
-    result.time = Some(192_450);
-    result.top_speed = Some(987);
+    result.time_ms = Some(192_450);
+    result.top_speed_tenths_mph = Some(987);
     Action::ShowScreen(Box::new(ScreenSpec::new(
         PLAYER_RESULT_SCREEN,
         GameScreen::PlayerResult(result),
@@ -953,8 +953,8 @@ fn players_results_screen(points: bool) -> Action {
     // points: the program gives every figure, the game works out none.
     let row = |name: &str, nation: u8, car: &str, time: Option<u32>, speed: Option<u32>, score| {
         let mut row = PlayersRow::new(name, nation, car);
-        row.time = time;
-        row.top_speed = speed;
+        row.time_ms = time;
+        row.top_speed_tenths_mph = speed;
         row.points = score;
         row
     };

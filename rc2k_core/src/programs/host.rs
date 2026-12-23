@@ -271,7 +271,7 @@ impl Host {
     /// Counts one more `read` or `size` call.
     fn count_call(&mut self) -> Result<(), HostError> {
         if self.read_calls >= MAX_READ_CALLS {
-            return Err(HostError::Quota);
+            return Err(HostError::QuotaUsed);
         }
         self.read_calls += 1;
         Ok(())
@@ -385,7 +385,7 @@ impl Host {
             }
             let range = guest_range(memory.len(), text.0, text.1)?;
             if self.log_lines >= MAX_LOG_LINES {
-                return Err(HostError::Quota);
+                return Err(HostError::QuotaUsed);
             }
             self.log_lines += 1;
             // Only the start of a long line is looked at.
@@ -635,7 +635,7 @@ impl Host {
         }
         if self.fonts.len() >= MAX_FONT_FILES {
             return Err(self.refuse_picture(PictureFailure {
-                error: HostError::Quota,
+                error: HostError::QuotaUsed,
                 why: format!(
                     "the font {key}: the program uses {MAX_FONT_FILES} font files already"
                 ),
@@ -1265,11 +1265,11 @@ mod tests {
         }
         assert_eq!(
             read(&mut h, &mut m, LEVEL.len(), 0, 1),
-            HostError::Quota.code()
+            HostError::QuotaUsed.code()
         );
         assert_eq!(
             h.size(&m, (0, LEVEL.len() as u32)),
-            i64::from(HostError::Quota.code())
+            i64::from(HostError::QuotaUsed.code())
         );
         // The next call starts again.
         h.begin_call(Some(Kind::CourseBuilder));
@@ -1328,7 +1328,7 @@ mod tests {
         for _ in 0..=MAX_LOG_LINES {
             last = h.log(&m, 2, (0, 1));
         }
-        assert_eq!(last, HostError::Quota.code());
+        assert_eq!(last, HostError::QuotaUsed.code());
         assert_eq!(h.take_log().len(), MAX_LOG_LINES as usize - 2);
     }
 

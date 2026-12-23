@@ -704,7 +704,7 @@ pub const MAX_READ_BYTES: u64 = 64 << 20;
 /// answered [`Error::TooBig`](crate::error::Error::TooBig).
 pub const MAX_TOTAL_READ_BYTES: u64 = 512 << 20;
 /// The most reads and size questions one call makes together
-/// ([`guest::read_at`](crate::guest::read_at), [`guest::size`](crate::guest::size); a
+/// ([`guest::read_at`](crate::guest::read_at), [`guest::file_size`](crate::guest::file_size); a
 /// [`guest::read_file`](crate::guest::read_file) is one of each). The next is answered
 /// [`Error::QuotaUsed`](crate::error::Error::QuotaUsed).
 pub const MAX_READ_CALLS: u32 = 4096;
@@ -847,7 +847,7 @@ pub const MAX_RESULT_NAME_CHARS: usize = 31;
 /// hours, the most the game's results show as a time.
 pub const MAX_RESULT_TIME_MS: u32 = 36_000_000 - 10;
 /// The highest top speed a program's result page may give
-/// ([`PlayerResult::top_speed`](crate::screen::PlayerResult::top_speed)), in tenths of a mile an
+/// ([`PlayerResult::top_speed_tenths_mph`](crate::screen::PlayerResult::top_speed_tenths_mph)), in tenths of a mile an
 /// hour: 500 miles an hour. An answer over it is refused, and the program is stopped.
 pub const MAX_TOP_SPEED: u32 = 5_000;
 /// The most characters of each line of the game's banner

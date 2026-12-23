@@ -73,7 +73,7 @@ fn draw_program_result(
         .then(|| fit(fonts::STAGE_TITLE, &result.subheading, room, canvas).0);
     let mut name = fit(fonts::VALUES, &result.name, NAME_ROOM, canvas).0;
     name.push(0);
-    let speed = match result.top_speed {
+    let speed = match result.top_speed_tenths_mph {
         Some(tenths) => speed_text(o, tenths)?,
         None => Vec::new(),
     };
@@ -81,7 +81,7 @@ fn draw_program_result(
         name: crate::screens::game_screen::held_name(Some(name))?,
         nation: u32::from(result.nation),
         car: offer.car,
-        time: program_time(result.time),
+        time: program_time(result.time_ms),
         speed,
     };
     stage_result(

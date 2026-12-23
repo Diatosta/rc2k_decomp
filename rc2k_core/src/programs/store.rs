@@ -154,7 +154,7 @@ impl ModStore {
             self.before = Some((self.entries.clone(), self.unsaved));
         }
         if self.writes >= MAX_WRITES_PER_CALL {
-            return Err(HostError::Quota);
+            return Err(HostError::QuotaUsed);
         }
         self.writes += 1;
         Ok(())
@@ -431,8 +431,8 @@ mod tests {
         for n in 0..MAX_WRITES_PER_CALL {
             s.put(format!("k{n}").as_bytes(), b"x").unwrap();
         }
-        assert_eq!(s.put(b"late", b"x"), Err(HostError::Quota));
-        assert_eq!(s.delete(b"k0"), Err(HostError::Quota));
+        assert_eq!(s.put(b"late", b"x"), Err(HostError::QuotaUsed));
+        assert_eq!(s.delete(b"k0"), Err(HostError::QuotaUsed));
         s.commit();
         s.begin_call();
         s.delete(b"k0").unwrap();

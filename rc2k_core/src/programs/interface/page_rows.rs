@@ -11,7 +11,7 @@
 //! turn a switch over.
 
 use rc2k_program::limits::MAX_OPEN_PAGES;
-use rc2k_program::page::{ColumnColour, ColumnKind, Page, PageValue, PictureSource, Widget};
+use rc2k_program::page::{ColumnColor, ColumnKind, Page, PageValue, PictureSource, Widget};
 
 /// How many rows a page of the screen shows. A longer page has more screens, turned by a button.
 pub const ROWS_PER_SCREEN: usize = rc2k_program::limits::PAGE_ROWS_PER_SCREEN;
@@ -160,7 +160,7 @@ pub struct Cells {
     /// What each column holds: text, or the number of a flag or a car picture.
     pub kinds: Vec<ColumnKind>,
     /// The colour each column's texts are drawn in.
-    pub colours: Vec<ColumnColour>,
+    pub colours: Vec<ColumnColor>,
     /// The table's head: drawn in the heading's style, never picked.
     pub head: bool,
     /// The row is drawn in the colour of the player's own row.
@@ -572,7 +572,7 @@ fn widget_rows(widgets: &[Widget], room: i32, width: &dyn Fn(&str) -> i32) -> Ve
                 rows: table_rows,
             } => {
                 let kinds: Vec<ColumnKind> = columns.iter().map(|c| c.kind).collect();
-                let colours: Vec<ColumnColour> = columns.iter().map(|c| c.colour).collect();
+                let colours: Vec<ColumnColor> = columns.iter().map(|c| c.color).collect();
                 let layout: Vec<(u8, bool)> = columns
                     .iter()
                     .map(|c| (c.weight, c.right || c.kind == ColumnKind::Figures))
@@ -930,7 +930,7 @@ mod tests {
                 head: "A".into(),
                 weight: 1,
                 right: false,
-                colour: Default::default(),
+                color: Default::default(),
             }],
             rows: (0..count)
                 .map(|n| TableRow {
@@ -1357,7 +1357,7 @@ mod tests {
             head: String::new(),
             weight: 1,
             right: false,
-            colour: Default::default(),
+            color: Default::default(),
         };
         let row = |cells: [&str; 2]| TableRow {
             cells: cells.map(str::to_owned).to_vec(),
@@ -1468,7 +1468,7 @@ mod tests {
                     head: "A".into(),
                     weight: 1,
                     right: false,
-                    colour: Default::default(),
+                    color: Default::default(),
                 }],
                 rows: vec![
                     TableRow {

@@ -134,7 +134,10 @@ impl fmt::Display for ProgramError {
                 }
                 Ok(())
             }
-            Self::UnknownImport(name) => write!(f, "imports {name}, which the game does not give"),
+            Self::UnknownImport(name) => write!(
+                f,
+                "imports {name}, which this game does not give (it runs api {API_VERSION}; a program built for a later one needs a newer game)"
+            ),
             Self::BadExport(name) => write!(f, "does not export {name} as the API says"),
             Self::WrongApi { module, manifest } => {
                 write!(

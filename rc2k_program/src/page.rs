@@ -769,11 +769,11 @@ impl ColumnKind {
     }
 }
 
-/// The colour the texts of a table column are drawn in ([`Column::colour`]). A highlighted row
+/// The colour the texts of a table column are drawn in ([`Column::color`]). A highlighted row
 /// is drawn in the own-row colour whatever its columns say.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(not(feature = "host"), non_exhaustive)]
-pub enum ColumnColour {
+pub enum ColumnColor {
     /// The tables' usual text. The default.
     #[default]
     Plain,
@@ -783,22 +783,22 @@ pub enum ColumnColour {
     Grey,
 }
 
-impl ColumnColour {
+impl ColumnColor {
     #[doc(hidden)]
     pub fn code(self) -> u8 {
         match self {
-            ColumnColour::Plain => 0,
-            ColumnColour::Own => 1,
-            ColumnColour::Grey => 2,
+            ColumnColor::Plain => 0,
+            ColumnColor::Own => 1,
+            ColumnColor::Grey => 2,
         }
     }
 
     #[doc(hidden)]
-    pub fn from_code(code: u8) -> Option<ColumnColour> {
+    pub fn from_code(code: u8) -> Option<ColumnColor> {
         Some(match code {
-            0 => ColumnColour::Plain,
-            1 => ColumnColour::Own,
-            2 => ColumnColour::Grey,
+            0 => ColumnColor::Plain,
+            1 => ColumnColor::Own,
+            2 => ColumnColor::Grey,
             _ => return None,
         })
     }
@@ -829,7 +829,7 @@ pub struct Column {
     /// edge. A [`ColumnKind::Figures`] column always ends at the right.
     pub right: bool,
     /// The colour of the column's texts.
-    pub colour: ColumnColour,
+    pub color: ColumnColor,
 }
 
 impl Column {
@@ -841,7 +841,7 @@ impl Column {
             head: head.into(),
             weight: 1,
             right: false,
-            colour: ColumnColour::Plain,
+            color: ColumnColor::Plain,
         }
     }
 }
@@ -1062,7 +1062,7 @@ impl Widget {
                         .u8(column.weight)
                         .bool(column.right)
                         .u8(column.kind.code())
-                        .u8(column.colour.code());
+                        .u8(column.color.code());
                 }
                 out.count(rows.len());
                 for row in rows {
@@ -1205,7 +1205,7 @@ impl Widget {
                         weight: f.u8()?,
                         right: f.bool()?,
                         kind: ColumnKind::from_code(f.u8()?)?,
-                        colour: ColumnColour::from_code(f.u8()?)?,
+                        color: ColumnColor::from_code(f.u8()?)?,
                     });
                 }
                 let mut rows = Vec::new();

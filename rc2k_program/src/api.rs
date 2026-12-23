@@ -159,7 +159,7 @@ pub const TEXT_BOX: &str = "text_box";
 /// picture the program holds replaces that picture's pixels and answers the same id.
 /// [`HostError::BadArgument`] for a size outside the limits or a `len` that is not the
 /// picture's, [`HostError::NotKept`] for an id the program does not hold,
-/// [`HostError::Quota`] when the program holds as many pictures as it may,
+/// [`HostError::QuotaUsed`] when the program holds as many pictures as it may,
 /// [`HostError::TooBig`] when their pixels together would pass the limit,
 /// [`HostError::NotAllowed`] for a course builder.
 /// [`guest::make_picture`](crate::guest::make_picture) and
@@ -380,7 +380,7 @@ pub enum HostError {
     TooBig = -5,
     /// -6: more calls of a kind than one call of the program may make (reads, log lines, store
     /// writes, queries), or more things held than the program may hold (pictures, fonts).
-    Quota = -6,
+    QuotaUsed = -6,
     /// -7: an argument that is not one of the values the function takes (a log level, a store
     /// key, a query's arguments, a picture's size).
     BadArgument = -7,
@@ -397,7 +397,7 @@ impl HostError {
         HostError::NotFound,
         HostError::NotAllowed,
         HostError::TooBig,
-        HostError::Quota,
+        HostError::QuotaUsed,
         HostError::BadArgument,
         HostError::NotKept,
     ];
@@ -422,7 +422,7 @@ impl fmt::Display for HostError {
             HostError::NotFound => "nothing of that name",
             HostError::NotAllowed => "not allowed to this program now",
             HostError::TooBig => "more than the game takes or gives at once",
-            HostError::Quota => "more of these than a program may make or hold",
+            HostError::QuotaUsed => "more of these than a program may make or hold",
             HostError::BadArgument => "an argument the function does not take",
             HostError::NotKept => "something the game does not keep now",
         })

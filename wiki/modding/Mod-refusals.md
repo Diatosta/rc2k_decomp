@@ -48,6 +48,7 @@ a part that varies, the part is written between `<` and `>`.
 | `` mod.toml: depends: `<id>`: the requirement `<text>` is not `>= major.minor` or `>= major.minor.patch` (at least that version) `` | A value of `depends` is not `">= 1.0"` or `">= 1.0.0"`. |
 | `` mod.toml: programs: `<file>` is listed twice as <kind> `` | The same file is listed twice with one kind. |
 | `mod.toml: programs: a mod has one interface program` | Two `[[programs]]` have `kind = "interface"`. |
+| `mod.toml: programs: a mod has one course builder` | Two `[[programs]]` are course builders (`kind = "course_builder"`, or no `kind`). A rally names a builder by its mod alone, so a second could never run: put it in a mod of its own. |
 | `` mod.toml: programs: `<file>`: a program's file ends with .wasm `` | The `file` of a program does not end with `.wasm`. |
 | `` mod.toml: programs: `<file>`: api <n> is newer than this game runs (it runs 1): the mod needs a newer game `` | The `api` is more than 1: the mod was made for a later game. Update the game. See [Program API](Program-API). |
 | `` mod.toml: programs: `<file>`: api <n> is not the one this game runs (it runs 1) `` | The `api` is 0. |
@@ -400,7 +401,7 @@ reasons:
 | Reason | Cause and fix |
 | --- | --- |
 | `it is not a module this game runs: <why>` | The bytes are not a valid WebAssembly module, or use a feature the interpreter does not run, or the module is over the limits (`<n> bytes, more than the 67108864 the game loads`, `declares memory of more than 1024 MB`). Build for the plain core WebAssembly the SDK targets. When `<why>` names a feature that is not enabled, the message ends `(built with a newer Rust than the game takes? Use the version in the project's rust-toolchain.toml)`: a newer Rust switches on WebAssembly features the game does not run, so build with the version the project of a new mod names. |
-| `it imports <module>::<name>, which the game does not give` | The module imports a function the game's API does not have, or has it with another signature (`... (not with the signature the API gives it)`). Only the `rc2k` module's functions of the api the manifest names may be imported. |
+| `it imports <module>::<name>, which this game does not give (it runs api 1; a program built for a later one needs a newer game)` | The module imports a function the game's API does not have, or has it with another signature (`... (not with the signature the API gives it)`). Only the `rc2k` module's functions of the api the manifest names may be imported. |
 | `it does not export <name> as the API says` | A required export is missing or has the wrong type: `memory`, `rc2k_api`, `rc2k_alloc`, `rc2k_free`, `rc2k_init`, `rc2k_call`. |
 | `it was built for api <n> but the mod's manifest says api <m> (write `api = <n>` for it in mod.toml)` | The module's `rc2k_api` and the manifest's `api` differ. Make them agree. When `<n>` is more than the game runs, the message ends `(this game runs api 1: the program needs a newer game)` instead. |
 | `it asks for api <n>, which is newer than this game runs (it runs 1): the mod needs a newer game` | The program was built with a newer `rc2k_program` than this game has. Update the game, or build with the crate version the game's `--new-mod` project names. |
@@ -441,7 +442,7 @@ The reasons of a failed call:
 | `gives the points column of its results table an empty head: no column is None` / `gives row <n> of its results table <p> points, and the most is 99999` | A `GameScreen::Results` whose `points_heading` is `Some("")`, or a row whose `points` pass `MAX_RESULT_POINTS`. |
 | `asked for a game screen the game cannot show: the car <id> of its results is not in force` | A row of a `GameScreen::Results` names a car that is not in force (a mod's car whose mod is off, a number past the game's cars). |
 | `shows a driver's result page with no title, and a program's result page gives its own` / `shows a driver's result page with no heading, and a program's result page names its own rally` | A `ShowScreen` of `GameScreen::PlayerResult` whose `title` or `heading` is empty. Give both (`PlayerResult::new(title, heading, name, nation, car)`, [Showing the game's screens](Program-pages#showing-the-games-screens)). |
-| `gives its result page a time of <ms> ms, and the most is ...` / `gives its result page a top speed of <n> tenths of a mile an hour, and the most is 5000` | A `GameScreen::PlayerResult` whose `time` or `top_speed` is past the game's (`MAX_RESULT_TIME_MS`, `MAX_TOP_SPEED`). |
+| `gives its result page a time of <ms> ms, and the most is ...` / `gives its result page a top speed of <n> tenths of a mile an hour, and the most is 5000` | A `GameScreen::PlayerResult` whose `time_ms` or `top_speed_tenths_mph` is past the game's (`MAX_RESULT_TIME_MS`, `MAX_TOP_SPEED`). |
 | `asked for a game screen the game cannot show: the car <id> of its result page is not in force` | A `GameScreen::PlayerResult` names a car that is not in force. |
 | `asked for a game screen the game cannot show: the car <id> of its players' results is not in force` | A row of a `GameScreen::PlayersResults` names a car that is not in force. |
 | `asked for a game screen the game cannot show: the car <id> of its best times is not in force` | A row of a `GameScreen::BestTimes` names a car that is not in force. |
@@ -546,7 +547,7 @@ room) and `has a course the game cannot hold: <why>`. Make the result smaller or
 
 | Message | Cause and fix |
 | --- | --- |
-| `the mod needs the game >= <v>, this is the game <g>` | `game` asks for a newer game than this one (the number in the program's `Cargo.toml`). Update the game, or lower `game` if the mod does not need it. |
+| `the mod needs the game >= <v>, this is the game <g>` | Checked before anything else of the mod. `game` asks for a newer game than this one (the number in the program's `Cargo.toml`). Update the game, or lower `game` if the mod does not need it. |
 | `needs the mod <id> (>= <v>), which is not installed` | `depends` names a mod that is not in the mods folder. Add it. |
 | `needs the mod <id> (>= <v>), which is off` | The mod is installed and off. Switch it on. |
 | `needs the mod <id> (>= <v>), which is left out (<reason>)` | The needed mod is on but left out for the reason. Fix that first. |

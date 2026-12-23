@@ -1540,12 +1540,12 @@ pub enum Action {
     /// anywhere else the program is stopped.
     OpenModSettings,
     /// The game sets one of the mod's own settings, as the player would on the mod's settings
-    /// page. A name the mod has no setting of, or a value the setting does not take, stops the
+    /// page. An id the mod has no setting of, or a value the setting does not take, stops the
     /// program.
     SetOwnSetting {
-        /// The setting's name in the mod's manifest: 1 to
+        /// The setting's `id` in the mod's manifest: 1 to
         /// [`MAX_NAME_BYTES`](crate::limits::MAX_NAME_BYTES) letters, digits, `_` and `-`.
-        name: String,
+        id: String,
         /// The value: 0 or 1 for a switch, the number for a slider, the place of the choice
         /// from 0 for a list of choices.
         value: i64,
@@ -1821,8 +1821,8 @@ impl Action {
             Action::OpenPage(page) => {
                 out.u32(*page);
             }
-            Action::SetOwnSetting { name, value } => {
-                out.text(name).i64(*value);
+            Action::SetOwnSetting { id, value } => {
+                out.text(id).i64(*value);
             }
             Action::StartRace(spec) => spec.write(out),
             Action::OpenEditor { mode, target } => {
@@ -1866,7 +1866,7 @@ impl Action {
             Verb::ClosePage => Action::ClosePage,
             Verb::OpenModSettings => Action::OpenModSettings,
             Verb::SetOwnSetting => Action::SetOwnSetting {
-                name: String::from(f.text()?),
+                id: String::from(f.text()?),
                 value: f.i64()?,
             },
             Verb::StartRace => Action::StartRace(Box::new(StartSpec::read(f)?)),
@@ -2006,7 +2006,7 @@ pub(crate) mod tests {
             Action::ClosePage,
             Action::OpenModSettings,
             Action::SetOwnSetting {
-                name: "tyres".into(),
+                id: "tyres".into(),
                 value: -2,
             },
             Action::StartRace(Box::new(sample_spec())),

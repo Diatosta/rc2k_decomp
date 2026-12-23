@@ -211,7 +211,7 @@ impl EditorAnswerError {
     fn code(&self) -> HostError {
         match self {
             EditorAnswerError::TooManyQueries { .. } | EditorAnswerError::TooManyBytes { .. } => {
-                HostError::Quota
+                HostError::QuotaUsed
             }
             EditorAnswerError::BadArguments(..) => HostError::BadArgument,
             EditorAnswerError::TooMany(..) | EditorAnswerError::Encoding(_) => HostError::TooBig,
@@ -1275,7 +1275,7 @@ mod tests {
                 most: MAX_EDITOR_QUERIES_PER_CALL
             }
         );
-        assert_eq!(err.code(), HostError::Quota);
+        assert_eq!(err.code(), HostError::QuotaUsed);
         budget.begin_call();
         assert!(answer(&EditorQuery::Info, &s, &mut budget).is_ok());
         // Many thousands of calls, each well within its allowance, are all answered.
@@ -1562,7 +1562,7 @@ mod tests {
                 most: MAX_EDITOR_QUERY_BYTES_PER_CALL
             }
         );
-        assert_eq!(err.code(), HostError::Quota);
+        assert_eq!(err.code(), HostError::QuotaUsed);
     }
 
     struct Ordinary;

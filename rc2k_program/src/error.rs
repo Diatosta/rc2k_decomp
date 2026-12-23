@@ -79,7 +79,7 @@ impl Error {
             Some(HostError::NotFound) => Error::NotFound,
             Some(HostError::NotAllowed) => Error::NotAllowed,
             Some(HostError::TooBig) => Error::TooBig,
-            Some(HostError::Quota) => Error::QuotaUsed,
+            Some(HostError::QuotaUsed) => Error::QuotaUsed,
             Some(HostError::BadArgument) => Error::BadArgument,
             Some(HostError::NotKept) => Error::NotKept,
             None => Error::Unexpected,

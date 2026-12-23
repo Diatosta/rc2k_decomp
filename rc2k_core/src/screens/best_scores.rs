@@ -253,7 +253,7 @@ pub fn program_times<T, E>(
         let (name, car) = row_of(at, fit(&row.name, name_font, NAME_ROOM))?;
         rows.push(Row {
             name,
-            figure: row.time / 10,
+            figure: row.time_ms / 10,
             nation: u32::from(row.nation),
             car,
             marked: row.marked,

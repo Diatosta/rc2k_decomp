@@ -81,7 +81,7 @@ fn check_action(action: &Action) -> Result<(), Refusal> {
         Action::ShowMessage { text, .. } => {
             check_text("message", text, MAX_MESSAGE_CHARS, true, false)?;
         }
-        Action::SetOwnSetting { name, .. } => check_name("a setting name", name)?,
+        Action::SetOwnSetting { id, .. } => check_name("a setting id", id)?,
         Action::StartRace(spec) => check_spec(spec)?,
         Action::PickCar(picker) => super::picker::check_picker(picker)?,
         Action::ShowScreen(spec) => super::screen::check_screen(spec)?,
@@ -550,7 +550,7 @@ mod tests {
             Action::ClosePage,
             Action::OpenModSettings,
             Action::SetOwnSetting {
-                name: "tyres".into(),
+                id: "tyres".into(),
                 value: 1,
             },
             Action::StartRace(Box::new(spec())),
@@ -744,7 +744,7 @@ mod tests {
                 kind: MessageKind::Info,
             },
             Action::SetOwnSetting {
-                name: "a b".into(),
+                id: "a b".into(),
                 value: 0,
             },
         ] {
