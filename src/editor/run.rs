@@ -1826,7 +1826,7 @@ fn pack_for_reload(editor: &mut Editor) {
 }
 
 /// A stage of the mod made of the stage open, as the panel's form says; the line to tell the player.
-fn make_stage(editor: &mut Editor) -> Result<String, String> {
+fn make_stage(editor: &mut Editor) -> Result<rc2k_core::stage_edit::stage_save::Outcome, String> {
     let form = editor.form.clone();
     match form.kind {
         NewKind::Copy => super::panel::save_stage(editor, &form.name, &form.display, true),
@@ -1846,12 +1846,13 @@ fn make_stage(editor: &mut Editor) -> Result<String, String> {
 }
 
 /// The stage's details written into its manifest, fitted to the course it has on the disk.
-fn save_details(editor: &Editor) -> Result<String, String> {
-    let Target::Stage(stage) = &editor.target else {
+fn save_details(editor: &mut Editor) -> Result<String, String> {
+    let Target::Stage(stage) = editor.target.clone() else {
         return Err("only a stage of a mod has details to save".to_owned());
     };
     let course = super::save::saved_course(&editor.mod_id, &stage.name)?;
-    let (details, left_out) = super::details_ui::details_to_save(editor, &course)?;
+    let typed = super::details_ui::typed(editor)?;
+    let (details, left_out) = typed.for_course(&course);
     let done = super::save::save_details(
         &editor.mod_id,
         &stage.name,
@@ -1860,6 +1861,7 @@ fn save_details(editor: &Editor) -> Result<String, String> {
         &details,
         &course,
     )?;
+    editor.details.mark_saved(typed.details);
     Ok(match left_out {
         Some(left) => format!("{done}; {}", left.text()),
         None => done,
@@ -3277,21 +3279,25 @@ fn frame_loop(race: &Race, o: Owners<'static>) -> Result<(), Refused> {
             if std::mem::take(&mut editor.form.create)
                 && !super::foreign_mod::held_back(editor, super::foreign_mod::Resume::Create)
             {
-                editor.message = match make_stage(editor) {
-                    Ok(done) => {
+                match make_stage(editor) {
+                    Ok(mut said) => {
                         // The new stage is shown from behind its car, with the Lines tool up to
                         // draw its road.
                         editor.form.show = false;
                         super::interface::set_last_stage_mod(&editor.mod_id);
                         editor.fresh_blank = true;
                         editor.tool = Tool::Line;
-                        format!(
-                            "{done}; {}; draw its road with the Lines tool",
-                            super::foreign_mod::line(&editor.mod_id)
-                        )
+                        said.add(&super::foreign_mod::line(&editor.mod_id));
+                        said.add("draw its road with the Lines tool");
+                        if said.whole() {
+                            editor.message = said.line();
+                        } else {
+                            // The stage is made; the part named is not saved with it.
+                            editor.refuse(said.line());
+                        }
                     }
-                    Err(why) => format!("not made: {why}"),
-                };
+                    Err(why) => editor.message = format!("not made: {why}"),
+                }
                 crate::program_log::log(&format!("editor: {}", editor.message));
             }
             let put = std::mem::take(&mut editor.put_after_add);

@@ -9,7 +9,7 @@
 
 use super::mode::{Available, OpenMode, Popup, Request};
 use super::panel::{Screen, along};
-use super::state::{Editor, Mode, Tool};
+use super::state::{Editor, Mode, Target, Tool};
 use crate::owners::Owners;
 use crate::platform::ffi::imgui::ui::Ui;
 use crate::programs::interface::EditorCall;
@@ -133,6 +133,16 @@ impl Editor {
             || self.sections.unsaved()
             || self.pace.unsaved()
             || self.kind_props.unsaved()
+            || self.details_unsaved()
+    }
+
+    /// Whether the Stage details typed are not saved: those of a stage of a mod, or of a new stage
+    /// not made yet (which is made with them). The details of a stage of the game are not kept
+    /// anywhere, so there is nothing of them to save.
+    pub fn details_unsaved(&self) -> bool {
+        self.program.is_none()
+            && (self.blank || matches!(self.target, Target::Stage(_)))
+            && self.details.unsaved()
     }
 
     /// Whether undo has a step to take back: any of the editor's histories has one.

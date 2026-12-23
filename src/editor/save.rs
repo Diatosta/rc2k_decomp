@@ -262,14 +262,8 @@ pub fn save_stage(
         details,
     } = files;
     let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
-    // Checked before anything is written: the manifest as the game will read it, the course as the
-    // game will run it.
-    let manifest = StageDef::manifest_with(display, base, details);
-    let wanted = StageDef::parse(&id, name, &manifest)?;
-    if let Some(why) = course_problem(course) {
-        return Err(why);
-    }
-    clocks_problem(details, course)?;
+    // Checked before anything is written.
+    let (manifest, wanted) = checked_manifest(&id, name, display, base, details, course)?;
     let Opened { folder, made, .. } = open_mod(mod_id)?;
     let stage_folder = folder.join("stages").join(name);
     if new && stage_folder.exists() {
@@ -277,8 +271,10 @@ pub fn save_stage(
             "mods/{id} has a stage {name} already: open it to change it, or give the new one another name"
         ));
     }
-    std::fs::create_dir_all(&stage_folder)
-        .map_err(|e| format!("{}: {e}", stage_folder.display()))?;
+    // A save that is refused from here on leaves no folder it made behind (an empty folder of
+    // the stage's name would make the next try's stage "there already").
+    let mut made_folders = MadeFolders::default();
+    made_folders.make(&stage_folder)?;
     // A manifest the player wrote by hand is kept unless what it says differs from the editor's;
     // one that cannot be read is not written over.
     let manifest_file = stage_folder.join(stage::MANIFEST);
@@ -305,8 +301,7 @@ pub fn save_stage(
     let lines_text;
     match lines {
         LinesSave::Write(side) => {
-            std::fs::create_dir_all(&lines_folder)
-                .map_err(|e| format!("{}: {e}", lines_folder.display()))?;
+            made_folders.make(&lines_folder)?;
             // The first line is the check number of the course the pair goes with.
             lines_text = format!("# check {}\n{}", side.check, side.list);
             steps.push((lines_folder.join(LINES_BASE), GroupStep::Write(&side.base)));
@@ -334,6 +329,7 @@ pub fn save_stage(
     }
     let steps: Vec<_> = steps.iter().map(|(p, s)| (p.as_path(), *s)).collect();
     write_group_atomic(&steps).map_err(|e| e.to_string())?;
+    made_folders.keep();
     WROTE.store(true, Ordering::Relaxed);
     // The sizes are for the log; the line tells the player what was kept.
     crate::program_log::log(&format!(
@@ -361,6 +357,77 @@ pub fn save_stage(
         },
         seen_note(made)
     ))
+}
+
+/// The stage's manifest as a save writes it, with what the game reads of it, once the stage is
+/// one the game takes: the manifest as the game will read it, the course as the game will run
+/// it, the clocks of the details for the course's timed places. The reason when it is not.
+fn checked_manifest(
+    id: &ModId,
+    name: &str,
+    display: &str,
+    base: u32,
+    details: &StageDetails,
+    course: &[u8],
+) -> Result<(String, StageDef), String> {
+    let manifest = StageDef::manifest_with(display, base, details);
+    let wanted = StageDef::parse(id, name, &manifest)?;
+    if let Some(why) = course_problem(course) {
+        return Err(why);
+    }
+    clocks_problem(details, course)?;
+    Ok((manifest, wanted))
+}
+
+/// Why `save_stage` would refuse the stage for what it is (its names, `details` and `course`),
+/// when it would: told before the save's long work is done for nothing.
+pub fn stage_problem(
+    mod_id: &str,
+    name: &str,
+    display: &str,
+    base: u32,
+    details: &StageDetails,
+    course: &[u8],
+) -> Result<(), String> {
+    let id = ModId::new(mod_id).map_err(|e| format!("the mod's name: {e}"))?;
+    checked_manifest(&id, name, display, base, details, course).map(|_| ())
+}
+
+/// The folders a save made for its files: taken away again, when they are empty, unless the save
+/// went through (`keep`).
+#[derive(Default)]
+struct MadeFolders(Vec<PathBuf>);
+
+impl MadeFolders {
+    /// The folder `folder` made with those above it that are missing; each one made is
+    /// remembered, the outermost first.
+    fn make(&mut self, folder: &std::path::Path) -> Result<(), String> {
+        let mut missing: Vec<&std::path::Path> = folder
+            .ancestors()
+            .take_while(|path| !path.as_os_str().is_empty() && !path.exists())
+            .collect();
+        missing.reverse();
+        for path in missing {
+            std::fs::create_dir(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            self.0.push(path.to_owned());
+        }
+        Ok(())
+    }
+
+    /// The save went through: its folders stay.
+    fn keep(&mut self) {
+        self.0.clear();
+    }
+}
+
+impl Drop for MadeFolders {
+    fn drop(&mut self) {
+        // The innermost first. Only an empty folder goes: one that holds anything is not this
+        // save's to take away, and a folder that stays is told by the next save if it matters.
+        for folder in self.0.iter().rev() {
+            let _ = std::fs::remove_dir(folder);
+        }
+    }
 }
 
 /// What a save does with the lines kept beside a stage's course.
@@ -774,4 +841,70 @@ pub(super) fn delete_rally(mod_id: &str, id: &str) -> Result<String, String> {
     std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     WROTE.store(true, Ordering::Relaxed);
     Ok(format!("deleted the rally {id} of mods/{mod_id}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rc2k_save_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_save_that_is_refused_leaves_no_folder_it_made() {
+        let dir = folder("refused");
+        let there = dir.join("stages");
+        std::fs::create_dir(&there).unwrap();
+        {
+            let mut made = MadeFolders::default();
+            made.make(&there.join("new_stage")).unwrap();
+            made.make(&dir.join("stage_lines").join("new_stage"))
+                .unwrap();
+            assert!(dir.join("stage_lines").join("new_stage").is_dir());
+            // Refused: the folders are let go without `keep`.
+        }
+        assert!(!there.join("new_stage").exists());
+        assert!(
+            !dir.join("stage_lines").exists(),
+            "the folder above, made too"
+        );
+        assert!(there.is_dir(), "a folder that was there stays");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_that_holds_a_file_or_was_there_before_stays() {
+        let dir = folder("kept");
+        let stage = dir.join("stages").join("s");
+        {
+            let mut made = MadeFolders::default();
+            made.make(&stage).unwrap();
+            // A rename the system stopped half way left the course in its place.
+            std::fs::write(stage.join("cdat00c"), b"course").unwrap();
+        }
+        assert!(stage.join("cdat00c").is_file());
+        {
+            let mut made = MadeFolders::default();
+            made.make(&stage).unwrap();
+            std::fs::remove_file(stage.join("cdat00c")).unwrap();
+        }
+        assert!(
+            stage.is_dir(),
+            "not made by that save: not its to take away"
+        );
+        {
+            let mut made = MadeFolders::default();
+            made.make(&dir.join("stage_lines").join("s")).unwrap();
+            made.keep();
+        }
+        assert!(
+            dir.join("stage_lines").join("s").is_dir(),
+            "the save went through"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

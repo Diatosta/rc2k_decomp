@@ -62,9 +62,10 @@ pub(super) fn begin(race: &Race, editor: &mut Editor) -> Result<bool, Refused> {
         editor.refuse(format!("no test drive: {why}"));
         return Ok(false);
     }
-    // What is shown is what is saved: the mod's files are the stage the race loads.
-    // The race loads the files: the save is waited for.
-    if !super::panel::save_and_wait(editor) {
+    // What is shown is what is saved: the mod's files are the stage the race loads, so a stage
+    // with anything unsaved is saved first, and the save is waited for. A stage with nothing
+    // unsaved is its files already: they are not written again.
+    if editor.unsaved() && !super::panel::save_and_wait(editor) {
         // A question about a mod the editor did not make is up: the save waits for its answer.
         if editor.foreign_ask.is_none() {
             let why = editor.message.clone();
