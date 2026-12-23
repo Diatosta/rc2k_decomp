@@ -301,28 +301,27 @@ mod, the rally, the module's hash, the API version and host revision, the argume
 ways, and the SHA-256 of the program's output. A replay holds no course bytes.
 
 Playing it first looks for a kept build whose output has that hash, among all those in `var/cache/programs`
-(whatever module, inputs or files made it, found by the hashes the lists hold): one found is played, counts as used (the folder keeps it as its route's newest), and nothing below is asked. Otherwise it
-builds the course again, or reads the kept build of the inputs as they are now, and refuses with the reason
-when:
+(whatever module, inputs or files made it, found by the hashes the lists hold): one found is played, counts as
+used (the folder keeps it as its route's newest), and nothing below is asked. Otherwise it builds the course
+again, or reads the kept build of the inputs as they are now, and the hash of what is built decides: the
+recorded course is played without a question, whatever else of the mod changed (another module or host
+revision that builds the very course is only noted in the log, `... ; the course built decides`). It is
+refused with the reason when:
 
 | Reason shown | Cause |
 | --- | --- |
 | the mod is not switched on | The builder's mod is not in force. |
-| `was made with another version of the program of <mod> ...` | The module is not the one the race was made with. |
-| `was made with another revision of the game's program host ...` | The game's side of the API changed. |
-| `was made on a course that the program of <mod> built from other files ...` | The stages, models or the mod's data are not what they were. |
+| `was made on a course that the program of <mod> built from other files ...` | The course built is not the recorded one: the stages, models, the program or the mod's data (the hand work of that course's documents) are not what they were. |
 
-Instead of the last three the player is asked whether to watch it anyway: when the replay is opened (the
-builder's mod has other files than the race had, or the host revision changed, and no kept build of the
-course is here), or else when the course built is not the recorded one (the same files build another
-course: a document's hand work changed since). On Yes the difference is told in the log (`... ; played as
-the player chose`) and the course built now is played; on No it is refused as above.
+Instead of the last the player is asked whether to watch it anyway ("the course My Mod builds is not the one
+the race was driven on"). On Yes the difference is told in the log (`... ; played as the player chose`) and
+the course built now is played; on No it is refused as above.
 
 A replay with a `PROG` section has the modded version number, so a game that does not know it refuses the
 file. The format is on [Replay files](Replay-files).
 
 Since the module is in the mod's fingerprint, a new build of the builder is another mod to saved games,
-records and network games ([Mods in play](Mods-in-play)), and to a replay whose course is no longer kept.
+records and network games ([Mods in play](Mods-in-play)); a replay is decided by its course's hash alone.
 Keep the module of a released version.
 
 ## A builder and the stage editor

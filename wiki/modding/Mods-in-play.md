@@ -274,15 +274,16 @@ known yet, so no mod can be called unused.
   lacks, only when the stage the race was driven on or a car of the race is gone from the mod. A mod of
   looks only that is not installed is left out.
 - **A built course stands for its program's files.** A race on a course a mod's program built keeps the
-  course's hash and the rules it was driven under. When a kept build of that very course is here
-  (`var/cache/programs`, whatever program or files made it), the course is played from it, and the
-  builder's mod whose files changed counts as the same (the checker: "the course the race was built on is
-  kept here") as long as all the race used of it is its course and its rally. When none is kept and the
-  builder's files or the game's program host changed, the player is asked as above ("the course My Mod
-  builds is not the one the race was driven on"); on Yes the course is
-  built again, and a course that is not the recorded one is told in the log and played. A course built
-  from the same files that is not the recorded one (the joins or other hand work changed since) is asked
-  about when it is built.
+  course's hash and the rules it was driven under. When all the race used of the builder's mod is its
+  course and its rally, the mod counts as the same whatever else of it changed (the joins of another
+  region, the program itself, the game's program host), and the replay opens **without a question**: a
+  kept build of that very course is played when one is here (`var/cache/programs`, whatever program or
+  files made it; the checker: "the course the race was built on is kept here"), else the course is built
+  again and its hash decides (the checker: "built again, its hash decides"). Only a course built that is
+  not the recorded one (the joins or other hand work of that course changed since) is asked about when it
+  is built ("the course My Mod builds is not the one the race was driven on"); on Yes it is told in the log
+  and played. A replay older than the records of built courses has no hash: its changed builder is asked
+  about as above.
 - **A replay made before** replays kept only the mods their race needed keeps every mod that was in force.
   Each is weighed when it is watched: one that is installed (on, off or changed) and whose files now decide
   nothing the replay names is passed over, neither checked nor switched in, so editing a stage mod does not

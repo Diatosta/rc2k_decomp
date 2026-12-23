@@ -133,6 +133,7 @@ and whether the game's own records stay in use ([Mods in play](Mods-in-play)).
 | Models of the menus | `.ro3` outside the folders below | look | menu models |
 | The other copies of models | `.lwo`, `.ro4` | nothing (the game never opens them) | unused files |
 | A mod's editor presets | `presets.toml` at the mod's top | nothing (only the stage editor reads it) | unused files |
+| What saving leaves beside a file | `*.bak` (the file before the last save), `*.tmp` (a write cut off) | nothing (neither the game nor a program may read one) | unused files |
 | An interface program | the `.wasm` of a `kind = "interface"` table | nothing | interface programs |
 | Models of the cars and their parts | `files/b/**.ro3` | **behaviour** | car models |
 | Models of the scenery and the extras | `files/a/**.ro3`, `files/s/extr/**.ro3`, `models/**.ro3` | **behaviour** | scenery models |

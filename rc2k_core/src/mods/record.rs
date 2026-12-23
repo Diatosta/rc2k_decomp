@@ -181,9 +181,10 @@ pub enum Standing {
     /// race cannot be played without that its files here lack (`Uses::gone`).
     Changed { here: Version, gone: Option<String> },
     /// Installed with other behaviour files (its version `here`), but all the race used of it is
-    /// the course its program built, and a kept build of that very course is here: the race
-    /// plays the same on it.
-    CourseKept { here: Version },
+    /// the course its program built, whose hash the replay keeps: a kept build of that very course
+    /// is here (`kept`), or the course is built again and the hash decides whether the race plays
+    /// the same (`ProgramRecord::check_course`; a course built otherwise is asked about then).
+    ByCourse { here: Version, kept: bool },
     /// Installed with another version but the same behaviour files, or with other files that
     /// only change looks: the race plays the same.
     Differs { here: Version },
@@ -199,7 +200,7 @@ impl Standing {
             Standing::Same
             | Standing::Differs { .. }
             | Standing::Unused { .. }
-            | Standing::CourseKept { .. } => true,
+            | Standing::ByCourse { .. } => true,
             Standing::Missing | Standing::Changed { .. } => !record.changes_play(),
         }
     }
@@ -208,7 +209,7 @@ impl Standing {
     pub fn switchable(&self) -> bool {
         matches!(
             self,
-            Standing::Same | Standing::Differs { .. } | Standing::CourseKept { .. }
+            Standing::Same | Standing::Differs { .. } | Standing::ByCourse { .. }
         )
     }
 }
@@ -263,13 +264,24 @@ pub enum Weigh<'a> {
     /// Every mod it keeps counts (a saved game, whose later races are not known yet).
     Every,
     /// What its race used (`race_uses::Uses::of`), whether the file keeps only the mods the
-    /// race needed (`Extension::needed_only`), and whether a kept build of the course the race
-    /// was built on (the hash its record names) is here.
+    /// race needed (`Extension::needed_only`), and what it keeps of the course a program built.
     Race {
         uses: &'a Uses,
         needed_only: bool,
-        course_kept: bool,
+        course: BuiltCourse,
     },
+}
+
+/// What a replay keeps of the course its race was driven on, when a program built it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BuiltCourse {
+    /// No hash of a built course (a game stage, or a replay older than the records of courses).
+    #[default]
+    Unrecorded,
+    /// The course's hash, and no kept build of it is here.
+    Recorded,
+    /// The course's hash, and a kept build of that very course is here.
+    Kept,
 }
 
 /// A mod installed here as a replay's are weighed against it: its record, the pieces of its files
@@ -333,9 +345,7 @@ pub fn check_with(replay: &[ModRecord], installed: &[Installed], weigh: Weigh<'_
         | Weigh::Every => (None, false),
     };
     let race = match weigh {
-        Weigh::Race {
-            uses, course_kept, ..
-        } => Some((uses, course_kept)),
+        Weigh::Race { uses, course, .. } => Some((uses, course)),
         Weigh::Every => None,
     };
     let lines = replay
@@ -354,8 +364,14 @@ pub fn check_with(replay: &[ModRecord], installed: &[Installed], weigh: Weigh<'_
                     let behaviour = record.changes_play() || h.changes_play();
                     if behaviour && h.fingerprint != record.fingerprint {
                         match race {
-                            Some((uses, true)) if uses.only_for_course(&h.id, pieces) => {
-                                Standing::CourseKept { here: h.version }
+                            Some((uses, course))
+                                if course != BuiltCourse::Unrecorded
+                                    && uses.only_for_course(&h.id, pieces) =>
+                            {
+                                Standing::ByCourse {
+                                    here: h.version,
+                                    kept: course == BuiltCourse::Kept,
+                                }
                             }
                             _ => Standing::Changed {
                                 here: h.version,
@@ -518,8 +534,11 @@ pub fn describe(report: &Report, rally: Option<(&ContentId, bool)>) -> Vec<Strin
             Standing::Same => "installed here, the same".to_string(),
             Standing::Missing => "not installed here".to_string(),
             Standing::Changed { here, .. } => format!("version {here} here, with other files"),
-            Standing::CourseKept { here } => format!(
+            Standing::ByCourse { here, kept: true } => format!(
                 "version {here} here, with other files; the course the race was built on is kept here"
+            ),
+            Standing::ByCourse { here, kept: false } => format!(
+                "version {here} here, with other files of which the race used only its course: built again, its hash decides"
             ),
             Standing::Differs { here } => format!("version {here} here (plays the same)"),
             Standing::Unused { here } => {
@@ -859,7 +878,7 @@ mod tests {
         let old = Weigh::Race {
             uses: &uses,
             needed_only: false,
-            course_kept: false,
+            course: BuiltCourse::Unrecorded,
         };
         let report = check_with(&replay, &here, old);
         assert_eq!(
@@ -888,21 +907,41 @@ mod tests {
         let kept = Weigh::Race {
             uses: &uses,
             needed_only: false,
-            course_kept: true,
+            course: BuiltCourse::Kept,
         };
         let report = check_with(&replay, &built, kept);
         assert_eq!(
             report.lines[0].standing,
-            Standing::CourseKept {
-                here: cars("x", 0).version
+            Standing::ByCourse {
+                here: cars("x", 0).version,
+                kept: true
             }
         );
         assert!(report.playable());
+        // With the course's hash and no kept build, the course is built again and the hash
+        // decides: no question now, whatever else of the mod changed.
+        let recorded = Weigh::Race {
+            uses: &uses,
+            needed_only: false,
+            course: BuiltCourse::Recorded,
+        };
+        let report = check_with(&replay, &built, recorded);
+        assert_eq!(
+            report.lines[0].standing,
+            Standing::ByCourse {
+                here: cars("x", 0).version,
+                kept: false
+            }
+        );
+        assert!(report.playable());
+        assert!(report.unchecked().is_empty());
+        let ids: Vec<String> = report.switch_in().iter().map(ToString::to_string).collect();
+        assert_eq!(ids, ["connected", "pack"]);
         // A newer replay keeps only what its race needed: each of those changed is asked about.
         let new = Weigh::Race {
             uses: &uses,
             needed_only: true,
-            course_kept: false,
+            course: BuiltCourse::Unrecorded,
         };
         let report = check_with(&replay, &here, new);
         assert_eq!(report.refusal(), None);
@@ -916,7 +955,7 @@ mod tests {
         let stage_race = Weigh::Race {
             uses: &on_stage,
             needed_only: true,
-            course_kept: false,
+            course: BuiltCourse::Unrecorded,
         };
         let mut no_stage = here.clone();
         no_stage[1].pieces = vec![Piece::Rally("mod_rally".into())];
@@ -940,7 +979,7 @@ mod tests {
         let old = Weigh::Race {
             uses: &uses,
             needed_only: false,
-            course_kept: false,
+            course: BuiltCourse::Unrecorded,
         };
         let pieces = [Piece::Builder, Piece::Rally("connected".into())];
         let changed = [installed(cars("connected", 7), &pieces, &[])];
@@ -952,7 +991,7 @@ mod tests {
         let in_rally = Weigh::Race {
             uses: &uses,
             needed_only: false,
-            course_kept: false,
+            course: BuiltCourse::Unrecorded,
         };
         let report = check_with(&replay, &changed, in_rally);
         assert_eq!(report.refusal(), None);
@@ -970,7 +1009,7 @@ mod tests {
             Weigh::Race {
                 uses: &uses,
                 needed_only: false,
-                course_kept: false,
+                course: BuiltCourse::Unrecorded,
             },
         );
         assert_eq!(old.refusal(), None);
@@ -985,7 +1024,7 @@ mod tests {
             Weigh::Race {
                 uses: &uses,
                 needed_only: true,
-                course_kept: false,
+                course: BuiltCourse::Unrecorded,
             },
         );
         assert!(new.refusal().unwrap().contains("gone"));

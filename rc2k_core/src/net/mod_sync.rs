@@ -186,7 +186,7 @@ pub fn plan(offer: &Offer, installed: &[ModRecord]) -> Plan {
             Standing::Same
             | Standing::Differs { .. }
             | Standing::Unused { .. }
-            | Standing::CourseKept { .. } => {
+            | Standing::ByCourse { .. } => {
                 plan.have.push(line.record.id.clone());
             }
             Standing::Missing | Standing::Changed { .. } => plan.send.push(offered.clone()),

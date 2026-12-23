@@ -501,13 +501,18 @@ pub fn build(
         .as_ref()
         .and_then(|e| crate::programs::cache::kept_course(&e.course))
         .and_then(|output| course_build::from_output(&chosen.mod_id, output).ok());
+    // Another program, or another revision of the host, may still build the very course: the
+    // hash of what is built decides (below), not this.
     if let Some(Err(why)) = chosen
         .expect
         .as_ref()
         .filter(|_| recorded.is_none())
         .map(|expect| expect.check_program(&module))
     {
-        differs(why)?;
+        crate::program_log::log(&format!(
+            "race::program_course: {}: the race {why}; the course built decides",
+            chosen.rally
+        ));
     }
     let settings = settings_of(&chosen);
     // The editor's course is the first phase alone: asked as the race's first phase is, so that

@@ -17,7 +17,7 @@ use crate::files::handle::{self, FileId};
 use crate::race::owner::Race;
 use crate::race::replay_path::replay_path;
 use rc2k_core::mods::race_uses::Uses;
-use rc2k_core::mods::record::Weigh;
+use rc2k_core::mods::record::{BuiltCourse, Weigh};
 use rc2k_core::race::replay_v2::{
     BASE_BLOCKS, CARS_AT, MAGIC_AT, OWN_INDEX_LEN, TRAILER_LEN, VERSION_AT, own_index_len,
     trailer_blocks,
@@ -173,7 +173,9 @@ pub fn open_viewed_replay(
     // The mods the replay's race needed are played with, and only those. One that is not here
     // as it was (an older replay's missing mod, which may be one its race never used, or a mod
     // the race used whose files changed) is asked about, and the replay's own checks tell a
-    // difference; one whose stage or car the race had is gone refuses.
+    // difference; one of which the race used only the course its program built is not: the course
+    // is built (or its kept build read) and its hash decides; one whose stage or car the race had
+    // is gone refuses.
     let stage_word = shared.replays().header.get_u32(CARS_AT);
     let weighing = weigh_of(race, stage_word);
     let weigh = weighing.weigh();
@@ -185,27 +187,11 @@ pub fn open_viewed_replay(
     }
     let questions = crate::mods::unchecked(made_with, weigh);
     // What is not here as the race had it: in the log's words, and in the player's language.
-    let mut unchecked: Vec<String> = questions
+    let unchecked: Vec<String> = questions
         .iter()
         .map(rc2k_core::mods::record::Question::log_text)
         .collect();
-    let mut asked: Vec<String> = questions.iter().map(crate::mods::question_text).collect();
-    if let Some((mod_id, why)) = race
-        .replay
-        .v2()
-        .lock()
-        .ext
-        .as_ref()
-        .and_then(|e| e.program.as_ref())
-        .filter(|_| !weighing.course_kept)
-        .and_then(|p| Some((p.mod_id.clone(), p.check_host().err()?)))
-    {
-        unchecked.push(format!("its course {why}"));
-        asked.push(crate::notices::text_with(
-            rc2k_core::strings::own::id::REPLAY_COURSE_DIFFERS,
-            &crate::mods::shown_name(&mod_id),
-        ));
-    }
+    let asked: Vec<String> = questions.iter().map(crate::mods::question_text).collect();
     if !unchecked.is_empty() {
         if !watch_unchecked(&asked) {
             crate::program_log::log(&format!(
@@ -341,8 +327,8 @@ pub(crate) struct Weighing {
     pub uses: Uses,
     /// Whether it keeps only the mods its race needed.
     pub needed_only: bool,
-    /// Whether a kept build of its race's built course is here.
-    pub course_kept: bool,
+    /// What it keeps of its race's course, when a program built it.
+    pub course: BuiltCourse,
 }
 
 impl Weighing {
@@ -350,7 +336,7 @@ impl Weighing {
         Weigh::Race {
             uses: &self.uses,
             needed_only: self.needed_only,
-            course_kept: self.course_kept,
+            course: self.course,
         }
     }
 }
@@ -364,7 +350,11 @@ pub(crate) fn weigh_of(race: &Race, stage_word: u32) -> Weighing {
             made_with: e.mods.clone(),
             uses: Uses::of(e, stage_word),
             needed_only: e.needed_only,
-            course_kept: v2.course_kept,
+            course: match (e.program.is_some(), v2.course_kept) {
+                (false, _) => BuiltCourse::Unrecorded,
+                (true, false) => BuiltCourse::Recorded,
+                (true, true) => BuiltCourse::Kept,
+            },
         })
         .unwrap_or_default()
 }
