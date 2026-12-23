@@ -2,14 +2,19 @@
 //! of the panel, the handles on the road (the start, the end and the distance from the road's
 //! edge) and their drag. The rules are `rc2k_core::stage_edit::lines_tie`.
 
-use super::lines::{current, edit, ground_click, ground_of, set_lines, world};
+use super::lines::{current, edit, ground_click, ground_of, on_window, reach, set_lines, world};
 use super::panel::Screen;
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{Condition, Ui, WindowFlags};
+use rc2k_core::stage_edit::line_tool;
 use rc2k_core::stage_edit::lines::{Line, LinePoint, Spec};
-use rc2k_core::stage_edit::lines_tie::{MOST_DISTANCE, Tie, TieSide, lies_along, retie};
+use rc2k_core::stage_edit::lines_tie::{
+    LEAST_PIECE, MOST_DISTANCE, Tie, TieSide, clear_of_openings, lies_along, mates, retie,
+    retie_mates,
+};
 use rc2k_core::stage_edit::new_stage;
 use rc2k_core::stage_edit::road_line::{Road, RoadSide, TieRoad, tie_roads};
+use rc2k_core::stage_edit::trouble::Where;
 use std::sync::Arc;
 
 /// The colours of the handles and of what is being dragged.
@@ -18,13 +23,29 @@ const DRAGGED: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// The distance a line is tied at when it has no points to take it from, in millimetres.
 const FIRST_DISTANCE: i32 = 4000;
 /// How near the mouse must be to a handle to take it, in pixels at the standard font size.
-const REACH: f32 = 12.0;
+const REACH: f32 = 16.0;
+/// A handle's radius, as a share of the font's size.
+const HANDLE_SIZE: f32 = 0.8;
+/// The backing of a handle's words, that they read over any ground.
+const LABEL_BACK: [f32; 4] = [0.0, 0.0, 0.0, 0.65];
+/// How near along the road to an end of a tied line one of its own points is for a drag of it to
+/// move that end, in metres.
+const END_NEAR: f64 = 15.0;
 /// A tied line's handle that is being dragged, with the tie as the drag has it so far.
 #[derive(Clone, Copy, Debug)]
 pub struct TieDrag {
     handle: Handle,
     now: Tie,
+    /// The line whose tie is dragged: only that line is tied by the drag.
+    line: u32,
+    /// Taken by G: it follows the mouse with no button held, a click keeps it.
+    by_key: bool,
 }
+
+/// How far along the road from where a dragged handle was it looks for the place under the mouse,
+/// in metres: the handle stays by the way it was at and does not leap to where the road comes by
+/// again.
+const DRAG_REACH: f64 = 40.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Handle {
@@ -43,6 +64,9 @@ pub struct TieTool {
     /// from (found again when a road line changes).
     roads: Option<(u64, Result<Worked, String>)>,
     pub drag: Option<TieDrag>,
+    /// The points the line being dragged would have, shown while it is dragged: the line's number
+    /// and its points.
+    preview: Option<(u32, Vec<LinePoint>)>,
     /// The question "Along Road line 1?" being asked of the wall or pole line just given its second
     /// point.
     asking: Option<Ask>,
@@ -135,6 +159,7 @@ fn first_tie(line: &Line, road_id: u32, road: &TieRoad) -> Tie {
         from: (from * 1000.0).round() as i32,
         to: (to * 1000.0).round() as i32,
         distance: ((away * 1000.0).round() as i32).clamp(0, MOST_DISTANCE),
+        round: true,
     };
     if tie.problem("").is_some() {
         whole
@@ -165,7 +190,12 @@ pub(super) fn wall_along(editor: &mut Editor, road_id: u32, place: Option<[i32; 
     let (wall, took) = super::lines::new_wall(editor);
     let mut line = Line::new(id, Spec::Wall(wall));
     let tie = Tie::along_all(road_id, side, road.length(), FIRST_DISTANCE);
-    let tied = match retie(&tie, road, &line.label()) {
+    let tied = match retie(
+        &tie,
+        road,
+        &line.label(),
+        &mates(editor.session.lines(), &line),
+    ) {
         Ok(tied) => tied,
         Err(why) => {
             editor.refuse(format!("no wall made: {}", why.0));
@@ -208,28 +238,69 @@ pub(super) fn set_tie(editor: &mut Editor, line_id: u32, tie: Tie) {
     let Some(line) = editor.session.line(line_id).cloned() else {
         return;
     };
-    match retie(&tie, road, &line.label()) {
+    match retie(
+        &tie,
+        road,
+        &line.label(),
+        &mates(editor.session.lines(), &line),
+    ) {
         Ok(tied) => {
             let mut lines = editor.session.lines().to_vec();
             if let Some(l) = lines.iter_mut().find(|l| l.id == line_id) {
                 l.tie = Some(tie);
                 l.points = tied.points;
             }
+            // The lines that meet this one at the junctions' corners end where it now has them.
+            let (moved, failed) = retie_mates(&mut lines, &line.spec, |id| {
+                roads.iter().find(|r| r.0 == id).map(|r| &r.1)
+            });
             editor.lines.selected.clear();
             set_lines(editor, lines);
             editor.refusal = None;
-            editor.message = if tied.notes.is_empty() {
-                format!("{} tied to the road (Apply builds it)", line.label())
-            } else {
-                format!(
-                    "{} tied to the road (Apply builds it); {}",
-                    line.label(),
-                    tied.notes.join("; ")
-                )
-            };
+            let mut said = vec![format!(
+                "{} tied to the road (Apply builds it)",
+                line.label()
+            )];
+            said.extend(tied.notes);
+            let others: Vec<String> = moved
+                .iter()
+                .filter(|&&id| id != line_id)
+                .map(|id| format!("line {id}"))
+                .collect();
+            if !others.is_empty() {
+                said.push(format!(
+                    "{} now meet(s) it at the corners (Apply builds them)",
+                    others.join(", ")
+                ));
+            }
+            said.extend(failed);
+            editor.message = said.join("; ");
         }
         Err(why) => editor.refuse(format!("not tied: {}", why.0)),
     }
+}
+
+/// The lines of kind `spec` that go round the corners laid again for the ties as they are (after a
+/// line of theirs was taken away), as one step when any changed: what is to be told, if anything.
+pub(super) fn mates_follow(editor: &mut Editor, spec: &Spec) -> Option<String> {
+    let roads = roads(editor).ok()?;
+    let mut lines = editor.session.lines().to_vec();
+    let (moved, failed) = retie_mates(&mut lines, spec, |id| {
+        roads.iter().find(|r| r.0 == id).map(|r| &r.1)
+    });
+    if !moved.is_empty() {
+        set_lines(editor, lines);
+    }
+    let mut said: Vec<String> = Vec::new();
+    if !moved.is_empty() {
+        let names: Vec<String> = moved.iter().map(|id| format!("line {id}")).collect();
+        said.push(format!(
+            "{} now go(es) round the corners it met (Apply builds them)",
+            names.join(", ")
+        ));
+    }
+    said.extend(failed);
+    (!said.is_empty()).then(|| said.join("; "))
 }
 
 /// Where the three handles of a tied line are, as ground places in metres: the start, the end and
@@ -250,50 +321,72 @@ fn tied_current(editor: &mut Editor) -> Option<(Line, Tie, Worked)> {
     Some((line, tie, roads))
 }
 
-/// The handles of the line being edited, drawn.
+/// The handles of the line being edited, drawn: a ring each, with its name and metres on a dark
+/// backing; while one is dragged, the line as the drag would lay it.
 pub(super) fn draw(ui: &Ui, screen: &Screen, editor: &mut Editor) {
     question(ui, editor);
-    let Some((_, tie, roads)) = tied_current(editor) else {
+    let Some((line, tie, roads)) = tied_current(editor) else {
         return;
     };
     let Some(road) = roads.iter().find(|r| r.0 == tie.road).map(|r| &r.1) else {
         return;
     };
     let ground = ground_of(editor);
-    let shown = editor.lines.tie.drag.map_or(tie, |d| d.now);
+    let drag = editor.lines.tie.drag.filter(|d| d.line == line.id);
+    let shown = drag.map_or(tie, |d| d.now);
     let list = ui.get_background_draw_list();
-    let r = ui.current_font_size() * 0.5;
-    let names = ["start", "end", "distance"];
-    for (k, place) in handle_places(&shown, road).into_iter().enumerate() {
-        let at = screen.on_window(world(
+    let to_window = |place: [f64; 2]| {
+        screen.on_window(world(
             &ground,
             &LinePoint::new(
                 (place[0] * 1000.0).round() as i32,
                 (place[1] * 1000.0).round() as i32,
             ),
             0.3,
-        ));
-        let Some(at) = at else { continue };
-        let dragged = editor
-            .lines
-            .tie
-            .drag
-            .is_some_and(|d| d.handle as usize == k);
+        ))
+    };
+    if let Some((_, points)) = editor
+        .lines
+        .tie
+        .preview
+        .as_ref()
+        .filter(|(id, _)| drag.is_some() && *id == line.id)
+    {
+        let mut last: Option<[f32; 2]> = None;
+        for p in points {
+            let here = on_window(screen, &ground, p);
+            if let (Some(a), Some(b), false) = (last, here, p.gap) {
+                list.add_line(a, b, DRAGGED).thickness(2.0).build();
+            }
+            last = here;
+        }
+    }
+    let r = ui.current_font_size() * HANDLE_SIZE;
+    for (k, place) in handle_places(&shown, road).into_iter().enumerate() {
+        let Some(at) = to_window(place) else { continue };
+        let dragged = drag.is_some_and(|d| d.handle as usize == k);
         let tone = if dragged { DRAGGED } else { HANDLE };
-        list.add_circle(at, r, tone).thickness(2.5).build();
-        list.add_text(
-            [at[0] + r * 1.4, at[1] - r],
-            tone,
-            match k {
-                2 => format!(
-                    "{} {:.1} m from the road's edge",
-                    names[k],
-                    f64::from(shown.distance) / 1000.0
-                ),
-                0 => format!("{} {:.0} m", names[k], f64::from(shown.from) / 1000.0),
-                _ => format!("{} {:.0} m", names[k], f64::from(shown.to) / 1000.0),
-            },
-        );
+        list.add_circle(at, r, tone).thickness(3.0).build();
+        list.add_circle(at, r * 0.25, tone).filled(true).build();
+        let words = match k {
+            0 => format!("start {:.1} m", f64::from(shown.from) / 1000.0),
+            1 => format!("end {:.1} m", f64::from(shown.to) / 1000.0),
+            _ => format!(
+                "{:.1} m from the road's edge",
+                f64::from(shown.distance) / 1000.0
+            ),
+        };
+        let size = ui.calc_text_size(&words);
+        let corner = [at[0] + r * 1.3, at[1] - size[1] / 2.0];
+        let pad = 3.0;
+        list.add_rect(
+            [corner[0] - pad, corner[1] - pad],
+            [corner[0] + size[0] + pad, corner[1] + size[1] + pad],
+            LABEL_BACK,
+        )
+        .filled(true)
+        .build();
+        list.add_text(corner, tone, words);
     }
 }
 
@@ -325,71 +418,310 @@ pub(super) fn press(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(k, _)| k);
-    let Some(k) = near else {
+    let Some(line) = editor.lines.current else {
         return false;
     };
-    let handle = [Handle::Start, Handle::End, Handle::Distance][k];
-    editor.lines.tie.drag = Some(TieDrag { handle, now: tie });
+    let handle = match near {
+        Some(k) => [Handle::Start, Handle::End, Handle::Distance][k],
+        None => match own_point_end(editor, screen, at, font, &tie, road) {
+            Some(Some(handle)) => handle,
+            // A middle point: it follows the road; said what moves it.
+            Some(None) => {
+                editor.message = "a tied line's middle points follow its road: drag a point near an end (or the start and end circles) to move that end, or move the road's points".to_owned();
+                return true;
+            }
+            None => return false,
+        },
+    };
+    editor.lines.tie.drag = Some(TieDrag {
+        handle,
+        now: tie,
+        line,
+        by_key: false,
+    });
     true
 }
 
+/// The end a press on the tied line's own points takes: `None` when the press is on none of them;
+/// else the start or the end when the point pressed is within `END_NEAR` of it along the road, or
+/// `Some(None)` for a point between.
+fn own_point_end(
+    editor: &mut Editor,
+    screen: &Screen,
+    at: [f32; 2],
+    font: f32,
+    tie: &Tie,
+    road: &TieRoad,
+) -> Option<Option<Handle>> {
+    let line = current(editor)?.clone();
+    let ground = ground_of(editor);
+    let places = line
+        .points
+        .iter()
+        .enumerate()
+        .filter_map(|(k, p)| Some((k, on_window(screen, &ground, p)?)));
+    let k = line_tool::nearest_within(places, at, reach(font))?;
+    let (way, _, _) = road.nearest(line.points[k].metres());
+    let (from, to) = (f64::from(tie.from) / 1000.0, f64::from(tie.to) / 1000.0);
+    let (to_start, to_end) = ((way - from).abs(), (way - to).abs());
+    Some(if to_start.min(to_end) > END_NEAR {
+        None
+    } else if to_start <= to_end {
+        Some(Handle::Start)
+    } else {
+        Some(Handle::End)
+    })
+}
+
+/// G on a tied line: the end of the line nearer the mouse is taken (start or end), to be put along
+/// the road by moving the mouse and kept by a click. `false` when the line being edited is not tied.
+pub(super) fn grab_end(editor: &mut Editor, screen: &Screen, at: [f32; 2]) -> bool {
+    let Some((line, tie, roads)) = tied_current(editor) else {
+        return false;
+    };
+    let Some(road) = roads.iter().find(|r| r.0 == tie.road).map(|r| &r.1) else {
+        editor.refuse(format!(
+            "{} is tied to road line {}, which has no road now",
+            line.label(),
+            tie.road
+        ));
+        return true;
+    };
+    let ground = ground_of(editor);
+    let on_window = |place: [f64; 2]| {
+        screen.on_window(world(
+            &ground,
+            &LinePoint::new(
+                (place[0] * 1000.0).round() as i32,
+                (place[1] * 1000.0).round() as i32,
+            ),
+            0.3,
+        ))
+    };
+    let [start, end, _] = handle_places(&tie, road);
+    let far = |p: Option<[f32; 2]>| {
+        p.map_or(f32::INFINITY, |w| {
+            (w[0] - at[0]).powi(2) + (w[1] - at[1]).powi(2)
+        })
+    };
+    let handle = if far(on_window(start)) <= far(on_window(end)) {
+        Handle::Start
+    } else {
+        Handle::End
+    };
+    editor.lines.tie.drag = Some(TieDrag {
+        handle,
+        now: tie,
+        line: line.id,
+        by_key: true,
+    });
+    editor.message = format!(
+        "the line's {} follows the mouse along the road: click to keep it, right-click or Escape to give it back",
+        if handle == Handle::Start {
+            "start"
+        } else {
+            "end"
+        }
+    );
+    true
+}
+
+/// Whether a handle was taken by G (it follows the mouse with no button held).
+pub(super) fn grabbed(editor: &Editor) -> bool {
+    editor.lines.tie.drag.is_some_and(|d| d.by_key)
+}
+
 /// The mouse moved with a handle held: the tie follows the ground place under it.
-pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2]) {
+pub(super) fn follow(editor: &mut Editor, screen: &Screen, at: [f32; 2], control: bool) {
     let Some(mut drag) = editor.lines.tie.drag else {
         return;
     };
     let Some(place) = ground_click(editor, screen, at) else {
         return;
     };
-    let Some((_, tie, roads)) = tied_current(editor) else {
+    let Some(line) = editor.session.line(drag.line).cloned() else {
+        return;
+    };
+    let Some(tie) = line.tie else {
+        return;
+    };
+    let Ok(roads) = roads(editor) else {
         return;
     };
     let Some(road) = roads.iter().find(|r| r.0 == tie.road).map(|r| &r.1) else {
         return;
     };
-    let (way, side, away) =
-        road.nearest([f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0]);
+    // Near where the handle was: a road that comes by again further on is not leapt to.
+    let was = match drag.handle {
+        Handle::Start => f64::from(drag.now.from),
+        Handle::End => f64::from(drag.now.to),
+        Handle::Distance => f64::from(drag.now.from + drag.now.to) / 2.0,
+    } / 1000.0;
+    let at = [f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0];
+    let Some((way, side, away)) = road.nearest_along(at, was, DRAG_REACH) else {
+        return;
+    };
+    // Ctrl, or the Snap switch, rounds to the step as a grab does.
+    let step = f64::from(editor.step);
+    let snap = |m: f64| {
+        if (control || editor.snap) && step > 0.0 {
+            (m / step).round() * step
+        } else {
+            m
+        }
+    };
     let mm = |m: f64| (m * 1000.0).round() as i32;
-    let least = rc2k_core::stage_edit::lines_tie::LEAST_PIECE;
     match drag.handle {
         Handle::Start => {
             let to = f64::from(tie.to) / 1000.0;
-            drag.now.from = mm(way.clamp(0.0, (to - least).max(0.0)));
+            drag.now.from = mm(snap(way).clamp(0.0, (to - LEAST_PIECE).max(0.0)));
         }
         Handle::End => {
             let from = f64::from(tie.from) / 1000.0;
-            drag.now.to = mm(way.clamp(from + least, road.length()));
+            drag.now.to = mm(snap(way).clamp(from + LEAST_PIECE, road.length()));
         }
         Handle::Distance => {
             // Across the road the line stays on its own side, as near as the road's edge.
             drag.now.distance = if tie.side.takes(side) {
-                mm(away).clamp(0, MOST_DISTANCE)
+                mm(snap(away)).clamp(0, MOST_DISTANCE)
             } else {
                 0
             };
         }
     }
+    let shown = settled(drag.now, road, drag.handle);
+    editor.lines.tie.preview = retie(
+        &shown,
+        road,
+        &line.label(),
+        &mates(editor.session.lines(), &line),
+    )
+    .ok()
+    .map(|tied| (line.id, tied.points));
     editor.lines.tie.drag = Some(drag);
+}
+
+/// The tie as it stands once its end `moved` is put: put inside a junction's mouth or a ford on the
+/// line's side, that end goes out to the nearer edge of it (the other end stays as it is).
+fn settled(tie: Tie, road: &TieRoad, moved: Handle) -> Tie {
+    let clear = |mm: i32| {
+        let way = clear_of_openings(f64::from(mm) / 1000.0, road, tie.side);
+        (way * 1000.0).round() as i32
+    };
+    let now = match moved {
+        Handle::Start => Tie {
+            from: clear(tie.from),
+            ..tie
+        },
+        Handle::End => Tie {
+            to: clear(tie.to),
+            ..tie
+        },
+        Handle::Distance => tie,
+    };
+    // (An end put out of an opening past the other end is left where it was put.)
+    if now.to - now.from < (LEAST_PIECE * 1000.0) as i32 {
+        return tie;
+    }
+    now
 }
 
 /// The button was let go: the line is tied as the drag has it (one step).
 pub(super) fn release(editor: &mut Editor) {
+    editor.lines.tie.preview = None;
     let Some(drag) = editor.lines.tie.drag.take() else {
         return;
     };
-    let Some(line) = current(editor) else {
+    // Only the line the drag began on is tied by it.
+    let Some(tie) = editor.session.line(drag.line).and_then(|l| l.tie) else {
         return;
     };
-    if line.tie == Some(drag.now) {
+    // (A press let go where it was moves nothing, an end standing in an opening included.)
+    if tie == drag.now {
         return;
     }
-    let id = line.id;
-    set_tie(editor, id, drag.now);
+    let now = match roads(editor) {
+        Ok(roads) => roads
+            .iter()
+            .find(|r| r.0 == tie.road)
+            .map_or(drag.now, |r| settled(drag.now, &r.1, drag.handle)),
+        Err(_) => drag.now,
+    };
+    if tie == now {
+        return;
+    }
+    set_tie(editor, drag.line, now);
 }
 
 /// The drag is given up.
 pub(super) fn cancel(editor: &mut Editor) -> bool {
+    editor.lines.tie.preview = None;
     editor.lines.tie.drag.take().is_some()
+}
+
+/// Whether `place` (millimetres on the ground) is on the road (its surface, sidewalks and verges)
+/// of the tied line being edited.
+pub(super) fn on_own_road(editor: &mut Editor, place: [i32; 2]) -> bool {
+    let Some((_, tie, roads)) = tied_current(editor) else {
+        return false;
+    };
+    let at = [f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0];
+    roads
+        .iter()
+        .find(|r| r.0 == tie.road)
+        .is_some_and(|(_, road)| road.nearest_built(at).2 <= 0.0)
+}
+
+/// The right-click menu's "Start the line here" (`end` false) or "End the line here": the tied
+/// line `id` starts or ends where its road is nearest the place right-clicked (in millimetres).
+pub(super) fn end_here(editor: &mut Editor, id: u32, place: Option<[i32; 2]>, end: bool) {
+    let Some(tie) = editor.session.line(id).and_then(|l| l.tie) else {
+        return;
+    };
+    let Some(place) = place else {
+        editor.refuse("right-click the ground beside the road, where the line is to start or end");
+        return;
+    };
+    let roads = match roads(editor) {
+        Ok(roads) => roads,
+        Err(why) => {
+            editor.refuse(format!("not moved: {why}"));
+            return;
+        }
+    };
+    let Some(road) = roads.iter().find(|r| r.0 == tie.road).map(|r| &r.1) else {
+        editor.refuse(format!(
+            "not moved: the stage has no road line {}",
+            tie.road
+        ));
+        return;
+    };
+    let at = [f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0];
+    let way = (road.nearest(at).0 * 1000.0).round() as i32;
+    let least = (LEAST_PIECE * 1000.0) as i32;
+    let now = if end {
+        if way < tie.from + least {
+            editor.refuse(format!(
+                "the end would be before the start ({:.1} m along the road): end it further on, or start it earlier first",
+                f64::from(tie.from) / 1000.0
+            ));
+            return;
+        }
+        Tie { to: way, ..tie }
+    } else {
+        if way > tie.to - least {
+            editor.refuse(format!(
+                "the start would be past the end ({:.1} m along the road): start it earlier, or end it further on first",
+                f64::from(tie.to) / 1000.0
+            ));
+            return;
+        }
+        Tie { from: way, ..tie }
+    };
+    let now = settled(now, road, if end { Handle::End } else { Handle::Start });
+    if now != tie {
+        set_tie(editor, id, now);
+    }
 }
 
 /// How a road line is named on the buttons that tie a line to it.
@@ -568,13 +900,39 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
             set_tie(editor, line.id, Tie { side, ..tie });
         }
     }
-    if let Some(mm) = super::lines::metres_field(ui, "From (m along the road)##tiefrom", tie.from) {
-        set_tie(editor, line.id, Tie { from: mm, ..tie }.clamped());
+    // While a handle is dragged the numbers are the drag's.
+    let shown = editor
+        .lines
+        .tie
+        .drag
+        .filter(|d| d.line == line.id)
+        .map_or(tie, |d| d.now);
+    let ends = handle_places(&shown, road);
+    if let Some(mm) = super::lines::metres_field(ui, "From (m along the road)##tiefrom", shown.from)
+    {
+        typed_end(editor, line.id, Tie { from: mm, ..tie }, Handle::Start);
     }
-    if let Some(mm) = super::lines::metres_field(ui, "To (m along the road)##tieto", tie.to) {
-        set_tie(editor, line.id, Tie { to: mm, ..tie }.clamped());
+    ui.same_line();
+    if ui.button("Go to##tiegostart") {
+        super::problem_spot::look_at(editor, Where::point(0, ends[0]));
     }
-    let whole = Tie::along_all(tie.road, tie.side, road.length(), tie.distance);
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "The camera goes to the line's start.");
+    }
+    if let Some(mm) = super::lines::metres_field(ui, "To (m along the road)##tieto", shown.to) {
+        typed_end(editor, line.id, Tie { to: mm, ..tie }, Handle::End);
+    }
+    ui.same_line();
+    if ui.button("Go to##tiegoend") {
+        super::problem_spot::look_at(editor, Where::point(0, ends[1]));
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(ui, "The camera goes to the line's end.");
+    }
+    let whole = Tie {
+        round: tie.round,
+        ..Tie::along_all(tie.road, tie.side, road.length(), tie.distance)
+    };
     if ui.button("Whole road##tiewhole") && (tie.from, tie.to) != (whole.from, whole.to) {
         set_tie(editor, line.id, whole);
     }
@@ -585,7 +943,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
         );
     }
     if let Some(mm) =
-        super::lines::metres_field(ui, "From the road's edge (m)##tiedist", tie.distance)
+        super::lines::metres_field(ui, "From the road's edge (m)##tiedist", shown.distance)
     {
         set_tie(
             editor,
@@ -603,13 +961,81 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
             "How far the line is from the edge of the road, or from the outer edge of its sidewalk where it has one.",
         );
     }
-    ui.text_disabled(format!(
-        "The road is {:.0} m long. Drag the green circles on the road to move the start, the end and the distance.",
-        road.length()
-    ));
+    let mut round = tie.round;
+    if ui.checkbox("Go round the corners##tieround", &mut round) {
+        set_tie(editor, line.id, Tie { round, ..tie });
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "At a junction on its side the line follows each corner round to the road that leaves there, and meets a line of its kind tied to that road in the corner's middle. Off: it stops where each corner begins to turn.",
+        );
+    }
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled(format!(
+            "The road is {:.0} m long. Drag the green circles to move the start, the end and the distance (Ctrl rounds to the step), or drag the line's own points near an end; G takes the end nearer the mouse. Right-click the line or its road: Start the line here, End the line here. An end put in a junction's opening goes to its nearer edge.",
+            road.length()
+        ));
+    }
     if ui.button("Untie (the points stay where they are)") {
         untie(editor, line.id);
     }
+}
+
+/// A start or end typed in the panel (`now`, the end `moved` changed): held to the road and out of
+/// any opening, then tied.
+fn typed_end(editor: &mut Editor, id: u32, now: Tie, moved: Handle) {
+    let Ok(roads) = roads(editor) else {
+        return;
+    };
+    let Some(road) = roads.iter().find(|r| r.0 == now.road).map(|r| &r.1) else {
+        return;
+    };
+    let now = settled(now.clamped(), road, moved);
+    set_tie(editor, id, now);
+}
+
+/// The remote probe's words for the tied line being edited, as the panel's controls do them:
+/// `tiego start|end` (the Go to buttons), `tiefrom MM` and `tieto MM` (a typed end),
+/// `tieround on|off` (the Go round the corners tick). `None` for other words.
+#[cfg(feature = "remote")]
+pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
+    let words: Vec<&str> = what.split_whitespace().collect();
+    if !matches!(
+        words.first(),
+        Some(&("tiego" | "tiefrom" | "tieto" | "tieround"))
+    ) {
+        return None;
+    }
+    let Some((line, tie, roads)) = tied_current(editor) else {
+        return Some("no tied line is being edited".to_owned());
+    };
+    let Some(road) = roads.iter().find(|r| r.0 == tie.road).map(|r| &r.1) else {
+        return Some("its road is not there".to_owned());
+    };
+    let mm = || words.get(1).and_then(|w| w.parse::<i32>().ok());
+    match (words[0], words.get(1).copied()) {
+        ("tiego", Some(end @ ("start" | "end"))) => {
+            let ends = handle_places(&tie, road);
+            let k = usize::from(end == "end");
+            super::problem_spot::look_at(editor, Where::point(0, ends[k]));
+        }
+        ("tiefrom", _) => typed_end(editor, line.id, Tie { from: mm()?, ..tie }, Handle::Start),
+        ("tieto", _) => typed_end(editor, line.id, Tie { to: mm()?, ..tie }, Handle::End),
+        ("tieround", Some(on @ ("on" | "off"))) => {
+            set_tie(
+                editor,
+                line.id,
+                Tie {
+                    round: on == "on",
+                    ..tie
+                },
+            );
+        }
+        _ => return Some("tiego start|end, tiefrom MM, tieto MM, tieround on|off".to_owned()),
+    }
+    Some(editor.message.clone())
 }
 
 /// Line `id` is let go of its road: its points stay where they are, as a line of its own.

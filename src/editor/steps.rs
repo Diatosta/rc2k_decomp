@@ -165,6 +165,7 @@ fn take(editor: &mut Editor, step: Step) {
 
 /// The strip, over the top of the view between the shelf and the Item panel.
 pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
+    editor.panels.strip_bottom = 0.0;
     if hidden() {
         return;
     }
@@ -178,12 +179,29 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
     let done = progress(editor, &name);
     let next = done.next();
     let em = frame.em();
-    let area = frame.free_area(editor.panels.shelf, editor.panels.item);
+    // Laid each frame between the panels where they stand, so a panel moved or a display changed
+    // never leaves the strip under one.
+    let area = frame.between_panels(&editor.panels);
     let width = area.width.min(WIDEST_EMS * em);
-    let folded = super::interface::window_open(FOLDED);
+    let chosen_folded = super::interface::window_open(FOLDED);
+    // Between panels too close for the six buttons' names, the strip says only the next step.
+    let style = ui.clone_style();
+    let each_room =
+        (width - em * TAIL_EMS - style.item_spacing()[0] * 6.0 - style.window_padding()[0] * 2.0)
+            / STEPS.len() as f32;
+    let widest = STEPS
+        .iter()
+        .map(|step| ui.calc_text_size(step.label())[0])
+        .fold(0.0, f32::max)
+        + style.frame_padding()[0] * 2.0;
+    let narrow = each_room < widest;
+    let folded = chosen_folded || narrow;
     let mut act = None;
     let mut fold = false;
     let mut hide = false;
+    // Its bottom from the row's height, not from the window's size: an auto-sized window takes its
+    // new size a frame late, the frame a changed display puts the other windows in their places.
+    let bottom = area.y + ui.frame_height() + style.window_padding()[1] * 2.0;
     ui.window("##edit_steps")
         .flags(
             WindowFlags::NO_TITLE_BAR
@@ -249,9 +267,11 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
                     }
                 }
             }
-            ui.same_line();
-            if ui.small_button(if folded { "Open" } else { "Fold" }) {
-                fold = true;
+            if !narrow {
+                ui.same_line();
+                if ui.small_button(if folded { "Open" } else { "Fold" }) {
+                    fold = true;
+                }
             }
             ui.same_line();
             if ui.small_button("Hide") {
@@ -264,8 +284,9 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
                 );
             }
         });
+    editor.panels.strip_bottom = bottom;
     if fold {
-        super::interface::set_window_open(FOLDED, !folded);
+        super::interface::set_window_open(FOLDED, !chosen_folded);
     }
     if hide {
         set_hidden(true);

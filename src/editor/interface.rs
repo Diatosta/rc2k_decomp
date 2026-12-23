@@ -10,6 +10,7 @@ use rc2k_core::stage_edit::ui_scale::{
     BANDS, COMPACT_PADDING, COMPACT_SPACING, LEAST_SCALE, MOST_SCALE, SHELF_GROUPS, UiSettings,
     WINDOWS,
 };
+use rc2k_core::stage_edit::window_places;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
@@ -234,16 +235,39 @@ pub(super) fn opening(
     display: [f32; 2],
     bottom: f32,
 ) -> ([f32; 2], [f32; 2]) {
-    let place = rc2k_core::stage_edit::window_places::opening(
+    let place = window_places::opening(
         settings().places.get(name),
-        rc2k_core::stage_edit::window_places::Place {
-            at: first.0,
-            size: first.1,
-        },
+        first_place(first),
         display,
         bottom,
     );
     (place.at, place.size)
+}
+
+/// Where the side panel `name` (the tool shelf, the Item panel) is first put and how large: as
+/// `opening`, its width kept as a share of the display, at most a third of it.
+pub(super) fn side_opening(
+    name: &str,
+    first: ([f32; 2], [f32; 2]),
+    display: [f32; 2],
+    bottom: f32,
+) -> ([f32; 2], [f32; 2]) {
+    let place = window_places::side_opening(
+        settings().places.get(name),
+        first_place(first),
+        display,
+        bottom,
+    );
+    (place.at, place.size)
+}
+
+/// The layout's first place of a window, as the remembered places are given.
+fn first_place((at, size): ([f32; 2], [f32; 2])) -> window_places::Place {
+    window_places::Place {
+        at,
+        size,
+        seen: None,
+    }
 }
 
 /// Whether a window of the table `WINDOWS` that the editor does not hold itself (the Junctions

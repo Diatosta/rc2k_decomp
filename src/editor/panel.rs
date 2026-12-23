@@ -12,7 +12,7 @@ use super::state::{
     Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, SPEEDS, StageTarget, Target, Tool,
 };
 use crate::owners::Owners;
-use crate::platform::ffi::imgui::ui::{MouseButton, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, MouseButton, Ui, WindowFlags};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::dropper::Parts;
@@ -204,24 +204,32 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
 }
 
 /// The faces taken away, under the view's tick: how many, and a button to the outliner's group of
-/// them (a click there picks one; Put back (Del) then brings it back).
+/// them (a click there picks one; Put back (Del) then brings it back). The button is always there,
+/// greyed while none is taken away, so the rows under it never move.
 pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
     let listed = rc2k_core::stage_edit::pick::taken_away_listed(
         editor.session.list().removed.keys().copied(),
         editor.image.faces.len(),
     );
-    if listed.is_empty() {
-        return;
-    }
-    if ui.button(format!("Deleted ({}) (F4)", listed.len())) {
+    let none = listed.is_empty();
+    let pressed = {
+        let _off = ui.begin_disabled_with_cond(none);
+        ui.button_with_size(
+            format!("Deleted ({}) (F4)", listed.len()),
+            [ui.content_region_avail()[0], 0.0],
+        )
+    };
+    if pressed {
         editor
             .outliner
             .show(rc2k_core::stage_edit::outline::GroupId::TakenAway);
     }
-    if ui.is_item_hovered() {
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         super::hint::tip(
             ui,
-            if editor.mode_takes(HostEdits::HIDE) {
+            if none {
+                "No face is deleted: the faces deleted are listed here"
+            } else if editor.mode_takes(HostEdits::HIDE) {
                 "The outliner lists them: click one to pick it (the mode's entries took them: delete the entry to bring one back)"
             } else {
                 "The outliner lists them: click one to pick it, then Put back (Del)"
@@ -1798,11 +1806,22 @@ pub(super) fn mouse(ui: &Ui, screen: &Screen, editor: &mut Editor) {
         }
         return;
     }
+    if super::lines_tie_ui::grabbed(editor) {
+        // A handle G took: it follows the mouse, a click keeps it, the right button gives it back.
+        if ui.is_mouse_clicked(MouseButton::Right) {
+            super::lines::cancel(editor);
+        } else if ui.is_mouse_clicked(MouseButton::Left) {
+            super::lines::release(editor);
+        } else {
+            super::lines::follow(editor, screen, at, ui.io().key_ctrl());
+        }
+        return;
+    }
     if super::lines::dragging(editor) {
         if ui.is_mouse_clicked(MouseButton::Right) {
             super::lines::cancel(editor);
         } else if ui.is_mouse_down(MouseButton::Left) {
-            super::lines::follow(editor, screen, at);
+            super::lines::follow(editor, screen, at, ui.io().key_ctrl());
         } else {
             super::lines::release(editor);
         }

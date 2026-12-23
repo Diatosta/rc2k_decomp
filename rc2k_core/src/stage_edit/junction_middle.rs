@@ -29,8 +29,11 @@ use super::junction_piece::{self, Arm, ArmSide, Face, Lift, Piece, What};
 use super::junction_spine::Spine;
 use super::look::Look;
 use super::new_stage::HEIGHT;
-use super::road_line::{Band, DEFAULT_KERB_RADIUS, Laid, Mitre, Prep, V2, dist, side_of, sub};
+use super::road_line::{
+    Band, DEFAULT_KERB_RADIUS, Laid, Mitre, Mouth, Prep, RoadSide, V2, dist, side_of, sub,
+};
 use super::road_rivals::Footprint;
+use super::tie_corner::{Corner, CornerArm};
 use std::cmp::Reverse;
 
 /// How near its wanted place a cut of a road must be to be the arm's end line, in metres (a cut
@@ -257,32 +260,153 @@ pub(super) fn end_cuts(
     Ok(out)
 }
 
-/// The stretches of each road that its junctions' middles take, as (from, to) ways in metres:
-/// what the lines tied to the road are cut at.
+/// The stretches of each road that its junctions' middles take, each with the sides of the road
+/// it opens on: what the lines tied to the road are cut at, on those sides.
+///
+/// A road that ends at the place, or turns at a square corner of its own, opens on both sides. A road
+/// that goes on through the place opens on the side each other road leaves on, by the driver's
+/// hand (`RoadSide::of_offset` of the other road's way out against this road's way); a road that
+/// leaves dead ahead or behind is on neither hand and opens both.
 pub(super) fn mouths(
     preps: &[Prep],
     feet: &[Footprint],
     meetings: &[Meeting],
     mitres: &[Vec<(Mitre, V2)>],
-) -> Result<Vec<Vec<(f64, f64)>>, EditError> {
+) -> Result<Vec<Vec<Mouth>>, EditError> {
     let ways = end_ways(preps, feet, meetings, mitres)?;
-    let mut out: Vec<Vec<(f64, f64)>> = vec![Vec::new(); preps.len()];
+    let mut out: Vec<Vec<Mouth>> = vec![Vec::new(); preps.len()];
+    // The way a leg leaves the place, on the plan.
+    let out_of = |leg: &MeetingLeg| -> V2 {
+        let t = preps[leg.road].centre.tangent(leg.way);
+        if leg.forward { t } else { [-t[0], -t[1]] }
+    };
     for (meeting, ways) in meetings.iter().zip(ways) {
         for (leg, way) in meeting.legs.iter().zip(ways) {
             let (from, to) = (leg.way.min(way), leg.way.max(way));
+            // (A square corner of one road has no other road at the place: the road's own turn
+            // opens both its sides, each round its own corner.)
+            let alone = meeting.legs.iter().all(|o| o.road == leg.road);
+            let open = if leg.end.is_some() || alone {
+                [true, true]
+            } else {
+                let ahead = preps[leg.road].centre.tangent(leg.way);
+                let across = side_of(ahead);
+                let mut open = [false, false];
+                for other in meeting.legs.iter().filter(|o| o.road != leg.road) {
+                    let d = out_of(other);
+                    let offset = d[0] * across[0] + d[1] * across[1];
+                    if offset.abs() <= DEAD_AHEAD {
+                        open = [true, true];
+                    } else {
+                        open[RoadSide::of_offset(offset).index()] = true;
+                    }
+                }
+                open
+            };
             let list = &mut out[leg.road];
             // (A road that goes on through has two legs at the place: one stretch.)
-            match list.iter_mut().find(|s| s.0 <= to && from <= s.1) {
-                Some(s) => *s = (s.0.min(from), s.1.max(to)),
-                None => list.push((from, to)),
+            match list.iter_mut().find(|m| m.from <= to && from <= m.to) {
+                Some(m) => {
+                    m.from = m.from.min(from);
+                    m.to = m.to.max(to);
+                    m.open = [m.open[0] || open[0], m.open[1] || open[1]];
+                }
+                None => list.push(Mouth { from, to, open }),
             }
         }
     }
     for list in &mut out {
-        list.sort_by(|a, b| a.0.total_cmp(&b.0));
+        list.sort_by(|a, b| a.from.total_cmp(&b.from));
     }
     Ok(out)
 }
+
+/// The corners of each junction, by road: for each road, every corner beside it (`tie_corner`),
+/// the corners between two arms that run on from one another left out (the edge runs straight
+/// there). `ids` are the roads' line numbers.
+pub(super) fn tie_corners(
+    preps: &[Prep],
+    feet: &[Footprint],
+    meetings: &[Meeting],
+    mitres: &[Vec<(Mitre, V2)>],
+    ids: &[u32],
+) -> Result<Vec<Vec<Corner>>, EditError> {
+    let mut out: Vec<Vec<Corner>> = vec![Vec::new(); preps.len()];
+    for (m, meeting) in meetings.iter().enumerate() {
+        let legs = &meeting.legs;
+        let n = legs.len();
+        if n < 2 {
+            continue;
+        }
+        let spines = legs
+            .iter()
+            .map(|leg| leg_spine(&preps[leg.road], &feet[leg.road], leg))
+            .collect::<Result<Vec<Spine>, EditError>>()?;
+        // Each leg's sides as the corners take them: the clockwise side's (towards the leg before
+        // round the place), then the other's.
+        let arm = |k: usize, side: usize| -> CornerArm {
+            let leg = &legs[k];
+            let foot = &feet[leg.road];
+            let cut = foot
+                .along
+                .partition_point(|&w| w < leg.way)
+                .min(foot.along.len() - 1);
+            let first = clockwise_side(foot, cut, outward(foot, leg, cut));
+            let at = if side == 0 { first } else { 1 - first };
+            let cross = &foot.cross[cut];
+            let walk = &cross.sides[at];
+            CornerArm {
+                road: ids[leg.road],
+                side: if RoadSide::Right.cross_side() == at {
+                    RoadSide::Right
+                } else {
+                    RoadSide::Left
+                },
+                meets: leg.way,
+                outward: if leg.forward { 1.0 } else { -1.0 },
+                spine: spines[k].clone(),
+                sign: if side == 0 { 1.0 } else { -1.0 },
+                edge: cross.half + if walk.present { walk.width } else { 0.0 },
+                half: cross.half,
+            }
+        };
+        for k in 0..n {
+            let next = (k + 1) % n;
+            let theta = match turn_between(spines[k].way(0.0), spines[next].way(0.0)) {
+                t if t <= 0.0 => std::f64::consts::TAU,
+                t => t,
+            };
+            if (theta - std::f64::consts::PI).abs() < junction_piece::STRAIGHT {
+                continue;
+            }
+            let corner = Corner {
+                place: (m, k),
+                arms: [arm(k, 1), arm(next, 0)],
+                radius: radius_between(preps, mitres, &legs[k], &legs[next]),
+                convex: theta < std::f64::consts::PI,
+            };
+            out[legs[k].road].push(corner.clone());
+            if legs[next].road != legs[k].road {
+                out[legs[next].road].push(corner);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The turn from the way `a` to the way `b`, anticlockwise on the plan, 0 to a whole turn.
+fn turn_between(a: V2, b: V2) -> f64 {
+    let angle = crate::math::portable::atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
+    if angle < 0.0 {
+        angle + std::f64::consts::TAU
+    } else {
+        angle
+    }
+}
+
+/// How far to a side (the sine of the angle) a road that meets another must leave it to be on
+/// that side of it; nearer dead ahead or behind it is on neither.
+const DEAD_AHEAD: f64 = 1.0e-3;
 
 /// A face of an arm's row at its end line that the piece's faces take their look from.
 #[derive(Clone, Copy)]

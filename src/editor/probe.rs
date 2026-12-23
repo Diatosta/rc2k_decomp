@@ -641,7 +641,28 @@ fn answer(request: &Request, o: &Owners<'static>, screen: &Screen, editor: &mut 
             }
             editor.tool = Tool::Line;
             super::lines::choose_line(editor, *id);
-            editor.message.clone()
+            // (A tied line's tie as it stands, and its first and last points, in millimetres.)
+            let line = editor.session.line(*id);
+            let tie = line.and_then(|l| l.tie).map(|t| {
+                format!(
+                    "; tie road {} side {} from {} to {} distance {} round {}",
+                    t.road,
+                    t.side.label(),
+                    t.from,
+                    t.to,
+                    t.distance,
+                    t.round
+                )
+            });
+            let ends = line
+                .and_then(|l| Some((l.points.first()?, l.points.last()?)))
+                .map(|(a, b)| format!("; first {} {} last {} {}", a.x, a.z, b.x, b.z));
+            format!(
+                "{}{}{}",
+                editor.message,
+                tie.unwrap_or_default(),
+                ends.unwrap_or_default()
+            )
         }
         Request::LinePoint(n, last) => super::lines::probe_choose_point(editor, *n, *last),
         Request::LineButton(what) => super::lines::probe_button(editor, what),

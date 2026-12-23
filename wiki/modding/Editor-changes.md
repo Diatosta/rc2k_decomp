@@ -17,6 +17,9 @@ The original game has no editor: all of it is new. What changed in play is on
 - **A work light** (Alt+L) that lights a dark stage for the work only: [The work light](Stage-editor#the-work-light).
 - **The car can be put anywhere** (P) to see the stage from it: [Placing the car](Stage-editor#placing-the-car).
 - **A tool shelf** with Save, Undo and Redo always in sight and groups that fold; an **Item panel** with a pinned header, tabs for a line and the build's status at its top: [The windows](Stage-editor-windows#the-windows).
+- **The Item panel's first rows stay in their places** whatever is chosen (the build status, what is chosen, what is open, the tool's action row and its own row), and what comes and goes (a junction offer, attachments, build warnings) is at its foot, so no button slips from under the mouse; a line just begun asks for its next point in the plain colour: [The item panel](Stage-editor-windows#the-item-panel).
+- **Side panels keep their share of the display** (at most a third each) and their sides on another display; the steps strip is laid between them, and Stage details opens under it, whole on the display: [Where the windows stand](Stage-editor-windows#where-the-windows-stand).
+- **The texture browser starts closed** at a first run, so the view's lower part is free; the tour waits for the New stage form, and the shelf's "Deleted (n)" is always in its place: [The texture browser](Stage-editor-objects-and-pictures#the-texture-browser), [The first-run tour](Stage-editor-windows#the-first-run-tour).
 - **Windows that do not cover each other** and come back as they were left; **workspaces** put a whole layout on with one key; the interface can be larger, smaller or compact: [Where the windows stand](Stage-editor-windows#where-the-windows-stand), [Workspaces](Stage-editor-windows#workspaces), [Size of the interface](Stage-editor-windows#size-of-the-interface-and-compact-mode).
 - **An outliner** (F4) lists everything you made: [The outliner](Stage-editor-windows#the-outliner).
 - **A command palette** (Ctrl+Space) and a **right-click menu** with favourites, on the selection and on a line: [The command palette and the right-click menu](Stage-editor-windows#the-command-palette-and-the-right-click-menu).
@@ -62,7 +65,8 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Walls, fences, stands and tree walls**, thin or thick, with separate side and top pictures; a thick wall stops the car at its faces: [Lines](Stage-editor-lines#lines).
 - **Wall looks chosen by picture**: presets, the walls of every stage of the game read from your install, columns of pictures along a wall: [Lines](Stage-editor-lines#lines).
 - **A wall snaps to the ground's corners**, for the whole line or point by point, and follows the ground's edges without cutting the ground: [Lines](Stage-editor-lines#lines).
-- **A wall or a row of poles tied to a road**, on one side or both, for a stretch or the whole road; its start, end and distance are dragged by the green circles: [Lines](Stage-editor-lines#lines).
+- **A tied line is cut only where its side is open** and stops where a junction's corner begins to turn, or **goes round the corners**, meeting the line tied to the other road in the corner's middle: [Along the road](Stage-editor-lines#along-the-road).
+- **A wall or a row of poles tied to a road**, on one side or both, for a stretch or the whole road; its start, end and distance are dragged by the green circles with their metres shown (or the line's own points near an end, or G), a Go to button for each end, Start/End the line here on the right-click menu: [Lines](Stage-editor-lines#lines).
 - **A wall line made from picked faces**, and a wall copied: [Lines](Stage-editor-lines#lines).
 - **Rows of objects** (poles) along a line: [Lines](Stage-editor-lines#lines).
 - **Streams**: a bed, banks and water with pictures of their own, passing under a road as a small bridge: [The stream line](Stage-editor-lines#the-stream-line).
@@ -79,6 +83,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Bends with a radius**: [Bends: the bend radius](Stage-editor-roads#bends-the-bend-radius).
 - **Heights**: a road climbs and dips between points with fixed heights, as a bump or a slope, shown at the height it will be built at: [Heights](Stage-editor-roads#heights).
 - **The land beside the roads** is one surface with them, set for each section and each side: following the road, or set to a height for cuttings and embankments: [The land beside the roads](Stage-editor-roads#the-land-beside-the-roads), [A side set to a height](Stage-editor-roads#a-side-set-to-a-height).
+- **Roads as narrow as 1 m**, for paths and tracks; a main road under 4 m is built with a warning: [Narrow roads](Stage-editor-roads#settings-and-limits-of-a-road-line).
 - **Sections**: the road's width, looks, sidewalks and kerbs change along the line; sidewalks differ by side: [Sections](Stage-editor-roads#sections-the-road-changing-along-the-line), [Sides differ](Stage-editor-roads#sides-differ).
 - **A change of picture can blend** over a length each section sets: [Blending a change of picture](Stage-editor-roads#blending-a-change-of-picture).
 - **A run of pictures along the road**, and **road presets**, with the road looks of every stage of the game: [A run of pictures along the road](Stage-editor-roads#a-run-of-pictures-along-the-road-the-road-run-band), [Road presets](Stage-editor-roads#road-presets).

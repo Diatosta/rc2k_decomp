@@ -138,6 +138,7 @@ pub mod texture_catalogue;
 pub mod texture_sets;
 pub mod thick_wall;
 pub mod thumbnail;
+pub mod tie_corner;
 pub mod timeline;
 pub mod top_view;
 pub mod tour;

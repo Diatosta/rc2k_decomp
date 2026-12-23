@@ -72,6 +72,11 @@ pub(super) fn window(ui: &Ui, editor: &mut Editor, frame: &Frame) {
     if editor.map.is_some() || !super::run::scene_live() {
         return;
     }
+    // A new stage's form is answered first: the tour waits until the stage is made (or the form
+    // is closed), so the two are never open over each other.
+    if editor.blank || editor.form.show {
+        return;
+    }
     let em = frame.em();
     let width = em * NOTE_EMS;
     let gap = em * 2.0;
