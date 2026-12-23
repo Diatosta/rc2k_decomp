@@ -1784,7 +1784,7 @@ mod tests {
         );
     }
 
-    /// The textures of the tests' barrier: its block's sides and top, and its boards' two faces.
+    /// The textures of the tests' barrier: its block's sides and top, and its board's two faces.
     const BLOCK: u16 = 0x60;
     const BLOCK_TOP: u16 = 0x61;
     const BOARD_FRONT: u16 = 0x62;
@@ -2142,5 +2142,209 @@ mod tests {
             "{:?}",
             applied.laid.built.notes
         );
+    }
+
+    /// The plan corners (x, z in metres) of the bar's end on the east (or the west) of the side road:
+    /// the corners of its end faces, which stand across it.
+    fn bar_end(image: &CourseImage, east: bool) -> Vec<[f64; 2]> {
+        let mut out: Vec<[f64; 2]> = Vec::new();
+        for f in &image.faces {
+            if !is_drawn(f) || Look::of(f).texture != BLOCK {
+                continue;
+            }
+            let c: Vec<[f64; 2]> = image
+                .corners(f)
+                .iter()
+                .map(|p| [p[0], p[2]].map(|v| f64::from(v) / f64::from(UNIT)))
+                .collect();
+            let span = |k: usize| {
+                let (lo, hi) = c.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+                    (lo.min(p[k]), hi.max(p[k]))
+                });
+                hi - lo
+            };
+            // An end face runs along the road (z), the bar's sides across it (x).
+            if span(0) >= span(1) || (c[0][0] > 160.0) != east {
+                continue;
+            }
+            for p in c {
+                if !out
+                    .iter()
+                    .any(|q| (q[0] - p[0]).abs() + (q[1] - p[1]).abs() < 1.0e-3)
+                {
+                    out.push(p);
+                }
+            }
+        }
+        out
+    }
+
+    /// The plan segments (x, z in metres) of the upright faces of texture `texture`.
+    fn uprights(image: &CourseImage, texture: u16) -> Vec<([f64; 2], [f64; 2])> {
+        image
+            .faces
+            .iter()
+            .filter(|f| is_drawn(f) && Look::of(f).texture == texture)
+            .map(|f| {
+                let c = image.corners(f);
+                let m = |p: Point| [p[0], p[2]].map(|v| f64::from(v) / f64::from(UNIT));
+                (m(c[0]), m(c[1]))
+            })
+            .collect()
+    }
+
+    /// How far each of `corners` stands past the nearest of `faces` going out along `out` (a unit):
+    /// below 0 short of it. None where the line along `out` through a corner meets no face.
+    fn past_faces(
+        corners: &[[f64; 2]],
+        out: [f64; 2],
+        faces: &[([f64; 2], [f64; 2])],
+    ) -> Vec<Option<f64>> {
+        corners
+            .iter()
+            .map(|c| {
+                faces
+                    .iter()
+                    .filter_map(|(p, q)| {
+                        let e = [q[0] - p[0], q[1] - p[1]];
+                        let den = out[0] * e[1] - out[1] * e[0];
+                        if den.abs() < 1.0e-9 {
+                            return None;
+                        }
+                        let w = [p[0] - c[0], p[1] - c[1]];
+                        let t = (w[0] * e[1] - w[1] * e[0]) / den;
+                        let u = (w[0] * out[1] - w[1] * out[0]) / den;
+                        (-0.01..=1.01).contains(&u).then_some(-t)
+                    })
+                    .min_by(|a, b| a.abs().total_cmp(&b.abs()))
+            })
+            .collect()
+    }
+
+    /// The side road closed with the wall line `wall` beside it, built again on the new stage as
+    /// the editor builds it after the Apply: the bar's east end corners, and how far each stands past
+    /// the wall's faces as built.
+    /// Also how far the wall as built stands off its own line at the bar, along the bar.
+    fn bar_on_wall(wall_line: Line) -> (Vec<Option<f64>>, f64) {
+        let Spec::Wall(wall) = wall_line.spec else {
+            unreachable!()
+        };
+        let (image, session) = stage(vec![cornered(), closed_tee(2), wall_line.clone()]);
+        let applied = apply_laid(
+            &image,
+            &session,
+            &[],
+            Vec::new(),
+            1,
+            None,
+            walled_kit(vec![wall_line.clone()]),
+        )
+        .unwrap();
+        let built = &applied.laid.built.image;
+        let ground = Ground::new(built, |_| true);
+        let made = build_wall(
+            &wall_line,
+            &wall,
+            &ground,
+            built,
+            &|f| built.faces.get(f as usize).is_some_and(is_drawn),
+            &HashSet::new(),
+        )
+        .unwrap();
+        let mut with_wall = built.clone();
+        with_wall.points.extend(made.points.iter().copied());
+        with_wall.faces.extend(
+            made.faces
+                .iter()
+                .map(super::super::look::AddedFace::to_bytes),
+        );
+        let corners = bar_end(built, true);
+        assert_eq!(corners.len(), 2, "{corners:?}");
+        let faces = uprights(&with_wall, wall.texture);
+        let mid = [
+            (corners[0][0] + corners[1][0]) / 2.0,
+            (corners[0][1] + corners[1][1]) / 2.0,
+        ];
+        let own: Vec<_> = wall_line
+            .points
+            .windows(2)
+            .map(|w| (w[0].metres(), w[1].metres()))
+            .collect();
+        let to_built = past_faces(&[mid], [1.0, 0.0], &faces)[0].unwrap_or(0.0);
+        let to_own = past_faces(&[mid], [1.0, 0.0], &own)[0].unwrap_or(0.0);
+        (past_faces(&corners, [1.0, 0.0], &faces), to_built - to_own)
+    }
+
+    /// A wall line of texture 0x50 through `points` (x, z in metres) east of the side road.
+    fn east_wall(points: &[(f64, f64)], snap: bool) -> Line {
+        let mut line = Line::new(
+            3,
+            Spec::Wall(Wall {
+                texture: 0x50,
+                snap,
+                ..Wall::default()
+            }),
+        );
+        line.points = points
+            .iter()
+            .map(|&(x, z)| LinePoint::new((x * 1000.0) as i32, (z * 1000.0) as i32))
+            .collect();
+        line
+    }
+
+    /// Each end corner at or past the wall's face, and no further past it than the bar's thickness
+    /// and a hand.
+    fn assert_meets(past: &[Option<f64>]) {
+        let thick = f64::from(road_closed::BLOCK_THICKNESS) / 1000.0;
+        for p in past {
+            let p = p.expect("a corner's line meets the wall");
+            assert!((-0.01..=thick + 0.1).contains(&p), "{past:?}");
+        }
+        assert!(
+            past.iter().flatten().any(|p| p.abs() < 0.01),
+            "one corner on the face: {past:?}"
+        );
+    }
+
+    /// Where the tests' bar stands along the side road (z, metres): its board's middle.
+    fn bar_z() -> f64 {
+        let (image, session) = stage(vec![cornered(), closed_tee(2)]);
+        let applied =
+            apply_laid(&image, &session, &[], Vec::new(), 1, None, barrier_kit()).unwrap();
+        let fronts = faces_of(&applied.laid.built.image, BOARD_FRONT);
+        fronts.iter().map(|f| f.0[1]).sum::<f64>() / fronts.len() as f64
+    }
+
+    #[test]
+    fn the_bar_meets_a_wall_at_a_slant_with_both_corners() {
+        let z = bar_z();
+        let edge = settings(false).first.half_width as f64 / 1000.0;
+        let x = 160.0 + edge + 4.0;
+        // 1 in 2 (about 27 degrees) off the road's way, crossing the bar's middle line at `x`.
+        let lean = 0.5 * 10.0;
+        let wall = east_wall(&[(x - lean, z - 10.0), (x + lean, z + 10.0)], false);
+        assert_meets(&bar_on_wall(wall).0);
+    }
+
+    #[test]
+    fn the_bar_meets_a_wall_bending_at_it_with_both_corners() {
+        let z = bar_z();
+        let edge = settings(false).first.half_width as f64 / 1000.0;
+        let x = 160.0 + edge + 4.0;
+        // A corner pointing at the road, right at the bar's middle line.
+        let wall = east_wall(&[(x + 6.0, z - 10.0), (x, z), (x + 6.0, z + 10.0)], false);
+        assert_meets(&bar_on_wall(wall).0);
+    }
+
+    #[test]
+    fn the_bar_meets_a_wall_where_the_wall_is_snapped_to_the_ground() {
+        let z = bar_z();
+        let edge = settings(false).first.half_width as f64 / 1000.0;
+        let x = 160.0 + edge + 4.3;
+        let snapped = east_wall(&[(x, z - 20.0), (x, z + 20.0)], true);
+        let (past, moved) = bar_on_wall(snapped);
+        assert_meets(&past);
+        // The wall was moved off its own line by the snap: the bar meets it where it was built.
+        assert!(moved.abs() > 0.05, "{moved}");
     }
 }

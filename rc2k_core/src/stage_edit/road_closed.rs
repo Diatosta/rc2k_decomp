@@ -13,7 +13,7 @@
 //! built-in wall look "Road closed" (`wall_preset`); the board is the wall's own (`wall_board`).
 
 use super::EditError;
-use super::image::{CourseImage, MARKER, PointUsers, UNIT, dword};
+use super::image::{CourseImage, MARKER, PointUsers, UNIT, dword, is_drawn};
 use super::lines::{self, Ground, Line, LinePoint, Made, Spec, Wall};
 use super::lines_snap;
 use super::look::{AddedFace, Look, OBJECT_GROUND, OBJECT_YAW};
@@ -173,9 +173,9 @@ pub struct Barrier {
     pub notes: Vec<String>,
 }
 
-/// A wall line's way on the plan, as the faces a bar may meet: each run of its points (metres), and
-/// how far to the left of its line (as walked) each of its upright faces stands, in metres: one for a
-/// thin wall, a block's two sides for a thick one.
+/// A wall line's way on the plan, as the faces a bar may meet: each run of its posts as the wall is
+/// built (metres, `lines::wall_ways`), and how far to the left of its way (as walked) each of its
+/// upright faces stands, in metres: one for a thin wall, a block's two sides for a thick one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WallPath {
     pub label: String,
@@ -184,16 +184,8 @@ pub struct WallPath {
 }
 
 impl WallPath {
-    /// The way of wall line `line` (`wall` its settings) through `points`: its runs split at its gaps.
-    pub fn of(line: &Line, wall: &Wall, points: &[LinePoint]) -> Self {
-        let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
-        for p in points {
-            let at = [f64::from(p.x) / MM, f64::from(p.z) / MM];
-            match runs.last_mut() {
-                Some(run) if !p.gap => run.push(at),
-                _ => runs.push(vec![at]),
-            }
-        }
+    /// The way of wall line `line` (`wall` its settings) along `runs`, its posts as it is built.
+    pub fn of(line: &Line, wall: &Wall, runs: Vec<Vec<[f64; 2]>>) -> Self {
         let t = f64::from(wall.thickness) / MM;
         let faces = if wall.thickness <= 0 {
             vec![0.0]
@@ -361,23 +353,38 @@ pub fn barrier(
     };
     // Each end: from the road's edge out, to a wall's face or just past the edge. The free ends are
     // told apart for a bar shorter than the board.
-    let end_of = |side: RoadSide| -> ([f64; 2], bool, Option<String>) {
+    let end_of = |side: RoadSide| -> ([f64; 2], bool, Vec<String>) {
         let edge = road.place(side, s, 0.0);
         let out = unit([edge[0] - centre[0], edge[1] - centre[1]]);
-        let met_wall = walls
-            .iter()
-            .filter_map(|w| w.meets(edge, out, WALL_REACH).map(|t| (t, &w.label)))
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        match met_wall {
-            Some((t, label)) => (add(edge, out, t), false, Some(label.clone())),
-            None => (add(edge, out, PAST_THE_EDGE), true, None),
+        // Along the bar's middle and its two long edges: where the wall runs at a slant or bends
+        // there, the bar goes on until neither of its corners falls short of the wall's face.
+        let mut reached: Option<f64> = None;
+        let mut labels = Vec::new();
+        for off in [-reach, 0.0, reach] {
+            let from = add(edge, [-out[1], out[0]], off);
+            let nearest = walls
+                .iter()
+                .filter_map(|w| w.meets(from, out, WALL_REACH).map(|t| (t, &w.label)))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((t, label)) = nearest {
+                reached = Some(reached.map_or(t, |r: f64| r.max(t)));
+                labels.push(label.clone());
+            }
+        }
+        match reached {
+            Some(t) => (add(edge, out, t), false, labels),
+            None => (add(edge, out, PAST_THE_EDGE), true, labels),
         }
     };
-    let (mut left, left_free, left_wall) = end_of(RoadSide::Left);
-    let (mut right, right_free, right_wall) = end_of(RoadSide::Right);
-    let mut met: Vec<String> = [left_wall, right_wall].into_iter().flatten().collect();
+    let (mut left, left_free, left_walls) = end_of(RoadSide::Left);
+    let (mut right, right_free, right_walls) = end_of(RoadSide::Right);
     // Both ends may go on to one wall line (one tied along both sides of the road).
-    met.dedup();
+    let mut met: Vec<String> = Vec::new();
+    for label in left_walls.into_iter().chain(right_walls) {
+        if !met.contains(&label) {
+            met.push(label);
+        }
+    }
     for wall in &met {
         notes.push(format!("the barrier goes on to {wall}"));
     }
@@ -464,8 +471,9 @@ pub fn wants_cones<'a>(roads: impl IntoIterator<Item = &'a Line>) -> bool {
 }
 
 /// The barriers of the closed ends of `roads` laid on `built` (the stage the roads built): each a
-/// solid wall of `kit`'s look across its road (the road's faces under its foot are cut so that a
-/// car meets it), with its cones. What is to be told. Refused with the road named.
+/// bar of `kit`'s look across its road (`barrier`, `lay`), its ends on the walls of `kit` as they are
+/// built on this stage, with its cones. The car meets the bar at the road's own edges under its front
+/// (they get the wall bits); no face is cut. What is to be told. Refused with the road named.
 pub fn place(
     built: &mut Built,
     roads: &[(&Line, Road)],
@@ -482,7 +490,7 @@ pub fn place(
     }
     let worked = super::road_line::tie_roads(roads, told)?;
     let mut told_back = Vec::new();
-    let walls = wall_paths(&kit.walls, roads, &worked, &mut told_back);
+    let walls = wall_paths(&kit.walls, roads, &worked, &built.image, &mut told_back);
     for (k, (line, _)) in roads.iter().enumerate() {
         for end in closed_ends(line) {
             let point = &line.points[end];
@@ -522,29 +530,14 @@ pub fn place(
 const MAY_STAND_STEP: f64 = 1.0;
 
 /// The closed roads among `roads` (each road line as last applied, with its road worked out) whose
-/// barrier may end at the wall line `wall` as it runs now: one of the bar's ends would go on to it
-/// with the bar standing anywhere within `CUTS_AROUND` of where it is asked (it stands on the road's
-/// nearest cut across it). A barrier is laid with its road, so such a road is to be applied again for
-/// its bar to fit the wall. Their labels. A road whose barrier cannot be worked out, or a tied wall
-/// whose tie cannot be made, is passed over: its own Apply refuses it with the reason.
-pub fn barriers_meeting(wall: &Line, roads: &[(&Line, &TieRoad)]) -> Vec<String> {
-    let Spec::Wall(spec) = wall.spec else {
-        return Vec::new();
-    };
-    let label = wall.label();
-    let points = match &wall.tie {
-        None => wall.points.clone(),
-        Some(tie) => {
-            let Some((_, road)) = roads.iter().find(|(l, _)| l.id == tie.road) else {
-                return Vec::new();
-            };
-            match super::lines_tie::retie(tie, road, &label) {
-                Ok(tied) => tied.points,
-                Err(_) => return Vec::new(),
-            }
-        }
-    };
-    let walls = [WallPath::of(wall, &spec, &points)];
+/// barrier may end at the wall `wall` as it is built now (`wall_path`): one of the bar's ends would go
+/// on to it with the bar standing anywhere within `CUTS_AROUND` of where it is asked (it stands on the
+/// road's nearest cut across it). A barrier is laid with its road, so such a road is to be applied
+/// again for its bar to fit the wall. Their labels. A road whose barrier cannot be worked out is
+/// passed over: its own Apply refuses it with the reason.
+pub fn barriers_meeting(wall: &WallPath, roads: &[(&Line, &TieRoad)]) -> Vec<String> {
+    let label = wall.label.clone();
+    let walls = std::slice::from_ref(wall);
     let steps = (CUTS_AROUND / MAY_STAND_STEP).round() as i32;
     let mut out = Vec::new();
     for (line, road) in roads {
@@ -564,10 +557,8 @@ pub fn barriers_meeting(wall: &Line, roads: &[(&Line, &TieRoad)]) -> Vec<String>
             ) / MM;
             (-steps..=steps).any(|k| {
                 let off = f64::from(k) * MAY_STAND_STEP;
-                barrier(road, met, at_last, &closed, kerb, &walls, &|w| {
-                    vec![w + off]
-                })
-                .is_ok_and(|b| b.met.contains(&label))
+                barrier(road, met, at_last, &closed, kerb, walls, &|w| vec![w + off])
+                    .is_ok_and(|b| b.met.contains(&label))
             })
         });
         if meets {
@@ -577,41 +568,69 @@ pub fn barriers_meeting(wall: &Line, roads: &[(&Line, &TieRoad)]) -> Vec<String>
     out
 }
 
-/// The ways of the wall lines of `walls` as they are built with `roads` (`worked`, their ways): a
-/// line tied to a road takes the points its tie gives on the road as it is now; the others their
-/// own. A tied line whose tie cannot be made now is passed over (its own Apply refuses it), and
+/// The way of wall line `line` as it is built on `image` (`cuttable` the faces it may cut, as its
+/// build is given them), the faces a bar may meet: a line tied to a road (`road_of` gives a road
+/// line's worked road) laid along the road as it is now, round the corners of its mates among `lines`
+/// (`lines_tie::retie`); a line that snaps taken to the ground's corners. None for a line that is not
+/// a wall, or tied to a road not given; refused where the wall cannot be laid now (its tie cannot be
+/// made, or it cannot follow the ground).
+pub fn wall_path<'a>(
+    line: &Line,
+    lines: &[Line],
+    road_of: impl Fn(u32) -> Option<&'a TieRoad>,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+) -> Result<Option<WallPath>, EditError> {
+    let Spec::Wall(wall) = line.spec else {
+        return Ok(None);
+    };
+    let laid = match &line.tie {
+        None => line.clone(),
+        Some(tie) => {
+            let Some(road) = road_of(tie.road) else {
+                return Ok(None);
+            };
+            let mates = super::lines_tie::mates(lines, line);
+            let tied = super::lines_tie::retie(tie, road, &line.label(), &mates)?;
+            Line {
+                points: tied.points,
+                ..line.clone()
+            }
+        }
+    };
+    let ways = lines::wall_ways(&laid, &wall, image, cuttable)?;
+    Ok(Some(WallPath::of(line, &wall, ways)))
+}
+
+/// The ways of the wall lines of `walls` as they are built on `image` with `roads` (`worked`, their
+/// ways; `wall_path`). A wall that cannot be laid now is passed over (its own Apply refuses it), and
 /// told.
 fn wall_paths(
     walls: &[Line],
     roads: &[(&Line, Road)],
     worked: &[TieRoad],
+    image: &CourseImage,
     told: &mut Vec<String>,
 ) -> Vec<WallPath> {
+    let road_of = |id: u32| {
+        roads
+            .iter()
+            .position(|(l, _)| l.id == id)
+            .map(|k| &worked[k])
+    };
+    // The stage is new: each drawn face of it may be cut by a wall built on it again.
+    let cuttable = |f: u32| image.faces.get(f as usize).is_some_and(is_drawn);
     let mut out = Vec::new();
     for line in walls {
-        let Spec::Wall(wall) = line.spec else {
-            continue;
-        };
-        let label = line.label();
-        let points = match &line.tie {
-            None => line.points.clone(),
-            Some(tie) => {
-                let Some(k) = roads.iter().position(|(l, _)| l.id == tie.road) else {
-                    continue;
-                };
-                match super::lines_tie::retie(tie, &worked[k], &label) {
-                    Ok(tied) => tied.points,
-                    Err(why) => {
-                        told.push(format!(
-                            "no barrier goes on to {label}: its tie cannot be made ({})",
-                            why.0
-                        ));
-                        continue;
-                    }
-                }
-            }
-        };
-        out.push(WallPath::of(line, &wall, &points));
+        match wall_path(line, walls, road_of, image, &cuttable) {
+            Ok(Some(path)) => out.push(path),
+            Ok(None) => {}
+            Err(why) => told.push(format!(
+                "no barrier goes on to {}: it cannot be laid ({})",
+                line.label(),
+                why.0
+            )),
+        }
     }
     out
 }

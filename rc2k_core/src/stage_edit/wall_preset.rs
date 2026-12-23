@@ -157,11 +157,11 @@ pub struct Preset {
     pub top: Option<Picture>,
     /// From the ground up.
     pub layers: Vec<Layer>,
-    /// A row of boards on a block's top (`wall_board`).
+    /// One board on a block's top (`wall_board`).
     pub board: Option<Board>,
 }
 
-/// The boards of a preset, on its block's top along the far edge: the picture read from the front
+/// The board of a preset, on its block's top on the far edge: the picture read from the front
 /// and the one seen from behind (laid with one order), their height and length in millimetres.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Board {
@@ -236,12 +236,10 @@ impl Preset {
         }
         if let Some(board) = &self.board {
             if self.thickness == 0 {
-                return bad("boards stand on a block: they need a thickness".to_owned());
+                return bad("a board stands on a block: it needs a thickness".to_owned());
             }
             if !(1..=MOST_HEIGHT).contains(&board.height) {
-                return bad(format!(
-                    "the boards are 1 to {MOST_HEIGHT} millimetres high"
-                ));
+                return bad(format!("the board is 1 to {MOST_HEIGHT} millimetres high"));
             }
             if !(LEAST_SPACING..=MOST_SPACING).contains(&board.length) {
                 return bad(format!(
@@ -291,7 +289,7 @@ impl Preset {
         Ok(())
     }
 
-    /// Every picture of the preset: the layers' in order, then the top's, then the boards'.
+    /// Every picture of the preset: the layers' in order, then the top's, then the board's.
     pub fn pictures(&self) -> impl Iterator<Item = &Picture> {
         self.layers
             .iter()
@@ -441,7 +439,7 @@ impl Preset {
                     self.stands.label(),
                     match &self.board {
                         Some(b) => format!(
-                            ", boards of {:.1} by {:.1} m on it",
+                            ", a board of {:.1} by {:.1} m on it",
                             f64::from(b.length) / 1000.0,
                             f64::from(b.height) / 1000.0
                         ),

@@ -375,7 +375,7 @@ fn closed_end_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: 
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
-            "Stands a Road Closed barrier (a concrete block with its boards) across this road near where it meets the other road; it is made again from the road at every Apply.",
+            "Stands a Road Closed barrier (a concrete bar with its board) across this road near where it meets the other road; it is made again from the road at every Apply.",
         );
     }
     if let Some(closed) = was {

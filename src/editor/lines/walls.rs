@@ -199,7 +199,7 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
             }
         }
     }
-    // A block with boards (the look "Road closed") has them on one edge, facing one way.
+    // A block with a board (the look "Road closed") has it on one edge, facing one way.
     if thick && fence.board.is_some() {
         let mut turned = fence.turned;
         if ui.checkbox("Face the other way##boards", &mut turned) {
@@ -210,7 +210,7 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
         if ui.is_item_hovered() {
             crate::editor::hint::tip(
                 ui,
-                "The boards stand on the block's far edge, their fronts seen from the right of the way the line runs: this turns them to face the left.",
+                "The board stands on the block's far edge, its front seen from the right of the way the line runs: this turns it to face the left.",
             );
         }
     }

@@ -234,7 +234,7 @@ pub struct Wall {
         skip_serializing_if = "super::wall_pattern::Pattern::is_plain"
     )]
     pub pattern: super::wall_pattern::Pattern,
-    /// A row of boards on a block's top, along its far edge (`wall_board`).
+    /// One board on a block's top, on its far edge (`wall_board`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board: Option<super::wall_board::WallBoard>,
 }
@@ -1865,23 +1865,14 @@ fn build_wall_run(
     }
 }
 
-/// The faces of a fence line: for each piece between two posts an upright two-sided face (the
-/// picture) from the ground up by the height, and with `solid` a wall for the car: the ground faces
-/// beside the edges the line runs along get the wall bits, and the faces it crosses elsewhere are cut
-/// along it (`lines_cut`). `cuttable` says which faces of
-/// the course may be cut, `named` holds the faces the markers name as their ground.
-fn build_wall_body(
+/// A fence line `line` taken to the ground's corners (`wall_follow`) when it snaps; a line tied to a
+/// road is worked out from the road's own edge and does not. Refused where it cannot follow.
+fn followed_of(
     line: &Line,
     fence: &Wall,
-    ground: &Ground,
     image: &CourseImage,
     cuttable: &dyn Fn(u32) -> bool,
-    named: &std::collections::HashSet<u32>,
-) -> Result<Made, EditError> {
-    if let Some(why) = line.problem() {
-        return Err(EditError::new(why));
-    }
-    // A line tied to a road is worked out from the road's own edge: it does not snap.
+) -> Result<Option<super::lines_follow::Followed>, EditError> {
     let followed = (fence.snap && line.tie.is_none())
         .then(|| wall_follow(line, fence, &CornerGraph::new(image, cuttable)));
     if let Some(f) = &followed
@@ -1898,6 +1889,60 @@ fn build_wall_body(
             why.join("; ")
         )));
     }
+    Ok(followed)
+}
+
+/// The ways on the plan (metres) the faces of wall line `line` (`wall` its settings) are laid along
+/// on `image` by `build_wall` (with the same `cuttable`): one for each run, from post to post, the
+/// path snapped to the ground's corners where the line snaps, smoothed as the build smooths it where
+/// it does not; a bar from its first point to its last. Refused as the build refuses to follow.
+pub fn wall_ways(
+    line: &Line,
+    wall: &Wall,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+) -> Result<Vec<Vec<[f64; 2]>>, EditError> {
+    let mut ways = Vec::new();
+    let all = if line.points.iter().any(|p| p.gap) {
+        runs(line)
+    } else {
+        vec![line.clone()]
+    };
+    for run in &all {
+        let (Some(first), Some(last)) = (run.points.first(), run.points.last()) else {
+            continue;
+        };
+        if is_bar(wall) {
+            ways.push(vec![first.metres(), last.metres()]);
+            continue;
+        }
+        let spacing = f64::from(wall.spacing) / MM;
+        // The posts the ground's bends add lie on the way between two others: left out.
+        ways.push(match followed_of(run, wall, image, cuttable)? {
+            Some(f) => follow_posts(&f, spacing, None),
+            None => run.path(spacing),
+        });
+    }
+    Ok(ways)
+}
+
+/// The faces of a fence line: for each piece between two posts an upright two-sided face (the
+/// picture) from the ground up by the height, and with `solid` a wall for the car: the ground faces
+/// beside the edges the line runs along get the wall bits, and the faces it crosses elsewhere are cut
+/// along it (`lines_cut`). `cuttable` says which faces of
+/// the course may be cut, `named` holds the faces the markers name as their ground.
+fn build_wall_body(
+    line: &Line,
+    fence: &Wall,
+    ground: &Ground,
+    image: &CourseImage,
+    cuttable: &dyn Fn(u32) -> bool,
+    named: &std::collections::HashSet<u32>,
+) -> Result<Made, EditError> {
+    if let Some(why) = line.problem() {
+        return Err(EditError::new(why));
+    }
+    let followed = followed_of(line, fence, image, cuttable)?;
     // A foot that stands on the ground (no point gives a height) follows its bends between posts.
     let on_ground = line.points.iter().all(|p| p.height.is_none());
     let path = match &followed {
@@ -2017,7 +2062,7 @@ fn build_wall_body(
             made.faces.push(unlit(look, n));
         }
         if let Some(board) = fence.board {
-            boards(
+            lay_board(
                 &block,
                 bands.tops.len(),
                 fence.turned,
@@ -2120,12 +2165,12 @@ fn build_wall_body(
     Ok(made)
 }
 
-/// The board (`wall_board`) on `block`'s top, on its far edge: the left side's when the wall is read
+/// The one board (`wall_board`) on `block`'s top, on its far edge: the left side's when the wall is read
 /// from the right of the way its line runs, the right side's when `turned`. The board is two faces
 /// of its own, the front read from the near side and the back from the far side, so that neither
 /// picture is ever seen mirrored. `bands` is the block's count of bands; the points are
 /// numbered from `first`.
-fn boards(
+fn lay_board(
     block: &super::thick_wall::Block,
     bands: usize,
     turned: bool,
@@ -2135,7 +2180,7 @@ fn boards(
     face: impl Fn(Look, [u32; 4]) -> AddedFace,
 ) -> Result<(), EditError> {
     if board.height <= 0 || board.length <= 0 {
-        return Err(EditError::new("a wall's boards are above 0 high and long"));
+        return Err(EditError::new("a wall's board is above 0 high and long"));
     }
     // The points of each foot: the left side's from the foot up, then the right side's.
     let stride = 2 * (bands + 1);

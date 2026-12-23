@@ -135,6 +135,22 @@ pub(super) fn barriers_meeting(editor: &mut Editor, line: &Line) -> Vec<String> 
     let Ok(worked) = roads(editor) else {
         return Vec::new();
     };
+    // The wall as its Apply left it, laid as it is built (a tie or a snap moves it off its points).
+    let lines = editor.session.lines().to_vec();
+    let Some(line) = lines.iter().find(|l| l.id == line.id) else {
+        return Vec::new();
+    };
+    let road_of = |id: u32| worked.iter().find(|(r, _)| *r == id).map(|(_, road)| road);
+    let cuttable = line_tool::cuttable(&editor.image, &editor.session, line);
+    let Ok(Some(wall)) = rc2k_core::stage_edit::road_closed::wall_path(
+        line,
+        &lines,
+        road_of,
+        &editor.image,
+        &cuttable,
+    ) else {
+        return Vec::new();
+    };
     let set = road_set(editor);
     let list: Vec<(&Line, &TieRoad)> = set
         .iter()
@@ -145,7 +161,7 @@ pub(super) fn barriers_meeting(editor: &mut Editor, line: &Line) -> Vec<String> 
                 .map(|(_, road)| (l, road))
         })
         .collect();
-    rc2k_core::stage_edit::road_closed::barriers_meeting(line, &list)
+    rc2k_core::stage_edit::road_closed::barriers_meeting(&wall, &list)
 }
 
 /// Whether the lines can be tied to a road in this stage (a stage made with New stage that has a
