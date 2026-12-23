@@ -157,7 +157,7 @@ impl Editor {
             crate::program_log::log(&format!(
                 "editor: {what} not found again after the course was made again (let go)"
             ));
-            format!("{what} not found again (taken away or moved off) and let go")
+            format!("{what} not found again (deleted or moved off) and let go")
         })
     }
 

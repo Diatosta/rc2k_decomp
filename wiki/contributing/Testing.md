@@ -109,7 +109,7 @@ cars (place, speeds, wheels, damage, wear, gearbox, inputs), the computers' cars
 driver's state, the parts still on the cars, the cars' messages (the queue of damage warnings
 waiting for the banner, which the drawing empties, so it goes by the frames drawn), the loose
 parts (those that came off) and the look. The first four are the race itself; a replay made before parts broke off by the steps alone
-(see [Fixed bugs](Fixed-bugs#a-damaged-part-broke-off-when-a-frame-was-drawn-not-by-the-steps))
+(see [Fixed bugs](Fixed-bugs-in-detail#a-damaged-part-broke-off-when-a-frame-was-drawn-not-by-the-steps))
 may differ in the loose parts' places only.
 
 The same line names the cars apart and by how many values (`by car: car 0 42, car 1 (states) 76`),

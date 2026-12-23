@@ -1126,15 +1126,18 @@ mod tests {
                 ..quick()
             };
             let mut instance = made(metering, &wasm, limits, Arc::new(Control::new())).unwrap();
-            let begun = Instant::now();
+            // Judged in the time the limit is of, the thread's own: a machine busy with other
+            // work makes the call long by the clock, not by what it ran.
+            let begun = crate::platform::thread_clock::CpuStamp::now();
             let refused = instance.call(Kind::CourseBuilder, b"").unwrap_err();
             assert_eq!(
                 refused,
                 ProgramError::TookTooLong(limits.time),
                 "{metering:?}"
             );
-            assert!(begun.elapsed() >= limits.time, "{metering:?}");
-            assert!(begun.elapsed() < Duration::from_secs(2), "{metering:?}");
+            let ran = begun.elapsed();
+            assert!(ran >= limits.time, "{metering:?}: ran {ran:?}");
+            assert!(ran < Duration::from_secs(2), "{metering:?}: ran {ran:?}");
         }
     }
 

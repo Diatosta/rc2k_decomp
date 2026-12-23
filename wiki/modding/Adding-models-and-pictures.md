@@ -56,7 +56,7 @@ file = "pictures/stripes.pcx"  # default: pictures/<name>.pcx
 surface = "gravel"             # optional: what a car drives on where the picture is laid (see below)
 ```
 
-- `group` names the tab of the stage editor's Objects window the model is listed in ([Stage editor](Stage-editor#new-objects)).
+- `group` names the tab of the stage editor's Objects window the model is listed in ([Stage editor](Stage-editor-objects-and-pictures#new-objects)).
   A game group's name (Trees, Buildings, Vehicles, Signs, People, Animals, Others, in any case) puts it in that tab;
   any other name makes a new tab after the game's, one tab for a name however it is written (the first spelling
   met is shown) however many mods use it. The name is 1 to 24 characters: letters, digits, spaces, `-`, `_` and `'`,

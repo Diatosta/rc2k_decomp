@@ -30,6 +30,8 @@ use crate::race::extended_course::Extras;
 use crate::race::loading::MOD_COURSE_ROOM;
 use std::collections::HashSet;
 
+pub mod settle;
+
 /// Bytes in a megabyte, as the Apply's message tells a course's size.
 const MEGABYTE: f64 = 1024.0 * 1024.0;
 
@@ -1313,11 +1315,7 @@ mod tests {
         let (hand, _) = hand_work_of(&image, &session, Some(&laid)).unwrap();
         assert_eq!((hand.looks, hand.removed), (1, 1), "{hand:?}");
         assert_eq!(hand.kept.len(), 2, "{:?}", hand.kept);
-        assert!(
-            hand.kept
-                .iter()
-                .any(|k| k.starts_with("a face taken away at"))
-        );
+        assert!(hand.kept.iter().any(|k| k.starts_with("a face deleted at")));
         // Without a record of what the lines laid, the hand work cannot be told.
         assert!(hand_work_of(&image, &session, None).is_none());
         // Laid again from the lines alone: the same stage the lines make on their own, also
@@ -1578,6 +1576,7 @@ mod tests {
             face: 5,
             hash: 0,
             kept: false,
+            of: None,
         });
         lines[1].replaced.push(7);
         session.set_lines(&mut image, lines);
@@ -1586,7 +1585,7 @@ mod tests {
         let skip = hand_work(&session);
         assert!(skip(5), "made by a line");
         assert!(!skip(7), "cut by a line: it makes it again");
-        assert!(skip(9), "taken away by hand");
+        assert!(skip(9), "deleted by hand");
         assert!(!skip(11));
     }
 
@@ -1681,6 +1680,7 @@ mod tests {
                     face,
                     hash: 0,
                     kept,
+                    of: None,
                 })
                 .collect();
             line

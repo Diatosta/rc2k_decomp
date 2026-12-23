@@ -13,7 +13,7 @@ it makes, is [the connected rally's](Connected-rally-internals).
 
 A rally of a mod names a builder in its file (`rallies/<id>.toml`, every key on
 [Rallies and cars](Mod-rallies-and-cars)), or an interface program starts a race on the builder's course with stages
-and numbers of its own ([A course a program builds](Program-interface#a-course-a-program-builds)). A rally file:
+and numbers of its own ([A course a program builds](Program-races#a-course-a-program-builds)). A rally file:
 
 <!-- example: rally mod=long_wales id=wales -->
 ```toml
@@ -81,7 +81,7 @@ kind = "course_builder"
 | Moment | What happens |
 | --- | --- |
 | The stage is chosen on the stage page | The kept build is read. With none, the course is built there, a panel saying so; Escape stops it. |
-| A program starts a race on the builder's course (`CourseRef::Source`) | The same, when the game takes the program's answer, before the race starts. A build that fails or is stopped refuses the race: the program is told the reason in `race.refused` ([A course a program builds](Program-interface#a-course-a-program-builds)). |
+| A program starts a race on the builder's course (`CourseRef::Source`) | The same, when the game takes the program's answer, before the race starts. A build that fails or is stopped refuses the race: the program is told the reason in `race.refused` ([A course a program builds](Program-races#a-course-a-program-builds)). |
 | The race starts | The kept build is read, or the course is built while the loading bar shows the program's `progress`. |
 | A replay of such a race is played | The same: the course is built again or read, and compared with the replay's. |
 | A network race on the builder's course starts | Every machine builds it (or reads its kept build) from the host's order, the loading screen showing each player's share; the race starts once every machine's course has the host's hash ([Network play](Network-play#a-course-a-mods-program-builds)). |

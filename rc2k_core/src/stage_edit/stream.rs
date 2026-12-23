@@ -199,7 +199,7 @@ impl Stream {
         ] {
             if look.texture == 0 && !run.is_empty() {
                 return Some(format!(
-                    "{label}: the {name} have a run of pictures but no first picture (choose one, or take the run away)"
+                    "{label}: the {name} have a run of pictures but no first picture (choose one, or delete the run)"
                 ));
             }
         }
@@ -1365,6 +1365,73 @@ mod tests {
         assert!(turn(&t) < 0.0, "{t:?}");
         let image = grid(2);
         assert!(turn(&triangles(&image, &image.faces[0])[0]) < 0.0);
+    }
+
+    /// `image` in a session with `lines` (numbered from 1) applied one by one.
+    fn applied_in_session(
+        image: &CourseImage,
+        lines: Vec<Line>,
+    ) -> (CourseImage, super::super::session::Session) {
+        use super::super::edits::{Base, EditList};
+        let mut image = image.clone();
+        let mut session = super::super::session::Session::new(EditList::new(3), Base::of(&image));
+        let lines: Vec<Line> = lines
+            .into_iter()
+            .zip(1..)
+            .map(|(line, id)| Line { id, ..line })
+            .collect();
+        let count = lines.len() as u32;
+        session.set_lines(&mut image, lines).unwrap();
+        for id in 1..=count {
+            let line = session.line(id).unwrap().clone();
+            let made = lay(&image, &line, &[]).unwrap();
+            assert!(!made.replaces.is_empty());
+            session
+                .apply_line(&mut image, id, &made, &Default::default())
+                .unwrap();
+        }
+        (image, session)
+    }
+
+    fn nothing_taken_away(image: &CourseImage, session: &super::super::session::Session) {
+        assert!((0..image.faces.len() as u32).all(|f| !session.is_removed(f)));
+    }
+
+    #[test]
+    fn taking_streams_away_gives_the_ground_back() {
+        let original = grid(12);
+        let lines = vec![
+            stream_line(&[(5.0, 60.0), (115.0, 60.0)]),
+            stream_line(&[(5.0, 100.0), (115.0, 100.0)]),
+        ];
+        for order in [[1, 2], [2, 1]] {
+            let (mut image, mut session) = applied_in_session(&original, lines.clone());
+            for id in order {
+                session.remove_line(&mut image, id).unwrap();
+            }
+            nothing_taken_away(&image, &session);
+            assert_eq!(image.faces, original.faces);
+        }
+    }
+
+    #[test]
+    fn joining_two_streams_gives_their_ground_back_until_the_joined_one_is_applied() {
+        let original = grid(12);
+        let lines = vec![
+            stream_line(&[(5.0, 60.0), (60.0, 60.0)]),
+            stream_line(&[(60.0, 60.0), (115.0, 60.0)]),
+        ];
+        let (mut image, mut session) = applied_in_session(&original, lines);
+        let joined = super::super::line_join::joined(session.lines(), 1, 2, None).unwrap();
+        session.join_lines(&mut image, 1, 2, joined.line).unwrap();
+        nothing_taken_away(&image, &session);
+        assert_eq!(image.faces, original.faces);
+        // The joined line is applied on whole ground.
+        let line = session.line(1).unwrap().clone();
+        let made = lay(&image, &line, &[]).unwrap();
+        session
+            .apply_line(&mut image, 1, &made, &Default::default())
+            .unwrap();
     }
 
     #[test]

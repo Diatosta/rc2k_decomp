@@ -1,212 +1,391 @@
-# Stage editor: lines, roads and streams
+# Stage editor: lines, walls and streams
 
 *Category: [Modding](Modding)*
 
-The Lines tool: wall, pole and stream lines, and the road line with its sections, fords, junctions and heights. Part of the manual of the [stage editor](Stage-editor).
+The Lines tool, and what it builds along a line of points: walls, fences, rows of poles and streams. Roads are on [Roads](Stage-editor-roads), junctions on [Junctions](Stage-editor-junctions). Part of the manual of the [stage editor](Stage-editor).
 
 ## Lines
 
 The keys a line is saved with (each with its range and default) are on [Line files](Line-files).
+The **Lines** tool (key 4, in the Tools window) lays a line of points on the ground and builds along it: a wall (a fence, a wall, stands or a tree wall), a row of objects (poles) or a **stream** (see [The stream line](#the-stream-line)). Roads are lines too: see [Roads](Stage-editor-roads).
 
-The **Lines** tool (key 4, in the Tools window; it works in any stage and while a mod's mode is open, as the other tools do: in a course a mod's program builds, Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document, building again takes the line's earlier entries away first, one Ctrl+Z takes it all back, and the line itself is kept with the document, in the mod's `programs/lines/<target>.toml`, with a mark of each entry it made, so after a restart it is edited and applied again, replacing its own entries; a fence that snaps to the ground's corners lays only the faces beside the edges it runs along, the same but for the wall bits, and cuts nothing) lays
-a line of points on the ground and builds a wall (a fence, a wall, stands or a tree wall), a row of objects (poles) or a **stream** along it (see [The stream line](#the-stream-line)).
+The tool works in any stage. While a mod's mode is open (a course a mod's program builds), it works the same, with these differences:
 
-- **Laying a line.** Press a button of the Item panel's **New line: Road | Wall | Poles | Stream** row and click the ground: the click starts that line there
-  (the button stays pressed until then, the status line says so, Escape lets go of it; it lets go of the line that was chosen, so a click beside a road starts a new road
-  rather than choosing or lengthening that one). With no line chosen and no button pressed a click on the ground starts a wall (the road on a new stage that has none).
-  With a line chosen each next click adds a point at its end. A click on the line's curve puts a point into it, there. Drag a point to move it
-  (the others chosen move with it); Shift+click chooses several, a drag over empty ground is a box that chooses the points in it,
-  **G** grabs the chosen points (see below), **Delete** takes the chosen points away, Escape lets go (a drag, the points, the line, then the tool). A point may be a **corner** or a
-  **curve** (the line curves through it: a centripetal Catmull-Rom curve, worked out the same on every machine), and its height follows the ground
-  unless a **fixed height** is typed for it (between two fixed heights the line slopes). The yellow line is the one being edited; its points are numbered; the other lines are light blue with a dark edge, so they show over a pale reference picture too.
-- **Grabbing points with G.** With one point or several chosen (clicked or box-chosen), **G** grabs them as it grabs faces in the Move tool: they follow the mouse over the ground (the level plane through the first point), and a click or **Enter** keeps the move as one step of undo, **Escape** or a right click gives it back. **X**, **Y** and **Z** lock the move to that world axis (**Y** is up, so the height); the same key again, or **Shift** and the key, locks it to the plane without that axis (**Shift+Y** is the ground plane), and a third press lets the lock go. The axis is drawn through the point in red (x), green (y) or blue (z) while it is locked. With an axis locked, a **typed number** is the exact distance along it in metres (digits, a minus first, a point; **Backspace** takes the last back): "G Y 2 Enter" lifts the points 2 m. **Ctrl** (or the Snap switch) rounds the move to the step. The status bar names the move ("G: Y +1.25 m"). A move up or down sets each point's **fixed height** (the shown height plus the move; for a road, within the heights a road may have; a point that had none becomes a **bump**, see Heights), so Y is the way to raise or lower a road at a point, and points chosen together and lifted make a raised stretch; a move along the ground keeps the height rule the drag has. A tied line's points are the road's and are not grabbed. With the road's **Preview before Apply** on, the preview follows the grab.
-- **The right-click menu.** A right click that does not move the mouse opens the Lines tool's own menu, about what it
-  was on (the keyboard works it as the other menus: Up, Down, Right or Enter, Left, Escape; your favourites about it come
-  first, see [Stage editor](Stage-editor#the-command-palette-and-the-right-click-menu)). Its first line names it.
-  - **On a point** (of any line; it is chosen as a click chooses it, and the chosen points stay when it is among them):
-    **Split here**, **Start line here**, **Finish line here** (the main road; again on a point that has one, they
-    take it off), the Junctions row's **T junction**, **Fork** and **Square corner**, each **left** or **right**, and
-    **Crossroads**, **Start a side road here**, **Start a section here**, **Bend radius of the point** (opens the
-    point's box with the cursor in its bend radius), **Delete the point** and the point's box (F2).
-  - **On a line's curve** (that line is chosen): **Join these lines**, **Reverse the race direction**, **Apply the
-    line**, **Take the line away**, **Select the whole line** and, on a road line, **Wall along this road** (a new
-    wall line tied along the whole road on the side you right-clicked, 4 m from its edge, with the wall look the
-    next wall would have; see Along the road).
-  - **On the ground**: **Start a road line here**, **Start a wall line here**, **Start a pole line here**, **Start a
-    stream line here**: the new line's first point is where you right-clicked.
-  Each is greyed when it cannot be done, with the reason in its hover (a split on a secondary road, a start line on a
-  road whose ends are not at its points, a junction the palette refuses there, a bend radius on a line's end, and so on).
-- **Not in real time.** Nothing is built while the line is edited. **Apply** (the button or Enter) builds the line's faces and replaces
-  the ones it made before, as one undo step; a line that is "Changed, not applied" (the build status line at the top of the Item panel) is of older points or settings than its faces. Ctrl+Z undoes the
-  points' edits one by one as well.
-- **A wall** is made as a **Fence** (thin: one face seen from both sides, 1.5 m high), a **Wall** (a block 2 m high and 0.4 m thick,
-  centred on the line), **Stands** (a tall block, 3 m high and 4 m thick, standing all to the right of the line) or a **Tree wall** (thin,
-  three metres a layer, the layers piled up like the game's tree walls with pictures of the texture browser's Trees list that the stage has,
-  the chosen texture first when it is one of them; refused when the stage has none): the four buttons at the top of a wall's panel set the
-  height, thickness, stands and layers, and the picture, "Solid" and the snapping stay; each setting can then be changed.
-  It has a picture (a texture of the stage: click one in the Textures window, the same list of pictures, favourites and
-  collections the faces use, and the wall takes it; or press "Pick..." beside the picture and click one; the number field stays), a height, a post spacing (the length of a piece of wall between posts, the picture repeating on each) and "Solid".
-  **Thickness** (metres): 0 makes one thin face seen from both sides; above 0 the wall is a solid block that thick, with a top and closed ends;
-  at a bend the two pieces meet cleanly (a bend too sharp for the thickness, or a path that turns back on itself, is refused with the reason).
-  **Limits of the numbers**: what is typed in a line's panel is clamped to the limits the edit list's loader holds, so the editor never saves a value its own loader refuses: height 1 mm to 20 m, a layer's height 1 mm to 20 m, post or pole spacing 0.5 m to 200 m, thickness 0 to 20 m, a pole's offset 100 m either side, the snap's reach 0.1 m to 20 m, and a tie's "From" and "To" (along the road, at least 1 m apart, at most 100 km) and "From the road's edge" (0 to 100 m). A file (`lines.toml`, the edit list) with a number past them is refused when read, with the number and its limit.
-  **Stands** says where the block is in relation to the line as it was clicked, first to last: centred on the line, to its left or to its
-  right, shown by a small picture (the arrow is the line walked, the grey block beside it); to one side, the block's inner face is on the
-  line. **A solid block is met at its own faces**: the ground under its foot is cut along the foot's outline (both sides and both ends,
-  whatever the thickness and wherever it stands; with Snap on too, the block's line still keeping to the ground's corners), the ground
-  outside the block carrying one wall bit and the ground under it the other, so a car driving into it from either side or an end stops
-  at the face it sees, never half inside the block. A thin wall (thickness 0) is met at its line, as below.
-  **Sides** and **Top** are two pictures, each with its thumbnail, a "Pick..." button and a number field: the top is "like the
-  sides" until one is chosen (the **Top like the sides** button, greyed while it is so, takes the top's own picture away again); a texture clicked in the list does not change a thick wall, it goes to the sides or the top with their "Pick..." buttons.
-  **Layers**: the wall's height is its first layer's; "Add a layer" puts a layer with its own height and
-  picture above it (up to four layers), and "Take the layers from the picked wall" (select a face of a wall of the stage with the Move
-  tool first; Thickness goes to 0, a wall of the game being thin) copies the height, picture and flags of that face's layer and of the
-  layers standing on it or under it (a canopy that leans over is not copied).
-- **Wall presets and columns.** A **Wall looks** section at the top of a wall's panel (open at first) lays a whole look on the wall line in one click.
-  Each look is a row: a **picture** (the first column's pictures of its layers piled up, as tall as the layers are) with its whole name beside it; hover for the layers, columns and post spacing, click to lay it. With no wall line yet (new lines are walls) the section is there too, under "No lines yet.": a look chosen then is the next wall line's ("Next wall: ..."). The look chosen last has a yellow rim and **starts the next wall line** (kept while the program runs; with none chosen yet, the first of the ready-made looks the stage has the pictures of, so a wall made from a road's **Wall along this road** or from the ground is never without a picture; a look the stage lacks a picture of is skipped, which only a click adds). The settings by hand (Make it, pictures, height, columns, thickness, snap) are under **Customise the wall**, closed at first. *Ready-made* are the game's own, grouped by what they look like: **Fences** (Wooden fence, Wire fence), **Stone walls** (Stone wall, Stone wall
-  block), **Hedges** (hedge, low hedge, mixed hedge, hedge block) and **Tree walls** (pine wall, dense pine wall, spruce wall, low spruce wall,
-  spruce wall with a white foot, tall spruce wall), each with the heights, the pictures and the repeat of them along the wall that the game's stages
-  give it; the tooltip of each says its layers, columns, post spacing and whether it is a thin wall or a block. Each is laid with the make it needs: a
-  thin wall (one face seen from both sides, its layers piled up) or, for the stone wall block and the hedge block, a block.
-  A thin wall can be **One side only** (a check box in the wall's settings; off for the ready-made looks, on for a look read from the game's stages when most of that kind of wall is so): one face seen from one side, as the game's own walls are (towards the road, nothing behind it), not one seen from both. It is seen from the right-hand side of the way the line runs; **Face the other way** (shown with it) turns it to the left-hand side. A block is always seen from both sides.
-  **From the game's stages** lists the walls of every stage of the game, read from your install (the program brings none of them) the first time
-  the section is shown, under the region of the stage's rally (a header to open, with how many looks it has) and then the stage (a header to open, closed at first, named by the stage with its count of looks; the pictures of a closed stage are not made). A look is a row of its pictures (up to three columns, each layer's picture piled up) with its technical words (heights, picture, columns) in small grey letters; the whole name is the first line of its tooltip. The editor finds
-  them as follows: every stack of upright faces (four corners each, 0.5 m high or more, one stacked on another by the edges they share) whose foot
-  stands within 40 m of the road the route runs on is a piece of wall; two faces back to back are one piece seen from both sides; pieces whose feet
-  end at one place are neighbours, strung into rows (a row parts where three pieces meet). Each row is cut into the stretches whose pieces' pictures
-  (each layer's picture and how it lies) go round in a pattern of 1 to 8 columns at least twice and over 6 pieces or more; a stretch whose lowest
-  layer goes round while the layers above come and go (the game's hedges and tree walls have crowns on some pieces only, of a few pictures) is
-  taken whole, each layer the picture most of its pieces have. The stretches of one pattern (the same however it is met: from either end, at any
-  column) and about one height (each layer within 15%) are one **kind**, its layers' heights and its post spacing the means of its pieces,
-  rounded to 1/16 m, and "Solid" when most of its pieces stand on ground the car meets as a wall; a kind of fewer than 12 pieces in the stage is
-  left out. Each is named by the stage, its layers' heights, the game's picture its first column shows at the foot and its columns
-  (the stage's name, cut to the room a name has, then "1.5 m, pic 181" or "10+4.2 m, pic 127 x2": a 1.5 m wall of picture 181, a wall of a 10 m layer under a 4.2 m one, two columns; a second kind of the same words has "#2"). Hover one for its
-  layers, columns and post spacing and how near it comes to the stage's wall: "As the stage has it", or what differs: a wall of which part is drawn from the other number of sides than the look is laid
-  (a look is laid from one side only when most of the kind's pieces are, else from both), crowns the game leaves off some pieces (laid on every piece), pictures the game mixes along it
-  (the most common laid), a height that changes much along it (laid at the mean). A kind no wall line can make (a pattern of more than 4 columns, more
-  than 4 layers, 20 m or more high, a picture of the stage's own) is not listed: the stage says how many with the reasons on hover. With a game
-  install of the 36 stages the editor finds 427 kinds: 265 laid as the stage has them, 131 near (11 of them only by their sides), 31
-  that a wall line cannot make; no game wall's foot is a walled border of the ground, so none is Solid. While the stages are read (a second, on a thread of its own) the section says "reading the game's stages...";
-  the walls are kept in `var/rc2k_game_walls.toml` and read from there, made again when a stage's course or settings file changes (deleting the
-  file is harmless). **Read this stage's walls** lists the stage being edited (a mod's stage too) the same way under "This stage", its pictures named
-  as a saved look names them (so a picture of the stage's own folder that no mod adds makes a kind not listed). What a wall look cannot hold of a
-  stage's walls: the faces' corner light (a wall line's faces are lit by the stage's light), one-sided faces, pieces of differing lengths (the posts
-  are laid along your line at the spacing) and pictures laid at random. *Yours* are the looks you saved: type a name and press
-  **From this wall** (the wall line's settings as they are) or **From picked faces** (select a wall's faces with the Move tool: one stack of
-  faces, or up to four stacks side by side along the wall; the layers, their pictures and how each picture lies are read from the faces, with
-  the post spacing, thickness and "Solid" of the line), and the look is kept; each of yours has **Rename** and **Delete** (asked first).
-  A preset holds the whole look: the make, each layer's height, the **pictures along the wall** (a pattern of 1 to 4 **columns**: the first piece
-  between posts takes the first column's pictures, the next the second's, and so on round again, in every layer; a thick wall's sides and end
-  caps take their piece's column too), how each picture lies (its **order**, 0 to 7: the turn and flip on the face, set with the slider under each
-  picture), the picture of a block's top, the post spacing, the thickness, which side a block stands on and "Solid". A preset names its
-  pictures by what they are (the game's texture number: the picture's number times 16 and its place on the sheet, and, for a picture a stage
-  placed differently (its window, repeat or mirrored repeat), that texture's own record), not by the stage's texture numbers, which differ from stage to
-  stage: laying it in a stage finds the stage's texture with that picture, or **adds one** to the stage (past its first 256, in a stage of a mod;
-  see [More than 256 textures](Stage-editor#more-than-256-textures)), and says so. In a course a mod's program builds (the Connected rally's joins mode) the
-  table is the program's: a picture its table has is used as it is, and one it lacks is added by a texture entry in the mode's document (with the
-  texture's own record, when the picture has one), the course is built again with it and then the wall is laid; a mode that does not take textures
-  refuses. It never takes another picture in its place: where the stage cannot take the textures (a game stage's edit list) it is refused with the reason and nothing changes.
-  A preset may also name a **picture a mod adds** (a `[[picture]]` of the mod's `assets.toml`, see [Adding models and pictures](Adding-models-and-pictures)) by its id,
-  `texture = "added:<mod>/<picture>"`: the id stays the same on every machine, while the game's number for it does not. Laying such a preset in a stage of a mod
-  looks for the stage's copy of that picture (a picture file of the stage's own that is the very picture, which the texture browser makes when a mod's picture is put on a face) or
-  copies the picture into the stage's folder as a new texture (made like the texture the wall has now: its surface and look), then lays the wall; if the mod is not in force, is kept in an archive,
-  or the stage is a game stage (whose edit list carries the game's textures only), it is refused naming the mod. A look that uses a picture file of the stage's own that is
-  not a picture of a mod cannot be saved: the refusal tells how to make it a picture of the mod (put the file in the mod's `pictures/` folder and list it in `assets.toml`, then put that picture on the stage and save again). The panel also has **Columns along the wall** (a number) with a
-  texture and an order for each layer in each column, and **Take the pattern from the picked faces**, which gives the line the layers and the
-  columns of the picked faces at once. The faces are read from the end of the wall with the smaller x (then z), whatever order they were picked in;
-  the order of each picture is worked out so that the line lays it as the picked face has it. A layer's height is the mean of the stacks' (a wall built over a slope has pieces of different heights); stacks whose layers differ much, or in number, are refused.
-  A mod may ship presets too: see [Presets a mod ships](#presets-a-mod-ships).
-  Yours are kept in `var/rc2k_wall_presets.toml` (next to the texture sets): a small file with `format = 1` and a `[[preset]]` for each,
-  by hand if you like:
+- Apply lays the fence's faces, the ground it cuts and the poles as entries of the mode's document. Building again deletes the line's earlier entries first, and one Ctrl+Z takes it all back.
+- The line is kept with the document, in the mod's `programs/lines/<target>.toml`, with a mark of each entry it made. After a restart it can be edited and applied again, replacing its own entries.
+- A fence that snaps to the ground's corners lays only the faces beside the edges it runs along and cuts nothing.
 
-  <!-- example: wall_presets -->
-  ```toml
-  format = 1
+### Laying and editing a line
 
-  [[preset]]
-  name = "Pine wall"
-  make = "tree wall"          # fence, wall, stands or tree wall
-  spacing = 8000              # the length of a piece between posts, in millimetres (500 to 200000)
-  thickness = 0               # millimetres, 0 to 50000; above 0 the wall is a block this thick
-  stands = "centred"          # centred, left or right (only with a thickness)
-  solid = true                # true when left out
-  one_sided = true            # a thin wall drawn from one side only, as the game's walls are; false when left out
-  # top = { texture = "game:2948" }   # a block's top (only with a thickness)
+| To | Do this |
+| --- | --- |
+| Start a line | Press a button of the Item panel's **New line** row (Road, Wall, Poles, Stream) and click the ground: the line starts there, on another line's curve too. The button stays pressed until that click (the status line says so; Escape lets go of it). It lets go of the line that was chosen, so a click beside a road starts a new road and does not choose or lengthen that one. With no line chosen and no button pressed, a click starts a wall (the road, on a new stage that has none). |
+| Add a point at the end | Click the ground again. |
+| Put a point into the line | Click the line's curve. |
+| Move a point | Drag it; the other chosen points move with it. |
+| Choose several points | Shift+click, or drag a box over empty ground. |
+| Grab the chosen points | **G** (below). |
+| Delete the chosen points | **Delete**. |
+| Let go | **Escape**: a drag first, then the points, the line, the tool. |
 
-  [[preset.layer]]            # from the ground up, 1 to 4 layers
-  height = 10000              # millimetres, 1 to 20000
-  columns = [{ texture = "game:2021", order = 1 }, { texture = "game:2020", order = 1 }]
+A point is a **corner** or a **curve**. The line curves through a curve point (a centripetal Catmull-Rom curve, worked out the same on every machine). A point's height follows the ground unless a **fixed height** is typed for it; between two fixed heights the line slopes.
 
-  [[preset.layer]]
-  height = 4188
-  columns = [{ texture = "game:2017", order = 1 }, { texture = "game:2016", order = 1 }]
-  ```
+The line being edited is yellow and its points are numbered. The other lines are light blue with a dark edge, so they show over a pale reference picture too.
 
-  `name`, `make`, `spacing` and at least one layer are needed; `thickness` (0), `stands` (centred), `solid` (true) and `one_sided` (false) may be left out, and
-  `stands` other than centred and `top` are taken only with a thickness, and `one_sided` only without one. A name is at most 40 characters, with no space at its start or end;
-  the layers together are less than 20000 millimetres high; the file holds at most 256 presets and 1 MB.
-  Every layer has the same number of columns (1 to 4). A picture is `texture = "game:<number>"` (a texture kind of the game's own, 1 to 63999; any other number refuses the file) or `texture = "added:<mod>/<picture>"` (a picture a mod adds; it has no `record`) with an optional `order` (0 to 7, 0 when left
-  out) and an optional `record` (the texture's own record, 256 hexadecimal digits, for a picture laid in a window of its own). A file that
-  cannot be read (not this format, an unknown key, a name twice, a spacing, thickness, height or order out of range, a texture that is no texture) is left
-  as it is and said in the panel with the reason, and nothing is written over it. The wall line's own settings in `lines.toml` hold the
-  stage's texture numbers, and a `pattern` table (the columns, the extra columns' textures and the orders) when the wall has a pattern.
-- **A wall line from faces.** "Wall line from the picked faces' corners" (above the list of lines) starts a wall line through the corners,
-  at the foot, of the faces selected with the Move tool (a wall's, or the ground's): the corners are strung from the one farthest from
-  their middle to the nearest one not taken yet, so a row of faces comes out in order; the points are then yours to move, add or take away.
-  When the faces are a wall's (upright faces), the line follows the wall's foot, its points exactly on the foot's corners in order along the wall
-  (stacked layers count once; end caps and fins, faces standing square across the wall with a foot of at most 5 m and no longer than the wall's own edge they meet, are left out, so picking a wall with its caps gives the same line; a wall that forks or whose pieces are apart falls back to the strung corners). The new line **takes the picked wall's
-  look at once** (height, picture, layers, as a thin wall, as "Take the layers from the picked wall" does) and the status line says so; starting a
-  wall line by a click does the same while a wall's faces are picked. The line's points are corners (it runs straight between them, not as a curve) and **Snap to the ground's corners is off**, so it keeps to the picked corners and does not wander along the ground's edges to other corners; switch Snap on to have it follow the ground's edges instead. A wall line with no picture says in its panel which buttons give it one.
-- **Along the road.** In a stage made with New stage, a wall or a row of poles can be tied to a road line (the **Tie along the road** button at the top of the line's panel, one for each road line, ties it along that road from where it is; **Along the road** in the panel has the rest). When the first two points of a new wall or pole line lie beside a road (both within 12 m of its edge, on one side, running the road's way) the editor asks **Along Road line 1? Yes / No**: Yes ties the line, No leaves it as it is. The tie is the road, the side of it (right or left as the road is driven, or **both**: the line runs along the right
-  and then along the left, with a gap between them so no wall crosses the road), the stretch of road (from and
-  to, in metres along it; **Whole road** sets them to the road's start and end) and the distance from the road's edge (from the outer edge of its sidewalk where it has one). A tied line's points
-  are worked out from the road, a point every 3 m, not yours: three green circles on the road in the view drag the start, the end and the
-  distance (one undo step each; a line on both sides has them on its right), and the fields of the panel type them. A
-  wall along a whole road is quickest from the road line's right-click menu: **Wall along this road**. When the road line is applied again the line is laid along the new
-  road in the same step (the road moved sideways or up, the wall goes with it, standing on the new ground) and built again with the other lines.
-  **The cut:** where a road that meets the tied line's road makes its junction (the stretch the junction takes of the road) and where the
-  road has a ford (its ramps and bottom), the line stops short and goes on beyond, so that no wall stands across a junction or in the
-  water; the panel and the status line say how many places it was cut at, and a piece left between two cuts shorter than a metre is left out.
-  A line tied to a road is not edited point by point (clicks and Delete are refused with the reason): **Untie** lets it go, its points staying
-  where they are as a line of its own (a cut stays a cut). Taking the road line away leaves the tied line with the message to untie it.
-  A line tied to a road is made as the road was last applied; one never applied is tied to the road line as it is.
-  The game finds a wall where the car passes between two ground faces that carry its two wall bits, so a solid fence is made of
-  those bits, and it keeps the ground looking as it was wherever it can. **Along edges.** Where the line runs along an edge the ground's
-  faces already have (a corner of a face within 0.3 m of the line is taken as a place of the line, and two such corners that an edge joins make
-  the stretch between them that edge), nothing is cut: the two faces beside the edge are made again just as they were, with the wall bits
-  (the one on the line's left has one, the one on its right the other), so the road and the verge show exactly their pictures. A
-  fence along the edge of the road, or across it on one of its cross edges, is solid this way; the solid part is then at most 0.3 m from
-  the drawn fence. **Snap to the ground's corners** (a toggle of the fence, on for a new fence, with a reach in metres: on a stage made with New stage the size of its land's largest faces (16 m), so a point laid anywhere on it finds a corner, on a game's stage 5 to start with, more than half the length of a road's faces, so that a point laid beside a road finds a corner; a wall saved before keeps the reach it has; a wall tied to a road does not snap, it follows the road's own edge):
-  each point you click or drag goes to the nearest corner of any ground face within the reach (a corner on the ground's boundary, such as the foot of an existing wall, included: the new wall meets it exactly), and between two points the fence **always** follows the
-  ground's edges from corner to corner: the way over edges that keeps nearest to the line you drew inside a corridor as wide as the reach on each side of it (the farthest corner of the way from the line as small as it can be while the way is no more than 1% longer than the shortest way in the corridor, then the shortest of those: zigzags along edges are fine where they are no longer, as a staircase over square faces, but the way does not go out to a nearer row of corners and back, as it did over the fanned triangles of the ground round a junction), over the edges a wall can stand on, else over the ground's boundary; where the corridor of the reach holds no way at all it is widened, up to half the stretch's length, and the nearest way then is taken (the preview shows the way before you Apply). Points that stand at one place, such as the copies of a corner that a mod's builder makes for the faces it fills a gap with, count as one corner, so a wall can run along ground the numbers do not join. So a fence along the side of a road needs
-  only two rough clicks near its corners and divides nothing: the line and its points show in blue before Apply, and the drawn fence
-  is the same path. **A snapped wall never stands across faces and never cuts or changes the ground** (but for the stretches to and from a point laid where it is, below): where no way over edges joins two points' corners at all that stretch is ringed in red in the view and Apply is refused with "no way over the ground's edges joins points N and M: add a point between them or turn Snap off". A point with no corner of the ground within the reach is laid on the ground where it is, as a point not snapped is (below), and the stretches to and from it run straight; the first such point of a line is told in the status line. **Snapping per point**: each point of a snapping wall has its own **Snap this point** tick (the Point tab; one step of undo; kept in the lines file as `free`), ticked for a new point; **Alt+click** while drawing places a point that is not snapped. A point not snapped stays where it is put (it is never refused for having no corner in reach), and the stretches to and from it are laid as a wall with Snap off: straight, with a post every spacing and where the ground bends, cutting the ground faces they cross; the stretches between two snapped points keep to the corners and are refused as above. So a wall may start free in the middle of a field and then keep to the road's edge. Ticking it again takes the point to the corner nearest it. On the edges the line runs along the two faces beside each edge are made again just as they were, with the wall bits (the one on the line's left has one, the one on its right the other), so the road and the verge show exactly their pictures; a stretch over the ground's boundary has one face beside it and is not solid. A chosen point's place in the Item panel names its height on the ground. **The foot follows the ground**: a wall's foot stands on the ground at every post and, between posts, also where the ground bends under it (a ridge or a dip of the ground's faces more than 2 cm off the straight foot gets a post of its own), so it does not float or sink between its posts ; a fence that snaps has no post for the spacing: its posts are the ground's corners it runs over (each face of the wall stands on one edge, with the same corners); a place within 3 mm of a ground face's edge counts as on it. The bits are not used when they would make a wall somewhere else (a face on both sides of the line, or one that
-  meets a face with the other bit across an edge the line is not on): the wall is then not solid, with Snap on. **With Snap off the line cuts the ground faces it
-  crosses** (each taken apart into its two triangles, the ones the line crosses cut into pieces along it: the pieces on one side of the
-  line carry one wall bit, those on the other side the other; a straight stretch is one cut, a curve is followed to within 3 cm) and the
-  pieces take the faces' place: the faces cut are taken away, the pieces are the line's. A corner point is a place of the wall and of the
-  fence's posts, so the wall goes right up to the corner on both its sides. **The picture of a cut face.** A face has no texture coordinates of its own: it
-  lays its picture on its four corners by one of eight orders (the low three bits of its type byte), so a piece cannot show the part of the
-  picture it covered. A picture the game maps from the world's x and z (a setting of the texture) shows exactly as the game draws it on the
-  pieces; any other is laid on each piece in the order that runs it the way it ran on the face, squeezed to fit the piece, so a face of such a
-  picture shows a change along the wall. A face a route marker names as its ground is named as face 0 afterwards
-  (as for any face taken away; only the computer driver's choice of surface reads it): the message says how many. A line
-  that crosses no face it may cut is not solid (the message says so); only faces of the stage's own file are cut, not faces other lines or hand edits
-  added. A fence that is not solid is only drawn.
-- **Poles** stand on the ground every *spacing* metres along the line, *offset* to the left of the way it goes (negative: to
-  the right), turned along the line plus the **Turn (degrees)** (-180 to 180), or across it with the **Faces across the line** switch. The object is chosen from the same grid as the New object tool's and
-  takes a slot of the stage's table as it does.
-- **What a line owns.** The faces and object markers a line makes are ordinary added faces that the line owns (the edit list's `[[line]]` keeps
-  the points, the settings and the faces' numbers with a check number of each). Applying replaces only those. A face of a line
-  that was **edited by hand** (another look, light or place) is kept when the line is built again and **flagged in red**
-  (it stays the line's; delete it, or the line, to be rid of it). A face deleted by hand leaves the line.
-  A line that would take the course past the game's room for faces is refused naming the line. In a course a mod's program builds
-  (the connected rally's join editor) the tool has the same limits as the New object tool: the course is changed by the mode's entries alone.
+![The Lines tool over a junction: the road line being edited drawn in yellow with its points, another road line in light blue with a dark edge](images/lines-tool-roads.png)
+
+### Grabbing points with G
+
+With one point or several chosen, **G** grabs them as it grabs faces in the Move tool. They follow the mouse over the level plane through the first point.
+
+| Key | What it does |
+| --- | --- |
+| Click or **Enter** | Keeps the move, as one step of undo. |
+| **Escape** or right click | Gives the move back. |
+| **X**, **Y**, **Z** | Locks the move to that world axis (**Y** is up). The axis is drawn through the point in red (x), green (y) or blue (z). |
+| The same key again, or **Shift** and the key | Locks the move to the plane without that axis (**Shift+Y** is the ground plane). A third press lets the lock go. |
+| A number, with an axis locked | The exact distance along the axis in metres (digits, a minus first, a point; **Backspace** takes the last back). "G Y 2 Enter" lifts the points 2 m. |
+| **Ctrl** (or the Snap switch) | Rounds the move to the step. |
+
+The status bar names the move ("G: Y +1.25 m").
+
+- A move up or down sets each point's **fixed height**: the shown height plus the move (for a road, within the heights a road may have). A point that had none becomes a **bump** (see [Heights](Stage-editor-roads#heights)). So Y is the way to raise or lower a road at a point, and points lifted together make a raised stretch.
+- A move along the ground keeps the height rule the drag has.
+- A tied line's points are the road's and are not grabbed.
+- With the road's **Preview before Apply** on, the preview follows the grab.
+
+### The right-click menu of the Lines tool
+
+A right click that does not move the mouse opens the tool's own menu. Its first line names what the click was on. The keyboard works it as the other menus (Up, Down, Right or Enter, Left, Escape), and your favourites about it come first (see [the command palette and the right-click menu](Stage-editor-windows#the-command-palette-and-the-right-click-menu)).
+
+| Clicked on | Commands |
+| --- | --- |
+| A point (it is chosen as a click chooses it; the chosen points stay when it is among them) | **Split here**, **Start line here**, **Finish line here** (the main road; on a point that has one, they take it off). **T junction**, **Fork** and **Square corner**, each **left** or **right**, and **Crossroads**. **Start a side road here**. **Start a section here**. **Bend radius of the point** (opens the point's box with the cursor in its bend radius). **Delete the point**. The point's box (F2). |
+| A line's curve (that line is chosen) | **Join these lines**, **Reverse the race direction**, **Apply the line**, **Delete the line**, **Select the whole line**. On a road line also **Wall along this road**: a new wall line tied along the whole road on the side you clicked, 4 m from its edge, with the look the next wall would have (see [Along the road](#along-the-road)). |
+| The ground | **Start a road line here**, **Start a wall line here**, **Start a pole line here**, **Start a stream line here**. The new line's first point is where you clicked. |
+
+A command that cannot be done is greyed, with the reason in its hover: a split on a secondary road, a start line on a road whose ends are not at its points, a junction the palette refuses there, a bend radius on a line's end.
+
+### Apply
+
+Nothing is built while a line is edited. **Apply** (the button, or Enter) builds the line's faces and replaces the ones it made before, as one undo step. The build status line at the top of the Item panel says "Changed, not applied" while the line's points or settings are newer than its faces. Ctrl+Z also undoes the points' edits one by one.
+
+### Walls
+
+![A stone wall on one side of a road and a wooden fence on the other, each made by a wall line](images/walls.png)
+
+The four buttons at the top of a wall's panel choose what the wall is. Each sets the height, the thickness, where the block stands and the layers; the picture, "Solid" and the snapping stay. Every setting can be changed after.
+
+| Button | What it makes |
+| --- | --- |
+| **Fence** | A thin wall: one face seen from both sides, 1.5 m high. |
+| **Wall** | A block 2 m high and 0.4 m thick, centred on the line. |
+| **Stands** | A tall block, 3 m high and 4 m thick, standing all to the right of the line. |
+| **Tree wall** | A thin wall of layers three metres high, piled up like the game's tree walls, with the pictures of the texture browser's Trees list that the stage has (the chosen texture first when it is one of them). Refused when the stage has none. |
+
+The settings of a wall:
+
+| Setting | What it does |
+| --- | --- |
+| Picture | A texture of the stage. Click one in the Textures window (the list, favourites and collections the faces use), or press "Pick..." beside the picture and click one, or type its number. |
+| Height | The height of the wall, which is its first layer's. |
+| Post spacing | The length of a piece of wall between posts; the picture repeats on each piece. |
+| Solid | Cars are stopped by it. |
+| Thickness | 0 makes one thin face seen from both sides. Above 0 the wall is a block that thick, with a top and closed ends, and its pieces meet cleanly at a bend. A bend too sharp for the thickness, or a path that turns back on itself, is refused with the reason. |
+| Stands | Where a block is beside the line as it was clicked, first to last: centred on it, to its left or to its right. A small picture shows it (the arrow is the line walked, the grey block beside it). To one side, the block's inner face is on the line. |
+| Sides and Top | A block's two pictures, each with a thumbnail, a "Pick..." button and a number field. The top is "like the sides" until one is chosen; **Top like the sides** deletes the top's own picture again. A texture clicked in the list does not change a block: use the "Pick..." buttons. |
+| Layers | "Add a layer" puts a layer with its own height and picture above the first (four layers at most). |
+
+**Take the layers from the picked wall** copies a wall of the stage: select one of its faces with the Move tool first. The line takes the height, picture and flags of that face's layer and of the layers standing on it or under it, and its Thickness goes to 0 (a wall of the game is thin). A canopy that leans over is not copied.
+
+**How a car meets a wall.** A thin wall is met at its line (see [Solid walls](#solid-walls-and-the-ground-under-them)). A block is met at its own faces: the ground under its foot is cut along the foot's outline, both sides and both ends, so a car driving into it from any side stops at the face it sees, never half inside the block.
+
+**Limits of the numbers.** What is typed in a line's panel is held to the limits below, which are the ones the reader of `lines.toml` holds, so the editor never saves a value it would refuse. A file with a number past them is refused when read, with the number and its limit.
+
+| Number | Limits |
+| --- | --- |
+| Height, and a layer's height | 1 mm to 20 m |
+| Post or pole spacing | 0.5 m to 200 m |
+| Thickness | 0 to 20 m |
+| A pole's offset | 100 m either side |
+| The snap's reach | 0.1 m to 20 m |
+| A tie's "From" and "To" along the road | at least 1 m apart, at most 100 km |
+| A tie's "From the road's edge" | 0 to 100 m |
+### Wall looks
+
+The **Wall looks** section at the top of a wall's panel (open at first) lays a whole look on the wall line in one click. The settings by hand (the four buttons, pictures, height, columns, thickness, snap) are under **Customise the wall**, closed at first.
+
+- Each look is a row: a picture of it (the first column's layers piled up) with its name. Hover for its layers, columns and post spacing; click to lay it.
+- The look chosen last has a yellow rim and **starts the next wall line**, for as long as the program runs. With none chosen yet, the next wall takes the first ready-made look whose pictures the stage has, so a wall is never without a picture.
+- With no wall line yet, the section is under "No lines yet.": a look chosen then is the next wall line's ("Next wall: ...").
+
+There are three lists.
+
+**Ready-made**: the game's own kinds of wall, with the heights, pictures and repeat the game's stages give them.
+
+| Group | Looks |
+| --- | --- |
+| Fences | Wooden fence, Wire fence |
+| Stone walls | Stone wall, Stone wall block |
+| Hedges | Hedge, Low hedge, Mixed hedge, Hedge block |
+| Tree walls | Pine wall, Dense pine wall, Spruce wall, Low spruce wall, Spruce wall with a white foot, Tall spruce wall |
+
+The two blocks are laid as blocks, the others as thin walls with their layers piled up. A look whose pictures the stage lacks is added only by a click on it.
+
+**From the game's stages**: the walls of every stage of the game, read from your install the first time the section is shown (the program brings none of them). They are listed by the rally's region and then by stage; open a stage's header to see its looks.
+
+- A look's name is the stage, its layers' heights, the picture at the foot of its first column and its columns: "1.5 m, pic 181" is a 1.5 m wall of picture 181, "10+4.2 m, pic 127 x2" a 10 m layer under a 4.2 m one, in two columns. A second kind of the same words has "#2".
+- The tooltip says how near the look comes to the stage's wall: "As the stage has it", or what differs (which sides it is drawn from, crowns the game leaves off some pieces, pictures the game mixes along it, a height that changes much along it).
+- A kind that no wall line can make is not listed: a pattern of more than 4 columns, more than 4 layers, 20 m or more high, or a picture of the stage's own. The stage's header says how many, with the reasons on hover.
+- While the stages are read (about a second) the section says "reading the game's stages...". The result is kept in `var/rc2k_game_walls.toml` and made again when a stage's files change; deleting the file is harmless.
+- **Read this stage's walls** lists the stage being edited (a mod's stage too) the same way, under "This stage".
+
+A wall look cannot hold everything of a stage's wall: not the faces' corner light (a wall line's faces are lit by the stage's light), not pieces of differing lengths (the posts are laid along your line at the spacing), not pictures laid at random.
+
+**Yours**: the looks you saved. Type a name and press one of the two buttons; each of yours has **Rename** and **Delete** (asked first).
+
+| Button | What the look is made from |
+| --- | --- |
+| **From this wall** | The wall line's settings as they are. |
+| **From picked faces** | A wall's faces selected with the Move tool: one stack of faces, or up to four stacks side by side along the wall. The layers, their pictures and how each picture lies come from the faces; the post spacing, thickness and "Solid" from the line. |
+
+A mod may ship looks too: see [Presets a mod ships](#presets-a-mod-ships).
+
+#### How the game's walls are found
+
+A piece of wall is a stack of upright faces (four corners each, 0.5 m high or more, stacked by the edges they share) whose foot stands within 40 m of the road. Two faces back to back are one piece seen from both sides. Pieces whose feet end at one place are strung into rows, and each row is cut into stretches whose pictures go round in a pattern of 1 to 8 columns, at least twice and over 6 pieces or more. Where only the lowest layer goes round and the layers above come and go (crowns on some pieces), the stretch is taken whole, each layer with the picture most of its pieces have.
+
+Stretches of one pattern and about one height (each layer within 15%) are one kind. Its layers' heights and its post spacing are the means of its pieces, rounded to 1/16 m. It is "Solid" when most of its pieces stand on ground the car meets as a wall, and laid from one side only when most of its pieces are drawn so. A kind of fewer than 12 pieces in the stage is left out.
+
+### One side only
+
+A thin wall can be **One side only** (a check box in the wall's settings): one face seen from one side, as the game's own walls are, with nothing behind it. It is off for the ready-made looks, and on for a look read from the game's stages when most of that kind of wall is so. The face is seen from the right-hand side of the way the line runs; **Face the other way** turns it to the left-hand side. A block is always seen from both sides.
+
+### Columns: pictures that change along the wall
+
+A wall's pictures can go round in a pattern of 1 to 4 **columns**. The first piece between posts takes the first column's pictures, the next the second's, and so on round again, in every layer. A block's sides and end caps take their piece's column too.
+
+- **Columns along the wall** (a number) gives each layer a texture and an **order** in each column. The order (0 to 7, the slider under each picture) is the picture's turn and flip on the face.
+- **Take the pattern from the picked faces** gives the line the layers and the columns of the picked faces at once. The faces are read from the end of the wall with the smaller x (then z), whatever order they were picked in, and each picture's order is worked out so that the line lays it as the picked face has it. A layer's height is the mean of the stacks'. Stacks whose layers differ much, or in number, are refused.
+
+### What a look holds, and its pictures
+
+A look holds the make (fence, wall, stands or tree wall), each layer's height, the columns with each picture's order, the picture of a block's top, the post spacing, the thickness, which side a block stands on, "Solid" and "One side only".
+
+A look names its pictures by what they are, not by the stage's texture numbers, which differ from stage to stage. Laying it finds the stage's texture with that picture, or adds one, and says so. It never takes another picture in its place.
+
+| The stage | A picture the stage lacks |
+| --- | --- |
+| A stage of a mod | A texture is added to the stage, past its first 256 if need be (see [More than 256 textures](Stage-editor-objects-and-pictures#more-than-256-textures)). |
+| A course a mod's program builds (the Connected rally's joins mode) | The picture is added by a texture entry in the mode's document, the course is built again with it and then the wall is laid. A mode that does not take textures refuses. |
+| A stage of the game (an edit list) | Refused with the reason; nothing changes. |
+
+A look may also name a **picture a mod adds** (a `[[picture]]` of the mod's `assets.toml`, see [Adding models and pictures](Adding-models-and-pictures)) by its id, which is the same on every machine.
+
+- Laid in a stage of a mod, it uses the stage's copy of that picture, or copies the picture into the stage's folder as a new texture (with the surface and look of the texture the wall has now).
+- It is refused, naming the mod, when the mod is not in force, when the mod is kept in an archive, or in a stage of the game.
+- A look that uses a picture file of the stage's own that is not a mod's picture cannot be saved. The refusal tells how to make it one: put the file in the mod's `pictures/` folder, list it in `assets.toml`, put that picture on the stage and save again.
+
+### The file of your looks
+
+Your looks are kept in `var/rc2k_wall_presets.toml` (next to the texture sets), which can be written by hand:
+
+<!-- example: wall_presets -->
+```toml
+format = 1
+
+[[preset]]
+name = "Pine wall"
+make = "tree wall"          # fence, wall, stands or tree wall
+spacing = 8000              # the length of a piece between posts, in millimetres (500 to 200000)
+thickness = 0               # millimetres, 0 to 50000; above 0 the wall is a block this thick
+stands = "centred"          # centred, left or right (only with a thickness)
+solid = true                # true when left out
+one_sided = true            # a thin wall drawn from one side only, as the game's walls are; false when left out
+# top = { texture = "game:2948" }   # a block's top (only with a thickness)
+
+[[preset.layer]]            # from the ground up, 1 to 4 layers
+height = 10000              # millimetres, 1 to 20000
+columns = [{ texture = "game:2021", order = 1 }, { texture = "game:2020", order = 1 }]
+
+[[preset.layer]]
+height = 4188
+columns = [{ texture = "game:2017", order = 1 }, { texture = "game:2016", order = 1 }]
+```
+
+| Key | Needed | Value |
+| --- | --- | --- |
+| `name` | yes | At most 40 characters, no space at its start or end, no name twice. |
+| `make` | yes | `fence`, `wall`, `stands` or `tree wall`. |
+| `spacing` | yes | Millimetres, 500 to 200000. |
+| `thickness` | no (0) | Millimetres, 0 to 50000. |
+| `stands` | no (`centred`) | `centred`, `left` or `right`; other than centred only with a thickness. |
+| `solid` | no (true) | |
+| `one_sided` | no (false) | Only without a thickness. |
+| `top` | no | A picture; only with a thickness. |
+| `[[preset.layer]]` | at least one | 1 to 4 layers from the ground up, each with a `height` (millimetres, 1 to 20000; all together less than 20000) and `columns` (1 to 4 pictures; every layer has the same number). |
+
+A picture is one of:
+
+- `texture = "game:<number>"`: a texture kind of the game's own, 1 to 63999. An optional `record` (256 hexadecimal digits) is the texture's own record, for a picture laid in a window of its own.
+- `texture = "added:<mod>/<picture>"`: a picture a mod adds. It has no `record`.
+
+Each may have an `order` (0 to 7; 0 when left out).
+
+The file holds at most 256 looks and 1 MB. A file that cannot be read (an unknown key, a name twice, a number out of range, a texture that is no texture) is left as it is and named in the panel with the reason; nothing is written over it.
+
+The wall line's own settings in `lines.toml` hold the stage's texture numbers, and a `pattern` table when the wall has columns (see [Line files](Line-files#wall-kind--wall)).
+
+### A wall line from faces
+
+"Wall line from the picked faces' corners" (above the list of lines) starts a wall line through the corners, at the foot, of the faces selected with the Move tool. The points are then yours to move, add or delete.
+
+- **Picked ground faces**: the corners are strung from the one farthest from their middle to the nearest one not taken yet, so a row of faces comes out in order.
+- **Picked wall faces** (upright faces): the line follows the wall's foot, its points on the foot's corners in order along the wall. Stacked layers count once. End caps and fins (faces square across the wall with a foot of at most 5 m) are left out, so picking a wall with its caps gives the same line. A wall that forks, or whose pieces are apart, falls back to the strung corners.
+
+The new line takes the picked wall's look at once (height, picture, layers, as a thin wall) and the status line says so. Starting a wall line by a click does the same while a wall's faces are picked.
+
+The line's points are corners, so it runs straight between them, and **Snap to the ground's corners** is off, so it keeps to the picked corners. Switch Snap on to have it follow the ground's edges.
+
+A wall line with no picture says in its panel which buttons give it one.
+### Along the road
+
+In a stage made with New stage, a wall or a row of poles can be **tied** to a road line. A tied line's points are worked out from the road, one every 3 m, and are not yours.
+
+Three ways to tie a line:
+
+1. Press **Tie along the road** at the top of the line's panel (one button for each road line). The line is tied along that road from where it is.
+2. Lay the first two points of a new wall or pole line beside a road (both within 12 m of its edge, on one side, running the road's way). The editor asks **Along Road line 1? Yes / No**.
+3. Right-click the road line and choose **Wall along this road**: the quickest way to a wall along a whole road.
+
+The tie's settings are under **Along the road** in the panel:
+
+| Setting | What it is |
+| --- | --- |
+| Road | The road line the line follows. |
+| Side | Right or left as the road is driven, or **both**: the line runs along the right and then along the left, with a gap between them so that no wall crosses the road. |
+| From, To | The stretch of road, in metres along it. **Whole road** sets them to the road's start and end. |
+| From the road's edge | The distance from the road's edge, or from the outer edge of its sidewalk where it has one. |
+
+Three green circles on the road in the view drag the start, the end and the distance (one undo step each; a line on both sides has them on its right).
+
+- **When the road is applied again**, the tied line is laid along the new road in the same step and built again with the other lines. If the road moved sideways or up, the wall goes with it and stands on the new ground. A line tied to a road never applied follows the road line as it is.
+- **Cuts.** The line stops short and goes on beyond where another road makes a junction with its road, and where the road has a ford (its ramps and bottom), so no wall stands across a junction or in the water. The panel and the status line say how many places it was cut at. A piece between two cuts shorter than a metre is left out.
+- **Editing.** A tied line is not edited point by point: clicks and Delete are refused with the reason. **Untie** lets it go; its points stay where they are as a line of its own, and a cut stays a cut.
+- **Deleting the road** leaves the tied line with a message to untie it.
+
+### Solid walls and the ground under them
+
+The game finds a wall where the car passes between two ground faces that carry the two "wall bits". So a solid fence is made of the ground's faces, not of the fence's own: the face on the line's left gets one bit, the face on its right the other. A fence that is not solid is only drawn.
+
+How the ground gets its bits depends on **Snap to the ground's corners**, a toggle of the fence (on for a new fence; a wall tied to a road does not snap, it follows the road's own edge).
+
+**With Snap on, the wall runs along the ground's edges and cuts nothing.**
+
+- Each point you click or drag goes to the nearest corner of a ground face within the **reach**. A new wall's reach is 16 m on a stage made with New stage (the size of its land's largest faces, so a point laid anywhere finds a corner) and 5 m on a game's stage; a wall already made keeps its own. A corner on the ground's boundary counts, such as the foot of an existing wall, so the new wall meets it exactly.
+- Between two points the fence follows the ground's edges from corner to corner, keeping as near as it can to the line you drew. The preview shows the way before you Apply, in blue.
+- The two faces beside each edge are made again just as they were, with the wall bits, so the road and the verge show exactly their pictures. A stretch over the ground's boundary has one face beside it and is not solid.
+- The wall's posts are the ground's corners it runs over, not a post every spacing.
+- A point with no corner of the ground within the reach is laid on the ground where it is, as a point not snapped is: the stretches to and from it run straight and cut the ground they cross. The first such point of a line is told in the status line.
+- Where no way over edges joins two points' corners, that stretch is ringed in red and Apply is refused: "no way over the ground's edges joins points N and M: add a point between them or turn Snap off".
+- The bits are not used where they would make a wall somewhere else (a face on both sides of the line, or one that meets a face with the other bit across an edge the line is not on). The wall is then not solid there.
+
+So a fence along the side of a road needs two rough clicks near its corners.
+
+The way between two points is searched in a corridor as wide as the reach on each side of the drawn line. Of the ways no more than 1% longer than the shortest, the one that strays least from the line is taken, so the wall may zigzag along edges where that is no longer but does not go out to a farther row of corners and back. Where the corridor holds no way it is widened, up to half the stretch's length. Points that stand at one place (the copies of a corner that a mod's builder makes) count as one corner.
+
+**Snapping per point.** Each point of a snapping wall has its own **Snap this point** tick (the Point tab; kept in the lines file as `free`), ticked for a new point. **Alt+click** while drawing places a point that is not snapped.
+
+- A point not snapped stays where it is put, and the stretches to and from it are laid as with Snap off.
+- Ticking it again takes the point to the nearest corner.
+- So a wall may start free in the middle of a field and then keep to the road's edge.
+
+**With Snap off, the line cuts the ground faces it crosses.**
+
+- Each face crossed is taken apart into its two triangles, and those are cut into pieces along the line. The pieces on one side carry one wall bit, those on the other side the other. A straight stretch is one cut; a curve is followed to within 3 cm.
+- The faces cut are deleted and the pieces are the line's.
+- **Deleting the line** (or Apply again, or joining it to another line) puts the faces it cut back as they were, in whatever order lines are deleted, and Ctrl+Z takes that back too. Where you edited a piece of a cut face by hand (its picture, its corners), that face stays away and all its pieces stay as plain faces, so your work stays and the ground has no hole.
+- Only faces of the stage's own file are cut, not faces that other lines or hand edits added. A line that crosses no face it may cut is not solid, and the message says so.
+- Where the line runs along an edge the ground already has (a corner within 0.3 m of the line is taken as a place of the line), nothing is cut: the two faces beside the edge are made again with the bits, as with Snap on.
+- A face that a route marker names as its ground is named as face 0 afterwards, as for any face deleted (only the computer driver's choice of surface reads it). The message says how many.
+
+**The picture of a cut face.** A face lays its picture on its four corners in one of eight orders; it has no texture coordinates of its own. So a piece cannot always show the part of the picture it covered:
+
+- a picture the game maps from the world's x and z (a setting of the texture) shows exactly as before on the pieces;
+- any other picture is laid on each piece the way it ran on the face, squeezed to fit, so the picture changes along the wall.
+
+**The foot follows the ground.** A wall's foot stands on the ground at every post and, between posts, where the ground bends under it: a ridge or a dip more than 2 cm off the straight foot gets a post of its own. A corner point is a place of the wall and of its posts, so the wall goes right up to the corner on both sides. A chosen point's place in the Item panel names its height on the ground.
+
+### Poles
+
+Poles are objects standing on the ground along the line.
+
+| Setting | What it does |
+| --- | --- |
+| Object | Chosen from the same grid as the New object tool's; it takes a slot of the stage's table as that tool does. |
+| Spacing | The metres between two poles along the line. |
+| Offset | How far to the left of the way the line goes (negative: to the right). |
+| Turn (degrees) | -180 to 180, added to the line's direction. |
+| Faces across the line | Turns the poles across the line. |
+
+### What a line owns
+
+The faces and object markers a line makes are ordinary added faces that the line owns. The edit list's `[[line]]` keeps the points, the settings and the faces' numbers, with a check number of each.
+
+- Apply replaces only the line's own faces.
+- A face of a line that was **edited by hand** (another look, light or place) is kept when the line is built again and **flagged in red**. It stays the line's: delete it, or the line, to be rid of it.
+- A face deleted by hand leaves the line.
+- A line that would take the course past the game's room for faces is refused, naming the line.
+- In a course a mod's program builds, the tool has the same limits as the New object tool: the course is changed by the mode's entries alone.
 
 ### The stream line
 
-A **stream** is a line whose channel is cut into the ground and laid with water, as the game's own stages make their streams: flat faces at the water's level with no picture of their own and a water picture over them (the water faces of a ford are the same), the bed below them taken by the wheels as a wet surface (the game's splash, sound and slowing happen by its own rules, as in a ford) and dimly lit as the game's beds are (the water's picture washes a brightly lit bed out to plain white), and banks that rise from the water's edge to the ground beside it. Only streams are made: there are no ponds. Choose "streams" under *The next click starts* (or "Next line is a stream" in the command palette) and click the ground; Apply (Enter) builds it, as for a wall. It works on any stage, the game's own included, and a new stage's water pictures are offered first.
+A **stream** is a line whose channel is cut into the ground and laid with water, as the game's own stages make their streams. Only streams are made: there are no ponds. It works on any stage, the game's own included.
 
-- **Settings.** *Water width* (0.3 to 30 m, 4 by default), *Depth of the bed* below the water (0.1 to 3 m, 0.6), *Bank each side* (0 to 30 m, 4: the width from the water's edge to where the bank meets the ground; a narrower bank is a steeper one, and 0 is an upright side of the bed's picture, which a car can fall into: the player resets) and *Water below the ground* (0.05 to 2 m, 0.3). The bed's sides slope at 45 degrees, so the water must be at least twice the depth plus 10 cm wide (so a 0.3 m stream is at most 0.1 m deep) (refused with the numbers otherwise). The **water's picture** is chosen like a ford's: "Pick..." opens the texture browser on its **Water** list (the game's water pictures), a texture of the stage's table is clicked, and the picture's number may be typed; a new stream starts from the first water picture the stage has. The **bed** and the **banks** each have a picture of their own (a new stream's have the picture of the ground each lies on; a pick sets one, "Use the ground's own picture" goes back, and a stream saved before the banks had their own picture lays them with the bed's until "Banks of their own picture" is pressed, "Banks as the bed" goes back). A picture chosen for the bed or the banks is laid **along the stream**, its right the way the line goes and its top up the bank, however the face's corners are listed, so a bed of pebbles or a bank of turf does not run across the channel. The water, the bed and the banks each take a **run of 1 to 8 pictures** laid one after another along the stream, cell by cell (two metres), and round again, as a road section's run is (the first picture is the one above, the rest are added under it with "Add the chosen texture to the run" or typed, "Remove" takes one out); under each, *Ready-made and saved looks* lays a road look (the same lists as the road's: the ready-made ones, yours in `var/rc2k_road_presets.toml` and the looks a mod ships in its `presets.toml`) as that part's pictures, adding the stage's missing textures as a road look does. Above the three parts, **Stream looks** lays **the water, bed and banks together** in one click. *Ready-made* are the game's own streams (found by looking at what lies beside the faces the game's stages make wet: the water's face, and the faces above and below it): **Stream with stony banks** (stages 63 and 66: water and bed of one picture, banks of another), **Stream, one picture** (stages 61 and 64) and **Canal with walls** (stage 72: banks of two pictures in turn); a picture the stage lacks is added as a road look's is. Each look is a row of its pictures (the water's, then the bed's, then the banks'), click one to lay it. **Yours** are kept under the pictures: type a name and press **From this stream** to keep the water's, bed's and banks' pictures (each with its run, in order) as they are now (a part left on the ground's own picture, or the water with none chosen, has no picture to keep and is refused, naming the part; a picture of the stage's own folder is refused as a road look's is), *Rename or delete yours* renames a look or deletes it (after a question). They are kept in `var/rc2k_stream_presets.toml`, a file of its own as the wall and road looks have, and a file that cannot be read is left as it is, said in the panel, and nothing is written over it. A mod's `[[stream]]` looks in its `presets.toml` are listed under "From the mod ..." (see Presets a mod ships). The looks of one part ("Ready-made and saved looks" under each part) are the road looks above.
+A stream has three parts:
+
+- the **water**: flat faces at the water's level with a water picture over them (the water of a ford is the same);
+- the **bed** below it, which the wheels take as a wet surface (the game's splash, sound and slowing happen by its own rules, as in a ford), dimly lit as the game's beds are;
+- the **banks**, which rise from the water's edge to the ground beside it.
+
+To make one:
+
+1. Press **New line: Stream** (or "Next line is a stream" in the command palette).
+2. Click the ground for each point.
+3. Press Apply (Enter).
+
+#### Settings of a stream
+
+| Setting | Range | To start with | What it is |
+| --- | --- | --- | --- |
+| Water width | 0.3 to 30 m | 4 | |
+| Depth of the bed | 0.1 to 3 m | 0.6 | Below the water. |
+| Bank each side | 0 to 30 m | 4 | The width from the water's edge to where the bank meets the ground. A narrower bank is a steeper one. 0 is an upright side of the bed's picture, which a car can fall into (the player resets). |
+| Water below the ground | 0.05 to 2 m | 0.3 | |
+
+The bed's sides slope at 45 degrees, so the water must be at least twice the depth plus 10 cm wide (a 0.3 m stream is at most 0.1 m deep). Anything else is refused with the numbers.
+
+#### Pictures of a stream
+
+| Part | Its picture |
+| --- | --- |
+| Water | Chosen like a ford's: "Pick..." opens the texture browser on its **Water** list, or click a texture of the stage's table, or type the number. A new stream starts from the first water picture the stage has. |
+| Bed | A new stream's bed has the picture of the ground it lies on. A pick sets one; "Use the ground's own picture" goes back. |
+| Banks | As the bed. Banks with no picture of their own are laid with the bed's: "Banks of their own picture" gives them one, "Banks as the bed" goes back. |
+
+- A picture chosen for the bed or the banks is laid **along the stream**, its right the way the line goes and its top up the bank, so a bed of pebbles or a bank of turf does not run across the channel.
+- Each part takes a **run of 1 to 8 pictures** laid one after another along the stream, every two metres, and round again, as a road section's run is. The first picture is the part's own; the rest are added under it with "Add the chosen texture to the run" or typed; "Delete" takes one out.
+- Under each part, *Ready-made and saved looks* lays a road look as that part's pictures (the same lists as the road's: see [Road presets](Stage-editor-roads#road-presets)), adding the stage's missing textures as a road look does.
+
+#### Stream looks
+
+Above the three parts, **Stream looks** lays the water, the bed and the banks together in one click. Each look is a row of its pictures (the water's, then the bed's, then the banks').
+
+- **Ready-made** are the game's own streams: **Stream with stony banks** (water and bed of one picture, banks of another), **Stream, one picture** and **Canal with walls** (banks of two pictures in turn). A picture the stage lacks is added as a road look's is.
+- **Yours**: type a name and press **From this stream** to keep the three parts' pictures, each with its run. A part left on the ground's own picture, or water with none chosen, has no picture to keep and is refused, naming the part; a picture of the stage's own folder is refused as a road look's is. *Rename or delete yours* renames a look or deletes it (after a question).
+- **A mod's** `[[stream]]` looks in its `presets.toml` are listed under "From the mod ..." (see [Presets a mod ships](#presets-a-mod-ships)).
+
+Yours are kept in `var/rc2k_stream_presets.toml`. A file that cannot be read is left as it is and named in the panel; nothing is written over it.
 
 <!-- example: stream_presets -->
 ```toml
@@ -219,350 +398,85 @@ bed = [{ texture = "game:6801" }]
 banks = [{ texture = "game:5824" }, { texture = "added:sample_mod/turf" }]   # a mod's own picture goes by its id
 ```
 
-- **How it lies.** The channel is laid in cross-sections two metres apart along the line (the line's points are corners or curves as for a wall; a bend radius works too). The water lies under the lowest ground of its stretch by *Water below the ground*, smoothed along the line so that it rises and falls gently with the land and is flat across; it lies the same on every machine. Each end of the stream that is the line's own end closes to the ground's own height over 8 m, so nothing is left open there (an end at a ford is walled up instead, see below). A stream's points have no height of their own (the water follows the ground); the height controls say so. A bend too sharp for the width (a corner of more than 120 degrees, or banks that would fold over each other) is refused naming the place.
-- **The ground it takes.** The ground faces under the channel (water and banks) are cut along its outer edge and the part under the channel is taken away; what lies outside is made again as pieces that keep the face's picture, so there is no gap and nothing lies twice. As for a wall, only faces of the stage's own file are cut, not faces another line made (a stream laid over a wall's cut ground lies over the pieces: the overlaps view shows them). A marker standing on a face that was cut stands on the course's first face afterwards (the message says how many). A line with no ground under a place of its channel is refused naming the place. Taking the line away, or Apply again, puts the ground back first.
-- **Roads.** A stream may not run onto a road. Where its channel comes within a metre of a road line's road (its verge and sidewalk counted) the road must have a **ford** there; the stream then stops short of the ford's bank (1 m beyond it), at its full width, with its end walled up (the ford's own water takes its place across the road), and goes on beyond the road as a stream of its own. Lay the line straight across the road, from a point on one side to a point on the other: the stretch of it that lies across the road and the ford's bank is left out. Where a road has no ford (and the stream is not set to pass under it) the stretch of the stream near the road is **left out**, as a ford's is, and a **warning** names the road and the place along it: make a ford at the road line's point near it ("Make a ford here") and apply again, or move the stream. A stream may instead pass **under** the road as a small bridge (next item). On the game's own stages, which have no road line, the stream cuts what it crosses, roads included: keep it off the roads.
-- **A small bridge.** *Pass under roads as a small bridge* (in the stream's panel) lets the line cross a road line's road without a ford, in a culvert as the game's own small bridges are made. The road is the deck: its faces and height are not touched, and no ground under it is cut. The channel runs on under the road with the water dipped to *Headroom under the road* (0.6 to 4 m, 1.5 by default) below the road's surface, rising back to its own level over 6 m before and after; at the two places where the stream meets the road's built edge a **mouth** is built, a wall across the channel from the water's edge out to the ground, up to the road's surface and no further (the wall's top edge meets the road's underside with no gap, and no face of the bridge lies on or above the road): an **arch** face over the water (the stage's arch picture, whose opening is see-through, so you look into the culvert) and a plain **stone** wing each side up to the ground's edge. Under the road the channel's sides are the bridge's stone (steep or upright, whatever the banks' width: the earth banks meet the stone at the mouths). The channel faces under the road, the arch and the wings are flagged *not driven on* (as the game's own bridge at Bothwell is), and the bridge is **solid**: the game finds no wall in a face that stands upright (its ground search looks from above), so the channel's ground for 0.5 m before each mouth (outside the road: the stream gets a cross-section there) carries the solid-wall bits. A car driven up the channel stops there, at the arch (it is never lifted onto the deck: the game's ground search finds the road above a car whose wheels are under its edge), a car driven along the road to its edge meets the same wall as a parapet, and the banks and the ground beside are driven on as ground. The pictures are the arch and the plain stone of stage 72's culvert, brought into the stage's table when it has none ("Pick..." chooses others). A bridge is refused, with how far off it is and where, when the road's built width at the crossing is under 3 m or over 24 m, the stream crosses more than 25 degrees off square, the road turns more than 10 degrees within the channel's reach of the crossing, the line has less than 10 m of stream either side of the road (the channel closes and dips there; the 10 m are counted from the road's built edge, the outer edge of its verge and sidewalk, not from the asphalt: the refusal says how far that edge is from the road's middle and of what it is made, how many metres to move the stream's first or last point, and the place is marked in the view), two bridges are under 12 m apart. A road is built only between its ends (the main road with its run-up and run-out, a side road to the middle of the road it ends on): a stream that passes beyond the end of a road, on the line the road would go on in, does not cross it. A line that begins or ends on the road gets no bridge there and the stretch on the road is left out, told by a warning. A bridge whose span is within 3 m of a junction's zone (the stretch of road the roads that meet it take: up to 45 m each side of a slanting junction) or of a ford's water is built, and told by a warning at the crossing (it says the span, the stretch the junction or ford takes and how far apart they are): the bridge's mouths and the junction's faces overlap, so move the crossing along the road. A road that has a ford at the crossing keeps the ford. Where the stream runs beside a road without crossing it, the refusal as above stays.
-- **What it owns.** A stream line is saved and kept like the other lines (the edit list's `[[line]]` with `kind = "stream"`, its points and settings, the faces it made and the faces it cut), is listed in the outliner (F4) as "Stream line N", and when a road line is applied the stage is rebuilt and the stream is built again on the new ground. A face of it edited by hand is kept and flagged in red when it is built again.
+#### How a stream lies
 
-### The road line
+- The channel is laid in cross-sections two metres apart along the line. The line's points are corners or curves as for a wall, and a bend radius works too.
+- The water lies *Water below the ground* under the lowest ground of its stretch, smoothed along the line so that it rises and falls gently with the land, and flat across. A stream's points have no height of their own, and the height controls say so.
+- An end of the stream that is the line's own end closes to the ground's height over 8 m, so nothing is left open there.
+- A bend too sharp for the width (a corner of more than 120 degrees, or banks that would fold over each other) is refused, naming the place.
 
-In a stage made with **New stage** (flat ground, a straight road), press **New line: Road** and lay a line of points: it is the
-middle of the stage's road, laid on the stage's plane even beyond the ground the new stage has (that is only a strip). The tool draws the road's
-edge and its verge's along the line. **Apply makes the whole stage again around the line**:
+#### The ground a stream takes
 
-- the **road** (a face a few metres long across the whole road), a **verge** each side and **flat ground** beyond, out to 32 m past the verge, the
-  looks being the road and verge pictures of the line's sections and the line's ground picture (taken from the stage's own, "Take the looks from the stage as it is now" in the Section tab,
-  or any texture of the stage's list; the taken looks count only the ground a car drives on, never a fence's or a wall's faces, and a road's picture is turned to run along the road as the line lays it); the ground is narrower where the inside of a bend or another part of the road leaves no more room: where two parts of the road face each other (the two legs of a corner) their grounds **meet along the line halfway between them**, with no face on another and no gap; the same holds for **any two roads that do not meet**, main or secondary, one road line or two, when they pass near each other (side by side, or one passing the other's end): their grounds meet along the line halfway between the two roads' outer edges (the road, its kerb and sidewalk), and where the verges themselves would overlap the verge is cut back to that line and the ground there is none; the road surfaces keep what they cover, and two roads whose road surfaces (with their sidewalks) would come within 0.25 m of each other without a junction are refused, the message naming the two roads and how far along each the place is (draw them further apart or join them). Near a junction the junction's own rules hold. The line is found for every cut across a road, so where it curves (near the end of one road, or where the roads bend away from each other) the two grounds' edges are straight between their own cuts and may lie a little over each other; where they do the earlier road's face stays and the other's is cut to what it leaves, so no place has two faces. Beside the end of a road, a narrow sliver of the ground may be left open. Where the two roads are at different heights the ground of each still falls to the stage's flat height at its edge, so the edges meet without a step as long as each road is lower than its ground is wide; a bend made by a bend radius (below) has its ground end exactly at the arc's centre; in a **hairpin** (the road coming back beside itself, drawn by points or made of two bends with a radius) the ground of the two legs meets on the line halfway between them right up to the bend, however near along the road the other leg is, and the narrow holes this leaves (a slit along that line, the eye at the bend's centre, a strip where the legs leave less than a metre of ground beyond their verges) are laid with ground at the land's height, so the ground inside a hairpin is one surface with no hole and neither leg's ground lies on the other's road or verge (land a loop of road closes round, wider than 8 m across, stays as it was laid);
-- the **route**: checkpoints about 8 m apart both ways, a run-up of seven before the start line and a run-out of seven after the finish line (a car
-  of a race starts up to seven checkpoints before the start line, its number halved, as on any stage, and slows down after the finish), splits at the
-  spacing set (at most 14, the game's 16 timed places with the start and finish). **The road ends at its first and last points** (*Road ends at its
-  points*, ticked for every new road line, in the main road's settings): the road you draw is the whole road, so its ends curve as drawn, and the
-  run-up and run-out are inside the line: the route's first checkpoint is on the first point and its last on the last, the start line a run-up's
-  length (about 56 m) after the first point and the finish line a run-out's length before the last. A point marked **Start line here** or **Finish
-  line here** (the Point tab, for one chosen point of the main road; one of each on a road, marking another point moves the mark, Ctrl+Z takes it
-  back) is the start or finish line instead, and the run-up and run-out still lie between the line's ends. The view draws the start line across the
-  road in green and the finish line in red where Apply will lay them, before Apply. Refused, with the length or the metres to move: a line too
-  short for its run-up, at least 22 checkpoints (176 m) and at least 8 checkpoints between the start and the finish; a start line with less than
-  the run-up's length before it or a finish line with less than the run-out's after it; a start line after the finish line; a split before the
-  start line or after the finish line. *Off* (how every road was built before the choice, so a stage saved before it opens and builds as it did
-  until you tick it): the start line is on the first point, the finish line on the last, and the road goes on straight past them for the run-up
-  and run-out along the line's first and last directions; no point can be marked start or finish then;
-- the **gates**: the game's own posts stand each side of the road at the start line, at every split and at the finish line, as in all 36 of its stages (a pair of start posts, object kind 146, on the start line, a pair of split posts, kind 148, on each split, and the start pair again on the finish line turned back to face the cars coming to it); each post stands 0.5 m beyond the road's edge on its side at the road's level, turned along the road. The **Gates** checkbox of the main road's settings turns them off. The posts are the road line's own: Apply lays them again at the timed places, wherever the splits are now; a post you moved stays where you put it (hand work, below), and one you took away is not put back. The stage's table of objects takes a slot for a kind it does not hold, as the New object tool does;
-- the **replay cameras**, laid by the same rule the connected rally's builder uses for its roads (the rule measured on the game's own stages): a first set every 78 m or so, 2 to 8 m to either side of the route and 1 to 3 m over the land, and a second set every 118 m or so on the route just over the land; every camera stands on the stage's ground, off every wall, and sees the checkpoints the replay gives it. A replay camera you placed by hand (by an edit list) is kept by Apply as an object is, and the road line's own are laid again; and the **route map** (the game's map format at its scale, the route drawn in orange with
-  the start, splits and finish marked, saved with the stage as `map.sq` and read in place of the base stage's map while the stage is selected; the
-  markers carry its places).
+- The ground faces under the channel are cut along its outer edge and the part under the channel is deleted. What lies outside is made again as pieces that keep the face's picture, so there is no gap and nothing lies twice.
+- Only faces of the stage's own file are cut, not faces another line made. A stream laid over a wall's cut ground lies over the pieces; the overlaps view shows them.
+- A marker standing on a face that was cut stands on the course's first face afterwards (the message says how many).
+- A line with no ground under a place of its channel is refused, naming the place.
+- Deleting the line, or Apply again, puts the ground back first.
 
-#### How the pictures lie against the road: Picture turn
+#### A stream and a road
 
-The verge, the sidewalk and the ground beside a road lie as the game's own stages lay their verge: each face's picture is laid by the face's corners, its right along the road and its edge on the road's side, on both sides of the road and round every bend. A junction's faces are laid the same way: the bands round a rounded corner are rings of faces (the ground beyond them a fan from the corner), each with its picture's edge on the nearest piece of the road's edge, and the pieces a junction cuts a road's verge and ground into keep the turn of the face they were cut from; the picture is laid over each face's own corners, so a small or odd-shaped face shows the whole picture squeezed into it, as at the game's own junctions. The road pieces a junction cuts (where one road's faces end on another's edge, as in the throat of a fork) are laid again as a **ladder**: quadrilaterals between rungs across the road, on the points the pieces already had, so the road's picture runs along the road there as it does on its own faces and no crack opens; where no ladder fits (a piece that is not a strip) the pieces are laid as well-shaped triangles instead. A **Picture turn** choice for the verge, the sidewalk, the ground and the kerb's face separately (in the Item panel each sits in its band's table, the label in one column and the list filling the other; in the point's box they are one table under a "Picture turn" header; the kerb's default lays its picture upright with its edge on the road, as Port Soderick's kerb faces have it) changes that for a stretch of road: **along** (the default), **across** (turned a quarter, so that its right runs across the road), **along mirrored** and **across mirrored** (the picture reversed along the road). The choice is in the Lines tool's road settings (the line's default), in the Item panel in a point's section (**Start a section here**, then the turn rows of its bands), and in the box at the chosen point; setting one at a point starts a section there from the road as it is just before, and the turn holds from that point to the next section that sets another (a stretch; the looks and widths of a section are the road's own where they were not changed). The faces of a junction in the stretch follow it. The turns are saved in the line's document (`turns` of the line's road and of a section: `verge`, `sidewalk`, `ground` and `kerb`, each `along`, `across`, `along_mirrored` or `across_mirrored`; left out is along).
+A stream may not run onto a road line's road. Where its channel comes within a metre of the road (verge and sidewalk counted), one of three things happens:
 
-#### Bends: the bend radius
+| At the road | What is built |
+| --- | --- |
+| The road has a **ford** there | The stream stops 1 m beyond the ford's bank, at its full width, with its end walled up, and goes on beyond the road. The ford's own water takes its place across the road. |
+| The stream is set to **pass under roads** | A small bridge (below). |
+| Neither | The stretch of the stream near the road is left out and a warning names the road and the place. Make a ford at the road line's point near it ("Make a ford here") and apply again, or move the stream. |
 
-A road line always **curves smoothly through its points** (so *Corners* and *Curves* (they make the chosen points corners or curves; a wall that snaps is straight between its posts either way), which are for fences and poles, are not shown for a road line). To make a **corner** or any bend of a set shape, choose the point and give it a **Bend radius** in the Item panel, one slider that also takes a typed number (drag it, or Ctrl+click it and type; 0 is none; the slider goes to 100 m, a typed number further): the road then runs **straight** from the point before to where an arc of that radius touches the line, **round the arc**, and **straight** on to the point after; the point itself stays where it was (it is the corner the arc rounds). So a 90 degree corner is two straights and an arc. The least radius is the road's half width plus 1 m (5 m for the defaults; the panel states it; a smaller one is built and told by a warning at the point, with the inner edge squeezed there), and the arc needs a straight of the arc's tangent length (the radius times the tangent of half the turn) each side of the point, both stated in the refusal when they are missing; two bends next to each other share the straight between them. Inside a bend tighter than the verge and the ground need, the verge ends, and the ground is none, where the grounds of the two legs meet (as at a street corner of the game's stages), so the inner kerb corner keeps a small arc and no face lies on another. A hairpin needs more room: its ground between the legs may show a gap at the least radius. The bend radius is saved in the line's document (`radius` of the point, millimetres); a document without it is unchanged.
+Lay the line straight across the road, from a point on one side to a point on the other.
 
-#### A square junction corner (a T)
+On the game's own stages, which have no road line, the stream cuts what it crosses, roads included: keep it off the roads.
 
-Instead of a bend radius a point may be a **Square junction corner**, a checkbox in the Item panel beside the bend radius (it clears the bend radius, and the other way round): the road runs **straight** to the point and meets there at a **square corner**: the outer edge of the road, its verge and its ground turn at a sharp mitre, so a side road that starts at the point makes a literal **T** (the stem of the T is a leg of the road, the crossing road runs straight across), not a curve. The bend radius rule (the road's half width plus 1 m) does not apply at such a point, any turn up to about 137 degrees is laid, and the legs next to the point are made straight for as far as the corner reaches (about the road's half width, its verge, the kerb radius and a few metres): you may draw them curving, the corner straightens the centre line there and blends it into the drawn curve without a kink, and the road still passes through every point: where a point is near, the straight stretch is only as long as the junction needs (without its few metres of margin) and the blend into the drawn curve is only as long as the drawn curve's distance from the straight needs (1.5 to 4 m), and only where no such bend exists the point is refused, naming it and how many metres from the junction it must be at the least. The **Kerb radius (m)** beside the checkbox is the radius of the corners of the junction at the point (where a road leaves the corner): 0 leaves them sharp. The inside of a square corner that no road leaves is rounded by the same radius (the corner is laid as a junction of the road's two legs, its outer edge square). On the **first point of a side road** the same field is the radius of the kerbs at the side road's **mouth** (each corner where its edges meet the other road's edge is rounded by an arc of that radius); a corner between two of the main road's own legs takes the main road's point, a corner next to a side road that side road's first point. So the main road's point gives the corner between its own two legs, and the side road's first point the corners at its mouth. A corner's arc is laid in chords that keep it within 12 cm of the circle (twelve at the most). The junction at the point is laid as every junction is (see *How a junction is laid* below): a middle piece between the roads' end lines, showing the picture of the road that comes first. A **crossroads** is two side roads starting at one point of a road, one on each side, or a side road at a square corner. A road drawn as one line **across** another road (not ending on it) is a crossroads too, with no checkbox, its corners rounded by the kerb radius of the crossing road's first point; two junctions on one road may be as near as their middles allow (see "Junctions close together" below). The route (the cars, the cameras and the map) does not run the sharp corner: it takes a small arc of 8 m (less where the legs are short) round it on the centre line only. A side road leaving a straight stretch at a point with the checkbox is the same square T; so is a side road that starts or ends **within 1 m** of such a point (it is moved onto the point), however the road turns there: it may run in line with either leg of the corner (the two legs of the road in line with it are the crossing road, the other leg is the stem). The corner is saved in the line's document (`corner` of the point, millimetres of the kerb radius; a document without it is unchanged).
+#### A small bridge
 
-#### A side road from a point
+*Pass under roads as a small bridge* (in the stream's panel) lets the line cross a road without a ford, in a culvert as the game's own small bridges are made.
 
-Choose a road line's point and press **Start a side road here**: a new secondary road line starts there, its first point **attached** to the point (it stays on it when the point is moved and takes the road's height there: see *Attaching a road's end to another road*) and with the section the road has at the point (so it looks as the road does there), and the clicks that follow add its points (with no height of their own: the side road runs level from the junction until one of its points fixes a height). A secondary road that starts (or ends) at a point of another road that has a bend radius (within 1 m of it, so a point put down with the mouse will do) **starts on the bend's arc, in its middle** (the mouth of the side road is on the outside of the corner; the junction is made as for any side road). The usual junction rules hold: the side road meets the road's middle at the angle between its direction and the road's direction at the arc's middle, which is half the bend's turn when it goes straight on, so a bend of less than 80 degrees (a side road straight on at less than 40 degrees) is refused with the angle; the road is level and near the flat ground there. A corner with a sidewalk needs room for it inside the arc.
+- The road is the deck: its faces and height are not touched and no ground under it is cut.
+- Under the road the water dips to *Headroom under the road* (0.6 to 4 m, 1.5 to start with) below the road's surface, and rises back to its own level over 6 m before and after.
+- At each side of the road a **mouth** is built: an **arch** face over the water (the opening is see-through, so you look into the culvert) and a plain **stone** wing each side out to the ground's edge. The wall's top meets the road's underside with no gap, and no face of the bridge lies on or above the road.
+- Under the road the channel's sides are the bridge's stone.
+- The pictures are the arch and plain stone of one of the game's culverts, brought into the stage's table when it has none; "Pick..." chooses others.
 
-#### A new road started beside another
+The bridge is **solid**. A car driven up the channel stops at the arch and is never lifted onto the deck; a car driven along the road to its edge meets the same wall as a parapet; the banks and the ground beside are driven on as ground. (The channel's ground for 0.5 m before each mouth carries the wall bits, since the game finds no wall in an upright face. The faces under the road, the arch and the wings are flagged *not driven on*.)
 
-**New line: Road** starts a new road at the next click wherever it lands, on another road's curve too. When that first point is within 30 m of a point of another road line, the top of the Item panel offers that point's junction: **T**, **Fork** and **Crossroads** (greyed with the reason where the junction palette would refuse it). Pressing one places the junction on that point as the Point tab's Junctions row does, its side road leaving on the side you clicked, and takes the one-point road away in the same undo step; ignore it and the next clicks lay the new road as drawn.
+A bridge is **refused**, with how far off it is and the place marked in the view, when:
 
-#### Choosing a line
+| What is wrong | Limit |
+| --- | --- |
+| The road's built width at the crossing | under 3 m or over 24 m |
+| The stream's angle to the road | more than 25 degrees off square |
+| The road's turn within the channel's reach of the crossing | more than 10 degrees |
+| The stream either side of the road | less than 10 m, counted from the road's built edge (the outer edge of its verge and sidewalk). The refusal says how many metres to move the stream's first or last point. |
+| Two bridges | under 12 m apart |
 
-A click on a point or the curve of any line chooses that line (and the point), whichever line was edited last; so does its row in the [outliner](Stage-editor-windows#the-outliner) (F4), and a box over empty ground chooses the points of the first line with some in it.
+Other cases:
 
-#### Heights
+- A road is built only between its ends. A stream that passes beyond the end of a road does not cross it.
+- A line that begins or ends on the road gets no bridge there; the stretch on the road is left out, with a warning.
+- A bridge within 3 m of a junction's stretch of road or of a ford's water is built, with a warning at the crossing: its mouths and the junction's faces overlap, so move the crossing along the road.
+- A road that has a ford at the crossing keeps the ford.
 
-A road line is flat unless its points fix heights. Choose a point (or several) and type a **Fixed height (m)** in the Item panel
-(the stage's flat ground is 10 m; a road's heights go as far as the stage's world box, 32 km up or down: the course holds a place in 32 bits of 1/65536 m, the same as it holds the ground plan, so that is the format's own limit; the camera and the sky were not tried that high), or hold **Alt** or **Ctrl** and drag the point up or down (a drag without the key
-moves it along the ground), or grab it with **G** and **Y**; the tool shows a stem from the ground to the point with its height. Before Apply the line's curve and its points are drawn at the height the road will be built at, in every view: a point that fixes no height stands at the height the slope gives it (labelled "(slope)", with a faint stem, and the Item panel says "Height: ... (follows the slope)" with a **Fix at** button), the ground's own line is drawn faint beneath, and all of it follows a drag, a grab or a typed height live. A fixed height is one of two kinds, chosen per point with the **Part of the road's long slope** checkbox (the Item panel's and the point box's; off: a bump here only) and shown under the height. The Item panel's point block also has **Height along the road (side-on)**, a small strip with the road's height from its start (left) to its end (right): the points that fix a height are squares on it (the chosen point's is red), a bump's reach is a bar under the strip, a point that fixes no height is a small circle at the height the road works out for it (a click chooses it), and dragging a square up or down fixes that point's height (one undo step when the button is let go; a click chooses the point). The two kinds:
-- A **bump** (the checkbox off; what a newly fixed height is) lifts or sinks the road at the point and **eases back to the height the road would have without it** over its **reach** each side (**Reach before (m)** and **Reach after (m)**, 30 m each unless set, 1 to 1000 m), with the same smooth curve that is level at the top; the road beyond the reach is as it was. Fixing one point at 12 m makes a local hump, not a road that climbs from the start to it. Points **next to each other** (no point between them that fixes nothing or slopes) that are all bumps make **one raised stretch**: the road runs smoothly from one to the next however far apart they are (level and flat on top when they are at one height), and eases back at the stretch's ends, by the first point's reach before and the last point's reach after; so a box of points chosen and lifted together with **G Y** is an elevated stretch. Where the reach of one stretch runs into the next stretch's, the road does not ease back to the ground between them but runs smoothly from the one to the other, so overlapping bumps are never added up and the road never goes higher than the highest bump (or lower than the lowest). A bump at an end of the line eases only inward. A point **put into** a road line (a click on its curve) between two bump points takes the height the road has there, as a bump of the same stretch, so it does not cut the stretch in two.
-- A **slope** (the checkbox on) runs the road smoothly through its height to the next points that fix one: between two of them the height is a smooth curve that is **level at every crest and dip** and never overshoots, so a 15 m climb followed by a dip is a hill and a valley without kinks. The main road's first and last point are at the flat ground (10 m) unless they slope to a height, so one slope point lifts the whole road between the line's ends; a **secondary road's** end with no height of its own is not pinned to the flat ground: the road runs level to it from its nearest point that fixes one (a side road made from a point starts attached to it at the road's height there, so it stays at that height until one of its points fixes another); a point with no height of its own follows the points around it. The bumps lie over this curve.
-"Clear height" lets go of a fixed one (it is greyed out while no chosen point has one); before the first and after the last the road is level (the run-up and run-out). A junction stands on a road at **any height** above or below the flat ground, and at any grade (see *A junction on a slope*); a fork (a side road leaving at under 30 degrees) too (see *Forks*). **When the road is not level where a road meets it,** a small window in the view says so in plain words and has two buttons: **Set it (reach 60 m)** sets the reach of the bump that causes it (shorter) to the nearest whole metre that mends it, and **Level the road here** lets go the fixed heights that reach the place (its tooltip names the points; Undo brings them back). The buttons appear only where they mend the refusal (a reach is offered only for a bump); The road and its verge
-are level across; the land beyond follows the road as **The land beside the roads** (below) says, and the route (checkpoints, start, finish), the replay cameras and the map follow. Applying is refused, naming the line and the place along it, when
-two points fix different heights at the very same place along the road (a vertical step, which a road's height cannot be: the message gives both points and heights; move one along the road a little). **A road may climb or fall at any grade**: 50%, 100% or a wall of 500%; the road strip, verges, sidewalks, junctions and the ground's skirts are built the same at any grade, and a steep road is yours to judge (the car will not climb it). Two parts of the road that come near each other
-at different heights have their grounds meet at one height each, so a road passing over another is not meant. A line with no heights is flat.
+#### What a stream line owns
 
-#### The land beside the roads
-
-The land beside every road of every stage, main and secondary, at junctions too, is one surface with the roads. Each side of each section of a road has its own land (**Land on the right**, **Land on the left**, the Section tab): it **follows the road** (what a section has unless you choose otherwise) or is **set to a height**. Land that follows the road **keeps the height of the road's edge** (the verge's edge, the sidewalk's top where there is one) **straight out to the side's Land width** (1 to 200 m from the verge's edge, 48 m unless you type another), however the road climbs or falls, and **ends there**: an open edge, in the air or under the flat ground, with no slope down to the flat height and nothing laid beyond it, as a stage's land may end where the player does not see it. It is the same land as a side *set to a height*, *over the road*, *0 m*: a road raised 25 m runs along a shelf of land at its own height, not on a hill down to the flat ground. Each road lays its ground as wide as its section lays it (narrower where a bend or another road leaves less room), in faces no wider than 16 m across where the land is not flat (a flat road keeps its two faces each side), with either junction builder.
-
-**The land past the roads' ground is laid with them as one piece**, out to the sides' Land widths, wherever the land stands off the flat height, above it or below it (what is left flat of a square beside a road at the flat height is not laid: the flat ground is there): in squares of 16 m (halved, down to 4 m, where the land bends more than half a metre off a square's two triangles), with the places the roads' faces cover cut out of them, so the land fills between roads near each other, beyond a road's end and round a junction, and meets every road's face along its edge at that face's height: no step, no slit; its outer edge, at the Land width, is open. Between two roads farther apart than their two Land widths the land of each ends open short of the other, and what is under it shows through: give those sections a wider Land width to close the gap. Each square takes the ground picture of the road whose ground is nearest, and every piece cut from it shows its part of that picture (so the picture runs on across the pieces as one). Where the land of two roads (or two parts of one road, the legs of a hairpin) overlaps, it is **one surface**: the land is **the one whose road's edge is nearer**, and the two blend where the distances to their roads' edges differ by less than 16 m, so a road high above another never lays its land over the lower one (by the lower road's edge the land is the lower road's), the land between them goes from the one's height to the other's with no step, and never rises above the higher nor sinks below the lower; two legs of one road count as two roads there (and the two sides of a road round its end blend into each other). Where roads at very different heights lie near each other, the land between them is as steep as the 16 m blend makes it: give the sides a shorter Land width there to have the lands end in the air instead. The land is worked out the same on every machine.
-
-**Past a road's end** the land goes on round the end at the road's height out to the Land width, the two sides blending into each other (no slope down to the flat ground there either); at a junction the road met is the nearer one over its own land, so the ending road's land does not lie across it.
-
-**The flat ground** is still the stage's floor: a stage with no road lines is all flat ground, and past the end of every road's land the flat ground is what lies there (land is laid only where a road's land reaches and stands off the flat height). A chosen point's **Land set here** (the Point tab) changes the land from that point on, easing straight to the next point that sets it (a point before the first that sets it has the first's settings, one after the last the last's):
-
-- **Curve**: the slope of a side *set to a height*, from the road's edge to its height: *smooth* (the default: level at both ends), *even slope*, *steep, then flat* (a bank with a long foot) or *flat, then steep* (a shelf by the road); a side that follows the road has no slope;
-- **Land at the edge (m)**, -20 to 20 m: the land's height at the verge's edge over the road's (negative: a ditch beside the road): a side that follows the road holds that height out to its Land width, a set side's slope starts from it.
-
-Each is one step for Ctrl+Z and kept in the lines file (`land` on the point). The ground of a ford keeps its banks (the water's edge is on them). Sculpted ground is kept through Apply as before (the sculpted height over what the lines laid is laid on the new land), and so is the hand work.
-
-#### A side set to a height
-
-(the Section tab: **Land on the right** / **Land on the left**, *set height*) makes cuttings, embankments and roads along a hillside. The land on that side goes from the road's height at the verge's edge to the height you give, over the **Slope width** you give (1 to 200 m, 12 m to start with), on the curve the road's points give the land (smooth unless a point's **Curve** says otherwise), and **holds that height out to the Land width** you give (1 to 200 m from the verge's edge, 48 m to start with, never less than the Slope width), **where the land ends**: an open edge, in the air (or under the flat ground), with no slope back to the flat height and nothing laid beyond it, as a stage's land may end where the player does not see it. The edge follows the squares of the land laid past the roads (it lies within a square, at most 16 m, past the Land width); the section's own ground is laid whole however short the Land width is. Typing a Slope width wider than the Land width pushes the Land width out to it, and a Land width shorter than the Slope width draws the Slope width in. The held land blends only **with another road's land where the two meet** and **along the road where the section changes** (below). The height is one of two kinds:
-
-- **over the road**: metres above the road where the land is (below it when negative, -100 to 100 m), so the land follows the road up and down: +6 m on both sides is a cutting 6 m deep all along a climbing road, -6 m on both an embankment, +6 m on the left and -6 m on the right a road cut into a hillside;
-- **a fixed level**: a level of the stage, on the scale the points' heights are on (the flat ground is at 10 m), which the land keeps however the road climbs: a road that climbs out of a hollow between banks of one height. A side set *over the road* at 0 m is land that follows the road, whatever its Slope width.
-
-Changing the kind keeps the number as the same height beside a road at the flat ground's height (6 m over the road becomes the level 16 m).
-
-**Where the next section sets another height** (or follows the road), the height, the slope width and the land width ease from the one section's to the other's along the road over the run the widths ease over (12 m from the section's start, less where the next section starts sooner), so the land has no step where a section changes.
-
-**Past the road's end** the held height goes on round the end as beside the road (the two sides blending into each other). The land of a set side is part of the stage's one surface like any other: it meets the verge at the road's height, the other roads' land at one height, the sidewalks, the junctions, the fords and the streams as the land that follows the road does.
-
-**Where it meets another road's land** (two roads near each other, or the legs of a hairpin), the land is the one whose road's edge is nearer, and the two blend where the distances to their roads' edges differ by less than 16 m (at a junction of a road in a cutting and a road on an embankment the land goes over from the one to the other with no step); past the end of a side's land its height still counts for 40 m, less and less, so another road's land laid there goes over to its own with no step. Every side's land is laid past the roads' own ground out to its Land width wherever it stands above **or below** the flat height, and ends there, open. On a set side the first row of faces of the road's own ground ends at the Slope width (where the ground is wide enough for it, and never nearer the verge than 1 m), so the top of a bank or the foot of an embankment lies on a row of faces at the 16 m face size too; a finer **Land face size** shapes the slope more closely. Where the lands of sides set to heights meet (two roads near each other, both set) the land between them stays within the heights those sides go through: never above the highest of them, never below the lowest. A point's **Land at the edge** still lifts or lowers the land at the verge's edge. Each change is one step for Ctrl+Z and kept in the lines file (`land_right`, `land_left` in the section; see [Line files](Line-files)).
-
-Every stage is laid so: there is no other way to lay the land (the banked ground of the first road lines, and the main road's **Land follows the roads** tick that chose between the two, are gone; a lines file that still has the road's `land` key is read and the key is not kept).
-
-#### Land face size
-
-The land is laid in faces about 16 m across, and the Sculpt tool (its Bumps too) only moves the land's points, so nothing smaller than a face can be shaped.
-
-**Land face size** (the main road's Line tab; the main road's setting is the stage's) lays the land finer: **16 m** (as before: a stage keeps it until you choose another), **8, 4, 2 or 1 m**. At a finer size every face of each road's own ground is cut into pieces no larger than the size (level land too), and the land past it is laid in squares of the size out to the **Finer land reach** past the roads' edges (0 to 200 m; 200 m is all the land; unless set it is 50 m at 8 m and 4 m faces, 20 m at 2 m and 10 m at 1 m, and the panel shows the one in force for the size chosen; a reach set is kept as set and only a set reach is written to the lines file. A stage saved with 2 m or 1 m faces and no reach is laid with the shorter default at its next Apply, so its land past 20 m or 10 m from the roads is the coarse land again: set the reach to 50 m to keep it as it was); past the reach it is laid as before, and the planar map joins the two sizes with no gap, as it joins squares halved where the land bends. An edge the ground shares with a road, a verge or a sidewalk keeps its two ends (it is not cut, so nothing lies on the road's edge), and so the first row of the ground beside a verge fans from the verge's two corners to the finer points beyond; an edge that another road's ground already meets with points of its own is cut at those points, so the two meet. A face of ground thinner than 25 cm (a sliver, as at a road's end) is cut only at such points, never into rows: there is nothing in it to shape.
-
-**The picture is laid as before**: each piece shows its part of the face's picture (the picture repeats every 16 m over the land past the roads, as along the roads' ground), so only the land's shape can change; the collision follows the faces. Sculpted and bumped land is carried through an Apply at any size, onto a finer grid or back to a coarser one (the heights sampled at the new points). The faces grow about four times at each halving: a short stage of one road with a junction makes 5,208 faces at 16 m, 7,629 at 8 m, 17,997 at 4 m, 57,414 at 2 m and 210,795 at 1 m (40 % of the game's faces, a course of about 16 MB: more than the game's own stages have room for, held whole); a long, high stage (24,439 at 16 m) fits at 2 m and is past the game's faces at 1 m. In the race a view holds at most 65,536 faces at once, and land laid fine far out from the roads can put more in sight: Apply counts, every 8 m along each road, the faces of all the cells (32 m squares) a view there may gather, as far as the stage's draw distance reaches (its settings, 4 to 12 cells on the game's stages) and a cell more each way for the camera; it tells the most with its place ("most faces in one view: N of 65,536, at Main road line 1, 412 m along it") and refuses a stage past it with the place and the remedies (a larger size or a shorter reach). The count takes every face of those cells, where the race leaves out the cells behind the view and past its draw distance, so a stage near the room may be refused that would have raced. Apply tells the faces against the game's 524,287, the course's megabytes against the 64 MB room for a mod's course (the game's own stages have 15 MB; a mod's course past that is held whole in memory) and the most faces in one view against its 65,536, and refuses a stage past any of them with the reason (choose a larger size or a shorter reach).
-
-#### A picture over the road, the verge, the sidewalk and the ground, and how it fades
-
-Each strip of a road line, as a section has it (road, verge and sidewalk's top; the ground's fade too, its picture being the line's), may carry a **picture over** its own, laid the way the face's own is (it is the face's second picture, the one the Face tool's "Face's over it" gives), and a **fade** across the strip: the **opacity near the road** and **far from the road**, 0 (clear) to 255 (the picture shows whole), set at the strip's two long edges so that the picture blends in across its width (the road's own, from the driver's left edge to the right one). A strip with a picture over and no fade shows it whole (255 and 255); with none, the faces are made exactly as they were. A new sidewalk starts as Port Soderick's town has them: the grass of the same stage over the top (added to the stage's texture list as the sidewalk's pictures are) fading from nothing at the kerb to 144 at the sidewalk's outer edge, and the town's verge has the same grass fading from 255 beside the sidewalk to nothing at its outer edge (the values measured on that stage's faces); **Take the looks from the stage as it is now** also takes the picture the stage lays over its verge beside the road and its fade, where the faces that touch the road have one. A junction's faces carry the pictures over their strips with the opacity half way across the fade, and the pieces cut from a face keep the opacity their corners would have had. The pictures and fades are saved in the line's document (the strip's look has `second_texture`; a section's `fades` have `road`, `verge`, `sidewalk` and `ground`, each `inner` and `outer`; a section's sidewalk has `kerb_angle`); a document without them has none, and a sidewalk with no `kerb_angle` has 127 degrees.
-
-#### Sections: the road changing along the line
-
-Every look of a road line is a section's, and **every road line has a first section, at its
-point 1**: it is made with the line and cannot be taken away. **The Section tab** of the Item panel is the one place for the looks (and the
-ready-made road looks): it shows the section that starts at the chosen point, with **Take the looks from the stage as it is now** (the stage's road
-and verge pictures for the section, its ground picture for the line), or, with no point or several chosen, the list of the line's sections (a
-click chooses the section's point); at a chosen point where none starts it says which section the point is in and has **Start a section here**.
-
-**Right and left** in a section (the ground, the land, the sidewalks and their own sides when they differ) are the sides of a driver going along
-the line **from point 1 towards its last point**: the side the orange **Right** arrow of the Point box's junction row points to. Lines tied to a
-road (walls along roads) and the Sculpt tool's road bumps count their sides the same way.
-
-#### The Line tab
-
-Holds only what is the whole line's: the main road (its race direction, *Road ends at its points*, **Splits every**, the gates,
-and laying the stage again), the **Land face size**, the preview, and a button **The looks of section 1** that opens the Section tab on point 1.
-(The **Kerb radius** and the **Junction blend** are the ends': the Point tab of the line's first and last points; the picture blend is each section's:
-the Section tab.)
-The **ground's picture** is the whole line's (sections set its widths, fade and turn, not its picture; Apply also lays the stage's land round the
-main road with it): it is in every section's Ground band, and changing it there changes it for the whole line. Any further point may **start a
-section** ("Start a section here" in the Point or Section tab copies what is in force there, "Remove the section" takes it away). From that point
-on, until the next section, the road has the
-section's **road look**, **verge look**, **half width**, **verge width**, the **ground on the right and on the left** (0 to 48 m, 32 m unless set: the flat ground beside the verge, 0 is none, it eases over the same run as the widths; at most 48 m so that a face stays under the game's 30 m) and **sidewalks**: none, left, right or both (as a driver sees the road), each
-with a **kerb height** (0.02 to 0.4 m), a **sidewalk width** (0.5 to 8 m), a **sidewalk picture** (the flat top) and a **kerb picture** (the upright side; it is the sidewalk's picture until one is chosen, and "Kerb as the sidewalk's" goes back to that). A new sidewalk starts with Port Soderick's own pictures: picture 542 in its sidewalk-top kind (place 4, the stage's texture 82) for the top and in its kerb-face kind (place 8, texture 81) for the kerb (a third kind of the same picture, place 12, is in the game's tables but no face of Port Soderick's town uses it); a stage whose texture list lacks them has them added from the game's stage 21 (the same as "Add texture" does, the picture being loaded by the stage as it loads the other pictures), and if they cannot be added the sidewalk has no picture and the Item panel says so. The ground's look and the splits stay the line's.
-
-#### Blending a change of picture
-
-A section (Section tab, from section 2 on) has the box **Blend into this section** and, when it is ticked, a **Blend length (m)** (6 m at first, 0.5 to 40 m). Where the section gives the road, the verge or a sidewalk's top a different picture from the section before (a road that goes from tarmac to gravel, for instance), the faces in the blend length before the section's start show the new picture over their own with more of it at each cut across the road, none at the blend's start and all of it where the section starts, so the change fades in; the faces after the start have the new picture as their own. Apply puts a cut across the road where the blend begins. The blend stops at the start of the section before when that is nearer than the length. A face that already has a picture over its own (the section's own picture over the verge, say) keeps it and is not blended, and the ground (whose picture is the line's, not a section's) has no blend. Each section has its own setting, so one change can fade over 20 m and the next cut; section 1 has nothing before it, so its box is greyed. The setting is the section's: `blend` of the section in the lines file ([Line files](Line-files)); a file that had one setting for the whole line reads it as every later section's. Reversing a road moves each blend to the same change of sections.
-
-#### The Item panel's looks by band
-
-A section's looks are grouped by **band**, each under a small header that folds (whether it is open is kept between sessions in the interface settings file, `var/rc2k_editor_ui.toml`, as `bands_open`): **Road**, **Verge**, **Sidewalk** (a section that has sidewalks) and **Ground** (the line's picture, with the section's fade and turn of it). Each band is a two-column table, the label on the left and the widget on the right, so that the pictures, the buttons, the number fields and the lists line up: **Texture** (the picture, **Pick...**, the number), **Picture over** (the same, with **No picture over**, and the **Opacity near** and **Opacity far** sliders when there is one) and **Picture turn**. The sidewalk's band adds **Kerb height**, **Width**, **Top texture**, **Top turn**, **Kerb texture** (and **As the top**), **Kerb turn** and **Kerb angle**.
-
-#### A run of pictures along the road (the Road run band)
-
-A section's road may lay **several pictures one after another along it** instead of one: the **Road run** band under the section's Road band lists the run, the road's own picture first (the Road band's Texture) and then the others, each with its picture, its number (typed or changed like any texture number), **Up**, **Down** and **Remove**, and **The chosen texture** adds the texture chosen in the Textures window at the end. A run has **1 to 8 pictures**: the game's own dirt roads repeat patterns of up to eight faces (Curraghs' is exactly eight), and eight keeps a section's settings small. The road's faces are counted from the section's start (only the road's, not the verge's or the sidewalk's): the first face has the first picture, the second the second, and so on, round again after the last, and a later section starts its own run again from its first picture. Every picture is laid with the road's **picture turn** (the one turn of the road's picture, along the road), so the pieces of one picture meet end to end. A run of one picture is the road as it always was, and a line saved before runs existed is read unchanged. A junction's middle takes the road's first picture.
-
-**From faces** (beside **The chosen texture**) takes the run from faces picked with the Move tool: a row of road faces one after another along one road (one round of the pattern, at most eight), read in order along the road (the way the stage's route goes, else from the end with the smaller x), with the turn that lays their pictures along the road; faces that are not one row, or whose pictures lie in different turns, are refused with the reason. What Apply keeps of the hand work (see Apply, below) works as before: the new faces are the same places, a face you changed by hand keeps its change.
-
-#### Road presets
-
-Under the run's rows, **Road looks** keeps runs by name, as the wall looks do: a row of each look shows its pictures in order, click one to lay it on the section (the road's own picture, the run and the turn the look says). The ready-made looks come in two lists.
-
-**Favourites** are seven hand-picked runs of the game's: **Dirt road, Curraghs** (stage 23's eight faces to a round, the dirt road with grass beside its tracks), **Dirt road, two pieces** (the same dirt road in the pairs of pieces stages 36, 43, 54 and 66 lay), **Dirt ruts and grass strip** (stages 61 and 64), **Pale tarmac, dashed line** (stage 25), **Grey tarmac, dashed line** (stages 21 and 26), **Snow tracks** (stages 44 and 45) and **Tarmac, painted lettering** (stage 73).
-
-**From the game's stages** are every look the game's own stages lay along their roads, read from your install (the program brings none of them) the first time a list of road looks is shown: the faces the route of each stage stands on, in order, cut into the runs their pictures make, as **From picked faces** reads a run (with a game install of the 36 stages, 37 looks besides the favourites): a pattern of two to eight pieces that goes round at least three times, or one picture over 24 faces or more one after another. The same pictures in the same order are one look, whichever stages lay it and whichever piece a stretch starts at (a look that is a favourite is left to the favourites). A run with a picture the ground shows through (one in a hundred of its pixels or more the game's see-through colour) or of water (a ford, a splash) is no road to lay and is left out. Each is named by the first stage that lays it, as the game's text names the stage, by its surface, from the surfaces of its pictures' cells in the game's texture records (the surface most of its pictures have, and a second one when it has a quarter or more of them), and for a pattern by its pieces ("Clocaenog Mid, gravel", "Hafren, snow gravel, 3 pieces"; a second look of the same words has a number after them), and listed under the region of that stage's rally: **Wales**, **England**, **Scotland**, **Scottish Borders**, **Northern Ireland** and **Isle of Man** (each a header to open, with how many looks it has). Hover a look for how many faces of the game's routes it covers and the stages it is in. A stage's own pictures lie in whatever turn its makers had, so each look carries the turn most of its faces have. While the stages are read (on a thread of their own: the editor goes on) the list says "reading the game's stages..."; the looks are kept in `var/rc2k_game_road_looks.toml` and read from there the next time, made again when the game's stage or texture files change (their sizes and times are the key; deleting the file is harmless), and a stage the install lacks is left out. *Yours* are the looks you saved: type a name and press **From this road** (the section's run as it is) or **From picked faces**; each has **Rename** and **Delete** (asked first). A look names its pictures as the wall looks do (`game:<number>`, or `added:<mod>/<picture>` for a picture a mod adds; a stage's own picture file cannot be kept, with the reason and the way out), and laying one finds the stage's textures for them or adds them to the stage (a stage of a mod), or is refused, naming the mod or the picture, and nothing changes; another picture is never used in its place. Yours are kept in `var/rc2k_road_presets.toml` (`format = 1`, at most 256 presets and 1 MB, a name at most 40 characters):
-
-<!-- example: road_presets -->
-```toml
-format = 1
-
-[[preset]]
-name = "Dirt road (Curraghs)"
-order = 1                     # how every picture lies on a face, 0 to 7; left out: the section's own
-pictures = [                  # 1 to 8, in order along the road; a picture as in the wall presets
-  { texture = "game:2785" },
-  { texture = "game:2788" },
-  { texture = "game:2788" },
-  { texture = "game:2788" },
-  { texture = "game:2788" },
-  { texture = "game:2789" },
-  { texture = "game:2788" },
-  { texture = "game:2788" },
-]
-
-[[preset]]
-name = "Gravel and sand"      # a mod's own pictures go by their ids
-pictures = [{ texture = "added:sample_mod/gravel" }, { texture = "added:sample_mod/sand" }]
-```
-
-A file that cannot be read (another format, an unknown key, a name twice, an order over 7, more than 8 pictures, a picture that is no picture) is left as it is and said in the panel, and nothing is written over it.
-
-#### Sides differ
-
-In a section's Sidewalk band the box **Sides differ** (off unless ticked) gives the right and the left sidewalk each their own set of those rows under "Right side" and "Left side": picture, picture over and fade, turns, kerb picture, kerb angle, kerb height and width. Ticking it copies the right side's settings to the left; unticking it drops the left's and both sides have the right's again. A sidewalk is made only on the sides the section's Sidewalks choice names. The left side's own block is saved in the section (`sidewalks.left`, with `kerb`, `kerb_angle`, `width`, `look`, `kerb_look`, `fade`, `turn` and `kerb_turn`); a section without it has the one sidewalk on both sides. Reversing a secondary road swaps the two blocks with the sides.
-The first section, on the line's first point, is what the run-up has too; the points with no section keep what the point before them has. The widths and the sidewalks **ease in over a short run** that begins at the section's point
-(12 m, or less where the next section begins sooner) (a section that starts at a **square junction corner** takes its measures whole from the corner, with no ease: the junction brings a sidewalk that ends there down round the corner itself, and an ease beyond it would taper the sidewalk a second time along the leg's edge), and the road's and verge's **pictures change in one cut across the road** at the point; a **kerb
-starts and ends with a ramp**: it grows from nothing over the run in, and shrinks to nothing over the run after the section that has no sidewalk (the sidewalk's
-picture stays on the shrinking ramp). The sidewalk is made as Port Soderick's stage has it (the stage's right side of the road, cp 25 to 350 and its
-last stretch): a **kerb** standing on the road's edge (one upright face of the kerb picture, seen from both sides, with no wall bits, so the car
-meets it as a step it can climb, 0.1 to 0.2 m in the stage's own), the sidewalk's flat **top** at the kerb's height, and then the verge and the ground, which begin from that
-height and hold it out to the side's Land width (the land follows the road). The kerb's face **leans out** by the section's **Kerb angle** (it eases with the other measures over the ease of a section that follows one with a sidewalk on that side, and a sidewalk that starts or ends has its own angle from the first cut; 90 to 180 degrees between the road's surface and the kerb's face: 90 is an upright step, 180 a face lying flat; 127 unless set, which is what Port Soderick's kerbs measure, their faces about 53 degrees from flat): the sidewalk's top begins where the face ends, the kerb's height times the tangent of the lean out from the road's edge (0.11 m for a 0.15 m kerb at 127 degrees), and never further than the sidewalk reaches (at 180 the top has no width and the face is a ramp up to the sidewalk's outer edge). The car meets it as the same step it climbed, only sloped. A section's point is marked with a diamond and its sidewalks named in the tool's view; the status bar tells the
-chosen point's width and sidewalks. A section's settings that cannot make a road (no picture, a kerb or a sidewalk out of range) are a problem of the line, named
-by point, and Apply is refused; while the road cannot be made as it is, the **preview keeps the last road that could be made** and the Item panel says why (it never just disappears). A line is saved with its sections in the edit list (`[[line]]` points with a `section`; the first point always has one, the
-road's first section). **A stage saved before every road line had a first section** kept the looks on the line itself: they are read as the
-section at point 1, so the stage builds exactly the same course (the same bytes after Apply), and a line that was applied stays applied. The
-editor says so when it opens the stage, naming the lines, and **writes them in the new shape at the next save**, saying so again; until then
-nothing on the disk changes. Where such a line's first point already had a section of its own (which the road was made with), that section is
-kept and the looks on the line are let go: the message names the line, as the gates and a junction's marks, which went by the line's widths,
-go by the section's from then on. A list written before sections at all reads as it did.
-
-#### Fords: the road dipping under water
-
-A point of a road line may **make a ford** (choose the point; "Make a ford here" in the Item panel, "Remove the ford" takes it away),
-as the game's own stages have them (Isle of Man stage 2 at checkpoint 102 is the model). The ford is **centred on the point**: the
-road's **bed is flat for the bottom's length** (2 to 60 m, default 8) **at the depth** below the water's level (0.2 to 2 m, default 0.8) and **eases up over a ramp each side** of about
-10% (so a ramp is 8 m for the default depth); the water's level is the road's own height at the point. The faces **under the water** (the road, the verges and the bank up to the water) have the
-switches bit that makes the wheels take a face as a **wet surface** whatever its picture, exactly as the game's ford beds have, so the game's own splash, sound, grip and wear for water
-happen by its own rules (nothing of the ford is a rule of the editor's). The **water** is flat faces at the level over the road, the verges and the **bank** (3 m beyond the verge by default,
-1 to 10 m): no picture of their own and a **water picture over them** shown whole, flagged as faces the car does not drive on and shaded to about a third, as the game's water faces are, over a bed that is dimly lit as the game's ford beds are (the water's picture washes out whatever is lit in full under it to plain white, which is how a ford showed in the editor's view and in a race before); a ford wider than 24 m has
-several side by side. The **ground beside the ford** is banked up from the verge's lowered edge to the water's level over the bank's width (where the road is above the flat ground the bank's top
-is lifted to the water by up to 0.6 m: a ford is not laid higher than that), and the ground beyond is as without a ford. The water's picture is chosen like the road's (the textures list; a new
-stage's table has the water pictures of the stage it was made from, and the point's ford starts from the first of them). The route's checkpoints and the computer drivers follow the bed. A ford is made only on a new stage's road line;
-a line with no ford is made exactly as it always was, and one with fords is saved with them in the edit list (a point's `ford`). Apply is refused, naming the ford and the place, when the **depth is out of range
-(too deep)**, a **sidewalk** runs beside it or the water has no picture. These are built, and each told by a **warning** at its place (below): the ford **needs more road each side** of its point than the road has (its dip runs off the end of the road), the road under it is **too steep or uneven** to hold flat water (it may rise or fall by a quarter of the depth at the
-most over the ford, or the water hangs over the lower end), two fords are **too near** each other (their dips run into one another), the ford is **on a junction** (a ford keeps 2 m clear of a junction's stretch: its dip and water run into the junction), or the ground beside it falls so far from the water's level that the water has **no bank** (a ford is laid where the road is within about 0.6 m + its depth of the flat ground). A point that makes a
-ford is marked with a blue circle and "ford", and the preview shows the water in blue.
-
-#### The preview
-
-While a road line is edited and **not applied as it is**, the tool shows a **see-through shaded preview** of the road, its kerbs and
-sidewalks, the verges and the ground beside them laid over the stage where Apply would put them (the road grey, the verge and ground green, the sidewalk
-cream and the kerb orange); it is built again when a line or its settings change, which is when a point is let go (not while one is dragged). The **Preview before Apply**
-switch of the road line's panel turns it off; how far the preview's build is, and why a line cannot be built or previewed, are told in the build status line at the top of the Item panel (it stays in view however far the panel is scrolled). A line that was applied and not changed has no preview: it is the stage.
-
-#### Where a refusal is
-
-Every refusal of the road builder names its place: the line, how far along it and the points either side ("Road line 1 bends with a radius of 5.0 m, 943 m along it, between points 9 and 10: a bend needs the road's half width (4.0 m) and its sidewalk, plus 1 m"). In the view the place is a **red ring** with a short red stretch of the line round it, drawn over everything in every view, and the stretch of the preview's road at fault (15 m each side) is drawn red while the rest keeps its colours. The **Show the problem** button beside the reason in the build status line (also **Shift+P**, and a click on the red message in the status bar) puts the camera there: a top or other orthographic view keeps its direction and looks at the place, a perspective camera looks at it from a little above. The Messages window keeps the place with each such refusal and has a **Show the problem** button on its entry, so an old refusal can be shown again. (A click on the status bar's message opens the Messages window when the message has no place; right click opens it always.) A refusal about a junction names the road and the place along it; a bend-radius refusal names the point.
-
-#### Warnings: a build with a flaw is built, and told where
-
-Where the road builder can lay what was asked but the result may look or drive wrong, it builds it and tells it as a **warning**, with its place told as a refusal's is (the line, how far along it, the points either side). Every warning of the last build is drawn at once as an **amber ring** in every view (a refusal's ring is red), listed in the Item panel under the Apply button ("N warning(s) of the last build, ringed in the view", each with a **Show it** button that puts the camera there; more than two scroll in a box of their own), and kept in the Messages window with its place (its entry has the **Show the problem** button too). Nothing is changed in what was asked: a warning is never a hidden fix; mend it by hand (move a point, a ford or a road, ease a height) and Apply again, or leave it. The warnings are: a junction that takes more than 45 m of road (a side road meeting slantwise); a ford too near a junction, too near another ford, too steep, off the end of the road or with no bank; two junctions of one road overlapping along it, or so close that even the narrowest ground and smallest kerbs leave their faces overlapping; the main road's heights bending too sharply where a junction meets it (its entry in the list has a **Mend the heights** button that opens the window with the fix: **Set it** shortens the reach of the bump, **Level the road here** lets go the fixed heights); two roads that do not meet but run along one another, their faces overlapping; a bend with a radius too small for the road, its verge or sidewalk (the verge is narrowed and the ground is none there); a road within its own width of itself; a square corner turning more than 137 degrees; a stream's small bridge less than 3 m from a junction or a ford; and a stream that begins or ends on a road, or runs along one that has no ford (its stretch there is left out). What a warning cannot cover is still refused, as before: a face that would span more than 30 m, a place over the game's limits for faces, points or cuts, two points at one place with different heights, a road that ends beyond the road it is attached to, a kerb radius that fits no arc, a road too short to reach a junction, and the like: those are cases where building would change what was asked.
-
-#### Secondary roads and junctions
-
-The first road line of a stage is its **main road**: the route, the timed places, the replay cameras, the map and the computer drivers'
-line are its. Every road line after it is a **secondary road**: the same road, verges and ground (and its own sections and sidewalks), laid beside the main road with **no route**.
-"Reverse the race direction" (a button in the main road's panel, greyed on a secondary road with the reason, and a command in the palette) turns the main road round in one undo step: its last point becomes its first, so the start and the finish swap. The route, the timed places (the spaced splits are counted from the new start), the checkpoints and the replay cameras are made from the line, so they follow on the next Apply. A point keeps its height, bend radius, kerb radius, ford, split mark ("Split here") and gap; a section's widths and looks go with its stretch of road, its sidewalk (each side's own set with it) and ground sides swap (left becomes right) and its pictures' turns are mirrored along the road, so the pictures still lie the same way on the ground. The stage's computer drivers' times set per timed place (the fastest times and the times of single rivals in Stage details) cannot be mapped onto the reversed places: the command is refused, saying so, until they are cleared (the four class times and the gap are for the whole stage and stay); the arcade levels' numbers of a rally are not per timed place and stay. "Make this the main road" in a road line's panel changes which one is the main road (the stage has exactly one, and a stage with none or two is refused; taking the main road's line away makes the first road line left the main road; the road that stops being the main one gives up its **Split here** marks, since only the main road has splits, and a split mark on a secondary road is refused naming its point). Apply builds
-
-#### Joining two lines
-
-"Join these lines" (a command in the palette, and buttons in the Item panel's action row under Apply: "Join with Road line N" for each line of the kind whose end is within 1 m of one of this line's ends, and a list "Join with another line..." of the other lines of the kind) makes two lines of one kind (two road lines, two wall lines, two pole lines or two streams) one line, in one undo step. The points run on from the line that comes first to the other, the two meeting points are welded into one (the first line's place), and every point keeps its own settings: heights and bumps (the weld takes the height either end fixes, the first's when both do), bend and kerb radii, sections, splits, fords, gaps and picture turns. The joined line has the number and the line-wide settings of the line you were editing (the first chosen); a road whose settings (looks, widths, sidewalks, grounds, pictures) differ from where the first leaves off gets a section at the weld that carries the other's, so nothing changes on the ground, and when the first chosen line is the one that comes second, its own settings are the line's and the part before it carries a section. A wall, pole or stream line that has different settings takes the first chosen line's, and the message says so. If either line is the main road the joined line is the main road, with its gates and the spacing of its splits, and the main road is not turned round: its direction is the race's, so a line that meets its start runs before it (the race then starts earlier). A road or stream that runs against the other is turned round to run on; walls and pole lines are not (they stand on one side of their way), so two of those that run against each other are refused until you turn one round. Choose an end point of the line first and then a line in the list to weld that end and the nearer end of the other even when they are up to 20 m apart (the weld is at the first one's place). What either line had built is taken away (except faces you edited, which stay) and the joined line is applied again with Apply. Junctions of other roads that met either line keep meeting the joined line (they are found from where the roads lie when it is applied). The command is refused with the reason when the lines are of different kinds, no ends meet, several lines meet (choose in the Item panel), another road has a junction at the weld, a wall or pole line is tied to either road (or either is tied itself: take the tie off first), or the joined line would have more points than a line may.
-all the stage's road lines together; a road line with no road yet (under two points) waits and is said to have been left out.
-Where a secondary road **meets or crosses** the main road (or another secondary road) a **junction** is made: the roads end at lines across them a little before the place and one middle piece is laid between those lines (see *How a junction is laid* below), so the faces of the roads and of the middle share their corner points (no step, no seam), the main road's route is unchanged, and no place has two roads over it (road over sidewalk and kerb over verge over ground, and the road that goes on over the one that ends). A secondary road **ends on another** by having its last point on that road (the road is then taken on to the other's middle), and **crosses** it by going over it (a crossroads). A road that ends on another is laid exactly like one that starts on it: the **Kerb radius (m)** of its end point (the road's own Kerb radius until the point has one, 0 for sharp corners) rounds the corners at its mouth, at any angle (between two roads that part slowly the middle reaches out to where they have parted, up to 400 m), and a road may leave a road and come back to end on it. The **kerb and the sidewalk keep their height and turn the corner** beside the corner's arc, the verge beyond them; where only one of two roads next to each other has a sidewalk, the sidewalk and its kerb go round the corner and narrow to nothing at the other road's edge (the mouth of a side road without sidewalks has the main road's sidewalk round both its corners). The pictures round a corner are laid as along the straight stretches, each strip showing its own road's picture run round. A secondary road's heights meet the main road's where they join (on the main road's surface, see *A junction on a slope*): its own points may fix other heights further away.
-
-#### A junction on a slope
-
-A road that goes on may climb or fall at a junction at any grade: the road is level across, so its surface at a place beside it is its own height at the way along it that the place is at. The road that ends there gives way to that surface over the **Junction blend**, and every corner of the junction's middle is on the roads' one surface (a kerb, a sidewalk and a verge as far above the road's edge as the roads have them), so the faces share their corner points with no step, crack or dip. The road may be at any height over or under the flat ground there: the land hangs from the roads' edges as the junction lays them. Where a road climbs steeply out of a junction (a quarter and more), the verge inside the corner is steeper than the road, as its line is shorter than the road's edge.
-
-#### Attaching a road's end to another road
-
-The start or end of a road line can be **attached** to another road line (the Item panel of the road line: *Attach the start to Road line N* / *Attach the end to ...* for each road within 12 m of the end, and for an attached end the **Anchor point** and *Metres from the point*, and **Detach**). The end is anchored to a point of that road (the nearest one at or before the place, or exactly that point when you attach within half a metre of it) and a way along the road from it; it lies exactly on the middle of the road there, **at its height there** (a worked-out height, not one you fixed). It follows the road whenever it is moved, reshaped, given other heights or undone, in the same step, and above all it follows its anchor point: move the point and the end goes with it, at the same distance along the road (an end attached right on a point stays exactly on it). Points put into the road, taken out of it or turned round (the race direction reversed) keep the end on the same point; if the point itself is taken away the end is anchored to the nearest point left, where it is. Changing the anchor point number keeps the end where it is. Both ends of one line may be attached, to the same road or to two. An attached end is not moved, lifted or taken away on its own (the refusal says to Detach first); **Detach** lets it go where it is, as a point of its own. A road that has another attached to it cannot be taken away, and attached lines cannot be joined (detach first); attachments that go round in a ring are refused, and so is a way beyond the end of the road (shorter after you changed it: move it in). The attached road keeps its other points and heights; the junction it makes is as any other. The attachment is kept in the lines file (`attach` on the end point).
-
-#### Junctions close together
-
-Real streets have junctions a few tens of metres apart, and the editor lays them so. A junction's middle reaches along each road as far as its corners need (the other road's half width and bands, and the corner's arc), and two junctions near each other on a road **share the road between them**: neither's end line lies further than half way to the other, a corner's radius is made smaller where its arc has no room (down to a sharp corner), and the land between them is laid as beside any road. Junctions too near for even sharp corners are refused, with the place and the reason (a road's end line would lie inside the middle, or too near it for its corner): move one of them. Roads that do not meet are laid beside each other; where their ground or verges lie on each other the earlier road's stays.
-
-A junction is **never refused for its shape**. Where its middle cannot be laid (the roads' edges would part too far out, more than 400 m along them, as for roads that run side by side; a road is too short for its end line to be clear of the other roads, as for a fork's side road that ends before its edges and bands have left the road's: the Junctions palette makes it long enough; or the middle's faces would fold over one another, as where a fork's side road leaves the inside of a bend tighter than the side road is wide) the junction is **laid with no middle piece**: its roads are cut to one another as they lie, with sharp corners and no kerb arcs, and a warning at the place says so and what would let the middle be laid (a longer side road, a wider angle or a smaller kerb radius). A square corner that turns more than the most (137 degrees) is built too, its outer wedge kept within 80 m of the corner and the rest filled with ground, and warned of. A junction where a road climbs or falls very steeply may leave steep faces the Gaps view shows (ease the heights). A junction is built, and told by a warning, when it leaves gaps in the ground,
-or when a road **runs along** another without a junction. The
-preview shows the whole stage's roads together. What was done by hand on the stage is kept across Apply as it is for one road.
-
-Settings: the **road's half width** (2 to 10 m), the **verge** (0.5 to 10 m), the **spacing of the splits** (at least 100 m). A point of the main road may also be a **split** of its own: the **Split here** checkbox in the Item panel and in the point box (not on the line's two ends) makes the chosen point a timed place, kept besides the spaced ones. The spacing fills the road around the placed splits: a spaced split nearer than 100 m to a placed one is left out. A placed split nearer than 100 m to the start, the finish or another placed split is refused, saying how many metres to move it, and so is a stage with more than 16 timed places (the start, the splits and the finish). The mark is saved with the point (`split = true` in `lines.toml`; a file without it has none). The road between the first and last
-point is 64 m to 32 km long (the checkpoints a stage holds); a secondary road has no length of its own to keep, only what the course can hold: the game keeps at most about 40000 cuts across one road (a cut every 8 m at the most, so about 320 km) and 524287 faces in all. A road that would need more is refused at once, before it is worked out, naming the road and what it needs (`... km long: it needs at least <n> cuts across it ...` for one road, `the stage's roads are too long together ...` for all of them). Every point of a line must lie inside the stage's world box, 32 km from the origin on either axis (a click or a drag is held inside it; a file with a point outside is refused: `... is outside the stage's world box`). The roads are built on a thread of their own: Apply of a road shows a window "Building the road" with how far it has come and a Cancel button (Escape cancels too; nothing is applied then), and the road line's preview is built in the background while the panel shows the percentage and the last picture stays. A line that **bends with a radius smaller than the road's half width plus its verge (about 10 m for the defaults)**, or **comes within about twice that of another part of itself** (a hairpin's two arms need
-about 20 m between them, a crossing too) is built, and told by a warning at the place (the verge is narrowed there and the ground is none; a road that crosses itself has faces on faces). Applying is refused, naming the line and the place, when the splits would be more than the game's timed places allow, when the route is wider than the
-map's 19 km, or when the course would hold more faces than the game does. A stage has one **main road** and any number of **secondary roads** (below). Road lines are only for stages made with New
-stage (the stage's file says so): on a stage of the game, or a copy of one, the road line is refused with the reason, and fences and poles are used there.
-The maths is the same on every machine, so a line makes the same stage everywhere (and replays and network races agree). Apply keeps the stage's **hand work** (next paragraph) and is **one undo
-step**: Ctrl+Z gives back the stage as it was before the Apply, with all its edits and the lines as they were, and further Ctrl+Z undo the edits made before the Apply one by one, as if it had not been made; Ctrl+Y does them again and then the Apply (with the edits made after it). A step made after an Apply was taken back ends its Ctrl+Y, as any new step does. The
-stages kept for this take memory (each is a whole stage with its history of edits): the editor keeps up to 256 MB of them and then lets the oldest go, saying in the message line and in
-the road line's panel how many Applies can no longer be taken back; the Apply just made can always be taken back. In a course a mod's program builds a road line is not applied (it is refused), so there undo is the mode's document's alone. The
-line stays, so change it and Apply again. **The other lines are built again** on the new ground by the same Apply (walls, fences, poles, streams): in the order they were last built on the stage before (a line built after another can stand on what it made, a fence on a stream's banks), then those never built, so the stage is as building them again by hand would make it; they are part of the Apply's one undo step. A line that no longer builds there (its ground is gone, say) is not lost: it stays a line, unbuilt, and the message names it with the reason in red ("NOT BUILT AGAIN, kept as lines: ..."), also in the Messages window. Save keeps the line with the stage
-(`stage_lines`) and writes `map.sq` beside the course.
-
-#### Hand work kept by Apply
-
-What was done to the stage by hand is found by comparing the stage with what the road lines laid at its last Apply (face by face, by the place of its
-corners seen from above, so it holds for a stage saved and opened again), and laid on the new stage. What was laid is kept with the stage (`stage_lines/<stage>/lines.laid`,
-written with `lines.base` and `lines.toml`), so a new version of the editor, whose builder lays a junction or a picture turn differently, never turns the faces the
-old builder made into your hand work: only what you changed since is carried. A stage whose roads were laid always has it; an Apply on a stage whose roads were laid before and that has none (a stage saved by an editor from before it was kept) is refused with "this stage's lines have no record of what they laid; make the lines again":
-
-- **Objects** put with New object stand at the same x and z on the new ground, keeping their turn and their height above it.
-- **Faces and walls made by hand** are kept; a corner that stood on the old ground stands on the new ground's height at its place, the other corners (the top of a wall) stay as they were.
-- **Looks**: a face's picture, the picture over it, its opacity and its light, changed by hand, are given to the new face with the same corners, else to the new faces of the same
-  look whose middle is inside it, else to the one under its middle. Faces taken away (or hidden by being taken away) are taken away from the new stage in the same way.
-- Moved corners count as faces taken away and faces put; the heights of the ground sculpted are carried (see Sculpt).
-
-What cannot be placed is **counted in red under the road line's settings**, with the list under "The hand work not placed", and told in the message, never dropped silently: a change of look or a removal where the new road
-now runs (no face of that look is there), an object or a face standing where the new road or the edge of the ground is (these are kept where they were). The **Forget these** button
-takes the ones kept where they were out of the stage (one undo step) and clears the list. The first Apply of a stage built before the junctions were laid as middles lays them anew: a look given by hand to a face of an old junction is put on the new faces of that look whose middle lies inside the old face (else on the one under its middle), and what finds no such face is listed as not placed. The heights of
-the road and verge themselves are the new line's. A stage whose lines have no record of what they laid (a stage saved by an older editor) is refused ("this stage's lines have no record of what they laid; make the lines again"): nothing is changed.
-
-#### Lay the stage again from the lines
-
-The main road's panel has the button **Lay the stage again from the lines**: the whole stage is laid from its road lines alone, as a first Apply lays it, and its other lines (walls, poles, streams) are built again on it. Nothing done by hand since is kept (sculpted ground, faces and objects put, looks changed, faces taken away), and the record of what the lines laid (`lines.laid`) is made afresh, so it also mends a stage whose record is lost or holds faces of an older builder that later Applies kept carrying as if they were hand work. When there is hand work it would leave out, it asks first and lists it (each piece with its place, and the points of sculpted ground); a stage with no record says that its hand work cannot be told and is all left out. It is one step: Ctrl+Z takes it back. The faces the builder laid are the record's, never hand work.
-
-#### Lines and "Save the stage"
-
-A stage of a mod saved whole keeps its lines: beside the stage the mod gets `stage_lines/<stage>/lines.base`
-(the course as it was without what the lines made, the faces they cut put back) and `lines.toml` (a first line with the check number of
-the stage's course file, then the edit list over `lines.base` that adds what the lines made, takes away what they cut and holds the lines).
-Opening the stage applies the list to `lines.base`, which is the state the editor was in, so the lines can be edited and applied again;
-if the stage's course is not the file the pair was made for (another tool changed it), the lines are not opened and the Item panel says so.
-
-#### Kerb radius and junction blend (per end)
-
-The Point tab of the first and of the last point of a road line has two fields (undoable, saved with the point); each end of the road has its own. **Kerb radius (m, a secondary road's ends)** is the radius of the kerbs round the corners where this end of the road meets another road: 0 is a sharp corner (built properly, with no arc), the default is 3 m, and the most is 60 m (about the widest sweep a road's edges can bound). A radius the roads' edges have no room for at a junction is made smaller (its arc reaches at most 8 m along an edge, and no further than the road's end line), down to a sharp corner. **Junction blend (m)** (1 to 60, 8 m at first) is the length over which the road gives way, at that end, to the level of a stronger road it meets, and (the longer of the road's two ends) the stretch beyond a junction's middle that is laid again with it and the room kept between two near junctions on a bent road.
-
-#### How a junction is laid
-
-Apply lays every road first as if it were alone and then lays each place where roads meet again.
-
-**Each road ends at a line across it** (one of its own cuts, a little before the junction: past the places where the roads' edges and the corners' arcs meet, the edges followed along each road as it bends, not drawn straight on from the place they meet) **and one middle piece fills the space between the end lines.** Each arm of the middle follows its road from the end line in, so a junction on a bend, a fork on the inside of a bend or a crossing where a road bends just past it has its arms bent as the roads are. The middle is a small regular mesh: rows across each arm from its end line inwards (no longer than the road's own tiles, 8 m at the most), a core between the arms, and beside them the strips of the kerb, the sidewalk and the verge round each corner; a face is four-cornered wherever its two sides step alike and three-cornered where one side has more corners than the other. Its rim has exactly the corners of the roads' end lines, and the corners of the ground beside it that lie within 15 cm of the rim are put on it (on a corner of the rim where one is that near), so there is no crack and no gap between the middle, the roads and the land; a corner of the rim within 5 cm of a corner of the ground that cannot move (one the faces outside the patch share), or of a side of a face of ground, is put on it, so no face too thin to see is left between them.
-
-**Corners.** Each corner between two arms next to each other is rounded by the kerb radius: the radius of the road that ends there (its end point's own **corner** first, else the road's **Kerb radius**), the larger of two that end there, a road that crosses by its first point's **corner** (sharp when it has none), a square corner that roads leave by its own. The arc reaches at most 8 m along an edge (the radius is made smaller where it would reach further), and a corner whose radius would be under 0.3 m, or whose arc would reach under 0.75 m along the edges, is sharp; two arms in line (the road that goes on through a T) have a straight side and no corner. The kerb, the sidewalk and the verge go round the corner beside the arc, each of their lines by an arc of its own where it has the room for one and turning in one point where it has not; between two roads that part slowly (a fork) the band is laid across the gore from the one road's side to the other's, its picture running along the gore from the place its outer line turns as a strip's runs along a road (as wide a part of the picture as the band is wide, never one line of it drawn over a face). A band only one of the two arms has (a sidewalk on one road only) goes round the corner and narrows to nothing there, its kerb coming down with it: over the last 1.5 m of the corner's arc where the bands have arcs of their own, along the first 1.5 m of the other road's edge where the corner is sharp or too tight for them (the kerb's end is a short ramp). Where the two roads stand far apart in height at the corner (more than a tenth of the distance between their edges), the band keeps its width along its own road and ends over the last 1.5 m before the corner (the band of the road after the corner begins over its first 1.5 m), as a band that ends round a corner does: round such a corner it would be squeezed into a steep bank, and narrowed along a whole long arm its kerb would stand as steep as a wall.
-
-**Heights.** Every corner of the road's surface in the middle is on the roads' one surface (the level the roads give the place, a road giving way to a stronger one over the **Junction blend**), and a corner of a kerb, a sidewalk or a verge stands as far above the road's edge beside it as its line stands at the arms' end lines, turning from the one arm's measure to the other's round the corner: a sidewalk does not dip at a junction, and a road may climb or fall through one at any grade.
-
-**Pictures.** An arm's faces show the arm's road picture as the road lays it, carried on from the end line along the road as it bends; a face shows at most one copy of a picture (the game repeats none), so a face longer or wider than the picture is cut in two and neither half is drawn out. The core is of the **surface most of the arms have** at their end lines (tarmac, gravel, mud or snow, as the car feels it: the surface the texture's own record gives, and for a texture of mixed quarters the one most of its quarters are), and shows the picture **most of the arms of that surface have** (each arm counts once, so a road that goes on through counts twice, and the two arms of a road whose section changes at the junction count each with the picture on its own side; the pieces of a road run are one picture, whichever piece an end line falls on). Where as many arms have one surface as another, or one picture as another, the surface or picture of the road the place is told runs through (your choice in the Road network box, see [Which road runs through a junction](#which-road-runs-through-a-junction)) is taken first, then the main road's, then the wider road's, then that of the road that goes on through the place (the first in the claim order there), then the lower line number's. So three tarmac roads meeting a gravel one have a tarmac middle even when the three are three different tarmacs, two tarmac and two gravel arms take the surface of the road you told the place runs through (else the main road's), and a gravel road that goes on through with one tarmac side road a gravel one. The faces of the arms of another picture show the core's picture over their own, whole where they touch the core and none at their end line, so each blends into it along its arm (a gravel road that ends on tarmac fades into it); an arm of the core's picture keeps its own. The strips of the kerb, the sidewalk and the verge show their own arm's pictures run round the corner; where the two arms of a corner have a band in two pictures, the half of the strip of the arm whose picture fewer of the junction's arms have in that band (on a tie, the weaker road's, by the same order) shows the other picture over its own, none at its end line and whole where the halves meet, so the band turns from the one to the other round the corner instead of ending in a straight line.
-
-**Where it cannot be laid.** A middle whose faces would fold over one another or overlap, whose end line would lie inside it, or whose roads' edges part more than 400 m out is tried again from end lines up to three cuts further out; if it still cannot be laid, the junction is laid without a middle (the roads round it as below, cut to one another as they lie) and a warning at its place gives the reason: a longer side road, a wider angle or a smaller kerb radius lets the middle be laid.
-
-**The roads round the middle.** Where the faces of two roads that meet lie on one another outside the middle (their verges and ground), and for the road's **Junction blend** beyond them, the faces of the stretch are taken out and made again together as one patch. Every tile of the patch is a region of the plan; a place is laid with the strongest tile over it (a road over a sidewalk or kerb over a verge over ground, and of two of one kind the road that comes first in the claim order: the main road, then a road that goes on through the place, then a road that ends there, then the older line; the road network overlay shows the order), and the places of a tile that no stronger tile covers are cut into faces by an exact planar map (whole numbers on the course's own grid, so the same roads make the same bytes on every machine), every face sharing its corners with every face beside it, and every corner having **one height**, that of what it is a corner of (the roads' own level where a road's face has it, giving way to the level of the road it meets over the blend; lifted by the kerb where only a sidewalk's or a verge's faces have it, and part of the way up where a kerb's do; the ground hanging from the edge of every road whose ground reaches it, and a corner of the ground that none reaches lying between the corners round it), so two corners a few millimetres apart on either side of a kerb never take one another's height, and corners of different lifts are made one only where no kerb's face has either of them (the lower height stays: a sidewalk's tip a hand from a road's edge comes down to it). On the inside of a square corner of a climbing road the level turns with the place round the corner (the mean of both legs' on the line that halves it), with no step where the legs' levels meet (the level turns between the two places of the road's middle nearest the place, one on either leg). So there is no crack and no step in the road, verge, sidewalk and kerb at a junction at any angle, any grade or any height, and a fork of a few degrees is laid like a T. The road that comes first keeps its faces (they are split only where another road's edge ends on theirs, so that no corner lies on an edge), the others are cut to what is left, and a cut across a road that lies within 30 % of a tile of the place where a stronger road's edge crosses its middle is moved onto it.
-
-**A face that is a part of a tile shows its part of the tile's picture** (it carries its own picture corners, so the stage is saved in the extended format; see [Course files](Course-files)): the road's picture runs on through the junction as if nothing were cut, with no squeeze, shear or mirror and no texture of its own for the cut. A tile whose cut the junction moved (to meet another road's edge) and so is shorter than the road's other tiles shows the part of the picture its length has, not the whole picture squeezed into it (short tiles one after another carry the picture on while it lasts); a square corner's wedge shows its leg's picture from the corner's row on (ahead of the corner as a new tile would, behind it ending where the next leg's first tile begins) at the road's tile length; a face's picture never runs past the picture's end (the game shows no repeat there, only the edge drawn out), and a wedge that reaches further than its leg's picture lasts (a wide band's on the outside of a sharp square corner) shows the picture evenly over each of its faces instead of its end drawn out. The verge's, sidewalk's and kerb's pictures of a road's sections are cut to their part the same way.
-
-**The ground, and the picture over a face, are cut by their pictures too**: a piece of a ground tile shows its part of the tile's picture (a tile of ground that a junction's cut made short shows the part its length has; a piece of ground that is no part of a tile, a square corner's wedge or the fill of a notch, shows the picture evenly over an 8 m square along the tile it takes its look from, whatever its shape, and so does a tile of ground in a patch that is a slice of a fan, on the inside of a road's corner, one of its ends along the road under half the other, a tile of ground that narrows across to under half its width at one end, and a piece of ground that reaches more than 20 cm off its tile, a sliver given to it from beside), and a face with a picture over its own (a sidewalk's fade sheet) shows its part of both, the fade following the place it stands for.
-
-**The land hangs from the roads' edges as the junction lays them**: beside a junction the land at a road's edge has the height the junction gives the end of the verge there, not the height the road would have alone (the two differ over the blend where a road gives way to a stronger one, and on the inside of a square corner of a climbing road, where the level turns from one leg's to the other's), so the ground in the gore between two roads, or between the legs of a square corner, has no thin steep face stepping up or down to a verge, and the Gaps view shows no open edge there.
-
-**The ground's faces meet at their corners**: where the ground of one road lies along the edge of another's without sharing its points (a crossing road's ground along the outer edge of the main road's ground, whose cuts have their points on that edge), its faces are cut at those points, at every **Land face size**, so the land, which is no plane on a slope, has no crack along the edge; at the finer sizes a face of ground is never cut along a verge, a face with one corner told by two points a hair apart is cut as the triangle it shows, and a face half of which is a sliver is left whole, so no point is added on the edge of a face that is not cut there.
-
-**No face is drawn turned over**: a face of a road's own ground bent in at a corner (on the inside of a bend, where the road's edge turns more than the ground's rim) is told from its next corner on, so the two triangles the game draws it as both lie inside it, and it shows its picture as before. An upright kerb (90 degrees) is laid leaning 5 degrees (1.3 cm for a 15 cm kerb), as it needs a width in the plan.
-
-**Evenly shaped faces**: where the cuts leave badly shaped faces (a corner under 12 degrees, a four-cornered face with a corner over 168 degrees, or one more than 8 times as long as it is wide), the place is laid again: points are added inside the ground, the road and the verge (and on an edge between two pieces of ground), a short edge of ground is merged away where its end lies inside the ground, and the faces are paired again into four-cornered ones, the best-shaped pairs first; no corner of a road, kerb, verge or sidewalk moves, the land keeps its height within a centimetre and the road's surface within 5 mm, and the faces grow in number by a few per cent. A verge face that stands steeply up (a corner more than 30 cm above or below the edge across from it, and steeper than 1 in 2 from it) is laid across the other diagonal of a pair of its faces where that is less steep.
-
-Lines tied to a road (walls, poles) are cut where a junction's middle and its patch meet it. (Left as they are: a few thin faces, under 3 degrees, at some junctions; corners within 5 cm of one another are made one; a face under 5 cm wide or under 3 degrees is given to the face of its own band beside it where there is one (across its longest edge, else its second longest), one under 5 mm high to the face beside it of any band but a kerb's; a corner that the cutting leaves on an outline within a few units of the grid of the straight line between its neighbours is none, so the faces beside it are not cut again through it; where the rim of the ground turns inwards by 45 degrees or more between two edges of under 10 m (the end of a road's ground against the slanting end of a square corner's) the triangle is filled with ground; the thin strip a square corner's two legs leave between their ground cuts is filled, corners of the roads' own faces within 15 cm of one another are joined; the pieces of a face over 30 m are cut by lines between its corners.) A **square junction corner** is laid as two legs with a straight cut each and a wedge on the outer side that carries each leg on to the line that halves the corner (the outer edge is square; the inside is rounded by the corner's kerb radius, by the junction's middle: a corner no other road leaves is a junction of the road's two legs); a ford that lies in a junction is built and warned of (the junction is laid on the roads' surface, which has no ford's dip). Roads that do not meet are laid beside each other as before.
+A stream line is saved and kept like the other lines (the edit list's `[[line]]` with `kind = "stream"`: its points and settings, the faces it made and the faces it cut). It is listed in the outliner (F4) as "Stream line N". When a road line is applied the stage is built again and the stream is built again on the new ground. A face of it edited by hand is kept and flagged in red when it is built again.
 
 ### Presets a mod ships
 
-A mod may hold a file `presets.toml` at its top, with wall looks, road looks and stream looks for the editor: they are listed in the Wall looks, Road looks and Stream looks sections under the mod's name ("From the mod ..."), beside *Ready-made* and *Yours*, while the mod is in force, and are laid like any other (a picture the mod adds goes by its id, `added:<mod>/<picture>`, so a mod's looks can use its own pictures; the stage a look is laid in gets a copy of each picture, and a game stage is refused, naming the mod). The file is written as the players' preset files are (a `[[wall]]` is a wall look's `[[preset]]`, a `[[road]]` a road look's, a `[[stream]]` a stream look as in `var/rc2k_stream_presets.toml`: its `[[look]]`), with `format = 1`; it changes nothing in play (it is left out of the mod's fingerprint). A mod is not trusted: the file is read within limits, at most 256 KB and 64 looks of each kind, and a file that is damaged, too large, has a look that cannot be laid or names a stage's own picture is left out whole and said under the mod's name with the reason.
+A mod may hold a file `presets.toml` at its top, with wall looks, road looks and stream looks for the editor.
+
+- While the mod is in force, they are listed in the Wall looks, Road looks and Stream looks sections under the mod's name ("From the mod ..."), beside *Ready-made* and *Yours*, and are laid like any other.
+- A picture the mod adds goes by its id, `added:<mod>/<picture>`, so a mod's looks can use its own pictures. The stage a look is laid in gets a copy of each picture; a stage of the game is refused, naming the mod.
+- The file changes nothing in play: it is left out of the mod's fingerprint.
+
+The file has `format = 1` and is written as the players' own files are:
+
+| In `presets.toml` | Is written as |
+| --- | --- |
+| `[[wall]]` | A wall look's `[[preset]]` (see [The file of your looks](#the-file-of-your-looks)). |
+| `[[road]]` | A road look's `[[preset]]` (see [Road presets](Stage-editor-roads#road-presets)). |
+| `[[stream]]` | A stream look's `[[look]]` (see [Stream looks](#stream-looks)). |
+
+A mod is not trusted, so the file is read within limits: 256 KB at most, and 64 looks of each kind. A file that is damaged, too large, has a look that cannot be laid, or names a stage's own picture is left out whole, and named under the mod's name with the reason.
 
 <!-- example: mod_presets -->
 ```toml
@@ -587,39 +501,3 @@ water = [{ texture = "added:sample_mod/water" }]
 bed = [{ texture = "added:sample_mod/water" }]
 banks = [{ texture = "added:sample_mod/turf" }, { texture = "game:5824" }]
 ```
-
-### The box at the chosen point
-
-Choose **one point** of a road line (the Lines tool) and a small **label** ("Point 3 of Road line 1 (F2: its numbers)") shows **beside the point in the view**; press **F2** (or the **Point box (F2)** button of the Item panel's Point tab) and it opens into a box with the fields. The folded label takes no clicks at all: a click on it is a click on the road under it. It is collapsed at first so that it does not pop up each time a point is placed The box follows the point as the view moves. It holds the fields that belong to a road point, so that they are at hand where the point is and not in a panel at the other side of the screen:
-
-- **Height**: the road's height at the point (a **Free** button next to it lets a fixed height go). Typing one fixes the height there, as the Item panel's Fixed height does. With a fixed height, **Part of the road's long slope** (off: a bump here only) and, for a bump, **Reach before (m)** and **Reach after (m)** (see Heights).
-- **Bend radius**: 0 for none. At a point that is a square junction corner, and on the first point of a side road, the field is the **Kerb radius** instead (the radius of the corner's inside, or of the corners at the side road's mouth). A line's end points have no bend radius; at either end of a secondary road the field is the **Kerb radius (m)** of the kerbs where the road meets another road (3 m until set), and at either end of any road the **Junction blend (m)** follows it (8 m until set).
-- **Road width**: the whole width of the road from the point on. It is the road's half width of the section that starts at the point (typing a width at a point where no section starts **starts one** there, as the road is just before it; the half width is kept between 2 and 10 m, so the width between 4 and 20 m, as the section's field in the Item panel is built).
-
-Each of these is **one slider** over the range the road allows (a height from -20 to 100 m, a radius to 100 m, a width over the widths a road can have; the bend radius slider rests at the road's least radius as the Item panel's does) that also takes a typed number, shown with its unit ("12.50 m"): drag it and the value is set when it is let go, or Ctrl+click it (or reach it with Tab) and type, and Enter or Tab sets it; each is one step for Ctrl+Z. Under the fields it says how far along the road the point is.
-
-**Tab** goes to the next field, **Enter** sets the typed value (so does leaving the field with a click), **Escape** gives the typing up, and **F2** puts the cursor in the first field without the mouse. Every typed value is kept to the limits the Item panel's fields keep (a height to a thousand kilometres, a radius never below 0, the width as above); a bend radius under the road's least is refused when the road is built, as it is from the panel. The box stands **across the road** from the point (below or above it where the road runs across the view, beside it where the road runs up the view), away from the road ahead of the point, and stays inside the part of the view the Item panel and the status bar leave free. A refusal is not repeated in the box: it is in the status line, ringed in the view, and, for a road line, in the Item panel. The x folds the box back into its tab. Whether it is open or a tab is remembered between sessions (`point_box_open` in the [interface settings](Stage-editor-windows#size-of-the-interface-and-compact-mode)), and it stays as it was from point to point. The panel's fields and the status line's numbers stay as they were. The box is the same in every stage the Lines tool is up in, a stage of a mod made with New stage as the others.
-
-**Forks (a side road at a shallow angle).** A side road that starts on (or ends on) another road at a shallow angle, from **5 degrees** up, is laid as every junction is: the two roads end at lines across them past the place where their edges, kerbs, sidewalks and verges part, and the middle between those lines is the shared carriageway that **widens** as the side road leaves, with the **gore** (the wedge of verge between the roads) ending in a nose rounded by the kerb radius where there is room, and the bands laid across the gore from the one road's side to the other's. The side road must run on past the place where the roads part (for two roads 8 m wide with 4 m verges at 15 degrees, about 90 m): a shorter one is refused. A fork's side road should leave on the **outside** of a road that bends. The **Fork** button of the Junctions palette starts a side road at 15 degrees from the road's direction at the point, long enough for its roads' widths (see *The Junctions palette*).
-
-**Junctions on a bent road.** A road that curves through a junction **keeps its curve across the middle**: the roads are laid as drawn up to their end lines, the middle is worked out between the end lines, and then its corners are moved onto the roads as they are laid (the edges and the bands of each arm lie on the laid road's own, the corners' arcs and the core move with them), so the road's edges do not straighten and the ground beside the middle meets it. On a tight bend (a radius of a few tens of metres) the end lines stand aslant and the middle is tried from lines further out; where it still cannot be laid the junction is laid without a middle and warned of at its place.
-
-### Which road runs through a junction
-
-Where two side roads cross, the older line (the lower number) runs through and the other is laid as its arm, unless the place is told otherwise: switch on the View section's *Road network* box, click the place and choose the road that runs through in the box that opens ([Stage editor windows](Stage-editor-windows#road-network)). The choice is kept with the lines, is one undo step and takes effect at the next Apply. The main road always runs through its places, and a road that ends at a place cannot run through it.
-
-### The Junctions palette
-
-The **Junctions** row (a fold-out row of the Item panel's Point tab, shown while a point of a road line is chosen; open or folded as you left it) has four things to place on the chosen point of the road line, which must be **between the road's ends**. (A bend is not one of them: give the point a **Bend radius** in the box beside it or the Item panel.)
-
-**Left and Right** are the sides of the road **as you drive along the line in the order of its points**, from point 1 towards its last point (the row says so with the line's last point's number). While the row is open, two arrows are drawn on the road at the chosen point, in every view: a **green** one along the road the way the line runs, its tip marked "towards point N", and an **orange** one to the chosen side, marked "Left" or "Right"; they are drawn bolder while a junction button or a side is hovered. (The way the line runs is the one "Reverse the race direction" turns round on the main road.)
-
-
-- **T**: a side road leaves the point. On a road that goes straight through it (the point turns it less than 15 degrees) the side road leaves square to the road on the side chosen under the buttons (**Left** or **Right**, see above); on a road that turns at the point the point becomes a **square corner** and the side road goes straight on, the T of a road that turns.
-- **Fork**: a side road peels off the road at 15 degrees from the road's direction at the point (halfway between its directions in and out over the junction), on the side chosen under the buttons (see *Forks* below). It also goes on a road that turns: up to **25 degrees** over the junction with the side road on the **outside** of the turn, up to **8 degrees** with it on the **inside** (the road turns towards the side road there: it would cross the side road's straight start or leave no room for the kerb's arc, and from 20 degrees the side road would leave on the far side of the road going on). The turn is the road's as it is laid, which curves through its points: a road drawn with points 40 m apart that turns 45 degrees at the point turns about 23 over the junction. A sharper turn is refused with the turn named and what to do: move a neighbouring point to ease the turn, choose the other side, or place a T. The side road is made long enough to run past the place where it is clear of the road (40 m at the least). On a road that turns 20 degrees or more over the junction a fork may leave a few gaps in the ground, each told by a warning.
-- **Crossroads**: side roads on both sides of the point, square to the road's direction there (halfway between its directions in and out), so a crossroads also goes on a road that turns: up to 45 degrees over the junction. A sharper turn is refused with the turn named: move a neighbouring point to ease it, or place a T, which takes a turn as a square corner.
-
-What a junction measures: a **corner** (the T of a road that turns, a square corner) is the point's own turn, from the point before it to the one after; the **direction** the side roads of a T, a fork or a crossroads leave in, and the turn a fork and a crossroads allow, are the road's over the junction's own extent (its half width, its verge and its kerb radius either side of the point, 11 m for a road as it starts) along the road's centre line as it is laid, so points drawn close together along a curve count the curve, a road drawn with points far apart counts the curve it makes through them (not the corner its points make), and a turn beyond the junction does not count.
-- **Square corner**: the road turns at the point with a square outer corner; the **Kerb radius** field of the row rounds its inside.
-
-A side road starts with its first point at the junction, **attached** to the road's point there (it stays on the point when the point is moved and takes the road's height there; see *Attaching a road's end to another road*; its kerb radius is the field of the row), and one more point 40 m away with no height of its own (the side road runs level from the junction to it until a point fixes a height), and that point is **chosen**. It starts with the **section the road has at the point** (its road and verge pictures, widths, sidewalks, turns and fades; a road with no section there gives none, and its own settings hold), so it looks as the road it leaves does there; its own sections change it further on, as on any road (before, it took the road's own settings, not the section's: a different picture, and no verge where the section had one). The point is chosen: drag it to lead the side road where it should go (the box beside it takes its fields), click the ground to add points. One press is one step: Ctrl+Z takes the whole junction back. A button that cannot be used is **greyed**, and hovering it says why, in the box beside the point too: the roads would meet at less than the 40 degrees a wedge needs (a turn so sharp that two legs of the road are closer than that), a crossroads where the road turns more than 45 degrees, a fork beyond the turn it allows on that side (25 degrees outside, 8 inside), a square corner where it does not, a point at an end, another road that starts or ends at the point already. What only the builder can tell (a point of the road too near the junction for the road to be made straight to it, a road with no room for the corner) is shown by the **preview**: the reason is written in red in the box at the point before Apply. The junction itself is laid as ever (the square corner, the side road and the junction's middle: see "A square junction corner (a T)" above); the palette only sets the point's corner and the side roads' first points, and **Start a side road here** and the **Square junction corner** checkbox in the Item panel keep doing the same one at a time. (The palette places with a click; it does not take a thing dragged onto the point.)

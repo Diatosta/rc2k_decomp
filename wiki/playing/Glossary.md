@@ -113,7 +113,7 @@ the game; both are listed.
 | refused | Not accepted by the checks: the whole mod is off, with a reason. |
 | variant | A folder of a mod whose files are used while a setting of the mod has a value. |
 | stage of a mod | A folder `stages/<id>/` with a course of its own, driven as one of the game's stages (its base). |
-| edit list | A file of changes to one of the game's stages: faces taken away, points moved, faces and objects added. |
+| edit list | A file of changes to one of the game's stages: faces deleted, points moved, faces and objects added. |
 | section | A stretch of a stage with its own look and its own time. |
 | look file | The settings of a section: sky, light, fog, weather (`<name>.look`). |
 | asset pack | A mod of added models and pictures for stages to use. |
@@ -135,9 +135,9 @@ the game; both are listed.
 | Item panel | The window at the editor's right: what is picked, or the line being edited, with its settings ([windows](Stage-editor-windows#the-item-panel)). |
 | line | Points laid on the ground that a wall, a row of poles, a stream or a road is built along ([lines](Stage-editor-lines#lines)). |
 | Apply | The button that builds what a line describes; it replaces what the line made before, as one step of undo. |
-| road line | A line that is the middle of a road. A stage's first road line is its main road: the route, the cameras and the map are its ([the road line](Stage-editor-lines#the-road-line)). |
+| road line | A line that is the middle of a road. A stage's first road line is its main road: the route, the cameras and the map are its ([the road line](Stage-editor-roads#the-road-line)). |
 | verge | The strip of ground along each side of a road, between the road's edge and the land beyond. |
-| hand work | Faces changed by hand after a line made them; Apply keeps them ([hand work](Stage-editor-lines#hand-work-kept-by-apply)). |
+| hand work | Faces changed by hand after a line made them; Apply keeps them ([hand work](Stage-editor-roads#hand-work-kept-by-apply)). |
 | base stage | The game's stage that a mod's stage is driven as: its texts, map, weather and class times ([Stages of a mod](Mod-stages)). |
 
 ## Sound

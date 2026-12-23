@@ -32,7 +32,7 @@ a part that varies, the part is written between `<` and `>`.
 | Message | Cause and fix |
 | --- | --- |
 | `mod.toml cannot be read: <reason>` | There is no `mod.toml` at the top of the folder (the reason is the system's, for example `No such file or directory (os error 2)`), or at the top of the zip (`<zip path> holds no such file`: a zip made of a folder holds the folder, not the files; zip the folder's content), or it is not UTF-8 text (`it is not UTF-8 text`). |
-| `mod.toml: <TOML message>` | The file is not valid TOML, a key is missing, or a key is not one the game knows. The words are the TOML reader's, for example `unknown field` with the key's name, or `missing field` with it. `id`, `name`, `version` and `author` are needed. An unknown key refuses the whole mod, so a mod written for a later game is never half read. Remove or correct the key. `hud_inputs` in a `[[programs]]` table is one: the inputs of a HUD piece are the program's to say, not the manifest's ([Interface programs](Program-interface#hud-pieces)). |
+| `mod.toml: <TOML message>` | The file is not valid TOML, a key is missing, or a key is not one the game knows. The words are the TOML reader's, for example `unknown field` with the key's name, or `missing field` with it. `id`, `name`, `version` and `author` are needed. An unknown key refuses the whole mod, so a mod written for a later game is never half read. Remove or correct the key. `hud_inputs` in a `[[programs]]` table is one: the inputs of a HUD piece are the program's to say, not the manifest's ([Interface programs](Program-hud#hud-pieces)). |
 | `mod.toml: id `<id>`: an id cannot be empty` | The `id` is empty. |
 | `mod.toml: id `<id>`: an id is at most 32 characters` | The `id` is longer than 32. |
 | `` mod.toml: id `<id>`: ids and names hold only lower-case letters, digits, `_` and `-` `` | The `id` has a capital, a space or another character. Use `my-mod`, not `My Mod`. |
@@ -279,7 +279,7 @@ stage's loading and writes the reason in the log (see the end of this section).
 | `the file <key>: the edit list has too many lines` | Over 256 `[[line]]`. |
 | `its edit list of stage <n> and the mod <other>'s <overlap>: two mods cannot change the same thing, so the later one is refused` | See the clash rows below. |
 
-The `<overlap>` part reads `both take away face <n>`, `both move point <n>`, `both change the look of face <n>`,
+The `<overlap>` part reads `both delete face <n>`, `both move point <n>`, `both change the look of face <n>`,
 `both change the corner lights of face <n>`, `both change the opacity of face <n>'s second picture`,
 `both make object slot <n> hold a kind, different ones`,
 `both put different pictures in the picture lists' place of kind <n>` or `both add faces, points or textures`. The later
@@ -416,7 +416,7 @@ reasons:
 While it runs, a call that fails stops the program with `its <handler> ` and one of these (`<handler>` is the
 call's name, for example `menu.pick`). A call of a piece (a HUD piece, a handler of an editor mode) does not stop the
 program: the piece is switched off, after a few failures or at once for a trap, and the reason is one of these after
-`it ` ([HUD pieces at the limit](Program-interface#hud-pieces-at-the-limit)). A HUD piece also has these reasons of its
+`it ` ([HUD pieces at the limit](Program-limits#hud-pieces-at-the-limit)). A HUD piece also has these reasons of its
 own:
 
 | Reason | Cause and fix |
@@ -430,15 +430,15 @@ The reasons of a failed call:
 | --- | --- |
 | `stopped: <trap>` | The program trapped (an out-of-bounds access, an unreachable instruction, a stack overflow). |
 | `ran more instructions than a call may` | A call used more instructions than a call is given. |
-| `took too long (limit <n> ms)` | A call took longer than its time limit. A call stopped for this or for running more instructions than it may is abandoned mid-function: the program is restarted with a fresh instance for its next call (and loses what it held in memory), and the player gets a notice naming the mod and the program, once a run ([What stops a program](Program-interface#what-stops-a-program)). |
+| `took too long (limit <n> ms)` | A call took longer than its time limit. A call stopped for this or for running more instructions than it may is abandoned mid-function: the program is restarted with a fresh instance for its next call (and loses what it held in memory), and the player gets a notice naming the mod and the program, once a run ([What stops a program](Program-limits#what-stops-a-program)). |
 | `was stopped: <path> could not be read: <reason>` | A file the program asked for is there and could not be read (a file of the mod's `programs/` folder that is a link or too large, the player's saved copy of it, a damaged zip entry, a damaged packed file of the game). The call ends there: the program is never answered "not found" for such a file, so it cannot build or draw as if the file were missing. |
 | `gave up (<status>): <reason>` | The program returned an error status of its own. |
 | `gave up (<status>) without a reason` | The same, with no text. |
-| `shows a results table with no title, and a program's results table gives its own` / `shows a results table with no heading, and a program's results table names its own rally` | A `ShowScreen` of `GameScreen::Results` whose `title` or `heading` is empty. A program's results table never shows the game's title or the name of one of its rallies: give both (`ResultsTable::new(title, heading, rows)`, [Showing the game's screens](Program-interface#showing-the-games-screens)). |
+| `shows a results table with no title, and a program's results table gives its own` / `shows a results table with no heading, and a program's results table names its own rally` | A `ShowScreen` of `GameScreen::Results` whose `title` or `heading` is empty. A program's results table never shows the game's title or the name of one of its rallies: give both (`ResultsTable::new(title, heading, rows)`, [Showing the game's screens](Program-pages#showing-the-games-screens)). |
 | `gives row <n> of its results table a time faster than the row before it: ...` / `... a time after a row without one: ...` | The rows of a `GameScreen::Results` without a points column are not in order: the rows with a time come first, each no faster than the one before (a row's gap is its time less the first row's), then the rows with `ResultTime::Retired` or `ResultTime::NotFinished`. With a points column (`points_heading`) the rows are in the program's order. |
 | `gives the points column of its results table an empty head: no column is None` / `gives row <n> of its results table <p> points, and the most is 99999` | A `GameScreen::Results` whose `points_heading` is `Some("")`, or a row whose `points` pass `MAX_RESULT_POINTS`. |
 | `asked for a game screen the game cannot show: the car <id> of its results is not in force` | A row of a `GameScreen::Results` names a car that is not in force (a mod's car whose mod is off, a number past the game's cars). |
-| `shows a driver's result page with no title, and a program's result page gives its own` / `shows a driver's result page with no heading, and a program's result page names its own rally` | A `ShowScreen` of `GameScreen::PlayerResult` whose `title` or `heading` is empty. Give both (`PlayerResult::new(title, heading, name, nation, car)`, [Showing the game's screens](Program-interface#showing-the-games-screens)). |
+| `shows a driver's result page with no title, and a program's result page gives its own` / `shows a driver's result page with no heading, and a program's result page names its own rally` | A `ShowScreen` of `GameScreen::PlayerResult` whose `title` or `heading` is empty. Give both (`PlayerResult::new(title, heading, name, nation, car)`, [Showing the game's screens](Program-pages#showing-the-games-screens)). |
 | `gives its result page a time of <ms> ms, and the most is ...` / `gives its result page a top speed of <n> tenths of a mile an hour, and the most is 5000` | A `GameScreen::PlayerResult` whose `time` or `top_speed` is past the game's (`MAX_RESULT_TIME_MS`, `MAX_TOP_SPEED`). |
 | `asked for a game screen the game cannot show: the car <id> of its result page is not in force` | A `GameScreen::PlayerResult` names a car that is not in force. |
 | `asked for a game screen the game cannot show: the car <id> of its players' results is not in force` | A row of a `GameScreen::PlayersResults` names a car that is not in force. |
@@ -451,7 +451,7 @@ The reasons of a failed call:
 | `shows best scores with no title, ...` / `... with no heading, ...` / `shows <n> best scores, and the page shows 1 to 10` | A `GameScreen::BestScores` whose `title` or `heading` is empty, or with no rows or more than ten. |
 | `gives best score <n> a score higher than the one before it: ...` / `gives best score <n> a score of <s>, and the most is 9999999` | The rows of a `GameScreen::BestScores` are out of order (the highest first), or a score is past `MAX_BEST_SCORE`. |
 | `shows a review with no title, ...` / `shows a review with no label for its leaving item, ...` / `shows a review whose next item has no label ...` | A `GameScreen::Review` whose `title` or `leave` is empty, or whose `next` is `Some("")` (no next item is `None`). |
-| `shows a stage page with no heading, and a program's stage page names its own rally` | A `ShowScreen` of `GameScreen::StageDetails` whose `heading` is empty. A program's stage page never shows the name the game gives the stage's rally: give the line over the stage (`StagePage::new(stages, heading)`, [Showing the game's screens](Program-interface#showing-the-games-screens)). |
+| `shows a stage page with no heading, and a program's stage page names its own rally` | A `ShowScreen` of `GameScreen::StageDetails` whose `heading` is empty. A program's stage page never shows the name the game gives the stage's rally: give the line over the stage (`StagePage::new(stages, heading)`, [Showing the game's screens](Program-pages#showing-the-games-screens)). |
 
 An entry on the rally modes menu that chooses a model ([The object of an entry](Program-interface#the-object-of-an-entry))
 stops the program with `its menu.entries for rally.modes ... its entry <key> <why>`, where `<why>` is one of:

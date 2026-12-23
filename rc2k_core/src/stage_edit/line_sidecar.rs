@@ -122,6 +122,7 @@ pub fn make(
         let mut line = line.clone();
         for o in &mut line.owned {
             o.face = number[&o.face];
+            o.of = o.of.and_then(face_in_file);
         }
         line.replaced = line
             .replaced
@@ -214,7 +215,7 @@ mod tests {
         assert_eq!(
             list.removed.len(),
             removed,
-            "the faces the line cut are taken away again"
+            "the faces the line cut are deleted again"
         );
         assert_eq!(
             list.lines[0].owned.len(),

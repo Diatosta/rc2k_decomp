@@ -135,11 +135,11 @@ A table for each WebAssembly module of the mod ([Mod programs](Mod-programs)).
 - A mod has at most **one** interface program, and any number of course builders.
 - One file may be listed once for each kind, so one module can be both.
 - What a HUD piece is told of the race is not in the manifest: the program says it where it gives the piece's function
-  ([Interface programs](Program-interface#what-a-frame-is-told)).
+  ([Interface programs](Program-hud#what-a-frame-is-told)).
 
 ## `[[hud_pieces]]`
 
-The pieces of HUD the mod's interface program draws ([Interface programs](Program-interface#hud-pieces)).
+The pieces of HUD the mod's interface program draws ([Interface programs](Program-hud#hud-pieces)).
 A mod that lists pieces must have an interface program, and the program must have a handler for each.
 
 | Key | Needed | Rule |
@@ -156,7 +156,7 @@ A mod has at most 12 pieces, and their rows together at most 12 (a piece that re
 
 ### The game's pieces a piece may replace
 
-`replaces` takes one of fifteen ids. Where each piece sits, how large it is and which input carries what it shows are in [Interface programs](Program-interface#replacing-a-piece-of-the-games-hud).
+`replaces` takes one of fifteen ids. Where each piece sits, how large it is and which input carries what it shows are in [Interface programs](Program-hud#replacing-a-piece-of-the-games-hud).
 
 | `replaces` | The game's piece |
 | --- | --- |
@@ -180,7 +180,7 @@ A mod has at most 12 pieces, and their rows together at most 12 (a piece that re
 piece switched on, in the game's HUD options. A piece switched off there is not drawn by the game, and neither is the
 piece that stands in for it. The start lights, the pause notice, the question to retire, the tyre change and the overview map have no switch of their
 own, so a piece that replaces one of them is drawn whenever the player has the mod's piece on. The last four are drawn
-for a moment only: the program is called for them only while it lasts ([Interface programs](Program-interface#replacing-a-piece-of-the-games-hud)).
+for a moment only: the program is called for them only while it lasts ([Interface programs](Program-hud#replacing-a-piece-of-the-games-hud)).
 
 **Two mods and one piece.** Only one mod can replace a piece of the game's HUD in every race. When two mods in force
 have a piece with `replaces` of the same id and `races = "all"`, the mod later in the order is refused on the Mods page

@@ -51,8 +51,8 @@ In Rust (`rc2k_program::guest`):
 | `guest::editor_query(&query, room)` | a query of the stage editor, its answer read as the query's records (`EditorAnswer<T>`) |
 | `guest::store_get(key, room) -> Result<Option<Vec<u8>>, Error>`, `guest::store_put(key, &value)`, `guest::store_delete(key)` | the store; `None` for a key that is not there |
 | `guest::read_picture(path)`, `guest::text_pixels(font, text, height)` | a PNG or a line of text as `Pixels` |
-| `guest::text_box(font, text) -> Result<TextBox, Error>` | a line of text measured: its width and the box round its letters ([Measuring a text](Program-interface#measuring-a-text)) |
-| `guest::make_picture(&pixels)`, `guest::replace_picture(id, &pixels)`, `guest::drop_picture(id)` | pictures the program makes, drawn by `PictureRef::Made(id)` ([Pictures](Program-interface#pictures)) |
+| `guest::text_box(font, text) -> Result<TextBox, Error>` | a line of text measured: its width and the box round its letters ([Measuring a text](Program-hud#measuring-a-text)) |
+| `guest::make_picture(&pixels)`, `guest::replace_picture(id, &pixels)`, `guest::drop_picture(id)` | pictures the program makes, drawn by `PictureRef::Made(id)` ([Pictures](Program-hud#pictures)) |
 | `guest::change_handlers(\|handlers\| ...)` | changes the program's handlers while it runs; the crate tells the game with `set_handlers` when the handler returns |
 | returning `Err(Failure("why".into()))` from `init` or a handler | `fail`, and a failure status |
 

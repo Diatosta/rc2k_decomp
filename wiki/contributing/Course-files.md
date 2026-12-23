@@ -23,7 +23,7 @@ File names are matched without regard to case.
 The file is packed with the scheme on [Packed files (.SQ)](Packed-files-SQ). Everything
 below describes the unpacked bytes. (If an unpacked copy exists at
 `srclvls\LEVELnn\CDAT00C`, the game reads that instead. A [mod](Mods) may add a whole stage of its own (`stages/<name>/cdat00c`, the same file, [Stage editor](Stage-editor-stages#new-stages)) or an edit list beside it,
-`srclvls\LEVELnn\CDAT00C.EDIT.TOML`, which takes faces away, moves points, changes faces' looks and adds faces and points as the course loads: [the edit list](Mod-stages#the-edit-list).)
+`srclvls\LEVELnn\CDAT00C.EDIT.TOML`, which deletes faces, moves points, changes faces' looks and adds faces and points as the course loads: [the edit list](Mod-stages#the-edit-list).)
 
 ### Overall layout
 
@@ -228,7 +228,7 @@ tool that reads `LOCALDAT` sees the values before that change.
 
 A face names its texture with a byte, so a stage's table holds 256 textures. A stage of a [mod](Mods) that needs more
 (up to 1024) is kept in an **extended course file** instead, under the same name (`stages/<name>/cdat00c`); a stage whose
-textures fit a byte stays in the plain format above (the [stage editor](Stage-editor#more-than-256-textures) writes the
+textures fit a byte stays in the plain format above (the [stage editor](Stage-editor-objects-and-pictures#more-than-256-textures) writes the
 plain format whenever it can). The two are told apart by the file's first four bytes.
 
 | Part | Meaning |

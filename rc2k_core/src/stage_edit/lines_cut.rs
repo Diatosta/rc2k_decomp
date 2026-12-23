@@ -601,7 +601,7 @@ pub(super) fn places_of(made: &Made, first_point: u32) -> HashMap<Point, u32> {
 /// The faces `candidates` of `image` taken apart into their triangles, each cut as `cut_of` says
 /// (the pieces it leaves, or none when it leaves the triangle whole) and made again from the pieces:
 /// a face that is cut, or that is beside an edge of `along_edges`, goes into `made.replaces` and
-/// its pieces into `made.faces`. A piece keeps its face's picture and light; `edges` are the
+/// its pieces into `made.faces` (each named in `made.cut_from`). A piece keeps its face's picture and light; `edges` are the
 /// ground's edges a wall runs along, for the wall bits of the pieces beside them.
 #[allow(clippy::too_many_arguments)] // the inputs of one operation; a record of them would only be passed on
 fn replace_faces(
@@ -648,6 +648,7 @@ fn replace_faces(
             if let Some(&bits) = along_edges.get(&number) {
                 let mut face = AddedFace::of(bytes);
                 face.look.switches |= bits;
+                made.cut_from.push((made.faces.len() as u32, number));
                 made.faces.push(face);
                 made.replaces.push(number);
                 done.faces += 1;
@@ -760,6 +761,7 @@ fn replace_faces(
                 let mut f = rows(fog);
                 f[3] = (f[3] & !WAY_BITS) | (fog[3] & WAY_BITS);
                 face.fog = f;
+                made.cut_from.push((made.faces.len() as u32, number));
                 made.faces.push(face);
             };
             match cut {

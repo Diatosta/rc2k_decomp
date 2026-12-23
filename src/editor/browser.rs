@@ -1117,7 +1117,7 @@ fn item_menu(
     ui.text_disabled(id_name(id));
     let favourite = b.sets.is_favourite(id);
     if ui.selectable(if favourite {
-        "Take away from the favourites"
+        "Delete from the favourites"
     } else {
         "Add to the favourites"
     }) {

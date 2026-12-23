@@ -508,7 +508,7 @@ fn side_section(ui: &Ui, editor: &mut Editor, side: Side, own: bool) {
     ui.same_line();
     {
         let _off = ui.begin_disabled_with_cond(!has);
-        if ui.button("Remove") {
+        if ui.button("Delete") {
             let old = editor.refs.list.get(side).map(|r| r.path.clone());
             editor.refs.list.remove(side);
             editor.refs.dirty = true;

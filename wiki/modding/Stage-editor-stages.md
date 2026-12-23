@@ -13,7 +13,7 @@ new mod is switched on when the editor is closed (it holds only what was just ma
 folder again, so what was saved is in force at once, with no restart (a rally of the mod that names a saved stage
 can be raced from the menus; a mod folder made by other means, outside the game, is still found at the next start). A mod that is a `.zip` is refused: archives are read, never written. A folder that exists but was not made on this machine (it is not in the game's list of such mods, `var/mods/own.toml`: a sample or a downloaded mod) is asked about before the first save into it: "Save into it anyway", "Choose another name" or "Cancel". "Save into it anyway" puts the mod in the list, so it is not asked about again. After every save the panel's line names the mod's folder and display name, and when the mod is off says so: switch it on in the options menu's mods page to race it or open it in the editor (a new mod says it is switched on when the editor is closed). The list is the
 whole of the stage's edits, so a face put back after an earlier save disappears from the file at the
-next save, and a list with nothing in it removes the file. The saved list says what it holds: faces taken away,
+next save, and a list with nothing in it removes the file. The saved list says what it holds: faces deleted,
 points moved, faces and points added, looks changed. A point added for a face that was deleted again is left
 out of the saved list (the others numbered anew), and a face that uses a texture the stage's table has no entry
 for is refused when saved and when the stage loads.
@@ -73,7 +73,7 @@ while the mod was on ([Which mods a replay keeps](Mods-in-play#replays-and-saved
 
 The stage is written into the mod (a mod that is not there is made, and switched on when the editor is closed), refused if the mod already has a stage of that name, and the editor goes
 on in it, loaded again from the saved file: from then on the panel saves the **whole course** ("Save the
-stage"), with every edit in it (faces taken away left out), and undo starts again from the saved file.
+stage"), with every edit in it (faces deleted left out), and undo starts again from the saved file.
 
 **What a saved stage must be.** The course must be one the game can run: both routes, a first checkpoint and a chain,
 a timed place on each, every texture in the table, a size within the game's room. The rules and the refusals are in
@@ -86,7 +86,7 @@ The Tools window's **Stage details** button (under "Extras") opens a window with
 - **Description**: the stage page's text (up to 400 characters, shown on the page in at most five lines; the box wraps its lines and is as tall as those five); left empty, the base stage's.
 - **Length** in metres (100 to 500000; the page shows it in the player's units; left as it is, the stage's route from the start line to the finish, which the box follows as the road changes), **Temperature** in degrees Celsius (-40 to 60) and **Start**, the time of day the stage starts at (`16:20`; the page's start and finish times follow it).
 - **Total time** (`1:30`, or minutes): the page's total, and the finish is the start plus it. Blank is made from the class times (the hint shows it), as the game's stages' totals follow theirs ([how](Mod-stages#stagetoml)).
-- **Road surface**: the shares of tarmac, gravel, mud and snow in per cent, all four, adding up to 100. Where the stage sets none, the boxes show the shares of the stage's own route (per cent of its length on each surface, from the faces it is driven on; the line under them names them), and that is what the page shows. **Fill from the road** makes them the stage's own (written to `stage.toml`, and kept when the road is changed later); **Back to the road's** (shown once they are set) takes the setting away again. A route with no road surface to count shows the base stage's.
+- **Road surface**: the shares of tarmac, gravel, mud and snow in per cent, all four, adding up to 100. Where the stage sets none, the boxes show the shares of the stage's own route (per cent of its length on each surface, from the faces it is driven on; the line under them names them), and that is what the page shows. **Fill from the road** makes them the stage's own (written to `stage.toml`, and kept when the road is changed later); **Back to the road's** (shown once they are set) deletes the setting again. A route with no road surface to count shows the base stage's.
 - The fields are never empty: they show what the stage page shows. A stage of a mod shows its own figures where its `stage.toml` has them and the base stage's from the game's stage tables where it has not; a stage of the game, or the look a new stage takes from another stage, shows the game's own description, length, surfaces, temperature and start time. A figure that is not the base's is drawn in colour and the label says what the base's is. A figure left as the base's (or emptied) is not a setting and is not written; when the stage looked from changes, the figures that were the old base's follow the new one. A refusal under the fields says which figure is not right and why.
 - "Save the details" writes the manifest of a stage already in the mod; for a new stage the details are written when it is created, and with every later save of the stage.
 
@@ -112,7 +112,7 @@ the cars' lights, rain or snow and the sky) that changes gradually between two c
   (it is the section's own where the section starts; at most the room after the section before), its sky (the stage's object slot), a
   look to take (another stage's, whole) and the look's figures: the dark, lit and fog colours, the light's level and
   strength, the sky's and sun's turn, the sun's height, how much rain or snow (least and most) and whether it is snow,
-  and whether the cars' lights are on. Delete takes the section away (the blend of the one after it with it, when it no longer fits).
+  and whether the cars' lights are on. Delete deletes the section (the blend of the one after it with it, when it no longer fits).
 - **On the route**: while the window is open each section is drawn along the route in its colour, a gradual change
   thick and passing from one colour to the next, the sections' starts with a name, the camera's checkpoint in white.
 - **The look shows live**: every change of a section's look (a colour, a slider while it is dragged, a tick, a look
@@ -176,17 +176,17 @@ once (a bend graded 1 where a 4 was wanted starts too late or ends too early). G
 (a radius of about 190 m or more) and 5 the sharpest (under about 48 m); a note of 120 m or more is "long". A row in red is
 a note the game would refuse (the hover says why: past the route's end, overlapping the one before, two notes in one
 checkpoint's slots, ...; the line above the list says it too, and saving waits until it is put right) or a note whose road
-point was taken away (it stays at its metres until it is moved, which anchors it again).
+point was deleted (it stays at its metres until it is moved, which anchors it again).
 
 **A note.** The selected note's place is typed (**Starts at**; its end moves with it), or **Pick on the route** and a click
 on the route (the right button gives the picking up). **Ends at a place of its own** gives it an end (`to`, 40 m on at
 first) with **Ends at** and **Length** fields and its own Pick button; off, the note ends just after its words. **Call** is
-its first phrase and the list under it the phrases after it (**Up**, **Take away**, and **Add the word** from a list): only
+its first phrase and the list under it the phrases after it (**Up**, **Delete**, and **Add the word** from a list): only
 the game's recordings are offered, the corners only as the first phrase; **Long** is for a graded corner; **Said apart from
 the next note** keeps the next note from being joined with "into". Under them what the co-driver says of it and where it is
 heard, and the grade of an auto corner. **Play** says its call with the co-driver's recordings (player one's voice, at the
 co-driver's volume), the whole call it is part of as the race says it; **Show** puts the camera behind the note looking
-along the route; **Delete** takes it away. **Add a note**: type its place, press **Here** (the route's checkpoint nearest
+along the route; **Delete** deletes it. **Add a note**: type its place, press **Here** (the route's checkpoint nearest
 the camera) or **Pick on the route**, choose its call and press **Add the note**; Ctrl+Space and "Add a pace note here"
 adds an auto corner at the camera. A note moved past another is put back in order.
 
@@ -202,7 +202,7 @@ own slots: a stage copied from one of the game's has the game's (below); a stage
 What the editor does with the notes besides:
 
 - **Saving keeps the file's comments.** The file is written back over itself: comments, blank lines and the way a value
-  was written stay, only the values that changed are written anew, and a note taken away takes its own comments (those just
+  was written stay, only the values that changed are written anew, and a note deleted takes its own comments (those just
   above its `[[forward]]` line) with it. A layout the editor does not follow (dotted keys such as `anchor.point = 3`, values
   in triple quotes) is written afresh, and the save's line says the comments are gone. A file the game refuses is left as it
   is, and nothing is saved over it.
@@ -210,15 +210,16 @@ What the editor does with the notes besides:
 - **Anchors.** Each note is kept on its piece of the main road by `anchor = { point, from }`: a point of the main road as
   it was last applied (from 0) and millimetres along the road from it. A note without one (a file written by hand) is
   anchored to the nearest point when the stage is opened, and the file has the anchor from its next save.
-- **Apply.** When the road line is applied the notes follow their points: a point put in or taken away before a note
+- **Apply.** When the road line is applied the notes follow their points: a point put in or deleted before a note
   renumbers its anchor, a point moved takes the note with it, and each `at` becomes the metres of the same place along the
   new route (`to` keeps its length). The notes' moving is one step with the Apply: Ctrl+Z takes both back. A note whose
-  point was taken away is kept at its metres and marked lost (red in the window), never moved or dropped on its own.
+  point was deleted is kept at its metres and marked lost (red in the window), never moved or dropped on its own.
   A note whose end, after moving, runs into the next note's start (a few millimetres, as the route's metres change a
   little) ends at the next note's start; an overlap that was there before the Apply is left for you. A note the new
   route cannot take on its own (the start or the finish moved past it: before the first place a note can start, or
   past the route's end) stays where its road took it, red in the window with the reason, and the Apply's message says
-  how many; the stage is not saved until it is moved or taken away.
+  how many; the stage is not saved until it is moved or deleted. The window counts the notes left before the start
+  line and deletes them together with **Delete the notes before the start** (one step: Ctrl+Z brings them back).
 - **Reverse the race direction**: at the Apply after it, the forward notes become the backward ones and the backward
   notes the forward ones, at the same places of the road.
 - **A test drive or a save checks the notes against the course being saved**, as the game's load will: a note the course

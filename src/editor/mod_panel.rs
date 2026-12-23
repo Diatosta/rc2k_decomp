@@ -413,7 +413,7 @@ fn entries_section(ui: &Ui, editor: &mut Editor) {
             open.skipped.len()
         ));
         drop(red);
-        if ui.button("Remove the entries that did not apply") {
+        if ui.button("Delete the entries that did not apply") {
             acts.push(Act::DeleteLeftOut);
         }
         if ui.is_item_hovered() {
@@ -711,7 +711,7 @@ fn entry_act(editor: &mut Editor, act: Act) {
             carry_out(
                 editor,
                 vec![Op::Group {
-                    label: "remove the entries that did not apply".to_owned(),
+                    label: "delete the entries that did not apply".to_owned(),
                     ops: ids.iter().map(|&id| Op::Remove { id }).collect(),
                 }],
             );

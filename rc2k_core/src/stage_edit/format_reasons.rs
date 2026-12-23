@@ -90,7 +90,7 @@ impl Reason {
             Cause::TextureAnimated => "use textures that do not animate",
             Cause::TextureTinted => "use textures without a tint",
             Cause::FacePicture => {
-                "take the faces' own picture corners away (they then lay their texture's picture as its record says)"
+                "delete the faces' own picture corners (they then lay their texture's picture as its record says)"
             }
             Cause::ObjectSlot => "put the objects back to the stage's own slots",
             Cause::Skin => "take the added objects' pictures out",

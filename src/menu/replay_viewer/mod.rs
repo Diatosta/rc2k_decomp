@@ -447,9 +447,9 @@ fn stopped_key(
         });
     }
     // The row under the buttons ("render to video", then "mods"): the down arrow from the lower row
-    // reaches it, up leaves it, Enter does what the button does; left and right lead to the
-    // camera buttons of the third and fourth part beside the render button (items 0x1A and
-    // 0x1B), when the layout has them, and to the "mods" button after them.
+    // reaches it, up leaves it, Enter does what the button does, the shortcut keys act as anywhere;
+    // left and right lead to the camera buttons of the third and fourth part beside the render
+    // button (items 0x1A and 0x1B), when the layout has them, and to the "mods" button after them.
     use crate::menu::replay_viewer::render_row::{BESIDE_RENDER, OFFERED};
     let row_here = race.shared.replay_file().index.block_count != 0;
     let render_here = OFFERED && row_here;
@@ -487,12 +487,15 @@ fn stopped_key(
                     Next::Mark
                 }
             },
+            // The button stays chosen after the render: a key pressed then is not taken by the
+            // button above it (undo, which would take back the last change).
             scan_codes::ENTER => {
                 crate::race::render_row::select(race, false);
                 crate::menu::replay_viewer::render_row::render(race, o)?;
+                crate::race::render_row::select(race, true);
                 Next::Mark
             }
-            _ => Next::Sound,
+            _ => shortcut(race, key),
         });
     }
     if crate::race::render_row::mods_selected(race) {
@@ -516,7 +519,7 @@ fn stopped_key(
                 crate::menu::replay_viewer::mods_window::show(race);
                 Next::Mark
             }
-            _ => Next::Sound,
+            _ => shortcut(race, key),
         });
     }
     // From a camera button beside the render button, the way towards it (and, from the one
@@ -561,22 +564,27 @@ fn stopped_key(
     {
         return Ok(Next::Mark);
     }
+    Ok(shortcut(race, key))
+}
+
+/// A key that does its action wherever the highlight is: F1 and F2, the developer's keys when
+/// they are on, and with editing the keys of `KEYS`.
+fn shortcut(race: &Race, key: u8) -> Next {
     // F1 and F2 both play from here (the original has two action numbers for it).
     if key == scan_codes::F1 || key == scan_codes::F2 {
-        return Ok(Next::Action(Action::PlayHere));
+        return Next::Action(Action::PlayHere);
     }
     if race.viewer_panel().developer_keys() == 1
         && let Some(&(_, action)) = DEVELOPER.iter().find(|&&(k, _)| k == key)
     {
-        return Ok(Next::Action(action));
+        return Next::Action(action);
     }
     if race.shared.replay_file().viewer_editing == 0 {
-        return Ok(Next::Sound);
+        return Next::Sound;
     }
-    Ok(KEYS
-        .iter()
+    KEYS.iter()
         .find(|&&(k, _)| k == key)
-        .map_or(Next::Sound, |&(_, action)| Next::Action(action)))
+        .map_or(Next::Sound, |&(_, action)| Next::Action(action))
 }
 
 /// Whether the down arrow from the item `from` of the rows leads nowhere: the key table has no

@@ -418,3 +418,36 @@ fn notes_a_moved_finish_leaves_past_the_routes_end_are_told_not_moved_away() {
     let to = doc.notes(Direction::Forward).unwrap()[1].note.to.unwrap();
     assert!(to > 340.0, "{to}");
 }
+
+#[test]
+fn the_notes_before_the_start_are_deleted_in_one_step_that_undo_takes_back() {
+    let mut doc = read();
+    doc.set_listed(Direction::Backward, true).unwrap();
+    assert_eq!(doc.before_start(), 0);
+    assert_eq!(doc.remove_before_start(), Ok(0));
+    // A start line moved along the road leaves notes behind it, as the road's follow does.
+    for (direction, at) in [(Direction::Forward, -56.2), (Direction::Backward, -3.0)] {
+        if let Some(list) = doc.lists.get_mut(direction) {
+            list.insert(
+                0,
+                DocNote {
+                    id: 90,
+                    note: note(at, "auto"),
+                    lost: false,
+                },
+            );
+        }
+    }
+    let steps = doc.steps();
+    assert_eq!(doc.before_start(), 2);
+    assert_eq!(doc.remove_before_start(), Ok(2));
+    assert_eq!(doc.steps(), steps + 1);
+    assert_eq!(doc.before_start(), 0);
+    // The notes on the route are as they were.
+    assert_eq!(doc.notes(Direction::Forward).unwrap().len(), 2);
+    assert_eq!(doc.notes(Direction::Backward).unwrap().len(), 0);
+    assert!(doc.undo());
+    assert_eq!(doc.before_start(), 2);
+    assert!(doc.redo());
+    assert_eq!(doc.before_start(), 0);
+}
