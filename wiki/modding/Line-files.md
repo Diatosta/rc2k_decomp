@@ -12,7 +12,7 @@ the reference for reading and checking a file, or for a [mod program](Program-ed
 
 Every length is in **whole millimetres** and every angle in degrees unless a key says otherwise. A key that is
 not listed is refused (`unknown field`), and so is a number past its range, with the line's name (`Wall line 1: the
-height is 30000 mm, it must be 1 to 20000`).
+height is 70000 mm, it must be 1 to 60000`).
 
 ## The line
 

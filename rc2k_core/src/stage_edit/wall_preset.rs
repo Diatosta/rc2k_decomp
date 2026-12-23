@@ -159,7 +159,7 @@ pub struct Preset {
 }
 
 /// A texture of a stage's table as the preset's pictures are looked for in it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Slot {
     pub kind: u32,
     /// The texture's own record, when it has one (a stage's own texture); `None` when it takes its

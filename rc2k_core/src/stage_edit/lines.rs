@@ -43,7 +43,7 @@ pub const MOST_ID: u32 = 1 << 24;
 pub const LEAST_SPACING: i32 = 500;
 pub const MOST_SPACING: i32 = 200_000;
 /// The most height of a fence, in millimetres.
-pub const MOST_HEIGHT: i32 = 20_000;
+pub const MOST_HEIGHT: i32 = 60_000;
 /// The most a pole may stand off the line, in millimetres.
 pub const MOST_OFFSET: i32 = 100_000;
 /// The most samples (posts, poles) a line may make.

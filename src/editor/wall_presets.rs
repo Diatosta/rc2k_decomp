@@ -7,15 +7,16 @@
 //! texture to the stage (past its first 256, in a stage of a mod), or refuses with the reason.
 
 use super::game_walls::Shown;
+use super::lines::wall_picture::{FULL, paint};
 use super::lines::{current, edit};
 use super::preset_pictures::{Added, add_missing, picture_of, slot_table};
 use super::state::Editor;
 use crate::platform::ffi::imgui::ui::{TreeNodeFlags, Ui};
 use rc2k_core::stage_edit::lines::{Spec, Wall};
 use rc2k_core::stage_edit::wall_columns::columns_of;
-use rc2k_core::stage_edit::wall_pattern::{LAYERS, MOST_COLUMNS, ORDERS};
+use rc2k_core::stage_edit::wall_picture::{Room, WallPicture};
 use rc2k_core::stage_edit::wall_preset::{
-    Group, Picture, Preset, PresetFile, built_in, starting_look,
+    Group, Layer, Picture, Preset, PresetFile, built_in, starting_look,
 };
 use std::path::PathBuf;
 
@@ -313,7 +314,8 @@ pub(super) fn picked(editor: &Editor) -> Vec<u32> {
 
 /// The wall's settings with the look of the picked faces (their layers and pictures along the wall).
 fn wall_of_picked(editor: &Editor, base: Wall) -> Result<Wall, String> {
-    let faces = picked(editor);
+    let mut faces = picked(editor);
+    faces.extend(editor.picked_face().filter(|_| faces.is_empty()));
     if faces.is_empty() {
         return Err(
             "pick the wall's faces first (Move tool: click a face, shift-click more; up to \
@@ -661,15 +663,15 @@ pub(super) fn remembered_on(editor: &Editor, plain: Wall) -> Option<(Wall, Strin
     Some((laid, said))
 }
 
-/// The room a look's picture takes, in font sizes, and the room round it.
-const CELL_EMS: f32 = 3.6;
+/// The most a look's picture is high and its width, in font sizes, and the room round it.
+const CELL_EMS: f32 = 4.5;
+const CELL_WIDE_EMS: f32 = 11.0;
 const CELL_GAP_EMS: f32 = 0.5;
 const CHOSEN_RIM: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const HOVER_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
 const EMPTY_CELL: [f32; 4] = [0.2, 0.2, 0.2, 1.0];
 
-/// The looks as rows: the picture of a look (the first column's pictures of its layers piled up,
-/// each as tall as its layer) with its whole name beside it, wrapped to the panel's width. The one
+/// The looks as rows: the picture of a look (`draw_look`) with its whole name beside it, wrapped to the panel's width. The one
 /// clicked, if any; the look named `last` is rimmed.
 fn picture_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>) -> Option<usize> {
     noted_grid(ui, presets, last, &[], false)
@@ -686,14 +688,13 @@ fn noted_grid(
     of_stage: bool,
 ) -> Option<usize> {
     let size = ui.current_font_size();
-    let side = size * CELL_EMS;
-    let gap = size * CELL_GAP_EMS;
     let total = ui.content_region_avail()[0];
+    let side = size * CELL_EMS;
+    let wide = (size * CELL_WIDE_EMS).min(total / 2.0);
+    let gap = size * CELL_GAP_EMS;
     let line_height = ui.text_line_height();
     let mut clicked = None;
     for (n, preset) in presets.iter().enumerate() {
-        let columns = columns_shown(preset);
-        let wide = side * columns as f32 + gap * (columns - 1) as f32;
         let words = if of_stage {
             preset
                 .name
@@ -703,23 +704,16 @@ fn noted_grid(
             preset.name.as_str()
         };
         let lines = super::status::wrap(ui, words, total - wide - gap * 2.0);
-        let row_h = side.max(line_height * lines.len() as f32);
+
         let pos = ui.cursor_screen_pos();
-        for column in 0..columns {
-            draw_stack(
-                ui,
-                preset,
-                [pos[0] + column as f32 * (side + gap), pos[1]],
-                side,
-                column,
-            );
-        }
+        let picture_high = draw_look(ui, preset, pos, wide, side);
+        let row_h = picture_high.max(line_height * lines.len() as f32);
         ui.set_cursor_screen_pos(pos);
         let _id = ui.push_id(n as i32);
         let pressed = ui.invisible_button("##look", [total, row_h]);
         let hovered = ui.is_item_hovered();
         let list = ui.get_window_draw_list();
-        let end = [pos[0] + wide, pos[1] + side];
+        let end = [pos[0] + wide, pos[1] + picture_high];
         if last == Some(preset.name.as_str()) {
             list.add_rect(pos, end, CHOSEN_RIM).thickness(2.0).build();
         } else if hovered {
@@ -754,58 +748,38 @@ fn noted_grid(
     clicked
 }
 
-/// The most columns of a look a row shows pictures of.
-const MOST_SHOWN_COLUMNS: usize = 3;
-
-/// How many columns of pictures a look's row shows: the most any layer has, up to
-/// `MOST_SHOWN_COLUMNS`, and at least one.
-fn columns_shown(preset: &Preset) -> usize {
-    preset
-        .layers
-        .iter()
-        .map(|l| l.columns.len())
-        .max()
-        .unwrap_or(1)
-        .clamp(1, MOST_SHOWN_COLUMNS)
-}
-
-/// A look's picture at `pos`: its layers' pictures of one column piled up (a layer with fewer
-/// columns shows its last), the top layer at the top.
-fn draw_stack(ui: &Ui, preset: &Preset, pos: [f32; 2], side: f32, column: usize) {
-    let layers: Vec<&rc2k_core::stage_edit::wall_preset::Layer> = preset
+/// A look's picture at `pos`, in a box `wide` and at most `high`: the wall as it repeats, in its own
+/// proportion, every column and layer of it. How high it came out.
+fn draw_look(ui: &Ui, preset: &Preset, pos: [f32; 2], wide: f32, high: f32) -> f32 {
+    let layers: Vec<&Layer> = preset
         .layers
         .iter()
         .filter(|l| !l.columns.is_empty())
         .collect();
-    let total: f32 = layers.iter().map(|l| l.height.max(1) as f32).sum();
-    if total <= 0.0 {
-        return;
-    }
-    let mut y = pos[1];
-    for layer in layers.iter().rev() {
-        let high = side * layer.height.max(1) as f32 / total;
-        let picture = &layer.columns[column.min(layer.columns.len() - 1)];
-        match super::thumbs::look(&picture.texture) {
-            super::thumbs::Look::Ready {
-                page,
-                top_left,
-                bottom_right,
-            } => {
-                ui.set_cursor_screen_pos([pos[0], y]);
-                ui.image_config(page, [side, high])
-                    .uv0(top_left)
-                    .uv1(bottom_right)
-                    .build();
-            }
-            _ => {
-                ui.get_window_draw_list()
-                    .add_rect([pos[0], y], [pos[0] + side, y + high], EMPTY_CELL)
-                    .filled(true)
-                    .build();
-            }
-        }
-        y += high;
-    }
+    let heights: Vec<i32> = layers.iter().map(|l| l.height).collect();
+    let columns = layers.iter().map(|l| l.columns.len()).max().unwrap_or(1);
+    let shown = WallPicture::new(
+        columns,
+        preset.spacing,
+        &heights,
+        Room {
+            width: wide,
+            height: high,
+            column: wide,
+        },
+    );
+    let list = ui.get_window_draw_list();
+    let end = [pos[0] + wide, pos[1] + shown.height];
+    let _clip = list.push_clip_rect(pos, end, true);
+    list.add_rect(pos, end, EMPTY_CELL).filled(true).build();
+    paint(&list, pos, &shown, FULL, &|column, layer| {
+        // A layer of fewer columns goes on with its last.
+        let columns = &layers[layer].columns;
+        let picture = &columns[column.min(columns.len() - 1)];
+        let tile = super::thumbs::tile(&picture.texture, picture.record);
+        (Some(tile), picture.order)
+    });
+    shown.height
 }
 
 /// A preset made, kept and said, or why not.
@@ -820,74 +794,9 @@ fn finish_save(panel: &mut PresetPanel, did: Result<(), String>) {
     }
 }
 
-/// The wall line's pictures laid out as the columns along it, each picture with its order, and a
-/// button that takes the layers and pattern of the picked faces.
-pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
-    let layers = wall.layer_count();
-    let mut columns = wall.columns() as i32;
-    ui.set_next_item_width(ui.current_font_size() * 7.0);
-    if ui.input_int("Columns along the wall##wallcolumns", &mut columns) {
-        let columns = columns.clamp(1, MOST_COLUMNS as i32) as usize;
-        edit(editor, |l, _| {
-            l.spec = Spec::Wall(wall.with_columns(columns));
-        });
-        return;
-    }
-    if ui.is_item_hovered() {
-        super::hint::tip(
-            ui,
-            "The pictures repeat along the wall in this many columns: the first piece between posts takes the first column's pictures, the next the second's, and so on.",
-        );
-    }
-    if wall.columns() > 1 || wall.pattern.orders.iter().flatten().any(|&o| o != 0) {
-        let table = editor.texture_table();
-        for column in 0..wall.columns() {
-            for layer in 0..layers.min(LAYERS) {
-                let _id = ui.push_id((2000 + 10 * column + layer) as i32);
-                ui.text(format!("Column {}, layer {}", column + 1, layer + 1));
-                ui.same_line();
-                let mut number = i32::from(wall.texture_at(layer, column));
-                ui.set_next_item_width(ui.current_font_size() * 5.0);
-                ui.input_int("##cell", &mut number);
-                if ui.is_item_hovered() {
-                    super::hint::tip(
-                        ui,
-                        "The picture of this layer in this column, by its number in the stage's texture list.",
-                    );
-                }
-                if ui.is_item_deactivated_after_edit() {
-                    match u16::try_from(number)
-                        .ok()
-                        .filter(|&t| t != 0 && table.get(usize::from(t)).is_some_and(|&k| k != 0))
-                    {
-                        Some(t) => edit(editor, |l, _| {
-                            l.spec = Spec::Wall(wall.with_texture_at(layer, column, t));
-                        }),
-                        None => editor.refuse(format!(
-                            "not changed: the stage's list has no texture {number}"
-                        )),
-                    }
-                }
-                ui.same_line();
-                let mut order = i32::from(wall.order_at(layer, column));
-                ui.set_next_item_width(ui.current_font_size() * 4.0);
-                if ui.slider("##order", 0, i32::from(ORDERS) - 1, &mut order) {
-                    edit(editor, |l, _| {
-                        let mut now = wall;
-                        now.pattern.orders[column][layer] = order as u8;
-                        l.spec = Spec::Wall(now);
-                    });
-                }
-                if ui.is_item_hovered() {
-                    super::hint::tip(
-                        ui,
-                        "How the picture lies on the face, 0 to 7 (turns and flips).",
-                    );
-                }
-            }
-        }
-    }
-    if ui.button("Take the pattern from the picked faces") {
+/// The button that takes the layers and the pictures along the wall of the picked faces.
+pub(super) fn take_picked_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
+    if ui.button("Take the look of the picked faces") {
         match wall_of_picked(editor, wall) {
             Ok(laid) => {
                 edit(editor, |l, _| l.spec = Spec::Wall(laid));
@@ -903,7 +812,7 @@ pub(super) fn pattern_ui(ui: &Ui, editor: &mut Editor, wall: Wall) {
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "Copies the layers and columns of pictures from the faces you picked (Move tool).",
+            "Copies the layers' heights and the pictures along the wall from the faces you picked (Move tool): one stack of faces, or up to four side by side for a pattern.",
         );
     }
 }

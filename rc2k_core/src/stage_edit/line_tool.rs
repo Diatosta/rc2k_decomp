@@ -38,8 +38,6 @@ pub const DRAWN_STEP: f64 = 1.0;
 pub const MOST_DRAWN: usize = 6000;
 /// The most a length typed in metres is taken for, in millimetres.
 const MOST_TYPED: f64 = 1.0e9;
-/// The height a layer added to a wall starts with, in millimetres.
-pub const NEW_LAYER: i32 = 1000;
 /// The way a new sidewalk's pictures are laid: along the road.
 const ALONG_THE_ROAD: u8 = 4;
 
@@ -972,37 +970,6 @@ pub fn wall_taken_from(found: &PickedBands, base: Wall) -> Wall {
     now
 }
 
-/// `wall` with the height of its layer `k` above the first set to `mm` millimetres (at least 1).
-pub fn with_layer_height(mut wall: Wall, k: usize, mm: i32) -> Wall {
-    wall.more[k].height = super::lines_limits::clamp_band_height(mm);
-    wall
-}
-
-/// `wall` with the texture of its layer `k` above the first set.
-pub fn with_layer_texture(mut wall: Wall, k: usize, texture: u16) -> Wall {
-    wall.more[k].texture = texture;
-    wall
-}
-
-/// `wall` without its layer `k` above the first: the ones above it come down.
-pub fn without_layer(mut wall: Wall, k: usize) -> Wall {
-    for j in k..wall.more.len() - 1 {
-        wall.more[j] = wall.more[j + 1];
-    }
-    let last = wall.more.len() - 1;
-    wall.more[last] = WallBand::default();
-    wall
-}
-
-/// `wall` with a layer added as its layer `used` above the first, `NEW_LAYER` high.
-pub fn with_layer_added(mut wall: Wall, used: usize, texture: u16) -> Wall {
-    wall.more[used] = WallBand {
-        height: NEW_LAYER,
-        texture,
-    };
-    wall
-}
-
 /// The faces among `picked` that are drawn and not taken away.
 pub fn standing_faces(
     image: &CourseImage,
@@ -1781,29 +1748,7 @@ mod tests {
     }
 
     #[test]
-    fn a_walls_layers_are_set_added_and_taken_away() {
-        let wall = with_layer_added(with_layer_added(plain(), 0, 9), 1, 10);
-        assert_eq!(
-            wall.more[0],
-            WallBand {
-                height: NEW_LAYER,
-                texture: 9
-            }
-        );
-        let wall = with_layer_height(wall, 1, 0);
-        assert_eq!(wall.more[1].height, 1);
-        let wall = with_layer_texture(wall, 1, 11);
-        assert_eq!(wall.more[1].texture, 11);
-        let wall = without_layer(wall, 0);
-        assert_eq!(
-            wall.more[0],
-            WallBand {
-                height: 1,
-                texture: 11
-            }
-        );
-        assert_eq!(wall.more[1], WallBand::default());
-        assert_eq!(wall.more[MORE_BANDS - 1], WallBand::default());
+    fn a_wall_taken_from_the_course_has_its_layers_and_the_rest_of_the_base() {
         let found = PickedBands {
             look: look(0x33),
             height: 2.5,
@@ -1818,7 +1763,10 @@ mod tests {
         let base = Wall {
             thickness: 400,
             solid: false,
-            more: wall.more,
+            more: [WallBand {
+                height: 9,
+                texture: 9,
+            }; MORE_BANDS],
             ..plain()
         };
         let taken = wall_taken_from(&found, base);

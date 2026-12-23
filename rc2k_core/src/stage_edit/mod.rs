@@ -147,7 +147,9 @@ pub mod view;
 pub mod view_room;
 pub mod wall_columns;
 pub mod wall_pattern;
+pub mod wall_picture;
 pub mod wall_preset;
+pub mod wall_words;
 #[cfg(test)]
 mod warning_stage;
 pub mod weld;

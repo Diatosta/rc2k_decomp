@@ -3,6 +3,7 @@
 //! in on the graphics side.
 
 use crate::gfx::big_picture::{BigPicture, resample};
+use crate::race::extended_course::{PAGE, PictureCorners};
 
 /// The side of a thumbnail's cell, in pixels.
 pub const SIDE: u32 = 64;
@@ -19,12 +20,75 @@ const CORNER_BYTES: usize = 16;
 
 /// The page and the top left corner (in pixels) of thumbnail number `index`.
 pub fn cell(index: usize) -> (usize, u32, u32) {
-    let at = index % PER_PAGE;
+    cell_of(index, SIDE)
+}
+
+/// The side of a wall tile (`tile`), in pixels: larger than a thumbnail, a wall is looked at close.
+pub const TILE: u32 = 128;
+/// How many tiles a page of tiles holds.
+pub const TILES_PER_PAGE: usize = ((PAGE_SIDE / TILE) * (PAGE_SIDE / TILE)) as usize;
+
+/// The page and the top left corner (in pixels) of cell number `index` of the pages whose cells are
+/// `side` pixels wide.
+pub fn cell_of(index: usize, side: u32) -> (usize, u32, u32) {
+    let per_row = (PAGE_SIDE / side) as usize;
+    let (page, at) = (index / (per_row * per_row), index % (per_row * per_row));
     (
-        index / PER_PAGE,
-        (at % PER_ROW) as u32 * SIDE,
-        (at / PER_ROW) as u32 * SIDE,
+        page,
+        (at % per_row) as u32 * side,
+        (at / per_row) as u32 * side,
     )
+}
+
+/// The most places of the picture a tile's pixel is the mean of, along each side.
+const MOST_SAMPLES: usize = 8;
+
+/// What a face laid as it comes shows of `picture`: `TILE` x `TILE` pixels of red, green, blue and
+/// alpha bytes, the part of the picture between `corners` (the face's top left, top right, bottom
+/// left and bottom right, in the drawer's own unit: `face_pictures::tile_corners`) stretched over
+/// the whole tile, turned and mirrored as the corners say.
+pub fn tile(picture: &BigPicture, corners: PictureCorners) -> Vec<u8> {
+    let sides = [picture.width as usize, picture.height as usize];
+    let place =
+        |c: usize, axis: usize| f64::from(corners[c][axis]) / f64::from(PAGE) * sides[axis] as f64;
+    let at = |s: f64, t: f64, axis: usize| {
+        (1.0 - s) * (1.0 - t) * place(0, axis)
+            + s * (1.0 - t) * place(1, axis)
+            + (1.0 - s) * t * place(2, axis)
+            + s * t * place(3, axis)
+    };
+    let span = (0..4)
+        .flat_map(|c| (0..4).flat_map(move |d| (0..2).map(move |axis| (c, d, axis))))
+        .map(|(c, d, axis)| (place(c, axis) - place(d, axis)).abs())
+        .fold(0.0, f64::max);
+    let samples = ((span / f64::from(TILE)).ceil() as usize).clamp(1, MOST_SAMPLES);
+    let mut out = Vec::with_capacity((TILE * TILE * 4) as usize);
+    for y in 0..TILE {
+        for x in 0..TILE {
+            let mut sum = [0u32; 4];
+            for k in 0..samples * samples {
+                let inside = |n: usize| (n as f64 + 0.5) / samples as f64;
+                let s = (f64::from(x) + inside(k % samples)) / f64::from(TILE);
+                let t = (f64::from(y) + inside(k / samples)) / f64::from(TILE);
+                let [px, py] = [0, 1].map(|axis| at(s, t, axis) as usize % sides[axis]);
+                let p = picture.pixels[py * sides[0] + px];
+                let alpha = p >> 24;
+                sum[0] += ((p >> 16) & 0xFF) * alpha;
+                sum[1] += ((p >> 8) & 0xFF) * alpha;
+                sum[2] += (p & 0xFF) * alpha;
+                sum[3] += alpha;
+            }
+            // Colours weighted by alpha, so that what is not drawn does not stain the edges.
+            let weight = sum[3].max(1);
+            out.extend([
+                (sum[0] / weight) as u8,
+                (sum[1] / weight) as u8,
+                (sum[2] / weight) as u8,
+                (sum[3] / (samples * samples) as u32) as u8,
+            ]);
+        }
+    }
+    out
 }
 
 /// The part of a picture a texture is, in pixels.
@@ -113,6 +177,43 @@ mod tests {
         let mut bytes: Vec<u8> = corners.iter().flat_map(|c| c.to_le_bytes()).collect();
         bytes.resize(0x80, 0);
         bytes
+    }
+
+    #[test]
+    fn a_tile_shows_the_part_between_its_corners_turned_as_they_say() {
+        // Four quarters: red, green over blue, white.
+        let side = 256u32;
+        let picture = BigPicture {
+            width: side,
+            height: side,
+            pixels: (0..side * side)
+                .map(|n| match (n % side < 128, n / side < 128) {
+                    (true, true) => 0xFFFF_0000,
+                    (false, true) => 0xFF00_FF00,
+                    (true, false) => 0xFF00_00FF,
+                    (false, false) => 0xFFFF_FFFF,
+                })
+                .collect(),
+        };
+        let pixel = |tile: &[u8], x: usize, y: usize| -> [u8; 4] {
+            let at = (y * TILE as usize + x) * 4;
+            tile[at..at + 4].try_into().unwrap()
+        };
+        let last = TILE as usize - 1;
+        let page = PAGE - 1;
+        let whole = tile(&picture, [[0, 0], [page, 0], [0, page], [page, page]]);
+        assert_eq!(pixel(&whole, 0, 0), [255, 0, 0, 255]);
+        assert_eq!(pixel(&whole, last, 0), [0, 255, 0, 255]);
+        assert_eq!(pixel(&whole, 0, last), [0, 0, 255, 255]);
+        // Upside down and mirrored, as many of the game's records have it.
+        let back = tile(&picture, [[page, page], [0, page], [page, 0], [0, 0]]);
+        assert_eq!(pixel(&back, 0, 0), [255, 255, 255, 255]);
+        assert_eq!(pixel(&back, last, last), [255, 0, 0, 255]);
+        // The left half alone fills the tile's width.
+        let half = page / 2 - PAGE / 256;
+        let left = tile(&picture, [[0, 0], [half, 0], [0, page], [half, page]]);
+        assert_eq!(pixel(&left, last, 0), [255, 0, 0, 255]);
+        assert_eq!(cell_of(TILES_PER_PAGE + 9, TILE), (1, TILE, TILE));
     }
 
     #[test]

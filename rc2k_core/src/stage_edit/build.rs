@@ -173,6 +173,42 @@ pub struct PickedBands {
     pub foot: [u32; 2],
 }
 
+/// The foot and the head of an upright four-cornered face: its two lower corners and, over each, the
+/// upper one, by their places in the face's list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Upright {
+    pub(super) low: [usize; 2],
+    pub(super) high: [usize; 2],
+}
+
+/// The foot and head of the upright face with corners `corners` (as the face lists them: 0 to 1 and 2
+/// to 3 are two opposite sides, 0 to 2 and 1 to 3 the other two). The sides that rise are the two
+/// that are the shorter on the ground plan: on a steep hill a low wall's head at one end is below
+/// its foot at the other, so the heights of the corners alone do not tell the foot. `None` when a
+/// side that should rise does not.
+pub(super) fn upright(image: &CourseImage, corners: [u32; 4]) -> Option<Upright> {
+    let at = |k: usize| image.points[corners[k] as usize].map(f64::from);
+    let plan = |(a, b): (usize, usize)| {
+        let d = [0, 2].map(|k| at(b)[k] - at(a)[k]);
+        (d[0] * d[0] + d[1] * d[1]).sqrt()
+    };
+    let (down, across) = ([(0, 2), (1, 3)], [(0, 1), (2, 3)]);
+    let long = |sides: [(usize, usize); 2]| plan(sides[0]) + plan(sides[1]);
+    let sides = if long(down) <= long(across) {
+        down
+    } else {
+        across
+    };
+    let rising = sides.map(|(a, b)| if at(a)[1] < at(b)[1] { (a, b) } else { (b, a) });
+    rising
+        .iter()
+        .all(|&(low, high)| at(low)[1] < at(high)[1])
+        .then_some(Upright {
+            low: rising.map(|(low, _)| low),
+            high: rising.map(|(_, high)| high),
+        })
+}
+
 /// The bands of the wall that includes `face` (an upright face): the faces that stand on it and
 /// those it stands on, as far as each shares its upper edge with the next one's lower edge (the
 /// game's tree walls are such stacks: trunks, then leaves), found by the points they share. Faces
@@ -183,20 +219,15 @@ pub fn bands_of_wall(
     users: &PointUsers,
     face: u32,
 ) -> Result<PickedBands, EditError> {
-    let standing = |f: u32| -> Option<[u32; 4]> {
+    // Each face that stands: its lower pair of corners and its upper pair.
+    let standing = |f: u32| -> Option<([u32; 2], [u32; 2])> {
         let bytes = image.faces.get(f as usize)?;
         if !is_drawn(bytes) || flatness(image, bytes).is_none_or(|share| share > FLAT_ABOVE) {
             return None;
         }
-        let corners = image.corner_numbers(bytes);
-        if corners.len() != 4 {
-            return None;
-        }
-        let mut ordered = [corners[0], corners[1], corners[2], corners[3]];
-        ordered.sort_by_key(|&c| image.points[c as usize][1]);
-        // Lowest two, then highest two.
-        (image.points[ordered[2] as usize][1] > image.points[ordered[1] as usize][1])
-            .then_some(ordered)
+        let corners: [u32; 4] = image.corner_numbers(bytes).try_into().ok()?;
+        let Upright { low, high } = upright(image, corners)?;
+        Some((low.map(|k| corners[k]), high.map(|k| corners[k])))
     };
     let Some(start) = standing(face) else {
         return Err(EditError::new(
@@ -204,8 +235,7 @@ pub fn bands_of_wall(
         ));
     };
     // Each band: (face, its lower pair, its upper pair).
-    let pairs = |o: [u32; 4]| ([o[0], o[1]], [o[2], o[3]]);
-    let mut stack: Vec<(u32, [u32; 2], [u32; 2])> = vec![(face, pairs(start).0, pairs(start).1)];
+    let mut stack: Vec<(u32, [u32; 2], [u32; 2])> = vec![(face, start.0, start.1)];
     let next = |shared: [u32; 2], up: bool, seen: &[(u32, [u32; 2], [u32; 2])]| {
         users
             .of(shared[0])
@@ -213,8 +243,7 @@ pub fn bands_of_wall(
             .copied()
             .filter(|&g| users.of(shared[1]).contains(&g) && !seen.iter().any(|s| s.0 == g))
             .find_map(|g| {
-                let o = standing(g)?;
-                let (low, high) = pairs(o);
+                let (low, high) = standing(g)?;
                 let (own, other) = if up { (low, high) } else { (high, low) };
                 (own.contains(&shared[0]) && own.contains(&shared[1]))
                     .then_some((g, low, high, other))

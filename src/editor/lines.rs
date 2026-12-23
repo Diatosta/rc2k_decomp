@@ -65,6 +65,7 @@ use std::sync::Arc;
 mod apply;
 mod looks;
 mod points;
+pub(super) mod wall_picture;
 mod walls;
 
 pub(super) use apply::*;
@@ -241,6 +242,8 @@ pub struct LineTool {
     unreadable_records: Vec<u16>,
     /// The wall presets' panel.
     pub presets: super::wall_presets::PresetPanel,
+    /// The column and layer chosen in the wall's picture (`wall_picture::chosen_cell`).
+    pub wall_cell: (usize, usize),
     /// The road presets' panel.
     pub road_presets: super::road_presets::RoadPanel,
     /// The stream looks' panel.
