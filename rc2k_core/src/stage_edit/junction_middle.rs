@@ -293,10 +293,12 @@ pub(super) fn mouths(
     for (meeting, ways) in meetings.iter().zip(ways) {
         for (leg, way) in meeting.legs.iter().zip(ways) {
             let (from, to) = (leg.way.min(way), leg.way.max(way));
-            // (A square corner of one road has no other road at the place: the road's own turn
-            // opens both its sides, each round its own corner.)
+            // (A square corner of one road has no other road at the place: nothing leaves there, so
+            // neither side opens.)
             let alone = meeting.legs.iter().all(|o| o.road == leg.road);
-            let open = if leg.end.is_some() || alone {
+            let open = if alone {
+                [false, false]
+            } else if leg.end.is_some() {
                 [true, true]
             } else {
                 let ahead = preps[leg.road].centre.tangent(leg.way);
