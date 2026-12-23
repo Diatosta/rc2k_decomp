@@ -447,7 +447,7 @@ pub(super) fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
                 )),
             }
         }
-        if ui.button("Take this layer away") {
+        if ui.button("Delete this layer") {
             edit(editor, |l, _| {
                 l.spec = Spec::Wall(line_tool::without_layer(fence, k));
             });

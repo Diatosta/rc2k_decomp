@@ -45,22 +45,22 @@ pub const COMMANDS: [(&str, &str, &str); 6] = [
     (
         RUN_HERE,
         "Barrier run here",
-        "Makes a run of barrier, wall or bank along the 20 m of road about the picked face. Set its numbers in the Entries list.",
+        "Makes a run of barrier, wall or bank along the 20 m of road about the picked face (nothing picked: where the camera is). Set its numbers in the Entries list.",
     ),
     (
         TREE_WALL_HERE,
         "Drop the wall of trees here",
-        "Drops the wall of trees beside the 20 m of road about the picked face, so the view past it opens. Choose to move it instead in the Entries list.",
+        "Drops the wall of trees beside the 20 m of road about the picked face (nothing picked: where the camera is), so the view past it opens. Choose to move it instead in the Entries list.",
     ),
     (
         GROUND_HERE,
         "Widen the road's land here",
-        "Makes the land beside the 20 m of road about the picked face wider or lower. Set how much in the Entries list.",
+        "Makes the land beside the 20 m of road about the picked face (nothing picked: where the camera is) wider or lower. Set how much in the Entries list.",
     ),
     (
         LIGHT_HERE,
         "Light of the land here",
-        "Sets the light of the land beside the 20 m of road about the picked face, from 0 (dark) to 255 (full).",
+        "Sets the light of the land beside the 20 m of road about the picked face (nothing picked: where the camera is), from 0 (dark) to 255 (full).",
     ),
 ];
 /// The place in `COMMANDS` of the first that makes an entry the course is built from.

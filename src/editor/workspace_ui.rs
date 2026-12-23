@@ -322,9 +322,9 @@ pub(super) fn group(ui: &Ui, editor: &mut Editor) {
                 super::hint::tip(
                     ui,
                     if builtin {
-                        "Takes the saved layout away and gives the built-in back"
+                        "Deletes the saved layout and gives the built-in back"
                     } else {
-                        "Takes the saved layout away"
+                        "Deletes the saved layout"
                     },
                 );
             }
@@ -336,7 +336,7 @@ pub(super) fn group(ui: &Ui, editor: &mut Editor) {
     if let Some(name) = taken_away {
         store.sets.remove(&name);
         store.write();
-        store.note = format!("workspace {name} taken away");
+        store.note = format!("workspace {name} deleted");
     }
     ui.separator();
     ui.set_next_item_width(wide);

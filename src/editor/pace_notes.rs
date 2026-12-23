@@ -194,7 +194,7 @@ pub(super) fn follow_apply(
     let outside = editor.pace.doc.outside(&new);
     if let Some((direction, n, why)) = outside.first() {
         told.push(format!(
-            "{} no longer fit the route (red in the Pace notes window; the stage is not saved until they are moved or taken away): {} note {}: {why}",
+            "{} no longer fit the route (red in the Pace notes window; the stage is not saved until they are moved or deleted; the window deletes those before the start in one step): {} note {}: {why}",
             outside.len(),
             direction.key(),
             n + 1
@@ -268,7 +268,7 @@ pub(super) fn commit(
         Plan::Remove => {
             super::save::put_stage_file(&mod_id, name, FILE, None)?;
             editor.pace.doc.mark_removed();
-            Ok(Some(format!("the pace notes' {FILE} taken away")))
+            Ok(Some(format!("the pace notes' {FILE} deleted")))
         }
         Plan::Write(text, kept) => {
             super::save::put_stage_file(&mod_id, name, FILE, Some(text.as_bytes()))?;
@@ -669,10 +669,11 @@ pub(super) fn remote(
             Some("remove") => {
                 let direction = direction_of(words.get(1).copied())?;
                 let n = number(words.get(2).copied())?;
-                change(editor, &format!("note {} taken away", n + 1), |doc| {
+                change(editor, &format!("note {} deleted", n + 1), |doc| {
                     doc.remove(direction, n)
                 })
             }
+            Some("before-start") => super::pace_notes_ui::delete_before_start(editor),
             Some("list") => {
                 let direction = direction_of(words.get(1).copied())?;
                 let on = words.get(2) == Some(&"on");
@@ -710,7 +711,7 @@ pub(super) fn remote(
             }
             Some(other) => {
                 return Err(format!(
-                    "{other}: set, add, remove, list, swap, import, suggest, take, undo, redo, window, select, show, play, said or here expected"
+                    "{other}: set, add, remove, before-start, list, swap, import, suggest, take, undo, redo, window, select, show, play, said or here expected"
                 ));
             }
         })

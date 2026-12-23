@@ -230,7 +230,7 @@ pub fn apply(course_path: &[u8], file: &mut Vec<u8>, length: usize) -> Result<us
     let edited = edit(stage, &list, &file[..length]).map_err(|why| refuse(&what, &why))?;
     let length = put(file, &edited, &what)?;
     crate::program_log::log(&format!(
-        "editor: stage {stage}: by the mods' edit lists {} face(s) taken away, {} point(s) moved, \
+        "editor: stage {stage}: by the mods' edit lists {} face(s) deleted, {} point(s) moved, \
          {} face(s) and {} point(s) added, {} face(s) changed",
         list.removed.len(),
         list.moved.len(),

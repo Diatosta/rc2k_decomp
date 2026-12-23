@@ -207,13 +207,9 @@ pub(super) fn bend_radius_options(
         low: 0.0,
         high: SLIDER_MOST_RADIUS,
     };
-    let field = Field::new(
-        "Bend radius (0 none)##pointradius",
-        scale,
-        Format::metres(1),
-    )
-    .tip("The radius of the arc that rounds the corner at the point (0 is none).")
-    .rest(&rest);
+    let field = Field::new("Bend radius##pointradius", scale, Format::metres(1))
+        .tip("The radius of the arc that rounds the corner at the point (0 is none).")
+        .rest(&rest);
     if let Some(metres) = field.finished(ui, radius) {
         let mm = line_tool::typed_radius(metres);
         edit(editor, |l, s| line_tool::set_radius(l, s, mm));
@@ -905,7 +901,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             crate::editor::hint::note(
                 ui,
                 "The road's first section: it starts at point 1 and is always there.",
-                "From the first point the road has these looks, widths and sidewalks until the next section. Every road has one; it cannot be removed.",
+                "From the first point the road has these looks, widths and sidewalks until the next section. Every road has one; it cannot be deleted.",
             );
         } else {
             crate::editor::hint::note(
@@ -1020,7 +1016,7 @@ fn section_options(ui: &Ui, editor: &mut Editor, line: &Line, road: Road, k: usi
             f64::from(*SIDEWALKS.end()) / 1000.0
         ));
     }
-    if k > 0 && ui.button("Remove the section") {
+    if k > 0 && ui.button("Delete the section") {
         edit(editor, |l, _| {
             if let Some(p) = l.points.get_mut(k) {
                 p.section = None;
@@ -1248,7 +1244,7 @@ pub(super) fn ford_options(ui: &Ui, editor: &mut Editor, line: &Line, k: usize) 
             ford.ramp()
         ),
     );
-    if ui.button("Remove the ford") {
+    if ui.button("Delete the ford") {
         edit(editor, |l, _| {
             if let Some(p) = l.points.get_mut(k) {
                 p.ford = None;

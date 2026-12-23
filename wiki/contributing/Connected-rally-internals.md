@@ -88,7 +88,7 @@ of the road and absent after it. The backdrop is the second tree wall: each stag
 
 The layer's pictures are those lit as its commonest is (the brighter faces' light of each picture within 48 of 255 of the layer's): a stage has more than one kind of opaque tree wall along 1.5 km (stage 42's start has the dark depth of the wood between the trunks, lit 40, and a bright line of pines elsewhere, lit about 170, of the same kind and switches), and a picture of the other kind laid as a variant with the layer's light and flags was a dark pine silhouette with an opaque strip of sky colour over it. A wall's style (its rows, the layer and its crown) is taken from the faces with no second picture over them where there are any: a face with one is where the stage turns one wall into another along the face, and a wall of copies of it showed the other picture all along. A layer with a crown over it is no taller than the first row (the trunks) of the wall before it at that place, the crown standing on it there: the wall's height wanders by the stage's measure and the dark layer showed as a band over a low stretch; the rule holds at both ends of every row laid in such a layer. A layer with no crown (a line of trees of its own) keeps its height.
 
-At a join the backdrop begins 0.5 m behind the wall and opens to its 6 m over 24 m, so that the stage's wall and the two that go on from it meet at one place. Where the stage ends in a fence with its tree wall behind, that wall is carried on behind the road's fence whatever the count: with a second wall it eases to the backdrop's place, without one it comes in to where the fence closes on the road's wall (a metre behind it) and ends there. Where the stage's usual wall is no wall of trees (a hedge, a low wall), that tall wall is another kind of wall than the road's: it goes on behind the road's fence in its own picture, one face as tall as its own faces stand (`Barrier::face`), and ends upright where the fence closes; and such an end has no backdrop at the join (a hedge's picture laid as tall as a wood, or as a backdrop behind the hedge, is a sheet of streaks). Those faces stand where the stage's own land may run on under them, and `over_stage::drop_on_stage_land` leaves them (the feet the road names, `RoadMade::stage_walls`): taken away with the builder's other walls on a stage's land, they left the stage's tree wall ending in the open some 20 m before the road's began (stage 41's finish, the fence's side). Where the backdrop is at least 7 m tall at both ends of a
+At a join the backdrop begins 0.5 m behind the wall and opens to its 6 m over 24 m, so that the stage's wall and the two that go on from it meet at one place. Where the stage ends in a fence with its tree wall behind, that wall is carried on behind the road's fence whatever the count: with a second wall it eases to the backdrop's place, without one it comes in to where the fence closes on the road's wall (a metre behind it) and ends there. Where the stage's usual wall is no wall of trees (a hedge, a low wall), that tall wall is another kind of wall than the road's: it goes on behind the road's fence in its own picture, one face as tall as its own faces stand (`Barrier::face`), and ends upright where the fence closes; and such an end has no backdrop at the join (a hedge's picture laid as tall as a wood, or as a backdrop behind the hedge, is a sheet of streaks). Those faces stand where the stage's own land may run on under them, and `over_stage::drop_on_stage_land` leaves them (the feet the road names, `RoadMade::stage_walls`): deleted with the builder's other walls on a stage's land, they left the stage's tree wall ending in the open some 20 m before the road's began (stage 41's finish, the fence's side). Where the backdrop is at least 7 m tall at both ends of a
 row no floor, hill or land is made beyond it: it is opaque. A stage end with a tree wall and no dense layer found keeps the
 wall's rows for the backdrop and the land beyond it, and the build's log says so on that end's look line.
 Behind the one backdrop the land rises in two
@@ -141,7 +141,7 @@ three passes and was laid three times: Wales forwards had 40 such groups, 71 fac
 courses 27 to 99 groups), and after the
 walls' shade is cut, of two faces of the builder's with the same corners (the later strip, or a face two welded points
 made a twin of)
-the later is taken away. A face that has collapsed to a line or a point (a merged corner) is drawn as nothing and is
+the later is deleted. A face that has collapsed to a line or a point (a merged corner) is drawn as nothing and is
 no twin. The stages' own twins (the
 original's doubled faces: stage 56 has 552 groups, stage 53 a few) are the stages' data and stay.
 
@@ -181,7 +181,7 @@ backdrop behind keeps its
 growth, and its tree-top strip (the crown rows) all along, also where the fence stands in front of it.
 
 A stage's walls and fences end at its line, where the road's own walls meet them, and its land beyond
-is taken away for the road's land to lie over. Where the road turns away from the end's line its land does not
+is deleted for the road's land to lie over. Where the road turns away from the end's line its land does not
 reach the
 stage's walls that stay, and they hung in the air over a hole. After the roads are laid (`rc2k_joined::floating`), the
 walls the cut
@@ -189,7 +189,7 @@ left in the strip across a joined end (the 12 m before it) that have no land wit
 foot, from 4 m
 under it to 1 m over it, and no wall that stays right under them (a face whose foot lies on the corners of a face
 that reaches down under it stands on that one: a tree wall's crowns on its trunks, which went while the trunks
-stayed, flat-topped with the sky over them), are taken away. The report counts them.
+stayed, flat-topped with the sky over them), are deleted. The report counts them.
 
 The road's height runs from the first end's to the second's in an eased curve, and the route a stage ends on may be
 climbing: a
@@ -327,7 +327,7 @@ a checkpoint whose nearest camera is more than 52 m (the first set) or 78 m (the
 given a camera of
 its own, and a stage's camera that is under the road's land or behind a face the builder made, and for which there is
 no place for
-another, is taken away. The report counts the cameras laid, those taken away and the checkpoints left with none that
+another, is deleted. The report counts the cameras laid, those deleted and the checkpoints left with none that
 sees them. Both
 sets keep to the game's list of 2048 faces (the game drops the rest without a word, and Kielder's stages alone hold
 more than that in the first set): a set over it gives up first the cameras no checkpoint looks through, then those the
@@ -647,7 +647,7 @@ the line).
 height share is under 0.25 (`STANDING`, `WALL_STEEPNESS`: the stages' walls stand upright or lean a little). A
 steeper slope than land lies at that leans more is a hillside or a cliff, the land itself: stood up as a wall
 it was a sheet of grass against the sky, tens of metres tall. (An upright bank, the side of a step in the land,
-is still taken for a wall; telling it by the land lying on from its top took the woods' walls away as well, whose
+is still taken for a wall; telling it by the land lying on from its top deleted the woods' walls as well, whose
 crowns lie the same way.)
 
 **Things that stood beyond a line** (`set_down`): a stage's objects (trees, people) beyond a joined end stay, but
@@ -679,7 +679,7 @@ rows 0, 4 and 8 m in). The road's land behind its wall and the land rising beyon
 (`SideLand::outermost`), which is where the land laid on lies.
 
 A stage's **own ground right behind its line stays** whatever of the builder's lies under it: the builder's land
-runs a row past each line, under the stage's, and the pass that takes away a stage's face lying as a slab over
+runs a row past each line, under the stage's, and the pass that deletes a stage's face lying as a slab over
 the builder's land (`over_stage::drop_slabs`) took the stage's verge beside its road's first row where that verge
 rises (blue wedges of sky beside the road at the line). Faces within 16 m behind a joined end's line are left.
 

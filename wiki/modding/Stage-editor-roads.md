@@ -54,9 +54,9 @@ Refused, with the length or the metres to move:
 
 The game's own posts stand each side of the road at the start line, at every split and at the finish line, as on the game's stages: a pair of start posts on the start line, a pair of split posts on each split, and the start pair again on the finish line, turned to face the cars coming to it. Each post stands 0.5 m beyond the road's edge at the road's level, turned along the road.
 
-- The **Gates** checkbox of the main road's settings turns them off.
+- The **Gate posts** checkbox of the main road's settings turns them off.
 - The posts are the road line's own: Apply lays them again at the timed places, wherever the splits are now.
-- A post you moved stays where you put it, and one you took away is not put back (see [Hand work kept by Apply](#hand-work-kept-by-apply)).
+- A post you moved stays where you put it, and one you deleted is not put back (see [Hand work kept by Apply](#hand-work-kept-by-apply)).
 - The stage's table of objects takes a slot for a kind it does not hold, as the New object tool does.
 
 ### The replay cameras and the route map
@@ -90,7 +90,7 @@ A secondary road has no length of its own to keep, only what the course can hold
 
 ## What Apply does, and undo
 
-- **Building.** The roads are built on a thread of their own. Apply shows a window "Building the road" with how far it has come and a Cancel button (Escape cancels too; nothing is applied then). The preview is built in the background, the panel showing the percentage while the last picture stays.
+- **Building.** The roads are built on a thread of their own, and so is everything after them: the stage laid on the new roads, the new course written, the other lines built again. The editor goes on drawing meanwhile and shows the new stage once, when all of it is made. Apply shows a window "Building the road" with how far it has come, then what it is doing ("laying the stage on the new roads", "writing the new stage", "the other lines built again, 2 of 5"; the build status line of the Item panel says the same), and a Cancel button (Escape cancels too, at any of these steps; nothing is applied then). The preview is built in the background, the panel showing the percentage while the last picture stays.
 - **The same everywhere.** The maths is the same on every machine, so a line makes the same stage everywhere, and replays and network races agree.
 - **Hand work** is kept (see [Hand work kept by Apply](#hand-work-kept-by-apply)).
 - **The other lines are built again** on the new ground by the same Apply (walls, fences, poles, streams), in the order they were last built, then those never built. A line built after another can so stand on what it made (a fence on a stream's banks). A line that no longer builds (its ground is gone, say) is not lost: it stays a line, unbuilt, and the message names it in red with the reason ("NOT BUILT AGAIN, kept as lines: ..."), in the Messages window too.
@@ -343,7 +343,7 @@ The pictures and fades are saved in the line's document: the strip's look has `s
 
 ## Sections: the road changing along the line
 
-Every look of a road line belongs to a **section**: a stretch of the road from one point to the next point that starts a section. Every road line has a first section at its point 1, made with the line; it cannot be taken away.
+Every look of a road line belongs to a **section**: a stretch of the road from one point to the next point that starts a section. Every road line has a first section at its point 1, made with the line; it cannot be deleted.
 
 **Right and left** in a section (the ground, the land, the sidewalks and their own sides when they differ) are the sides of a driver going along the line **from point 1 towards its last point**: the side the orange **Right** arrow of the Point box's junction row points to. Lines tied to a road (walls along roads) and the Sculpt tool's road bumps count their sides the same way.
 
@@ -355,7 +355,7 @@ Every look of a road line belongs to a **section**: a stretch of the road from o
 | A point where none starts | Which section the point is in, and **Start a section here**. |
 | No point, or several | The list of the line's sections. A click chooses the section's point. |
 
-"Start a section here" (in the Point tab too) copies what is in force at the point; "Remove the section" takes it away.
+"Start a section here" (in the Point tab too) copies what is in force at the point; "Delete the section" deletes it.
 
 From its point on, until the next section, the road has the section's settings:
 
@@ -432,7 +432,7 @@ A section's road may lay **several pictures one after another** along it. The **
 | --- | --- |
 | **The chosen texture** | Adds the texture chosen in the Textures window at the end of the run. |
 | The number of a picture | Typed or changed like any texture number. |
-| **Up**, **Down**, **Remove** | Move a picture in the run or take it out. |
+| **Up**, **Down**, **Delete** | Move a picture in the run or take it out. |
 | **From faces** | Takes the run from faces picked with the Move tool (below). |
 
 - A run has **1 to 8 pictures** (the game's own dirt roads repeat patterns of up to eight faces).
@@ -544,7 +544,7 @@ A section's settings that cannot make a road (no picture, a kerb or a sidewalk o
 A line is saved with its sections in the edit list (`[[line]]` points with a `section`; the first point always has one). A `lines.toml` that has the looks on the line itself and no first section is read as the same road, and written with the section at the next save; the editor names such lines when it opens the stage ([Line files](Line-files#road-kind--road)).
 ## Fords: the road dipping under water
 
-A point of a road line may **make a ford**, as the game's own stages have them. Choose the point and press "Make a ford here" in the Item panel; "Remove the ford" takes it away. A point that makes a ford is marked with a blue circle and "ford", and the preview shows the water in blue.
+A point of a road line may **make a ford**, as the game's own stages have them. Choose the point and press "Make a ford here" in the Item panel; "Delete the ford" deletes it. A point that makes a ford is marked with a blue circle and "ford", and the preview shows the water in blue.
 
 The ford is centred on the point. The road's bed is flat along the bottom, at the depth below the water, and eases up over a ramp each side of about 10% (8 m for the default depth). The water's level is the road's own height at the point.
 
@@ -635,8 +635,8 @@ What the lines laid is kept with the stage, in `stage_lines/<stage>/lines.laid` 
 | Objects put with New object | They stand at the same x and z on the new ground, with their turn and their height above it. |
 | Faces and walls made by hand | Kept. A corner that stood on the old ground stands on the new ground's height at its place; the other corners (the top of a wall) stay as they were. |
 | Looks changed by hand (a face's picture, the picture over it, its opacity, its light) | Given to the new face with the same corners; else to the new faces of the same look whose middle is inside the old face; else to the one under its middle. |
-| Faces taken away | Taken away from the new stage in the same way. |
-| Moved corners | Count as faces taken away and faces put. |
+| Faces deleted | Deleted from the new stage in the same way. |
+| Moved corners | Count as faces deleted and faces put. |
 | Sculpted ground | Its heights are carried (see [Stage editor](Stage-editor)). |
 
 The heights of the road and the verge themselves are always the new line's.
@@ -652,7 +652,7 @@ A stage whose lines have no record of what they laid is refused, and nothing is 
 
 The main road's panel has the button **Lay the stage again from the lines**. The whole stage is laid from its road lines alone, as a first Apply lays it, and its other lines (walls, poles, streams) are built again on it.
 
-- **Nothing done by hand is kept**: not sculpted ground, faces and objects put, looks changed or faces taken away.
+- **Nothing done by hand is kept**: not sculpted ground, faces and objects put, looks changed or faces deleted.
 - When there is hand work it would leave out, it asks first and lists it (each piece with its place, and the points of sculpted ground). A stage with no record says that its hand work cannot be told and is all left out.
 - The record of what the lines laid (`lines.laid`) is made afresh. So this also mends a stage whose record is lost, or whose record holds old faces that later Applies kept carrying as if they were hand work.
 - It is one step: Ctrl+Z takes it back.
@@ -664,7 +664,7 @@ A stage of a mod saved whole keeps its lines. Beside the stage the mod gets two 
 | File | Holds |
 | --- | --- |
 | `lines.base` | The course as it was without what the lines made, with the faces they cut put back. |
-| `lines.toml` | A first line with the check number of the stage's course file, then the edit list over `lines.base`: it adds what the lines made, takes away what they cut, and holds the lines. |
+| `lines.toml` | A first line with the check number of the stage's course file, then the edit list over `lines.base`: it adds what the lines made, deletes what they cut, and holds the lines. |
 
 Opening the stage applies the list to `lines.base`, which gives the state the editor was in, so the lines can be edited and applied again. If the stage's course is not the file the pair was made for (another tool changed it), the lines are not opened and the Item panel says so.
 

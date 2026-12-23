@@ -684,11 +684,11 @@ fn edit_group(ui: &Ui, editor: &mut Editor) {
 /// What is drawn: the faces taken away, the wireframe, gaps, overlaps and a mod's overlays.
 fn view_group(ui: &Ui, editor: &mut Editor) {
     let wide = ui.content_region_avail()[0];
-    ui.checkbox("Faces taken away", &mut editor.show_ghosts);
+    ui.checkbox("Deleted faces", &mut editor.show_ghosts);
     if ui.is_item_hovered() {
         super::hint::tip(
             ui,
-            "Draws the faces you took away as faint ghosts, so you can see what is gone.",
+            "Draws the faces you deleted as faint ghosts, so you can see what is gone.",
         );
     }
     super::panel::taken_away_list(ui, editor);
@@ -1153,7 +1153,7 @@ fn tool_keys(editor: &Editor) -> String {
     }
     match editor.tool {
         Tool::Move | Tool::Mod => {
-            "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del take away | P place the car | H hide | Tab faces / corners | right click: menu (arrows, Enter) | [ ] darken / lighten | L lay from above | , . turn the picture | F frame | Ctrl+J merge | F1 help"
+            "Click picks | Shift+click adds | Ctrl+click picks a row | drag a box | Alt+click next face | G grab | Del delete | P place the car | H hide | Tab faces / corners | right click: menu (arrows, Enter) | [ ] darken / lighten | L lay from above | , . turn the picture | F frame | Ctrl+J merge | F1 help"
         }
         Tool::Face => {
             "Click the ground for each corner (over empty space: the ring shows where it lands) | click the first corner again or Enter closes the face | drag a box chooses faces | Ctrl+Z undo | F1 help"

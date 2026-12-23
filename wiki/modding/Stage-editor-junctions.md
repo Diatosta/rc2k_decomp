@@ -58,7 +58,7 @@ The new line is a secondary road. Its first point is **attached** to the point y
 
 **New line: Road** starts a new road at the next click wherever it lands, on another road's curve too. When that first point is within 30 m of a point of another road line, the top of the Item panel offers that point's junction: **T**, **Fork** and **Crossroads** (greyed, with the reason, where the junction palette would refuse it).
 
-- Press one: the junction is placed on that point as the Point tab's Junctions row does, its side road leaving on the side you clicked, and the one-point road is taken away in the same undo step.
+- Press one: the junction is placed on that point as the Point tab's Junctions row does, its side road leaving on the side you clicked, and the one-point road is deleted in the same undo step.
 - Ignore it: the next clicks lay the new road as drawn.
 
 ## Secondary roads and junctions
@@ -71,7 +71,7 @@ Apply builds all the stage's road lines together. A road line with under two poi
 
 **Make this the main road**, in a road line's panel, changes it. A stage has exactly one main road; a stage with none or two is refused.
 
-- Taking the main road's line away makes the first road line left the main road.
+- Deleting the main road's line makes the first road line left the main road.
 - The road that stops being the main one gives up its **Split here** marks: only the main road has splits, and a split mark on a secondary road is refused, naming its point.
 
 ### Reversing the race direction
@@ -127,7 +127,7 @@ What the joined line is:
 - **The main road**: if either line is the main road, so is the joined line, with its gates and the spacing of its splits. The main road is not turned round, so a line that meets its start runs before it and the race then starts earlier.
 - **Direction**: a road or stream that runs against the other is turned round to run on. Walls and pole lines are not (they stand on one side of their way): two that run against each other are refused until you turn one round.
 
-What either line had built is taken away (except faces you edited, which stay), and the joined line is built with Apply. Junctions of other roads that met either line keep meeting the joined line.
+What either line had built is deleted (except faces you edited, which stay), and the joined line is built with Apply. Junctions of other roads that met either line keep meeting the joined line.
 
 The command is refused, with the reason, when:
 
@@ -158,14 +158,14 @@ In the Item panel of the road line:
 
 - The end is anchored to the nearest point at or before the place, or exactly to a point when you attach within half a metre of it.
 - It follows the road whenever the road is moved, reshaped, given other heights or undone, in the same step. Move the anchor point and the end goes with it, at the same distance along the road.
-- Points put into the road, taken out of it, or turned round by reversing keep the end on the same point. If the anchor point is taken away, the end is anchored to the nearest point left, where it is.
+- Points put into the road, taken out of it, or turned round by reversing keep the end on the same point. If the anchor point is deleted, the end is anchored to the nearest point left, where it is.
 - Both ends of one line may be attached, to the same road or to two.
 - The attached road keeps its other points and heights, and the junction it makes is as any other.
 
 Refused:
 
-- moving, lifting or taking away an attached end on its own (Detach first);
-- taking away a road that has another attached to it;
+- moving, lifting or deleting an attached end on its own (Detach first);
+- deleting a road that has another attached to it;
 - joining attached lines (detach first);
 - attachments that go round in a ring;
 - an anchor beyond the end of the road (it became shorter: move the end in).

@@ -106,7 +106,7 @@ pub(super) fn pick_uppers(editor: &mut Editor) {
     editor.selected = uppers.into_iter().collect();
     editor.drop_picks();
     editor.message = format!(
-        "{} picked (Delete takes them away)",
+        "{} picked (Delete deletes them)",
         super::words::count(editor.selected.len(), "overlapping face")
     );
 }

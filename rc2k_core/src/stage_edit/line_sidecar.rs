@@ -215,7 +215,7 @@ mod tests {
         assert_eq!(
             list.removed.len(),
             removed,
-            "the faces the line cut are taken away again"
+            "the faces the line cut are deleted again"
         );
         assert_eq!(
             list.lines[0].owned.len(),

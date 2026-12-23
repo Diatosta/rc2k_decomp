@@ -283,7 +283,7 @@ mod tests {
             Group::new(GroupId::Objects, "Objects", Vec::new()),
             Group::new(
                 GroupId::TakenAway,
-                "Faces taken away",
+                "Deleted faces",
                 vec![ItemId::Face(7), ItemId::Face(9)],
             ),
         ]
@@ -331,7 +331,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            rows(&groups, &collapsed, "taken", label),
+            rows(&groups, &collapsed, "deleted", label),
             vec![
                 Row::Header { group: 2, shown: 2 },
                 Row::Item { group: 2, item: 0 },

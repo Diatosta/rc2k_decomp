@@ -60,26 +60,7 @@ struct Ask {
 /// The road lines as they were last applied (or as they are, when never applied and fit to be):
 /// what the ground of the stage is made from, which a line stands on.
 fn road_set(editor: &Editor) -> Vec<(Line, Road)> {
-    editor
-        .session
-        .lines()
-        .iter()
-        .filter_map(|l| {
-            let Spec::Road(r) = l.spec else {
-                return None;
-            };
-            match &l.built_from {
-                Some(was) => Some((
-                    Line {
-                        points: was.points.clone(),
-                        ..l.clone()
-                    },
-                    was.road,
-                )),
-                None => (l.points.len() >= 2).then(|| (l.clone(), r)),
-            }
-        })
-        .collect()
+    rc2k_core::stage_edit::line_tool::other_lines::road_set(editor.session.lines())
 }
 
 /// The stage's roads worked out for tied lines, as `(road line's number, road)`.
@@ -141,23 +122,6 @@ pub(super) fn barriers_meeting(editor: &mut Editor, line: &Line) -> Vec<String> 
         })
         .collect();
     rc2k_core::stage_edit::road_closed::barriers_meeting(line, &list)
-}
-
-/// The stage's roads worked out for a stream to meet, each with its name (none when the stage has no
-/// road line): refused, with the reason, when they cannot be worked out.
-pub(super) fn roads_for_stream(editor: &Editor) -> Result<Vec<(String, TieRoad)>, String> {
-    let set = road_set(editor);
-    if set.is_empty() {
-        return Ok(Vec::new());
-    }
-    let list: Vec<(&Line, Road)> = set.iter().map(|(l, r)| (l, *r)).collect();
-    let worked = tie_roads(&list, editor.session.junctions()).map_err(|e| {
-        format!(
-            "the stage's roads cannot be worked out for the stream: {}",
-            e.0
-        )
-    })?;
-    Ok(set.iter().map(|(l, _)| l.label()).zip(worked).collect())
 }
 
 /// Whether the lines can be tied to a road in this stage (a stage made with New stage that has a

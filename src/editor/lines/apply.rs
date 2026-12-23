@@ -3,57 +3,32 @@
 
 use super::*;
 use crate::editor::preset_pictures::{Added, add_missing, slot_table};
+use crate::editor::road_job::Applied;
 use crate::editor::state::KeptStage;
 use rc2k_core::stage_edit::image::FaceBytes;
+use rc2k_core::stage_edit::line_tool::other_lines::{self, PoleKind};
 use rc2k_core::stage_edit::pace_doc::MainRoad;
+use rc2k_core::stage_edit::road_apply::settle::Settle;
 use rc2k_core::stage_edit::wall_preset;
 
-/// What a line made of poles needs from the game's objects: the record of its marker and the
-/// tables (a slot, pictures) the stage needs to draw the kind.
-pub(super) fn pole_record(
-    editor: &Editor,
-    poles: &Poles,
-) -> Result<(rc2k_core::stage_edit::image::FaceBytes, Extras, Vec<String>), String> {
-    let entry = editor
-        .objects
-        .catalogue
-        .entry(poles.kind)
-        .cloned()
-        .ok_or_else(|| {
-            format!(
-                "object {} is not known (the game's objects are read when the tool's panel is up: {})",
-                poles.kind,
-                editor
-                    .objects
-                    .catalogue
-                    .progress()
-                    .unwrap_or_else(|| "none has that kind".to_owned())
-            )
-        })?;
-    let prefs = crate::editor::objects::stage_prefs(editor)
-        .ok_or_else(|| "the stage's settings are not known".to_owned())?;
-    let face = editor
-        .image
-        .faces
-        .iter()
-        .position(is_drawn)
-        .ok_or_else(|| "the course has no drawn face".to_owned())?;
-    let plan = objects::plan(
-        &editor.image,
-        &prefs,
-        &entry.choice,
-        &entry.skins,
-        &entry.places,
-        [0; 3],
-        0,
-        face as u32,
-    )
-    .map_err(|e| e.0)?;
-    let record = plan
-        .face
-        .marker
-        .ok_or_else(|| "the object has no record".to_owned())?;
-    Ok((record, plan.tables, plan.notes))
+/// What a line of poles needs to know of object kind `kind`, from the game's objects as the tool's
+/// panel has read them; why not, when the kind is not known.
+pub(in crate::editor) fn pole_kind(editor: &Editor, kind: u32) -> Result<PoleKind, String> {
+    let entry = editor.objects.catalogue.entry(kind).ok_or_else(|| {
+        format!(
+            "object {kind} is not known (the game's objects are read when the tool's panel is up: {})",
+            editor
+                .objects
+                .catalogue
+                .progress()
+                .unwrap_or_else(|| "none has that kind".to_owned())
+        )
+    })?;
+    Ok(PoleKind {
+        choice: entry.choice.clone(),
+        skins: entry.skins.clone(),
+        pictures: entry.places.clone(),
+    })
 }
 
 /// What line `id` makes on the ground as the editor holds it: its faces (and the ground it cuts,
@@ -62,41 +37,13 @@ pub(in crate::editor) fn build_made(
     editor: &Editor,
     id: u32,
 ) -> Result<(Made, Extras, Vec<String>), EditError> {
-    let line = editor
-        .session
-        .line(id)
-        .cloned()
-        .ok_or_else(|| EditError::new(format!("line {id} is not there")))?;
-    let (made, tables, mut notes) = match line.spec {
-        Spec::Wall(f) => (
-            line_tool::wall_made(&editor.image, &editor.session, &line, &f)
-                .map_err(EditError::new)?,
-            Extras::default(),
-            Vec::new(),
-        ),
-        Spec::Poles(p) => {
-            let (record, tables, notes) = pole_record(editor, &p).map_err(EditError::new)?;
-            let made = line_tool::poles_made(&editor.image, &editor.session, &line, &p, &record)
-                .map_err(EditError::new)?;
-            (made, tables, notes)
-        }
-        Spec::Stream(t) => {
-            let worked =
-                crate::editor::lines_tie_ui::roads_for_stream(editor).map_err(EditError::new)?;
-            let roads: Vec<RoadRef<'_>> = worked
-                .iter()
-                .map(|(label, road)| RoadRef {
-                    label: label.clone(),
-                    road,
-                })
-                .collect();
-            let made = line_tool::stream_made(&editor.image, &editor.session, &line, &t, &roads)?;
-            (made, Extras::default(), Vec::new())
-        }
-        Spec::Road(_) => return Err(EditError::new(line_tool::ROAD_BUILDS_A_STAGE)),
-    };
-    notes.extend(made.notes.iter().cloned());
-    Ok((made, tables, notes))
+    other_lines::build_made(
+        &editor.image,
+        &editor.session,
+        editor.tables(),
+        &|kind| pole_kind(editor, kind),
+        id,
+    )
 }
 
 /// Apply: line `id` is built again from its points and settings (one step). A refusal rings the
@@ -139,50 +86,59 @@ pub(super) fn apply_built(editor: &mut Editor, id: u32) {
     let Some(line) = editor.session.line(id).cloned() else {
         return;
     };
-    if let Some(why) = super::missing_texture_of(editor, &line) {
-        editor.refuse(format!("not applied: {why}"));
-        return;
-    }
     if matches!(line.spec, Spec::Road(_)) {
+        if let Some(why) = super::missing_texture_of(editor, &line) {
+            editor.refuse(format!("not applied: {why}"));
+            return;
+        }
         apply_road(editor, &line);
         return;
     }
-    let (made, tables, notes) = match build_made(editor, id) {
-        Ok(built) => built,
-        // A refusal about a place (a bridge's crossing) marks it in the view.
-        Err(why) => {
-            editor.refuse_at(format!("not applied: {}", why.0), why.1);
-            return;
-        }
+    // The kinds of object the line may stand, as they are known now (the stage is changed below).
+    let kinds: Vec<(u32, Result<PoleKind, String>)> = match line.spec {
+        Spec::Poles(p) => vec![(p.kind, pole_kind(editor, p.kind))],
+        _ => Vec::new(),
     };
-    match editor
-        .session
-        .apply_line(&mut editor.image, id, &made, &tables)
-    {
-        Ok(applied) => {
-            let mut message = line_tool::built_message(&line.label(), &applied, &notes);
+    let pole = |kind: u32| {
+        kinds.iter().find(|(k, _)| *k == kind).map_or_else(
+            || Err(format!("object {kind} is not known")),
+            |(_, k)| k.clone(),
+        )
+    };
+    let tables = rc2k_core::stage_edit::line_tool::other_lines::StageTables {
+        base: &editor.base_table,
+        extras: &editor.extras,
+        prefs: &editor.prefs_bytes,
+        edits: matches!(editor.target, crate::editor::state::Target::Edits),
+        program: editor.program.is_some(),
+    };
+    // A refusal about a place (a bridge's crossing) marks it in the view.
+    match other_lines::apply(&mut editor.image, &mut editor.session, tables, &pole, id) {
+        Ok(done) => {
+            said(editor, Some(done.applied.changed), "");
+            editor.refusal = None;
+            let mut message = done.message;
             // A closed road's barrier is laid with its road: a wall it ends at, applied alone,
             // leaves the bar as it was.
-            let fit = crate::editor::lines_tie_ui::barriers_meeting(editor, &line);
-            if !fit.is_empty() {
-                message.push_str(&format!(
-                    " - Apply {} to fit its barrier to the wall",
-                    fit.join(", ")
-                ));
+            if matches!(line.spec, Spec::Wall(_)) {
+                let fit = crate::editor::lines_tie_ui::barriers_meeting(editor, &line);
+                if !fit.is_empty() {
+                    message.push_str(&format!(
+                        " - Apply {} to fit its barrier to the wall",
+                        fit.join(", ")
+                    ));
+                }
             }
-            said(editor, Some(applied.changed), "");
-            editor.refusal = None;
-            if !made.warnings.is_empty() {
-                message.push_str(&warnings_tail(made.warnings.len()));
+            if !done.warnings.is_empty() {
+                message.push_str(&warnings_tail(done.warnings.len()));
             }
-            told_warnings(editor, made.warnings);
+            told_warnings(editor, done.warnings);
             editor.message = message;
         }
-        Err(why) => editor.refuse(format!("not applied: {}", why.0)),
+        Err(why) => editor.refuse_at(why.0, why.1),
     }
 }
 
-/// What a build's message says of its warnings.
 pub(in crate::editor) fn warnings_tail(count: usize) -> String {
     format!(
         " - WARNING: {count} place(s) may look or drive wrong, ringed in the view (the Lines panel lists them)"
@@ -201,54 +157,12 @@ pub(in crate::editor) fn told_warnings(
     editor.build_warnings = warnings;
 }
 
-/// The lines the road line's Apply left to build again, now that the new course is the editor's:
-/// each is applied as the player's Apply would, in the order `road_apply::others_in_order` gives.
-/// What they build is part of the Apply's one step (the session starts after them). A line that no
-/// longer builds (its ground is gone) stays a line, unbuilt, and is named with its reason.
-pub(in crate::editor) fn reapply(editor: &mut Editor) {
-    if editor.rebase.is_some() || editor.rebase_kept.is_some() || editor.reapply_lines.is_empty() {
-        return;
-    }
-    let ids = std::mem::take(&mut editor.reapply_lines);
-    let before = editor.message.clone();
-    // The warnings of the road build stay, with those of each line built again after it.
-    let mut warned = std::mem::take(&mut editor.build_warnings);
-    let mut refused: Vec<String> = Vec::new();
-    for &id in &ids {
-        let Some(label) = editor.session.line(id).map(Line::label) else {
-            continue;
-        };
-        editor.refusal = None;
-        apply(editor, id);
-        warned.append(&mut editor.build_warnings);
-        if let Some(why) = editor.refusal.take() {
-            // The reason without the words the line's own Apply puts before it.
-            let why = why.strip_prefix("not applied: ").unwrap_or(&why);
-            let why = why.strip_prefix(&format!("{label}: ")).unwrap_or(why);
-            refused.push(format!("{label} ({why})"));
-        }
-    }
-    editor.build_warnings = warned;
-    editor.session.begin_here();
-    editor
-        .modes
-        .timeline
-        .settle(rc2k_core::stage_edit::timeline::Owner::Stage, 0);
-    let message = road_apply::reapplied_message(&before, ids.len() - refused.len(), &refused);
-    if refused.is_empty() {
-        editor.refusal = None;
-        editor.message = message;
-    } else {
-        // Shown in red, and kept in the Messages window.
-        editor.refuse(message);
-    }
-}
-
 /// Apply of the road line: the stage is made again from the line (the road, verges and ground, the
 /// route, the cameras; the map picture is written with the stage when it is saved). The editor goes
 /// on from the new course with the lines kept, and the history of edits starts again (a rebuilt stage
-/// has no step to undo to). The other lines stood on the ground it replaces: they are applied again
-/// on the new ground once the editor holds the new course (`reapply`).
+/// has no step to undo to). The other lines stood on the ground it replaces: they are built again
+/// on the new ground. All of it is made on the thread that builds the roads (`road_job`), and the
+/// editor takes the new stage in one step when it is done.
 pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
     let bare = editor.lines.bare == Bare::Laying(line.id);
     let waiting = apply_road_as(editor, line, bare);
@@ -262,7 +176,7 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
 /// `apply_road`, laying the stage from its lines alone when `bare` (`road_apply::lay_bare`).
 /// Whether it waits for its build (started here: the apply is asked again when it is done).
 fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
-    let label = line.label();
+    let planning = crate::editor::step_time::StepTime::start();
     // The kinds of the textures numbered after the stage's own (a game stage's edit list has some).
     let listed: Vec<u32> = if matches!(editor.target, crate::editor::state::Target::Edits) {
         editor
@@ -310,94 +224,120 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
             return false;
         }
     };
-    // The roads are built on a thread of their own (a very long road takes a while, and may be
-    // cancelled): the first time here starts the build and waits for it; when it is done the
-    // apply is asked again and finds it.
+    // The roads are built, and the stage made of them, on a thread of their own (a long road takes
+    // a while, and may be cancelled): the first time here starts it and waits; when it is done the
+    // apply is asked again and finds the new stage.
     let inputs = plan.inputs();
-    let output = match editor.lines.jobs.take_apply(&inputs) {
-        Some(Ok(output)) => output,
+    planning.log("the road line's Apply planned");
+    match editor.lines.jobs.take_apply(&inputs) {
+        Some(Ok(applied)) => {
+            take_new_stage(editor, bare, applied);
+            false
+        }
         Some(Err(why)) => {
             editor.refuse_at(format!("not applied: {}", why.0), why.1);
-            return false;
+            false
         }
-        None => {
-            editor
-                .lines
-                .jobs
-                .start(inputs, crate::editor::road_job::Purpose::Apply(line.id));
-            return true;
-        }
-    };
-    // What the last Apply laid, which hand work is told from (not wanted when nothing is carried).
-    let stored = match editor
-        .laid_reference
-        .as_deref()
-        .filter(|_| !bare)
-        .map(CourseImage::parse_file)
-    {
-        Some(Ok((image, _))) => Some(image),
-        Some(Err(why)) => {
-            editor.refuse(format!(
-                "not applied: the record of what the roads laid last time (lines.laid beside the stage's lines) cannot be read: {}",
-                why.0
-            ));
-            return false;
-        }
-        None => None,
-    };
-    let before_failed = output.before_failed;
-    let laid = if bare {
-        road_apply::lay_bare(plan, output.built)
-    } else {
-        road_apply::lay_from(
-            &editor.image,
-            &editor.session,
-            plan,
-            output.built,
-            output.before,
-            stored,
-        )
-    };
+        None => start_road_apply(editor, line, plan, inputs, gates, bare),
+    }
+}
+
+/// Starts the road line's Apply on its thread: the build of `inputs`, and the stage made of the
+/// built roads from the stage as it is now. Whether it was started (refused where the stage's
+/// tables cannot be read).
+fn start_road_apply(
+    editor: &mut Editor,
+    line: &Line,
+    plan: road_apply::Plan,
+    inputs: road_apply::Inputs,
+    gates: (road_apply::Kits, Extras),
+    bare: bool,
+) -> bool {
     // The view's reach the stage's settings give: the faces one view holds are counted with it.
     let reach = crate::editor::objects::stage_prefs(editor)
         .map(|prefs| rc2k_core::stage_edit::view_room::most_reach(&prefs.reach_by_level()))
         .ok_or_else(|| "the stage's settings cannot be read".to_owned());
-    let finished = reach.and_then(|reach| {
-        editor.extras_to_save().and_then(|mut extras| {
+    let carried = reach.and_then(|reach| {
+        editor.extras_to_save().map(|mut extras| {
             merge_tables(&mut extras, &gates.1);
-            road_apply::finish(
-                &laid,
-                editor.session.lines(),
-                editor.stage,
-                &extras,
-                &label,
-                reach,
-            )
+            (reach, extras)
         })
     });
-    let finished = match finished {
-        Ok(finished) => finished,
+    let (reach, carried) = match carried {
+        Ok(carried) => carried,
         Err(why) => {
             editor.refuse(format!("not applied: {why}"));
             return false;
         }
     };
+    // The kinds of object the stage's lines of poles stand, as they are known now.
+    let mut poles: Vec<(u32, Result<PoleKind, String>)> = Vec::new();
+    for other in editor.session.lines() {
+        if let Spec::Poles(p) = other.spec
+            && !poles.iter().any(|(kind, _)| *kind == p.kind)
+        {
+            poles.push((p.kind, pole_kind(editor, p.kind)));
+        }
+    }
+    let step = crate::editor::step_time::StepTime::start();
+    let stage = Settle {
+        plan,
+        bare,
+        image: editor.image.clone(),
+        session: editor.session.clone(),
+        stored: editor.laid_reference.clone(),
+        carried,
+        stage: editor.stage,
+        label: line.label(),
+        reach,
+        assets: crate::mods::assets(),
+        base: editor.base_table.to_vec(),
+        prefs: editor.prefs_bytes.clone(),
+        edits: matches!(editor.target, crate::editor::state::Target::Edits),
+        poles,
+    };
+    step.log("the stage as it is copied for the Apply's thread");
+    editor.lines.jobs.start_apply(inputs, line.id, stage);
+    true
+}
+
+/// The stage the road line's Apply made is the editor's next: the stage as it was goes to the
+/// Apply's history, what there is to tell is told, and the run loop takes the new stage
+/// (`Editor::new_stage`) in one step.
+fn take_new_stage(editor: &mut Editor, bare: bool, applied: Applied) {
+    let Applied {
+        settled,
+        before_failed,
+    } = applied;
+    // The thread worked from the stage as it was when the Apply was asked.
+    if settled.before.1.list() != editor.session.list() {
+        editor.refuse(
+            "not applied: the stage was changed while its roads were being built: Apply again",
+        );
+        return;
+    }
     editor.lines.preview.set_place(None);
-    // The stage as it is now, with its history of edits, to give back when the Apply is undone.
-    let dropped = editor.apply_history.applied(kept_of(editor));
+    // The stage as it was, with its history of edits, to give back when the Apply is undone.
+    let (image, session) = settled.before;
+    let dropped = editor.apply_history.applied(KeptStage {
+        image,
+        session,
+        extras: editor.extras.clone(),
+        laid_reference: editor.laid_reference.clone(),
+    });
     crate::editor::panel::sync_timeline(editor);
     editor
         .modes
         .timeline
         .made(rc2k_core::stage_edit::timeline::Owner::Apply);
-    editor.message = format!(
+    let mut message = format!(
         "{}{}{}",
         if bare {
             "the stage laid again from its lines alone: "
         } else {
             ""
         },
-        road_apply::message(&label, &laid, &finished),
+        settled.message,
         dropped.note(editor.apply_history.budget())
     );
     // The pace notes stay on their road: the main road as the course on the editor was made from
@@ -408,36 +348,68 @@ fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
         editor,
         road_before.as_ref(),
         road_after.as_ref(),
-        &finished.file,
+        &settled.file,
     ) {
-        editor.message.push_str(&line);
+        message.push_str(&line);
     }
     if let Some(why) = before_failed {
-        editor.message.push_str(&format!(
+        message.push_str(&format!(
             " (the roads as they were could not be built, so hand work was told without them and may include what the roads laid: {why})"
         ));
     }
-    editor.rebase = Some(finished.file);
-    editor.rebase_after_apply = true;
+    if !settled.warnings.is_empty() {
+        message.push_str(&warnings_tail(settled.warnings.len()));
+    }
+    // The other lines: the warnings of each built again go with the roads', and one that no
+    // longer builds (its ground is gone) stays a line, unbuilt, named with its reason.
+    let mut warned = settled.warnings;
+    let mut refused: Vec<String> = Vec::new();
+    let mut last_refused = None;
+    let others = settled.others.len();
+    for other in settled.others {
+        match other.result {
+            Ok(mut warnings) => warned.append(&mut warnings),
+            Err(why) => {
+                // The reason without the words the line's own Apply puts before it.
+                let why = why.0.strip_prefix("not applied: ").unwrap_or(&why.0);
+                let why = why
+                    .strip_prefix(&format!("{}: ", other.label))
+                    .unwrap_or(why);
+                refused.push(format!("{} ({why})", other.label));
+                last_refused = Some((other.id, why.to_owned()));
+            }
+        }
+    }
+    if others > 0 {
+        message = road_apply::reapplied_message(&message, others - refused.len(), &refused);
+    }
     editor.road_work_unsaved = true;
-    editor.rebase_lines = finished.side;
     editor.keep_message = true;
-    editor.carry_notes = laid.carried.unplaced;
-    editor.carry_count = laid.carried.unplaced_count;
-    editor.carry_stuck = laid.carried.stuck;
-    editor.build_notes = laid.built.notes;
-    told_warnings(editor, laid.built.warnings);
+    editor.carry_notes = settled.unplaced;
+    editor.carry_count = settled.unplaced_count;
+    editor.carry_stuck = settled.stuck;
+    editor.build_notes = settled.notes;
+    told_warnings(editor, warned);
     // The build's notes are in the Messages window too.
     for note in &editor.build_notes {
         editor.status.noted(&format!("Warning: {note}"));
     }
-    if !editor.build_warnings.is_empty() {
-        let tail = warnings_tail(editor.build_warnings.len());
-        editor.message.push_str(&tail);
+    if refused.is_empty() {
+        editor.refusal = None;
+        editor.message = message;
+    } else {
+        // Shown in red, and kept in the Messages window.
+        editor.refuse(message);
     }
-    editor.reapply_lines = finished.others;
-    editor.refusal = None;
-    false
+    editor.new_stage = Some(Box::new(crate::editor::state::NewStage {
+        image: settled.image,
+        session: settled.session,
+        extras: settled.extras,
+        laid: settled.laid,
+        from_lines: settled.from_lines,
+        file: settled.file,
+        refused: last_refused,
+    }));
 }
 
 /// What an Apply of road line `applied` makes its gates and the barriers of its closed roads of
@@ -616,7 +588,6 @@ fn kept_of(editor: &Editor) -> KeptStage {
 fn go_to(editor: &mut Editor, kept: KeptStage, message: &str) {
     editor.rebase_kept = Some(Box::new(kept));
     editor.road_work_unsaved = true;
-    editor.reapply_lines.clear();
     editor.carry_notes.clear();
     editor.carry_count = 0;
     editor.carry_stuck.clear();
