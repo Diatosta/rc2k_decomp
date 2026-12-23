@@ -361,18 +361,14 @@ pub(super) fn reaches(
         // Where the line `a` out from this arm's middle and the line `b` out from the next's
         // cross, how far out along each: the crossing nearest the place the roads meet (roads
         // that come near one another again further on, at another junction or round a loop, cross
-        // there too, and that is not this junction's). It may lie behind the place along one of
-        // them: a narrow road that leaves a wide one at a wide angle has its edge cross the wide
-        // road's there. Where they cross only behind the place (an arm's neighbour on its
-        // outside), the furthest out; none where they never cross.
+        // there too, and that is not this junction's). It may lie behind the place, along both
+        // (an arm's neighbour on its outside) or along one of them: a narrow road that leaves a
+        // wide one at a wide angle has its edge cross the wide road's there. None where they
+        // never cross.
         let crossing = |a: f64, b: f64| -> Option<(f64, f64)> {
+            let far = |c: &(f64, f64)| c.0.abs().max(c.1.abs());
             let all = spines[k].crossings(-a, &spines[next], b);
-            if all.iter().any(|c| c.0.min(c.1) >= -HAIR) {
-                let far = |c: &(f64, f64)| c.0.abs().max(c.1.abs());
-                all.into_iter().min_by(|x, y| far(x).total_cmp(&far(y)))
-            } else {
-                all.into_iter().max_by(|x, y| x.0.total_cmp(&y.0))
-            }
+            all.into_iter().min_by(|x, y| far(x).total_cmp(&far(y)))
         };
         let (Some(edge), bands) = (
             crossing(half[k][1], half[next][0]),

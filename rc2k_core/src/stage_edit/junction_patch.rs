@@ -5295,7 +5295,9 @@ mod tests {
     /// another, at a square corner and at a T; and when the junctions' badly shaped faces came to
     /// be laid again evenly shaped, and a fork's sharp corner to be one corner for both arms; the
     /// 19 December one again when a verge came to be laid across its other diagonals where less
-    /// steep.)
+    /// steep; and all three when an arm's end line came to be told by the nearest place its edge
+    /// crosses its neighbour's, not one hundreds of metres off: two junctions of road 1 are laid
+    /// anew, one of them with the middle it had been without.)
     #[test]
     fn the_owners_tracks_with_line_wide_settings_build_the_same_stage() {
         // (The lines of each that were built, as the file had them, stay built when read.)
@@ -5303,19 +5305,19 @@ mod tests {
             (
                 "1219",
                 include_str!("testdata/owner_track_1219_lines.toml"),
-                0x96a8_47d0,
+                0x9b7f_5c8e,
                 16,
             ),
             (
                 "1218",
                 include_str!("testdata/owner_track_1218_lines.toml"),
-                0xe45c_8933,
+                0x4802_f5a8,
                 15,
             ),
             (
                 "1214",
                 include_str!("testdata/owner_track_1214_lines.toml"),
-                0x7944_e622,
+                0x7664_7a94,
                 7,
             ),
         ] {
@@ -5328,7 +5330,14 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(pack_check(&build_all(&roads)), check, "{name}");
+            let made = build_all(&roads);
+            assert_eq!(pack_check(&made), check, "{name}");
+            let without = made.warnings.iter().map(|w| &w.message);
+            assert_eq!(
+                without.filter(|m| m.contains("no middle piece")).count(),
+                0,
+                "{name}"
+            );
             assert_eq!(
                 list.lines.iter().filter(|l| l.is_built()).count(),
                 built,
@@ -5360,8 +5369,9 @@ mod tests {
         // taken again when the land that follows a road came to hold the road's height out to its
         // width, when a junction's middle came to take the picture most of its arms have, and when
         // the junctions' badly shaped faces came to be laid again evenly shaped, and a verge
-        // across its other diagonals where less steep.)
-        assert_eq!(pack_check(&build_all(&roads)), 0x8e3e_b902);
+        // across its other diagonals where less steep; and when an arm's end line came to be told
+        // by the nearest place its edge crosses its neighbour's.)
+        assert_eq!(pack_check(&build_all(&roads)), 0x3dea_4547);
     }
 
     /// How far the picture of a band (the ground, a verge) is drawn out of shape on each face of it
