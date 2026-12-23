@@ -12,10 +12,11 @@ use rc2k_core::files::ansi::ansi_text;
 use rc2k_core::mods::rally::COURSES;
 use rc2k_core::stage_edit::game_road_looks::region_of;
 use rc2k_core::stage_edit::game_walls::{
-    Fit, MOST_BYTES, StageEntry, cache_text, fit_name, read_cache, scan as scan_course,
+    Fit, MOST_BYTES, StageEntry, StageWalls, cache_text, fit_name, read_cache, scan as scan_course,
 };
 use rc2k_core::stage_edit::image::CourseImage;
 use rc2k_core::stage_edit::wall_preset::{Picture, Preset, Slot};
+use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
@@ -272,6 +273,27 @@ fn picture_in(table: &[Slot], texture: u16) -> Result<Picture, String> {
     })
 }
 
+/// For each texture of a table, the first that is the same picture laid the same way: a stage may
+/// have one several times, and its walls take now one, now another.
+pub(super) fn first_alike(table: &[Slot]) -> Vec<u16> {
+    let mut first: HashMap<&Slot, u16> = HashMap::new();
+    table
+        .iter()
+        .enumerate()
+        // A table has fewer textures than a face's texture number can say.
+        .map(|(n, slot)| match slot.kind {
+            0 => n as u16,
+            _ => *first.entry(slot).or_insert(n as u16),
+        })
+        .collect()
+}
+
+/// The walls of `image`, whose textures are `table`'s.
+pub(super) fn walls_of(image: &CourseImage, table: &[Slot]) -> StageWalls {
+    let first = first_alike(table);
+    scan_course(image, &|t| first.get(usize::from(t)).copied().unwrap_or(t))
+}
+
 /// The walls read from the game's stages. A stage whose files are not there (an install without
 /// it) is left out; one that is there and does not read is the reason the walls are not read.
 pub fn scan() -> Result<Vec<StageEntry>, String> {
@@ -280,7 +302,7 @@ pub fn scan() -> Result<Vec<StageEntry>, String> {
         let Some((image, table)) = stage_course(course)? else {
             continue;
         };
-        let found = scan_course(&image);
+        let found = walls_of(&image, &table);
         out.push(StageEntry::of(course, &found, &|t| picture_in(&table, t)));
     }
     Ok(out)
@@ -288,8 +310,7 @@ pub fn scan() -> Result<Vec<StageEntry>, String> {
 
 /// The walls of the stage being edited, its pictures as a preset names them.
 pub(super) fn scan_here(editor: &Editor) -> Result<Stage, String> {
-    let image: &CourseImage = &editor.image;
-    let found = scan_course(image);
+    let found = walls_of(&editor.image, &super::preset_pictures::slot_table(editor));
     let entry = StageEntry::of(0, &found, &|t| {
         super::preset_pictures::picture_of(editor, t).map(|(texture, record)| Picture {
             texture,

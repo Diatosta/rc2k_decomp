@@ -368,7 +368,7 @@ mod tests {
         let inputs = Inputs {
             now: Vec::new(),
             was: None,
-            gates: None,
+            kits: None,
             pictures: Default::default(),
             told: Vec::new(),
         };
@@ -390,7 +390,7 @@ mod tests {
         let inputs = || Inputs {
             now: Vec::new(),
             was: None,
-            gates: None,
+            kits: None,
             pictures: Default::default(),
             told: Vec::new(),
         };

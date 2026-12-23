@@ -49,6 +49,7 @@ use rc2k_core::stage_edit::road_apply;
 use rc2k_core::stage_edit::road_attach::{self, Renumber};
 use rc2k_core::stage_edit::road_blend;
 use rc2k_core::stage_edit::road_carry;
+use rc2k_core::stage_edit::road_closed;
 use rc2k_core::stage_edit::road_file::ReadNote;
 use rc2k_core::stage_edit::road_ford::{BANKS, BOTTOMS, DEPTHS, Ford};
 use rc2k_core::stage_edit::road_gates;
@@ -69,6 +70,7 @@ use std::sync::Arc;
 mod apply;
 mod looks;
 mod points;
+pub(super) mod wall_picture;
 mod walls;
 
 pub(super) use apply::*;
@@ -245,6 +247,8 @@ pub struct LineTool {
     unreadable_records: Vec<u16>,
     /// The wall presets' panel.
     pub presets: super::wall_presets::PresetPanel,
+    /// The column and layer chosen in the wall's picture (`wall_picture::chosen_cell`).
+    pub wall_cell: (usize, usize),
     /// The road presets' panel.
     pub road_presets: super::road_presets::RoadPanel,
     /// The stream looks' panel.
@@ -1912,7 +1916,7 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
             "Click the ground to add a point (the first click starts a line), or the curve to put a point into it. Drag a point to move it; Shift+click chooses several. Nothing is built until Apply (Enter). Click a line in the view or its row in the outliner (F4) to choose it.",
         );
     }
-    if ui.button("Wall line from the picked faces' corners") {
+    if ui.button("Wall line from the picked faces") {
         wall_from_faces(editor);
     }
     if ui.is_item_hovered() {

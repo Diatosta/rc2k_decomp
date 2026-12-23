@@ -37,6 +37,7 @@ use super::lines::{LEAST_SPACING, MOST_HEIGHT, MOST_SPACING, Wall, WallBand};
 use super::placement::{RECORD, Record};
 use super::texture_sets::TextureId;
 use super::thick_wall::Stands;
+use super::wall_board::WallBoard;
 use super::wall_pattern::{LAYERS, MOST_COLUMNS, ORDERS, Pattern};
 use serde::{Deserialize, Serialize};
 
@@ -156,10 +157,22 @@ pub struct Preset {
     pub top: Option<Picture>,
     /// From the ground up.
     pub layers: Vec<Layer>,
+    /// One board on a block's top (`wall_board`).
+    pub board: Option<Board>,
+}
+
+/// The board of a preset, on its block's top on the far edge: the picture read from the front
+/// and the one seen from behind (laid with one order), their height and length in millimetres.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Board {
+    pub front: Picture,
+    pub back: Picture,
+    pub height: i32,
+    pub length: i32,
 }
 
 /// A texture of a stage's table as the preset's pictures are looked for in it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Slot {
     pub kind: u32,
     /// The texture's own record, when it has one (a stage's own texture); `None` when it takes its
@@ -221,6 +234,22 @@ impl Preset {
         if self.thickness > 0 && self.one_sided {
             return bad("only a thin wall can be drawn from one side".to_owned());
         }
+        if let Some(board) = &self.board {
+            if self.thickness == 0 {
+                return bad("a board stands on a block: it needs a thickness".to_owned());
+            }
+            if !(1..=MOST_HEIGHT).contains(&board.height) {
+                return bad(format!("the board is 1 to {MOST_HEIGHT} millimetres high"));
+            }
+            if !(LEAST_SPACING..=MOST_SPACING).contains(&board.length) {
+                return bad(format!(
+                    "a board is {LEAST_SPACING} to {MOST_SPACING} millimetres long"
+                ));
+            }
+            if board.front.order != board.back.order {
+                return bad("a board's two pictures are laid with one order".to_owned());
+            }
+        }
         if self.layers.is_empty() || self.layers.len() > LAYERS {
             return bad(format!("it has 1 to {LAYERS} layers"));
         }
@@ -260,12 +289,13 @@ impl Preset {
         Ok(())
     }
 
-    /// Every picture of the preset: the layers' in order, then the top's.
+    /// Every picture of the preset: the layers' in order, then the top's, then the board's.
     pub fn pictures(&self) -> impl Iterator<Item = &Picture> {
         self.layers
             .iter()
             .flat_map(|l| l.columns.iter())
             .chain(self.top.as_ref())
+            .chain(self.board.iter().flat_map(|b| [&b.front, &b.back]))
     }
 
     /// The pictures of the preset that `table` has no texture for, each once.
@@ -298,6 +328,17 @@ impl Preset {
             },
             more: [WallBand::default(); super::lines::MORE_BANDS],
             pattern: Pattern::default(),
+            board: match &self.board {
+                Some(b) => Some(WallBoard {
+                    front: slot_of(&b.front)?,
+                    back: slot_of(&b.back)?,
+                    order: b.front.order,
+                    height: b.height,
+                    length: b.length,
+                    at: None,
+                }),
+                None => None,
+            },
             ..base
         };
         wall.pattern.columns = self.layers[0].columns.len() as u8;
@@ -353,7 +394,17 @@ impl Preset {
             0 => None,
             texture => Some(picture(texture, 0)?),
         };
+        let board = match wall.board.filter(|_| wall.thickness > 0) {
+            Some(b) => Some(Board {
+                front: picture(b.front, b.order)?,
+                back: picture(b.back, b.order)?,
+                height: b.height,
+                length: b.length,
+            }),
+            None => None,
+        };
         let preset = Self {
+            board,
             name: name.to_owned(),
             make: Make::of(wall.thickness, wall.stands, layers),
             spacing: wall.spacing,
@@ -383,9 +434,17 @@ impl Preset {
             f64::from(self.spacing) / 1000.0,
             if self.thickness > 0 {
                 format!(
-                    ", a block {:.2} m thick {}",
+                    ", a block {:.2} m thick {}{}",
                     f64::from(self.thickness) / 1000.0,
-                    self.stands.label()
+                    self.stands.label(),
+                    match &self.board {
+                        Some(b) => format!(
+                            ", a board of {:.1} by {:.1} m on it",
+                            f64::from(b.length) / 1000.0,
+                            f64::from(b.height) / 1000.0
+                        ),
+                        None => String::new(),
+                    }
                 )
             } else if self.one_sided {
                 ", thin, one side".to_owned()
@@ -482,6 +541,17 @@ pub(super) struct PresetText {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) top: Option<PictureText>,
     pub(super) layer: Vec<LayerText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) board: Option<BoardText>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BoardText {
+    pub(super) front: PictureText,
+    pub(super) back: PictureText,
+    pub(super) height: i32,
+    pub(super) length: i32,
 }
 
 fn yes() -> bool {
@@ -609,6 +679,15 @@ pub(super) fn read_preset(p: PresetText) -> Result<Preset, EditError> {
         one_sided: p.one_sided,
         top: p.top.as_ref().map(|t| t.read(&p.name)).transpose()?,
         layers,
+        board: match &p.board {
+            Some(b) => Some(Board {
+                front: b.front.read(&p.name)?,
+                back: b.back.read(&p.name)?,
+                height: b.height,
+                length: b.length,
+            }),
+            None => None,
+        },
         name: p.name,
     };
     preset.check()?;
@@ -626,6 +705,12 @@ pub(super) fn preset_text(p: &Preset) -> PresetText {
         solid: p.solid,
         one_sided: p.one_sided,
         top: p.top.as_ref().map(PictureText::of),
+        board: p.board.as_ref().map(|b| BoardText {
+            front: PictureText::of(&b.front),
+            back: PictureText::of(&b.back),
+            height: b.height,
+            length: b.length,
+        }),
         layer: p
             .layers
             .iter()
@@ -753,6 +838,7 @@ fn game_wall(name: &str, spacing: i32, layers: &[i32], columns: &[&[u32]]) -> Pr
         one_sided: false,
         top: None,
         layers,
+        board: None,
     }
 }
 
@@ -767,6 +853,38 @@ fn game_block(name: &str, thickness: i32, stands: Stands, thin: Preset) -> Prese
     }
 }
 
+/// The pictures of the game's Road Closed barrier: picture 728's concrete top and side and its board's
+/// back, picture 729's board front (a texture number is the picture's number times 16 and its row).
+const CLOSED_TOP: u32 = 728 * 16;
+const CLOSED_SIDE: u32 = 728 * 16 + 4;
+const CLOSED_BACK: u32 = 728 * 16 + 8;
+const CLOSED_FRONT: u32 = 729 * 16 + 9;
+/// How the boards' pictures lie on their faces: the order that reads the board's words the right
+/// way round from the side its face is seen from (the game's boards that face the way a wall's
+/// faces do have it).
+const BOARD_ORDER: u8 = 0;
+/// The name of the built-in look of the Road Closed barrier.
+pub const ROAD_CLOSED: &str = "Road closed";
+
+/// The game's Road Closed barrier as a look: a bar (`lines::is_bar`), a concrete block 1.0 m high
+/// and 0.57 m thick, solid, with one board (1.5 m high, 4 m long) on its far edge
+/// (`road_closed`'s measures). Its pieces are as long as the board, so the concrete's picture is
+/// laid at the board's scale.
+pub fn road_closed() -> Preset {
+    use super::road_closed::{BLOCK_HEIGHT, BLOCK_THICKNESS, BOARD_HEIGHT, BOARD_LENGTH};
+    let block = game_wall("", BOARD_LENGTH, &[BLOCK_HEIGHT], &[&[CLOSED_SIDE]]);
+    Preset {
+        top: Some(Picture::game(CLOSED_TOP).with_order(GAME_ORDER)),
+        board: Some(Board {
+            front: Picture::game(CLOSED_FRONT).with_order(BOARD_ORDER),
+            back: Picture::game(CLOSED_BACK).with_order(BOARD_ORDER),
+            height: BOARD_HEIGHT,
+            length: BOARD_LENGTH,
+        }),
+        ..game_block(ROAD_CLOSED, BLOCK_THICKNESS, Stands::Centred, block)
+    }
+}
+
 /// What a built-in preset looks like, as the panel groups them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
@@ -778,10 +896,18 @@ pub enum Group {
     Hedges,
     /// Pine and spruce walls: tall pictures of trees.
     TreeWalls,
+    /// What closes a road: the Road Closed barrier.
+    Barriers,
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [Group::Fences, Group::Walls, Group::Hedges, Group::TreeWalls];
+    pub const ALL: [Group; 5] = [
+        Group::Fences,
+        Group::Walls,
+        Group::Hedges,
+        Group::TreeWalls,
+        Group::Barriers,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -789,6 +915,7 @@ impl Group {
             Group::Walls => "Stone walls",
             Group::Hedges => "Hedges",
             Group::TreeWalls => "Tree walls",
+            Group::Barriers => "Barriers",
         }
     }
 }
@@ -896,6 +1023,7 @@ pub fn built_in() -> Vec<BuiltIn> {
                 &[&[3104], &[3105], &[3106], &[3107]],
             ),
         ),
+        of(Group::Barriers, road_closed()),
     ]
 }
 

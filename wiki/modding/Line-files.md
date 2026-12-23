@@ -12,7 +12,7 @@ the reference for reading and checking a file, or for a [mod program](Program-ed
 
 Every length is in **whole millimetres** and every angle in degrees unless a key says otherwise. A key that is
 not listed is refused (`unknown field`), and so is a number past its range, with the line's name (`Wall line 1: the
-height is 30000 mm, it must be 1 to 20000`).
+height is 70000 mm, it must be 1 to 60000`).
 
 ## The line
 
@@ -51,6 +51,7 @@ them.
 | `split` | true / false | false | The main road: a timed place here, besides the ones `split_every` makes. Not on an end. |
 | `route_end` | `"start"` or `"finish"` | none | The main road with `ends = "at_points"`: the start line (or the finish line) is at this point, in place of a run-up's length after the first point (a run-out's before the last). One of each on a road, not on a split point. |
 | `attach` | `{ road, point, from }` | none | A road's first or last point only: attached to the road line `road` (its `id`), anchored to that road's point number `point` (counted from 0 in its line) and `from` millimetres along the road from that point (negative: back from it; 0 is exactly on the point). The point is put on that road's middle at its height there each time the lines change, so it follows the anchor point when that is moved; the `x`, `z` and `height` are what it was last put at. Both ends of a line may be attached, to one road or to two. |
+| `closed` | `{ from_edge, cones }` | none | A secondary road's first or last point that is attached to another road: the road is closed to cars there, with a Road Closed barrier about `from_edge` millimetres (0 to 100 000; 9000 when left out) beyond the edge of the road it meets (on the road's nearest cut across it), and a row of cones in front when `cones` is true (false when left out). Not on the main road. |
 | `section` | a table, below | none | A road: the section that starts here. |
 | `ford` | a table, below | none | A road: a ford centred on the point. |
 | `land` | a table, below | none | A road: how the land beside the road looks from this point on. |
@@ -76,6 +77,7 @@ for the bits. Every key below named *look* is such a table.
 | `reach` | 100 to 20 000 (checked with `snap`) | 3000 | How far a point is taken to a corner. |
 | `thickness` | 0 to 20 000 | 0 | 0: upright two-sided faces; above 0 a block along the line. |
 | `top_texture` | a texture number | 0 | The block's top; 0: the sides' picture. |
+| `board` | `{ front, back, order, height, length, at }` | none | A block only: the wall is a bar, as the game's Road Closed barriers: one straight block from the line's first point to its last (the points between are passed over), its foot at the two ends' heights and straight between, with a skirt of its first picture going down below the lowest ground under it; one board stands on its far edge (its left as the line runs; turned with `turned`): `front` and `back` the textures of its two faces, `order` how the pictures lie (0 to 7), `height` and `length` in millimetres, never stretched; `at` the board's middle in millimetres along the bar from its first point (its middle when left out). |
 | `stands` | `"Centred"`, `"Left"`, `"Right"` | `"Centred"` | Where a block stands in relation to the line. |
 | `more` | three `{ height, texture }` | none | Layers above the first, from the ground up; the first with no height ends the list. |
 | `pattern` | `{ columns, across, orders }` | none | Pictures repeating along the wall: `columns` 0 to 4, `across` the textures of columns 2 to 4 by layer, `orders` how each picture lies (0 to 7) by column and layer. |

@@ -203,6 +203,23 @@ The Point tab of the first and of the last point of a road line has two fields. 
 | **Kerb radius (m, a secondary road's ends)** | 0 to 60 m | 3 m | The radius of the kerbs round the corners where this end of the road meets another road. 0 is a sharp corner. A radius the roads' edges have no room for is made smaller (its arc reaches at most 8 m along an edge, and no further than the road's end line), down to a sharp corner. |
 | **Junction blend (m)** | 1 to 60 m | 8 m | The length over which the road gives way, at that end, to the level of a stronger road it meets. The longer of the road's two blends is also the stretch beyond a junction's middle that is laid again with it, and the room kept between two near junctions on a bent road. |
 
+## A road closed to cars
+
+A secondary road can be closed where it meets another road, as the game's stages close the roads that leave their route: choose the end point of the road that meets the other and tick **Closed to cars** in its Point tab. Apply stands the game's Road Closed barrier across the road:
+
+- a concrete bar 1 m high and 0.57 m thick, one straight block right across the road. Each end goes straight on until it meets the face of a wall line beside the road (a fence, a wall, stands or a tree wall, tied to the road or drawn free) within 10 m of the road's edge, and stops where neither of its corners falls short of that face (a wall at a slant or bending there is met by the corner further out); the wall's face is taken where the wall is built, after its tie to the road or its snap to the ground's corners; where there is none it stops 0.3 m past the road's edge (its sidewalk included). The two ends are found each on its own;
+- the bar's top is 1 m over the road and leans as the road leans across; below, the bar goes down past the lowest ground under it, so no gap shows where the ground falls away past the road, and a sidewalk simply covers a bit of it. Its picture is laid in 4 m pieces, the board's size;
+- one Road Closed board, 4 m long and 1.5 m high, on the bar's far edge over the road's middle, its front facing the junction and its back blank (530 of the game's 538 boards stand alone). On a road narrower than the board the bar is made as long as the board at its free ends;
+- with **Cones in front**, a row of traffic cones across the road 4 m in front of the bar, about 2.8 m apart.
+
+**Barrier from the road met (m)** is how far the bar stands beyond the edge of the road it meets (its verge and sidewalk included), measured along the closed road's middle: 9 m unless set, 0 to 100 m. The bar's face towards the junction is put on the nearest place where the road's faces already end across it, so it stands within about half a road face of that distance. It never stands in the junction: nearer than the junction's middle piece and its kerbs allow, it is moved out and the build says so.
+
+The car meets the bar at its face towards the junction: the road's faces on the two sides of that cut carry the wall bits, as a solid fence's faces do. Nothing of the road, its kerbs, sidewalks or ground is cut or laid again, and every face keeps its picture. Past the road's edge the ground stops a car only where its faces also end along the bar's face; elsewhere, in the last metres to a wall, a car can pass. A car coming from the closed side meets the same face, after going through the bar.
+
+The barrier belongs to the road: it is made again from the road as it is at every Apply, so it follows the road when the road is moved, made wider or narrower. A road closed at both ends has a barrier at each. The main road cannot be closed (the route and the rivals run along it): its ends do not offer the switch, and a road made the main road while closed is refused at Apply, with the reason. A wall beside the closed road is not cut at the barrier: the bar stops at its face. A wall line applied on its own does not move the bar; its Apply says which road to apply so that the barrier fits it.
+
+The barrier's look is the ready-made wall look **Road closed** (group Barriers in the Wall looks), which can also be laid on a wall line of your own: it is then one straight bar from the line's first point to its last (the points between are passed over), its foot on the ground at the two ends and straight between, sunk below the ground as the road's is, with one board in its middle read from the right of the way the line runs (**Face the other way** turns it round). It is solid as a block is: the ground is cut along its foot.
+
 ## Which road runs through a junction
 
 Where two side roads cross, the older line (the lower number) runs through and the other is laid as its arm. To choose otherwise:

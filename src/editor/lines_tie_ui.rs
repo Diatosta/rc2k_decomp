@@ -128,6 +128,42 @@ pub(super) fn roads(editor: &mut Editor) -> Result<Worked, String> {
     found
 }
 
+/// The closed roads whose barrier may end at the wall line `line` as it runs now
+/// (`road_closed::barriers_meeting`), with the stage's roads as last applied: their labels. None when
+/// the roads cannot be worked out (their own Apply tells why).
+pub(super) fn barriers_meeting(editor: &mut Editor, line: &Line) -> Vec<String> {
+    let Ok(worked) = roads(editor) else {
+        return Vec::new();
+    };
+    // The wall as its Apply left it, laid as it is built (a tie or a snap moves it off its points).
+    let lines = editor.session.lines().to_vec();
+    let Some(line) = lines.iter().find(|l| l.id == line.id) else {
+        return Vec::new();
+    };
+    let road_of = |id: u32| worked.iter().find(|(r, _)| *r == id).map(|(_, road)| road);
+    let cuttable = line_tool::cuttable(&editor.image, &editor.session, line);
+    let Ok(Some(wall)) = rc2k_core::stage_edit::road_closed::wall_path(
+        line,
+        &lines,
+        road_of,
+        &editor.image,
+        &cuttable,
+    ) else {
+        return Vec::new();
+    };
+    let set = road_set(editor);
+    let list: Vec<(&Line, &TieRoad)> = set
+        .iter()
+        .filter_map(|(l, _)| {
+            worked
+                .iter()
+                .find(|(id, _)| *id == l.id)
+                .map(|(_, road)| (l, road))
+        })
+        .collect();
+    rc2k_core::stage_edit::road_closed::barriers_meeting(&wall, &list)
+}
+
 /// Whether the lines can be tied to a road in this stage (a stage made with New stage that has a
 /// road line with points).
 pub(super) fn available(editor: &Editor) -> bool {
@@ -849,6 +885,8 @@ fn question(ui: &Ui, editor: &mut Editor) {
 /// what it is tied to and change that.
 pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if !available(editor) {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled("A line can follow a road only in a stage made with \"New stage\" that has a road line.");
         return;
     }
     ui.separator();
@@ -891,9 +929,11 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
         }
         return;
     };
+    let mut flow = super::flow::Flow::of_window(ui);
+    flow.next_text(ui, "Side of the road:");
     ui.text("Side of the road:");
     for side in TieSide::ALL {
-        ui.same_line();
+        flow.next_label(ui, side.label());
         if ui.radio_button_bool(format!("{}##tieside", side.label()), tie.side == side)
             && tie.side != side
         {
