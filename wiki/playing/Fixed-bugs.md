@@ -58,6 +58,7 @@ how it was found and what the game does now.
 
 | Bug | What a player saw |
 | --- | --- |
+| [A damaged part broke off when a frame was drawn, not by the steps](Fixed-bugs-in-detail#a-damaged-part-broke-off-when-a-frame-was-drawn-not-by-the-steps) | A race and its replay could break a part of the car off a few steps apart, or a second apart: the part flew off from another place. How the car drives did not change. |
 | ["Get ready" showed in a replay wherever it was played from, and with the HUD off](Fixed-bugs-in-detail#get-ready-showed-in-a-replay-wherever-it-was-played-from-and-with-the-hud-off) | A replay played from the middle showed "get ready" for three seconds, also with its HUD off. |
 | [A replay of a reversed stage played the stage forwards](Fixed-bugs-in-detail#a-replay-of-a-reversed-stage-played-the-stage-forwards) | Hardly visible: the progress along the course counted backwards and what follows the direction was the other way's. |
 | [A replay watched later showed the wrong rev counter dial](Fixed-bugs-in-detail#a-replay-watched-later-showed-the-wrong-rev-counter-dial) | A replay watched after a restart or another race showed another car's rev counter dial. |

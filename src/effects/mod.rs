@@ -91,7 +91,7 @@ mod mask_picks_store;
 pub(crate) mod mask_store;
 mod mask_vars_store;
 mod masks;
-mod morph_object_points;
+pub(crate) mod morph_object_points;
 mod move_pong_ball;
 mod move_pong_bat;
 pub(crate) mod owner;

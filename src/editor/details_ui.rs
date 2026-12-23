@@ -20,10 +20,13 @@ use rc2k_core::mods::stage::{
 use rc2k_core::mods::stage_arcade::{self, StageArcade};
 use rc2k_core::mods::stage_measure::{self, Measured};
 use rc2k_core::mods::stage_times::{self, StageTimes};
+use rc2k_core::mods::stage_timing::{self, LeftOut};
 use std::collections::BTreeMap;
 
 /// The colour of what differs from the base stage's.
 const EDITED: [f32; 4] = [1.0, 0.8, 0.35, 1.0];
+/// The colour of what a save will not write as it is.
+const WARNING: [f32; 4] = [1.0, 0.5, 0.4, 1.0];
 
 /// The base stage's details as the fields show them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -80,6 +83,16 @@ pub struct State {
     /// What the game's computer driver took on the stage when it was last measured
     /// (`measure_ui`).
     pub measured: Option<Measured>,
+    /// Where the timed places were (the way along the route of each, in whole metres) that the
+    /// per-place times (the fastest, the rivals' rows, the arcade clock, the measured runs) are
+    /// made for: the course's they were read with, timed on or first typed for; none while none
+    /// is set. A save leaves them out of the stage while the course's places are not these
+    /// (`stage_timing::fit_for_save`), and an undo that brings the places back has them saved.
+    pub times_places: Option<Vec<u32>>,
+    /// Why the stage's times made for each timed place were left out when the mod was read (made
+    /// for other splits): they are not among the fields, so the next save writes the stage
+    /// without them; told above the times and by that save, then forgotten.
+    pub times_left_out: Option<String>,
     /// Whether the table of all the rivals' times is shown, and the row being typed in it.
     pub table: bool,
     pub editing: Option<(u32, Vec<String>)>,
@@ -224,11 +237,52 @@ impl State {
                 a.numbers().iter().map(u32::to_string).collect()
             }),
             measured: details.measured.clone(),
+            times_places: None,
+            times_left_out: None,
             table: false,
             editing: None,
             base: None,
             pace: None,
         }
+    }
+
+    /// The window with its per-place times made for the timed places at `ways` (those of the
+    /// course they were read with).
+    pub fn made_for(mut self, ways: Option<&[f64]>) -> Self {
+        self.follow_places(ways);
+        self
+    }
+
+    /// The same, with why the stage's per-place times were left out when the mod was read.
+    pub fn left_out_at_read(mut self, why: Option<String>) -> Self {
+        self.times_left_out = why;
+        self
+    }
+
+    /// Whether a time made for each timed place is set (typed or measured).
+    pub fn per_place_set(&self) -> bool {
+        let typed = |v: &[String]| v.iter().any(|t| !t.trim().is_empty());
+        typed(&self.fastest)
+            || !self.hand.is_empty()
+            || typed(&self.arcade)
+            || self.measured.is_some()
+    }
+
+    /// The places the per-place times are made for kept: forgotten when none is set, and the
+    /// course's timed places at `ways` when times are set and were made for none yet (typed now).
+    pub fn follow_places(&mut self, ways: Option<&[f64]>) {
+        if !self.per_place_set() {
+            self.times_places = None;
+        } else if self.times_places.is_none() {
+            self.times_places = ways.map(whole_metres);
+        }
+    }
+
+    /// The places the per-place times are made for, in metres.
+    pub fn places_then(&self) -> Option<Vec<f64>> {
+        self.times_places
+            .as_ref()
+            .map(|w| w.iter().map(|&m| f64::from(m)).collect())
     }
 
     /// The times filled from `measured`, the driver's run of the stage (`stage_measure::fill`):
@@ -545,17 +599,28 @@ impl State {
     }
 }
 
-/// The details typed, checked against the course: the arcade clock must give one extension for each
-/// split of the stage's route. The reason when they are not a stage's.
-pub(super) fn details_of(editor: &Editor) -> Result<StageDetails, String> {
+/// Ways along a route in whole metres.
+fn whole_metres(ways: &[f64]) -> Vec<u32> {
+    ways.iter().map(|w| w.round().max(0.0) as u32).collect()
+}
+
+/// The details typed as a save writes them with the course `course`: the per-place times left out
+/// when the course's timed places are not those they were made for (told in the `LeftOut`). The
+/// reason when the typed details are not a stage's; a course with no timed route keeps them, for
+/// the save's own check to tell.
+pub(super) fn details_to_save(
+    editor: &Editor,
+    course: &[u8],
+) -> Result<(StageDetails, Option<LeftOut>), String> {
     let details = editor.details.details()?;
-    if let (Some(arcade), Some(ways)) = (
-        &details.arcade,
-        rc2k_core::stage_edit::check::timing(&editor.image),
-    ) {
-        stage_arcade::fits(arcade.numbers().len(), ways.len() - 1)?;
-    }
-    Ok(details)
+    let Ok(now) = stage_timing::timed_places(course) else {
+        return Ok((details, None));
+    };
+    Ok(stage_timing::fit_for_save(
+        &details,
+        editor.details.places_then().as_deref(),
+        &now,
+    ))
 }
 
 /// The base stage `course`'s details from the game's stage tables, as the fields show them; none
@@ -881,6 +946,8 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
             "The course has no route yet: the times at its timed places wait for one.",
         );
     }
+    editor.details.follow_places(timing.as_deref());
+    splits_changed_note(ui, editor, timing.as_deref());
     let ways = timing.unwrap_or_default();
     let route = ways.last().copied();
     let length_text = editor.details.length.trim().to_owned();
@@ -987,18 +1054,36 @@ fn times_section(ui: &Ui, editor: &mut Editor) {
     if editor.details.table {
         table(ui, editor, ways.len());
     }
-    if let Some(m) = route
-        && !editor.details.fastest.is_empty()
-        && editor.details.fastest.len() != ways.len()
-    {
+}
+
+/// What a save does with the per-place times while the course's timed places (at `now`) are not
+/// those they were made for: told above the times, with a way to keep them for the places as they
+/// are (when there are as many).
+fn splits_changed_note(ui: &Ui, editor: &mut Editor, now: Option<&[f64]>) {
+    if let Some(why) = &editor.details.times_left_out {
         ui.text_colored(
-            [1.0, 0.5, 0.4, 1.0],
+            WARNING,
             format!(
-                "The times are for {} places, the course has {} ({m:.0} m).",
-                editor.details.fastest.len(),
-                ways.len()
+                "When the mod was read: {why}. Those times are not in the fields, and a save writes the stage without them."
             ),
         );
+    }
+    let (Some(then), Some(now)) = (editor.details.places_then(), now) else {
+        return;
+    };
+    let Some(how) = stage_timing::places_changed(&then, now) else {
+        return;
+    };
+    ui.text_colored(
+        WARNING,
+        format!(
+            "The splits changed: time the stage again. The times at each timed place (the fastest, the rivals' rows, the arcade clock, the measured runs) were made for other splits ({how}); a save leaves them out of the stage, which then has its fitted times. The class times stay. Undo the change to the splits to have them saved again."
+        ),
+    );
+    if then.len() == now.len()
+        && ui.small_button("Keep these times for the splits as they are now##details_keep_places")
+    {
+        editor.details.times_places = Some(whole_metres(now));
     }
 }
 
@@ -1391,5 +1476,43 @@ mod tests {
         state.follow_route(Some(1969));
         state.follow_route(None);
         assert_eq!(state.length, "5000");
+    }
+
+    #[test]
+    fn per_place_times_remember_the_splits_they_were_made_for() {
+        let opened = [400.0, 900.4, 1500.0];
+        // A stage with no per-place times remembers no places.
+        let plain = State::of(&StageDetails::default()).made_for(Some(&opened));
+        assert_eq!(plain.times_places, None);
+        let own = StageDetails {
+            times: StageTimes {
+                fastest: Some(vec![1000, 2000, 3000]),
+                ..StageTimes::default()
+            },
+            ..StageDetails::default()
+        };
+        let mut state = State::of(&own).made_for(Some(&opened));
+        assert_eq!(state.times_places, Some(vec![400, 900, 1500]));
+        // The course changes: the places stay those the times were made for.
+        state.follow_places(Some(&[700.0, 900.0, 1500.0]));
+        assert_eq!(state.places_then(), Some(vec![400.0, 900.0, 1500.0]));
+        // Cleared, then typed again: made for the course as it is then.
+        state.fastest = vec![String::new(); 3];
+        state.follow_places(Some(&[700.0, 900.0, 1500.0]));
+        assert_eq!(state.times_places, None);
+        state.fastest[2] = "3000".to_owned();
+        state.follow_places(Some(&[700.0, 900.0, 1500.0]));
+        assert_eq!(state.times_places, Some(vec![700, 900, 1500]));
+    }
+
+    #[test]
+    fn times_left_out_when_the_mod_was_read_are_remembered_and_not_among_the_fields() {
+        let why = "the fastest times left out: they are for 14 timed places".to_owned();
+        let state = State::of(&StageDetails::default())
+            .made_for(Some(&[400.0, 900.0]))
+            .left_out_at_read(Some(why.clone()));
+        assert_eq!(state.times_left_out, Some(why));
+        assert!(!state.per_place_set());
+        assert_eq!(state.times_places, None);
     }
 }

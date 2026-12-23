@@ -611,8 +611,13 @@ impl CarEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Extension {
     pub cars: Vec<CarEntry>,
-    /// The mods in force when the race was made, in their order (none: the game's own files).
+    /// The mods the race was made with, in their order (none: the game's own files): those it
+    /// needed (`needed_only`), or in an older file every mod in force.
     pub mods: Vec<ModRecord>,
+    /// Whether `mods` holds only the mods the race needed (`mods::race_uses::needed`): its files
+    /// and settings decided the race. False for a file written before, whose `mods` holds every
+    /// mod that was in force, used or not.
+    pub needed_only: bool,
     /// The stage of a mod the race was driven on (`mod:stage`): the stage is the game's stage of
     /// the header with that stage's course in its place. None for a stage of the game.
     pub stage: Option<ContentId>,
@@ -809,6 +814,9 @@ const TAG_CARS: [u8; 4] = *b"CARS";
 const TAG_BLKS: [u8; 4] = *b"BLKS";
 const TAG_NEXT: [u8; 4] = *b"NEXT";
 const TAG_MODS: [u8; 4] = *b"MODS";
+/// The `MODS` section keeps only the mods the race needed (`mods::race_uses`): present or not, no
+/// body. A file without it keeps every mod that was in force.
+const TAG_MODS_NEEDED: [u8; 4] = *b"MNED";
 const TAG_STAGE: [u8; 4] = *b"STGE";
 const TAG_RALLY: [u8; 4] = *b"RALY";
 const TAG_PROGRAM: [u8; 4] = *b"PROG";
@@ -903,6 +911,9 @@ impl Extension {
         }
         if !self.mods.is_empty() {
             put_section(&mut out, TAG_MODS, &record::to_bytes(&self.mods));
+            if self.needed_only {
+                put_section(&mut out, TAG_MODS_NEEDED, &[]);
+            }
         }
         if let Some(stage) = &self.stage {
             put_section(&mut out, TAG_STAGE, stage.to_string().as_bytes());
@@ -959,6 +970,7 @@ impl Extension {
         let mut arcade = None;
         let mut teleports = Vec::new();
         let mut league_by_class = false;
+        let mut needed_only = false;
         let mut added = Vec::new();
         while at + 8 <= bytes.len() {
             let tag: [u8; 4] = bytes[at..at + 4].try_into().ok()?;
@@ -968,6 +980,7 @@ impl Extension {
             match tag {
                 TAG_CARS => cars = Some(parse_cars(body)?),
                 TAG_MODS => mods = record::from_bytes(body)?,
+                TAG_MODS_NEEDED => needed_only = true,
                 TAG_STAGE => stage = Some(std::str::from_utf8(body).ok()?.parse().ok()?),
                 TAG_RALLY => rally = Some(record::rally_from_bytes(body)?),
                 // A record this game cannot read is not skipped: the course it names would be
@@ -1020,6 +1033,7 @@ impl Extension {
             direction,
             arcade,
             teleports,
+            needed_only,
         };
         layout_ok.then_some(ext)
     }
@@ -1594,6 +1608,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1642,6 +1657,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         let bytes = ext.to_bytes();
         assert_eq!(Extension::parse(&bytes), Some(ext.clone()));
@@ -1657,6 +1673,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
             ..ext.clone()
         };
         assert_eq!(Extension::parse(&without.to_bytes()), Some(without.clone()));
@@ -1684,6 +1701,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
             cars: vec![
                 entry(1, flag::COMPUTER | flag::LOCAL, "C"),
                 entry(2, flag::PLAYER | flag::LOCAL, "A"),
@@ -1712,6 +1730,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
             cars: vec![
                 entry(1, flag::PLAYER, "a"),
                 entry(1, flag::COMPUTER, "x"),
@@ -1748,6 +1767,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
             cars: (0..players)
                 .map(|n| entry(n as u32, flag::PLAYER | flag::LOCAL, "p"))
                 .chain((0..computers).map(|n| entry(n as u32, flag::COMPUTER | flag::LOCAL, "c")))
@@ -1812,6 +1832,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
             cars: (0..n)
                 .map(|k| entry(k as u32, flag::PLAYER | flag::STATES, "p"))
                 .collect(),
@@ -1903,6 +1924,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
             cars: vec![
                 entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann"),
                 entry(7, flag::PLAYER | flag::STATES, "Bob"),
@@ -1940,6 +1962,7 @@ mod tests {
             direction: Some(0),
             arcade: None,
             teleports,
+            needed_only: false,
             cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
         }
     }
@@ -2062,6 +2085,7 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
+                needed_only: false,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],
@@ -2105,6 +2129,7 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
+                needed_only: false,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![vec![0u8; BLOCK_BYTES]],
@@ -2179,6 +2204,7 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
+                needed_only: false,
                 cars: vec![entry(5, flag::PLAYER | flag::LOCAL, "Ann")],
             }),
             blocks: vec![],
@@ -2256,6 +2282,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         let bytes = ext.to_bytes();
         assert!(!bytes.windows(4).any(|w| w == b"MODS"));
@@ -2278,6 +2305,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         assert!(!ext.to_bytes().windows(4).any(|w| w == b"RALY"));
         ext.rally = Some("wales:tour".parse().unwrap());
@@ -2309,6 +2337,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         // Nothing but the game's cars: no section, so the file is as it always was.
         assert!(!ext.to_bytes().windows(4).any(|w| w == b"CARX"));
@@ -2345,6 +2374,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         // Looks only: the first version stays, so an older program still plays it.
         assert_eq!(ext.version(), VERSION);
@@ -2358,6 +2388,39 @@ mod tests {
         let at = bytes.windows(4).position(|w| w == b"MODS").unwrap();
         bytes[at + 8] = 200;
         assert_eq!(Extension::parse(&bytes), None);
+    }
+
+    #[test]
+    fn a_file_says_when_its_mods_are_only_those_the_race_needed() {
+        use crate::mods::fingerprint::Area;
+        let mut ext = Extension {
+            cars: vec![entry(5, flag::PLAYER | flag::LOCAL | flag::OWN, "Ann")],
+            mods: vec![mod_record("wales", &[Area::Courses])],
+            stage: None,
+            rally: None,
+            program: None,
+            rivals: None,
+            league: None,
+            play: None,
+            direction: None,
+            arcade: None,
+            teleports: Vec::new(),
+            needed_only: false,
+        };
+        // An older file (every mod in force) has no mark.
+        assert!(!ext.to_bytes().windows(4).any(|w| w == b"MNED"));
+        ext.needed_only = true;
+        let bytes = ext.to_bytes();
+        assert!(bytes.windows(4).any(|w| w == b"MNED"));
+        assert_eq!(Extension::parse(&bytes), Some(ext.clone()));
+        // No mod needed: nothing is written, the file is the game's own.
+        ext.mods.clear();
+        assert!(
+            !ext.to_bytes()
+                .windows(4)
+                .any(|w| w == b"MNED" || w == b"MODS")
+        );
+        assert_eq!(ext.version(), VERSION);
     }
 
     /// A race on a course a program built keeps the program's record, and its file is of the modded
@@ -2393,6 +2456,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         assert_eq!(ext.version(), VERSION_MODDED);
         assert!(!ext.fits_old_format());
@@ -2422,6 +2486,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         assert_eq!(ext.version(), VERSION_MODDED);
         assert!(!ext.fits_old_format());
@@ -2454,6 +2519,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         let file = ReplayFile {
             format: FileFormat::Own,
@@ -2481,6 +2547,7 @@ mod tests {
                 direction: None,
                 arcade: None,
                 teleports: Vec::new(),
+                needed_only: false,
                 mods: vec![],
                 stage: None,
                 rally: None,
@@ -2526,6 +2593,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         let record = |boosts: Boosts| PlayRecord {
             boosts: vec![boosts],
@@ -2583,6 +2651,7 @@ mod tests {
             direction,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         for way in [Some(0), Some(1), None] {
             let read = Extension::parse(&ext(way).to_bytes()).expect("reads");
@@ -2613,6 +2682,7 @@ mod tests {
             direction: Some(1),
             arcade,
             teleports: Vec::new(),
+            needed_only: false,
         };
         let game = ArcadeRecord {
             level: 2,
@@ -2672,6 +2742,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         assert_eq!(durable.version(), VERSION_MODDED);
         let read = Extension::parse(&durable.to_bytes()).expect("reads");
@@ -2703,6 +2774,7 @@ mod tests {
             direction: None,
             arcade: None,
             teleports: Vec::new(),
+            needed_only: false,
         };
         // The same extension as a game before the durability wrote it: the section's body is the
         // version 1, one car, three boosts.

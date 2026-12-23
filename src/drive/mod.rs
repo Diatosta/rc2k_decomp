@@ -73,7 +73,7 @@ mod save_replay_cars;
 mod set_camera_view;
 pub(crate) mod set_listener;
 pub(crate) mod share_all_cars;
-mod share_car_state;
+pub(crate) mod share_car_state;
 #[cfg(any(test, feature = "remote"))]
 pub(crate) mod sim_hash;
 mod start_blend;
