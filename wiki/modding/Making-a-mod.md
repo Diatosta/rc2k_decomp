@@ -4,7 +4,7 @@
 
 Three small mods show the three kinds of content a mod can add, and how they fit together: the folders
 `sample_track`, `sample_car` and `sample_rally`. They are in the repository's `mods/` folder, and a build of the game
-brings them in its own `mods` folder (`./build.sh <target>`: `dist/<target>/mods/`). The repository's
+brings them in its own `mods` folder (`./build.sh <target>`: `dist/<target>/mods/`); a release has each as a zip. The repository's
 `mods/README.md` lists them and the other samples.
 
 The track is made with the stage editor, the other two by writing the files shown below. A first mod, with one changed picture, is on [Your first mod](Your-first-mod); every key of every file

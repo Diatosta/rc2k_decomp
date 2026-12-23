@@ -17,7 +17,7 @@ What each system needs to run the program is on [Platforms](Platforms).
 
 ### Which download, and where to read on
 
-A release holds one zip per platform:
+A release holds one zip per platform, and one for each mod ([The mods](#the-mods)):
 
 | Platform | Zip | What is in it | Steps |
 | --- | --- | --- | --- |
@@ -112,6 +112,19 @@ with "..." in place of the start.
 
 The program always works in the folder it is started in: it looks for `files` and `var` there.
 The menu entries start it in the right folder.
+
+## The mods
+
+The mods are not in the platforms' zips and the installer does not bring any. A release has each mod as
+a zip of its own, the same for every platform: `connected.zip` is the connected rally, `track_mod.zip` the
+stage Mod Track, the others are the [sample mods](Sample-mods).
+
+1. Download the mod's zip and leave it zipped, with its name.
+2. In the game: options, mods, "add or remove", "add a mod", and pick the zip. On the handheld, iPhone and iPad, which
+   have no such row, put the zip in the `mods` folder beside `files` and `var` and choose "look in the mods folder again".
+3. Switch the mod on: a new mod is always off.
+
+`sample_rally` and `championship_sample` need `sample_track`: add that one first. More on [Mods](Mods).
 
 ## Using an existing installation of the original
 

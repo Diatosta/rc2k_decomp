@@ -88,7 +88,7 @@ sessions; the results page is only for the session's last rally.
 | `tools/programs/career_test/src/service.rs` | the repair page's state: the service between stages and the garage's |
 | `tools/programs/career_test/src/catalog.rs` | the game's cars and rallies, asked of the game once |
 
-It comes with the game's builds, in `mods/career_test` (`./build.sh` builds its program). To try it from the source:
+A release has it as `career_test.zip`; a build of your own has it in `mods/career_test` (`./build.sh` builds its program). To try it from the source:
 `tools/programs/build_mods.sh`, copy `mods/career_test` (with its `programs/`) to the game's `mods` folder, and
 switch it on at options, mods, then pick Career in the rally modes menu. The career is saved in `var/mods/career_test/store.rc2m`; take that file away to
 start from nothing.

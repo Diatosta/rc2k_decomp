@@ -429,6 +429,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # For tools/release_zips.sh.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           # Only the builds: the Pages deploy leaves an artifact of its own in the run.
@@ -452,10 +455,9 @@ jobs:
             chmod +x "$program"
           done
           shopt -u nullglob
-          for d in */; do
-            name="${d%/}"; name="${name%-$GITHUB_SHA}"
-            (cd "$d" && zip -q -r "../$name.zip" .)
-          done
+          # A zip for each platform, without the mods, and one for each mod.
+          ../tools/release_zips.sh . "-$GITHUB_SHA" ../zips
+          cd ../zips
           if [ "$BRANCH" = main ]; then
             TAG="stable-${DAY//-/}-$SHORT"
             TITLE="Stable $DAY ($SHORT)"
