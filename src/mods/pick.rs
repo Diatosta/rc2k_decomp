@@ -126,7 +126,8 @@ fn pick_desktop(o: Owners<'static>, folder: bool) -> Pick {
             let root = super::install::root()?;
             std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
             let to = root.join(PICKED_COPY);
-            sdl::copy_content(&picked, &to)?;
+            // (A mod is small: no progress is shown.)
+            sdl::copy_content(&picked, &to, &mut |_, _| {})?;
             Ok(to)
         };
         return match copy() {
