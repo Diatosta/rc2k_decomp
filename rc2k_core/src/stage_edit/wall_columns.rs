@@ -5,12 +5,12 @@
 //! right, bottom left, bottom right, left and right as the wall is walked).
 
 use super::EditError;
-use super::build::{PickedBands, bands_of_wall};
+use super::build::{PickedBands, bands_of_wall, upright};
 use super::image::{CourseImage, PointUsers, UNIT};
-use super::lines::{Wall, WallBand};
+use super::lines::Wall;
 use super::look::Look;
 use super::placement::order_for_listing;
-use super::wall_pattern::{LAYERS, MOST_COLUMNS, Pattern};
+use super::wall_pattern::{Grid, LAYERS, MOST_COLUMNS};
 
 /// How much the height of a layer in one column may differ from the columns' mean, as a share of
 /// the mean: a wall built over sloping ground has pieces of different heights, where a pattern of
@@ -32,25 +32,15 @@ impl Picked {
     /// `base` with the layers and pictures the picked faces have, as a thin wall (a wall of the
     /// game is a row of thin faces); the rest of `base` stays.
     pub fn onto(&self, base: Wall) -> Wall {
-        let mut wall = Wall {
+        Wall {
             thickness: 0,
-            more: [WallBand::default(); super::lines::MORE_BANDS],
-            pattern: Pattern::default(),
-            height: self.heights[0],
             one_sided: self.one_sided,
             ..base
-        };
-        for (n, &height) in self.heights.iter().enumerate().skip(1) {
-            wall.more[n - 1].height = height;
         }
-        wall.pattern.columns = self.cells.len() as u8;
-        for (column, cells) in self.cells.iter().enumerate() {
-            for (layer, &(texture, order)) in cells.iter().enumerate() {
-                wall = wall.with_texture_at(layer, column, texture);
-                wall.pattern.orders[column][layer] = order;
-            }
-        }
-        wall
+        .with_grid(&Grid {
+            heights: self.heights.clone(),
+            columns: self.cells.clone(),
+        })
     }
 }
 
@@ -209,21 +199,20 @@ pub(super) fn laid_as_a_line_lays(
             "face {face} has no top and bottom pair of corners along the wall to take its picture's turn from"
         ))
     };
-    let corners = image.corner_numbers(&image.faces[face as usize]);
-    if corners.len() != 4 {
-        return Err(bad());
-    }
+    let corners: [u32; 4] = image
+        .corner_numbers(&image.faces[face as usize])
+        .try_into()
+        .map_err(|_| bad())?;
+    let standing = upright(image, corners).ok_or_else(bad)?;
     let side = |c: u32| {
         let p = plan(image, c);
         p[0] * way[0] + p[1] * way[1]
     };
-    let height = |c: u32| image.points[c as usize][1];
     let mean_side = corners.iter().map(|&c| side(c)).sum::<f64>() / 4.0;
-    let mean_height = corners.iter().map(|&c| f64::from(height(c))).sum::<f64>() / 4.0;
     let mut listing = [usize::MAX; 4];
     for (k, &c) in corners.iter().enumerate() {
         let right = side(c) > mean_side;
-        let low = f64::from(height(c)) < mean_height;
+        let low = standing.low.contains(&k);
         let place = usize::from(low) * 2 + usize::from(right);
         if listing[place] != usize::MAX {
             return Err(bad());

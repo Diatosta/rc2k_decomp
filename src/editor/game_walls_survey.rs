@@ -6,7 +6,7 @@
 //! RC2K_GOLDEN_INSTALL=/path/to/install cargo test --release --lib game_walls_survey -- --ignored --nocapture
 //! ```
 
-use rc2k_core::stage_edit::game_walls::Fit;
+use rc2k_core::stage_edit::game_walls::{Fit, Left};
 
 #[test]
 #[ignore = "needs a game install (RC2K_GOLDEN_INSTALL)"]
@@ -46,17 +46,36 @@ fn the_walls_of_the_games_stages() {
         "| all | {} | {} | {} | {} | {} | |",
         total[0], total[1], total[2], total[3], total[4]
     );
+    // Why the pieces that are in no kind are in none.
+    let mut all: std::collections::BTreeMap<Left, usize> = std::collections::BTreeMap::new();
     // Where a piece of each kind stands, from the courses again (the entries do not keep it).
     for &course in &rc2k_core::mods::rally::COURSES {
-        let Some((image, _)) = super::game_road_looks::stage_course(course).unwrap() else {
+        let Some((image, table)) = super::game_road_looks::stage_course(course).unwrap() else {
             continue;
         };
-        for kind in rc2k_core::stage_edit::game_walls::scan(&image).kinds {
+        let found = super::game_walls::walls_of(&image, &table);
+        let listed: usize = found.kinds.iter().map(|k| k.pieces).sum();
+        let left: Vec<String> = Left::ALL
+            .iter()
+            .map(|why| {
+                let count = found.left.get(why).copied().unwrap_or(0);
+                *all.entry(*why).or_default() += count;
+                format!("{count} {}", why.label())
+            })
+            .collect();
+        println!(
+            "LEFT {course}: {listed} in listed looks; {}",
+            left.join("; ")
+        );
+        for kind in found.kinds {
             println!(
                 "AT {course} {} pieces {:?} at {:.1} {:.1} {:.1}",
                 kind.pieces, kind.heights, kind.at[0], kind.at[1], kind.at[2]
             );
         }
+    }
+    for (why, count) in &all {
+        println!("LEFT all: {count} {}", why.label());
     }
     for stage in &stages {
         for wall in &stage.walls {

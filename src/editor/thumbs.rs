@@ -11,9 +11,11 @@ use crate::platform::ffi::imgui::ui::{
 };
 use rc2k_core::gfx::big_picture::{BigPicture, decode};
 use rc2k_core::programs::sheets::{CANVAS, Image, render, sources};
+use rc2k_core::race::extended_course::PAGE;
 use rc2k_core::stage_edit::drawn_edges::{self, DrawnEdges};
+use rc2k_core::stage_edit::face_pictures::tile_corners;
 use rc2k_core::stage_edit::texture_sets::TextureId;
-use rc2k_core::stage_edit::thumbnail::{self, PAGE_SIDE, Region, SIDE};
+use rc2k_core::stage_edit::thumbnail::{self, PAGE_SIDE, Region, SIDE, TILE};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -52,6 +54,49 @@ pub enum Look {
     Failed,
 }
 
+/// A wall tile: the texture, and its record when it is not its kind's own.
+type TileKey = (TextureId, Option<[u8; RECORD]>);
+
+/// What is made of a texture's picture, each form with pages of its own.
+#[derive(Clone, Copy)]
+enum Form {
+    /// The part of the picture in its shape, as the picture file has it.
+    Thumbnail,
+    /// The part as a face shows it, over the whole of a square.
+    Tile,
+}
+
+impl Form {
+    /// The bytes of the form, of the part of `picture` that the info record of a texture of a kind
+    /// names; without a record the texture is the whole picture.
+    fn draw(self, picture: &BigPicture, record: Option<(&[u8], u32)>) -> Result<Vec<u8>, String> {
+        match (self, record) {
+            (Form::Thumbnail, Some((record, _))) => {
+                let region = thumbnail::region(record, (picture.width, picture.height))
+                    .ok_or("its info record names no part of the picture")?;
+                Ok(thumbnail::thumbnail(picture, region))
+            }
+            (Form::Thumbnail, None) => {
+                let (width, height) = (picture.width, picture.height);
+                let whole = Region {
+                    x: 0,
+                    y: 0,
+                    width,
+                    height,
+                };
+                Ok(thumbnail::thumbnail(picture, whole))
+            }
+            (Form::Tile, record) => {
+                let corners = match record {
+                    Some((record, kind)) => tile_corners(record, 0, kind).map_err(|e| e.0)?,
+                    None => [[0, 0], [PAGE, 0], [0, PAGE], [PAGE, PAGE]],
+                };
+                Ok(thumbnail::tile(picture, corners))
+            }
+        }
+    }
+}
+
 enum Slot {
     Cell(usize),
     Failed,
@@ -68,6 +113,12 @@ struct Store {
     pages: Vec<ManagedTextureId>,
     /// The thumbnails asked for since the last feed, once each.
     wanted: Vec<TextureId>,
+    /// The wall tiles made (each a texture's picture over a whole face), the cells of theirs given
+    /// out and their pages, and the ones asked for since the last feed.
+    tiles: HashMap<TileKey, Slot>,
+    tile_cells: usize,
+    tile_pages: Vec<ManagedTextureId>,
+    wanted_tiles: Vec<TileKey>,
     /// The game's info records, read when the first thumbnail of a game texture is made.
     infos: Option<Vec<u8>>,
     sheets: Vec<(String, Option<BigPicture>)>,
@@ -101,6 +152,10 @@ pub fn forget_pages() {
         store.cells = 0;
         store.pages.clear();
         store.wanted.clear();
+        store.tiles.clear();
+        store.tile_cells = 0;
+        store.tile_pages.clear();
+        store.wanted_tiles.clear();
     });
 }
 
@@ -120,17 +175,59 @@ pub fn look(id: &TextureId) -> Look {
     })
 }
 
+/// What a face laid as it comes shows of the texture `id` (with `record`, when the texture has one
+/// of its own): the whole of the cell given, stretched to a square, where a thumbnail keeps the
+/// picture's shape and lies as the picture file has it.
+pub fn tile(id: &TextureId, record: Option<[u8; RECORD]>) -> Look {
+    STORE.with_borrow_mut(|store| {
+        if is_fade(id) {
+            store.forget_fades_of_other_courses();
+        }
+        let key = (id.clone(), record);
+        match store.tiles.get(&key) {
+            Some(Slot::Cell(index)) => {
+                let (page, x, y) = thumbnail::cell_of(*index, TILE);
+                look_inside(store.tile_pages[page], x, y, TILE)
+            }
+            Some(Slot::Failed) => Look::Failed,
+            None => {
+                if !store.wanted_tiles.contains(&key) {
+                    store.wanted_tiles.push(key);
+                }
+                Look::Pending
+            }
+        }
+    })
+}
+
+/// The cell `side` pixels wide at (`x`, `y`) of `page`.
+fn look_of_cell(page: ManagedTextureId, x: u32, y: u32, side: u32) -> Look {
+    let of = |v: u32| v as f32 / PAGE_SIDE as f32;
+    Look::Ready {
+        page,
+        top_left: [of(x), of(y)],
+        bottom_right: [of(x + side), of(y + side)],
+    }
+}
+
+/// The cell to the middles of its outer pixels: tiles are drawn edge to edge, and a picture's edge
+/// blended with the next cell's would be a line across the wall.
+fn look_inside(page: ManagedTextureId, x: u32, y: u32, side: u32) -> Look {
+    let of = |v: f32| v / PAGE_SIDE as f32;
+    let (first, last) = (|v: u32| v as f32 + 0.5, |v: u32| (v + side) as f32 - 0.5);
+    Look::Ready {
+        page,
+        top_left: [of(first(x)), of(first(y))],
+        bottom_right: [of(last(x)), of(last(y))],
+    }
+}
+
 /// The thumbnail of the object of kind `kind`, asking for it to be made when it has not been.
 pub fn look_object(kind: u32, source: &Arc<ThumbSource>) -> Look {
     STORE.with_borrow_mut(|store| match store.objects.get(&kind) {
         Some(Slot::Cell(index)) => {
             let (page, x, y) = thumbnail::cell(*index);
-            let side = PAGE_SIDE as f32;
-            Look::Ready {
-                page: store.pages[page],
-                top_left: [x as f32 / side, y as f32 / side],
-                bottom_right: [(x + SIDE) as f32 / side, (y + SIDE) as f32 / side],
-            }
+            look_of_cell(store.pages[page], x, y, SIDE)
         }
         Some(Slot::Failed) => Look::Failed,
         None => {
@@ -150,6 +247,7 @@ impl Store {
         if now != self.fades_for {
             self.fades_for = now;
             self.slots.retain(|id, _| !is_fade(id));
+            self.tiles.retain(|(id, _), _| !is_fade(id));
         }
     }
 
@@ -157,12 +255,7 @@ impl Store {
         match self.slots.get(id) {
             Some(Slot::Cell(index)) => {
                 let (page, x, y) = thumbnail::cell(*index);
-                let side = PAGE_SIDE as f32;
-                Look::Ready {
-                    page: self.pages[page],
-                    top_left: [x as f32 / side, y as f32 / side],
-                    bottom_right: [(x + SIDE) as f32 / side, (y + SIDE) as f32 / side],
-                }
+                look_of_cell(self.pages[page], x, y, SIDE)
             }
             Some(Slot::Failed) => Look::Failed,
             None => {
@@ -218,7 +311,7 @@ pub fn names_a_part(kind: u32) -> bool {
 /// pages of `context` (called between frames).
 pub fn feed(context: &mut Context) {
     let started = Instant::now();
-    let mut made = 0;
+    let mut made = feed_tiles(context, started);
     while made < MOST_PER_FRAME && started.elapsed() < BUDGET {
         let Some(id) = STORE
             .with_borrow_mut(|store| (!store.wanted.is_empty()).then(|| store.wanted.remove(0)))
@@ -227,28 +320,50 @@ pub fn feed(context: &mut Context) {
             return;
         };
         made += 1;
-        let pixels = STORE.with_borrow_mut(|store| store.make(&id));
+        let pixels = STORE.with_borrow_mut(|store| store.make(&id, None, Form::Thumbnail));
         let slot = match pixels {
-            Ok(pixels) => match put(context, &pixels) {
-                Some(cell) => Slot::Cell(cell),
-                None => Slot::Failed,
-            },
-            Err(why) => {
-                // The first few say why; a stage of pictures all missing would fill the log.
-                let count = STORE.with_borrow_mut(|store| {
-                    store.failures += 1;
-                    store.failures
-                });
-                if count <= MOST_FAILURES_LOGGED {
-                    crate::program_log::log(&format!("editor: no thumbnail for {id}: {why}"));
-                }
-                Slot::Failed
-            }
+            Ok(pixels) => put(context, Form::Thumbnail, &pixels).map_or(Slot::Failed, Slot::Cell),
+            Err(why) => not_made(&id, &why),
         };
         STORE.with_borrow_mut(|store| {
             store.slots.insert(id, slot);
         });
     }
+}
+
+/// A picture that could not be made. The first few say why; a stage of pictures all missing would
+/// fill the log.
+fn not_made(id: &TextureId, why: &str) -> Slot {
+    let count = STORE.with_borrow_mut(|store| {
+        store.failures += 1;
+        store.failures
+    });
+    if count <= MOST_FAILURES_LOGGED {
+        crate::program_log::log(&format!("editor: no thumbnail for {id}: {why}"));
+    }
+    Slot::Failed
+}
+
+/// The wall tiles asked for, as far as the frame's budget goes; how many were made.
+fn feed_tiles(context: &mut Context, started: Instant) -> usize {
+    let mut made = 0;
+    while made < MOST_PER_FRAME && started.elapsed() < BUDGET {
+        let Some(key) = STORE.with_borrow_mut(|store| {
+            (!store.wanted_tiles.is_empty()).then(|| store.wanted_tiles.remove(0))
+        }) else {
+            break;
+        };
+        made += 1;
+        let pixels = STORE.with_borrow_mut(|store| store.make(&key.0, key.1, Form::Tile));
+        let slot = match pixels {
+            Ok(pixels) => put(context, Form::Tile, &pixels).map_or(Slot::Failed, Slot::Cell),
+            Err(why) => not_made(&key.0, &why),
+        };
+        STORE.with_borrow_mut(|store| {
+            store.tiles.insert(key, slot);
+        });
+    }
+    made
 }
 
 /// The thumbnails of the objects asked for, as far as the frame's budget goes.
@@ -266,21 +381,26 @@ fn feed_objects(context: &mut Context, started: Instant, mut made: usize) {
                 "editor: object {kind}: its model draws nothing (no face the picture can show)"
             ));
         }
-        let slot = put(context, &pixels).map_or(Slot::Failed, Slot::Cell);
+        let slot = put(context, Form::Thumbnail, &pixels).map_or(Slot::Failed, Slot::Cell);
         STORE.with_borrow_mut(|store| {
             store.objects.insert(kind, slot);
         });
     }
 }
 
-/// `pixels` (a thumbnail's bytes) written into the next free cell, in a page made when the cells
-/// of the pages before are used up; the cell's number.
-fn put(context: &mut Context, pixels: &[u8]) -> Option<usize> {
-    let (index, page) = STORE.with_borrow(|store| {
-        let index = store.cells;
-        (index, store.pages.get(index / thumbnail::PER_PAGE).copied())
+/// `pixels` (the bytes of a `form`) written into the next free cell of the form's pages, in a page
+/// made when the cells of the pages before are used up; the cell's number.
+fn put(context: &mut Context, form: Form, pixels: &[u8]) -> Option<usize> {
+    let side = match form {
+        Form::Thumbnail => SIDE,
+        Form::Tile => TILE,
+    };
+    let index = STORE.with_borrow(|store| match form {
+        Form::Thumbnail => store.cells,
+        Form::Tile => store.tile_cells,
     });
-    let page = match page {
+    let (number, x, y) = thumbnail::cell_of(index, side);
+    let page = match STORE.with_borrow_mut(|store| store.pages_of(form).get(number).copied()) {
         Some(page) => page,
         None => {
             let blank = vec![0u8; (PAGE_SIDE * PAGE_SIDE) as usize * PIXEL];
@@ -289,18 +409,20 @@ fn put(context: &mut Context, pixels: &[u8]) -> Option<usize> {
                     .map_err(|e| crate::program_log::log(&format!("editor: a thumbnail page: {e}")))
                     .ok()?;
             let page = context.register_texture(texture);
-            STORE.with_borrow_mut(|store| store.pages.push(page));
+            STORE.with_borrow_mut(|store| store.pages_of(form).push(page));
             page
         }
     };
-    let (_, x, y) = thumbnail::cell(index);
-    let region = TextureRegion::new(x, y, SIDE, SIDE).ok()?;
-    let update = TextureSubresource::new(region, SIDE as usize * PIXEL, pixels);
+    let region = TextureRegion::new(x, y, side, side).ok()?;
+    let update = TextureSubresource::new(region, side as usize * PIXEL, pixels);
     context
         .try_with_texture_mut(page, |mut texture| texture.update_subresource(update))
         .map_err(|e| crate::program_log::log(&format!("editor: a thumbnail not stored: {e}")))
         .ok()?;
-    STORE.with_borrow_mut(|store| store.cells += 1);
+    STORE.with_borrow_mut(|store| match form {
+        Form::Thumbnail => store.cells += 1,
+        Form::Tile => store.tile_cells += 1,
+    });
     Some(index)
 }
 
@@ -330,13 +452,29 @@ impl Store {
         }
     }
 
-    /// The bytes of `id`'s thumbnail, or why it cannot be made (its picture cannot be read, or
-    /// has no part for it).
-    fn make(&mut self, id: &TextureId) -> Result<Vec<u8>, String> {
+    /// The pages the pictures of `form` are in.
+    fn pages_of(&mut self, form: Form) -> &mut Vec<ManagedTextureId> {
+        match form {
+            Form::Thumbnail => &mut self.pages,
+            Form::Tile => &mut self.tile_pages,
+        }
+    }
+
+    /// The bytes of `id`'s picture in `form` (`own` its record when it is not its kind's), or why it
+    /// cannot be made (its picture cannot be read, or has no part for it).
+    fn make(
+        &mut self,
+        id: &TextureId,
+        own: Option<[u8; RECORD]>,
+        form: Form,
+    ) -> Result<Vec<u8>, String> {
         match id {
-            TextureId::Game(kind) if *kind >= INFO_RECORDS => self.make_fade(*kind),
+            TextureId::Game(kind) if *kind >= INFO_RECORDS => self.make_fade(*kind, form),
             TextureId::Game(kind) => {
-                let record = self.record(*kind)?;
+                let record = match own {
+                    Some(record) => record,
+                    None => self.record(*kind)?,
+                };
                 let picture = kind / 16;
                 let sheet = self.sheet(&format!("a{picture}"), || {
                     vec![
@@ -344,9 +482,7 @@ impl Store {
                         format!("files\\a\\tx{picture:04}.pcx").into_bytes(),
                     ]
                 })?;
-                let region = thumbnail::region(&record, (sheet.width, sheet.height))
-                    .ok_or("its info record names no part of the picture")?;
-                Ok(thumbnail::thumbnail(sheet, region))
+                form.draw(sheet, Some((&record, *kind)))
             }
             TextureId::Mod {
                 mod_id,
@@ -357,26 +493,14 @@ impl Store {
                 let path = picture_path(&found, *picture);
                 let sheet = self.sheet(&format!("m{mod_id}:{stage}:{picture}"), || vec![path])?;
                 // A stage's own picture is the whole of one texture.
-                let region = Region {
-                    x: 0,
-                    y: 0,
-                    width: sheet.width,
-                    height: sheet.height,
-                };
-                Ok(thumbnail::thumbnail(sheet, region))
+                form.draw(sheet, None)
             }
             TextureId::Added(id) => {
                 let number = crate::mods::assets()
                     .picture_number(id)
                     .ok_or("its mod is not in force")?;
                 let sheet = self.sheet(&format!("p{number}"), || picture_paths(number))?;
-                let region = Region {
-                    x: 0,
-                    y: 0,
-                    width: sheet.width,
-                    height: sheet.height,
-                };
-                Ok(thumbnail::thumbnail(sheet, region))
+                form.draw(sheet, None)
             }
         }
     }
@@ -405,7 +529,7 @@ impl Store {
     /// The thumbnail of a texture of a built course's fade sheet: the sheet is mixed from the
     /// pictures it names (as the loader does), and the place the course's own info record names is
     /// cut from it.
-    fn make_fade(&mut self, kind: u32) -> Result<Vec<u8>, String> {
+    fn make_fade(&mut self, kind: u32, form: Form) -> Result<Vec<u8>, String> {
         let built = crate::race::program_course::built()
             .ok_or("the course has no fade pictures (it is not built by a program)")?;
         let parts = &built.result.parts;
@@ -442,9 +566,7 @@ impl Store {
                 .map(|p| u32::from_le_bytes(*p))
                 .collect(),
         };
-        let region = thumbnail::region(&record, (CANVAS as u32, CANVAS as u32))
-            .ok_or("its info record names no part of the picture")?;
-        Ok(thumbnail::thumbnail(&mixed, region))
+        form.draw(&mixed, Some((&record, kind)))
     }
 
     /// The game's info record of texture `kind`.

@@ -226,7 +226,7 @@ const TOPICS: [Topic; 28] = [
                 "Stands puts a block across the line, or to its left or right. Sides and Top are its two pictures.",
                 "Layers pile more heights and pictures on the first.",
                 "A thin wall can be One side only, as the game's walls are: one face, seen from the right of the way the line runs, or from the left with Face the other way.",
-                "Select a wall's face (Move tool) and press Take the layers from the picked wall to copy a tree wall's layers. Select faces and press Wall line from the picked faces' corners to start a wall line through their corners (a wall's faces: along its foot, with the wall's look).",
+                "Select a wall's face (Move tool) and press Take the look of the picked faces to copy a tree wall's layers and pictures. Select faces and press Wall line from the picked faces to start a wall line through their corners (a wall's faces: along its foot, with the wall's look).",
             ]),
             Block::Heading("Good to know"),
             Block::Bullets(&[
@@ -340,20 +340,23 @@ const TOPICS: [Topic; 28] = [
         blocks: &[
             Block::Heading("A wall line"),
             Block::Text(
+                "The Wall tab shows the whole wall as one picture: its columns side by side, its layers on top of each other, the repeats dimmed. Click a picture in it to choose it: the texture, Turn, Mirror, the Column and Layer buttons and the height under it are about the one chosen.",
+            ),
+            Block::Text(
                 "A wall's picture is chosen like a face's: click a texture in the Textures window, or press the picture's \"Pick...\" button and then click one (the number field is the other way). The buttons Fence, Wall, Stands and Tree wall set the wall's size and make (Tree wall takes its layers from the Trees list).",
             ),
             Block::Text(
                 "A wall with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own \"Pick...\" button.",
             ),
             Block::Text(
-                "\"Wall line from the picked faces' corners\" starts a wall line through the corners, at the foot, of the faces selected (a wall's faces: its points on the foot in order, with the wall's picture, height and layers taken at once).",
+                "\"Wall line from the picked faces\" starts a wall line through the corners, at the foot, of the faces selected (a wall's faces: its points on the foot in order, with the wall's picture, height and layers taken at once).",
             ),
             Block::Bullets(&[
                 "A preset is the whole look of a wall: the layers' heights and the pictures along the wall (its columns), how each picture lies, the post spacing, the thickness and whether the car meets it. A picture the stage lacks is added to the stage.",
                 "The Wall presets section lists the ready-made ones in groups and, under Yours, the player's own; a click sets the wall line to it. Rename and Delete are beside each of yours.",
                 "From the game's stages lists the walls of the game's own stages, read from your install the first time the list is shown. They are kept in var/rc2k_game_walls.toml until the game's files change.",
-                "They are listed by region, then by stage (a header with its count of looks, closed at first). Each kind of wall along the road is shown by its pictures, with its heights and columns in small letters.",
-                "Hover a look for its whole name and what differs from the stage's wall: drawn from one side only, crowns the game leaves off some pieces, a few pictures mixed. Kinds no wall line can make are counted under the stage, with why.",
+                "They are listed by region, then by stage (a header with its count of looks, closed at first). Each kind of wall along the road is shown as it repeats, with what it is of and its height; those that line the most of the stage come first, and walls that look the same are one look.",
+                "Hover a look for its whole name and what differs from the stage's wall: its heights, the sides it is drawn from, crowns the game leaves off some pieces, a few pictures mixed. Kinds no wall line can make are counted under the stage, with why.",
                 "Read this stage's walls lists the walls along the road of the stage being edited, a mod's stage too.",
                 "Save as a new preset: name it, then From this wall keeps the wall line's settings as they are now, with the pattern; From picked faces takes them from the wall's faces picked with the Move tool (one stack of faces, or up to four stacks side by side along the wall for a pattern).",
                 "Your presets are kept in a file of their own, apart from any stage.",

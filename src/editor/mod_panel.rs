@@ -582,9 +582,7 @@ fn field_ui(
             }
         }
         (FieldType::Int { min, max }, Value::Int(v)) => {
-            let mut typed = *v;
-            ui.input_int(label, &mut typed);
-            if ui.is_item_deactivated_after_edit() {
+            if let Some(typed) = super::number_field::input(ui, &label, *v) {
                 let new = typed.clamp(*min, *max);
                 if new != *v {
                     acts.push(Act::Set {

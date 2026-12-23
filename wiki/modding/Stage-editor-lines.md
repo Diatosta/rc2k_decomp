@@ -94,9 +94,9 @@ The settings of a wall:
 | Thickness | 0 makes one thin face seen from both sides. Above 0 the wall is a block that thick, with a top and closed ends, and its pieces meet cleanly at a bend. A bend too sharp for the thickness, or a path that turns back on itself, is refused with the reason. |
 | Stands | Where a block is beside the line as it was clicked, first to last: centred on it, to its left or to its right. A small picture shows it (the arrow is the line walked, the grey block beside it). To one side, the block's inner face is on the line. |
 | Sides and Top | A block's two pictures, each with a thumbnail, a "Pick..." button and a number field. The top is "like the sides" until one is chosen; **Top like the sides** deletes the top's own picture again. A texture clicked in the list does not change a block: use the "Pick..." buttons. |
-| Layers | "Add a layer" puts a layer with its own height and picture above the first (four layers at most). |
+| Layers | "Add above..." puts a layer with its own height and picture over the chosen one (four layers at most). See [Columns](#columns-pictures-that-change-along-the-wall). |
 
-**Take the layers from the picked wall** copies a wall of the stage: select one of its faces with the Move tool first. The line takes the height, picture and flags of that face's layer and of the layers standing on it or under it, and its Thickness goes to 0 (a wall of the game is thin). A canopy that leans over is not copied.
+**Take the look of the picked faces** copies a wall of the stage: select one of its faces with the Move tool first, or up to four stacks side by side for a pattern. The line takes the heights, pictures and flags of the layers standing on each other there, and its Thickness goes to 0 (a wall of the game is thin). A canopy that leans over is not copied.
 
 **How a car meets a wall.** A thin wall is met at its line (see [Solid walls](#solid-walls-and-the-ground-under-them)). A block is met at its own faces: the ground under its foot is cut along the foot's outline, both sides and both ends, so a car driving into it from any side stops at the face it sees, never half inside the block.
 
@@ -104,7 +104,7 @@ The settings of a wall:
 
 | Number | Limits |
 | --- | --- |
-| Height, and a layer's height | 1 mm to 20 m |
+| Height, and a layer's height | 1 mm to 60 m |
 | Post or pole spacing | 0.5 m to 200 m |
 | Thickness | 0 to 20 m |
 | A pole's offset | 100 m either side |
@@ -115,7 +115,7 @@ The settings of a wall:
 
 The **Wall looks** section at the top of a wall's panel (open at first) lays a whole look on the wall line in one click. The settings by hand (the four buttons, pictures, height, columns, thickness, snap) are under **Customise the wall**, closed at first.
 
-- Each look is a row: a picture of it (the first column's layers piled up) with its name. Hover for its layers, columns and post spacing; click to lay it.
+- Each look is a row: a picture of the wall as it repeats, every column and layer in its own proportion, with its name. Hover for its layers, columns and post spacing; click to lay it.
 - The look chosen last has a yellow rim and **starts the next wall line**, for as long as the program runs. With none chosen yet, the next wall takes the first ready-made look whose pictures the stage has, so a wall is never without a picture.
 - With no wall line yet, the section is under "No lines yet.": a look chosen then is the next wall line's ("Next wall: ...").
 
@@ -135,9 +135,10 @@ The blocks (the two of the stone wall and the hedge, and Road closed) are laid a
 
 **From the game's stages**: the walls of every stage of the game, read from your install the first time the section is shown (the program brings none of them). They are listed by the rally's region and then by stage; open a stage's header to see its looks.
 
-- A look's name is the stage, its layers' heights, the picture at the foot of its first column and its columns: "1.5 m, pic 181" is a 1.5 m wall of picture 181, "10+4.2 m, pic 127 x2" a 10 m layer under a 4.2 m one, in two columns. A second kind of the same words has "#2".
-- The tooltip says how near the look comes to the stage's wall: "As the stage has it", or what differs (which sides it is drawn from, crowns the game leaves off some pieces, pictures the game mixes along it, a height that changes much along it).
-- A kind that no wall line can make is not listed: a pattern of more than 4 columns, more than 4 layers, 20 m or more high, or a picture of the stage's own. The stage's header says how many, with the reasons on hover.
+- A look's name says what the wall is of and how high it is: "Trees 9.9 m", "Hedge 1.9+0.6 m" (a layer of 1.9 m under one of 0.6 m), "Fence 1.2 to 1.5 m" (it stands at different heights in the stage). Where two looks of a stage would have one name, the game's picture is added ("pic 181"), then the part of it ("pic 181b"), then the number of columns ("x4"), then "mirrored" or "turned".
+- The looks that line the most metres of the stage come first. Walls that look the same are one look: the same pictures in the same order with every layer's height within a quarter (or 30 cm), and the stretches of a pattern with its pictures in another order (when they are less than a quarter of the whole). It is laid as most of them stand.
+- The tooltip says how near the look comes to the stage's wall: "As the stage has it", or what differs (its heights, which sides it is drawn from, crowns the game leaves off some pieces, pictures the game mixes along it, a pattern of more than 4 columns laid with 4). What fewer than 5% of its pieces have otherwise is not told.
+- A kind that no wall line can make is not listed: more than 4 layers, 60 m or more high, or a picture of the stage's own. The stage's header says how many, with the reasons on hover.
 - While the stages are read (about a second) the section says "reading the game's stages...". The result is kept in `var/rc2k_game_walls.toml` and made again when a stage's files change; deleting the file is harmless.
 - **Read this stage's walls** lists the stage being edited (a mod's stage too) the same way, under "This stage".
 
@@ -154,9 +155,9 @@ A mod may ship looks too: see [Presets a mod ships](#presets-a-mod-ships).
 
 #### How the game's walls are found
 
-A piece of wall is a stack of upright faces (four corners each, 0.5 m high or more, stacked by the edges they share) whose foot stands within 40 m of the road. Two faces back to back are one piece seen from both sides. Pieces whose feet end at one place are strung into rows, and each row is cut into stretches whose pictures go round in a pattern of 1 to 8 columns, at least twice and over 6 pieces or more. Where only the lowest layer goes round and the layers above come and go (crowns on some pieces), the stretch is taken whole, each layer with the picture most of its pieces have.
+A piece of wall is a stack of upright faces (four corners each, 0.5 m high or more, stacked by the edges they share) whose foot stands within 150 m of the road. Two faces back to back are one piece seen from both sides. Pieces whose feet end at one place are strung into rows; where more than two meet, each goes on in the one that carries on in about the same line, is drawn from the same sides and is about as high (within 35%), so that a hedge, the tree wall behind it and the single trees before it stay apart. Each row is cut into stretches whose pictures go round in a pattern of 1 to 8 columns, at least twice and over 3 pieces or more. Where only the lowest layer goes round and the layers above come and go (crowns on some pieces), the stretch is taken whole, each layer with the picture most of its pieces have.
 
-Stretches of one pattern and about one height (each layer within 15%) are one kind. Its layers' heights and its post spacing are the means of its pieces, rounded to 1/16 m. It is "Solid" when most of its pieces stand on ground the car meets as a wall, and laid from one side only when most of its pieces are drawn so. A kind of fewer than 12 pieces in the stage is left out.
+Stretches of one pattern and about one height (each layer within 15%) are one kind. Its layers' heights and its post spacing are the means of its pieces, rounded to 1/16 m. It is "Solid" when most of its pieces stand on ground the car meets as a wall, and laid from one side only when most of its pieces are drawn so. A kind of fewer than 12 pieces in the stage is left out, and one of fewer than 24 that stands only in rows shorter than 6 pieces.
 
 ### One side only
 
@@ -166,8 +167,13 @@ A thin wall can be **One side only** (a check box in the wall's settings): one f
 
 A wall's pictures can go round in a pattern of 1 to 4 **columns**. The first piece between posts takes the first column's pictures, the next the second's, and so on round again, in every layer. A block's sides and end caps take their piece's column too.
 
-- **Columns along the wall** (a number) gives each layer a texture and an **order** in each column. The order (0 to 7, the slider under each picture) is the picture's turn and flip on the face.
-- **Take the pattern from the picked faces** gives the line the layers and the columns of the picked faces at once. The faces are read from the end of the wall with the smaller x (then z), whatever order they were picked in, and each picture's order is worked out so that the line lays it as the picked face has it. A layer's height is the mean of the stacks'. Stacks whose layers differ much, or in number, are refused.
+The **Wall** tab (in **Customise the wall**) shows the whole wall as one picture, every column side by side and every layer on top of each other, as wide and as high as they are laid; the pattern's repeats after it are dimmed. Hover a picture for its column, layer and texture. A click chooses it (a yellow rim), and what is under the picture is about the one chosen:
+
+- **Pick...** or the texture number changes the picture. A click in the Textures window does the same.
+- **Turn** turns it a quarter to the right, **Mirror** mirrors it left to right. How it lies is said beside them.
+- **Column: Add** puts a column after the chosen one, with its pictures; **Take away** takes it out; **Left** and **Right** move it along the wall.
+- **Layer: Add above...** puts a layer over the chosen one, with the picture picked next; **Take away** takes it out; **Down** and **Up** move it. The height field is the chosen layer's.
+- **Take the look of the picked faces** gives the line the layers and the columns of the picked faces at once. The faces are read from the end of the wall with the smaller x (then z), whatever order they were picked in, and each picture's order is worked out so that the line lays it as the picked face has it. A layer's height is the mean of the stacks'. Stacks whose layers differ much, or in number, are refused.
 
 ### What a look holds, and its pictures
 
@@ -224,8 +230,8 @@ columns = [{ texture = "game:2017", order = 1 }, { texture = "game:2016", order 
 | `solid` | no (true) | |
 | `one_sided` | no (false) | Only without a thickness. |
 | `top` | no | A picture; only with a thickness. |
-| `board` | no | Only with a thickness: the wall is a bar, one straight block from the line's first point to its last, sunk below the ground, with one board on its far edge, `{ front = <picture>, back = <picture>, height = <mm>, length = <mm> }`; the two pictures have the same `order`, `height` 1 to 20000, `length` 500 to 200000. |
-| `[[preset.layer]]` | at least one | 1 to 4 layers from the ground up, each with a `height` (millimetres, 1 to 20000; all together less than 20000) and `columns` (1 to 4 pictures; every layer has the same number). |
+| `board` | no | Only with a thickness: the wall is a bar, one straight block from the line's first point to its last, sunk below the ground, with one board on its far edge, `{ front = <picture>, back = <picture>, height = <mm>, length = <mm> }`; the two pictures have the same `order`, `height` 1 to 60000, `length` 500 to 200000. |
+| `[[preset.layer]]` | at least one | 1 to 4 layers from the ground up, each with a `height` (millimetres, 1 to 60000; all together less than 60000) and `columns` (1 to 4 pictures; every layer has the same number). |
 
 A picture is one of:
 
@@ -240,7 +246,7 @@ The wall line's own settings in `lines.toml` hold the stage's texture numbers, a
 
 ### A wall line from faces
 
-"Wall line from the picked faces' corners" (above the list of lines) starts a wall line through the corners, at the foot, of the faces selected with the Move tool. The points are then yours to move, add or delete.
+"Wall line from the picked faces" (above the list of lines) starts a wall line through the corners, at the foot, of the faces selected with the Move tool. The points are then yours to move, add or delete.
 
 - **Picked ground faces**: the corners are strung from the one farthest from their middle to the nearest one not taken yet, so a row of faces comes out in order.
 - **Picked wall faces** (upright faces): the line follows the wall's foot, its points on the foot's corners in order along the wall. Stacked layers count once. End caps and fins (faces square across the wall with a foot of at most 5 m) are left out, so picking a wall with its caps gives the same line. A wall that forks, or whose pieces are apart, falls back to the strung corners.

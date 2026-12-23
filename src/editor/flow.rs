@@ -60,6 +60,18 @@ impl Flow {
         let width = label_width(ui, label);
         self.next(ui, width);
     }
+
+    /// Makes room for a button with this label, by its exact width: for a row that just fits.
+    pub fn next_button(&mut self, ui: &Ui, label: &str) {
+        let shown = label.split("##").next().unwrap_or(label);
+        let padding = ui.clone_style().frame_padding()[0] * 2.0;
+        self.next(ui, ui.calc_text_size(shown)[0] + padding);
+    }
+
+    /// Makes room for a line of text, by its exact width.
+    pub fn next_text(&mut self, ui: &Ui, text: &str) {
+        self.next(ui, ui.calc_text_size(text)[0]);
+    }
 }
 
 /// The width of a button labelled `label`, and of a checkbox or a radio button with it.

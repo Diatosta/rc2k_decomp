@@ -7,9 +7,9 @@ pub(in crate::editor) fn fence_is_edited(editor: &Editor) -> bool {
     editor.tool == Tool::Line && matches!(current(editor).map(|l| l.spec), Some(Spec::Wall(_)))
 }
 
-/// A texture clicked in the browser while the Lines tool is up and a fence is the line being edited:
-/// it becomes the fence's picture (as it would for faces). False when no fence is being edited, so the
-/// click goes where it goes otherwise.
+/// A texture clicked in the browser while the Lines tool is up and a fence is the line being
+/// edited: it becomes the picture chosen in the fence's picture (as it would for faces). False when
+/// no fence is being edited, so the click goes where it goes otherwise.
 pub(in crate::editor) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
     if editor.tool != Tool::Line {
         return false;
@@ -24,8 +24,9 @@ pub(in crate::editor) fn put_texture_on_fence(editor: &mut Editor, texture: u16)
         );
         return true;
     }
+    let (column, layer) = super::wall_picture::chosen_cell(editor, &fence);
     edit(editor, |l, _| {
-        l.spec = Spec::Wall(Wall { texture, ..fence });
+        l.spec = Spec::Wall(fence.with_texture_at(layer, column, texture));
     });
     true
 }
@@ -38,18 +39,20 @@ pub(super) fn wall_look(ui: &Ui, editor: &mut Editor, fence: Wall) {
         ui.text_colored(
             WARNING,
             "This wall has no picture yet. Choose a look above, or pick the wall to copy (Move tool, its faces) and press \
-             \"Take the layers from the picked wall\", or press a \
-             \"Pick...\" button in the Wall tab and click a texture in the Textures window.",
+             \"Take the look of the picked faces\", or press \
+             \"Pick...\" in the Wall tab and click a texture in the Textures window.",
         );
     }
 }
 
 /// The wall line's settings by hand.
 pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
+    let mut flow = crate::editor::flow::Flow::of_window(ui);
+    flow.next_text(ui, "Kind:");
     ui.text("Kind:");
     let trees = tree_textures(editor);
     for preset in WallPreset::ALL {
-        ui.same_line();
+        flow.next_label(ui, preset.label());
         let is = fence.with_preset(preset, &trees).is_ok_and(|w| w == fence);
         if ui.radio_button_bool(format!("{}##preset", preset.label()), is) {
             use_preset(editor, preset);
@@ -77,29 +80,7 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
         ui.text_disabled("The picture, solid and snap stay when the kind changes.");
     }
     let thick = fence.thickness > 0;
-    let sides = if thick { "Sides" } else { "Picture" };
-    {
-        let _id = ui.push_id("fence sides");
-        look_picker(
-            ui,
-            editor,
-            PickTarget::FenceSides,
-            sides,
-            "none chosen",
-            Look {
-                texture: fence.texture,
-                ..Look::default()
-            },
-            |editor, look| {
-                edit(editor, |l, _| {
-                    l.spec = Spec::Wall(Wall {
-                        texture: look.texture,
-                        ..fence
-                    });
-                });
-            },
-        );
-    }
+    super::wall_picture::section(ui, editor, fence);
     if thick {
         let _id = ui.push_id("fence top");
         look_picker(
@@ -134,19 +115,6 @@ pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
             crate::editor::hint::tip(ui, "Gives the top the same picture as the sides.");
         }
     }
-    if let Some(mm) = metres_field(ui, "Height (m)##fenceh", fence.height) {
-        edit(editor, |l, _| {
-            l.spec = Spec::Wall(Wall {
-                height: clamp_height(mm),
-                ..fence
-            });
-        });
-    }
-    if ui.is_item_hovered() {
-        crate::editor::hint::tip(ui, "How tall the wall is.");
-    }
-    fence_bands(ui, editor, fence);
-    crate::editor::wall_presets::pattern_ui(ui, editor, fence);
     if let Some(mm) = metres_field(ui, "Post spacing (m)##fences", fence.spacing) {
         edit(editor, |l, _| {
             l.spec = Spec::Wall(Wall {
@@ -408,88 +376,6 @@ pub(super) fn pole_options(ui: &Ui, editor: &mut Editor, poles: Poles) {
     }
     ui.separator();
     crate::editor::objects_ui::item_part(ui, editor);
-}
-
-/// A fence's bands above the first, one row each (height in metres, texture), and the button that
-/// takes them from the wall selected in the course.
-pub(super) fn fence_bands(ui: &Ui, editor: &mut Editor, fence: Wall) {
-    use rc2k_core::stage_edit::build::{MOST_BANDS, bands_of_wall};
-    let used = fence.more_bands().len();
-    ui.text(format!("Layers above the first: {used}"));
-    for k in 0..used {
-        let _id = ui.push_id(1000 + k as i32);
-        let band = fence.more[k];
-        if let Some(mm) = metres_field(ui, "high (m)", band.height) {
-            edit(editor, |l, _| {
-                l.spec = Spec::Wall(line_tool::with_layer_height(fence, k, mm));
-            });
-        }
-        if ui.is_item_hovered() {
-            crate::editor::hint::tip(ui, "How tall this layer is.");
-        }
-        let mut number = i32::from(band.texture);
-        ui.set_next_item_width(ui.current_font_size() * 7.0);
-        ui.input_int("texture", &mut number);
-        if ui.is_item_hovered() {
-            crate::editor::hint::tip(
-                ui,
-                "The picture of this layer, by its number in the stage's texture list.",
-            );
-        }
-        if ui.is_item_deactivated_after_edit() {
-            let table = editor.texture_table();
-            match line_tool::listed_texture(&table, number) {
-                Some(t) => edit(editor, |l, _| {
-                    l.spec = Spec::Wall(line_tool::with_layer_texture(fence, k, t));
-                }),
-                None => editor.refuse(format!(
-                    "not changed: the stage's list has no texture {number}"
-                )),
-            }
-        }
-        if ui.button("Delete this layer") {
-            edit(editor, |l, _| {
-                l.spec = Spec::Wall(line_tool::without_layer(fence, k));
-            });
-        }
-    }
-    {
-        let _off = ui.begin_disabled_with_cond(used + 1 >= MOST_BANDS);
-        if pick_button(ui, editor, PickTarget::WallLayer, "Add a layer: pick...") {
-            editor.texture_pick.toggle(PickTarget::WallLayer);
-            editor.panels.browser = true;
-        }
-        if let Some(texture) = editor.texture_pick.take(PickTarget::WallLayer) {
-            edit(editor, |l, _| {
-                l.spec = Spec::Wall(line_tool::with_layer_added(fence, used, texture));
-            });
-        }
-    }
-    let wall = editor
-        .selected
-        .iter()
-        .next()
-        .copied()
-        .or_else(|| editor.picked_face());
-    let _off = ui.begin_disabled_with_cond(wall.is_none());
-    if ui.button("Take the layers from the picked wall")
-        && let Some(face) = wall
-    {
-        match bands_of_wall(&editor.image, &editor.users, face) {
-            Ok(_) => {
-                if let Some(now) = wall_taken_from(editor, &[face], fence) {
-                    edit(editor, |l, _| l.spec = Spec::Wall(now));
-                }
-            }
-            Err(why) => editor.refuse(format!("no layers taken: {why}")),
-        }
-    }
-    if ui.is_item_hovered() {
-        crate::editor::hint::tip(
-            ui,
-            "Copies the layers' heights and pictures from the wall you picked (Move tool).",
-        );
-    }
 }
 
 const ONE_SIDED_HELP: &str = "A thin wall is one face seen from both sides. On: it is seen from one side only, as the game's own walls are, with half the faces to draw. From behind it is not drawn.";
