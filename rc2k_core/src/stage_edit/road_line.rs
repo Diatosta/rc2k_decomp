@@ -7559,7 +7559,6 @@ pub(super) mod tests {
         out
     }
 
-    /// The warnings of a build whose words hold `with`.
     #[test]
     fn a_main_road_narrower_than_the_drivers_keep_to_is_built_with_a_warning_at_its_start() {
         const SAID: &str = "the computer drivers may leave it";
@@ -7603,6 +7602,7 @@ pub(super) mod tests {
         assert!(told(&made, SAID).is_empty(), "{:?}", made.warnings);
     }
 
+    /// The warnings of a build whose words hold `with`.
     fn told<'a>(made: &'a Built, with: &str) -> Vec<&'a Warning> {
         made.warnings
             .iter()
