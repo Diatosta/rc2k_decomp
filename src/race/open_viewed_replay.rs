@@ -158,7 +158,8 @@ pub fn open_viewed_replay(
                 crate::race::close_viewed_replay::close_viewed_replay(race)?;
                 return Ok(Opened::Refused(why));
             }
-            return failed("its extension does not read");
+            let why = rc2k_core::race::replay_v2::Extension::teleport_problem(&bytes);
+            return failed(why.as_deref().unwrap_or("its extension does not read"));
         };
         // A race on a course a program built plays on a kept build of that very course when
         // one is here, whatever changed in the program's mod since.

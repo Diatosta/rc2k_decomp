@@ -42,7 +42,9 @@ pictures and the text are the mod's own. A stage gets its own page map with a `m
 "Make the map" draws it); this one has none, so its page shows stage 21's map.
 
 **The texture.** `tx0902.pcx` is a picture of the stage. Pictures of a stage are numbered from 902, even
-numbers only, the numbers the game has no picture for. A face of the course picks it by that number.
+numbers only, the numbers the game has no picture for. A face of the course picks it by that number. This course
+also moves its pictures: the checked picture and the grass take turns on the same faces, in the game and in the
+editor alike. A moment with grass only is not a picture that failed to load.
 
 **The co-driver.** `pacenotes.toml` lists the calls of the route driven forwards: each note's place in metres from
 the start line, its corner (`auto` for one the game grades from the road, or `left 3` and the like) and the words
