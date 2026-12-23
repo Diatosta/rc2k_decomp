@@ -134,6 +134,32 @@ pub(super) type ClaimOrder = (Vec<usize>, Vec<Vec<bool>>, Vec<Meeting>);
 /// metres.
 const STUB: f64 = 1.0;
 
+/// Puts the legs of a meeting in the order they leave it in, all the way round from the first of
+/// them. The network has them by the way each road runs at the place, which at a square corner
+/// halves the corner: another road that leaves near one of its legs would come on the wrong side
+/// of that leg, and the middle between them would be folded.
+fn in_round(preps: &[Prep], legs: &mut [MeetingLeg]) {
+    let at_corner = |leg: &MeetingLeg| {
+        let mut corners = preps[leg.road].centre.mitres.iter();
+        corners.any(|m| (m.way - leg.way).abs() < STUB)
+    };
+    let Some(first) = legs.first().copied() else {
+        return;
+    };
+    if !legs.iter().any(at_corner) {
+        return;
+    }
+    let angle = |leg: &MeetingLeg| {
+        let way = junction_middle::leaving(&preps[leg.road], leg);
+        crate::math::portable::atan2(way[1], way[0])
+    };
+    let from = angle(&first);
+    if let Some(rest) = legs.get_mut(1..) {
+        let round = |leg: &MeetingLeg| (angle(leg) - from).rem_euclid(std::f64::consts::TAU);
+        rest.sort_by(|a, b| round(a).total_cmp(&round(b)));
+    }
+}
+
 /// The order the roads claim places in, and which roads meet: from the places of the roads'
 /// network. The order is each road's place from the strongest (0), found from the order at every
 /// place (the main road first, a road that goes on through before one that ends there, the older
@@ -196,6 +222,7 @@ pub(super) fn claim_order(
                 }
             }
         }
+        in_round(preps, &mut legs);
         meetings.push(Meeting { legs });
         places.push(place.at);
         for (x, &a) in order.iter().enumerate() {

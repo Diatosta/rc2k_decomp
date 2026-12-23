@@ -7956,6 +7956,29 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_side_road_nearer_a_square_corners_leg_than_the_line_that_halves_it_has_a_middle() {
+        // The main road turns 90 degrees at its square corner, so the line that halves the corner
+        // runs on behind it at 45 degrees; the side road leaves between that line and the leg.
+        for leave in [212.0f64, 218.0] {
+            let mut main = line(&[(-200, 0), (0, 0), (0, 200)]);
+            main.points[1].corner = Some(3000);
+            let mut side = line(&[(0, 0)]);
+            let a = leave.to_radians();
+            side.points.push(LinePoint::new(
+                (150_000.0 * portable::cos(a)).round() as i32,
+                (150_000.0 * portable::sin(a)).round() as i32,
+            ));
+            side.id = 2;
+            let mut road = settings();
+            road.main = false;
+            side.spec = Spec::Road(road);
+            let made = stage_of(&[(main, settings()), (side, road)]).unwrap();
+            assert_eq!(without_middle(&made), Vec::<&Warning>::new(), "{leave}");
+            assert_eq!(doubled(&made), vec![], "{leave}");
+        }
+    }
+
+    #[test]
     fn a_square_corner_is_not_told_to_be_made_wider() {
         for turn in [60.0f64, 90.0, 120.0] {
             let a = turn.to_radians();

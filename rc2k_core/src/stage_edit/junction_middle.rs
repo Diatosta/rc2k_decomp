@@ -115,6 +115,14 @@ fn radius_between(
 /// How far out from the meeting the way a leg leaves in is taken, in metres.
 const LEAVING_STEP: f64 = 1.0e-6;
 
+/// The way a leg leaves its meeting in: at a square corner on the meeting the road's way there
+/// halves the corner, and the leg runs along its own side of it.
+pub(super) fn leaving(prep: &Prep, leg: &MeetingLeg) -> V2 {
+    let sign = if leg.forward { 1.0 } else { -1.0 };
+    let t = prep.centre.tangent(leg.way + sign * LEAVING_STEP);
+    [t[0] * sign, t[1] * sign]
+}
+
 /// The road of a leg as it runs out from the place the roads meet: 0 at the place, along the road
 /// away from it, the positive offsets on the side clockwise of the way out; straight on behind the
 /// place in the way the leg leaves in there, and past the road's last cut on its way there.
@@ -122,9 +130,7 @@ fn leg_spine(prep: &Prep, foot: &Footprint, leg: &MeetingLeg) -> Result<Spine, E
     let sign = if leg.forward { 1.0 } else { -1.0 };
     let outward = |t: V2| [t[0] * sign, t[1] * sign];
     let clockwise = |t: V2| [t[1], -t[0]];
-    // (The way the leg itself leaves in: at a square corner on the meeting the road's way there
-    // halves the corner, and the leg runs along its own side of it.)
-    let leaving = outward(prep.centre.tangent(leg.way + sign * LEAVING_STEP));
+    let leaving = leaving(prep, leg);
     let mut places = vec![(0.0, prep.centre.at(leg.way), clockwise(leaving))];
     let mut cuts: Vec<usize> = (0..foot.along.len())
         .filter(|&i| (foot.along[i] - leg.way) * sign > 0.0)

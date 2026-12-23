@@ -322,19 +322,20 @@ pub(super) fn reaches(
         }
         let convex = theta < std::f64::consts::PI;
         // Where the line `a` out from this arm's middle and the line `b` out from the next's
-        // cross, how far out along each: where they part, the crossing out from the place the
-        // roads meet nearest it (roads that come near one another again further on, at another
-        // junction or round a loop, cross there too, and that is not this junction's); where
-        // they cross only behind the place (an arm's neighbour on its outside), the furthest
-        // out; none where they never cross.
+        // cross, how far out along each: the crossing nearest the place the roads meet (roads
+        // that come near one another again further on, at another junction or round a loop, cross
+        // there too, and that is not this junction's). It may lie behind the place along one of
+        // them: a narrow road that leaves a wide one at a wide angle has its edge cross the wide
+        // road's there. Where they cross only behind the place (an arm's neighbour on its
+        // outside), the furthest out; none where they never cross.
         let crossing = |a: f64, b: f64| -> Option<(f64, f64)> {
             let all = spines[k].crossings(-a, &spines[next], b);
-            let ahead = all
-                .iter()
-                .copied()
-                .filter(|c| c.0.min(c.1) >= -HAIR)
-                .min_by(|x, y| x.0.max(x.1).total_cmp(&y.0.max(y.1)));
-            ahead.or_else(|| all.into_iter().max_by(|x, y| x.0.total_cmp(&y.0)))
+            if all.iter().any(|c| c.0.min(c.1) >= -HAIR) {
+                let far = |c: &(f64, f64)| c.0.abs().max(c.1.abs());
+                all.into_iter().min_by(|x, y| far(x).total_cmp(&far(y)))
+            } else {
+                all.into_iter().max_by(|x, y| x.0.total_cmp(&y.0))
+            }
         };
         let (Some(edge), bands) = (
             crossing(half[k][1], half[next][0]),
@@ -1670,6 +1671,40 @@ mod tests {
                 Spine::straight([0.0, 0.0], way, [way[1], -way[0]]).unwrap()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_narrow_road_that_meets_a_wide_one_again_further_on_ends_by_the_place_they_part() {
+        // The wide road leaves to the left; the narrow one leaves to the right, 32 degrees off the
+        // wide road's line, and turns back to cross it 300 m out. Their edges cross by the place,
+        // a little behind it along the wide road.
+        let wide = Spine::straight([0.0, 0.0], [-1.0, 0.0], [0.0, 1.0]).unwrap();
+        let slant = 148.0f64.to_radians();
+        let way = [-portable::cos(slant), -portable::sin(slant)];
+        let clockwise = |t: V2| [t[1], -t[0]];
+        let turned = [0.0, -1.0];
+        let back = [-1.0, 0.0];
+        let up = [-0.6, 0.8];
+        let bends = [
+            ([40.0 * way[0], 40.0 * way[1]], turned),
+            ([40.0 * way[0], 40.0 * way[1] - 30.0], back),
+            ([-250.0, 40.0 * way[1] - 30.0], up),
+        ];
+        let mut places = vec![(0.0, [0.0, 0.0], clockwise(way))];
+        for (at, next) in bends {
+            let (s, last, _) = *places.last().unwrap();
+            let run = length(sub(at, last));
+            places.push((s + run, at, clockwise(next)));
+        }
+        let narrow = Spine::new(places, way, up).unwrap();
+        let reach = reaches(
+            &[narrow, wide],
+            &[[2.0; 2], [4.0; 2]],
+            &[[4.0; 2], [6.0; 2]],
+            &[[false; 2]; 2],
+            &[3.0; 2],
+        );
+        assert!(reach.iter().all(|&r| r < 25.0), "{reach:?}");
     }
 
     const WALK: [(Band, f64); 3] = [
