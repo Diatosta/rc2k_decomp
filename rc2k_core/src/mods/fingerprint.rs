@@ -20,7 +20,8 @@ pub enum Area {
     /// The menu's models (`files/g/frnt`): only drawn.
     Models,
     /// Files the game never opens (the `.lwo` and `.ro4` copies of models, the stage editor's
-    /// lists of reference pictures, a mod's presets for the editor): they change nothing.
+    /// lists of reference pictures, a mod's presets for the editor, what saving leaves beside a
+    /// file): they change nothing.
     Unread,
     /// Textures, sprites, screens, fonts.
     Pictures,
@@ -65,6 +66,24 @@ pub(super) fn is_reference_list(key: &str) -> bool {
             && (key.starts_with("srclvls/") || key.starts_with(EDITOR_FOLDER)))
 }
 
+/// The endings of what saving leaves beside a file: the copy of the old file kept as `.bak`, and the
+/// file a whole write is made in before it is moved into place (`<name>.<process>-<count>.tmp`,
+/// left behind only by a write that was cut off).
+const SAVE_LEFTOVER_ENDINGS: [&str; 2] = [".bak", ".tmp"];
+
+/// Whether `key` is a file saving leaves beside another (`SAVE_LEFTOVER_ENDINGS`): no program may
+/// read one (`programs::reads::may_read`) and the game opens none, so it is left out of the
+/// fingerprints, as a race never reads it.
+pub fn is_save_leftover(key: &str) -> bool {
+    let name = key.rsplit('/').next().unwrap_or(key);
+    SAVE_LEFTOVER_ENDINGS.iter().any(|ending| {
+        name.len() > ending.len()
+            && name
+                .get(name.len() - ending.len()..)
+                .is_some_and(|end| end.eq_ignore_ascii_case(ending))
+    })
+}
+
 impl Area {
     /// Every area, in the order that numbers them (`bit`): never reordered, replays and saved games
     /// keep the numbers.
@@ -95,7 +114,10 @@ impl Area {
     pub fn of(key: &str) -> Area {
         let under = |folder: &str| key.starts_with(folder);
         let ext = key.rsplit_once('.').map_or("", |(_, e)| e);
-        if is_reference_list(key) || key == crate::stage_edit::mod_presets::FILE {
+        if is_reference_list(key)
+            || is_save_leftover(key)
+            || key == crate::stage_edit::mod_presets::FILE
+        {
             Area::Unread
         } else if under("srclvls/") || under("files/levels/") || under(super::stage::FOLDER) {
             Area::Courses
@@ -302,6 +324,13 @@ mod tests {
             ("stages/hill/views.toml", Area::Unread),
             ("srclvls/level41/cdat00c.views.toml", Area::Unread),
             ("editor/joins/wales.views.toml", Area::Unread),
+            // What saving leaves beside a file.
+            ("programs/joins/ireland_back.toml.bak", Area::Unread),
+            ("programs/joins/ireland_back.toml.4242-7.tmp", Area::Unread),
+            ("README.md.BAK", Area::Unread),
+            // A name that is only the ending is no copy of another file.
+            ("files/a/.bak", Area::Tables),
+            ("programs/joins/bakery.toml", Area::Tables),
             // Only the editor's own places: a file of that name elsewhere is what it is there.
             ("stages/hill/deep/views.toml", Area::Courses),
             ("stages/views.toml", Area::Courses),

@@ -240,6 +240,11 @@ A stage is `stages/<id>/` in the mod ([Mod stages](Mod-stages), [Course files](C
 | `` stages/<id>/pacenotes.toml: forward\|backward has notes, but its route has no start line (no timed checkpoint): the game calls none `` | Notes for a route with no timed place. The course's own check refuses such a route first, so this is met only where a course is checked again as it loads (see below). |
 | `<pace notes key> is not UTF-8 text` | Save the file as UTF-8. |
 
+The rows above from "Checked against the course" on do not refuse the mod: they leave that direction's notes out (the
+stage is driven with its course's own calls), and a notice names the mod; its page in the mods menu and the log
+(`<mod> left out: ...`) give these words. A stage's times made for other splits are left out the same way
+([Mod stages](Mod-stages#the-computer-drivers-times-times)).
+
 The pace notes are placed again when the stage loads, on the course as loaded. A course changed after the mod was read
 (the stage editor's test drive of an unsaved road) whose route no longer takes the notes stops the load with "The
 stage's pace notes cannot be used (see rc2k.log for the reason)"; the log line `race::pace_file:` gives the reason in the

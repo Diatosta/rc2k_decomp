@@ -175,6 +175,49 @@ fn mark_used(path: &Path) {
     }
 }
 
+/// The output block of a kept build whose result is the course `course` (`Digest::of` the
+/// block), whatever inputs and files it was built from: a replay's course found here though the
+/// program or its files changed since. The lists name each result's hash, so only the one build
+/// found is read; it is then used (the folder keeps it as its route's newest).
+pub fn kept_course(course: &Digest) -> Option<Vec<u8>> {
+    let started = std::time::Instant::now();
+    let found = kept_course_in(&folder(), course);
+    crate::program_log::log(&format!(
+        "programs::cache: a kept build of the course {} {} ({} ms)",
+        course.prefix(8),
+        if found.is_some() {
+            "is here"
+        } else {
+            "is not here"
+        },
+        started.elapsed().as_millis()
+    ));
+    found
+}
+
+fn kept_course_in(dir: &Path, course: &Digest) -> Option<Vec<u8>> {
+    let _one = FOLDER_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    std::fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        if !(cache::is_cache_name(&name) && name.ends_with(cache::DEPS_EXTENSION)) {
+            return None;
+        }
+        let (_, deps) = cache::read_deps(&read_file(&entry.path())?).ok()?;
+        if deps.course != *course {
+            return None;
+        }
+        let build_path = dir.join(cache::build_name(&deps.kept));
+        let output = cache::decode_build(&read_file(&build_path)?, &deps.kept).ok()?;
+        // The hash in the list is checked against the result itself.
+        if Digest::of(&output) != *course {
+            return None;
+        }
+        mark_used(&entry.path());
+        mark_used(&build_path);
+        Some(output)
+    })
+}
+
 /// The route of a build of the mod `mod_id`: `request` is the build's input block with what
 /// changes from one version of the course to the next left out (`key::route_key`).
 pub fn route(mod_id: &str, request: &[u8]) -> Route {
@@ -237,7 +280,7 @@ fn store_in(
         .and_then(|()| {
             write(
                 &dir.join(cache::deps_name(inputs)),
-                cache::encode_deps(inputs, &key, route, reads),
+                cache::encode_deps(inputs, &key, route, &Digest::of(output), reads),
             )
         });
     if let Err(why) = &kept {
@@ -456,6 +499,22 @@ mod tests {
         }
         assert!(!is_kept(&dir, &later[1]));
         assert!(is_kept(&dir, &later[0]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_replays_course_is_found_by_its_hash_and_counts_as_a_use() {
+        let dir = scratch("course");
+        let inputs = keep(&dir, 1, 1, None);
+        age(&dir, &inputs, 50);
+        assert_eq!(kept_course_in(&dir, &Digest::of(b"x")), Some(b"x".to_vec()));
+        assert_eq!(kept_course_in(&dir, &Digest::of(b"y")), None);
+        // Found, the build is as new as its use: the route's newer builds do not push it out.
+        for n in 0..=cache::MOST_EXTRAS as u8 {
+            let later = keep(&dir, 1, 10 + n, None);
+            age(&dir, &later, 40 - u64::from(n));
+        }
+        assert!(is_kept(&dir, &inputs));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

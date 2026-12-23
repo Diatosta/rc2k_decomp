@@ -423,6 +423,11 @@ fn finish(editor: &mut Editor, done: Vec<ClassRun>) {
 fn take(editor: &mut Editor, m: &Measured) {
     match editor.details.fill_from_measure(m, editor.stage) {
         Ok(()) => {
+            // The times are made for the course's timed places as they are now.
+            editor.details.times_places = None;
+            editor
+                .details
+                .follow_places(rc2k_core::stage_edit::check::timing(&editor.image).as_deref());
             editor.details_save = true;
             editor.message = format!(
                 "timed: the computer driver took {} in the A8 car; the times are filled and saved",

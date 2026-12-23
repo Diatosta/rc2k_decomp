@@ -146,7 +146,7 @@ pub(super) fn refresh(editor: &mut Editor) {
     }
     let roads: Vec<(Line, Road)> = road_lines(editor)
         .into_iter()
-        .filter(|l| l.points.len() >= 2)
+        .filter(|l| !l.begun())
         .filter_map(|l| match l.spec {
             Spec::Road(r) => Some((l.clone(), r)),
             _ => None,

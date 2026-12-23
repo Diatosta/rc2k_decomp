@@ -181,7 +181,14 @@ pub fn plan(offer: &Offer, installed: &[ModRecord]) -> Plan {
     };
     for (line, offered) in report.lines.iter().zip(&offer.mods) {
         match line.standing {
-            Standing::Same | Standing::Differs { .. } => plan.have.push(line.record.id.clone()),
+            // Every mod of a session is weighed (`record::check`): none is passed over as unused
+            // or stood for by a kept course.
+            Standing::Same
+            | Standing::Differs { .. }
+            | Standing::Unused { .. }
+            | Standing::ByCourse { .. } => {
+                plan.have.push(line.record.id.clone());
+            }
             Standing::Missing | Standing::Changed { .. } => plan.send.push(offered.clone()),
         }
     }

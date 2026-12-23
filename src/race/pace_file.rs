@@ -61,6 +61,20 @@ pub(super) fn apply(race: &Race) -> Result<(), Refused> {
         // road made again (its start or finish moved) may leave a note past the route's new end.
         // The editor moves its notes with their road and checks them when the stage is saved (and
         // so before a test drive), so its load keeps the course's own codes meanwhile.
+        // Notes the mods' check found do not fit the route are left out, as the mod's page says.
+        Err(why)
+            if stage
+                .def
+                .pace_notes_left_out
+                .iter()
+                .any(|k| k == direction.key()) =>
+        {
+            crate::program_log::log(&format!(
+                "race::pace_file: {id} {}: left out (they do not fit the route): {why}",
+                direction.key()
+            ));
+            return Ok(());
+        }
         Err(why) if crate::editor::active() => {
             crate::program_log::log(&format!(
                 "race::pace_file: {id} {}: the saved notes do not fit the course being edited, left out of this load: {why}",

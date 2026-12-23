@@ -182,6 +182,7 @@ pub fn put_in_force(session: &crate::net::dp_session::Session) {
         editor: None,
         // The course is compared by its hash once every machine has built it (`host_verdict`).
         expect: None,
+        may_differ: false,
     }));
 }
 

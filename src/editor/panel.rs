@@ -12,7 +12,7 @@ use super::state::{
     Boxing, Drag, Editor, Grab, MOST_WIRE, Mode, SPEEDS, StageTarget, Target, Tool,
 };
 use crate::owners::Owners;
-use crate::platform::ffi::imgui::ui::{MouseButton, Ui, WindowFlags};
+use crate::platform::ffi::imgui::ui::{ItemHoveredFlags, MouseButton, Ui, WindowFlags};
 use rc2k_core::stage_edit::build::{self, Corner, Plan};
 use rc2k_core::stage_edit::check::texture_problem;
 use rc2k_core::stage_edit::dropper::Parts;
@@ -204,24 +204,32 @@ pub(super) fn toggle_removed(editor: &mut Editor) {
 }
 
 /// The faces taken away, under the view's tick: how many, and a button to the outliner's group of
-/// them (a click there picks one; Put back (Del) then brings it back).
+/// them (a click there picks one; Put back (Del) then brings it back). The button is always there,
+/// greyed while none is taken away, so the rows under it never move.
 pub(super) fn taken_away_list(ui: &Ui, editor: &mut Editor) {
     let listed = rc2k_core::stage_edit::pick::taken_away_listed(
         editor.session.list().removed.keys().copied(),
         editor.image.faces.len(),
     );
-    if listed.is_empty() {
-        return;
-    }
-    if ui.button(format!("Deleted ({}) (F4)", listed.len())) {
+    let none = listed.is_empty();
+    let pressed = {
+        let _off = ui.begin_disabled_with_cond(none);
+        ui.button_with_size(
+            format!("Deleted ({}) (F4)", listed.len()),
+            [ui.content_region_avail()[0], 0.0],
+        )
+    };
+    if pressed {
         editor
             .outliner
             .show(rc2k_core::stage_edit::outline::GroupId::TakenAway);
     }
-    if ui.is_item_hovered() {
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         super::hint::tip(
             ui,
-            if editor.mode_takes(HostEdits::HIDE) {
+            if none {
+                "No face is deleted: the faces deleted are listed here"
+            } else if editor.mode_takes(HostEdits::HIDE) {
                 "The outliner lists them: click one to pick it (the mode's entries took them: delete the entry to bring one back)"
             } else {
                 "The outliner lists them: click one to pick it, then Put back (Del)"
@@ -660,7 +668,7 @@ pub(super) fn put_stage(
     // The sections and the pace notes are checked before anything is written.
     let sections = super::sections_ui::plan(editor)?;
     let pace = super::pace_notes::plan(editor, name, &file)?;
-    let details = super::details_ui::details_of(editor)?;
+    let (details, left_out) = super::details_ui::details_to_save(editor, &file)?;
     let done = save::save_stage(
         &editor.mod_id,
         name,
@@ -685,6 +693,14 @@ pub(super) fn put_stage(
     editor.rebase_lines = lines;
     editor.keep_message = true;
     let mut done = done;
+    if let Some(left) = left_out {
+        done = format!("{done}; the splits changed: {}", left.text());
+    }
+    if editor.details.times_left_out.take().is_some() {
+        done = format!(
+            "{done}; saved without the per-place times left out when the mod was read (made for other splits): time the stage again"
+        );
+    }
     for line in [
         super::sections_ui::commit(editor, Some(name), sections)?,
         super::pace_notes::commit(editor, name, pace)?,

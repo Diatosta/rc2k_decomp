@@ -754,15 +754,57 @@ pub(super) fn ring(
     }
 }
 
+/// The Sculpt tool's row of the Item panel's fixed top: the kind of stroke.
+pub(super) fn stroke_row(ui: &Ui, editor: &mut Editor) {
+    let label = "Stroke";
+    let tool = &mut editor.sculpt;
+    let mut chosen = Mode::ALL
+        .iter()
+        .position(|&m| m == tool.mode)
+        .unwrap_or_default();
+    ui.set_next_item_width(
+        ui.content_region_avail()[0]
+            - ui.calc_text_size(label)[0]
+            - ui.clone_style().item_spacing()[0],
+    );
+    if ui.combo_simple_string(
+        format!("{label}##sculpt_mode"),
+        &mut chosen,
+        &Mode::ALL.map(Mode::name),
+    ) {
+        tool.mode = Mode::ALL[chosen];
+    }
+    if ui.is_item_hovered() {
+        super::hint::tip(
+            ui,
+            "What a stroke does: drag the ground up or down, raise it with a brush, level it, or lay bumps.",
+        );
+    }
+}
+
+/// The Sculpt tool's own row of the Item panel's fixed top: what the stroke chosen asks for.
+pub(super) fn hint_row(ui: &Ui, editor: &mut Editor) {
+    let (short, more) = match editor.sculpt.mode {
+        Mode::Drag => (
+            "Press on the ground and drag up or down.",
+            "Press on the ground, drag up to raise it, down to lower it: the ground in the circle follows the mouse on the curve.",
+        ),
+        Mode::Brush => (
+            "Hold the left button over the ground to raise it.",
+            "Hold the left button over the ground to raise it, Ctrl and the left button to lower it.",
+        ),
+        Mode::Flatten => (
+            "Hold the left button and sweep over the ground.",
+            "Hold the left button and sweep over the ground: it is levelled.",
+        ),
+        Mode::Bumps => super::sculpt_bumps::hint(editor),
+    };
+    super::hint::note_line(ui, short, more);
+}
+
 /// The tool's part of the Item panel: how it strokes, the circle, the curve, what may move.
 pub(super) fn options(ui: &Ui, editor: &mut Editor) {
     let tool = &mut editor.sculpt;
-    ui.text("Stroke");
-    for mode in Mode::ALL {
-        if ui.radio_button_bool(format!("{}##sculpt_mode", mode.name()), tool.mode == mode) {
-            tool.mode = mode;
-        }
-    }
     if tool.mode == Mode::Bumps {
         super::sculpt_bumps::options(ui, editor);
         return;
@@ -853,24 +895,6 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor) {
             ui.text_disabled("Flattens to the height of the ground first clicked.");
         }
     }
-    let _wrap = ui.push_text_wrap_pos(0.0);
-    let (short, more) = match tool.mode {
-        Mode::Drag => (
-            "Press on the ground and drag up or down.",
-            "Press on the ground, drag up to raise it, down to lower it: the ground in the circle follows the mouse on the curve.",
-        ),
-        Mode::Brush => (
-            "Hold the left button over the ground to raise it.",
-            "Hold the left button over the ground to raise it, Ctrl and the left button to lower it.",
-        ),
-        Mode::Flatten => (
-            "Hold the left button and sweep over the ground.",
-            "Hold the left button and sweep over the ground: it is levelled.",
-        ),
-        // Its own panel (above).
-        Mode::Bumps => return,
-    };
-    super::hint::note(ui, short, more);
     match tool.eligible() {
         Some(n) => ui.text_disabled(format!(
             "{} of the stage may move.",
