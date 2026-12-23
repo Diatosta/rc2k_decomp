@@ -210,7 +210,7 @@ the mode opens on that course again the editor goes back to it once the first li
 rest (the document's entries, the route's checkpoints) with queries, as an overlay's does. The answer is checked as a
 whole: more than 256 places (`MAX_EDITOR_PLACES`), a name that is empty, too long, not plain or the same as another
 place's, a note of more than 40 characters (`MAX_EDITOR_PLACE_NOTE_CHARS`), or a place more than `MAX_EDITOR_COORDINATE`
-from 0 fails the call, and the list then shows why. A mode in the raw form answers `editor.places` with
+from 0 (32 768 m, all the course's numbers reach) fails the call; the list and the status bar then say why. A mode in the raw form answers `editor.places` with
 `places::places_reply(&list)`.
 
 ### Host edits
@@ -297,13 +297,14 @@ path, a file, another mod, the race, a verb or a setting.
 | `Group { label, ops }` | Ops that are one step of undo. A group does not hold a group, and is not empty. |
 | `Select(Selection)` | Selects faces, corner places or entries of the document. |
 | `FocusCamera(place)` | Looks at a place. |
-| `Status { text, refused }` | A line for the status bar (at most 128 characters); `refused` shows it as a refusal. |
+| `Status { text, refused }` | A line for the status bar (at most 256 characters); `refused` shows it as a refusal. |
 | `Popup { items }` | A menu at the mouse (1 to 16 items); the pick comes back as `editor.menu_pick`. |
 | `Hide { faces }` | Hides faces for the session, as the editor's own H does. |
 
 An op list that fails any check is refused whole and nothing of it is done. Limits: at most 2048 ops a call (a group
 counts its ops too), a group of at most 1 MB, an entry's payload at most 4096 bytes, a selection at most 8192 items, a
-place within 16 384 m either way (`1 << 30` course units).
+place within `MAX_EDITOR_COORDINATE` either way (`i32::MAX` course units: 32 768 m, all the course's numbers reach). Two
+such places may be farther apart than an `i32` holds: add and subtract places in `i64`.
 
 ## Queries
 
@@ -604,7 +605,7 @@ What the game does with the second phase's result:
 | Entries of a document, payload of an entry, all of a document | 8192, 4096 bytes, 4 MB |
 | History of a document | 200 steps, 8 MB |
 | Ops of a call, bytes of a group | 2048, 1 MB |
-| Status line, selection | 128 characters, 8192 |
+| Status line, selection | 256 characters, 8192 |
 | Popup items | 16 |
 | Places of a mode, note of a place | 256, 40 characters |
 | Output of an editor call | 1 MB |

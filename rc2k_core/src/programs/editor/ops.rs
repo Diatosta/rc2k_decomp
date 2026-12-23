@@ -112,7 +112,7 @@ pub(super) fn check_place(place: &[i32; 3]) -> Result<(), Refusal> {
         .any(|c| c.unsigned_abs() > MAX_EDITOR_COORDINATE.unsigned_abs())
     {
         return Err(Refusal::new(format!(
-            "names the place {place:?}, outside the course's bounds of {MAX_EDITOR_COORDINATE}"
+            "names the place {place:?}, past the course's numbers ({MAX_EDITOR_COORDINATE} either way)"
         )));
     }
     Ok(())
@@ -209,15 +209,14 @@ mod tests {
                 }],
             },
             Op::Select(Selection::Faces(vec![0; MAX_EDITOR_SELECTION + 1])),
-            Op::Select(Selection::Places(vec![[MAX_EDITOR_COORDINATE + 1, 0, 0]])),
             Op::Select(Selection::Places(vec![[i32::MIN, 0, 0]])),
-            Op::FocusCamera([0, 0, -MAX_EDITOR_COORDINATE - 1]),
+            Op::FocusCamera([0, 0, i32::MIN]),
             Op::Status {
                 text: String::new(),
                 refused: false,
             },
             Op::Status {
-                text: "x".repeat(129),
+                text: "x".repeat(MAX_EDITOR_STATUS_CHARS + 1),
                 refused: false,
             },
             Op::Status {
@@ -254,6 +253,11 @@ mod tests {
         }
         let edge = [
             Op::FocusCamera([MAX_EDITOR_COORDINATE, -MAX_EDITOR_COORDINATE, 0]),
+            Op::Select(Selection::Places(vec![[
+                -MAX_EDITOR_COORDINATE,
+                0,
+                MAX_EDITOR_COORDINATE,
+            ]])),
             Op::Select(Selection::Faces(vec![0; MAX_EDITOR_SELECTION])),
             Op::Hide {
                 faces: vec![0; MAX_EDITOR_SELECTION],

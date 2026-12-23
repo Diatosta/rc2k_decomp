@@ -5,7 +5,7 @@
 //! several. Points a few millimetres apart are places of their own (a crack between two faces is
 //! two corners to merge).
 
-use super::image::{Point, UNIT};
+use super::image::{Point, UNIT, distance_squared};
 use super::selection::Combine;
 use super::weld::Corner;
 use std::collections::HashMap;
@@ -15,13 +15,7 @@ pub const SAME_PLACE: i32 = UNIT / 1000;
 
 /// Whether two points stand at one place.
 fn same_place(a: Point, b: Point) -> bool {
-    let squared: i64 = (0..3)
-        .map(|k| {
-            let d = i64::from(a[k]) - i64::from(b[k]);
-            d * d
-        })
-        .sum();
-    squared <= i64::from(SAME_PLACE) * i64::from(SAME_PLACE)
+    distance_squared(a, b) <= i128::from(SAME_PLACE).pow(2)
 }
 
 /// Where `corner` stands (a point the course does not have stands nowhere).
@@ -118,20 +112,14 @@ pub fn standing_at(points: &[Point], targets: &[Point], reach: i32) -> Vec<Vec<u
             }
         }
     }
-    let limit = i64::from(reach) * i64::from(reach);
+    let limit = i128::from(reach).pow(2);
     let mut found: Vec<Vec<u32>> = vec![Vec::new(); targets.len()];
     for (number, &p) in points.iter().enumerate() {
         let Some(list) = near.get(&cell(p)) else {
             continue;
         };
         for &n in list {
-            let squared: i64 = (0..3)
-                .map(|k| {
-                    let d = i64::from(p[k]) - i64::from(targets[n][k]);
-                    d * d
-                })
-                .sum();
-            if squared <= limit && !found[n].contains(&(number as u32)) {
+            if distance_squared(p, targets[n]) <= limit && !found[n].contains(&(number as u32)) {
                 found[n].push(number as u32);
             }
         }
@@ -157,6 +145,21 @@ mod tests {
             [UNIT, 0, 0],
             [UNIT / 100, 0, 0],
         ]
+    }
+
+    #[test]
+    fn places_at_opposite_ends_of_the_course_are_two() {
+        let end = i32::MAX;
+        let points = [[-end, 0, -end], [end, 0, end]];
+        let mut picks = Vec::new();
+        assert_eq!(
+            add_new(&points, &mut picks, &[corner(1, 0), corner(2, 1)]),
+            2
+        );
+        assert_eq!(
+            standing_at(&points, &points, SAME_PLACE),
+            [vec![0], vec![1]]
+        );
     }
 
     #[test]

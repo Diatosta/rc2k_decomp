@@ -73,7 +73,7 @@ mod tests {
         let mut long_note = place("a");
         long_note.note = "x".repeat(MAX_EDITOR_PLACE_NOTE_CHARS + 1);
         let mut far = place("a");
-        far.toward[0] = MAX_EDITOR_COORDINATE + 1;
+        far.toward[0] = i32::MIN;
         let bad: Vec<Vec<ModePlace>> = vec![
             vec![place("")],
             vec![place(&"n".repeat(MAX_LABEL_CHARS + 1))],
@@ -95,6 +95,20 @@ mod tests {
         assert_eq!(
             decode_places(&places_reply(&most).unwrap()).unwrap().len(),
             MAX_EDITOR_PLACES
+        );
+    }
+
+    #[test]
+    fn a_place_as_far_as_the_course_numbers_reach_is_listed() {
+        let far = ModePlace::new(
+            "a",
+            [MAX_EDITOR_COORDINATE, 0, -MAX_EDITOR_COORDINATE],
+            [-MAX_EDITOR_COORDINATE, 0, MAX_EDITOR_COORDINATE],
+        );
+        let places = vec![far];
+        assert_eq!(
+            decode_places(&places_reply(&places).unwrap()).unwrap(),
+            places
         );
     }
 
