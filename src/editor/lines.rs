@@ -441,7 +441,8 @@ pub(super) fn probe_choose_point(editor: &mut Editor, n: usize, last: Option<usi
 
 /// A button of the Item panel pressed by the remote: `reverse` (Reverse the race direction), `section` (Start a section here, at the
 /// chosen point), `forget` (Forget these), `sides-differ` (the Sides differ box of the chosen point's section) or `pick TARGET` (a Pick... button, TARGET in kebab-case as `PickTarget::by_name`) or `give N`
-/// (texture N clicked in the browser).
+/// (texture N clicked in the browser); a tied line's `tiego`, `tiefrom`, `tieto`, `tieround`
+/// (`lines_tie_ui::probe`).
 #[cfg(feature = "remote")]
 pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
     if let Some(done) = super::road_presets::probe(editor, what)
@@ -449,6 +450,7 @@ pub(super) fn probe_button(editor: &mut Editor, what: &str) -> String {
         .or_else(|| super::wall_presets::probe(editor, what))
         .or_else(|| super::lines_attach_ui::probe(editor, what))
         .or_else(|| super::point_box::probe(editor, what))
+        .or_else(|| super::lines_tie_ui::probe(editor, what))
     {
         return done;
     }
@@ -1383,7 +1385,7 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
     }
     if let Some(tie) = current(editor).and_then(|l| l.tie) {
         editor.refuse(format!(
-            "not put: this line is tied to road line {}, its points are worked out from the road: drag its green handles, or untie it first",
+            "not put: this line is tied to road line {}, its points are worked out from the road: move its start or end by the green circles, by a point near an end, by G or by right-clicking the road, or untie it first",
             tie.road
         ));
         return;
@@ -1616,7 +1618,15 @@ pub(super) fn menu_target(
         }
         _ => None,
     };
-    let clicked = line_menu::clicked(found.map(|f| f.1), curve.is_some());
+    // (A click anywhere on the road of the tied line being edited is on that line: its menu starts
+    // or ends the line there.)
+    let on_own_road = found.is_none()
+        && curve.is_none()
+        && editor
+            .lines
+            .menu_place
+            .is_some_and(|place| super::lines_tie_ui::on_own_road(editor, place));
+    let clicked = line_menu::clicked(found.map(|f| f.1), curve.is_some() || on_own_road);
     if let Some((id, k)) = found {
         if Some(id) != editor.lines.current {
             choose_line(editor, id);

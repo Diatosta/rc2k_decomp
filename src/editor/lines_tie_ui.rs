@@ -659,6 +659,19 @@ pub(super) fn cancel(editor: &mut Editor) -> bool {
     editor.lines.tie.drag.take().is_some()
 }
 
+/// Whether `place` (millimetres on the ground) is on the road (its surface, sidewalks and verges)
+/// of the tied line being edited.
+pub(super) fn on_own_road(editor: &mut Editor, place: [i32; 2]) -> bool {
+    let Some((_, tie, roads)) = tied_current(editor) else {
+        return false;
+    };
+    let at = [f64::from(place[0]) / 1000.0, f64::from(place[1]) / 1000.0];
+    roads
+        .iter()
+        .find(|r| r.0 == tie.road)
+        .is_some_and(|(_, road)| road.nearest_built(at).2 <= 0.0)
+}
+
 /// The right-click menu's "Start the line here" (`end` false) or "End the line here": the tied
 /// line `id` starts or ends where its road is nearest the place right-clicked (in millimetres).
 pub(super) fn end_here(editor: &mut Editor, id: u32, place: Option<[i32; 2]>, end: bool) {
@@ -897,11 +910,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
     let ends = handle_places(&shown, road);
     if let Some(mm) = super::lines::metres_field(ui, "From (m along the road)##tiefrom", shown.from)
     {
-        set_tie(
-            editor,
-            line.id,
-            settled(Tie { from: mm, ..tie }.clamped(), road, Handle::Start),
-        );
+        typed_end(editor, line.id, Tie { from: mm, ..tie }, Handle::Start);
     }
     ui.same_line();
     if ui.button("Go to##tiegostart") {
@@ -911,11 +920,7 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
         super::hint::tip(ui, "The camera goes to the line's start.");
     }
     if let Some(mm) = super::lines::metres_field(ui, "To (m along the road)##tieto", shown.to) {
-        set_tie(
-            editor,
-            line.id,
-            settled(Tie { to: mm, ..tie }.clamped(), road, Handle::End),
-        );
+        typed_end(editor, line.id, Tie { to: mm, ..tie }, Handle::End);
     }
     ui.same_line();
     if ui.button("Go to##tiegoend") {
@@ -976,6 +981,61 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if ui.button("Untie (the points stay where they are)") {
         untie(editor, line.id);
     }
+}
+
+/// A start or end typed in the panel (`now`, the end `moved` changed): held to the road and out of
+/// any opening, then tied.
+fn typed_end(editor: &mut Editor, id: u32, now: Tie, moved: Handle) {
+    let Ok(roads) = roads(editor) else {
+        return;
+    };
+    let Some(road) = roads.iter().find(|r| r.0 == now.road).map(|r| &r.1) else {
+        return;
+    };
+    let now = settled(now.clamped(), road, moved);
+    set_tie(editor, id, now);
+}
+
+/// The remote probe's words for the tied line being edited, as the panel's controls do them:
+/// `tiego start|end` (the Go to buttons), `tiefrom MM` and `tieto MM` (a typed end),
+/// `tieround on|off` (the Go round the corners tick). `None` for other words.
+#[cfg(feature = "remote")]
+pub(super) fn probe(editor: &mut Editor, what: &str) -> Option<String> {
+    let words: Vec<&str> = what.split_whitespace().collect();
+    if !matches!(
+        words.first(),
+        Some(&("tiego" | "tiefrom" | "tieto" | "tieround"))
+    ) {
+        return None;
+    }
+    let Some((line, tie, roads)) = tied_current(editor) else {
+        return Some("no tied line is being edited".to_owned());
+    };
+    let Some(road) = roads.iter().find(|r| r.0 == tie.road).map(|r| &r.1) else {
+        return Some("its road is not there".to_owned());
+    };
+    let mm = || words.get(1).and_then(|w| w.parse::<i32>().ok());
+    match (words[0], words.get(1).copied()) {
+        ("tiego", Some(end @ ("start" | "end"))) => {
+            let ends = handle_places(&tie, road);
+            let k = usize::from(end == "end");
+            super::problem_spot::look_at(editor, Where::point(0, ends[k]));
+        }
+        ("tiefrom", _) => typed_end(editor, line.id, Tie { from: mm()?, ..tie }, Handle::Start),
+        ("tieto", _) => typed_end(editor, line.id, Tie { to: mm()?, ..tie }, Handle::End),
+        ("tieround", Some(on @ ("on" | "off"))) => {
+            set_tie(
+                editor,
+                line.id,
+                Tie {
+                    round: on == "on",
+                    ..tie
+                },
+            );
+        }
+        _ => return Some("tiego start|end, tiefrom MM, tieto MM, tieround on|off".to_owned()),
+    }
+    Some(editor.message.clone())
 }
 
 /// Line `id` is let go of its road: its points stay where they are, as a line of its own.
