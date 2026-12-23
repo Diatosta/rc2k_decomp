@@ -23,10 +23,14 @@
 //! the halves meet.
 
 use super::EditError;
+use super::drawn_edges::Across;
 use super::image::{Point, UNIT};
 use super::junction_patch::{Input, Meeting, MeetingLeg, PieceTile, Tile, metres, tile_length};
 use super::junction_piece::{self, Arm, ArmSide, Face, Lift, Piece, What};
 use super::junction_spine::Spine;
+use super::junction_strips::{
+    MIDDLE_LINE, PICTURE_SPARE, Pictures, ShownFace, Shows, Strips, to_side,
+};
 use super::look::Look;
 use super::new_stage::HEIGHT;
 use super::road_line::{Band, DEFAULT_KERB_RADIUS, Laid, Mitre, Prep, V2, dist, side_of, sub};
@@ -316,6 +320,19 @@ impl Model {
         (g[0] * t[0] + g[1] * t[1]) / length / nominal
     }
 
+    /// Where a place `from_end` metres into the junction from the end line of an arm that leaves in
+    /// `way` is along the face's picture.
+    fn along_from_end(&self, from_end: f64, way: V2, nominal: f64) -> f64 {
+        let start = if self.far { 1.0 } else { 0.0 };
+        let t = sub(self.at[1], self.at[0]);
+        let inward = if t[0] * way[0] + t[1] * way[1] < 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        start + inward * from_end / nominal
+    }
+
     /// Where the place `p` is across the face's picture (from its corner 0 to its corner 2).
     fn across(&self, p: V2) -> f64 {
         let s = sub(self.at[2], self.at[0]);
@@ -413,6 +430,9 @@ struct End {
     /// The faces of the bands of `sides`.
     models: [Vec<Model>; 2],
     surface: Model,
+    /// The edges drawn in the road's picture, and the road's width at the end line in metres.
+    edges: Across,
+    width: f64,
     /// The usual length of the road's tiles.
     nominal: f64,
     /// The road as laid from the end line into the junction and on through it: how far in each of
@@ -421,6 +441,25 @@ struct End {
     spine: Spine,
     /// How far in along `spine` the place the roads meet is.
     meets: f64,
+}
+
+impl End {
+    /// Where the place `depth` in along the arm's road and `out` across it is in the road's
+    /// picture, as the picture runs on from the arm's end line (which may lie aslant) between the
+    /// road's edges.
+    fn unrolled(&self, depth: f64, out: f64) -> (f64, f64) {
+        let [first, second] = [0, 1].map(|side| self.spine.locate(self.sides[side].points[0]));
+        let share = (out - first.1) / (second.1 - first.1);
+        let from_end = depth - (first.0 + (second.0 - first.0) * share.clamp(0.0, 1.0));
+        let model = &self.surface;
+        let across = if model.across(self.sides[0].points[0]) < MIDDLE_LINE {
+            share
+        } else {
+            1.0 - share
+        };
+        let along = model.along_from_end(from_end, self.way, self.nominal);
+        (along, across)
+    }
 }
 
 /// The arm of `leg` with its end line at the cut nearest `wanted`, or `further` cuts beyond it, its
@@ -720,6 +759,14 @@ fn end_of(
     );
     let mut look = vec![surface.look.texture, cross.road.texture];
     look.extend_from_slice(cross.run.more());
+    let width = dist(sides[0].points[0], sides[1].points[0]);
+    // (The picture's side 0 is on the driver's left where its corners 0 and 2 run from the
+    // positive offsets to the negative.)
+    let left_first = {
+        let across = sub(surface.at[2], surface.at[0]);
+        let left = side_of(foot.ways[cut]);
+        across[0] * left[0] + across[1] * left[1] < 0.0
+    };
     let picture = ArmPicture {
         entry: surface.look.texture,
         look,
@@ -727,7 +774,7 @@ fn end_of(
         precedence: Precedence {
             told: leg.told,
             main: prep.road.main,
-            width: (dist(sides[0].points[0], sides[1].points[0]) * 1000.0).round() as i64,
+            width: (width * 1000.0).round() as i64,
             through: leg.goes_on,
             line: Reverse(prep.id),
         },
@@ -743,6 +790,8 @@ fn end_of(
         heights,
         models,
         surface,
+        edges: Across::new(cross.drawn_edges, left_first),
+        width,
         nominal: tile_length(along),
     })
 }
@@ -751,10 +800,11 @@ fn end_of(
 /// of it, which a face shows a part of and no more.
 ///
 /// Along, the face begins where it lies in the picture when the whole of it fits from there, else
-/// at the picture's start; a face longer than the picture shows the whole of it. Across, a face
+/// at the picture's start; a face longer than the picture shows the whole of it, and one that goes
+/// past an end of the picture by no more than `spare` is as good as within it. Across, a face
 /// beyond the picture's edge shows the picture turned over that edge; one that lies over an edge
 /// shows as wide a part as it is, up to that edge, and one wider than the picture the whole of it.
-fn fitted(places: [(f64, f64); 4]) -> [(f64, f64); 4] {
+fn fitted(places: [(f64, f64); 4], spare: f64) -> [(f64, f64); 4] {
     let span = |of: fn(&(f64, f64)) -> f64| {
         (
             places.iter().map(of).fold(f64::INFINITY, f64::min),
@@ -764,7 +814,14 @@ fn fitted(places: [(f64, f64); 4]) -> [(f64, f64); 4] {
     let (least, most) = span(|p| p.0);
     let mut from = least.floor();
     if most - from > 1.0 + FIT {
-        from = least;
+        // (One that goes a little past an end of the picture is as good as within it.)
+        from = if least > from + 1.0 - spare {
+            from + 1.0
+        } else if most <= from + 1.0 + spare {
+            from
+        } else {
+            least
+        };
     }
     let drawn_out = (most - least).max(1.0);
     let (low, high) = span(|p| p.1);
@@ -789,6 +846,68 @@ fn fitted(places: [(f64, f64); 4]) -> [(f64, f64); 4] {
 /// The tiles of the piece `piece` laid between `ends`.
 fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
     let n = ends.len();
+    // The arm whose picture the middle shows; the parts of the arms whose roads show another
+    // turn into it.
+    let pictures: Vec<ArmPicture> = ends.iter().map(|e| e.picture.clone()).collect();
+    let strong = middle_arm(&pictures).unwrap_or(0);
+    let drawn = ends.iter().any(|e| !e.edges.is_none());
+    // Where a place is in an arm's road's picture. On the arm's own part of the piece the arm's
+    // road is unrolled straight on from its end line, so the picture runs along the road as it
+    // bends; the middle, and a picture laid over another arm's part, run straight on from the end
+    // line (a place far across a bending road has no one place along it).
+    let in_picture = |k: usize, p: V2, own: bool| {
+        let end = &ends[k];
+        if !own {
+            return (end.surface.along(p, end.nominal), end.surface.across(p));
+        }
+        let (depth, out) = end.spine.locate(p);
+        if drawn {
+            return end.unrolled(depth, out);
+        }
+        let origin = end.spine.at(0.0, 0.0);
+        let straight = [
+            origin[0] - end.way[0] * depth + end.way[1] * out,
+            origin[1] - end.way[1] * depth - end.way[0] * out,
+        ];
+        let model = &end.surface;
+        (model.along(straight, end.nominal), model.across(straight))
+    };
+    let spare = if drawn { PICTURE_SPARE } else { 0.0 };
+    let fit = |places: [(f64, f64); 4]| fitted(places, spare);
+    // Whether the middle's picture is laid over the part of an arm: its road shows another, with
+    // none over it.
+    let turns_into_middle = |arm: usize| {
+        ends[arm].surface.look.second_texture == 0
+            && !ends[arm].picture.shows(ends[strong].surface.look.texture)
+    };
+    // An arm that turns into the middle's picture shows that alone at the mouth: it is laid by the
+    // edges drawn in that one, where it has any.
+    let laid_by = |arm: Option<usize>| match arm {
+        Some(arm) if !ends[strong].edges.is_none() && turns_into_middle(arm) => ends[strong].edges,
+        Some(arm) => ends[arm].edges,
+        None => ends[strong].edges,
+    };
+    // The middle shows its road's picture straight on from that road's end line; one with drawn
+    // edges follows the road, as the edge does where no road leaves on that side.
+    let bends = !ends[strong].edges.is_none();
+    let strips = if drawn {
+        let end_lines: Vec<[V2; 2]> = ends
+            .iter()
+            .map(|e| [e.sides[0].points[0], e.sides[1].points[0]])
+            .collect();
+        Strips::new(
+            piece,
+            &end_lines,
+            &Pictures {
+                edges: &laid_by,
+                place: &|arm, p| in_picture(arm.unwrap_or(strong), p, arm.is_some() || bends),
+                width: &|arm| ends[arm].width,
+            },
+        )
+    } else {
+        Strips::none(piece)
+    };
+    let piece = &strips.piece;
     let level = |p: V2| input.surface.level_height(p);
     // How far above the road's edge each line of each sector's strips lies at its two arms' end
     // lines: a kerb's top and a sidewalk as the arm has them; a verge as high as what it lies
@@ -837,43 +956,59 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
             (p[1] * f64::from(UNIT)).round() as i32,
         ]
     };
-    // The arm whose picture the middle shows; the parts of the arms whose roads show another
-    // turn into it.
-    let pictures: Vec<ArmPicture> = ends.iter().map(|e| e.picture.clone()).collect();
-    let strong = middle_arm(&pictures).unwrap_or(0);
-    // Where a place is in an arm's road's picture. On the arm's own part of the piece the arm's
-    // road is unrolled straight on from its end line, so the picture runs along the road as it
-    // bends; the middle, and a picture laid over another arm's part, run straight on from the end
-    // line (a place far across a bending road has no one place along it).
-    let in_picture = |k: usize, p: V2, own: bool| {
+    // Where a corner of a face of arm `k`'s part is in a picture with the drawn edges `edges` that
+    // runs along the arm's road.
+    let along_arm = |k: usize, (face, shows): &ShownFace, c: junction_piece::At, edges: &Across| {
         let end = &ends[k];
-        if !own {
-            return (end.surface.along(p, end.nominal), end.surface.across(p));
+        let place = |point: usize| in_picture(k, piece.points[point], true);
+        let (along, across) = place(c.point);
+        let corner = match shows {
+            Shows::Road if drawn => return (along, to_side(across)),
+            Shows::Road => return (along, across),
+            Shows::Open => return (along, edges.inside(across)),
+            &Shows::Edge(corner) => corner,
+        };
+        let side = usize::from(place(corner).1 > MIDDLE_LINE);
+        let across = strips.edge_across((k, side, corner), c.point, edges, &|point| place(point).1);
+        if matches!(face.what, What::Road { beside: false, .. }) {
+            return (along, across);
         }
-        let (depth, out) = end.spine.locate(p);
-        let origin = end.spine.at(0.0, 0.0);
-        let straight = [
-            origin[0] - end.way[0] * depth + end.way[1] * out,
-            origin[1] - end.way[1] * depth - end.way[0] * out,
-        ];
-        let model = &end.surface;
-        (model.along(straight, end.nominal), model.across(straight))
+        // Along the kerb: as far as its share of the way from the end line to the corner point.
+        let (deep, out) = end.spine.locate(piece.points[corner]);
+        let from = end
+            .spine
+            .locate(end.sides[usize::from(out < 0.0)].points[0])
+            .0;
+        (end.unrolled(from + (deep - from) * c.fade, out).0, across)
+    };
+    let in_own = |shown: &ShownFace, c: junction_piece::At| match shown.0.what {
+        What::Road { arm, .. } => along_arm(arm, shown, c, &ends[arm].edges),
+        _ => {
+            let (along, across) = in_picture(strong, piece.points[c.point], bends);
+            match shown.1 {
+                Shows::Open => (along, ends[strong].edges.inside(across)),
+                _ if drawn => (along, to_side(across)),
+                _ => (along, across),
+            }
+        }
     };
     // A four-cornered face of the road that is longer along its picture than the picture is, or
     // wider across it (one that lies aslant, or where a road steps aside), is laid as two
     // triangles, each of which is not, where its two middle corners that way lie across it from
     // one another.
-    let mut faces: Vec<Face> = Vec::with_capacity(piece.faces.len());
-    for face in &piece.faces {
-        let (arm, own) = match face.what {
-            What::Road { arm, .. } => (arm, true),
-            What::Core => (strong, false),
-            What::Strip { .. } => {
-                faces.push(*face);
-                continue;
-            }
-        };
-        let places = face.at.map(|c| in_picture(arm, piece.points[c.point], own));
+    let mut faces: Vec<ShownFace> = Vec::with_capacity(piece.faces.len());
+    for shown in piece
+        .faces
+        .iter()
+        .copied()
+        .zip(strips.shows.iter().copied())
+    {
+        let (face, shows) = shown;
+        if matches!(face.what, What::Strip { .. }) {
+            faces.push(shown);
+            continue;
+        }
+        let places = face.at.map(|c| in_own(&shown, c));
         let halves = [places.map(|p| p.0), places.map(|p| p.1)]
             .into_iter()
             .find_map(|at| {
@@ -890,11 +1025,11 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
             })
             .filter(|_| !face.is_triangle());
         match halves {
-            Some(halves) => faces.extend(halves.map(|half| Face {
-                at: half.map(|k| face.at[k]),
-                what: face.what,
+            Some(halves) => faces.extend(halves.map(|half| {
+                let at = half.map(|k| face.at[k]);
+                (Face { at, ..face }, shows)
             })),
-            None => faces.push(*face),
+            None => faces.push(shown),
         }
     }
     // The arm and its side each half of a corner's strips is of: the corner's first arm's side
@@ -917,16 +1052,9 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
     // line (`from_end` metres) into the junction, across it from the band's line nearer the road.
     let strip_place = |arm: usize, model: &Model, from_end: f64, c: junction_piece::At| {
         let end = &ends[arm];
-        let start = if model.far { 1.0 } else { 0.0 };
-        let t = sub(model.at[1], model.at[0]);
-        let inward = if t[0] * end.way[0] + t[1] * end.way[1] < 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
         let near = if model.inner_first { 0.0 } else { 1.0 };
         (
-            start + inward * from_end / end.nominal,
+            model.along_from_end(from_end, end.way, end.nominal),
             near + c.across * (1.0 - 2.0 * near),
         )
     };
@@ -949,7 +1077,7 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
     // second's.
     let halves_meet = |sector: usize, band: Band| -> (f64, f64) {
         let mut meet = (0.0_f64, 1.0_f64);
-        for face in &faces {
+        for (face, _) in &faces {
             if let What::Strip {
                 sector: k,
                 band: b,
@@ -971,9 +1099,8 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
         meet
     };
     let mut tiles = Vec::with_capacity(faces.len());
-    for face in &faces {
-        let Face { at, what } = face;
-        let places = at.map(|c| piece.points[c.point]);
+    for shown in &faces {
+        let Face { at, what } = &shown.0;
         let (road, model, band, look, opacity, own, over) = match *what {
             What::Road { .. } | What::Core => {
                 let arm = match *what {
@@ -981,22 +1108,33 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
                     _ => strong,
                 };
                 let model = &ends[arm].surface;
-                let mine = !matches!(what, What::Core);
-                let own = fitted(places.map(|p| in_picture(arm, p, mine)));
+                let own = fit(at.map(|c| in_own(shown, c)));
                 let strong_look = ends[strong].surface.look;
                 // The middle's picture over the part of an arm whose road shows another.
-                let turns = !matches!(what, What::Core)
-                    && model.look.second_texture == 0
-                    && !ends[arm].picture.shows(strong_look.texture);
+                let turns = !matches!(what, What::Core) && turns_into_middle(arm);
                 if turns {
+                    let mut turned = model.look.with_second(strong_look.texture);
+                    if drawn {
+                        // (A picture with drawn edges is laid along the road the way its own road
+                        // lays it, however the picture under it lies on its page.)
+                        turned.second_kind = strong_look.kind & 7;
+                    }
                     (
                         ends[arm].road,
                         model,
                         Band::Road,
-                        model.look.with_second(strong_look.texture),
+                        turned,
                         at.map(|c| (c.fade * 255.0).round() as u8),
                         own,
-                        Some(fitted(places.map(|p| in_picture(strong, p, false)))),
+                        // (A picture with drawn edges runs along the arm it is laid over: run
+                        // straight on from its own road it would show them across the arm.)
+                        Some(fit(at.map(|c| {
+                            if ends[strong].edges.is_none() {
+                                in_picture(strong, piece.points[c.point], false)
+                            } else {
+                                along_arm(arm, shown, c, &ends[strong].edges)
+                            }
+                        }))),
                     )
                 } else {
                     (
@@ -1026,7 +1164,7 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
                 let from_end = |c: junction_piece::At, first: bool| {
                     if first { c.along } else { length - c.along }
                 };
-                let own = fitted(at.map(|c| strip_place(arm, model, from_end(c, !second), c)));
+                let own = fit(at.map(|c| strip_place(arm, model, from_end(c, !second), c)));
                 // The other arm's picture of the band over this half, where the band turns into
                 // it round the corner.
                 let turns_into = band_model(other, other_side, band).filter(|o| {
@@ -1046,8 +1184,7 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
                             };
                             (gone.clamp(0.0, 1.0) * 255.0).round() as u8
                         });
-                        let over =
-                            fitted(at.map(|c| strip_place(other, o, from_end(c, second), c)));
+                        let over = fit(at.map(|c| strip_place(other, o, from_end(c, second), c)));
                         (
                             end.road,
                             model,
@@ -1086,10 +1223,46 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
                 ups: at.map(|c| ups[c.point]),
                 own,
                 over,
+                runs_on: drawn,
             }),
         });
     }
     tiles
+}
+
+/// The grade between two arms' edges at their end lines, as the height between them over their
+/// distance, past which a band only one of them has ends before their corner.
+const STEEP_CORNER: f64 = 0.1;
+
+/// The least an arm runs from its end line before it turns into a corner where a drawn edge is to
+/// leave it, in metres.
+const TURN_ROOM: f64 = 1.0;
+
+/// Whether the arm of `leg`, laid as `end`, can begin a cut further out and still leave the next
+/// place on its road the half of the way between the two.
+fn further_is_free(input: &Input, leg: &MeetingLeg, end: &End) -> bool {
+    let along = &input.laid[leg.road].along;
+    let cut = if leg.forward {
+        end.zone.cuts.end.checked_add(1)
+    } else {
+        end.zone.cuts.start.checked_sub(1)
+    };
+    let Some(&way) = cut.and_then(|cut| along.get(cut)) else {
+        return false;
+    };
+    let on = |other: f64| {
+        if leg.forward {
+            other - leg.way
+        } else {
+            leg.way - other
+        }
+    };
+    input
+        .meetings
+        .iter()
+        .flat_map(|meeting| &meeting.legs)
+        .filter(|other| other.road == leg.road && on(other.way) > END_SNAP)
+        .all(|other| on(way) <= on(other.way) / 2.0)
 }
 
 /// The middle of every junction, by meeting: the arms' end lines found among the roads' cuts,
@@ -1097,10 +1270,6 @@ fn tiles_of(input: &Input, ends: &[End], piece: &Piece) -> Vec<Tile> {
 /// nearest the wanted end lines is tried with the cuts beyond them; when it still cannot, the
 /// junction has no middle and says why (a road too short for its end line to be clear of the
 /// others, say): its roads are then cut to one another as the patch cuts all that lies on
-/// The grade between two arms' edges at their end lines, as the height between them over their
-/// distance, past which a band only one of them has ends before their corner.
-const STEEP_CORNER: f64 = 0.1;
-
 /// another.
 pub(super) fn middles(input: &Input) -> Result<Vec<Middle>, EditError> {
     let wanted = end_ways(input.preps, input.feet, input.meetings, input.mitres)?;
@@ -1119,14 +1288,16 @@ pub(super) fn middles(input: &Input) -> Result<Vec<Middle>, EditError> {
             .map(|(leg, &way)| (way - leg.way).abs())
             .fold(0.0, f64::max)
             + SPINE_MARGIN;
-        let mut tries = 0;
-        let laid = loop {
+        // The piece with each arm's end line so many cuts `further` out than wanted.
+        let lay = |further: &[usize]| -> Result<(Vec<End>, Piece), String> {
             let ends = legs
                 .iter()
                 .zip(wanted)
-                .map(|(leg, &way)| end_of(input, leg, way, tries, through))
+                .zip(further)
+                .map(|((leg, &way), &further)| end_of(input, leg, way, further, through))
                 .collect::<Result<Vec<End>, EditError>>();
-            let built = ends.map_err(|e| e.0).and_then(|ends| {
+            ends.map_err(|e| e.0).and_then(|ends| {
+                let drawn = ends.iter().any(|e| !e.edges.is_none());
                 let arms: Vec<Arm> = ends
                     .iter()
                     .map(|e| Arm {
@@ -1134,6 +1305,8 @@ pub(super) fn middles(input: &Input) -> Result<Vec<Middle>, EditError> {
                         sides: e.sides.clone(),
                         spine: e.spine.clone(),
                         meets: e.meets,
+                        // (An edge drawn in a picture shows where the picture starts anew.)
+                        tile: drawn.then_some(e.nominal),
                     })
                     .collect();
                 // (No row longer than the shortest of the roads' tiles: a face shows one picture.)
@@ -1152,13 +1325,32 @@ pub(super) fn middles(input: &Input) -> Result<Vec<Middle>, EditError> {
                     })
                     .collect();
                 junction_piece::build(&arms, &radii, &short, row).map(|piece| (ends, piece))
-            });
-            match built {
+            })
+        };
+        let mut tries = 0;
+        let laid = loop {
+            match lay(&vec![tries; n]) {
                 Ok(laid) => break Ok(laid),
                 Err(why) if tries >= MOST_TRIES => break Err(why),
                 Err(_) => tries += 1,
             }
         };
+        // An edge drawn in a picture needs a stretch of an arm to leave the road on: an arm
+        // that turns into a rounded corner at its very end line begins a cut further out, where
+        // that lays the piece as well.
+        let laid = laid.map(|(ends, piece)| {
+            let drawn = ends.iter().any(|e| !e.edges.is_none());
+            let further: Vec<usize> = (0..n)
+                .map(|k| {
+                    let turns = drawn && piece.depths[k].iter().any(|&d| d < TURN_ROOM);
+                    tries + usize::from(turns && further_is_free(input, &legs[k], &ends[k]))
+                })
+                .collect();
+            if further.iter().all(|&f| f == tries) {
+                return (ends, piece);
+            }
+            lay(&further).unwrap_or((ends, piece))
+        });
         out.push(match laid {
             Ok((ends, piece)) => Middle {
                 zones: ends.iter().map(|e| e.zone.clone()).collect(),

@@ -13,6 +13,7 @@
 //! The way along is the road's own (metres from its first point); everything is worked out with the
 //! four basic operations, so the same line makes the same bytes everywhere.
 
+use super::drawn_edges::DrawnEdges;
 use super::land_ease::{SideLand, SideLandAt};
 use super::look::Look;
 use super::road_blend::{self, Ahead, PictureBlend};
@@ -307,6 +308,10 @@ pub struct RoadSection {
     /// before it, so its blend is not used.)
     #[serde(default, skip_serializing_if = "PictureBlend::is_default")]
     pub blend: PictureBlend,
+    /// The edges drawn in the road's pictures (its own and its run's), measured when they are
+    /// chosen or typed; none until then, and laid as no drawn edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawn_edges: Option<DrawnEdges>,
 }
 
 /// The section a road line starts with before its pictures are chosen: no pictures yet, a road 8 m
@@ -327,6 +332,7 @@ impl Default for RoadSection {
             turns: PictureTurns::default(),
             fades: Fades::default(),
             blend: PictureBlend::default(),
+            drawn_edges: None,
         }
     }
 }
@@ -563,6 +569,8 @@ pub struct Cross {
     /// are the run of starts at (the count of faces starts anew there).
     pub run: RoadRun,
     pub run_from: f64,
+    /// The edges drawn in those pictures.
+    pub drawn_edges: DrawnEdges,
     pub verge: Look,
     pub half: f64,
     pub verge_width: f64,
@@ -832,6 +840,7 @@ impl Along {
             road: now.road,
             run: now.run,
             run_from: ease_from,
+            drawn_edges: now.drawn_edges.unwrap_or_default(),
             verge: now.verge,
             half: mix(
                 f64::from(before.half_width) / MM,
@@ -910,6 +919,7 @@ mod tests {
 
     fn town() -> RoadSection {
         RoadSection {
+            drawn_edges: None,
             run: Default::default(),
             blend: Default::default(),
             road: look(10),

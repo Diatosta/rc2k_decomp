@@ -5759,6 +5759,7 @@ pub(super) mod tests {
     /// kerb of 150 mm.
     fn town() -> RoadSection {
         RoadSection {
+            drawn_edges: None,
             run: Default::default(),
             blend: Default::default(),
             road: section_look(0x45),

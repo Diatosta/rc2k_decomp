@@ -49,6 +49,7 @@ fn usual_section() -> RoadSection {
 /// A section of a road `half` millimetres of road and as much of verge wide.
 fn section_of(half: i32) -> RoadSection {
     RoadSection {
+        drawn_edges: None,
         run: Default::default(),
         blend: Default::default(),
         road: look(4, 161),

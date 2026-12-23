@@ -865,6 +865,7 @@ const TOPICS: [Topic; 28] = [
                 "The Point tab of the line's first and last points has the end's own Kerb radius and Junction blend.",
                 "Kerb radius (a secondary road's ends) rounds the corners where that end meets another road: 0 is sharp, 60 m the most, 3 m unless set. A radius the roads' edges have no room for is made smaller.",
                 "Junction blend is the metres over which the road eases into a junction at that end (8 m unless set). The longer of a road's two is also the room kept between two near junctions on a bent road.",
+                "Grass or a line drawn along a road picture's sides goes round a junction's corners. The Road band's \"Edges drawn in the picture\" says how wide it is: measured from the picture, 0 for none.",
                 "A secondary road ends on another by having its last point on that road. Where it meets or crosses a road a junction is made: the faces join with no step or seam.",
                 "A side road may leave at a shallow angle, from 5 degrees up (a fork), and a junction may stand at any height and grade.",
             ]),

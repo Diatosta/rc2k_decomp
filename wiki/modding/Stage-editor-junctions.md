@@ -279,3 +279,16 @@ Apply lays every road first as if it were alone, then lays each place where road
 - A junction whose middle cannot be laid is laid without one, with sharp corners, and a warning says why.
 
 How the mesh, its heights and its pictures are made is on [How a junction is laid](Junction-laying).
+
+### Roads with an edge drawn in their picture
+
+Some road pictures have grass, dirt or a painted line drawn along their sides. Laid straight on, that edge would run
+across the mouth of a side road. So at a junction:
+
+- The drawn edge goes round the rounded corners with the kerb, from one road into the other.
+- The mouth shows the clean road beside the edge instead. The rest of the road that goes on is not changed.
+- At a sharp corner (kerb radius 0, a crossroads) each road's edge ends at the corner.
+
+How wide the edges are is measured from the picture and kept with the section. Correct it, or set it to 0, with
+**Edges drawn in the picture** in the [Road band](Stage-editor-roads#the-item-panels-looks-by-band). Roads made before
+this are measured at their next Apply, so their junctions change then.

@@ -251,6 +251,7 @@ pub(super) fn apply_road(editor: &mut Editor, line: &Line) {
 /// Whether it waits for its build (started here: the apply is asked again when it is done).
 fn apply_road_as(editor: &mut Editor, line: &Line, bare: bool) -> bool {
     let label = line.label();
+    super::settle_drawn_edges(editor);
     // The kinds of the textures numbered after the stage's own (a game stage's edit list has some).
     let listed: Vec<u32> = if matches!(editor.target, crate::editor::state::Target::Edits) {
         editor

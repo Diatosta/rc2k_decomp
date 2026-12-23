@@ -18,6 +18,7 @@ use rc2k_core::stage_edit::EditError;
 use rc2k_core::stage_edit::build::TWO_SIDED;
 use rc2k_core::stage_edit::build_status::{self, LineFacts, PreviewFacts, Status as BuildStatus};
 use rc2k_core::stage_edit::commands::Cmd;
+use rc2k_core::stage_edit::drawn_edges::{self, DrawnEdges};
 use rc2k_core::stage_edit::favourites::Clicked;
 use rc2k_core::stage_edit::handle::{self, Axis};
 use rc2k_core::stage_edit::image::CourseImage;
@@ -347,6 +348,32 @@ pub(super) fn note_records(race: &crate::race::owner::Race, editor: &mut Editor)
         }
     }
     editor.lines.records = records;
+}
+
+/// The edges drawn in the picture of `texture` as a road that lays it in the corner order `order`
+/// shows it; none until its record is at hand (`note_records`), or when its picture cannot be read.
+pub(super) fn road_edges(
+    editor: &Editor,
+    table: &[u32],
+    texture: u16,
+    order: u8,
+) -> Option<DrawnEdges> {
+    let kind = *table.get(usize::from(texture))?;
+    let (_, record) = editor.lines.records.iter().find(|(n, _)| *n == texture)?;
+    let id = super::browser::id_of_texture(editor, table, texture)?;
+    super::thumbs::road_edges(&id, kind, record, order)
+}
+
+/// The drawn edges of the pictures of every road section that has none yet, measured and kept with
+/// the section, with no step of undo (an Apply does it, and what it builds is told by them).
+pub(super) fn settle_drawn_edges(editor: &mut Editor) {
+    let mut lines = editor.session.lines().to_vec();
+    let table = editor.texture_table();
+    if drawn_edges::fill(&mut lines, |texture, order| {
+        road_edges(editor, &table, texture, order)
+    }) {
+        editor.session.restore_lines(lines);
+    }
 }
 
 /// Whether the picture of texture `texture` is laid from the world's x and z (as far as the record
@@ -768,7 +795,9 @@ pub(super) fn edit_points(
         return;
     };
     let mut selected = std::mem::take(&mut editor.lines.selected);
+    let before = line.clone();
     let how = change(line, &mut selected);
+    drawn_edges::forget_changed(&before, line);
     editor.lines.selected = selected;
     if let Some(how) = how {
         road_attach::renumber(&mut lines, id, &how);
