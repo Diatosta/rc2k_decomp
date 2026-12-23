@@ -14,6 +14,7 @@ use super::look::{AddedFace, Look, is_object, lights_of, put_lights};
 use super::object_pose::Pose;
 use super::over::{OPAQUE, WAY_BITS, opacity_of, put_opacity};
 use super::road_network::PlaceOverride;
+use super::{line_tool, wall_attach};
 use crate::race::extended_course::{
     ExtraTexture, Extras, OVER_PICTURE, PictureCorners, picture_face,
 };
@@ -365,6 +366,9 @@ pub struct Session {
     saved_before: Option<Option<usize>>,
     /// How the last step done, undone or done again numbered the faces anew, in order.
     renumbered: Vec<Renumber>,
+    /// While several steps are made as one (`as_one`): how the steps before the last one numbered
+    /// the faces anew.
+    numbered_together: Option<Vec<Renumber>>,
 }
 
 /// One change of the faces' numbers a step makes.
@@ -422,6 +426,7 @@ impl Session {
             saved_at: Some(0),
             saved_before: None,
             renumbered: Vec::new(),
+            numbered_together: None,
         }
     }
 
@@ -508,6 +513,9 @@ impl Session {
             .map(|before| before.filter(|&saved| saved <= steps));
         self.redo.clear();
         self.undo.push(step.clone());
+        if let Some(together) = &mut self.numbered_together {
+            together.append(&mut self.renumbered);
+        }
         self.renumbered.clear();
         self.take(image, &step)
     }
@@ -1368,11 +1376,72 @@ impl Session {
         if super::road_attach::resolve(&mut resolved).is_ok() {
             after = resolved;
         }
+        if wall_attach::any(&after) {
+            wall_attach::follow_gaps(&self.list.lines, &mut after);
+            wall_attach::resolve(&mut after, &|l, k| self.laid_place(image, l, k));
+        }
         if after == self.list.lines {
             return None;
         }
         let before = self.list.lines.clone();
         Some(self.push(image, Step::Lines { before, after }))
+    }
+
+    /// Where point `k` of `line` stands as the line is laid on the ground as it is
+    /// (`wall_attach::laid_place`), in millimetres.
+    pub fn laid_place(&self, image: &CourseImage, line: &Line, k: usize) -> [i32; 2] {
+        // (Which faces the line may cut takes a look at the whole course: only for a line that snaps.)
+        if line_tool::snapping(line).is_none() {
+            return wall_attach::drawn_place(line, k);
+        }
+        wall_attach::laid_place(line, k, image, &line_tool::cuttable(image, self, line))
+    }
+
+    /// The wall ends attached to another wall's end put where that end stands on the ground as it
+    /// is now (one step): the ground under a line that snaps may have changed since the lines did.
+    /// `None` where nothing changes.
+    pub fn follow_attached(&mut self, image: &mut CourseImage) -> Option<Changed> {
+        if !wall_attach::any(&self.list.lines) {
+            return None;
+        }
+        let before = self.list.lines.clone();
+        let mut after = before.clone();
+        wall_attach::resolve(&mut after, &|l, k| self.laid_place(image, l, k));
+        (after != before).then(|| self.push(image, Step::Lines { before, after }))
+    }
+
+    /// The steps `make` makes as one step. Where it refuses, what it made is taken back and nothing
+    /// is changed.
+    pub fn as_one<T, E>(
+        &mut self,
+        image: &mut CourseImage,
+        make: impl FnOnce(&mut Self, &mut CourseImage) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let (first, redo) = (self.undo.len(), self.redo.clone());
+        let saved = (self.saved_at, self.saved_before);
+        // (What the step before numbered anew is not this one's.)
+        self.renumbered.clear();
+        let outer = self.numbered_together.replace(Vec::new());
+        let done = make(self, image);
+        let numbered = std::mem::replace(&mut self.numbered_together, outer);
+        if done.is_err() {
+            while self.undo.len() > first {
+                if let Some(step) = self.undo.pop() {
+                    self.take(image, &step.inverse());
+                }
+            }
+            self.redo = redo;
+            (self.saved_at, self.saved_before) = saved;
+            self.renumbered.clear();
+            return done;
+        }
+        if self.undo.len() > first + 1 {
+            let steps = self.undo.split_off(first);
+            self.undo.push(Step::Group(steps));
+            // The faces were numbered anew by each step in turn.
+            self.renumbered.splice(0..0, numbered.unwrap_or_default());
+        }
+        done
     }
 
     /// The lines a course built from a document had when it was saved, put back with no step of

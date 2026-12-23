@@ -164,6 +164,12 @@ fn point_change(was: &LinePoint, now: &LinePoint, number: usize) -> String {
             }
         );
     }
+    if was.attach_end != now.attach_end {
+        return match now.attach_end {
+            Some(at) => format!("point {number} attached to {}", at.label()),
+            None => format!("point {number} detached"),
+        };
+    }
     format!("point {number} changed")
 }
 

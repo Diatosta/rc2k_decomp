@@ -26,6 +26,7 @@ use super::road_network::PlaceOverride;
 use super::road_work::RoadWork;
 use super::session::Session;
 use super::view_room::{self, MostInView};
+use super::wall_attach;
 use super::{check, sculpt};
 use crate::race::extended_course::Extras;
 use crate::race::loading::MOD_COURSE_ROOM;
@@ -621,7 +622,8 @@ pub fn course_file(built: &Built, extras: &Extras, label: &str) -> Result<Vec<u8
 }
 
 /// `lines` with the lines tied to a road laid along it as it is now (cut at the junctions and
-/// fords), and what is to be told; a line whose road is not among `now` stays where it is.
+/// fords) and the wall ends attached to them put at their ends as they are now, and what is to be
+/// told; a line whose road is not among `now` stays where it is.
 pub fn retied(
     mut lines: Vec<Line>,
     now: &[(Line, Road)],
@@ -650,6 +652,12 @@ pub fn retied(
         l.points = tied.points;
         told.extend(tied.notes);
     }
+    // (An end on a line that snaps goes to the corner of the new ground once there is one:
+    // `Session::follow_attached`.)
+    if wall_attach::any(&lines) {
+        told.extend(wall_attach::follow_gaps(&all, &mut lines));
+        wall_attach::resolve(&mut lines, &wall_attach::drawn_place);
+    }
     Ok((lines, told))
 }
 
@@ -676,7 +684,8 @@ pub fn marked_built(lines: &mut [Line], roads: &[Line]) {
 /// it ends as building them again by hand would: as they were last built on the stage before (each
 /// line built again lays its faces after all the others', so the line whose first face of its own
 /// building comes first was built first), then those that had built nothing, by their numbers. A
-/// line built after another can stand on what the other made (a fence on a stream's banks).
+/// line built after another can stand on what the other made (a fence on a stream's banks). A wall
+/// attached to another wall's end comes after that one.
 pub fn others_in_order(lines: &[Line]) -> Vec<u32> {
     let mut others: Vec<(u32, u32)> = lines
         .iter()
@@ -693,7 +702,8 @@ pub fn others_in_order(lines: &[Line]) -> Vec<u32> {
         })
         .collect();
     others.sort_unstable();
-    others.into_iter().map(|(_, id)| id).collect()
+    let order: Vec<u32> = others.into_iter().map(|(_, id)| id).collect();
+    wall_attach::hosts_first(lines, &order)
 }
 
 /// What the road line's Apply says (`before`) once the other lines are built again on the new

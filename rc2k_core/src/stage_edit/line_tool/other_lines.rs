@@ -14,6 +14,7 @@ use super::super::road_line::{Road, TieRoad, tie_roads};
 use super::super::session::{Applied, Session};
 use super::super::stream::RoadRef;
 use super::super::trouble::Warning;
+use super::super::wall_attach;
 use super::{ROAD_BUILDS_A_STAGE, built_message, poles_made, stream_made, wall_made};
 use crate::race::extended_course::{ExtraTexture, Extras};
 use crate::race::stage_files::StagePrefsFile;
@@ -263,10 +264,48 @@ pub struct OtherApplied {
 }
 
 /// Apply of line `id`, which is not a road: it is built again from its points and settings on the
-/// stage as it stands (one step of `session`). Refused with nothing changed, the reason beginning
-/// "not applied: " (and its place, when it is about one): a line that names a texture the stage
-/// has not, one that cannot be built, a course that would not hold what it makes.
+/// stage as it stands (one step of `session`), and in the same step the lines with an end attached
+/// to it that were built before and are not as they would be built now (its end moved, and theirs with
+/// it: `wall_attach`). Refused with nothing changed, the reason beginning "not applied: " (and its
+/// place, when it is about one): a line that names a texture the stage has not, one that cannot be
+/// built, a course that would not hold what it makes. An attached line that is refused is told of and
+/// stays as it was.
 pub fn apply(
+    image: &mut CourseImage,
+    session: &mut Session,
+    tables: StageTables<'_>,
+    pole: &dyn Fn(u32) -> Result<PoleKind, String>,
+    id: u32,
+) -> Result<OtherApplied, EditError> {
+    session.as_one(image, |session, image| {
+        // The ground may have changed since the lines did.
+        session.follow_attached(image);
+        let mut done = apply_alone(image, session, tables, pole, id)?;
+        for follower in wall_attach::followers(session.lines(), id) {
+            let Some(line) = session
+                .line(follower)
+                .filter(|l| l.made_for.is_some() && !l.is_built())
+            else {
+                continue;
+            };
+            let label = line.label();
+            match apply_alone(image, session, tables, pole, follower) {
+                Ok(also) => {
+                    done.message
+                        .push_str(&format!("; {label}, attached to it, built again"));
+                    done.warnings.extend(also.warnings);
+                }
+                Err(why) => done
+                    .message
+                    .push_str(&format!(" - {label}, attached to it, {}", why.0)),
+            }
+        }
+        Ok(done)
+    })
+}
+
+/// `apply` of the one line.
+fn apply_alone(
     image: &mut CourseImage,
     session: &mut Session,
     tables: StageTables<'_>,
@@ -279,6 +318,9 @@ pub fn apply(
         .cloned()
         .ok_or_else(|| not_applied(EditError::new(format!("line {id} is not there"))))?;
     if let Some(why) = missing_texture(&tables.texture_table(session.list()), &line) {
+        return Err(not_applied(EditError::new(why)));
+    }
+    if let Some(why) = wall_attach::fault(session.lines(), &line) {
         return Err(not_applied(EditError::new(why)));
     }
     let (made, made_tables, notes) =

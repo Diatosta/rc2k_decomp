@@ -305,6 +305,9 @@ const TOPICS: [Topic; 28] = [
             Block::Text(
                 "A point of a snapping wall can be left free (untick \"Snap this point\" in the Point tab, or Alt+click to place it): it stays where it is put and the stretches to and from it are laid as with Snap off.",
             ),
+            Block::Text(
+                "Attach the start (or the end) to Wall line N's end, at the foot of the Item panel with a wall's first or last point chosen: the end stands exactly where that wall's end stands and follows it, also when that wall is tied to a road and stops at a junction's opening. Offered within 12 m; Detach lets it go.",
+            ),
             Block::Bullets(&[
                 "The Item panel's \"New line: Road | Wall | Poles | Stream\" buttons start a new line: the one pressed lets go of the chosen line and stays pressed until the next click places the new line's first point, wherever it lands (beside a road too, so a new road starts there instead of making the chosen one longer); Escape lets go of it. With a line chosen a click on the ground adds to that line. A stream is a channel cut into the ground along the line and laid with water; where it meets a road the road needs a ford.",
                 "A new road started within 30 m of a point of another road offers that point's junction (T, Fork, Crossroads) at the foot of the Item panel, as the Point tab's junction palette does: pressing one places it there instead of the new road, its side road on the side you clicked.",

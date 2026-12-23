@@ -19,6 +19,7 @@ use super::lines_snap;
 use super::look::{AddedFace, Look, OBJECT_GROUND, OBJECT_YAW};
 use super::road_line::{Built, Road, RoadSide, TieRoad};
 use super::road_network::PlaceOverride;
+use super::wall_attach;
 use super::wall_board::WallBoard;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -622,8 +623,26 @@ fn wall_paths(
     // it again (`line_tool::cuttable`).
     let tops = lines::block_tops(image);
     let cuttable = |f: u32| !tops.contains(&f) && image.faces.get(f as usize).is_some_and(is_drawn);
+    // A wall attached to a tied one's end goes with it as the tie lays it on the roads as they are now.
+    let mut laid = walls.to_vec();
+    if wall_attach::any(walls) {
+        for line in &mut laid {
+            let Some((tie, road)) = line.tie.and_then(|tie| Some((tie, road_of(tie.road)?))) else {
+                continue;
+            };
+            // (One that cannot be laid is told of below.)
+            let mates = super::lines_tie::mates(walls, line);
+            if let Ok(tied) = super::lines_tie::retie(&tie, road, &line.label(), &mates) {
+                line.points = tied.points;
+            }
+        }
+        wall_attach::follow_gaps(walls, &mut laid);
+        wall_attach::resolve(&mut laid, &|l, k| {
+            wall_attach::laid_place(l, k, image, &cuttable)
+        });
+    }
     let mut out = Vec::new();
-    for line in walls {
+    for line in &laid {
         match wall_path(line, walls, road_of, image, &cuttable) {
             Ok(Some(path)) => out.push(path),
             Ok(None) => {}

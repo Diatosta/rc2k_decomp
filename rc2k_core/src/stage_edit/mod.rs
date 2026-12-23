@@ -151,6 +151,7 @@ pub mod turn_scale;
 pub mod ui_scale;
 pub mod view;
 pub mod view_room;
+pub mod wall_attach;
 pub mod wall_board;
 pub mod wall_columns;
 pub mod wall_pattern;

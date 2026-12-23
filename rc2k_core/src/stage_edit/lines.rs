@@ -26,6 +26,7 @@ use super::road_line::{self, Road};
 use super::road_route::RouteEnd;
 use super::road_sections::RoadSection;
 use super::stream::Stream;
+use super::wall_attach::{self, AttachEnd};
 use crate::math::portable;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -132,6 +133,10 @@ pub struct LinePoint {
     /// that road's middle at that way along it, at the road's height there (`road_attach`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attach: Option<Attach>,
+    /// For the first or last point of a wall line: the end of another wall line it is attached to.
+    /// The point stands where that end stands (`wall_attach`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attach_end: Option<AttachEnd>,
     /// For a wall line that snaps to the ground's corners: this point is not taken to a corner but
     /// stays where it is, and the stretches to and from it are laid as a wall that does not snap
     /// (straight, cutting the faces they cross; `lines_follow`).
@@ -166,6 +171,7 @@ impl LinePoint {
             split: false,
             route_end: None,
             attach: None,
+            attach_end: None,
             free: false,
             land: None,
             closed: None,
@@ -174,6 +180,12 @@ impl LinePoint {
 
     pub fn metres(&self) -> [f64; 2] {
         [f64::from(self.x) / MM, f64::from(self.z) / MM]
+    }
+
+    /// Whether a wall that snaps to the ground's corners leaves the point where it is: it is free,
+    /// or it stands at another wall's end.
+    pub fn stays(&self) -> bool {
+        self.free || self.attach_end.is_some()
     }
 }
 
@@ -715,6 +727,9 @@ impl Line {
             if let Some(why) = tie.problem(&self.label()) {
                 return Some(why);
             }
+        }
+        if let Some(why) = wall_attach::misplaced(self) {
+            return Some(why);
         }
         match self.spec {
             Spec::Wall(f) => {
@@ -1681,13 +1696,22 @@ pub fn follow_ground(ground: &Ground, path: &[[f64; 2]]) -> Vec<[f64; 2]> {
 }
 
 /// The height a line has at sample `i` of `path`: the ground's, unless the points around it fix a
-/// height (between two fixed points it is the mix of them by the way along).
+/// height (between two fixed points it is the mix of them by the way along). An end attached to
+/// another wall's end has its foot at that one's height, or on the ground: it fixes that height for
+/// the mix where the line has fixed heights of its own, and only its own foot where it has none.
 fn sample_heights(
     line: &Line,
     ground: &Ground,
     path: &[[f64; 2]],
 ) -> Result<Vec<(f64, u32)>, EditError> {
     // Where the line's own points are along the path, for the fixed heights between them.
+    let own_heights = wall_attach::has_own_heights(&line.points);
+    let attached_foot = |p: &LinePoint| -> Option<f64> {
+        let at = p.metres();
+        p.height
+            .map(|h| f64::from(h) / MM)
+            .or_else(|| ground.at(at[0], at[1]).map(|g| g.0))
+    };
     let fixed_points: Vec<(f64, f64)> = {
         let mut along = vec![0.0];
         for pair in path.windows(2) {
@@ -1696,7 +1720,11 @@ fn sample_heights(
         line.points
             .iter()
             .filter_map(|p| {
-                let h = p.height?;
+                let h = match p.attach_end {
+                    Some(_) if own_heights => attached_foot(p)?,
+                    Some(_) => return None,
+                    None => f64::from(p.height?) / MM,
+                };
                 let at = path
                     .iter()
                     .enumerate()
@@ -1704,7 +1732,7 @@ fn sample_heights(
                         distance(*a.1, p.metres()).total_cmp(&distance(*b.1, p.metres()))
                     })
                     .map(|(i, _)| along[i])?;
-                Some((at, f64::from(h) / MM))
+                Some((at, h))
             })
             .collect()
     };
@@ -1740,19 +1768,29 @@ fn sample_heights(
         })?;
         out.push((height, under.map_or(0, |g| g.1)));
     }
+    // (Two posts at the least: the first is the line's first point, the last its last.)
+    if let ([first, .., last], [a, .., b]) = (out.as_mut_slice(), line.points.as_slice()) {
+        for (foot, p) in [(first, a), (last, b)] {
+            if p.attach_end.is_some()
+                && let Some(height) = attached_foot(p)
+            {
+                foot.0 = height;
+            }
+        }
+    }
     Ok(out)
 }
 
 /// The fence line `line` with its points taken to the ground's corners and the ways along the
 /// ground's edges between them (`graph` is the ground's, found with the faces the fence may cut).
-/// A point the line leaves free (`LinePoint::free`) stays where it is.
+/// A point the line leaves where it is (`LinePoint::stays`) stays there.
 pub fn wall_follow(
     line: &Line,
     fence: &Wall,
     graph: &CornerGraph,
 ) -> super::lines_follow::Followed {
     let points: Vec<[f64; 2]> = line.points.iter().map(LinePoint::metres).collect();
-    let free: Vec<bool> = line.points.iter().map(|p| p.free).collect();
+    let free: Vec<bool> = line.points.iter().map(LinePoint::stays).collect();
     graph.follow_with_free(&points, &free, f64::from(fence.reach) / MM)
 }
 
@@ -2005,8 +2043,9 @@ fn build_wall_body(
         return Err(EditError::new(why));
     }
     let followed = followed_of(line, fence, image, cuttable)?;
-    // A foot that stands on the ground (no point gives a height) follows its bends between posts.
-    let on_ground = line.points.iter().all(|p| p.height.is_none());
+    // A foot that stands on the ground (no point of its own gives a height) follows its bends
+    // between posts.
+    let on_ground = !wall_attach::has_own_heights(&line.points);
     let path = match &followed {
         Some(f) => follow_posts(
             f,

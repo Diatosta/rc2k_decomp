@@ -64,6 +64,7 @@ use rc2k_core::stage_edit::road_sections::{
 use rc2k_core::stage_edit::selection::{Combine, Rect};
 use rc2k_core::stage_edit::stream::{self as stream_rules, Stream};
 use rc2k_core::stage_edit::trouble::{Warning, Where};
+use rc2k_core::stage_edit::wall_attach;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -224,6 +225,8 @@ pub struct LineTool {
     pub offers: super::height_offer::OfferCache,
     /// The roads offered to the ends of the line being edited, to attach them to.
     pub attach_offers: super::lines_attach_ui::OfferedRoads,
+    /// The wall ends offered to the ends of the wall line being edited.
+    pub end_offers: super::lines_attach_ui::OfferedEnds,
     /// The ground, as the course was when it was found.
     ground: Option<(u32, Arc<Ground>)>,
     /// The ground's corners and edges for a line that snaps to them: the course's revision and the
@@ -792,39 +795,76 @@ pub(super) fn missing_textures(editor: &Editor) -> Option<String> {
     })
 }
 
-/// Makes the lines `after` (one step).
-pub(super) fn set_lines(editor: &mut Editor, after: Vec<Line>) {
-    if let Some(why) = road_attach::refusal(editor.session.lines(), &after) {
+/// Makes the lines `after` (one step). Whether they were taken: not where the change moves an
+/// attached end or takes away a line one is attached to (refused with the reason).
+pub(super) fn set_lines(editor: &mut Editor, after: Vec<Line>) -> bool {
+    let before = editor.session.lines();
+    if let Some(why) =
+        road_attach::refusal(before, &after).or_else(|| wall_attach::refusal(before, &after))
+    {
         editor.refuse(why);
-        return;
+        return false;
     }
+    let held = wall_ends(&after);
     let did = editor.session.set_lines(&mut editor.image, after);
     said(editor, did, "");
+    // A wall's end at a cut of a tied line that is gone with this change (its junction) is let go.
+    let now = wall_ends(editor.session.lines());
+    for (id, start) in held.iter().filter(|end| !now.contains(end)) {
+        editor.status.noted(&format!(
+            "Wall line {id}: its {} was attached at a gap that is gone, so it is let go where it is",
+            if *start { "start" } else { "end" }
+        ));
+    }
+    true
+}
+
+/// The attached wall ends of `lines`: the line's number and whether the end is its start.
+fn wall_ends(lines: &[Line]) -> Vec<(u32, bool)> {
+    lines
+        .iter()
+        .flat_map(|l| {
+            wall_attach::attached(l)
+                .into_iter()
+                .map(|(k, _)| (l.id, k == 0))
+        })
+        .collect()
 }
 
 /// Changes the line being edited with `change` (one step); its points are given to `change`
 /// with the chosen ones' numbers.
 pub(super) fn edit(editor: &mut Editor, change: impl FnOnce(&mut Line, &mut BTreeSet<usize>)) {
+    edit_taken(editor, change);
+}
+
+/// `edit`, for a change of places or heights that an attached end may refuse: whether it was taken.
+/// When it was not, the reason has been said and must stay the message.
+pub(super) fn edit_taken(
+    editor: &mut Editor,
+    change: impl FnOnce(&mut Line, &mut BTreeSet<usize>),
+) -> bool {
     edit_points(editor, |line, selected| {
         change(line, selected);
         None
-    });
+    })
 }
 
 /// `edit` for a change that may put points into the line, take some away or turn them round:
 /// `change` says which it did, and the ends attached to the line keep to the same points of it
-/// (`road_attach::renumber`).
+/// (`road_attach::renumber`). Whether the change was taken: when it was refused the reason has been
+/// said, and the same points stay chosen.
 pub(super) fn edit_points(
     editor: &mut Editor,
     change: impl FnOnce(&mut Line, &mut BTreeSet<usize>) -> Option<Renumber>,
-) {
+) -> bool {
     let Some(id) = editor.lines.current else {
-        return;
+        return false;
     };
     let mut lines = editor.session.lines().to_vec();
     let Some(line) = lines.iter_mut().find(|l| l.id == id) else {
-        return;
+        return false;
     };
+    let chosen = editor.lines.selected.clone();
     let mut selected = std::mem::take(&mut editor.lines.selected);
     let before = line.clone();
     let how = change(line, &mut selected);
@@ -833,7 +873,11 @@ pub(super) fn edit_points(
     if let Some(how) = how {
         road_attach::renumber(&mut lines, id, &how);
     }
-    set_lines(editor, lines);
+    let taken = set_lines(editor, lines);
+    if !taken {
+        editor.lines.selected = chosen;
+    }
+    taken
 }
 
 /// The ground place under a place of the game's screen, in whole millimetres.
@@ -1059,9 +1103,9 @@ pub(super) fn frame(ui: &Ui, screen: &Screen, editor: &mut Editor) {
                 continue;
             };
             let chosen = mine && editor.lines.selected.contains(&k);
-            // A free point is drawn in the line's own colour: it is not on a corner.
+            // A free point (or one at another wall's end) is drawn in the line's own colour: it is not on a corner.
             let on_corner =
-                !p.free && follow.is_some_and(|f| f.points.get(k).is_some_and(Option::is_some));
+                !p.stays() && follow.is_some_and(|f| f.points.get(k).is_some_and(Option::is_some));
             let tone = if chosen {
                 CHOSEN
             } else if on_corner {
@@ -1393,9 +1437,12 @@ pub(super) fn release(editor: &mut Editor) {
             );
             return;
         }
-        edit(editor, |line, _| {
+        let raised = edit_taken(editor, |line, _| {
             line_tool::raise_points(line, &up.heights, up.lift, road);
         });
+        if !raised {
+            return;
+        }
         editor.message = line_tool::raised_message(&super::words::count(count, "point"), up.lift);
         return;
     }
@@ -1406,10 +1453,13 @@ pub(super) fn release(editor: &mut Editor) {
     let snap = current(editor)
         .cloned()
         .and_then(|l| snapping(&l).map(|f| (graph_of(editor, &l), f)));
-    edit(editor, |line, _| {
+    let moved = edit_taken(editor, |line, _| {
         let snap = snap.as_ref().map(|(graph, fence)| (&**graph, fence));
         line_tool::move_points(line, &drag.points, drag.offset, snap);
     });
+    if !moved {
+        return;
+    }
     editor.message = format!(
         "{} moved (Apply builds the line again)",
         super::words::count(count, "point")
@@ -1476,11 +1526,14 @@ pub(super) fn click(editor: &mut Editor, screen: &Screen, at: [f32; 2], font: f3
             .unwrap_or(1.0);
         let inside = line_tool::place_in_line(&line.points, metres, wide);
         let mut said = String::new();
-        edit_points(editor, |line, selected| {
+        let put = edit_points(editor, |line, selected| {
             let place = inside.unwrap_or(line.points.len());
             said = line_tool::put_point(line, selected, point, inside);
             Some(Renumber::Inserted(place))
         });
+        if !put {
+            return;
+        }
         editor.message = said;
         tell_laid_here(editor);
         if inside.is_none() {
@@ -1818,11 +1871,14 @@ pub(super) fn delete_selected(editor: &mut Editor) {
     }
     let count = editor.lines.selected.len();
     let id = editor.lines.current;
-    edit_points(editor, |line, selected| {
+    let deleted = edit_points(editor, |line, selected| {
         let gone = selected.clone();
         line_tool::remove_points(line, selected);
         Some(Renumber::Removed(gone))
     });
+    if !deleted {
+        return;
+    }
     if let Some(line) = id.and_then(|id| editor.session.line(id))
         && line.points.is_empty()
         && line.owned.is_empty()
@@ -1849,6 +1905,11 @@ pub(super) fn remove_current(editor: &mut Editor) {
     if hosted {
         editor.lines.current = Some(id);
         editor.refuse("not deleted: a road is attached to it, detach that road first");
+        return;
+    }
+    if let Some(why) = wall_attach::host_refusal(editor.session.lines(), id) {
+        editor.lines.current = Some(id);
+        editor.refuse(format!("not deleted: {why}"));
         return;
     }
     let was_main = editor
