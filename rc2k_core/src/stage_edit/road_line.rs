@@ -67,8 +67,12 @@ const MM: f64 = 1000.0;
 /// The metres between two checkpoints, about (the stages' own).
 const CHECKPOINT_STEP: f64 = TILE as f64;
 /// The fewest and the most a road's half width, a verge and a split spacing are, in millimetres.
-pub const HALF_WIDTHS: std::ops::RangeInclusive<i32> = 2000..=10_000;
+pub const HALF_WIDTHS: std::ops::RangeInclusive<i32> = 500..=10_000;
 pub const VERGES: std::ops::RangeInclusive<i32> = 500..=10_000;
+/// The least half width of a main road the game's computer drivers keep to, in millimetres (a road
+/// 4 m wide): on a narrower one they drive with wheels off it on the straights and wholly off it in
+/// the bends. A narrower main road is built, with a warning.
+pub const DRIVERS_LEAST_HALF_WIDTH: i32 = 2000;
 /// The heights a point of a road line may fix, in millimetres: the stage's world box, as for the
 /// ground plan (the course holds a height in the same 32 bits of 1/65536 metre).
 pub const HEIGHTS: std::ops::RangeInclusive<i32> =
@@ -3558,6 +3562,21 @@ pub fn build_stage(roads: &[(&Line, Road)]) -> Result<Built, EditError> {
     build_stage_with(roads, &[], &RoadWork::new())
 }
 
+/// The warning for a main road narrower somewhere than the computer drivers keep to
+/// (`DRIVERS_LEAST_HALF_WIDTH`), at the first place it is.
+fn narrow_main_warning(main: &Prep) -> Option<Warning> {
+    let (way, half_width) = main.sections.first_narrower(DRIVERS_LEAST_HALF_WIDTH)?;
+    Some(Warning::new(
+        main.centre.spot(way).on(main.id),
+        format!(
+            "{}: the main road is {:.1} m wide here, under {:.0} m: the computer drivers may leave it",
+            main.label,
+            f64::from(half_width) * 2.0 / MM,
+            f64::from(DRIVERS_LEAST_HALF_WIDTH) * 2.0 / MM
+        ),
+    ))
+}
+
 /// `build_stage`, with the roads the places where roads meet were `told` run through them, watched
 /// and stoppable from another thread through `work`: it says how far the build has come and refuses
 /// (`road_work::was_cancelled`) when it is cancelled.
@@ -3610,6 +3629,7 @@ pub fn build_stage_pictured(
     work.reached(PREPARING + JOINING)?;
     let mut notes: Vec<String> = Vec::new();
     let mut warnings: Vec<Warning> = preps.iter().flat_map(|p| p.warnings.clone()).collect();
+    warnings.extend(narrow_main_warning(&preps[main]));
     let mitres = square_corners(&preps);
     // Laid once as they come, then again with each road's cuts moved onto the places where the
     // edges of the roads it meets cross its own and where the junctions' middles end.
@@ -7540,6 +7560,49 @@ pub(super) mod tests {
     }
 
     /// The warnings of a build whose words hold `with`.
+    #[test]
+    fn a_main_road_narrower_than_the_drivers_keep_to_is_built_with_a_warning_at_its_start() {
+        const SAID: &str = "the computer drivers may leave it";
+        let straight = line(&[(0, 0), (100, 0), (200, 0), (300, 0)]);
+        let made = build(&straight, &settings()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(told(&made, SAID).is_empty(), "{:?}", made.warnings);
+        // A section from the third point on makes the road 3 m wide: told there, and built.
+        let mut narrowed = straight.clone();
+        narrowed.points[2].section = Some(RoadSection {
+            half_width: DRIVERS_LEAST_HALF_WIDTH - 500,
+            ..settings().first
+        });
+        let made = build(&narrowed, &settings()).unwrap_or_else(|e| panic!("{e}"));
+        loads(&made, "narrowed main road");
+        let warnings = told(&made, SAID);
+        assert_eq!(warnings.len(), 1, "{:?}", made.warnings);
+        assert!(
+            warnings[0].message.contains("3.0 m wide"),
+            "{}",
+            warnings[0].message
+        );
+        assert_eq!(warnings[0].place.line, Some(1));
+        assert_eq!(warnings[0].place.between.0, 2);
+        // A path 1 m wide all along: told from its start.
+        let mut path = settings();
+        path.first.half_width = *HALF_WIDTHS.start();
+        let made = build(&straight, &path).unwrap_or_else(|e| panic!("{e}"));
+        loads(&made, "a main road 1 m wide");
+        let warnings = told(&made, SAID);
+        assert_eq!(warnings.len(), 1, "{:?}", made.warnings);
+        assert!(
+            warnings[0].message.contains("1.0 m wide"),
+            "{}",
+            warnings[0].message
+        );
+        assert_eq!(warnings[0].place.between.0, 0);
+        // At the least the drivers keep to, nothing is told.
+        let mut least = settings();
+        least.first.half_width = DRIVERS_LEAST_HALF_WIDTH;
+        let made = build(&straight, &least).unwrap_or_else(|e| panic!("{e}"));
+        assert!(told(&made, SAID).is_empty(), "{:?}", made.warnings);
+    }
+
     fn told<'a>(made: &'a Built, with: &str) -> Vec<&'a Warning> {
         made.warnings
             .iter()

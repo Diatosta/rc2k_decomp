@@ -69,11 +69,13 @@ Road lines are only for stages made with New stage. On a stage of the game, or a
 
 | Setting | Range |
 | --- | --- |
-| The road's half width | 2 to 10 m |
+| The road's half width | 0.5 to 10 m (a road 1 to 20 m wide) |
 | The verge | 0.5 to 10 m |
 | The spacing of the splits | at least 100 m |
 | The main road between its first and last points | 64 m to 32 km (the checkpoints a stage holds) |
 | Every point | Inside the stage's world box, 32 km from the origin on either axis. A click or a drag is held inside it; a file with a point outside is refused. |
+
+**Narrow roads.** A road as narrow as 1 m makes a path or a track, as a secondary road or the main road. Junctions of every kind are laid with it. The computer drivers keep to a main road 4 m wide or more: on a narrower one they drive with wheels off it on the straights and wholly off it in the bends, so a main road narrower than 4 m is built with a warning where it begins.
 
 A secondary road has no length of its own to keep, only what the course can hold: about 40,000 cuts across one road (a cut every 8 m at the most, so about 320 km) and 524,287 faces in all. A road that would need more is refused at once, before it is worked out, naming the road and what it needs.
 
@@ -620,7 +622,7 @@ The warnings:
 | --- | --- |
 | Junctions | A junction that takes more than 45 m of road (a side road meeting slantwise). Two junctions of one road overlapping along it, or so close that their faces overlap. The main road's heights bending too sharply where a junction meets it: its entry has a **Mend the heights** button (**Set it** shortens the reach of the bump, **Level the road here** lets go the fixed heights). A square corner turning more than 137 degrees. |
 | Fords | Too near a junction, too near another ford, too steep, off the end of the road, or with no bank. |
-| Roads | Two roads that do not meet but run along one another, their faces overlapping. A road within its own width of itself. A bend with a radius too small for the road, its verge or its sidewalk (the verge is narrowed and the ground is none there). |
+| Roads | A main road narrower than 4 m (the computer drivers may leave it). Two roads that do not meet but run along one another, their faces overlapping. A road within its own width of itself. A bend with a radius too small for the road, its verge or its sidewalk (the verge is narrowed and the ground is none there). |
 | Streams | A small bridge less than 3 m from a junction or a ford. A stream that begins or ends on a road, or runs along one that has no ford (its stretch there is left out). |
 
 What a warning cannot cover is still **refused**, because building it would change what was asked: a face that would span more than 30 m, a place over the game's limits for faces, points or cuts, two points at one place with different heights, a road that ends beyond the road it is attached to, a kerb radius that fits no arc, a road too short to reach a junction.
@@ -678,7 +680,7 @@ Choose **one point** of a road line and a small label shows beside the point in 
 | **Bend radius** | 0 for none. A line's end points have none. |
 | **Kerb radius** | Shown in place of the bend radius at a square junction corner (the radius of the corner's inside), on the first point of a side road, and at either end of a secondary road (the kerbs where the road meets another road; 3 m until set). |
 | **Junction blend (m)** | At either end of any road, after the radius (8 m until set). |
-| **Road width** | The whole width of the road from the point on: 4 to 20 m. It is twice the half width of the section that starts at the point; typing one where no section starts **starts a section** there, as the road is just before it. |
+| **Road width** | The whole width of the road from the point on: 1 to 20 m. It is twice the half width of the section that starts at the point; typing one where no section starts **starts a section** there, as the road is just before it. |
 
 Under the fields the box says how far along the road the point is.
 

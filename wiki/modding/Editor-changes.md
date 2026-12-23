@@ -77,6 +77,7 @@ The original game has no editor: all of it is new. What changed in play is on
 - **Bends with a radius**: [Bends: the bend radius](Stage-editor-roads#bends-the-bend-radius).
 - **Heights**: a road climbs and dips between points with fixed heights, as a bump or a slope, shown at the height it will be built at: [Heights](Stage-editor-roads#heights).
 - **The land beside the roads** is one surface with them, set for each section and each side: following the road, or set to a height for cuttings and embankments: [The land beside the roads](Stage-editor-roads#the-land-beside-the-roads), [A side set to a height](Stage-editor-roads#a-side-set-to-a-height).
+- **Roads as narrow as 1 m**, for paths and tracks; a main road under 4 m is built with a warning: [Narrow roads](Stage-editor-roads#settings-and-limits-of-a-road-line).
 - **Sections**: the road's width, looks, sidewalks and kerbs change along the line; sidewalks differ by side: [Sections](Stage-editor-roads#sections-the-road-changing-along-the-line), [Sides differ](Stage-editor-roads#sides-differ).
 - **A change of picture can blend** over a length each section sets: [Blending a change of picture](Stage-editor-roads#blending-a-change-of-picture).
 - **A run of pictures along the road**, and **road presets**, with the road looks of every stage of the game: [A run of pictures along the road](Stage-editor-roads#a-run-of-pictures-along-the-road-the-road-run-band), [Road presets](Stage-editor-roads#road-presets).
