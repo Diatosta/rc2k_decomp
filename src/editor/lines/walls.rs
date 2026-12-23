@@ -7,9 +7,9 @@ pub(in crate::editor) fn fence_is_edited(editor: &Editor) -> bool {
     editor.tool == Tool::Line && matches!(current(editor).map(|l| l.spec), Some(Spec::Wall(_)))
 }
 
-/// A texture clicked in the browser while the Lines tool is up and a fence is the line being edited:
-/// it becomes the picture chosen in the fence's picture (as it would for faces). False when no fence is being edited, so the
-/// click goes where it goes otherwise.
+/// A texture clicked in the browser while the Lines tool is up and a fence is the line being
+/// edited: it becomes the picture chosen in the fence's picture (as it would for faces). False when
+/// no fence is being edited, so the click goes where it goes otherwise.
 pub(in crate::editor) fn put_texture_on_fence(editor: &mut Editor, texture: u16) -> bool {
     if editor.tool != Tool::Line {
         return false;
@@ -47,10 +47,12 @@ pub(super) fn wall_look(ui: &Ui, editor: &mut Editor, fence: Wall) {
 
 /// The wall line's settings by hand.
 pub(super) fn wall_customised(ui: &Ui, editor: &mut Editor, fence: Wall) {
+    let mut flow = crate::editor::flow::Flow::of_window(ui);
+    flow.next_text(ui, "Kind:");
     ui.text("Kind:");
     let trees = tree_textures(editor);
     for preset in WallPreset::ALL {
-        ui.same_line();
+        flow.next_label(ui, preset.label());
         let is = fence.with_preset(preset, &trees).is_ok_and(|w| w == fence);
         if ui.radio_button_bool(format!("{}##preset", preset.label()), is) {
             use_preset(editor, preset);

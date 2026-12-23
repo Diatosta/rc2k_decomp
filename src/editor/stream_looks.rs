@@ -489,10 +489,9 @@ pub(super) fn part_rows(ui: &Ui, editor: &mut Editor, stream: Stream, part: Stre
         look_thumb(ui, editor, texture);
         ui.same_line();
         ui.group(|| {
-            let mut number = i32::from(texture);
             ui.set_next_item_width(ui.current_font_size() * 5.0);
-            ui.input_int("##runnumber", &mut number);
-            if ui.is_item_deactivated_after_edit() {
+            let asked = super::number_field::input(ui, "##runnumber", i32::from(texture));
+            if let Some(number) = asked {
                 match line_tool::listed_texture(&table, number) {
                     Some(t) => {
                         next[n] = t;

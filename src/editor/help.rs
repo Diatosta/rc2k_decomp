@@ -228,7 +228,7 @@ const TOPICS: [Topic; 28] = [
                 "Stands puts a block across the line, or to its left or right. Sides and Top are its two pictures.",
                 "Layers pile more heights and pictures on the first.",
                 "A thin wall can be One side only, as the game's walls are: one face, seen from the right of the way the line runs, or from the left with Face the other way.",
-                "Select a wall's face (Move tool) and press Take the look of the picked faces to copy a tree wall's layers and pictures. Select faces and press Wall line from the picked faces' corners to start a wall line through their corners (a wall's faces: along its foot, with the wall's look).",
+                "Select a wall's face (Move tool) and press Take the look of the picked faces to copy a tree wall's layers and pictures. Select faces and press Wall line from the picked faces to start a wall line through their corners (a wall's faces: along its foot, with the wall's look).",
             ]),
             Block::Heading("Good to know"),
             Block::Bullets(&[
@@ -351,7 +351,7 @@ const TOPICS: [Topic; 28] = [
                 "A wall with a Thickness above 0 is a solid block: Stands puts it centred on the line or to its left or right, and Sides and Top are two pictures, each chosen with its own \"Pick...\" button.",
             ),
             Block::Text(
-                "\"Wall line from the picked faces' corners\" starts a wall line through the corners, at the foot, of the faces selected (a wall's faces: its points on the foot in order, with the wall's picture, height and layers taken at once).",
+                "\"Wall line from the picked faces\" starts a wall line through the corners, at the foot, of the faces selected (a wall's faces: its points on the foot in order, with the wall's picture, height and layers taken at once).",
             ),
             Block::Bullets(&[
                 "A preset is the whole look of a wall: the layers' heights and the pictures along the wall (its columns), how each picture lies, the post spacing, the thickness and whether the car meets it. A picture the stage lacks is added to the stage.",

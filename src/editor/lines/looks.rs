@@ -221,12 +221,21 @@ pub(super) fn walk_rows(
     }
 }
 
+/// What the button that picks a texture for `target` says: `label`, or that the click is waited for.
+pub(super) fn pick_label<'a>(editor: &Editor, target: PickTarget, label: &'a str) -> &'a str {
+    if editor.texture_pick.armed() == Some(target) {
+        "Picking... (Esc)"
+    } else {
+        label
+    }
+}
+
 /// The "Pick..." button of the place `name`: it arms the texture browser (the next texture clicked
 /// there is given to the place) and is lit while it waits. True when it was pressed.
 pub(super) fn pick_button(ui: &Ui, editor: &Editor, target: PickTarget, label: &str) -> bool {
     let waiting = editor.texture_pick.armed() == Some(target);
     let _lit = waiting.then(|| ui.push_style_color(StyleColor::Button, PICKING));
-    let pressed = ui.button(if waiting { "Picking... (Esc)" } else { label });
+    let pressed = ui.button(pick_label(editor, target, label));
     if ui.is_item_hovered() {
         crate::editor::hint::tip(
             ui,
@@ -332,8 +341,8 @@ pub(super) fn take_picked(
     }
 }
 
-/// The field of a look's texture number: the number typed is given to `set` when the field is left,
-/// if the stage's list has that texture.
+/// The field of a look's texture number: the number asked for is given to `set` if the stage's
+/// list has that texture.
 pub(super) fn texture_number(
     ui: &Ui,
     editor: &mut Editor,
@@ -341,12 +350,11 @@ pub(super) fn texture_number(
     look: rc2k_core::stage_edit::look::Look,
     set: &mut impl FnMut(&mut Editor, rc2k_core::stage_edit::look::Look),
 ) {
-    let mut number = i32::from(look.texture);
-    ui.input_int(label, &mut number);
+    let asked = crate::editor::number_field::input(ui, label, i32::from(look.texture));
     if ui.is_item_hovered() {
         crate::editor::hint::tip(ui, "The picture's number in the stage's texture list.");
     }
-    if ui.is_item_deactivated_after_edit() {
+    if let Some(number) = asked {
         let table = editor.texture_table();
         match line_tool::listed_texture(&table, number) {
             Some(texture) => set(

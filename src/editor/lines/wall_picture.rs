@@ -4,6 +4,7 @@
 //! lies, its column and its layer.
 
 use super::*;
+use crate::editor::flow::Flow;
 use crate::editor::thumbs::Look as Thumb;
 use crate::platform::ffi::imgui::ui::DrawListMut;
 use rc2k_core::stage_edit::placement::{FaceAxis, Turn, flipped, turned_in_face};
@@ -198,20 +199,16 @@ fn lie_row(ui: &Ui, editor: &mut Editor, wall: Wall, column: usize, layer: usize
             l.spec = Spec::Wall(now);
         });
     };
-    if ui.button("Turn") {
+    let mut flow = Flow::of_window(ui);
+    let turn = "Turns this picture a quarter to the right.";
+    if row_button(ui, &mut flow, "Turn", false, turn) {
         lay(editor, turned_in_face(order, Turn::Right));
     }
-    if ui.is_item_hovered() {
-        crate::editor::hint::tip(ui, "Turns this picture a quarter to the right.");
-    }
-    ui.same_line();
-    if ui.button("Mirror") {
+    let mirror = "Mirrors this picture left to right.";
+    if row_button(ui, &mut flow, "Mirror", false, mirror) {
         lay(editor, flipped(order, FaceAxis::Side));
     }
-    if ui.is_item_hovered() {
-        crate::editor::hint::tip(ui, "Mirrors this picture left to right.");
-    }
-    ui.same_line();
+    flow.next_text(ui, lie_words(order));
     ui.text_disabled(lie_words(order));
 }
 
@@ -229,24 +226,30 @@ fn change_grid(
     }
 }
 
+/// A button of a row that breaks where the panel is narrow, greyed when `off`, with its tip.
+fn row_button(ui: &Ui, flow: &mut Flow, label: &str, off: bool, help: &str) -> bool {
+    flow.next_button(ui, label);
+    let pressed = {
+        let _off = ui.begin_disabled_with_cond(off);
+        ui.button(label)
+    };
+    if ui.is_item_hovered() {
+        crate::editor::hint::tip(ui, help);
+    }
+    pressed
+}
+
 /// The buttons of the chosen column: moved along the wall, another added after it, taken away.
 fn column_row(ui: &Ui, editor: &mut Editor, wall: Wall, column: usize) {
     let (_, layer) = chosen_cell(editor, &wall);
     let columns = wall.columns();
     let _id = ui.push_id("wall column");
+    let mut flow = Flow::of_window(ui);
     ui.align_text_to_frame_padding();
+    flow.next_text(ui, "Column:");
     ui.text("Column:");
-    let button = |label: &str, off: bool, help: &str| {
-        ui.same_line();
-        let pressed = {
-            let _off = ui.begin_disabled_with_cond(off);
-            ui.button(label)
-        };
-        if ui.is_item_hovered() {
-            crate::editor::hint::tip(ui, help);
-        }
-        pressed
-    };
+    let mut button =
+        |label: &str, off: bool, help: &str| row_button(ui, &mut flow, label, off, help);
     if button("Add", columns >= MOST_COLUMNS, COLUMN_HELP) {
         change_grid(editor, wall, (column + 1, layer), |g| {
             g.repeat_column(column)
@@ -288,12 +291,15 @@ fn layer_row(ui: &Ui, editor: &mut Editor, wall: Wall, layer: usize) {
     let (column, _) = chosen_cell(editor, &wall);
     let layers = wall.layer_count();
     let _id = ui.push_id("wall layer");
+    let mut flow = Flow::of_window(ui);
     ui.align_text_to_frame_padding();
+    flow.next_text(ui, "Layer:");
     ui.text("Layer:");
-    ui.same_line();
+    let add = "Add above...";
+    flow.next_button(ui, pick_label(editor, PickTarget::WallLayer, add));
     {
         let _off = ui.begin_disabled_with_cond(layers >= LAYERS);
-        if pick_button(ui, editor, PickTarget::WallLayer, "Add above...") {
+        if pick_button(ui, editor, PickTarget::WallLayer, add) {
             editor.texture_pick.toggle(PickTarget::WallLayer);
             editor.panels.browser = true;
         }
@@ -303,17 +309,8 @@ fn layer_row(ui: &Ui, editor: &mut Editor, wall: Wall, layer: usize) {
             g.add_layer_over(layer, texture)
         });
     }
-    let button = |label: &str, off: bool, help: &str| {
-        ui.same_line();
-        let pressed = {
-            let _off = ui.begin_disabled_with_cond(off);
-            ui.button(label)
-        };
-        if ui.is_item_hovered() {
-            crate::editor::hint::tip(ui, help);
-        }
-        pressed
-    };
+    let mut button =
+        |label: &str, off: bool, help: &str| row_button(ui, &mut flow, label, off, help);
     if button(
         "Take away",
         layers < 2,
@@ -344,7 +341,7 @@ fn layer_row(ui: &Ui, editor: &mut Editor, wall: Wall, layer: usize) {
     let label = if layers == 1 {
         "Height (m)##wallh"
     } else {
-        "Height of this layer (m)##wallh"
+        "Layer height (m)##wallh"
     };
     if let Some(mm) = metres_field(ui, label, wall.layer_height(layer)) {
         edit(editor, |l, _| {

@@ -64,7 +64,8 @@ const LONG_ROW: usize = 6;
 const ALIKE_HEIGHT_SLACK: f64 = 0.25;
 const ALIKE_HEIGHT_MM: f64 = 300.0;
 /// A kind all of whose pictures are another's, layer by layer, is that one with its order broken (a
-/// column left out or twice, a crown over the other foot) when it has less than this share of the other's pieces; with more it is a look of its own.
+/// column left out or twice, a crown over the other foot) when it has less than this share of the
+/// other's pieces; with more it is a look of its own.
 const BROKEN_SHARE: f64 = 0.25;
 /// The share (per cent) of a kind's pieces from which what they have otherwise is told, and a height
 /// some of its runs have counts for the heights it is named by.
@@ -282,8 +283,7 @@ impl Near {
 /// The pieces of wall of the course: every stack of upright faces (four corners, at least
 /// `LEAST_HEIGHT` high) whose foot stands within `NEAR_ROAD` of `road`; two pieces back to back
 /// (one face for each side, of the same pictures) are one piece drawn from both sides; a hedge and
-/// the trees over it on one foot are two. The upright faces that are none are
-/// counted in `left`.
+/// the trees over it on one foot are two. The upright faces that are none are counted in `left`.
 fn pieces(
     image: &CourseImage,
     road: &[[f64; 2]],
@@ -400,10 +400,11 @@ fn walled_foot(
     })
 }
 
-/// The pieces that go on into each other at the place `end` where the feet of `here` meet, in pairs.
-/// Two alone always do (but for two on one foot, which stand behind each other). Of more, those that carry on in about one line, drawn from the same sides
-/// and about as high, the pair that does so best first: a hedge before a tree wall goes on as
-/// the hedge, the tree wall as the tree wall, and the single tree standing across them with neither.
+/// The pieces that go on into each other at the place `end` where the feet of `here` meet, in
+/// pairs. Two alone always do (but for two on one foot, which stand behind each other). Of more,
+/// those that carry on in about one line, drawn from the same sides and about as high, the pair
+/// that does so best first: a hedge before a tree wall goes on as the hedge, the tree wall as the
+/// tree wall, and the single tree standing across them with neither.
 fn neighbours(pieces: &[Piece], here: &[usize], end: Point) -> Vec<(usize, usize)> {
     if let &[a, b] = here {
         let one_foot = pieces[a].ends == pieces[b].ends;
@@ -1137,10 +1138,11 @@ fn columns_laid(round: &[Column]) -> Vec<Column> {
 /// where it does.
 type Telling<'a> = &'a dyn Fn(&WallKind, &str) -> String;
 
-/// The names a list gives the kinds of a stage, one each: what the wall is of and how high
-/// ("Hedge 1.9+0.6 m", "Fence 1.2 to 1.5 m"). Where two would have one name, the number of the
-/// game's picture is said too, then the part of the picture, then the number of columns, then whether the picture is turned or
-/// mirrored; kinds none of that tells apart are numbered. `picture_kind` says a texture's kind.
+/// The names a list gives the kinds of a stage, one each: what the wall is of and how high ("Hedge
+/// 1.9+0.6 m", "Fence 1.2 to 1.5 m"). Where two would have one name, the number of the game's
+/// picture is said too, then the part of the picture, then the number of columns, then whether the
+/// picture is turned or mirrored; kinds none of that tells apart are numbered. `picture_kind` says
+/// a texture's kind.
 pub fn names(kinds: &[WallKind], picture_kind: &dyn Fn(u16) -> Option<u32>) -> Vec<String> {
     let mut out: Vec<String> = kinds
         .iter()

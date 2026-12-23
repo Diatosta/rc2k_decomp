@@ -244,7 +244,7 @@ The wall line's own settings in `lines.toml` hold the stage's texture numbers, a
 
 ### A wall line from faces
 
-"Wall line from the picked faces' corners" (above the list of lines) starts a wall line through the corners, at the foot, of the faces selected with the Move tool. The points are then yours to move, add or delete.
+"Wall line from the picked faces" (above the list of lines) starts a wall line through the corners, at the foot, of the faces selected with the Move tool. The points are then yours to move, add or delete.
 
 - **Picked ground faces**: the corners are strung from the one farthest from their middle to the nearest one not taken yet, so a row of faces comes out in order.
 - **Picked wall faces** (upright faces): the line follows the wall's foot, its points on the foot's corners in order along the wall. Stacked layers count once. End caps and fins (faces square across the wall with a foot of at most 5 m) are left out, so picking a wall with its caps gives the same line. A wall that forks, or whose pieces are apart, falls back to the strung corners.

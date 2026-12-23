@@ -1869,7 +1869,7 @@ fn options_head(ui: &Ui, editor: &mut Editor) {
         }
     }
     junction_offer(ui, editor);
-    if ui.button("Wall line from the picked faces' corners") {
+    if ui.button("Wall line from the picked faces") {
         wall_from_faces(editor);
     }
     if ui.is_item_hovered() {
@@ -2085,10 +2085,12 @@ pub(super) fn actions(ui: &Ui, editor: &mut Editor) {
         return;
     };
     let _id = ui.push_id("line actions");
+    let mut flow = super::flow::Flow::of_window(ui);
+    flow.next_button(ui, "Apply (Enter)");
     if ui.button("Apply (Enter)") {
         apply(editor, line.id);
     }
-    ui.same_line();
+    flow.next_button(ui, "Delete the line");
     if ui.button("Delete the line") {
         remove_current(editor);
     }

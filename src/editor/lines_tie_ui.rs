@@ -517,6 +517,8 @@ fn question(ui: &Ui, editor: &mut Editor) {
 /// what it is tied to and change that.
 pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
     if !available(editor) {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_disabled("A line can follow a road only in a stage made with \"New stage\" that has a road line.");
         return;
     }
     ui.separator();
@@ -559,9 +561,11 @@ pub(super) fn options(ui: &Ui, editor: &mut Editor, line: &Line) {
         }
         return;
     };
+    let mut flow = super::flow::Flow::of_window(ui);
+    flow.next_text(ui, "Side of the road:");
     ui.text("Side of the road:");
     for side in TieSide::ALL {
-        ui.same_line();
+        flow.next_label(ui, side.label());
         if ui.radio_button_bool(format!("{}##tieside", side.label()), tie.side == side)
             && tie.side != side
         {

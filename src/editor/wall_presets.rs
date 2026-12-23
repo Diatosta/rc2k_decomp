@@ -398,12 +398,14 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Option<Wall>) {
         for (at, preset) in mine.iter().enumerate() {
             let _id = ui.push_id(1000 + at as i32);
             let name = preset.name.clone();
+            let mut flow = super::flow::Flow::of_window(ui);
+            flow.next_text(ui, &name);
             ui.text(&name);
-            ui.same_line();
+            flow.next_button(ui, "Rename");
             if ui.small_button("Rename") {
                 panel.rename = Some((at, name.clone()));
             }
-            ui.same_line();
+            flow.next_button(ui, "Delete");
             if ui.small_button("Delete") {
                 panel.deleting = Some(at);
                 ask = true;
@@ -416,14 +418,13 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Option<Wall>) {
     }
     if let Some((at, text)) = &mut panel.rename {
         let at = *at;
-        ui.set_next_item_width(ui.current_font_size() * 10.0);
-        ui.input_text("##rename wall preset", text).build();
-        ui.same_line();
+        let mut flow = name_field(ui, "##rename wall preset", text);
+        flow.next_button(ui, "Rename it");
         let mut done = None;
         if ui.button("Rename it") {
             done = Some(text.trim().to_owned());
         }
-        ui.same_line();
+        flow.next_button(ui, "Cancel");
         let cancel = ui.button("Cancel##rename");
         if let Some(name) = done {
             let did = panel.loaded().file.rename(at, &name);
@@ -468,9 +469,8 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Option<Wall>) {
     if let Some(wall) = wall {
         ui.separator();
         ui.text("Save as a new preset:");
-        ui.set_next_item_width(ui.current_font_size() * 10.0);
-        ui.input_text("##new wall preset", &mut panel.name).build();
-        ui.same_line();
+        let mut flow = name_field(ui, "##new wall preset", &mut panel.name);
+        flow.next_button(ui, "From this wall");
         if ui.button("From this wall") {
             let did = Preset::of_wall(panel.name.trim(), &wall, &|t| picture_of(editor, t))
                 .and_then(|p| panel.loaded().file.add(p));
@@ -482,7 +482,7 @@ pub(super) fn section(ui: &Ui, editor: &mut Editor, wall: Option<Wall>) {
                 "Keeps the wall line's settings as they are now, with the pattern.",
             );
         }
-        ui.same_line();
+        flow.next_button(ui, "From picked faces");
         if ui.button("From picked faces") {
             let did = wall_of_picked(editor, wall)
                 .and_then(|laid| {
@@ -671,8 +671,8 @@ const CHOSEN_RIM: [f32; 4] = [1.0, 0.9, 0.1, 1.0];
 const HOVER_RIM: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
 const EMPTY_CELL: [f32; 4] = [0.2, 0.2, 0.2, 1.0];
 
-/// The looks as rows: the picture of a look (`draw_look`) with its whole name beside it, wrapped to the panel's width. The one
-/// clicked, if any; the look named `last` is rimmed.
+/// The looks as rows: the picture of a look (`draw_look`) with its whole name beside it, wrapped to
+/// the panel's width. The one clicked, if any; the look named `last` is rimmed.
 fn picture_grid(ui: &Ui, presets: &[&Preset], last: Option<&str>) -> Option<usize> {
     noted_grid(ui, presets, last, &[], false)
 }
@@ -780,6 +780,20 @@ fn draw_look(ui: &Ui, preset: &Preset, pos: [f32; 2], wide: f32, high: f32) -> f
         (Some(tile), picture.order)
     });
     shown.height
+}
+
+/// The width of the fields a preset's name is typed in, in font sizes.
+const NAME_FIELD_EMS: f32 = 10.0;
+
+/// A field for a preset's name, and the row it starts: the buttons after it go under it where the
+/// panel is narrow.
+fn name_field(ui: &Ui, id: &str, name: &mut String) -> super::flow::Flow {
+    let wide = ui.current_font_size() * NAME_FIELD_EMS;
+    let mut flow = super::flow::Flow::of_window(ui);
+    flow.next(ui, wide);
+    ui.set_next_item_width(wide);
+    ui.input_text(id, name).build();
+    flow
 }
 
 /// A preset made, kept and said, or why not.
