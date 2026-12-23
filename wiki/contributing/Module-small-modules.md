@@ -23,6 +23,7 @@ Ends the program when an error reaches the top, and shows the game's error repor
 | --- | --- | --- |
 | `raise`, `refused`, `end` | `src/fatal/raise.rs` | Raise a fatal error; turn a `Refused` into the program's end; the one way to stop. |
 | `report` | `src/fatal/report.rs` | Builds the report's text. |
+| `missing::told` | `src/fatal/missing.rs` | The plain words shown in the report's place when a file of the game is missing: which one and what to do (which codes mean that: `rc2k_core/src/fatal/missing_file.rs`). `or_missing` gives the same words for a file whose loss only ends the race. |
 | `show_report_at_exit` | `src/fatal/show_report_at_exit.rs` | Shows it as the program leaves. |
 
 ## `logfile`: the two logs

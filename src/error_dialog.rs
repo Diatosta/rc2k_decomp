@@ -78,6 +78,16 @@ fn own_text_in_use(id: u32) -> String {
         .unwrap_or_default()
 }
 
+/// The own texts chosen from the language files that are there, for an error that comes before
+/// the language is loaded (nothing where the dialog is not published yet).
+pub(crate) fn choose_language() {
+    if let Some(o) = OWNERS.with(Cell::get)
+        && let Err(why) = crate::language::own_texts::load(o.strings)
+    {
+        crate::program_log::log(&format!("error_dialog: the own texts: {}", why.0));
+    }
+}
+
 /// Whether the environment asks for no dialogs (unattended runs wait for no key).
 fn disabled() -> bool {
     // The test builds (`remote`) are driven by scripts that wait for no key: they show it only

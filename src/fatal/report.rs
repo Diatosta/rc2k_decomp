@@ -88,10 +88,15 @@ pub(super) fn report_now(context: Option<&Context>) {
         own_thread: &SlotThread::current,
     };
     let code = CODE.load(Relaxed);
-    // The player is told before the report asks the game to quit (a quitting game shows
+    // A missing file of the game is told in plain words (`missing`), any other error with the
+    // report's text. The player is told before the report asks the game to quit (a quitting game shows
     // nothing).
     if code & rc2k_core::fatal::FATAL != 0 && REPORTED.get() != 1 {
-        crate::error_dialog::fatal(&rc2k_core::files::ansi::ansi_text(&text_from_game(context)));
+        let details = rc2k_core::files::ansi::ansi_text(&text_from_game(context));
+        // The player reads plain words where there are some; the code and the rest are the log's.
+        let told = super::missing::told(code);
+        log(&format!("fatal::report: {}", details.replace("\r\n", "; ")));
+        crate::error_dialog::fatal(told.as_deref().unwrap_or(&details));
     }
     match report(context, &mut outside) {
         Ok(Leave::Return) => {}

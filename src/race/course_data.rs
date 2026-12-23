@@ -244,7 +244,7 @@ pub(super) fn read_ahead(race: &Race) -> Result<(), Refused> {
             "race::load_level: the course data \"{}\" could not be read",
             String::from_utf8_lossy(&course.level_paths().cdat_src_text())
         ));
-        return Err(NOT_READ.into());
+        return Err(crate::fatal::missing::or_missing(NOT_READ).into());
     };
     let read = read as usize;
     if modded {

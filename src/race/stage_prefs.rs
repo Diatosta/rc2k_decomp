@@ -18,12 +18,17 @@ fn prefs_paths(course: &Course) -> Result<[Vec<u8>; 2], crate::errors::BadInput>
         crate::files::cstring_in(&p.localdat_src)?,
     ])
 }
+/// What the player is told when the stage's preferences are there but cannot be read.
+const NO_PREFS: crate::errors::Recover =
+    crate::errors::Recover("The settings of the stage could not be read.");
+
 /// The bytes of one model's lights' data in the lights' table.
 const LIGHT_DATA: usize = 0x90;
 
 /// Loads the stage's preferences: `files\levels\levelxx\localdat`, then `srclvls\levelxx\localdat`
 /// laid over what the preferences hold, then the stage's texture swap, tweak and the cleared
-/// noise (`StagePrefsFile`), and the result stored.
+/// noise (`StagePrefsFile`), and the result stored. A stage with neither file is not loaded: it
+/// would race with the settings of the one before.
 pub(super) fn load_prefs(race: &Race) -> Result<(), Refused> {
     use rc2k_core::race::stage_files::{PREFS_SIZE, StagePrefsFile};
     let course = &race.course;
@@ -32,10 +37,17 @@ pub(super) fn load_prefs(race: &Race) -> Result<(), Refused> {
         // A built course's preferences were made from its stages' own.
         prefs.overlay(&built.prefs);
     } else {
-        for path in prefs_paths(course)? {
+        let paths = prefs_paths(course)?;
+        let mut any = false;
+        for path in &paths {
             let mut file = vec![0u8; PREFS_SIZE];
-            let read = crate::files::read_whole_file::read_whole_file_len(&path, &mut file)?;
+            let read = crate::files::read_whole_file::read_whole_file_len(path, &mut file)?;
             prefs.overlay(&file[..read]);
+            any |= read != 0;
+        }
+        if !any {
+            let own = crate::files::resolve_path::resolve_for_read(&paths[0])?;
+            return Err(crate::fatal::missing::or_missing_file(&own, NO_PREFS).into());
         }
     }
     let stage = race.shared.vars().stage_number;

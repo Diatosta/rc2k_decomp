@@ -597,7 +597,9 @@ Making a mod is on [Modding](Modding); what each version of the program added fo
   ([Save code](Save-code)).
 - **Errors.** An error that ends the game is shown on a panel in the game's window (the message,
   where the details are, "Quit"; Up / Down and Enter, or a pad's buttons) in place of the
-  "Guru Meditation" box. Troubles belonging to one file no longer end the game: a damaged saved
+  "Guru Meditation" box. When what is wrong is a missing file of the game, the panel says which
+  file and what to do about it, in English or Portuguese; the code and the details are in
+  `rc2k.log`. A stage whose own files are missing says the same and goes back to the main menu. Troubles belonging to one file no longer end the game: a damaged saved
   game is not loaded, a replay that cannot be read is skipped (a slot with no replay in it, or a last race that was never recorded, does nothing at all, as in the original: no notice), and options that are not valid are
   reset to their defaults, each with a notice. A saved game or replay file that is cut short or is not what its name says is told the same way and its slot stays empty (the original read the head of the file before it, kept in its buffer). A damaged `var/ral.dat`, `var/hst.dat`, `var/ral.cfg` or `var/rc2k.toml` (cut, garbled, or not valid TOML) is not used: the game starts with its defaults, the notice names the file, and nothing of it is half-applied. A stage's object file whose data is damaged goes back to the main menu with the panel. So are a picture that cannot be read (shown as
   missing), a sound file that holds no sound the game can play (silent; a sound file that is simply not there stays silent with a line in the log only, as the stock game's lists name some it never shipped), and a

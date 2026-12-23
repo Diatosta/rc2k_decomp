@@ -85,7 +85,8 @@ pub(super) fn load_edges(
     gfx.pictures.picture.height.set(sizes[1]);
     gfx.pictures.picture.row_bytes.set(sizes[2]);
     if !read? {
-        return Err(Recover("a picture the stage needs could not be read").into());
+        let unread = Recover("a picture the stage needs could not be read");
+        return Err(crate::fatal::missing::or_missing(unread).into());
     }
     crate::logfile::load_times::mark("edges: mask");
     let pixels = crate::gfx::picture::read_bytes(
